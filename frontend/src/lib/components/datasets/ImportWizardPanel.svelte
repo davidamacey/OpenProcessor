@@ -109,9 +109,9 @@
     {#snippet children(formats)}
       <p class="mb-4 text-meta text-fg-3">
         The dataset is imported into this project. To import into a new project,
-        <a class="text-accent-text hover:underline" href={resolve('/projects')}
-          >create it</a
-        > first and open this page there.
+        <a class="text-accent-text hover:underline" href={resolve('/projects')}>
+          create it
+        </a> first and open this page there.
       </p>
 
       <!-- 1. Source -->
@@ -181,9 +181,9 @@
       <Section title="2 Preview">
         {#snippet actions()}
           {#if wizard.previewing}
-            <span class="text-meta text-fg-3" data-testid="previewing"
-              >Checking the dataset…</span
-            >
+            <span class="text-meta text-fg-3" data-testid="previewing">
+              Checking the dataset…
+            </span>
           {/if}
         {/snippet}
         <Card class="space-y-3">
@@ -257,8 +257,9 @@
                   type="button"
                   class="btn btn-sm"
                   onclick={() => (resumeTarget = wizard.refusal?.importId ?? null)}
-                  >Resume it</button
                 >
+                  Resume it
+                </button>
               {:else if wizard.refusal.importId}
                 <a
                   class="text-accent-text hover:underline"
@@ -266,8 +267,10 @@
                     projectHref(
                       `/ingest/imports/${encodeURIComponent(wizard.refusal.importId)}`,
                     ),
-                  )}>Open that import</a
+                  )}
                 >
+                  Open that import
+                </a>
               {/if}
               {#if wizard.refusal.issues.length > 0}
                 <DatasetIssueList
@@ -286,15 +289,19 @@
                   projectHref(
                     `/ingest/imports/${encodeURIComponent(wizard.reusedJob.import_id)}`,
                   ),
-                )}>Open the import</a
+                )}
               >
+                Open the import
+              </a>
             </p>
           {/if}
           <Button
             variant="primary"
             disabled={!wizard.canStart}
-            onclick={() => (confirmOpen = true)}>Start import</Button
+            onclick={() => (confirmOpen = true)}
           >
+            Start import
+          </Button>
           {#if wizard.unmappedRows.length > 0}
             <span class="ml-2 text-meta text-warn-text">
               {wizard.unmappedRows.length === 1
@@ -302,9 +309,9 @@
                 : `${wizard.unmappedRows.length} classes still need a mapping.`}
             </span>
           {:else if wizard.preview.blocking && !wizard.canStart}
-            <span class="ml-2 text-meta text-danger-text"
-              >The issues above block this import.</span
-            >
+            <span class="ml-2 text-meta text-danger-text">
+              The issues above block this import.
+            </span>
           {/if}
         </section>
 

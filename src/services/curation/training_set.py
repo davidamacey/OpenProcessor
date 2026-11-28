@@ -16,6 +16,7 @@ from src.db.repos.settings import put_settings
 from src.db.repos.training_set import DetectorCount, detectors_with_counts, read_choice
 from src.db.session import project_tx
 from src.domain.detector_ids import detector_id
+from src.domain.display_names import model_display_name
 from src.domain.list_totals import TOTAL_CAP
 from src.domain.training_choice import (
     TrainingChoice,
@@ -58,9 +59,8 @@ async def _detectors(session: AsyncSession, project_id: uuid.UUID) -> list[Detec
 
 
 def _label(row: DetectorCount, versions_of_name: dict[str, int]) -> str:
-    return (
-        f'{row.name} {row.version}' if versions_of_name[row.name] > 1 and row.version else row.name
-    )
+    name = model_display_name(row.name)
+    return f'{name} {row.version}' if versions_of_name[row.name] > 1 and row.version else name
 
 
 def _entries(rows: Sequence[DetectorCount], choice: TrainingChoice) -> list[TrainingSetDetector]:

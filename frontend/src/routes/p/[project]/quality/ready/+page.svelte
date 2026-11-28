@@ -79,9 +79,9 @@
       {/if}
       <span class="grow"></span>
       {#if checkedAt}<span class="text-meta text-fg-3">checked {checkedAt}</span>{/if}
-      <Button icon="refresh-cw" disabled={loading} onclick={() => void load()}
-        >Refresh</Button
-      >
+      <Button icon="refresh-cw" disabled={loading} onclick={() => void load()}>
+        Refresh
+      </Button>
     </div>
 
     <ReadinessChecklist checks={readiness.checks} />

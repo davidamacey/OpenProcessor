@@ -194,6 +194,7 @@ def point(i: int) -> dict[str, Any]:
 def track_card(track_id: str, name: str, device: str | None, n_points: int = 6) -> dict[str, Any]:
     return {
         'track_id': track_id,
+        'title': 'GPS track',
         'source_kind': 'gpx',
         'device': device,
         'file_name': name,
@@ -210,6 +211,7 @@ TRACK_CARDS = [
     track_card('trk-2', 'sintra-hike.gpx', None, 2400),
     {
         **track_card('trk-3', 'drone-flight.mp4', 'Mavic 3', 180),
+        'title': 'Track from a video',
         'source_kind': 'video',
         'video_id': 'vid-1',
     },

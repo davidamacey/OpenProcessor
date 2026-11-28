@@ -91,3 +91,15 @@ def test_every_library_title_starts_at_the_same_place_at_430(stub, page, app_url
     found = _title_boxes(stub, page, app_url, {'width': 430, 'height': 900})
     assert found['people']['x'] == 16
     _assert_one_edge(found)
+
+
+def test_the_photo_grid_lines_up_with_the_title_at_2560(stub, page, app_url):
+    # The title sits in the capped page shell; a grid that ignored the cap started left of it.
+    page.set_viewport_size({'width': 2560, 'height': 1000})
+    for path in (LIB, f'{LIB}/recent', f'{LIB}/albums/{PORTUGAL_ID}'):
+        _collections(stub)
+        page.goto(f'{app_url}{path}')
+        expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+        title_x = page.evaluate(TITLE_BOX)['x']
+        tile_x = page.get_by_test_id('photo-tile-box').first.bounding_box()['x']
+        assert abs(tile_x - title_x) <= 1, (path, title_x, tile_x)

@@ -12,6 +12,7 @@
    *   names, and a lazily loaded name-by-name mapping. Class ids never
    *   cross projects, so none is rendered.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import {
     canToggleSharing,
     mappingText,
@@ -44,18 +45,21 @@
         <span
           class="rounded border border-info-line bg-info-soft px-1.5 py-0.5 text-info-text"
           title="Promoted in project {model.project}"
-          data-testid="model-project-chip">from {projectName(model.project)}</span
+          data-testid="model-project-chip"
         >
+          from {projectName(model.project)}
+        </span>
         <span
           class="rounded border border-line-strong bg-surface-0 px-1.5 py-0.5 text-caption text-fg-2"
-          >shared</span
         >
+          shared
+        </span>
       </div>
     {:else if role === 'owner'}
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-fg-2" data-testid="model-sharing-state"
-          >{model.shared ? 'Shared with other projects' : 'Not shared'}</span
-        >
+        <span class="text-fg-2" data-testid="model-sharing-state">
+          {model.shared ? 'Shared with other projects' : 'Not shared'}
+        </span>
         {#if canToggleSharing(model)}
           <button
             type="button"
@@ -63,37 +67,41 @@
             data-testid="model-share-toggle-{model.name}"
             disabled={sharing.pending === model.name}
             onclick={() => onshare(model)}
-            >{model.shared ? 'Stop sharing' : 'Share with other projects'}</button
           >
+            {model.shared ? 'Stop sharing' : 'Share with other projects'}
+          </button>
         {/if}
       </div>
     {/if}
 
     {#if model.class_mapping}
       <div data-testid="model-class-mapping">
-        <span class="text-fg-2" data-testid="model-mapped-count"
-          >{mappingText(model.class_mapping)}</span
-        >
+        <span class="text-fg-2" data-testid="model-mapped-count">
+          {mappingText(model.class_mapping)}
+        </span>
         {#if model.class_mapping.unmapped.length}
-          <details class="mt-1" data-testid="model-unmapped">
-            <summary class="cursor-pointer text-warn-text"
-              >{unmappedText(model.class_mapping)}</summary
-            >
+          {@const unmappedLine = unmappedText(model.class_mapping)}
+          <Disclosure
+            data-testid="model-unmapped"
+            class="mt-1"
+            summaryClass="text-warn-text"
+          >
+            {#snippet summary()}{unmappedLine}{/snippet}
             <p class="mt-1 break-words text-fg-2" data-testid="model-unmapped-names">
               {model.class_mapping.unmapped.join(', ')}
             </p>
-          </details>
+          </Disclosure>
         {/if}
-        <details
-          class="mt-1"
+        <Disclosure
           data-testid="model-mapping-details"
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open)
               void sharing.loadMapping(model.name);
           }}
+          class="mt-1"
+          summaryClass="text-fg-2 hover:text-fg-1"
         >
-          <summary class="cursor-pointer text-fg-2 hover:text-fg-1">Class mapping</summary
-          >
+          {#snippet summary()}Class mapping{/snippet}
           {#if mappingState?.status === 'loading'}
             <p class="mt-1 text-fg-3">Loading…</p>
           {:else if mappingState?.status === 'error'}
@@ -114,12 +122,12 @@
                 {#each m.entries as e (e.model_id)}
                   <tr class="border-t border-line/60">
                     <td class="py-0.5 pr-2 text-fg-1">{e.model_name}</td>
-                    <td class="py-0.5 pr-2 {e.class_name ? 'text-fg-1' : 'text-fg-3'}"
-                      >{e.class_name ?? '—'}</td
-                    >
-                    <td class="py-0.5 text-fg-2"
-                      >{m.labels?.match?.[e.match] ?? e.match}</td
-                    >
+                    <td class="py-0.5 pr-2 {e.class_name ? 'text-fg-1' : 'text-fg-3'}">
+                      {e.class_name ?? '—'}
+                    </td>
+                    <td class="py-0.5 text-fg-2">
+                      {m.labels?.match?.[e.match] ?? e.match}
+                    </td>
                   </tr>
                 {/each}
               </tbody>
@@ -130,7 +138,7 @@
               </p>
             {/if}
           {/if}
-        </details>
+        </Disclosure>
       </div>
     {/if}
   </div>

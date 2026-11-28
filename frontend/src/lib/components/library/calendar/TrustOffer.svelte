@@ -32,29 +32,35 @@
       {#if trust.offer === 'disable'}
         <Button
           size="sm"
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           disabled={busy}
           data-testid="trust-turn-off"
-          onclick={onturnoff}>Turn this calendar off</Button
+          onclick={onturnoff}
         >
+          Turn this calendar off
+        </Button>
       {:else if trust.offer === 'auto_accept'}
         <Button
           size="sm"
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           icon="check"
           disabled={busy}
           data-testid="trust-accept"
-          onclick={onaccept}>Accept its matches for me</Button
+          onclick={onaccept}
         >
+          Accept its matches for me
+        </Button>
       {/if}
       <Button
         size="sm"
         variant="ghost"
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         disabled={busy}
         data-testid="trust-later"
-        onclick={onlater}>Not now</Button
+        onclick={onlater}
       >
+        Not now
+      </Button>
     </div>
   </div>
 {/if}

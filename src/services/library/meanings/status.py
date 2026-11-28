@@ -87,13 +87,13 @@ def reason_of(cur: Current) -> str:
     if cur.model is None:
         return 'Things are off: this library has no image model.'
     if not cur.on:
-        return "Things are off: no measured threshold for this library's image model."
+        return "Things are off: this library's image model has not been measured yet."
     missing = document.n_not_measured(cur.loaded.body, cur.model)
     if missing == 0:
         return "Things are measured for this library's image model."
     return (
-        f"Things are on for this library's image model; {missing} of {len(cur.loaded.body.meanings)} "
-        'use the general limit.'
+        f'Things are on. {missing} of {len(cur.loaded.body.meanings)} may be less exact: '
+        "this library's image model has not been measured for them yet."
     )
 
 

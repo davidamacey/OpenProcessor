@@ -80,9 +80,9 @@
       <ErrorState title="This did not load" error={loadError} onretry={() => attempt++} />
     {:else}
       <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
-        <Badge tone={ranking.state === 'on' ? 'success' : 'neutral'}
-          >{ranking.state_label}</Badge
-        >
+        <Badge tone={ranking.state === 'on' ? 'success' : 'neutral'}>
+          {ranking.state_label}
+        </Badge>
         {#if ranking.reason}
           <span data-testid="ranking-reason">{ranking.reason}</span>
         {/if}
@@ -96,31 +96,34 @@
         {#if ranking.state === 'offered'}
           <Button
             variant="primary"
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             loading={busy}
             data-testid="ranking-turn-on"
             onclick={() =>
               void act({ state: 'on', reset: false }, 'Memories now follow your choices')}
-            >Turn on</Button
           >
+            Turn on
+          </Button>
         {:else if ranking.state === 'on'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             loading={busy}
             data-testid="ranking-reset"
             onclick={() =>
               void act(
                 { state: 'off', reset: true },
                 'Memories are back to the default order',
-              )}>Reset</Button
+              )}
           >
+            Reset
+          </Button>
         {/if}
       </div>
       {#if ranking.n_decisions > 0}
         <details class="mt-3" data-testid="ranking-numbers">
-          <summary class="cursor-pointer text-meta text-fg-2 max-md:min-h-11"
-            >The numbers behind it</summary
-          >
+          <summary class="cursor-pointer text-meta text-fg-2 touch:min-h-11">
+            The numbers behind it
+          </summary>
           <dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-meta">
             {#each numbers(ranking) as n (n.label)}
               <dt class="text-fg-3">{n.label}</dt>

@@ -73,9 +73,9 @@
       <p class="min-w-0 flex-1 text-meta text-warn-text" data-testid="things-failed">
         {failure}
       </p>
-      <Button size="sm" variant="ghost" icon="refresh-cw" onclick={() => void load()}
-        >Retry</Button
-      >
+      <Button size="sm" variant="ghost" icon="refresh-cw" onclick={() => void load()}>
+        Retry
+      </Button>
     </div>
   {:else if shown.length === 0}
     <p class="text-body text-fg-3" data-testid="things-none">Nothing recognised</p>
@@ -84,17 +84,21 @@
       {#each shown as thing (thing.meaning_id)}
         <li class="flex items-center justify-between gap-2" data-testid="thing-match">
           <a
-            class="min-w-0 truncate py-0.5 text-body text-accent-text hover:underline max-md:py-2.5"
+            class="min-w-0 truncate py-0.5 text-body text-accent-text hover:underline touch:py-2.5"
             href={resolve(hrefOf(thing) as '/')}
-            title={thing.label}>{thing.label}</a
+            title={thing.label}
           >
+            {thing.label}
+          </a>
           <Button
             size="sm"
             variant="ghost"
             aria-label="Not this: {thing.label}"
             data-testid="thing-not-this"
-            onclick={() => void notThis(thing)}>Not this</Button
+            onclick={() => void notThis(thing)}
           >
+            Not this
+          </Button>
         </li>
       {/each}
     </ul>

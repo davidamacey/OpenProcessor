@@ -19,8 +19,10 @@
     <a
       class="btn btn-ghost btn-sm"
       href={resolve(projectHref('/identity_text') as '/')}
-      data-testid="group-back"><Icon name="arrow-left" size={16} />All groups</a
+      data-testid="group-back"
     >
+      <Icon name="arrow-left" size={16} />All groups
+    </a>
   </div>
   {#if sameTextAs}
     {#key sameTextAs}

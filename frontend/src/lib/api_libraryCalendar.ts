@@ -29,10 +29,12 @@ import type {
   JobRefWire,
   OAuthStart,
   SmartAlbum,
+  TimelinePhotos,
 } from '$contracts/ts/libraryWire';
 
 /** One page of events is at most this many. */
 export const EVENTS_PAGE_LIMIT = 48;
+export const EVENT_PHOTOS_LIMIT = 100;
 
 /** One page of album suggestions is at most this many. */
 export const ALBUMS_PAGE_LIMIT = 12;
@@ -192,6 +194,23 @@ export function getEvents(
 export function getEvent(eventId: string, signal?: AbortSignal): Promise<Event> {
   return apiFetch<Event>(
     `${scoped()}/library/events/${encodeURIComponent(eventId)}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/events/{event_id}/photos`: the visible photos of one event or trip, paged by the
+ *  served cursor. */
+export function getEventPhotos(
+  eventId: string,
+  query: { cursor: string | null },
+  signal?: AbortSignal,
+): Promise<TimelinePhotos> {
+  return apiFetch<TimelinePhotos>(
+    `${scoped()}/library/events/${encodeURIComponent(eventId)}/photos${qs({
+      ...query,
+      limit: EVENT_PHOTOS_LIMIT,
+    })}`,
     {},
     signal,
   );

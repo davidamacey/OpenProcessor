@@ -260,9 +260,9 @@
            "—" placeholder — showing one implied the profile reads text
            when it structurally doesn't. -->
         {#if slot.capabilities.text}
-          <span class="min-w-0 truncate text-fg-2" data-testid="slot-text-value"
-            >{box?.text ?? '—'}</span
-          >
+          <span class="min-w-0 truncate text-fg-2" data-testid="slot-text-value">
+            {box?.text ?? '—'}
+          </span>
         {/if}
         <span class="shrink-0 text-fg-3">
           {box?.score != null ? `${(box.score * 100).toFixed(0)}%` : '—'}

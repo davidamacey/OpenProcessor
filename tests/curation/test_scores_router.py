@@ -167,6 +167,7 @@ def test_coverage_of_an_empty_project_is_zero_not_a_division(
 
     coverage = app_client.get('/curation/projects/default/scores/coverage').json()['coverage']
     assert coverage['uniqueness'] == {
+        'label': 'Uniqueness',
         'field': 'uniqueness_score',
         'n_scored': 0,
         'total': 0,

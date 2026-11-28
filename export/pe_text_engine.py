@@ -128,7 +128,7 @@ def build_plan_bytes(onnx_path: Path, max_batch: int, workspace_bytes: int) -> b
     import tensorrt as trt
     from trt_utils import bake_fp16_onnx, create_explicit_network
 
-    fp16_onnx = bake_fp16_onnx(onnx_path)
+    fp16_onnx = bake_fp16_onnx(onnx_path, reuse=True)
     if fp16_onnx == onnx_path:
         raise RuntimeError('FP16 bake returned the FP32 graph; refusing an FP32 engine')
     logger_trt = trt.Logger(trt.Logger.WARNING)

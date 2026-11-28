@@ -132,9 +132,9 @@
       <code class="text-fg-1">{best.job_id}</code>
       <span class="text-fg-3">·</span>
       mAP50
-      <span class="text-fg-1 tabular-nums"
-        >{bestMapDisplay(best).value?.toFixed(3) ?? '—'}</span
-      >
+      <span class="text-fg-1 tabular-nums">
+        {bestMapDisplay(best).value?.toFixed(3) ?? '—'}
+      </span>
     </p>
   {/if}
 </section>

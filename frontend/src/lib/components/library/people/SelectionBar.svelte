@@ -46,15 +46,17 @@
     variant="ghost"
     icon="x"
     aria-label="Clear the selection"
-    class="max-md:min-h-11"
+    class="touch:min-h-11"
     data-testid="{testid}-clear"
     onclick={onclear}
   />
   <span
     class="text-body text-fg-1 tabular-nums"
     aria-live="polite"
-    data-testid="{testid}-count">{summary}</span
+    data-testid="{testid}-count"
   >
+    {summary}
+  </span>
   <span class="grow"></span>
   {#each acts as act (act.id)}
     <Button
@@ -64,9 +66,11 @@
       disabled={busy !== null || !!act.disabledReason}
       aria-label={act.label}
       title={act.disabledReason ?? act.title ?? act.label}
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       data-testid="{testid}-{act.id}"
-      onclick={() => onact(act.id)}><span class="max-md:hidden">{act.label}</span></Button
+      onclick={() => onact(act.id)}
     >
+      <span class="max-md:hidden">{act.label}</span>
+    </Button>
   {/each}
 </div>

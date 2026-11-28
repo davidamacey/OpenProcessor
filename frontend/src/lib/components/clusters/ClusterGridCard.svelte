@@ -71,34 +71,40 @@
     <div class="flex flex-col gap-1 p-3">
       <div class="flex items-baseline gap-2">
         {#if c.display_name_kind !== 'none'}
-          <span class="truncate text-body font-semibold" data-testid="cluster-name"
-            >{c.display_name}</span
-          >
+          <span class="truncate text-body font-semibold" data-testid="cluster-name">
+            {c.display_name}
+          </span>
         {:else}
-          <span class="truncate text-body font-semibold text-warn-text"
-            >Unlabeled <span title={c.uid} data-testid="cluster-uid">{numberText}</span
-            ></span
-          >
+          <span class="truncate text-body font-semibold text-warn-text">
+            Unlabeled <span title={c.uid} data-testid="cluster-uid">{numberText}</span>
+          </span>
         {/if}
         {#if c.display_name_kind !== 'none' && numberText}
           <span
             class="shrink-0 text-meta text-fg-3 tabular-nums"
             title={c.uid}
-            data-testid="cluster-uid">{numberText}</span
+            data-testid="cluster-uid"
           >
+            {numberText}
+          </span>
         {/if}
         <span class="grow"></span>
-        <span class="shrink-0 text-body text-fg-1 tabular-nums" data-testid="cluster-size"
-          >{c.size.toLocaleString()}</span
+        <span
+          class="shrink-0 text-body text-fg-1 tabular-nums"
+          data-testid="cluster-size"
         >
+          {c.size.toLocaleString()}
+        </span>
       </div>
       <p class="truncate text-meta text-fg-2" data-testid="cluster-meta">{metaLine}</p>
       {#if status}
         <span
           class="chip self-start {status.tone === 'warn' ? 'chip-warn' : 'chip-info'}"
           title={status.title}
-          data-testid="cluster-status">{status.label}</span
+          data-testid="cluster-status"
         >
+          {status.label}
+        </span>
       {/if}
     </div>
   </button>

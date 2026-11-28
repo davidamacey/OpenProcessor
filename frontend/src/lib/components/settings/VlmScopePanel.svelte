@@ -5,6 +5,7 @@
   validates and a refusal is shown as served.
 -->
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import { onMount } from 'svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { VlmPolicyEditor } from '$lib/labelConfirmation/vlmPolicyController.svelte';
@@ -123,9 +124,9 @@
               oninput={(e) => setNumber('conf_max', e)}
               data-testid="vlm-knob-conf_max"
             />
-            <span class="text-fg-3"
-              >Crops the detector is at least this sure of are skipped.</span
-            >
+            <span class="text-fg-3">
+              Crops the detector is at least this sure of are skipped.
+            </span>
           </label>
         {/if}
         {#if knobs.includes('per_cluster')}
@@ -215,31 +216,33 @@
         {/each}
         {#if editor.conflict}
           <div class="mt-2 flex gap-2">
-            <button type="button" class="btn" onclick={() => void editor.reload()}
-              >Reload</button
-            >
-            <button type="button" class="btn" onclick={() => void editor.keepMyEdits()}
-              >Keep my edits</button
-            >
+            <button type="button" class="btn" onclick={() => void editor.reload()}>
+              Reload
+            </button>
+            <button type="button" class="btn" onclick={() => void editor.keepMyEdits()}>
+              Keep my edits
+            </button>
           </div>
         {/if}
       </div>
     {/if}
 
     <div class="flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         disabled={!editor.dirty || editor.saving || editor.revision == null}
+        disabledReason={editor.saving
+          ? 'Saving is in progress.'
+          : 'There are no changes to save.'}
         onclick={() => void editor.save()}
         data-testid="vlm-scope-save"
       >
         {editor.saving ? 'Saving…' : 'Save scope'}
-      </button>
+      </Button>
       {#if editor.saved}
-        <span class="text-meta text-success-text" data-testid="vlm-scope-saved"
-          >Saved.</span
-        >
+        <span class="text-meta text-success-text" data-testid="vlm-scope-saved">
+          Saved.
+        </span>
       {/if}
     </div>
   {/if}

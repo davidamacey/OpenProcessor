@@ -36,8 +36,9 @@ describe('ClassSplitTable', () => {
     const rows = [...target.querySelectorAll('tbody tr')];
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).toContain((1200).toLocaleString());
-    expect(rows[0]!.className).not.toContain('bg-danger/10');
-    expect(rows[1]!.className).toContain('bg-danger/10');
+    expect(rows[0]!.querySelector('[data-missing]')).toBeNull();
+    expect(rows[1]!.querySelector('[data-missing]')).not.toBeNull();
+    expect(rows[1]!.querySelector('.text-danger-text')).not.toBeNull();
     expect(target.firstElementChild!.className).toContain('max-h-64');
   });
 });

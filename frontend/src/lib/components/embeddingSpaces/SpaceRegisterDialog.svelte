@@ -77,8 +77,9 @@
       Size
       <select class="input input-sm" bind:value={dim} data-testid="register-dim">
         <option value="">Native ({picked.native_dim})</option>
-        {#each picked.matryoshka_dims as d (d)}<option value={String(d)}>{d}</option
-          >{/each}
+        {#each picked.matryoshka_dims as d (d)}<option value={String(d)}>
+            {d}
+          </option>{/each}
       </select>
     </label>
   {/if}

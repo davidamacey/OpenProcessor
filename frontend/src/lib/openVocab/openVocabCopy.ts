@@ -6,8 +6,7 @@ import type { ActivePanelCopy } from '$components/config/ConfigActivePanel.svelt
 
 export const OPEN_VOCAB_ACTIVE_COPY: ActivePanelCopy = {
   title: 'Active open-vocabulary set',
-  noneText: 'off: no open-vocabulary set is active',
-  noneEnvText: 'None: no open-vocabulary set is active',
+  noneText: 'No open-vocabulary set is active',
   appliedColumn: 'Set',
   // The served `applied[]` carries pack, profile and vlm refs only.
   appliedRef: 'profile',

@@ -1,7 +1,7 @@
 /**
  * `/models` VLM rows: one `kind: 'vlm'` row per registered endpoint,
  * the row name is the endpoint name, the served resolved model, the status
- * through the served registry labels (raw when unlabeled), the served
+ * in the served words, the served
  * "active" chip, no Unload (`unloadable: false`), and a link to Settings →
  * Models only when the registry is served. The old "the VLM is an external
  * service" copy is gone.
@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import ModelsPage from './+page.svelte';
-import { vlmAvailability, vlmStatusLabels } from '$lib/vlm/vlmAvailability.svelte';
+import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
 import { listFixture } from '$lib/test/fixtures/vlm';
 
 const VLM_ROW = {
@@ -48,7 +48,6 @@ const q = (id: string) => target.querySelector<HTMLElement>(`[data-testid="${id}
 
 beforeEach(() => {
   vlmAvailability.reset();
-  vlmStatusLabels.status = null;
   registryServed = true;
   vi.stubGlobal(
     'fetch',
@@ -65,6 +64,7 @@ beforeEach(() => {
               name: 'local_vlm',
               friendly_name: 'local_vlm',
               status: 'ready',
+              status_label: 'Ready',
               model: 'example/vision-7b',
               endpoint: 'http://vlm.internal:8000/v1',
               active: true,
@@ -75,6 +75,7 @@ beforeEach(() => {
               name: 'cloud_vlm',
               friendly_name: 'cloud_vlm',
               status: 'unprobed',
+              status_label: 'Not yet tested',
               model: null,
               endpoint: 'https://api.example.com/v1',
               active: false,
@@ -85,6 +86,7 @@ beforeEach(() => {
               name: 'odd_vlm',
               friendly_name: 'odd_vlm',
               status: 'future_status',
+              status_label: 'Something else',
               model: 'x',
               endpoint: null,
               active: false,
@@ -118,7 +120,7 @@ async function render(): Promise<void> {
 
 const card = (name: string) =>
   [...target.querySelectorAll('li')].find((li) =>
-    li.querySelector('p > code')?.textContent?.startsWith(name),
+    li.querySelector('h2')?.textContent?.trim().startsWith(name),
   )!;
 
 describe('/models VLM rows', () => {
@@ -138,13 +140,13 @@ describe('/models VLM rows', () => {
     ).toBe('—');
   });
 
-  it('names the status through the served labels, raw when unlabeled', async () => {
+  it('names the status with the words the server serves', async () => {
     await render();
     const pill = (n: string) =>
       card(n).querySelector('[data-testid="model-status-pill"]')?.textContent?.trim();
     expect(pill('local_vlm')).toBe('Ready');
-    expect(pill('cloud_vlm')).toBe('Not probed yet');
-    expect(pill('odd_vlm')).toBe('future_status');
+    expect(pill('cloud_vlm')).toBe('Not yet tested');
+    expect(pill('odd_vlm')).toBe('Something else');
   });
 
   it('shows the active chip only for the served active endpoint, and no Unload', async () => {
@@ -158,7 +160,7 @@ describe('/models VLM rows', () => {
     expect(target.textContent).not.toContain('Unload');
   });
 
-  it('links to Settings → Models when the registry is served', async () => {
+  it('links to Models and VLM settings when the registry is served', async () => {
     await render();
     expect(
       card('local_vlm')
@@ -176,6 +178,6 @@ describe('/models VLM rows', () => {
   it('no longer calls the VLM an external service', async () => {
     await render();
     expect(target.textContent).not.toContain('the VLM is an external service');
-    expect(target.textContent).toContain('Settings → Models');
+    expect(target.textContent).toContain('Models and VLM settings');
   });
 });

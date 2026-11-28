@@ -159,7 +159,7 @@ describe('/settings/models', () => {
     expect(q('vlm-health')?.textContent).toContain('reachable');
     expect(q('vlm-health')?.textContent).toContain('example/vision-7b');
     expect(document.querySelectorAll('[data-testid="vlm-endpoint-row"]')).toHaveLength(3);
-    expect(q('model-choice-row')?.textContent).toContain('Chosen per run');
+    expect(q('model-choice-row')?.closest('tr')?.textContent).toContain('Chosen per run');
   });
 
   it('Activate here on an external endpoint shows the warning and sends the ack only when checked', async () => {
@@ -167,7 +167,7 @@ describe('/settings/models', () => {
     await vi.waitFor(() => expect(q('vlm-endpoints')).not.toBeNull());
     document
       .querySelector<HTMLElement>(
-        '[data-testid="vlm-endpoint-row"][data-name="cloud_vlm"] [data-testid="vlm-activate"]',
+        'tr:has([data-testid="vlm-endpoint-row"][data-name="cloud_vlm"]) [data-testid="vlm-activate"]',
       )!
       .click();
     flushSync();
@@ -187,7 +187,7 @@ describe('/settings/models', () => {
     await vi.waitFor(() => expect(q('vlm-endpoints')).not.toBeNull());
     document
       .querySelector<HTMLElement>(
-        '[data-testid="vlm-endpoint-row"][data-name="cloud_vlm"] [data-testid="vlm-activate"]',
+        'tr:has([data-testid="vlm-endpoint-row"][data-name="cloud_vlm"]) [data-testid="vlm-activate"]',
       )!
       .click();
     flushSync();
@@ -207,7 +207,7 @@ describe('/settings/models', () => {
     await vi.waitFor(() => expect(q('vlm-endpoints')).not.toBeNull());
     document
       .querySelector<HTMLElement>(
-        '[data-testid="vlm-endpoint-row"][data-name="local_vlm"] [data-testid="vlm-delete"]',
+        'tr:has([data-testid="vlm-endpoint-row"][data-name="local_vlm"]) [data-testid="vlm-delete"]',
       )!
       .click();
     flushSync();

@@ -127,18 +127,19 @@
             <div class="flex gap-2">
               <Button
                 size="sm"
-                class="max-md:min-h-11"
+                class="touch:min-h-11"
                 icon="plus"
                 loading={answering.has(a.smart_album_id)}
                 data-testid="suggestion-make"
                 onclick={() =>
                   void answer(a, saveCalendarAlbum, `Album "${a.title}" made`)}
-                >Make album</Button
               >
+                Make album
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                class="max-md:min-h-11"
+                class="touch:min-h-11"
                 disabled={answering.has(a.smart_album_id)}
                 data-testid="suggestion-later"
                 onclick={() =>
@@ -146,8 +147,10 @@
                     a,
                     dismissCalendarAlbum,
                     `"${a.title}" will not be suggested`,
-                  )}>Not now</Button
+                  )}
               >
+                Not now
+              </Button>
             </div>
           </li>
         {/each}
@@ -157,8 +160,10 @@
           <Button
             loading={more}
             data-testid="suggestions-more"
-            onclick={() => void load(true)}>Show more</Button
+            onclick={() => void load(true)}
           >
+            Show more
+          </Button>
         </div>
       {/if}
     {/if}

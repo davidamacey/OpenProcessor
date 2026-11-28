@@ -5,7 +5,8 @@
 ``inspect().active_queues()`` (Celery docs, "Inspecting workers",
 https://docs.celeryq.dev/en/stable/userguide/workers.html#inspecting-workers, timeout 1 s). The
 capabilities are the ``worker_capabilities`` row the worker wrote at start (the cards it sees, as
-UUIDs) joined with ``gpu_devices`` for the host card numbers the API reasons in.
+UUIDs) joined with the worker host's own ``gpu_devices`` rows for the host card numbers the API
+reasons in.
 
 A worker row has no heartbeat while the worker idles (the pool child that wrote it exits after
 each run), so "fresh" means the row belongs to a host that has a live consumer now, not that its
@@ -19,7 +20,7 @@ from typing import Any
 
 import redis
 from kombu.exceptions import KombuError
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 
 from src.clients import task_queue
 from src.config.env import env_str
@@ -69,12 +70,14 @@ async def read_trainer_gpu_order(queue: str = TaskQueues.GPU_TRAIN) -> list[int]
     except BROKER_ERRORS:
         return None
     rows = [r for r in await _capabilities(queue) if r.host in hosts]
-    uuids = sorted({u for r in rows for u in r.capabilities.get('gpu_uuids') or []})
+    cards = sorted({(u, r.host) for r in rows for u in r.capabilities.get('gpu_uuids') or []})
     if not rows:
         return None
     async with async_session_factory()() as session, deployment_tx(session, 'trainer gpu order'):
         found = await session.execute(
-            select(GpuDevice.nvml_index).where(GpuDevice.gpu_uuid.in_(uuids))
+            select(GpuDevice.nvml_index).where(
+                tuple_(GpuDevice.gpu_uuid, GpuDevice.host).in_(cards)
+            )
         )
         positions = list(found.scalars())
     order = parse_order(env_str('OP_TRAIN_GPU_ORDER'))

@@ -84,9 +84,9 @@
         bind:value={description}
         data-testid="album-description"
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >Optional. Shown under the name.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        Optional. Shown under the name.
+      </span>
     </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Photo order</span>

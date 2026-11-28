@@ -13,8 +13,8 @@
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d
 #
-# The image is pinned by the index digest of v1.24.1-p1 (docker buildx imagetools inspect
-# edoburu/pgbouncer:v1.24.1-p1); re-run that and update both tag and digest to upgrade.
+# The image is pinned by the index digest of v1.26.1-p0 (docker buildx imagetools inspect
+# edoburu/pgbouncer:v1.26.1-p0); re-run that and update both tag and digest to upgrade.
 
 x-pooled-db: &pooled-db
   - OP_DB_HOST=pgbouncer
@@ -29,7 +29,7 @@ x-pooled: &pooled
 
 services:
   pgbouncer:
-    image: ${OP_PGBOUNCER_IMAGE:-edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e}
+    image: ${OP_PGBOUNCER_IMAGE:-edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624}
     logging:
       driver: json-file
       options:

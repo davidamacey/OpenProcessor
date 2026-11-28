@@ -71,8 +71,8 @@
   onapply={() => void apply()}
   {onclose}
 >
-  <label class="text-meta text-fg-2"
-    >Latitude and longitude
+  <label class="text-meta text-fg-2">
+    Latitude and longitude
     <input
       class="input mt-1 w-full tabular-nums"
       type="text"
@@ -96,8 +96,8 @@
       ? 'Enter a latitude from -90 to 90 and a longitude from -180 to 180, like 38.7223, -9.1393.'
       : 'Decimal degrees, latitude first. You can paste them from a map.'}
   </p>
-  <label class="text-meta text-fg-2"
-    >Altitude in metres (optional)
+  <label class="text-meta text-fg-2">
+    Altitude in metres (optional)
     <input
       class="input mt-1 w-full tabular-nums"
       type="text"

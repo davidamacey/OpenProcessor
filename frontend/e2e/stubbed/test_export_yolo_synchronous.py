@@ -1,10 +1,10 @@
 """Regression coverage for two live /export bugs found by the
 train-smoke UI smoke test (artifacts_local/cw-live/train-smoke/):
 
-1. After a successful export, the "frozen multi-class export" card and
-   the three registry download buttons (class_registry.json/data.yaml/
-   manifest.json) stayed on "No frozen multi-class export yet" /
-   disabled until the operator clicked Refresh — the page never
+1. After a successful export, the three download buttons (Class list,
+   Dataset description, Contents: class_registry.json/data.yaml/
+   manifest.json) stayed on "Nothing to download until a training set
+   has been exported." until the operator clicked Refresh — the page never
    reloaded `hasMulticlassExport` (from `GET {API_PREFIX}/export/datasets`)
    after `runExport()` resolved.
 
@@ -146,7 +146,7 @@ def test_export_completes_without_polling_and_refreshes_registry_buttons(stub, p
     stub.on('POST', r'/export/yolo$', export_yolo_handler)
 
     page.goto(f'{app_url}/p/default/export')
-    page.get_by_text('No frozen multi-class export yet').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('export-no-downloads').wait_for(timeout=ACTION_TIMEOUT_MS)
 
     export_button = page.get_by_role('button', name='Export', exact=True)
     export_button.wait_for(timeout=ACTION_TIMEOUT_MS)
@@ -163,13 +163,11 @@ def test_export_completes_without_polling_and_refreshes_registry_buttons(stub, p
 
     # Bug 1: registry buttons + banner must reflect the just-finished
     # export without the operator clicking Refresh.
-    page.wait_for_selector(
-        'text=No frozen multi-class export yet', state='detached', timeout=ACTION_TIMEOUT_MS
-    )
-    registry_button = page.get_by_role('button', name='manifest.json')
+    page.get_by_test_id('export-no-downloads').wait_for(state='detached', timeout=ACTION_TIMEOUT_MS)
+    registry_button = page.get_by_test_id('export-downloads').get_by_role('button', name='Contents')
     registry_button.wait_for(timeout=ACTION_TIMEOUT_MS)
     assert registry_button.is_enabled(), (
-        'manifest.json download must be enabled once GET /export/datasets reports a current yolo export'
+        'the manifest.json download must be offered once GET /export/datasets reports a current yolo export'
     )
     assert export_datasets_calls[-1] and len(export_datasets_calls) >= 2, (
         'runExport() must re-fetch GET /export/datasets after a successful export, not just on initial load'

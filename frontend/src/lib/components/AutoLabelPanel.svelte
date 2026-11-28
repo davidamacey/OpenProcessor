@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /*
    * Auto-label control panel.
    *
@@ -20,6 +21,7 @@
    * "Recluster now" is the same one-click, whole-dataset run it has
    * always been.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import AssistScopeBar from './AssistScopeBar.svelte';
   import { createAutoLabelController } from '$lib/autoLabelController.svelte';
   import { createAssistScope } from '$lib/assistScope.svelte';
@@ -239,9 +241,9 @@
           {job.status.replaceAll('_', ' ')}
         </span>
         {#if isPaused && job.pause_reason}
-          <span class="text-fg-2" data-testid="auto-label-pause-reason"
-            >{job.pause_reason.replaceAll('_', ' ')}</span
-          >
+          <span class="text-fg-2" data-testid="auto-label-pause-reason">
+            {job.pause_reason.replaceAll('_', ' ')}
+          </span>
         {/if}
         {#if isLive}
           <span class="text-fg-2">{STAGE_LABEL[job.stage] ?? job.stage}</span>
@@ -313,10 +315,11 @@
           </div>
         {/if}
         {#if job.result?.stages}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer text-fg-2 hover:text-fg-1">
-              Last run summary
-            </summary>
+          <Disclosure
+            class="text-meta text-fg-2"
+            summaryClass="text-fg-2 hover:text-fg-1"
+          >
+            {#snippet summary()}Last run summary{/snippet}
             <!-- D5 (visual audit 2026-09-24): a per-stage table of the
                  served result instead of a raw JSON dump; the JSON stays
                  one click away for the nested details. -->
@@ -346,27 +349,30 @@
                     <td class="py-1 text-fg-2">
                       {#if row.reason}<span class="mr-2">{row.reason}</span>{/if}
                       {#each row.fields as f (f.name)}
-                        <span class="mr-2 inline-block text-caption"
-                          ><span class="text-fg-3">{f.name}</span> {f.value}</span
-                        >
+                        <span class="mr-2 inline-block text-caption">
+                          <span class="text-fg-3">{f.name}</span>
+                          {f.value}
+                        </span>
                       {/each}
                     </td>
                   </tr>
                 {/each}
               </tbody>
             </table>
-            <details class="mt-2">
-              <summary class="cursor-pointer text-caption text-fg-3 hover:text-fg-2">
-                Raw JSON
-              </summary>
-              <pre
-                class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2">{JSON.stringify(
-                  job.result,
-                  null,
-                  2,
-                )}</pre>
-            </details>
-          </details>
+            <Disclosure
+              class="mt-2"
+              summaryClass="text-caption text-fg-3 hover:text-fg-2"
+            >
+              {#snippet summary()}Raw JSON{/snippet}
+              <ScrollRegion
+                tag="pre"
+                label="Raw JSON result"
+                class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2"
+              >
+                {JSON.stringify(job.result, null, 2)}
+              </ScrollRegion>
+            </Disclosure>
+          </Disclosure>
         {/if}
       {/if}
     </div>

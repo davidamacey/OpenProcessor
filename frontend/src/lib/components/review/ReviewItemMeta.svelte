@@ -101,11 +101,11 @@
       {current.display_name}
     {:else if current.display_name}
       <span class="italic text-fg-2">{current.display_name}</span>
-      <span class="text-caption text-fg-3"
-        >({current.display_name_kind === 'detector'
+      <span class="text-caption text-fg-3">
+        ({current.display_name_kind === 'detector'
           ? "detector's label, not classed yet"
-          : 'proposed, not classed yet'})</span
-      >
+          : 'proposed, not classed yet'})
+      </span>
     {:else}
       <span class="italic text-fg-3">{NO_CLASS_YET}</span>
     {/if}
@@ -123,9 +123,9 @@
     {#if current.vlm_raw_class}
       <span class="ml-1 text-caption text-fg-3">— VLM said: {current.vlm_raw_class}</span>
     {:else if current.vlm_class_empty_reason}
-      <span class="ml-1 text-caption text-warn-text"
-        >— {vlmEmptyReasonText(current.vlm_class_empty_reason)}</span
-      >
+      <span class="ml-1 text-caption text-warn-text">
+        — {vlmEmptyReasonText(current.vlm_class_empty_reason)}
+      </span>
     {/if}
   </dd>
 
@@ -248,9 +248,9 @@
            rather than its own row (DQ-M5 height budget, see
            the Detector score/Confidence row's comment above). -->
       {#if current.class_confidence != null}
-        <span class="text-caption text-fg-3"
-          >({(current.class_confidence * 100).toFixed(0)}%)</span
-        >
+        <span class="text-caption text-fg-3">
+          ({(current.class_confidence * 100).toFixed(0)}%)
+        </span>
       {/if}
     </dd>
   {/if}

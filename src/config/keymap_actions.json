@@ -15,6 +15,19 @@
       "alt+arrowleft", "alt+arrowright"
     ]
   },
+  "groups": [
+    {"id": "cancel", "label": "Cancel or close"},
+    {"id": "skip", "label": "Skip"},
+    {"id": "undo", "label": "Undo"},
+    {"id": "confirm", "label": "Confirm"},
+    {"id": "discard", "label": "Discard"},
+    {"id": "keep", "label": "Keep my label"},
+    {"id": "reject", "label": "Reject"},
+    {"id": "ignore", "label": "Ignore"},
+    {"id": "prev", "label": "Previous item"},
+    {"id": "next", "label": "Next item"},
+    {"id": "nudge", "label": "Move the box"}
+  ],
   "contexts": [
     {"id": "global", "label": "Everywhere", "description": "Active on every page.", "includes": [], "class_hotkeys_live": true},
     {"id": "review", "label": "Review", "description": "Scan mode in the Review view, with the Workspace keys.", "includes": ["global", "workspace"], "class_hotkeys_live": true},

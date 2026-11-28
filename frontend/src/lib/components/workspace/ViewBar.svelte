@@ -24,7 +24,7 @@
 </script>
 
 <div
-  class="flex items-center gap-2 border-b border-line px-4 py-1.5"
+  class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-1.5"
   data-testid="view-bar"
 >
   <button

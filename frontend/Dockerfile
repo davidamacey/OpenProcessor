@@ -2,7 +2,7 @@
 # The bundle is architecture-independent static files, so build it once on
 # the native build platform; only the nginx stage below is per-arch. This
 # keeps a multi-arch (amd64 + arm64) build from running npm under emulation.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94 AS builder
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -21,7 +21,7 @@ RUN npm run build
 # Runtime: nginx as a non-root user (uid 101) listening on 8080.
 # Pinned to an exact patch + Alpine tag (not a floating minor) so a base
 # rebuild never silently changes what's shipped; Dependabot bumps this.
-FROM nginxinc/nginx-unprivileged:1.31.2-alpine3.23@sha256:6320020c7da8714feab524e02c08c5a1958675c4e68700e93a2fd8970b065786
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 USER root
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or

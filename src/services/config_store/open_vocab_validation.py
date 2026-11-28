@@ -224,7 +224,13 @@ async def _check_segmenter(
 ) -> list[ValidationIssue]:
     severity = 'error' if for_activation else 'warning'
     if not env_str('OP_SEGMENTER_URL'):
-        return [_issue('segmenter_not_configured', severity, 'OP_SEGMENTER_URL is not configured')]
+        return [
+            _issue(
+                'segmenter_not_configured',
+                severity,
+                'No segmenter is set up, so tests and passes cannot run. Ask whoever runs this installation to set one up.',
+            )
+        ]
     if segmenter_health is None:
         return []
     try:

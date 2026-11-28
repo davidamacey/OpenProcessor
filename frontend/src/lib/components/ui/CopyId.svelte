@@ -2,7 +2,9 @@
   /**
    * Where an id lives (UX rule 3.2): never in the visible text, only behind a small info button
    * that opens a tooltip panel with the id and a Copy button. `what` names the id in words
-   * ("Project address", "Metadata reader version").
+   * ("Project address", "Metadata reader version"). The button's accessible name carries the id
+   * itself ("Show Project address: street-cars"), so a column of them reads as different buttons
+   * to a screen reader; the tooltip stays the short "Show: <what>".
    */
   import Button from './Button.svelte';
   import Popover from './Popover.svelte';
@@ -31,7 +33,7 @@
     <button
       type="button"
       class="btn-ghost btn-sm btn-icon"
-      aria-label="Show: {what}"
+      aria-label="Show {what}: {value}"
       title="Show: {what}"
       data-testid="copy-id-open"
       {...attrs}
@@ -41,9 +43,12 @@
   {/snippet}
   <p class="mb-1 text-meta text-fg-2">{what}</p>
   <div class="flex items-center gap-2">
-    <code class="min-w-0 flex-1 text-meta break-all text-fg-1" data-testid="copy-id-value"
-      >{value}</code
+    <code
+      class="min-w-0 flex-1 text-meta break-all text-fg-1"
+      data-testid="copy-id-value"
     >
+      {value}
+    </code>
     <Button
       size="sm"
       icon="copy"

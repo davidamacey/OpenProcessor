@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   /**
@@ -13,7 +14,7 @@
    */
   import { onMount, onDestroy } from 'svelte';
   import { createBakeoffController } from '$lib/bakeoff/bakeoffController.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { metricLabel } from '$lib/bakeoff/view';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
   import DatasetPicker from '$components/bakeoff/DatasetPicker.svelte';
@@ -62,7 +63,7 @@
 
 <svelte:head><title>Bake-off · Cropwright</title></svelte:head>
 
-<PageShell width="wide">
+<PageShell>
   <PageHeader
     title="Bake-off: model comparison"
     description="Score trained models and baselines on frozen test splits, per class, in the on-demand evaluator. Classes a model does not cover are shown, not hidden."
@@ -103,9 +104,10 @@
       </label>
       {#if activeProfile}
         <span class="text-meta text-fg-3" data-testid="profile-summary">
-          {activeProfile.description}{activeProfile.description ? ' · ' : ''}ranked by
-          {metricLabel(activeProfile.rank_metric)} · op conf {activeProfile.op_conf} · op IoU
-          {activeProfile.op_iou} · {activeProfile.imgsz}px
+          {activeProfile.description}{activeProfile.description ? ' · ' : ''}Ranked by
+          {metricLabel(activeProfile.rank_metric)} · a detection counts at confidence {activeProfile.op_conf}
+          · boxes must overlap by {activeProfile.op_iou} · images resized to {activeProfile.imgsz}
+          px
           {#if activeProfile.class_filter.length}
             · classes: {activeProfile.class_filter.join(', ')}{/if}
         </span>
@@ -152,10 +154,12 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         disabled={!canRun || s.submitting}
+        disabledReason={s.submitting
+          ? 'A comparison is being started.'
+          : 'Select at least one dataset and one model.'}
         onclick={() => {
           s.runError = null;
           confirming = true;
@@ -163,10 +167,11 @@
         data-testid="run-open"
       >
         Run comparison
-      </button>
+      </Button>
       {#if !canRun}
-        <span class="text-meta text-fg-3">Select at least one dataset and one model.</span
-        >
+        <span class="text-meta text-fg-3">
+          Select at least one dataset and one model.
+        </span>
       {/if}
     </div>
   </section>
@@ -192,7 +197,7 @@
     />
   {/if}
 
-  <div class="grid grid-cols-[220px_minmax(0,1fr)] gap-6">
+  <div class="grid grid-cols-1 gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
     <aside>
       <h2 class="mb-2 text-body font-medium text-fg-2">Previous runs</h2>
       <ul class="space-y-1" data-testid="runs-list">
@@ -217,7 +222,7 @@
                   ? ` · ${r.profile}`
                   : ''}
               </div>
-              <div class="text-caption text-fg-3">{formatTimestamp(r.started_at)}</div>
+              <div class="text-caption text-fg-3">{formatInstant(r.started_at)}</div>
             </button>
           </li>
         {:else}
@@ -254,8 +259,9 @@
                   ? 'bg-surface-3 text-fg-1'
                   : 'bg-surface-1 text-fg-2 hover:bg-surface-2'}"
                 onclick={() => void controller.setViewDataset(id)}
-                >{datasetName(id)}</button
               >
+                {datasetName(id)}
+              </button>
             {/each}
           </div>
         {/if}

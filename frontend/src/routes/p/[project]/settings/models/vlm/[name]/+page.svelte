@@ -27,6 +27,7 @@
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { setCrumbName } from '$stores/crumbName.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import type { VlmEndpointDoc } from '$lib/types_vlm';
 
@@ -47,6 +48,10 @@
   });
 
   /** What the form shows: a revision being viewed, else the draft. */
+  $effect(() => {
+    if (ed.doc) setCrumbName(page.url.pathname, ed.doc.display_name);
+  });
+
   const shownDoc = $derived<VlmEndpointDoc | null>(ed.viewing ?? ed.doc);
   const shown = $derived(ed.viewing ? ed.viewing.body : ed.draftBody);
   const shownReport = $derived(ed.viewing ? ed.viewing.validation : ed.report);
@@ -82,29 +87,32 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title={endpointName}>
+  <PageHeader title={ed.doc?.display_name ?? endpointName}>
     {#snippet meta()}
       {#if ed.doc}
         {@const d = ed.doc}
         <span class="text-body text-fg-2" data-testid="config-meta">
-          {d.source}{d.revision != null ? ` · revision ${d.revision}` : ''}{d.read_only
-            ? ' · read-only'
-            : ''}
+          {ed.list?.labels.source[d.source] ?? d.source}{d.revision != null
+            ? ` · revision ${d.revision}`
+            : ''}{d.read_only ? ' · read-only' : ''}
         </span>
         {#if activeHere}
           <span
             class="rounded border border-success/40 bg-success/10 px-1.5 text-meta text-success-text"
-            data-testid="vlm-active-here">active in this project</span
+            data-testid="vlm-active-here"
           >
+            active in this project
+          </span>
         {/if}
         {#each d.active_in ?? [] as slug (slug)}
-          <code class="rounded border border-line-strong px-1.5 text-meta text-fg-2"
-            >{slug}</code
-          >
+          <code class="rounded border border-line-strong px-1.5 text-meta text-fg-2">
+            {slug}
+          </code>
         {/each}
         {#if d.cloned_from}
-          <span class="text-meta text-fg-3">cloned from <code>{d.cloned_from}</code></span
-          >
+          <span class="text-meta text-fg-3">
+            cloned from <code>{d.cloned_from}</code>
+          </span>
         {/if}
       {/if}
     {/snippet}
@@ -156,8 +164,10 @@
                 onclick={() => {
                   cloner.clearClone();
                   cloning = true;
-                }}>Clone to edit</button
+                }}
               >
+                Clone to edit
+              </button>
             </div>
           {/if}
 
@@ -194,6 +204,7 @@
             list={ed.list}
             catalog={ed.catalog}
             readonly={!ed.editable}
+            apiKeyLabel={shownDoc?.api_key_label}
             onchange={(field, value) => ed.setField(field, value)}
           />
         </section>
@@ -218,20 +229,22 @@
                       disabled={ed.checks.testing}
                       data-testid="vlm-test-connection"
                       onclick={() => void ed.testConnection()}
-                      >{ed.checks.testing ? 'Testing…' : 'Test connection'}</button
                     >
+                      {ed.checks.testing ? 'Testing…' : 'Test connection'}
+                    </button>
                     <button
                       type="button"
                       class="btn btn-sm"
                       disabled={ed.probing}
                       data-testid="vlm-probe-saved"
                       onclick={() => void ed.probeSaved()}
-                      >{ed.probing ? 'Probing…' : 'Probe saved'}</button
                     >
+                      {ed.probing ? 'Testing…' : 'Test saved endpoint'}
+                    </button>
                   </div>
                   <p class="text-meta text-fg-3">
-                    Test connection probes the draft; Probe saved probes the saved
-                    endpoint.
+                    Test connection tries the settings in the form; Test saved endpoint
+                    tries the endpoint as it is saved.
                   </p>
                   {#if ed.checks.testError}
                     <p class="text-meta text-danger-text" data-testid="vlm-test-error">

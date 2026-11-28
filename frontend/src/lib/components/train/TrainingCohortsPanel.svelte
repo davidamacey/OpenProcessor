@@ -36,7 +36,7 @@
   });
 
   const columns = $derived<Column<CohortRow>[]>([
-    { id: 'class', label: 'Class', value: (r) => r.class_name },
+    { id: 'class', label: 'Class', value: (r) => r.display_name },
     // What is still detector-only comes first: it is what the user labels next.
     ...[...(ctl.summary?.cohorts ?? [])]
       .sort((a, b) => Number(b.id === UNDECIDED_ID) - Number(a.id === UNDECIDED_ID))
@@ -44,7 +44,8 @@
         id: c.id,
         label: `${c.label} (${formatTotal(c.total, c.total_capped, c.total_unknown)})`,
         title: c.description,
-        align: 'right' as const,
+        numeric: true,
+        acts: true,
         value: (r: CohortRow) =>
           r.counts_unknown.includes(c.id)
             ? Number.MAX_SAFE_INTEGER
@@ -89,8 +90,10 @@
       size="sm"
       icon="refresh-cw"
       onclick={() => void ctl.load()}
-      loading={ctl.loading}>Refresh</Button
+      loading={ctl.loading}
     >
+      Refresh counts
+    </Button>
   </header>
 
   <div class="p-4">
@@ -119,13 +122,14 @@
       >
         {#snippet cell(row, col)}
           {#if col.id === 'class'}
-            <span class="text-fg-1">{row.class_name}</span>
+            <span class="text-fg-1" title={row.class_name}>{row.display_name}</span>
             {#if row.kind === 'detector'}
               <span
                 class="ml-1 text-caption text-fg-3"
                 title="A label the detector named that the registry has no class for"
-                >detector label</span
               >
+                detector label
+              </span>
             {/if}
           {:else}
             {@const column = ctl.summary!.cohorts.find((c) => c.id === col.id)!}
@@ -135,15 +139,18 @@
                 type="button"
                 class="link-cell"
                 onclick={() => void ctl.openPreview(row, column)}
-                aria-label="Preview {text} {column.label} for {row.class_name}"
-                >{text}</button
+                aria-label="Preview {text} {column.label} for {row.display_name}"
               >
+                {text}
+              </button>
             {:else}
               <span
                 class={!unknown(row, col.id) && row.counts[col.id] === 0
                   ? 'text-fg-3'
-                  : 'text-fg-1'}>{text}</span
+                  : 'text-fg-1'}
               >
+                {text}
+              </span>
             {/if}
           {/if}
         {/snippet}
@@ -164,7 +171,7 @@
 
 {#if picked}
   <Drawer
-    label="{picked.column.label}: {picked.row.class_name}"
+    label="{picked.column.label}: {picked.row.display_name}"
     side="right"
     widthClass="w-[40rem]"
     onclose={ctl.closePreview}

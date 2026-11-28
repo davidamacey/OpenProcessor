@@ -9,7 +9,7 @@
    */
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import { formatLatencyMs } from '$lib/format/latency';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { VlmProbeResult } from '$lib/types_vlm';
 
   interface Props {
@@ -29,22 +29,22 @@
       class="rounded border px-1.5 py-0.5 {probe.ok
         ? 'border-success/40 bg-success/10 text-success-text'
         : 'border-danger/40 bg-danger/10 text-danger-text'}"
-      data-testid="vlm-probe-ok">{probe.ok ? 'probe ok' : 'probe failed'}</span
+      data-testid="vlm-probe-ok"
     >
-    <span class="text-fg-3" title={probe.probed_at}
-      >probed {formatTimestamp(probe.probed_at)}</span
-    >
+      {probe.ok ? 'probe ok' : 'probe failed'}
+    </span>
+    <span class="text-fg-3" title={probe.probed_at}>
+      probed {formatInstant(probe.probed_at)}
+    </span>
   </div>
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5">
     <dt class="text-fg-3">Latency</dt>
     <dd class="tabular-nums">{formatLatencyMs(probe.latency_ms)}</dd>
     <dt class="text-fg-3">Models listed</dt>
     <dd class="break-all">
-      <code
-        >{(probe.models_listed ?? []).length > 0
-          ? probe.models_listed!.join(', ')
-          : '—'}</code
-      >
+      <code>
+        {(probe.models_listed ?? []).length > 0 ? probe.models_listed!.join(', ') : '—'}
+      </code>
     </dd>
     <dt class="text-fg-3">Configured model listed</dt>
     <dd>{yn(probe.model_listed)}</dd>

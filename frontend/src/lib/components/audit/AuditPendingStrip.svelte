@@ -51,8 +51,10 @@
     <a
       class="btn btn-primary"
       href={resolve(projectHref(`/workspace${reviewSearch({ queue: 'audit' })}`))}
-      data-testid="audit-open-queue">Label them in Review</a
+      data-testid="audit-open-queue"
     >
+      Label them in Review
+    </a>
   </div>
   {#if error}
     <p class="text-meta text-danger-text">{error}</p>
@@ -77,8 +79,10 @@
       <a
         class="link-meta"
         href={resolve(projectHref('/workspace?view=detections&queue=audit'))}
-        data-testid="audit-see-all">See all {plural(pending, 'waiting crop')}</a
+        data-testid="audit-see-all"
       >
+        See all {plural(pending, 'waiting crop')}
+      </a>
     {/if}
   {/if}
 </section>

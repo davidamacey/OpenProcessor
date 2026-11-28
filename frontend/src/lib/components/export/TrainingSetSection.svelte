@@ -123,12 +123,13 @@
           icon="undo-2"
           loading={undoing}
           disabled={!canUndo}
-          title={canUndo
-            ? 'Undo the last remove or restore on this page'
-            : 'There is nothing to undo from this page yet.'}
+          disabledReason="There is nothing to undo from this page yet."
+          title="Undo the last remove or restore on this page"
           data-testid="training-set-undo"
-          onclick={() => void undo()}>Undo</Button
+          onclick={() => void undo()}
         >
+          Undo
+        </Button>
       </div>
       <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <TrainingSetList

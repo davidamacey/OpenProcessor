@@ -63,9 +63,9 @@
           onclick={() => view.toggleValidated(true)}
         >
           validated
-          <span class="ml-1 text-fg-2 tabular-nums"
-            >{facets.validation.validated.toLocaleString()}</span
-          >
+          <span class="ml-1 text-fg-2 tabular-nums">
+            {facets.validation.validated.toLocaleString()}
+          </span>
         </button>
         <button
           type="button"
@@ -75,9 +75,9 @@
           onclick={() => view.toggleValidated(false)}
         >
           not validated
-          <span class="ml-1 text-fg-2 tabular-nums"
-            >{facets.validation.unvalidated.toLocaleString()}</span
-          >
+          <span class="ml-1 text-fg-2 tabular-nums">
+            {facets.validation.unvalidated.toLocaleString()}
+          </span>
         </button>
       </div>
 

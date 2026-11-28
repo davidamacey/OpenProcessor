@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * Contender picker for `/bakeoff`: finished training runs (with the
@@ -108,9 +109,9 @@
           />
           <span class="text-fg-1">{t.display_name}</span>
           {#if t.model_family || t.model_size}
-            <span class="rounded bg-accent-soft px-1 text-caption text-accent-text"
-              >{t.model_family ?? ''}{t.model_size ?? ''}</span
-            >
+            <span class="rounded bg-accent-soft px-1 text-caption text-accent-text">
+              {t.model_family ?? ''}{t.model_size ?? ''}
+            </span>
           {/if}
           <span class="text-caption text-fg-3">{t.imgsz}px</span>
           <span class="text-caption text-fg-3">
@@ -142,8 +143,9 @@
                 <span
                   class="ml-1 rounded bg-danger-soft px-1 text-danger-text"
                   data-testid="overlap-warning"
-                  >overlap: {formatOverlap(f.train_test_overlap)}</span
                 >
+                  overlap: {formatOverlap(f.train_test_overlap)}
+                </span>
               {/if}
             {/if}
           </div>
@@ -183,62 +185,61 @@
       {#each customRefs as c, i (i)}
         <div class="flex items-center gap-1.5 px-1 py-1 text-meta">
           <span class="text-fg-1">{c.display_name ?? c.name}</span>
-          <span class="rounded bg-surface-2 px-1 text-caption text-fg-2">{c.backend}</span
-          >
+          <span class="rounded bg-surface-2 px-1 text-caption text-fg-2">
+            {c.backend}
+          </span>
           <button
             type="button"
             class="text-caption text-fg-3 hover:text-fg-2"
-            onclick={() => onRemoveCustom(i)}>remove</button
+            onclick={() => onRemoveCustom(i)}
           >
+            remove
+          </button>
         </div>
       {/each}
     </div>
   {/if}
 
-  <details class="rounded border border-line px-2 py-1 text-meta">
-    <summary class="cursor-pointer text-fg-2">Add a custom model</summary>
+  <Disclosure
+    class="rounded border border-line px-2 py-1 text-meta"
+    summaryClass="text-fg-2"
+  >
+    {#snippet summary()}Add a custom model{/snippet}
     <div class="mt-2 grid grid-cols-2 gap-2">
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Name</span>
-        <input class="input-sm" bind:value={cName} /></label
-      >
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Backend</span>
-        <input class="input-sm" bind:value={cBackend} /></label
-      >
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Weights path (evaluator)</span>
-        <input class="input-sm" bind:value={cWeights} /></label
-      >
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Served model name</span>
-        <input class="input-sm" bind:value={cTriton} /></label
-      >
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Image size</span>
-        <input
-          class="input-sm"
-          type="number"
-          min="32"
-          step="32"
-          bind:value={cImgsz}
-        /></label
-      >
-      <label class="flex flex-col gap-0.5"
-        ><span class="text-fg-3">Display name</span>
-        <input class="input-sm" bind:value={cDisplay} /></label
-      >
-      <label class="col-span-2 flex flex-col gap-0.5"
-        ><span class="text-fg-3"
-          >Class map (JSON, model class id → eval class name; empty = match by name)</span
-        >
-        <textarea class="input-sm font-mono" rows="2" bind:value={cClassMap}
-        ></textarea></label
-      >
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Name</span>
+        <input class="input-sm" bind:value={cName} />
+      </label>
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Backend</span>
+        <input class="input-sm" bind:value={cBackend} />
+      </label>
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Weights path (evaluator)</span>
+        <input class="input-sm" bind:value={cWeights} />
+      </label>
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Served model name</span>
+        <input class="input-sm" bind:value={cTriton} />
+      </label>
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Image size</span>
+        <input class="input-sm" type="number" min="32" step="32" bind:value={cImgsz} />
+      </label>
+      <label class="flex flex-col gap-0.5">
+        <span class="text-fg-3">Display name</span>
+        <input class="input-sm" bind:value={cDisplay} />
+      </label>
+      <label class="col-span-2 flex flex-col gap-0.5">
+        <span class="text-fg-3">
+          Class map (JSON, model class id → eval class name; empty = match by name)
+        </span>
+        <textarea class="input-sm font-mono" rows="2" bind:value={cClassMap}></textarea>
+      </label>
     </div>
     {#if customError}<p class="mt-1 text-danger-text">{customError}</p>{/if}
     <button type="button" class="btn mt-2" onclick={addCustom}>Add</button>
-  </details>
+  </Disclosure>
 </div>
 
 <style>

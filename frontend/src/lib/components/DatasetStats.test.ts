@@ -10,6 +10,7 @@
  * `stats` frames directly instead of standing up a real EventSource.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatInstant } from '$lib/format/date';
 import { mount, unmount, flushSync } from 'svelte';
 import type { DatasetStats as DatasetStatsType } from '$lib/api_stats';
 import { datasetStatsFixture } from '$lib/test/fixtures/datasetStats';
@@ -136,7 +137,7 @@ describe('DatasetStats', () => {
     );
     flushSync();
 
-    expect(target.textContent).toContain('2026-10-01 12:34:56 UTC');
+    expect(target.textContent).toContain(formatInstant('2026-10-01T12:34:56+00:00'));
   });
 
   it('#36 item 2 (D1): renders unlabeled.vlm_no_class in the Unlabeled block', () => {

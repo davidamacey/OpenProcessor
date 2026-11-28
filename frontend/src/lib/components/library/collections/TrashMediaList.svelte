@@ -34,7 +34,7 @@
     <li>
       <button
         type="button"
-        class="flex w-full items-center gap-3 rounded-card border border-line bg-surface-1 px-3 py-2 text-left hover:bg-surface-2 max-md:min-h-11 {on
+        class="flex w-full items-center gap-3 rounded-card border border-line bg-surface-1 px-3 py-2 text-left hover:bg-surface-2 touch:min-h-11 {on
           ? 'border-accent'
           : ''}"
         aria-pressed={on}
@@ -50,9 +50,9 @@
           <span class="block truncate text-body text-fg-1">{r.file_name}</span>
           <span class="block truncate text-meta text-fg-2">{detail(r)}</span>
         </span>
-        <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="days-left"
-          >{plural(r.days_left, 'day')} left</span
-        >
+        <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="days-left">
+          {plural(r.days_left, 'day')} left
+        </span>
       </button>
     </li>
   {/each}

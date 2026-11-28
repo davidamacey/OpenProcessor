@@ -3,7 +3,7 @@
    * What is active for a preset kind, as served: one line per axis (a cluster profile has two),
    * or the one deployment-wide serving profile. Reads only; the write is the activate dialog.
    */
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { PresetActive } from '$lib/presets/presetActive.svelte';
 
   interface Props {
@@ -30,14 +30,14 @@
             <code>{e.name}</code>
             <span class="text-meta text-fg-2 tabular-nums">r{e.revision}</span>
             {#if e.activated_at}
-              <span class="text-meta text-fg-3"
-                >since {formatTimestamp(e.activated_at)}</span
-              >
+              <span class="text-meta text-fg-3">
+                since {formatInstant(e.activated_at)}
+              </span>
             {/if}
           {:else}
-            <span class="text-fg-2"
-              >{e.state === 'off' ? 'turned off' : 'nothing active'}</span
-            >
+            <span class="text-fg-2">
+              {e.state === 'off' ? 'turned off' : 'nothing active'}
+            </span>
           {/if}
         </li>
       {/each}

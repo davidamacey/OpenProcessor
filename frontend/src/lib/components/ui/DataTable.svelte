@@ -4,8 +4,17 @@
     label: string;
     /** The sort key; a column without it is not sortable. */
     value?: (row: R) => number | string;
-    align?: 'left' | 'right';
+    /** A number column: right-aligned with tabular figures, so digits line up; sorts largest first. */
+    numeric?: boolean;
+    /** The full text of a long cell: the cell is then cut with an ellipsis and shows this as its tooltip. */
+    full?: (row: R) => string;
     title?: string;
+    /**
+     * The column holds the row's own acts (buttons, a menu). A table with such a column stacks
+     * below `md`: each row becomes a block, each cell labelled by its column, so no act sits off
+     * the edge of a phone screen.
+     */
+    acts?: boolean;
   }
 </script>
 
@@ -17,8 +26,15 @@
    * caller's. Every sortable header shows a sort cue (the arrow of the current sort, a
    * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
    * wide matrix never widens the page; below `md` the first column stays pinned while the rest
-   * scrolls, and a fade at the right edge says there is more. Right-aligned (numeric) columns
-   * use tabular figures so digits line up.
+   * scrolls, and a fade at the right edge says there is more (at any width: a tablet or a page with a
+   * sidebar holds a wide table too). A `numeric` column is right-aligned
+   * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
+   * below `md` instead (one block per row, cells labelled by their column, no height cap, so a
+   * phone scrolls the page and not a box inside it).
+   *
+   * `serverSort` hands the order to the caller (a list the server sorts): the rows render as
+   * given, a header click calls `onSort` and `aria-sort` follows `applied`. Without it the table
+   * sorts the loaded rows itself.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
@@ -32,6 +48,15 @@
     /** Height cap of the scrolling frame, a Tailwind class. */
     maxHeightClass?: string;
     initialSort?: { column: string; dir: 'asc' | 'desc' };
+    /** The caller sorts: `applied` is the order the rows arrive in, `sortable` says which headers
+     *  are buttons, `onSort` asks for another order (the caller reloads `rows`). */
+    serverSort?: {
+      applied: { column: string; dir: 'asc' | 'desc' } | null;
+      sortable: (column: Column<T>) => boolean;
+      onSort: (column: Column<T>) => void;
+    };
+    /** A `data-testid` for each body row, for a test or a stub to find one row. */
+    rowTestId?: (row: T) => string;
   }
   let {
     columns,
@@ -41,6 +66,8 @@
     cell,
     maxHeightClass = 'max-h-[60vh]',
     initialSort,
+    serverSort,
+    rowTestId,
   }: Props = $props();
 
   // The starting sort only; the user's clicks own it afterwards.
@@ -48,9 +75,14 @@
     untrack(() => initialSort) ?? null,
   );
 
+  // The order the header shows: the caller's when it sorts, else this table's own.
+  const active = $derived(serverSort ? serverSort.applied : sort);
+  const sortable = (col: Column<T>): boolean =>
+    serverSort ? serverSort.sortable(col) : !!col.value;
+
   const sorted = $derived.by(() => {
     const col = columns.find((c) => c.id === sort?.column);
-    if (!col?.value || !sort) return rows;
+    if (serverSort || !col?.value || !sort) return rows;
     const value = col.value;
     const sign = sort.dir === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
@@ -82,57 +114,76 @@
     return () => watch.disconnect();
   });
 
+  const stacked = $derived(columns.some((c) => c.acts));
   const PINNED_HEAD = 'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-2';
   const PINNED_CELL =
     'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-1 max-md:group-hover:bg-surface-2';
+  // Stacked below md: every table part is a block, the header is read out but not drawn (the
+  // sort buttons are a desktop act), and a cell prints its column label before its value.
+  const STACK_HEAD = 'max-md:sr-only';
+  const STACK_ROW = 'max-md:block max-md:py-1.5';
+  const STACK_CELL =
+    'max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:before:text-meta max-md:before:text-fg-2 max-md:before:content-[attr(data-label)]';
 
   function toggle(col: Column<T>): void {
+    if (serverSort) {
+      if (serverSort.sortable(col)) serverSort.onSort(col);
+      return;
+    }
     if (!col.value) return;
     sort =
       sort?.column === col.id
         ? { column: col.id, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
-        : { column: col.id, dir: col.align === 'right' ? 'desc' : 'asc' };
+        : { column: col.id, dir: col.numeric ? 'desc' : 'asc' };
   }
   const ariaSort = (col: Column<T>) =>
-    sort?.column === col.id
-      ? sort.dir === 'asc'
+    active?.column === col.id
+      ? active.dir === 'asc'
         ? 'ascending'
         : 'descending'
-      : col.value
+      : sortable(col)
         ? 'none'
         : undefined;
 </script>
 
-<div class="relative">
+<div class="relative min-w-0">
   <div
     bind:this={frame}
-    class="overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
+    class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
+      ? 'max-md:max-h-none'
+      : ''}"
     data-testid="data-table"
     onscroll={measure}
   >
-    <table class="w-full border-collapse text-body" aria-label={label}>
-      <thead class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2">
+    <table
+      class="w-full border-collapse text-body {stacked ? 'max-md:block' : ''}"
+      aria-label={label}
+    >
+      <thead
+        class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2 {stacked
+          ? STACK_HEAD
+          : ''}"
+      >
         <tr>
           {#each columns as col, i (col.id)}
             <th
               scope="col"
-              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.align ===
-              'right'
+              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.numeric
                 ? 'text-right tabular-nums'
-                : 'text-left'} {i === 0 ? PINNED_HEAD : ''}"
+                : 'text-left'} {i === 0 && !stacked ? PINNED_HEAD : ''}"
               aria-sort={ariaSort(col)}
               title={col.title}
             >
-              {#if col.value}
+              {#if sortable(col)}
                 <button
                   type="button"
                   class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1"
                   onclick={() => toggle(col)}
                 >
                   {col.label}
-                  {#if sort?.column === col.id}
+                  {#if active?.column === col.id}
                     <Icon
-                      name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
+                      name={active.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
                       size={12}
                     />
                   {:else}
@@ -146,14 +197,23 @@
           {/each}
         </tr>
       </thead>
-      <tbody>
+      <tbody class={stacked ? 'max-md:block' : ''}>
         {#each sorted as row (rowKey(row))}
-          <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
+          <tr
+            class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
+              ? STACK_ROW
+              : ''}"
+            data-testid={rowTestId?.(row)}
+          >
             {#each columns as col, i (col.id)}
               <td
-                class="px-3 py-1 {col.align === 'right'
-                  ? 'text-right tabular-nums'
-                  : ''} {i === 0 ? PINNED_CELL : ''}"
+                class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {col.full
+                  ? 'max-w-64 truncate'
+                  : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
+                  ? STACK_CELL
+                  : ''}"
+                data-label={stacked && !col.acts ? col.label : undefined}
+                title={col.full?.(row)}
               >
                 {@render cell(row, col)}
               </td>
@@ -165,7 +225,7 @@
   </div>
   {#if moreRight}
     <div
-      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1 md:hidden"
+      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1"
       aria-hidden="true"
       data-testid="data-table-fade"
     ></div>

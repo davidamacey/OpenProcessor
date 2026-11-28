@@ -19,6 +19,7 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _research_seed import make_profile, make_project
 
 from src.db.queries.keyset import before_clause, before_segments
 from src.db.queries.library_filter import (
@@ -33,7 +34,7 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.domain.library_filter import LibraryFilterSpec, parse_bucket
-from src.services.library import query
+from src.services.library import query, timeline
 from src.services.library.tiles import TILES_SQL
 
 
@@ -56,9 +57,10 @@ def _built(
     order: str = 'taken',
     buckets: str | None = None,
     max_key: int | None = None,
+    scope: LibraryScope | None = None,
     **f: Any,
 ) -> query.BuiltList:
-    scope = LibraryScope(project_id=project, location_policy='store')
+    scope = scope or LibraryScope(project_id=project, location_policy='store')
     spec = query.ListSpec(
         LibraryFilterSpec(**f),
         order,
@@ -135,6 +137,30 @@ def _bounds(p: Any, _mid: int) -> Statement:
     }
 
 
+def _event_count(p: Any, _mid: int) -> Statement:
+    built = _built(p, event=(str(seed.EVENT_ID),))
+    return capped_count_sql(built.where, cap_param='cap'), {**built.params, 'cap': 10_001}
+
+
+def _hidden_low_quality(buckets: str | None) -> Maker:
+    """The summary's grouped count while ``hide_low_quality`` is on: the default list (``timeline.defaulted``),
+    whole or its ``undated`` bucket, counted as ``query.count`` does."""
+
+    def make(p: Any, _mid: int) -> Statement:
+        scope = LibraryScope(
+            project_id=p, location_policy='store', blur_max=seed.BLUR_MAX, hide_low_quality=True
+        )
+        plain = timeline.defaulted(scope, LibraryFilterSpec())
+        built = query.build(
+            scope,
+            query.ListSpec(plain, buckets=None if buckets is None else (parse_bucket(buckets),)),
+        )
+        sql = capped_count_sql(built.where, cap_param='cap', joins=built.joins)
+        return sql, {**built.params, 'cap': 10_001}
+
+    return make
+
+
 def _summary(p: Any, _mid: int) -> Statement:
     return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
 
@@ -197,6 +223,10 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
     ('grouped buckets', 'ix_photo_state_favourite', _grouped),
     ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),
     ('summary buckets', 'sum_timeline', _summary),
+    ('photos of one event', 'ix_photo_state_taken', _page(event=(str(seed.EVENT_ID),))),
+    ('count of one event', 'ix_membership_state_weight', _event_count),
+    ('count with low quality hidden', 'ix_photo_state_added', _hidden_low_quality(None)),
+    ('undated count with low quality hidden', 'ix_photo_state_taken', _hidden_low_quality('undated')),
     ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
     ('year facet', 'ix_photo_state_favourite', _facet('year')),
     # a facet whose rows are few (classes, keywords) may be read from its own side, each photo
@@ -222,6 +252,7 @@ def planner(pg):
             project = row[0]
         else:
             project = seed.seed_library_query(conn)
+            seed.events_and_sharpness(conn, project)
         keys = [
             r[0]
             for r in conn.execute(
@@ -269,3 +300,58 @@ def test_a_page_of_tiles_reads_photo_state_by_its_key(planner) -> None:
     plan = explain(conn, _tiles(keys)(project, 0))
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+
+
+_RUN = (
+    'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, algorithm_version, '
+    'profile_config_id, profile_revision, finished_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '
+    "CASE WHEN %s = 'building' THEN NULL ELSE now() END) RETURNING id"
+)
+
+
+def _stack_world(conn: Any, project: Any, keys: list[int]) -> None:
+    """The current image run of ``project``, twenty superseded ones and another project's current
+    run, each holding every key as a dedup member: a walk of the runs of the index shows."""
+    other = make_project(conn, 'tiles-other')
+    runs = [(project, 'current')] + [(project, 'superseded')] * 20 + [(other, 'current')]
+    profiles = {p: make_profile(conn, p, 'near_dup_profile') for p in (project, other)}
+    for owner, status in runs:
+        run = conn.execute(
+            _RUN,
+            (
+                owner,
+                'image',
+                'full',
+                status,
+                '{}',
+                'pe@abc:pe_embedding',
+                'nd-1',
+                *profiles[owner],
+                status,
+            ),
+        ).fetchone()[0]
+        group = conn.execute(
+            'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+            "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', gen_random_uuid(), "
+            '%s, %s, 1, 1) RETURNING id',
+            (run, keys[0], len(keys)),
+        ).fetchone()[0]
+        conn.execute(
+            'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+            "cosine_to_rep) SELECT %s, 'dedup', k, %s, k = %s, 1 FROM unnest(%s::bigint[]) k",
+            (run, group, keys[0], keys),
+        )
+    conn.execute('ANALYZE near_dup_runs, near_dup_groups, near_dup_members')
+
+
+def test_a_tile_finds_its_stack_by_the_run_of_the_index(planner) -> None:
+    """The stack lookup is an index condition on ``run_id`` of ``near_dup_members``: a qual the planner
+    holds leaky (a subquery) cannot be one under row-level security, and the index is then walked for
+    every run of every project, once per tile."""
+    conn, project, keys = planner
+    _stack_world(conn, project, keys)
+    plan = explain(conn, _tiles(keys)(project, 0))
+    members = [line for line in plan.splitlines() if 'near_dup_members' in line]
+    assert members, plan
+    index_cond = [line for line in plan.splitlines() if 'Index Cond' in line and 'run_id' in line]
+    assert index_cond, plan

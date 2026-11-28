@@ -14,19 +14,19 @@ path = "src/main.rs"
 
 [dependencies]
 bytes = { workspace = true }
-clap = { version = "=4.6.8", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
 crc32fast = { workspace = true }
 gpu_frame = { path = "../gpu_frame" }
 http-body-util = "=0.1.5"
-hyper = { version = "=1.12.0", features = ["http1", "server"] }
+hyper = { version = "=1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 # The host route's formats other than JPEG (plan 17 section 3, "Other host formats"): only the
 # decoders whose output equals Pillow 13.0.0's on the corpus (tests/golden_host.rs).
 image = { workspace = true, features = ["bmp", "gif", "ico", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 # Little CMS 2.19 (the version Pillow 13.0.0 bundles) built from the crate's vendored source for
 # the colour step (plan 17 section 3, "Colour").
-lcms2 = { version = "=6.2.0", features = ["static"] }
+lcms2 = { version = "=6.3.0", features = ["static"] }
 # HEIC and HEIF photos (`host/heic.rs`): the Rust binding of the shared libheif (LGPL-3.0, linked
 # dynamically so a user can replace it; ATTRIBUTION.md). `v1_17` is the lowest libheif the code
 # needs; the image carries 1.23.x and a development host may carry 1.17.
@@ -46,7 +46,7 @@ prost = { workspace = true }
 rustix = { workspace = true, features = ["fs"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = "=0.11.1"
+sha2 = "=0.11.2"
 # The photo placeholder (`branches/derivatives.rs`): Evan Wallace's ThumbHash encoder, the reference
 # implementation's own Rust port (MIT; https://evanw.github.io/thumbhash/).
 thumbhash = "=0.1.0"
@@ -67,9 +67,9 @@ turbojpeg = { workspace = true, features = ["cmake", "require-simd"] }
 turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
-base64 = "=0.22.1"
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 http = "=1.5.0"
-hyper = { version = "=1.12.0", features = ["client", "http2"] }
+hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
 tempfile = { workspace = true }

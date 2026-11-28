@@ -4,7 +4,7 @@
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
   import type { CropMetaLoader } from '$lib/cropMeta/cropMetaLoader.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   let {
     crop,
@@ -100,9 +100,9 @@
   {#if crop.updated_at}
     <div>
       <span class="text-fg-3">updated:</span>
-      <span class="tabular-nums" title={crop.updated_at}
-        >{formatTimestamp(crop.updated_at)}</span
-      >
+      <span class="tabular-nums" title={crop.updated_at}>
+        {formatInstant(crop.updated_at)}
+      </span>
     </div>
   {/if}
   <div>

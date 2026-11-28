@@ -18,6 +18,7 @@ function cls(id: number, over: Partial<RegistryClass> = {}): RegistryClass {
   return {
     id,
     name: `widget_${id}`,
+    display_name: `Widget ${id}`,
     group: null,
     count: 0,
     validated_count: 0,

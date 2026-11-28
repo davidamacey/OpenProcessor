@@ -142,9 +142,11 @@ describe('ProfileTestPanel', () => {
   it('cannot run without a crop id', () => {
     serve(() => json(regionTestResponseFixture()));
     render();
-    expect((q('test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     type('profile-test-crop-id', 'c_1');
-    expect((q('test-run') as HTMLButtonElement).disabled).toBe(false);
+    expect((q('test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('read-only profiles only offer the saved source', () => {

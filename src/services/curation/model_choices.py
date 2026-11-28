@@ -16,6 +16,7 @@ from src.config import get_curation_config
 from src.config.env import env_optional_str, env_str
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
+from src.domain.display_names import model_display_name
 from src.services.curation.ingest_detector import IngestProfiles, project_ingest_profiles
 
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 
 def _choice(value: str) -> dict[str, str]:
-    return {'id': value, 'label': value}
+    return {'id': value, 'label': model_display_name(value)}
 
 
 def _row(
@@ -38,12 +39,14 @@ def _row(
     reason: str | None = None,
     choices: list[str] | None = None,
     dims: int | None = None,
+    current_label: str | None = None,
 ) -> dict[str, Any]:
     return {
         'role': role,
         'label': label,
         'scope': scope,
         'current': current,
+        'current_label': current_label or (model_display_name(current) if current else None),
         'dims': dims,
         'choices': [_choice(c) for c in (choices or [])],
         'settable': settable,
@@ -65,8 +68,8 @@ def _ingest_row(
             'config_store',
             current,
             settable=True,
-            settable_via='POST /ingest_profiles/{name}/activate',
-            reason=f'Set by the active ingest profile {ingest.ref[0]!r}; the environment is overridden.',
+            settable_via='Activate an ingest profile on Settings, Ingest policy',
+            reason=f'Set by the active ingest profile {ingest.ref[0]!r}.',
         )
     return _row(
         role,
@@ -75,7 +78,7 @@ def _ingest_row(
         current,
         settable=False,
         settable_via=env_name,
-        reason='Ingest detectors are deployment configuration; changing one needs a restart.',
+        reason='Ingest detectors belong to the installation; changing one needs a restart.',
     )
 
 
@@ -84,7 +87,7 @@ def _later_detector_rows(
 ) -> list[dict[str, Any]]:
     """One row per detector after the first; a single empty row when there is none, so the
     table always shows where a second detector would be set."""
-    env_name = 'OP_INGEST_SECONDARY_DETECTOR_MODEL (restart)'
+    env_name = 'Set when this installation is configured; a restart applies it'
     if not later:
         return [
             _ingest_row(
@@ -142,7 +145,8 @@ def _vlm_rows() -> list[dict[str, Any]]:
             'config_store',
             active.name if active else None,
             settable=True,
-            settable_via='POST /vlm/endpoints/{name}/activate, ?vlm= per run',
+            settable_via='Activate an endpoint on Settings, Models and VLM, or pick one for a single run',
+            current_label=active.display_name if active else None,
             choices=endpoints,
         ),
         _row(
@@ -151,7 +155,7 @@ def _vlm_rows() -> list[dict[str, Any]]:
             'deployment',
             served.get('catalog_id'),
             settable=bool(status['configured']),
-            settable_via='POST /vlm/local/select, then the host command it returns',
+            settable_via='Pick a model on Settings, Models and VLM; the model service then needs a restart on the host',
             reason=(
                 None if status['configured'] else 'This deployment has no in-compose VLM to switch.'
             ),
@@ -181,7 +185,7 @@ def build_model_choices(
             'per_request',
             TritonModelConfig.YOLO_MODEL,
             settable=True,
-            settable_via='?model_name= on /detect and /detect/batch',
+            settable_via='Chosen by the caller for each request',
             choices=detector_ids,
         ),
         _ingest_row(
@@ -189,7 +193,7 @@ def build_model_choices(
             'Item detector (ingest)',
             primary.detector_model or primary.name,
             ingest,
-            'OP_INGEST_PRIMARY_DETECTOR_MODEL (restart)',
+            'Set when this installation is configured; a restart applies it',
         ),
         *_later_detector_rows(later, ingest),
         _row(
@@ -198,7 +202,7 @@ def build_model_choices(
             'region_profile',
             profile.detector_model if profile is not None else None,
             settable=True,
-            settable_via='PUT /region_profiles/{name} detector_model',
+            settable_via='Set in the region profile on Settings, Region profiles',
             choices=detector_ids,
         ),
         _row(
@@ -207,8 +211,8 @@ def build_model_choices(
             'deployment',
             profile.segmenter_name if profile is not None else None,
             settable=False,
-            settable_via='OP_SEGMENTER_URL / OP_SEGMENTER_URLS (the prompt is per profile)',
-            reason='One segmenter service backs the deployment; its prompt is set per profile.',
+            settable_via='Set when this software is installed; the prompt is set per region profile',
+            reason='One segmenter service backs this installation; its prompt is set per profile.',
         ),
         _row(
             'region_ocr',
@@ -216,7 +220,7 @@ def build_model_choices(
             'region_profile',
             profile.ocr_rec_model if profile is not None else None,
             settable=True,
-            settable_via='PUT /region_profiles/{name} ocr_rec_model',
+            settable_via='Set in the region profile on Settings, Region profiles',
             choices=ocr_rec_ids,
         ),
         *_vlm_rows(),
@@ -228,8 +232,8 @@ def build_model_choices(
             settable=False,
             dims=config.encoder_embedding_dim,
             reason=(
-                'Changing it changes vector dimensions and needs a full re-index and '
-                're-cluster (future work).'
+                'Changing it changes the vector size, so every photo would have to be '
+                'indexed and clustered again. This cannot be changed here.'
             ),
         ),
         _row(
@@ -240,7 +244,8 @@ def build_model_choices(
             settable=False,
             dims=config.embedding_dim,
             reason=(
-                'Changing it changes vector dimensions and needs a full re-index (future work).'
+                'Changing it changes the vector size, so every photo would have to be '
+                'indexed again. This cannot be changed here.'
             ),
         ),
         _row(
@@ -250,10 +255,16 @@ def build_model_choices(
             f'{TritonModelConfig.FACE_DETECT_MODEL} + {TritonModelConfig.ARCFACE_MODEL}'
             if faces_enabled()
             else None,
+            current_label=(
+                f'{model_display_name(TritonModelConfig.FACE_DETECT_MODEL)} + '
+                f'{model_display_name(TritonModelConfig.ARCFACE_MODEL)}'
+            )
+            if faces_enabled()
+            else None,
             settable=False,
             reason='Faces run a fixed detection + recognition pipeline.'
             if faces_enabled()
-            else 'Face models are off (OP_FACES_ENABLED=false).',
+            else 'Face models are switched off for this installation.',
         ),
         _row(
             'training_size',
@@ -261,7 +272,7 @@ def build_model_choices(
             'per_run',
             None,
             settable=True,
-            settable_via='POST /train/start model_size; GET /train/profiles',
+            settable_via='Chosen when you start a training run on Train',
             choices=sizes,
         ),
         _row(
@@ -270,7 +281,7 @@ def build_model_choices(
             'per_run',
             None,
             settable=True,
-            settable_via='POST /bakeoff/run models[]',
+            settable_via='Chosen when you start a comparison on Bake-off',
             choices=promoted_ids,
         ),
     ]

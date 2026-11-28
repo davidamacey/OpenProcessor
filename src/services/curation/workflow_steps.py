@@ -23,7 +23,7 @@ from src.db.repos.review_counts import has_probe_predictions, tab_totals
 from src.db.session import project_tx
 from src.domain import job_states as js
 from src.domain.class_hotkeys import free_letters
-from src.schemas.curation.workflow_steps import WorkflowStep, WorkflowSteps
+from src.schemas.curation.workflow_steps import DetailLink, WorkflowStep, WorkflowSteps
 from src.services.classes.registry import keymap_letters
 from src.services.clustering.assign import serving_partition_id
 from src.services.clustering.partitions import list_partitions
@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
 
 ITEM_LEVEL: Final = 'class'
+CHECK_MACHINE_QUERY: Final = 'queue=check_machine'
 SEEDED_CLASS_GROUPS: Final = frozenset(
     {DETECTOR_CLASS_GROUP, REGION_CLASS_GROUP, OPEN_VOCAB_CLASS_GROUP}
 )
@@ -125,15 +126,21 @@ def _label_step(f: WorkflowFacts) -> WorkflowStep:
         floor = 'There are no classes to label.'
     queue = review_tabs.QUEUE_LABELS['check_machine'][0]
     unchecked = f.machine_labels_unchecked
+    verb = 'is' if unchecked == 1 else 'are'
     noun = 'machine label' if unchecked == 1 else 'machine labels'
-    waiting = f'{unchecked:,} {noun} to check in {queue}. ' if unchecked else ''
+    waiting = f'{unchecked:,} {noun} {verb} waiting in the {queue} queue. ' if unchecked else ''
     return WorkflowStep(
         id='label',
         label='Label enough examples of every class',
         detail=waiting + floor,
+        detail_link=(
+            DetailLink(text=queue, section='workspace', query=CHECK_MACHINE_QUERY)
+            if unchecked
+            else None
+        ),
         done=f.active_classes > 0 and f.classes_below_floor == 0,
         section='workspace',
-        query='queue=check_machine' if f.machine_labels_unchecked else None,
+        query=CHECK_MACHINE_QUERY if unchecked else None,
     )
 
 
@@ -222,7 +229,7 @@ def build_steps(f: WorkflowFacts) -> WorkflowSteps:
         _classes_step(f),
         WorkflowStep(
             id='cluster',
-            label='Group the detections into clusters',
+            label='Cluster items',
             detail=f'{_plural(f.item_partitions, "clustering", "clusterings")} built.'
             if f.item_partitions
             else 'No clustering has been built.',

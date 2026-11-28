@@ -20,6 +20,7 @@ def _extra_project_routes(routes: dict, *slugs: str) -> None:
     """POST /projects answers 202 `building`; a created slug reads 404 before, `building` on its
     first read after, then `active` (the index build runs in a job)."""
     made: dict[str, int] = {}
+    gone: set[str] = set()
 
     def create(payload: str):
         made[json.loads(payload)['slug']] = 0
@@ -27,16 +28,24 @@ def _extra_project_routes(routes: dict, *slugs: str) -> None:
 
     def read(slug: str):
         def get(_payload: str):
-            if slug not in made:
+            if slug not in made or slug in gone:
                 return 404, {}
             made[slug] += 1
             return 200, {'status': 'building' if made[slug] == 1 else 'active'}
 
         return get
 
+    def delete(slug: str):
+        def remove(_payload: str):
+            gone.add(slug)
+            return 200, {}
+
+        return remove
+
     routes[('POST', '/curation/projects')] = (202, create)
     for slug in slugs:
         routes[('GET', f'/curation/projects/{slug}')] = (200, read(slug))
+        routes[('DELETE', f'/curation/projects/{slug}')] = (200, delete(slug))
 
 
 def _import_routes(own: dict, *, fresh_classes: list[str]) -> dict:
@@ -72,7 +81,6 @@ def _import_routes(own: dict, *, fresh_classes: list[str]) -> dict:
         ),
     )
     _extra_project_routes(routes, f'{SLUG}-imp')
-    routes[('DELETE', f'/curation/projects/{SLUG}-imp')] = (200, {})
     return routes
 
 
@@ -185,7 +193,7 @@ def test_dataset_import_skips_without_an_export(fake, tmp_path):
 def _combine_routes(*, target_classes: list[str], preview_classes: list[str] | None = None) -> dict:
     second = f'{SLUG}-src2'
     routes = _import_routes(_classes('car', 'person'), fresh_classes=[])
-    _extra_project_routes(routes, f'{SLUG}-imp', second)
+    _extra_project_routes(routes, f'{SLUG}-imp', second, f'{SLUG}-combined')
     routes[('GET', f'/curation/projects/{second}/classes')] = (200, _classes('car', 'person'))
     base = f'/curation/projects/{second}/datasets'
     routes[('POST', f'{base}/preview')] = (
@@ -217,8 +225,6 @@ def _combine_routes(*, target_classes: list[str], preview_classes: list[str] | N
         _classes(*target_classes),
     )
     routes[('GET', f'/curation/projects/{SLUG}-combined/stats')] = (200, {'counts': {'items': 4}})
-    for slug in (second, f'{SLUG}-combined'):
-        routes[('DELETE', f'/curation/projects/{slug}')] = (200, {})
     return routes
 
 

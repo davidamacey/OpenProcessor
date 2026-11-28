@@ -3,6 +3,7 @@
    * `/ingest/imports/[id]` — one import job, rendered inside the Ingest layout with the Import
    * tab current. Everything shown is the served job; `ImportJob` follows it.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -85,9 +86,9 @@
 </script>
 
 <div class="mt-4 space-y-6">
-  <a class="link-meta gap-1" href={resolve(projectHref('/ingest?tab=import'))}
-    >Import dataset</a
-  >
+  <a class="link-meta gap-1" href={resolve(projectHref('/ingest?tab=import'))}>
+    Import dataset
+  </a>
 
   <DatasetsGate>
     {#snippet children(formats)}
@@ -108,8 +109,10 @@
             <span
               class="rounded border border-line-strong px-2 py-0.5 text-meta text-fg-1"
               data-testid="job-status"
-              data-status={j.status}>{job.statusLabel(formats.status_labels)}</span
+              data-status={j.status}
             >
+              {job.statusLabel(formats.status_labels)}
+            </span>
             <span class="text-meta text-fg-3">
               {formats.formats.find((f) => f.format === j.source.format)?.label ??
                 j.source.format}
@@ -122,8 +125,10 @@
                 projectHref(
                   `/workspace?view=detections&queue=imported&import_id=${encodeURIComponent(j.import_id)}`,
                 ),
-              )}>Review imported labels</a
+              )}
             >
+              Review imported labels
+            </a>
           </div>
 
           <div data-testid="job-progress">
@@ -137,9 +142,9 @@
               {j.progress.images_done.toLocaleString()} / {j.progress.images_total.toLocaleString()}
               images · {j.progress.chunks_done} / {j.progress.chunks_total} chunks
               {#if j.progress.images_failed > 0}
-                · <span class="text-danger-text"
-                  >{j.progress.images_failed.toLocaleString()} failed</span
-                >
+                · <span class="text-danger-text">
+                  {j.progress.images_failed.toLocaleString()} failed
+                </span>
               {/if}
               {#if j.progress.images_per_s != null}
                 · {j.progress.images_per_s} images/s{/if}
@@ -175,20 +180,24 @@
               <button
                 type="button"
                 class="btn btn-sm"
-                onclick={() => (confirm = 'cancel')}>Cancel import</button
+                onclick={() => (confirm = 'cancel')}
               >
+                Cancel import
+              </button>
             {/if}
             {#if job.canResume}
               <button
                 type="button"
                 class="btn btn-sm"
-                onclick={() => (confirm = 'resume')}>Resume</button
+                onclick={() => (confirm = 'resume')}
               >
+                Resume
+              </button>
             {/if}
             {#if job.canUndo}
-              <button type="button" class="btn btn-sm" onclick={openUndo}
-                >Undo import</button
-              >
+              <button type="button" class="btn btn-sm" onclick={openUndo}>
+                Undo import
+              </button>
             {/if}
           </div>
           {#if job.refusalReasons.length > 0}
@@ -242,8 +251,10 @@
                 <button
                   type="button"
                   class="btn btn-sm"
-                  onclick={() => (pendingStep = step)}>{step.action}</button
+                  onclick={() => (pendingStep = step)}
                 >
+                  {step.action}
+                </button>
                 <span class="text-fg-2">{step.reason}</span>
               </div>
             {/each}
@@ -276,16 +287,15 @@
           </section>
         {/if}
 
-        <details
-          class="rounded-lg border border-line p-4"
+        <Disclosure
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open && !job.issues)
               void job.loadIssues(1);
           }}
+          class="rounded-lg border border-line p-4"
+          summaryClass="text-body font-semibold text-fg-1"
         >
-          <summary class="cursor-pointer text-body font-semibold text-fg-1"
-            >All issues</summary
-          >
+          {#snippet summary()}All issues{/snippet}
           <div class="mt-2 space-y-2 text-meta">
             <select
               class="select select-sm"
@@ -310,18 +320,17 @@
               })}
             {/if}
           </div>
-        </details>
+        </Disclosure>
 
-        <details
-          class="rounded-lg border border-line p-4"
+        <Disclosure
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open && !job.entries)
               void job.loadEntries(1);
           }}
+          class="rounded-lg border border-line p-4"
+          summaryClass="text-body font-semibold text-fg-1"
         >
-          <summary class="cursor-pointer text-body font-semibold text-fg-1"
-            >Images</summary
-          >
+          {#snippet summary()}Images{/snippet}
           <div class="mt-2 space-y-2 text-meta">
             <div class="flex flex-wrap gap-2">
               {#each [['split', 'Split'], ['label_state', 'Label state'], ['status', 'Status']] as [key, label] (key)}
@@ -370,7 +379,7 @@
               })}
             {/if}
           </div>
-        </details>
+        </Disclosure>
         {#if job.tablesError}<p class="text-meta text-danger-text">
             {job.tablesError}
           </p>{/if}
@@ -482,10 +491,10 @@
           >
             <p>{pendingStep.reason}</p>
             <p class="text-meta text-fg-3">
-              <code
-                >{pendingStep.method}
-                {pendingStep.path}</code
-              >
+              <code>
+                {pendingStep.method}
+                {pendingStep.path}
+              </code>
             </p>
             {#if job.actionError}<p class="text-danger-text">{job.actionError}</p>{/if}
           </ConfirmDialog>
@@ -506,15 +515,17 @@
 })}
   {@const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))}
   <div class="flex items-center gap-2 text-meta text-fg-2">
-    <button type="button" class="btn btn-sm" disabled={p <= 1} onclick={() => go(p - 1)}
-      >Prev</button
-    >
+    <button type="button" class="btn btn-sm" disabled={p <= 1} onclick={() => go(p - 1)}>
+      Prev
+    </button>
     <span>page {p} of {pages} · {total.toLocaleString()} total</span>
     <button
       type="button"
       class="btn btn-sm"
       disabled={p >= pages}
-      onclick={() => go(p + 1)}>Next</button
+      onclick={() => go(p + 1)}
     >
+      Next
+    </button>
   </div>
 {/snippet}

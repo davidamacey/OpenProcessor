@@ -44,9 +44,9 @@
         description="Take a filter out to see more photos."
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-            >Clear filters</a
-          >
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+            Clear filters
+          </a>
         {/snippet}
       </EmptyState>
     {:else}

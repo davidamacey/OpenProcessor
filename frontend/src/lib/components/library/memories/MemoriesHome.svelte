@@ -156,9 +156,9 @@
       description={EMPTY[shown]?.description}
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {:else if list.cards.length > 0}
@@ -170,11 +170,13 @@
     {#if list.nextCursor}
       <div class="mt-4 flex justify-center">
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           loading={list.paging}
           onclick={() => void list.more()}
-          data-testid="more-memories">Show more memories</Button
+          data-testid="more-memories"
         >
+          Show more memories
+        </Button>
       </div>
     {/if}
   {/if}

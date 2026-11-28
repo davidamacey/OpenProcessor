@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import { formatShortcutKey } from '$lib/keyboardDisplay';
   import { keymapStore } from '$stores/keymap.svelte';
   import Modal from '$components/Modal.svelte';
@@ -16,13 +17,15 @@
     panelClass="w-full max-w-md rounded-lg border border-line-strong bg-surface-0 p-4"
   >
     <h3 class="mb-2 text-body font-semibold text-white">Save keyboard shortcuts?</h3>
-    <ul class="mb-3 max-h-48 overflow-y-auto text-meta text-fg-2">
-      {#each ctl.changedActionIds() as id (id)}
-        <li>
-          {keymapStore.label(id)}: {ctl.keysOf(id).map(formatShortcutKey).join(', ')}
-        </li>
-      {/each}
-    </ul>
+    <ScrollRegion label="Changed shortcuts" class="max-h-48">
+      <ul class="mb-3 text-meta text-fg-2">
+        {#each ctl.changedActionIds() as id (id)}
+          <li>
+            {keymapStore.label(id)}: {ctl.keysOf(id).map(formatShortcutKey).join(', ')}
+          </li>
+        {/each}
+      </ul>
+    </ScrollRegion>
     <div class="flex justify-end gap-2">
       <button class="text-body text-fg-2" onclick={ctl.closeConfirm}>Cancel</button>
       <button

@@ -111,6 +111,12 @@ export interface ModelInfo {
   kind: ModelKind;
   model_type: string;
   status: ModelStatus;
+  /** The status in words, served. */
+  status_label: string;
+  /** What to do when the card is not working; null when nothing is needed. */
+  next_step?: string | null;
+  /** The page of this app that step opens, as a project path (`/settings/models`). */
+  next_step_path?: string | null;
   version: string | null;
   inference_count: number | null;
   exec_count: number | null;

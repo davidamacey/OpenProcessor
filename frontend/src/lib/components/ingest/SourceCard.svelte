@@ -1,9 +1,11 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * One ingest source as the backend served it: location, triggers with their last
    * and next times, queue counts, the scan in progress, the last run, the objects
    * that failed, and the actions the backend allows now.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { formatWhen, scanText, STATUS_TONE } from '$lib/ingest/sourcesFormat';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
@@ -43,13 +45,16 @@
   <div class="flex flex-wrap gap-2 text-meta" data-testid="source-counts">
     <span class="chip">pending {source.counts.pending}</span>
     <span class="chip">ingested {source.counts.done}</span>
-    <span class="chip {source.counts.failed > 0 ? 'border-warn-line text-warn-text' : ''}"
-      >retrying {source.counts.failed}</span
+    <span
+      class="chip {source.counts.failed > 0 ? 'border-warn-line text-warn-text' : ''}"
     >
+      retrying {source.counts.failed}
+    </span>
     <span
       class="chip {source.counts.dead > 0 ? 'border-danger-line text-danger-text' : ''}"
-      >gave up {source.counts.dead}</span
     >
+      gave up {source.counts.dead}
+    </span>
   </div>
 
   {#if source.scan.active}
@@ -114,14 +119,14 @@
   {#if source.last_run}
     <p class="text-meta text-fg-2" data-testid="source-last-run">
       Last run
-      <span class={STATUS_TONE[source.last_run.status] ?? ''}
-        >{source.last_run.status.replaceAll('_', ' ')}</span
-      >
+      <span class={STATUS_TONE[source.last_run.status] ?? ''}>
+        {source.last_run.status.replaceAll('_', ' ')}
+      </span>
       · {formatWhen(source.last_run.started_at)} · ingested {source.last_run.ingested} · duplicates
       {source.last_run.duplicates} · failed {source.last_run.failed}
       {#if source.last_run.error}<span class="text-danger-text">
-          — {source.last_run.error}</span
-        >{/if}
+          — {source.last_run.error}
+        </span>{/if}
     </p>
   {:else if source.scan.last}
     <p class="text-meta text-fg-2">
@@ -131,20 +136,25 @@
   {/if}
 
   {#if source.errors && source.errors.length > 0}
-    <details class="text-meta" data-testid="source-errors">
-      <summary class="cursor-pointer text-danger-text"
-        >{source.errors.length} object{source.errors.length === 1 ? '' : 's'} with errors</summary
-      >
-      <ul class="mt-1 max-h-40 overflow-y-auto">
-        {#each source.errors as e (e.key + e.etag)}
-          <li class="border-b border-line py-1 break-all">
-            <code>{e.key}</code>
-            <span class="text-fg-3"> [{e.state}, {e.attempts} tries]</span>
-            <span class="text-danger-text"> — {e.error}</span>
-          </li>
-        {/each}
-      </ul>
-    </details>
+    {@const errorCount = source.errors.length}
+    <Disclosure
+      data-testid="source-errors"
+      class="text-meta"
+      summaryClass="text-danger-text"
+    >
+      {#snippet summary()}{errorCount} object{errorCount === 1 ? '' : 's'} with errors{/snippet}
+      <ScrollRegion label="Objects with errors" class="max-h-40">
+        <ul class="mt-1">
+          {#each source.errors as e (e.key + e.etag)}
+            <li class="border-b border-line py-1 break-all">
+              <code>{e.key}</code>
+              <span class="text-fg-3"> [{e.state}, {e.attempts} tries]</span>
+              <span class="text-danger-text"> — {e.error}</span>
+            </li>
+          {/each}
+        </ul>
+      </ScrollRegion>
+    </Disclosure>
   {/if}
 
   <div class="flex flex-wrap items-center gap-2">
@@ -181,9 +191,9 @@
       Remove
     </button>
     {#if !source.can_run && source.blocked_message}
-      <span class="text-meta text-warn-text" data-testid="source-blocked"
-        >{source.blocked_message}</span
-      >
+      <span class="text-meta text-warn-text" data-testid="source-blocked">
+        {source.blocked_message}
+      </span>
     {/if}
   </div>
 </article>

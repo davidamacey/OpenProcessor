@@ -37,7 +37,7 @@
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
-      ? `${plural(ctl.groups.length, 'group')}${ctl.hasMore ? ' or more' : ''} of photos that are the same picture.`
+      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of identical photos. Open one to pick the keeper.`
       : undefined}
   >
     {#snippet actions()}
@@ -46,11 +46,13 @@
           icon="refresh-cw"
           loading={ctl.busyLevel !== null}
           onclick={() => void findDuplicates()}
-          data-testid="find-duplicates">Find duplicates again</Button
+          data-testid="find-duplicates"
         >
+          Find duplicates again
+        </Button>
       {:else if !ctl.groupsLoaded && !ctl.groupsError}
         <span
-          class="h-8 w-44 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-44 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>
@@ -89,8 +91,10 @@
           variant="primary"
           icon="refresh-cw"
           loading={ctl.busyLevel !== null}
-          onclick={() => void findDuplicates()}>Find duplicates</Button
+          onclick={() => void findDuplicates()}
         >
+          Find duplicates
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}
@@ -101,6 +105,7 @@
             type="button"
             class="group flex w-full flex-col gap-2 text-left"
             aria-label="Open a group of {plural(g.size, 'photo')}"
+            title="Open the group to choose which photo to keep"
             data-testid="duplicate-group"
             onclick={() => (open = g)}
           >
@@ -110,8 +115,9 @@
               loading="lazy"
               class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
             />
-            <span class="text-body text-fg-1 tabular-nums">{plural(g.size, 'photo')}</span
-            >
+            <span class="text-body text-fg-1 tabular-nums">
+              {plural(g.size, 'photo')}
+            </span>
           </button>
         </li>
       {/each}
@@ -121,8 +127,10 @@
         <Button
           loading={ctl.groupsLoading}
           onclick={() => void ctl.loadGroups(true)}
-          data-testid="load-more">Show more groups</Button
+          data-testid="load-more"
         >
+          Show more groups
+        </Button>
       </div>
     {/if}
   {/if}

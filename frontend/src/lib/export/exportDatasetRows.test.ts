@@ -28,9 +28,11 @@ function perClass(
     {
       class_id: 8,
       class_name: 'widget_a',
+      display_name: 'Widget a',
       count: 8,
       validated_count: 8,
       adequacy: 'block',
+      adequacy_label: 'Too few',
       aug_target: 500,
       aug_gap: 492,
       trainable: 8,

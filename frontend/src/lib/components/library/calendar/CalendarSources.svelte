@@ -15,8 +15,8 @@
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getSources, patchSources, type SourceSwitch } from '$lib/api_libraryCalendar';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
-  import { formatMoment } from './calendarLabels';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -151,7 +151,7 @@
       {#each sources as s (s.source_id)}
         <li data-testid="source-row">
           <label
-            class="flex min-h-8 items-center gap-2 text-body text-fg-1 max-md:min-h-11"
+            class="flex min-h-8 items-center gap-2 text-body text-fg-1 touch:min-h-11"
           >
             <input
               type="checkbox"
@@ -163,7 +163,7 @@
             <span class="text-meta text-fg-3">{s.time_zone}</span>
             {#if s.last_synced_at}
               <span class="text-meta text-fg-3">
-                Read {formatMoment(s.last_synced_at)}
+                Read {formatInstant(s.last_synced_at)}
               </span>
             {/if}
           </label>

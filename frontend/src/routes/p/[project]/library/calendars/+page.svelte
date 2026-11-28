@@ -39,7 +39,8 @@
 
   const empty = $derived(status === 'ready' && accounts.length === 0);
   const needsReconnect = $derived(accounts.filter((a) => a.status === 'needs_reauth'));
-  // One primary act: the banner's or the empty state's, else the header's Connect.
+  // One primary act: the banner's or the empty state's, else the header's. It is the act that
+  // works: Connect Google, or Add an ICS calendar while Google sign-in is not set up.
   const headerPrimary = $derived(needsReconnect.length === 0);
 
   async function load(signal?: AbortSignal, quiet = false): Promise<void> {
@@ -92,23 +93,28 @@
 
 {#snippet connectActs(primary: boolean)}
   <Button
-    variant={primary ? 'primary' : 'secondary'}
-    class="max-md:min-h-11"
+    variant={primary && googleConfigured ? 'primary' : 'secondary'}
+    class="touch:min-h-11"
     icon="calendar"
     disabled={!googleConfigured}
     title={googleConfigured ? undefined : 'Google sign-in is not set up on this server'}
     data-testid="connect-google"
-    onclick={() => (dialog = { kind: 'google' })}>Connect Google Calendar</Button
+    onclick={() => (dialog = { kind: 'google' })}
   >
+    Connect Google Calendar
+  </Button>
   <Button
-    class="max-md:min-h-11"
-    icon="upload"
+    variant={primary && !googleConfigured ? 'primary' : 'secondary'}
+    class="touch:min-h-11"
+    icon="plus"
     data-testid="add-ics"
-    onclick={() => (dialog = { kind: 'ics' })}>Add an ICS calendar</Button
+    onclick={() => (dialog = { kind: 'ics' })}
   >
+    Add an ICS calendar
+  </Button>
 {/snippet}
 
-<PageShell width="wide" data-testid="calendars-page">
+<PageShell data-testid="calendars-page">
   <PageHeader
     title="Calendars"
     description="Connect your calendars so events, trips and memories can take the names you gave them."
@@ -122,7 +128,7 @@
 
   {#if status === 'ready' && !googleConfigured}
     <p
-      class="mb-4 flex items-start gap-2 rounded-card border border-line bg-surface-2 px-3 py-2 text-meta text-fg-2"
+      class="mb-4 flex items-start gap-2 rounded-card border border-info-line bg-info-soft px-3 py-2 text-body text-info-text"
       data-testid="google-not-configured"
     >
       <Icon name="info" size={16} class="mt-0.5" />

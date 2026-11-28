@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { humanizeId } from '$lib/humanizeId';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/open-vocab`: the project's SAM 3 open-vocabulary sets
@@ -9,11 +11,11 @@
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import ConfigActivePanel from '$components/config/ConfigActivePanel.svelte';
-  import ConfigRowTail from '$components/config/ConfigRowTail.svelte';
   import ConfigListDialogs from '$components/config/ConfigListDialogs.svelte';
   import ConfigGate from '$components/config/ConfigGate.svelte';
   import OpenVocabRerunPanel from '$components/openVocab/OpenVocabRerunPanel.svelte';
   import SegmenterNotice from '$components/openVocab/SegmenterNotice.svelte';
+  import { formatInstant } from '$lib/format/date';
   import { createCloneDeleteFlow } from '$lib/config/cloneDeleteFlow.svelte';
   import { openVocabAvailability } from '$lib/openVocab/openVocabAvailability.svelte';
   import { OPEN_VOCAB_ACTIVE_COPY } from '$lib/openVocab/openVocabCopy';
@@ -40,6 +42,15 @@
 
   const editorPath = (name: string) =>
     projectHref(`/settings/open-vocab/${encodeURIComponent(name)}`);
+
+  const columns: Column<OpenVocabSummary>[] = [
+    { id: 'name', label: 'Name', value: (s) => s.display_name },
+    { id: 'revision', label: 'Revision', numeric: true, value: (s) => s.revision ?? 0 },
+    { id: 'targets', label: 'Targets', numeric: true, value: (s) => s.n_enabled_targets },
+    { id: 'ingest', label: 'Runs on ingest', value: (s) => String(s.run_on_ingest) },
+    { id: 'updated', label: 'Updated', value: (s) => s.updated_at ?? '' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
   const flow = createCloneDeleteFlow<OpenVocabSummary>(list, editorPath);
 
@@ -88,81 +99,98 @@
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <section
-        class="surface relative min-w-0 overflow-x-auto p-4"
-        tabindex="0"
+        class="surface min-w-0 p-4"
         aria-label="Sets"
+        data-testid="open-vocab-table"
       >
         <div class="mb-2 flex items-center gap-3">
           <h2 class="text-title font-semibold">Sets</h2>
           <span class="grow"></span>
           <button
             type="button"
-            class="btn btn-sm"
+            class="btn btn-sm btn-primary"
             data-testid="open-vocab-new"
             onclick={() => {
               list.createError = null;
               creating = true;
-            }}>New set</button
+            }}
           >
+            New set
+          </button>
         </div>
-        <table class="w-full text-left text-body" data-testid="open-vocab-table">
-          <thead class="text-meta text-fg-3">
-            <tr>
-              <th class="py-1 pr-3 font-normal">Name</th>
-              <th class="py-1 pr-3 font-normal">Display name</th>
-              <th class="py-1 pr-3 font-normal">Revision</th>
-              <th class="py-1 pr-3 font-normal">Targets</th>
-              <th class="py-1 pr-3 font-normal">Runs on ingest</th>
-              <th class="py-1 pr-3 font-normal">Updated</th>
-              <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each l.sets as s (s.name)}
-              <tr
-                class="border-t border-line align-top"
-                data-testid="open-vocab-row"
-                data-name={s.name}
+        <DataTable
+          {columns}
+          rows={l.sets}
+          rowKey={(s) => s.name}
+          rowTestId={() => 'open-vocab-row'}
+          label="Open-vocabulary sets"
+          maxHeightClass="max-h-none"
+        >
+          {#snippet cell(s, col)}
+            {#if col.id === 'name'}
+              <a
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                href={resolve(editorPath(s.name))}
               >
-                <td class="py-1.5 pr-3">
-                  <a
-                    class="text-accent-text hover:underline"
-                    href={resolve(editorPath(s.name))}><code>{s.name}</code></a
+                {s.display_name}
+              </a>
+              {#if s.active}
+                <span
+                  class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                  data-testid="open-vocab-active-chip"
+                >
+                  active{s.active_revision != null ? ` r${s.active_revision}` : ''}
+                </span>
+                {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
+                  <span class="ml-1 block text-caption text-warn-text">
+                    saved r{s.revision}, active r{s.active_revision}
+                  </span>
+                {/if}
+              {/if}
+            {:else if col.id === 'revision'}
+              <span class="text-meta">
+                {s.revision ?? '—'}{s.read_only ? ' · read-only' : ''}
+              </span>
+            {:else if col.id === 'targets'}
+              <span class="text-meta">{s.n_enabled_targets} of {s.n_targets} on</span>
+            {:else if col.id === 'ingest'}
+              <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
+            {:else if col.id === 'updated'}
+              <span class="text-meta text-fg-3">
+                {s.updated_at ? formatInstant(s.updated_at) : '—'}
+              </span>
+            {:else if col.id === 'actions'}
+              <div class="flex flex-nowrap justify-end gap-1">
+                <a
+                  class="btn btn-sm"
+                  aria-label="Open {s.display_name}"
+                  href={resolve(editorPath(s.name))}
+                >
+                  Open
+                </a>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  aria-label="Clone {s.display_name}"
+                  onclick={() => flow.openClone({ name: s.name, source: null })}
+                >
+                  Clone
+                </button>
+                {#if !s.read_only}
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    aria-label="Delete {s.display_name}"
+                    onclick={() => flow.askDelete(s)}
                   >
-                  {#if s.active}
-                    <span
-                      class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
-                      data-testid="open-vocab-active-chip"
-                      >active{s.active_revision != null
-                        ? ` r${s.active_revision}`
-                        : ''}</span
-                    >
-                    {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
-                      <span class="ml-1 block text-caption text-warn-text"
-                        >saved r{s.revision}, active r{s.active_revision}</span
-                      >
-                    {/if}
-                  {/if}
-                </td>
-                <td class="py-1.5 pr-3 text-meta text-fg-1">{s.display_name || '—'}</td>
-                <td class="py-1.5 pr-3 text-meta tabular-nums">
-                  {s.revision ?? '—'}{s.read_only ? ' · read-only' : ''}
-                </td>
-                <td class="py-1.5 pr-3 text-meta">
-                  {s.n_enabled_targets} enabled of {s.n_targets}
-                </td>
-                <td class="py-1.5 pr-3 text-meta">{s.run_on_ingest ? 'yes' : 'no'}</td>
-                <ConfigRowTail row={s} {flow}>
-                  {#snippet lead()}
-                    <a class="btn btn-sm" href={resolve(editorPath(s.name))}>Open</a>
-                  {/snippet}
-                </ConfigRowTail>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+                    Delete
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </DataTable>
         {#if l.sets.length === 0}
           <p class="mt-2 text-body text-fg-2" data-testid="open-vocab-empty">
             No sets yet. Create one, or clone a template below.
@@ -179,16 +207,18 @@
           <ul class="space-y-1 text-body" data-testid="open-vocab-templates">
             {#each l.templates as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <code>{t.name}</code>
-                {#if t.display_name}<span class="text-fg-2">{t.display_name}</span>{/if}
+                <span class="font-medium text-fg-1" title={t.name}>
+                  {t.display_name ?? humanizeId(t.name)}
+                </span>
                 <span class="text-meta text-fg-3">{t.n_targets} targets</span>
-                <code class="text-meta text-fg-3">{t.path}</code>
                 <button
                   type="button"
                   class="btn btn-sm"
+                  aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>

@@ -464,3 +464,60 @@ $PY -m scripts.research.near_dup.encode --paths paths.txt --space pe_frame --out
 $PY -m scripts.research.near_dup.sweep confirm --manifest fresh.json --vectors fresh_pe_frame \
     --cuts 0.98 0.95 0.93 0.925 0.9225 0.92 --out rw4_fresh_pe.json
 ```
+
+## 11. Run MC-4: the MobileCLIP cut on three samples through the product route (2026-11-27)
+
+Trigger: the ch6 gate's G4 stacks row on a live MobileCLIP install failed. `T-q60` recall was 186 of 300 (0.62; Wilson 0.564 to 0.673) against the registered bar 0.81 minus the margin, with 0 mixed stacks of 648. This run asks whether the model or the bar is wrong, and where the MobileCLIP cut should sit.
+
+### 11.1 Model identity
+
+`mobileclip_frame` of every table above is MobileCLIP2-S2 at 256 px (section 1.3), the same model the product ships as `mobileclip2_s2` (catalog version 2, engine `mobileclip2_s2_image_encoder`). Its parity with the product plan is 0.99999 median (section 2.1) and the live stored vectors equal the harness vectors at 0.999989 median (section 8.2). The model did not change. The bar did not transfer for another reason: **0.81 is the control (cut 0.98) on one sample** (tier 1, `T-q60` 0.814, pooled 0.723). The same control on tier 2 recalls 0.61 (pooled 0.563) and on the fresh sample 0.618 (pooled 0.561). The gate's 186 of 300 is that control on the same 300 families, not a regression.
+
+### 11.2 Method
+
+Vectors come from the running product: `POST /embed/batch` (`use_cache=false`, 16 files per request, read-only) on a minimal stack serving `mobileclip2_s2`, L2-normalised; grouping is the harness single linkage (`scripts/research/near_dup/sweep.py`, `Pool.evaluate`), equal to the product partition (section 2.1). Samples: the first 300 families of tier 2 (4,200 files, the G4 sample), the fresh RW-4 sample of section 10 (400 families, 5,600 files, seed 20261127) and Copydays (157 originals, 229 strong-edit copies). At 0.98 the harness on tier 2 gives `T-q60` 183 of 300 (0.610), three fewer than the gate's 186: the gate's stored vectors come from the live decode path, which differs slightly from the route used here.
+
+### 11.3 Results (single linkage; `T-q60` n = 300 and 400; 95 % Wilson)
+
+Tier 2, 300 families:
+
+| Cut | T-q60 | T-half | T-crop90 | Pooled copy recall | Mixed stacks / groups |
+|---|---|---|---|---|---|
+| 0.98 | 183/300 0.610 (0.554-0.663) | 0.363 | 0.770 | 0.563 | 0 / 667 |
+| 0.975 | 232/300 0.773 (0.723-0.817) | 0.617 | 0.860 | 0.707 | 0 / 552 |
+| 0.97 | 261/300 0.870 (0.827-0.903) | 0.810 | 0.923 | 0.828 | 0 / 435 |
+| 0.965 | 287/300 0.957 (0.927-0.975) | 0.907 | 0.960 | 0.908 | 0 / 357 |
+| **0.96** | **296/300 0.987 (0.966-0.995)** | 0.953 | 0.980 | 0.946 | **0 / 323** |
+| 0.955 | 299/300 0.997 (0.981-0.999) | 0.977 | 0.990 | 0.967 | 0 / 311 |
+| 0.95 | 300/300 1.000 (0.987-1.000) | 0.987 | 0.993 | 0.979 | 0 / 306 |
+
+Fresh RW-4 sample, 400 families:
+
+| Cut | T-q60 | T-half | T-crop90 | Pooled copy recall | Mixed stacks / groups |
+|---|---|---|---|---|---|
+| 0.98 | 247/400 0.618 (0.569-0.664) | 0.388 | 0.708 | 0.561 | 0 / 885 |
+| 0.975 | 313/400 0.782 (0.739-0.820) | 0.608 | 0.823 | 0.696 | 0 / 743 |
+| 0.97 | 364/400 0.910 (0.878-0.934) | 0.792 | 0.905 | 0.819 | 0 / 581 |
+| 0.965 | 386/400 0.965 (0.942-0.979) | 0.887 | 0.950 | 0.896 | 0 / 486 |
+| **0.96** | **389/400 0.973 (0.951-0.985)** | 0.950 | 0.973 | 0.937 | **0 / 447** |
+| 0.955 | 394/400 0.985 (0.968-0.993) | 0.980 | 0.978 | 0.962 | 0 / 424 |
+| 0.95 | 398/400 0.995 (0.982-0.999) | 0.995 | 0.988 | 0.978 | 0 / 410 |
+
+Copydays (strong edits, recall of the 229 copies; the set holds series of one trip, the burst-boundary probe):
+
+| Cut | Recall (95 % Wilson) | Mixed stacks / groups |
+|---|---|---|
+| 0.98 | 3/229 0.013 (0.004-0.038) | 0 / 3 |
+| 0.975 | 4/229 0.017 (0.007-0.044) | 0 / 4 |
+| 0.97 | 6/229 0.026 (0.012-0.056) | 0 / 5 |
+| 0.965 | 6/229 0.026 (0.012-0.056) | 0 / 5 |
+| 0.96 | 7/229 0.031 (0.015-0.062) | 0 / 6 |
+| 0.955 | 8/229 0.035 (0.018-0.067) | 0 / 7 |
+| 0.95 | 10/229 0.044 (0.024-0.079) | 0 / 9 |
+
+### 11.4 Findings
+
+1. **The cut is the problem, not the model.** At 0.98 MobileCLIP stacks 0.61 to 0.62 of JPEG q60 re-saves on both fresh samples, and 0.36 to 0.39 of half-size copies.
+2. **0.96 meets every registered bar on every sample**: `T-q60` 0.987 (lower Wilson bound 0.966) and 0.973 (0.951), `T-half` 0.953 and 0.950, `T-crop90` 0.980 and 0.973, 0 mixed stacks in 323 and 447 groups and 0 of 6 on Copydays. It is the highest grid cut that does: 0.965 clears `T-q60` on both samples (0.957 and 0.965) but misses `T-half` on the fresh sample (0.887 against 0.90, interval 0.86 to 0.91), and 0.97 misses `T-q60` on tier 2 (0.870) and `T-half` on both. Tier 1 had chosen 0.965 (section 2.2) and tier 2 confirmed it on the point estimate (section 8.1); the third sample is why the seed is 0.96.
+3. **Zero mixed stacks held at every cut down to 0.95 on all three samples**, including Copydays: unlike PE at 0.92 (section 10.3), MobileCLIP does not merge same-scene siblings in these sets in this range. The burst level of a real library was not measured here (section 9); the headroom between 0.96 and the first mixed stack is at least 0.01 on these samples.
+4. **Gate bar for MobileCLIP2-S2.** The 0.81 bar is withdrawn: it was one sample's control. The bar is the section 1.8 bar, `T-q60` recall at least 0.90 minus the Wilson margin, with 0 mixed stacks, judged at a run cut of 0.96 or lower; a run at 0.98 (an existing project that keeps its profile revision) reports INFO. Seed: a project whose frame encoder is `mobileclip2_s2` gets 0.96 for dedup and leak; PE keeps 0.98 (section 10.3 on its mixed stacks and the hash tier planned for chapter 7); existing projects keep their active revision.

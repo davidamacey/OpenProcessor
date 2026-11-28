@@ -22,6 +22,7 @@
     getExclusionCoverage,
     startExclusionSweep,
   } from '$lib/api_libraryExclusions';
+  import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import CoveragePanel from '$lib/components/library/exclusions/CoveragePanel.svelte';
   import {
     removeRule,
@@ -33,6 +34,7 @@
     exclusionWords,
     levelTone,
   } from '$lib/components/library/exclusions/exclusionWords.svelte';
+  import { formatDay } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
@@ -131,39 +133,50 @@
   );
 </script>
 
-<PageShell width="wide" data-testid="rule-screen">
+<PageShell data-testid="rule-screen">
   {#if status === 'loading'}
     <PageHeader title="Loading the rule" titleLoading describing />
     <div data-testid="rule-loading"><Skeleton lines={6} /></div>
   {:else if status === 'failed' || !rule}
     <PageHeader title="Exclusion rule" />
     <ErrorState title="This rule did not load" {error} onretry={() => void load()} />
-    <a class="btn mt-3" href={resolve(libraryHref('/library/exclusions') as '/')}
-      >All rules</a
-    >
+    <a class="btn mt-3" href={resolve(libraryHref('/library/exclusions') as '/')}>
+      All rules
+    </a>
   {:else}
     <PageHeader
       title={rule.subject_label}
-      description="{exclusionWords.kind(rule.subject_kind)} rule, changed {new Date(
+      description="{exclusionWords.kind(rule.subject_kind)} rule, changed {formatDay(
         rule.updated_at,
-      ).toLocaleDateString()}"
+      )}"
     >
       {#snippet meta()}
+        {#if rule!.subject_kind === 'person'}
+          <FaceImage
+            url={rule!.cover_url}
+            size={96}
+            class="size-12 shrink-0 rounded-full"
+          />
+        {/if}
         <Chip tone={levelTone(rule!.level)}>{exclusionWords.level(rule!.level)}</Chip>
         {#if !rule!.enabled}<Chip icon="eye-off">Off</Chip>{/if}
       {/snippet}
       {#snippet actions()}
         <a
-          class="btn btn-ghost max-md:min-h-11"
+          class="btn btn-ghost touch:min-h-11"
           href={resolve(libraryHref('/library/exclusions') as '/')}
-          data-testid="rule-back">All rules</a
+          data-testid="rule-back"
         >
+          All rules
+        </a>
         {#if rule!.n_candidates > 0}
           <a
-            class="btn btn-primary max-md:min-h-11"
+            class="btn btn-primary touch:min-h-11"
             href={resolve(libraryHref(reviewPath) as '/')}
-            data-testid="rule-review">Review {plural(rule!.n_candidates, 'photo')}</a
+            data-testid="rule-review"
           >
+            Review {plural(rule!.n_candidates, 'photo')}
+          </a>
         {/if}
       {/snippet}
     </PageHeader>
@@ -185,9 +198,7 @@
             {exclusionWords.levelHelp(rule!.level)}
           </p>
         </div>
-        <label
-          class="flex min-h-6 items-center gap-2 text-body text-fg-1 max-md:min-h-11"
-        >
+        <label class="flex min-h-6 items-center gap-2 text-body text-fg-1 touch:min-h-11">
           <input
             type="checkbox"
             checked={rule.enabled}
@@ -213,9 +224,9 @@
               maxlength="500"
               bind:value={note}
               data-testid="rule-note"></textarea>
-            <span class="mt-1 block text-caption text-fg-3"
-              >A reminder for yourself of why this rule exists.</span
-            >
+            <span class="mt-1 block text-caption text-fg-3">
+              A reminder for yourself of why this rule exists.
+            </span>
           </label>
           <div>
             <Button
@@ -225,8 +236,10 @@
               title={note.trim() === (rule.note ?? '')
                 ? 'The note has not changed'
                 : undefined}
-              data-testid="rule-note-save">Save note</Button
+              data-testid="rule-note-save"
             >
+              Save note
+            </Button>
           </div>
         </form>
       </div>
@@ -243,8 +256,10 @@
             loading={sweeping}
             title="Look through your photos again for more of this person"
             data-testid="rule-sweep"
-            onclick={() => void sweep()}>Search again</Button
+            onclick={() => void sweep()}
           >
+            Search again
+          </Button>
         {/if}
       {/snippet}
       {#if coverage}
@@ -257,8 +272,10 @@
           size="sm"
           icon="refresh-cw"
           class="mt-2"
-          onclick={() => void loadCoverage()}>Try again</Button
+          onclick={() => void loadCoverage()}
         >
+          Try again
+        </Button>
       {:else}
         <div data-testid="coverage-loading"><Skeleton lines={4} /></div>
       {/if}
@@ -273,8 +290,10 @@
         icon="trash"
         loading={busy}
         data-testid="rule-remove"
-        onclick={() => void remove()}>Remove rule</Button
+        onclick={() => void remove()}
       >
+        Remove rule
+      </Button>
     </Section>
   {/if}
 </PageShell>

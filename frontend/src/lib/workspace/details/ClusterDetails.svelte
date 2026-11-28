@@ -50,8 +50,9 @@
       icon="pencil"
       data-testid="label-cluster-details"
       onclick={() => ws.startLabelCluster()}
-      >Label all {card.size.toLocaleString()} as…</Button
     >
+      Label all {card.size.toLocaleString()} as…
+    </Button>
     {#if card.label_agreement != null}
       <p class="text-meta text-fg-2 tabular-nums" data-testid="cluster-agreement">
         agreement {(card.label_agreement * 100).toFixed(0)}%
@@ -67,9 +68,9 @@
     >
       {#if cls}
         <span class="text-fg-3">class-wide:</span>
-        <span class="text-success-text"
-          >{(cls.validated_count ?? 0).toLocaleString()}</span
-        >
+        <span class="text-success-text">
+          {(cls.validated_count ?? 0).toLocaleString()}
+        </span>
         <span class="text-fg-3">validated</span>
         <span class="mx-1 text-fg-3">·</span>
         <span class="text-accent-text">{(cls.count ?? 0).toLocaleString()}</span>

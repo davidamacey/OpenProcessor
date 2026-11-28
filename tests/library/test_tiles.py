@@ -99,7 +99,7 @@ async def test_alt_url_thumbhash_and_time(bound_library) -> None:
         [_row(1, locality='Lisbon', thumbhash=b'\x01\x02'), _row(2, taken_local=None)]
     )
     placed, undated = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
-    assert placed.alt == 'Photo of 14 June 2019 in Lisbon'
+    assert placed.alt == 'Photo of June 14, 2019 at 6:22:05 PM in Lisbon'
     assert placed.thumbhash == 'AQI='
     assert placed.taken_local == '2019-06-14T18:22:05'
     assert placed.thumbnail_url == (

@@ -187,7 +187,9 @@ def test_curation_settings(stub, page, app_url):
     # whitespace, unlike Python's json.dumps default.
     assert body == '{"defaults":{"sort":"uncertainty_entropy"},"expected_revision":0}', body
 
-    expect(page.get_by_text('pinned').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('Set here for every project').first).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
 
     # ================================================================
     # Pass 3 — non-settable axis visible but inert.

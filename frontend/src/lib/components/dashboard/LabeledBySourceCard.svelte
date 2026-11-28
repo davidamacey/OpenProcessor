@@ -21,9 +21,9 @@
   <div class="surface p-4 {className}" data-testid="labeled-by-source">
     <header class="mb-3 flex items-center justify-between">
       <h3 class="text-body font-semibold text-fg-2">Labeled by source</h3>
-      <span class="text-meta text-fg-3" data-testid="labeled-total"
-        >{fmt(labeledTotal)} total</span
-      >
+      <span class="text-meta text-fg-3" data-testid="labeled-total">
+        {fmt(labeledTotal)} total
+      </span>
     </header>
     <p class="mb-2 text-meta text-fg-3" data-testid="labeled-not-ground-truth">
       {note}

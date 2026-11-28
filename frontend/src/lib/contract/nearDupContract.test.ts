@@ -149,6 +149,7 @@ describe('near-duplicate contract', () => {
       keys<keyof T.NearDupProfileDoc>({
         kind: true,
         name: true,
+        display_name: true,
         revision: true,
         description: true,
         body: true,

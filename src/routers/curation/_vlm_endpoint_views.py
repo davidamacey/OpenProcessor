@@ -36,8 +36,8 @@ if TYPE_CHECKING:
     from src.services.labeling.vlm_endpoints import VlmEndpoint
 
 NO_KEY_HELP = (
-    'A reference to a key file, never the key itself. Write the file on the host with '
-    '`openprocessor vlm key set <slug>`, then pick it here.'
+    'Keys are kept on the server, never in this page. Ask whoever runs this installation to '
+    'add one, then pick it here.'
 )
 
 
@@ -57,11 +57,23 @@ def _key_present(endpoint: VlmEndpoint) -> bool:
     return api_key_present(endpoint.body.api_key_ref, is_env_builtin=endpoint.source == 'env')
 
 
+def _key_label(endpoint: VlmEndpoint) -> str:
+    """The key in words: never the reference the registry stores it by."""
+    ref = endpoint.body.api_key_ref
+    if ref is None:
+        return 'No key'
+    if endpoint.source == 'env':
+        return 'The key this installation was set up with' if _key_present(endpoint) else 'No key'
+    slug = ref.removeprefix('secret:')
+    return slug if _key_present(endpoint) else f'{slug} (not found on the server)'
+
+
 async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpointSummary:
     locality = await locality_of(endpoint)
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointSummary(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,
@@ -74,6 +86,7 @@ async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpo
         sends_images_externally=sends,
         warning=external_warning(endpoint.body.base_url, locality) if locality else None,
         api_key_ref=endpoint.body.api_key_ref,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         status=endpoint.status,
         last_probe_at=endpoint.last_probe.probed_at if endpoint.last_probe else None,
@@ -89,12 +102,14 @@ async def doc_of(
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointDoc(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,
         etag=endpoint.etag,
         description=endpoint.description,
         body=endpoint.body,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         locality=locality,
         sends_images_externally=sends,

@@ -55,9 +55,9 @@
         data-testid="person-name-input"
         use:focus
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >Shown on this person's page and used to find their photos.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        Shown on this person's page and used to find their photos.
+      </span>
     </label>
     <div class="flex justify-end gap-2">
       <button type="button" class="btn" disabled={busy} onclick={onclose}>Cancel</button>

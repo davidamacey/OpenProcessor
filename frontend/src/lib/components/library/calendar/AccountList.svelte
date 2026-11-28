@@ -9,6 +9,7 @@
   import Card from '$components/ui/Card.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { CalendarAccount } from '$contracts/ts/libraryWire';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import CalendarSources from './CalendarSources.svelte';
   import {
@@ -16,7 +17,6 @@
     PROVIDER_LABELS,
     STATUS_LABELS,
     STATUS_TONES,
-    formatMoment,
     wordsOf,
   } from './calendarLabels';
 
@@ -58,18 +58,18 @@
               <span class="tabular-nums">{plural(a.sources_enabled, 'calendar')} on</span>
               <span>
                 {a.last_sync_at
-                  ? `Last read ${formatMoment(a.last_sync_at)}`
+                  ? `Last read ${formatInstant(a.last_sync_at)}`
                   : 'Not read yet'}
               </span>
             </p>
           </div>
-          <Badge tone={STATUS_TONES[a.status] ?? 'neutral'}
-            >{wordsOf(STATUS_LABELS, a.status)}</Badge
-          >
+          <Badge tone={STATUS_TONES[a.status] ?? 'neutral'}>
+            {wordsOf(STATUS_LABELS, a.status)}
+          </Badge>
           <div class="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon="refresh-cw"
               loading={syncing === a.account_id}
               disabled={!active}
@@ -77,33 +77,41 @@
                 ? 'Read this account for new events now'
                 : 'Reconnect this account before it can be read'}
               data-testid="account-sync"
-              onclick={() => onsync(a)}>Sync now</Button
+              onclick={() => onsync(a)}
             >
+              Sync now
+            </Button>
             <Button
               size="sm"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon={open.includes(a.account_id) ? 'chevron-up' : 'chevron-down'}
               aria-expanded={open.includes(a.account_id)}
               data-testid="account-sources-toggle"
-              onclick={() => toggle(a.account_id)}>Calendars</Button
+              onclick={() => toggle(a.account_id)}
             >
+              Calendars
+            </Button>
             {#if a.status === 'needs_reauth'}
               <Button
                 size="sm"
-                class="max-md:min-h-11"
+                class="touch:min-h-11"
                 icon="link"
                 data-testid="account-reconnect"
-                onclick={() => onreconnect(a)}>Reconnect</Button
+                onclick={() => onreconnect(a)}
               >
+                Reconnect
+              </Button>
             {/if}
             <Button
               size="sm"
               variant="ghost"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon="unlink"
               data-testid="account-disconnect"
-              onclick={() => ondisconnect(a)}>Disconnect</Button
+              onclick={() => ondisconnect(a)}
             >
+              Disconnect
+            </Button>
           </div>
         </div>
         {#if open.includes(a.account_id)}

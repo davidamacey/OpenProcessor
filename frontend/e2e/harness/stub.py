@@ -73,6 +73,30 @@ DOCS_RESOURCE_LINKS = [
 ]
 
 
+ADEQUACY_WORDS = {'block': 'Too few', 'warn': 'Borderline', 'ok': 'Enough'}
+
+
+def _with_class_words(node: Any) -> Any:
+    """A served class row carries its `display_name` (and a stats row its `adequacy_label`).
+
+    The stubs in this suite are hand-written class rows from before those fields; the real server
+    always sends them, so a row that lacks one gets the words the server would give it (the class
+    id spelt out, `src/domain/display_names.py`).
+    """
+    if isinstance(node, list):
+        return [_with_class_words(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out = {k: _with_class_words(v) for k, v in node.items()}
+    name = out.get('class_name')
+    if isinstance(name, str) and 'class_id' in out and not out.get('display_name'):
+        out['display_name'] = name.replace('_', ' ').capitalize()
+    adequacy = out.get('adequacy')
+    if adequacy in ADEQUACY_WORDS and 'aug_target' in out and not out.get('adequacy_label'):
+        out['adequacy_label'] = ADEQUACY_WORDS[adequacy]
+    return out
+
+
 class Stub:
     """Fail-closed router for `{api_prefix}/**`.
 
@@ -545,7 +569,9 @@ class Stub:
             elif len(result) == 2:
                 status, body = result
         if content_type == 'application/json' or content_type.endswith('+json'):
-            route.fulfill(status=status, content_type=content_type, body=json.dumps(body))
+            route.fulfill(
+                status=status, content_type=content_type, body=json.dumps(_with_class_words(body))
+            )
         else:
             route.fulfill(status=status, content_type=content_type, body=body)
 

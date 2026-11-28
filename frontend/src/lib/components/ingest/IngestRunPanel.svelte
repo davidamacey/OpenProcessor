@@ -1,10 +1,13 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Source tag / identifier prefix / skip-lookup controls, Start/Pause/
    * Resume/Cancel, a progress bar, totals chips, and paged per-file
    * results with a CSV download
    * (Ingest UI plan §A.2/§A.4).
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import Button from '$components/ui/Button.svelte';
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
@@ -141,9 +144,9 @@
 <div class="space-y-3">
   {#if files.length >= LARGE_SELECTION_HINT}
     <p class="text-meta text-warn-text">
-      Large selection ({files.length} files) — the command-line uploader (<code
-        >scripts/curation/ingest_upload.py</code
-      > on the backend) is faster for very large archives.
+      Large selection ({files.length} files) — the command-line uploader (<code>
+        scripts/curation/ingest_upload.py
+      </code> on the backend) is faster for very large archives.
     </p>
   {/if}
 
@@ -151,17 +154,19 @@
     {#if isRunning}
       <button class="btn btn-sm" type="button" onclick={() => run.pause()}>Pause</button>
     {:else if isPaused}
-      <button class="btn btn-sm" type="button" onclick={() => run.resume()}>Resume</button
-      >
+      <button class="btn btn-sm" type="button" onclick={() => run.resume()}>
+        Resume
+      </button>
     {:else}
-      <button
-        class="btn btn-primary btn-sm"
-        type="button"
+      <Button
+        variant="primary"
+        size="sm"
         disabled={files.length === 0}
+        disabledReason="Choose the photos to upload first."
         onclick={() => void start()}
       >
         Start
-      </button>
+      </Button>
     {/if}
     {#if isRunning || isPaused}
       <button class="btn btn-danger btn-sm" type="button" onclick={() => run.cancel()}>
@@ -175,8 +180,8 @@
     {/if}
   </div>
 
-  <details class="text-meta" data-testid="ingest-advanced">
-    <summary class="cursor-pointer text-fg-2">Advanced</summary>
+  <Disclosure data-testid="ingest-advanced" class="text-meta" summaryClass="text-fg-2">
+    {#snippet summary()}Advanced{/snippet}
     <div class="mt-2 flex flex-wrap items-end gap-3 rounded border border-line p-3">
       <label class="text-meta text-fg-2">
         Source tag
@@ -210,7 +215,7 @@
         />
       </label>
     </div>
-  </details>
+  </Disclosure>
 
   {#if run.pauseReason}
     <p class="text-meta text-warn-text">Paused — {run.pauseReason}</p>
@@ -242,19 +247,20 @@
       <span class="chip">duplicate {run.totals.duplicates}</span>
       <span class="chip">failed {run.totals.failed}</span>
       <span class="chip">crops indexed {run.totals.crops_indexed}</span>
-      <span class="chip" data-testid="ingest-embedding-totals"
-        >embedded {run.totals.n_embedded} · not embedded {run.totals
+      <span class="chip" data-testid="ingest-embedding-totals">
+        embedded {run.totals.n_embedded} · not embedded {run.totals
           .n_not_embedded}{#if run.totals.n_embed_failed > 0}
           · encoder failed {run.totals.n_embed_failed}{/if}{#if run.totals.n_filtered > 0}
-          · filtered out {run.totals.n_filtered}{/if}</span
-      >
+          · filtered out {run.totals.n_filtered}{/if}
+      </span>
       {#if run.totals.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
           title="These images ingested, but a later detector failed on them (only the other detectors' boxes were stored). See the Ingested tab."
           data-testid="ingest-secondary-failures"
-          >detector failed {run.totals.detector_failures}</span
         >
+          detector failed {run.totals.detector_failures}
+        </span>
       {/if}
     </div>
 
@@ -275,9 +281,9 @@
           </button>
         {/each}
         <span class="grow"></span>
-        <button class="btn btn-sm" type="button" onclick={downloadCsv}
-          >Download CSV</button
-        >
+        <button class="btn btn-sm" type="button" onclick={downloadCsv}>
+          Download CSV
+        </button>
       </div>
 
       {#if activeTab === 'failed' && run.results.errorKindCounts().length > 0}
@@ -320,29 +326,33 @@
           </button>
         </div>
       {/if}
-      <ul class="max-h-64 overflow-y-auto text-meta">
-        {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
-          <li class="border-b border-line py-1">
-            <code>{r.identifier}</code>
-            {#if r.error_kind}
-              <span class="text-fg-3"> [{r.error_kind}]</span>
-            {/if}
-            {#if r.error}
-              <span class="text-danger-text"> — {r.error}</span>
-            {/if}
-            {#if r.n_embedded != null || r.n_not_embedded}
-              <span class="text-fg-3">
-                — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
-                  0}{#if r.n_embed_failed}
-                  ({r.n_embed_failed} encoder failed){/if}</span
-              >
-            {/if}
-            {#each r.detector_errors ?? [] as e (e.detector)}
-              <span class="text-warn-text"> — detector {e.model} failed: {e.error}</span>
-            {/each}
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Ingest results" class="max-h-64">
+        <ul class="text-meta">
+          {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
+            <li class="border-b border-line py-1">
+              <code>{r.identifier}</code>
+              {#if r.error_kind}
+                <span class="text-fg-3"> [{r.error_kind}]</span>
+              {/if}
+              {#if r.error}
+                <span class="text-danger-text"> — {r.error}</span>
+              {/if}
+              {#if r.n_embedded != null || r.n_not_embedded}
+                <span class="text-fg-3">
+                  — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
+                    0}{#if r.n_embed_failed}
+                    ({r.n_embed_failed} encoder failed){/if}
+                </span>
+              {/if}
+              {#each r.detector_errors ?? [] as e (e.detector)}
+                <span class="text-warn-text">
+                  — detector {e.model} failed: {e.error}
+                </span>
+              {/each}
+            </li>
+          {/each}
+        </ul>
+      </ScrollRegion>
       {#if (activeTab === 'failed' && errorKindFilter !== null ? run.results.countOfErrorKind(errorKindFilter) : run.results.countOf(activeTab)) > PAGE_SIZE}
         <div class="flex justify-between text-meta">
           <button

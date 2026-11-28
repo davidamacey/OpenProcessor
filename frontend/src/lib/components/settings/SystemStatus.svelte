@@ -111,11 +111,11 @@
     {/if}
   {/if}
   <div class="mt-3 flex items-center gap-3">
-    <Button icon="refresh-cw" loading={checking} onclick={() => void checkAgain()}
-      >Check again</Button
-    >
-    <span class="text-meta text-fg-3" data-testid="system-status-checked"
-      >Last checked {formatTime(healthStore.lastChecked)}</span
-    >
+    <Button icon="refresh-cw" loading={checking} onclick={() => void checkAgain()}>
+      Refresh
+    </Button>
+    <span class="text-meta text-fg-3" data-testid="system-status-checked">
+      Last checked {formatTime(healthStore.lastChecked)}
+    </span>
   </div>
 </div>

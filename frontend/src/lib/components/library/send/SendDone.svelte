@@ -33,14 +33,16 @@
     </p>
   {/if}
   <a
-    class="btn btn-primary mt-3 max-md:min-h-11"
+    class="btn btn-primary mt-3 touch:min-h-11"
     href={resolve(projectHref('/workspace', slug) as '/')}
     title="Open {targetName} to label these photos and train a model"
     data-testid="send-open"
     data-sveltekit-preload-data="tap"
-    onclick={onclose}>Open {targetName}</a
+    onclick={onclose}
   >
+    Open {targetName}
+  </a>
 </div>
 <div class="mt-4 flex justify-end gap-2">
-  <Button class="max-md:min-h-11" onclick={onclose}>Close</Button>
+  <Button class="touch:min-h-11" onclick={onclose}>Close</Button>
 </div>

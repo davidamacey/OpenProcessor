@@ -82,7 +82,7 @@
       />
       <input
         type="text"
-        class="input w-full pr-9 pl-9 max-md:min-h-11"
+        class="input w-full pr-9 pl-9 touch:min-h-11"
         role="combobox"
         aria-label="Search photos"
         aria-describedby="search-help"
@@ -91,7 +91,7 @@
         aria-controls={open && suggest.items.length > 0 ? LIST_ID : undefined}
         aria-activedescendant={active}
         autocomplete="off"
-        placeholder="Search by words, place, camera or object"
+        placeholder="Words, place, camera or object"
         data-testid="search-input"
         bind:value
         {oninput}
@@ -105,7 +105,7 @@
       {#if value}
         <button
           type="button"
-          class="absolute top-1 right-1 flex size-7 items-center justify-center rounded-control text-fg-2 hover:text-fg-1 max-md:top-0.5 max-md:size-10"
+          class="absolute top-1 right-1 flex size-7 items-center justify-center rounded-control text-fg-2 hover:text-fg-1 touch:top-0.5 touch:size-10"
           aria-label="Clear the words"
           title="Clear the words"
           data-testid="search-clear"
@@ -134,7 +134,7 @@
                 role="option"
                 tabindex="-1"
                 aria-selected={suggest.highlight === i}
-                class="flex cursor-pointer items-center gap-2 px-3 py-2 text-body text-fg-1 max-md:min-h-11 {suggest.highlight ===
+                class="flex cursor-pointer items-center gap-2 px-3 py-2 text-body text-fg-1 touch:min-h-11 {suggest.highlight ===
                 i
                   ? 'bg-surface-2'
                   : 'hover:bg-surface-2'}"
@@ -171,7 +171,9 @@
   <Button
     type="submit"
     variant="primary"
-    class="max-md:min-h-11"
-    data-testid="search-submit">Search</Button
+    class="touch:min-h-11"
+    data-testid="search-submit"
   >
+    Search
+  </Button>
 </form>

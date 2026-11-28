@@ -44,7 +44,7 @@
     <h2 id="loop-panel-heading" class="text-body font-medium text-fg-1">
       <button
         type="button"
-        class="flex items-center gap-2 text-left"
+        class="flex min-h-6 items-center gap-2 text-left touch:min-h-11"
         aria-expanded={open}
         aria-controls="loop-panel-body"
         onclick={() => (open = !open)}
@@ -52,9 +52,9 @@
       >
         Auto-label loop
         {#if ctl.loop}
-          <span class="chip font-normal text-fg-2" data-testid="loop-panel-chip"
-            >{ctl.loop.status}</span
-          >
+          <span class="chip font-normal text-fg-2" data-testid="loop-panel-chip">
+            {ctl.loop.status}
+          </span>
         {/if}
       </button>
     </h2>

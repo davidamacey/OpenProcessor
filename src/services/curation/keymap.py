@@ -41,6 +41,12 @@ class KeymapContext:
 
 
 @dataclass(frozen=True)
+class KeymapGroup:
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
 class KeymapAction:
     id: str
     context: str
@@ -65,6 +71,7 @@ class KeymapGrammar:
 class ActionRegistry:
     grammar: KeymapGrammar
     contexts: dict[str, KeymapContext]
+    groups: dict[str, KeymapGroup]
     actions: dict[str, KeymapAction]
     raw: dict[str, Any] = field(repr=False)
 
@@ -109,6 +116,7 @@ def load_registry() -> ActionRegistry:
         )
         for c in raw['contexts']
     }
+    groups = {g['id']: KeymapGroup(id=g['id'], label=g['label']) for g in raw['groups']}
     actions = {
         a['id']: KeymapAction(
             id=a['id'],
@@ -121,7 +129,9 @@ def load_registry() -> ActionRegistry:
         )
         for a in raw['actions']
     }
-    return ActionRegistry(grammar=grammar, contexts=contexts, actions=actions, raw=raw)
+    return ActionRegistry(
+        grammar=grammar, contexts=contexts, groups=groups, actions=actions, raw=raw
+    )
 
 
 def region_context_ids() -> frozenset[str]:

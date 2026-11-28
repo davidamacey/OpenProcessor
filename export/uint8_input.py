@@ -17,7 +17,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from onnx_cache import reuse_or_build
+
 from src.utils.uint8_input import add_uint8_input
+
+
+def add_uint8_input_reusing(
+    onnx_path: str | Path,
+    output_path: str | Path,
+    *,
+    mean: tuple[float, float, float] | None = None,
+    std: tuple[float, float, float] | None = None,
+    input_name: str | None = None,
+) -> Path:
+    """:func:`add_uint8_input` for the files the build scripts keep in the shared model cache: an
+    output already written from the same input with the same arguments is left untouched
+    (``onnx_cache``)."""
+    return reuse_or_build(
+        Path(output_path),
+        lambda: add_uint8_input(onnx_path, output_path, mean=mean, std=std, input_name=input_name),
+        inputs=[Path(onnx_path)],
+        params=f'add_uint8_input mean={mean} std={std} input_name={input_name}',
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

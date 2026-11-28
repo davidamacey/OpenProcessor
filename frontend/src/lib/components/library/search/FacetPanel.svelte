@@ -52,10 +52,11 @@
             <li>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-body max-md:min-h-11 {on
+                class="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-body touch:min-h-11 {on
                   ? 'bg-accent-soft text-accent-text'
                   : 'text-fg-1 hover:bg-surface-2'}"
                 aria-pressed={on}
+                title={v.label}
                 data-testid="facet-value"
                 data-field={group.field}
                 data-value={v.value}
@@ -64,10 +65,10 @@
                 <span class="flex size-4 shrink-0 items-center justify-center">
                   {#if on}<Icon name="check" size={14} />{/if}
                 </span>
-                <span class="min-w-0 flex-1 truncate" title={v.label}>{v.label}</span>
-                <span class="text-meta text-fg-2 tabular-nums"
-                  >{v.count.toLocaleString()}</span
-                >
+                <span class="min-w-0 flex-1 truncate">{v.label}</span>
+                <span class="text-meta text-fg-2 tabular-nums">
+                  {v.count.toLocaleString()}
+                </span>
               </button>
             </li>
           {/each}

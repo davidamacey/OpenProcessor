@@ -6,6 +6,7 @@
   is frontend copy quoting the backend's documented behavior.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { RESOLUTION_HELP } from '$lib/detector/classResolution';
   import type { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
   import {
@@ -22,6 +23,13 @@
     selected: 'Only detections matching the criteria below get a vector.',
     lazy: 'No detection gets a vector at ingest; embed them later. The whole-frame vector is still stored.',
     none: 'Detection only: no vector of any kind, the whole-frame vector included. Embed later.',
+  };
+
+  const MODE_LABEL: Record<EmbeddingMode, string> = {
+    all: 'Every detection',
+    selected: 'Only detections that match',
+    lazy: 'Later, from the whole photo now',
+    none: 'No vectors now',
   };
 
   function num(v: string): number | null {
@@ -47,7 +55,7 @@
   <section class="surface space-y-3 p-4">
     <h2 class="text-body font-semibold">Embedding</h2>
     <label class="flex flex-col gap-1 text-meta">
-      <span class="text-fg-2">Mode</span>
+      <span class="text-fg-2">Which detections get a vector</span>
       <select
         class="input w-48"
         data-testid="policy-mode"
@@ -55,7 +63,7 @@
         onchange={(e) => setEmbedding({ mode: e.currentTarget.value })}
       >
         {#each EMBEDDING_MODES as m (m)}
-          <option value={m}>{m}</option>
+          <option value={m}>{MODE_LABEL[m]}</option>
         {/each}
       </select>
       <span class="text-fg-3">{MODE_HELP[embedding.mode ?? 'all']}</span>
@@ -117,15 +125,17 @@
       <span class="text-fg-1">Cluster automatically</span>
     </label>
     <p class="text-meta text-fg-3">
-      Off: new items are not placed in clusters, and the refresh and idle retrains skip
-      this project. Cluster when you ask.
+      Off: new items are not placed in clusters and the scheduled cluster refresh skips
+      this project. You can still cluster by hand.
     </p>
   </section>
 
-  <details class="surface p-4" data-testid="policy-detect-section">
-    <summary class="cursor-pointer text-body font-semibold">
-      Detect filter (advanced)
-    </summary>
+  <Disclosure
+    data-testid="policy-detect-section"
+    class="surface p-4"
+    summaryClass="text-body font-semibold"
+  >
+    {#snippet summary()}Detect filter (advanced){/snippet}
     <div class="mt-3 space-y-3">
       <label class="flex items-center gap-2 text-meta">
         <input
@@ -194,10 +204,10 @@
             <option value={r}>{r}</option>
           {/each}
         </select>
-        <span class="text-fg-3"
-          >{RESOLUTION_HELP[detect.class_resolution ?? 'by_name']}</span
-        >
+        <span class="text-fg-3">
+          {RESOLUTION_HELP[detect.class_resolution ?? 'by_name']}
+        </span>
       </label>
     </div>
-  </details>
+  </Disclosure>
 </div>

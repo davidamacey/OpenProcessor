@@ -221,13 +221,13 @@
 
     <div class="flex justify-end gap-2">
       {#if f.job && f.job.poll_after_s != null}
-        <button type="button" class="btn" onclick={() => void f.cancelJob()}
-          >Cancel job</button
-        >
+        <button type="button" class="btn" onclick={() => void f.cancelJob()}>
+          Cancel job
+        </button>
       {/if}
-      <button type="button" class="btn" onclick={close}
-        >{f.result ? 'Close' : 'Cancel'}</button
-      >
+      <button type="button" class="btn" onclick={close}>
+        {f.result ? 'Close' : 'Cancel'}
+      </button>
       {#if !f.result}
         {#if f.isBatch && !f.dryRun}
           <button

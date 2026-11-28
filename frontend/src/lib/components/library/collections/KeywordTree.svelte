@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -55,6 +56,16 @@
       ? keywordRows(matchingKeywords(keywords, query), new Set())
       : keywordRows(keywords, collapsed),
   );
+  // A long list shows its first rows and a "Show more": 448 rows is a page of 8,000 px.
+  const PAGE = 100;
+  let limit = $state(PAGE);
+  const visible = $derived(rows.slice(0, limit));
+  // A keyword has a chevron column only when some keyword has keywords inside it.
+  const anyChildren = $derived(rows.some((r) => r.hasChildren));
+  $effect(() => {
+    void query;
+    limit = PAGE;
+  });
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -150,8 +161,10 @@
       <a
         class="btn"
         href={resolve(libraryHref('/library/keywords') as '/')}
-        data-testid="all-keywords">All keywords</a
+        data-testid="all-keywords"
       >
+        All keywords
+      </a>
     {/snippet}
     {#snippet empty()}
       <EmptyState
@@ -163,8 +176,9 @@
           <a
             class="btn btn-primary"
             href={resolve(libraryHref('/library/keywords') as '/')}
-            >Back to all keywords</a
           >
+            Back to all keywords
+          </a>
         {/snippet}
       </EmptyState>
     {/snippet}
@@ -181,8 +195,10 @@
             variant="primary"
             icon="plus"
             onclick={() => (dialog = { kind: 'new', parent: null })}
-            data-testid="new-keyword">New keyword</Button
+            data-testid="new-keyword"
           >
+            New keyword
+          </Button>
         {/if}
       {/snippet}
     </PageHeader>
@@ -205,8 +221,10 @@
           <Button
             variant="primary"
             icon="plus"
-            onclick={() => (dialog = { kind: 'new', parent: null })}>New keyword</Button
+            onclick={() => (dialog = { kind: 'new', parent: null })}
           >
+            New keyword
+          </Button>
         {/snippet}
       </EmptyState>
     {:else}
@@ -215,9 +233,9 @@
           class="mb-3 flex flex-wrap items-center gap-3"
           data-testid="keywords-toolbar"
         >
-          <span class="text-body text-fg-2 tabular-nums" data-testid="keywords-total"
-            >{plural(keywords.length, 'keyword')}</span
-          >
+          <span class="text-body text-fg-2 tabular-nums" data-testid="keywords-total">
+            {plural(keywords.length, 'keyword')}
+          </span>
           <input
             class="input w-64 max-w-full"
             type="search"
@@ -227,9 +245,9 @@
             data-testid="keywords-filter"
           />
           {#if filtering}
-            <span class="text-meta text-fg-2 tabular-nums" role="status"
-              >{plural(rows.length, 'keyword')} shown</span
-            >
+            <span class="text-meta text-fg-2 tabular-nums" role="status">
+              {plural(rows.length, 'keyword')} shown
+            </span>
           {/if}
         </div>
       {/if}
@@ -239,7 +257,7 @@
         </p>
       {/if}
       <ul class="flex flex-col" data-testid="keyword-tree" aria-label="Keywords">
-        {#each rows as row (row.keyword.keyword_id)}
+        {#each visible as row (row.keyword.keyword_id)}
           {@const k = row.keyword}
           <li
             class="flex items-center gap-1 rounded-control border-b border-line py-1 hover:bg-surface-1"
@@ -259,22 +277,27 @@
                   : 'Hide'} the keywords inside"
                 onclick={() => toggle(k.keyword_id)}
               />
-            {:else}
+            {:else if anyChildren}
               <span class="inline-block w-8 shrink-0" aria-hidden="true"></span>
             {/if}
             <Icon name="keyword" size={16} class="shrink-0 text-fg-3" />
             <a
-              class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline max-md:min-h-11"
+              class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline touch:min-h-11"
               href={resolve(photosHref(k) as '/')}
               title={k.path}
-              data-testid="keyword-link">{k.name}</a
+              data-testid="keyword-link"
             >
+              {k.name}
+            </a>
             <span
               class="px-2 text-meta text-fg-2 tabular-nums"
-              data-testid="keyword-count">{plural(k.count, 'photo')}</span
+              data-testid="keyword-count"
             >
+              {plural(k.count, 'photo')}
+            </span>
             <Menu
-              label="Edit"
+              label="Edit {k.name}"
+              triggerIcon="ellipsis"
               items={menuOf(k)}
               align="end"
               triggerTestid="keyword-menu"
@@ -282,6 +305,17 @@
           </li>
         {/each}
       </ul>
+      {#if rows.length > limit}
+        <ShowMore
+          shown={limit}
+          total={rows.length}
+          capped={false}
+          unknown={false}
+          noun="keywords"
+          testid="keywords-more"
+          onmore={() => (limit += PAGE)}
+        />
+      {/if}
     {/if}
   </PageShell>
 

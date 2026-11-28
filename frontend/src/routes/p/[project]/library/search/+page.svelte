@@ -198,7 +198,10 @@
   });
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="search-screen">
+<div
+  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  data-testid="search-screen"
+>
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       title="Search"
@@ -213,8 +216,9 @@
           aria-haspopup="dialog"
           data-testid="open-facets"
           onclick={() => (filtersOpen = true)}
-          >{terms.length > 0 ? `Filters (${terms.length})` : 'Filters'}</Button
         >
+          {terms.length > 0 ? `Filters (${terms.length})` : 'Filters'}
+        </Button>
       {/snippet}
     </PageHeader>
     <div class="md:pointer-events-none md:absolute md:inset-0">
@@ -283,9 +287,9 @@
           description="Try other words, or take a filter out."
         >
           {#snippet action()}
-            <a class="btn" href={resolve(libraryHref('/library/search') as '/')}
-              >Clear the search</a
-            >
+            <a class="btn" href={resolve(libraryHref('/library/search') as '/')}>
+              Clear the search
+            </a>
           {/snippet}
         </EmptyState>
       {:else}
@@ -300,8 +304,10 @@
             <Button
               loading={results.loadingMore}
               data-testid="search-more"
-              onclick={() => void results.loadMore()}>Show more photos</Button
+              onclick={() => void results.loadMore()}
             >
+              Show more photos
+            </Button>
           </div>
         {/if}
       {/if}
@@ -341,14 +347,18 @@
           variant="primary"
           class="flex-1"
           data-testid="facets-done"
-          onclick={() => (filtersOpen = false)}>{showLabel}</Button
+          onclick={() => (filtersOpen = false)}
         >
+          {showLabel}
+        </Button>
         <Button
           disabled={terms.length === 0}
           title={terms.length === 0 ? 'No filters are on' : 'Remove every filter'}
           data-testid="facets-clear-all"
-          onclick={() => go({ q: search.q, filter: NO_FILTER })}>Clear all</Button
+          onclick={() => go({ q: search.q, filter: NO_FILTER })}
         >
+          Clear all
+        </Button>
       </div>
     </div>
   </Drawer>

@@ -49,8 +49,8 @@
       search();
     }}
   >
-    <label class="flex max-w-xl flex-col gap-1 text-meta text-fg-2"
-      >Text to find
+    <label class="flex max-w-xl flex-col gap-1 text-meta text-fg-2">
+      Text to find
       <input
         class="input"
         type="search"
@@ -75,8 +75,10 @@
         type="submit"
         icon="search"
         disabled={!text.trim()}
-        data-testid="text-search-submit">Search</Button
+        data-testid="text-search-submit"
       >
+        Search
+      </Button>
     </div>
   </form>
 

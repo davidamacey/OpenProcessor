@@ -17,3 +17,16 @@ export function boxToneClass(tone: BoxTone, labelKind?: string): string {
     return DETECTOR_CLASS;
   return TONE_CLASS[tone];
 }
+
+const TONE_LABEL: Record<BoxTone, string> = {
+  validated: 'Checked by a person',
+  machine: 'Labelled by the machine, not checked yet',
+  unlabeled: 'No label yet',
+  holdout: 'Kept back for testing',
+  rejected: 'Rejected',
+};
+
+/** The plain words for a served box tone: what the colour of its square means. */
+export function boxToneLabel(tone: BoxTone): string {
+  return TONE_LABEL[tone];
+}

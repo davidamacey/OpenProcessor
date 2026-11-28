@@ -5,6 +5,7 @@
    * omitted from the request, so the server's own default applies (plan
    * §8 question 6).
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { ImportWizard } from '$lib/datasets/importWizardController.svelte';
   import type { DatasetFormatsResponse, DatasetImportOptions } from '$lib/types_import';
 
@@ -138,8 +139,8 @@
     </label>
   </div>
 
-  <details>
-    <summary class="cursor-pointer text-fg-2">Advanced</summary>
+  <Disclosure summaryClass="text-fg-2">
+    {#snippet summary()}Advanced{/snippet}
     <div class="mt-2 grid gap-3 sm:grid-cols-3">
       <label class="block">
         <span class="mb-0.5 block text-fg-2">Images without a label file</span>
@@ -186,7 +187,7 @@
         />
       </label>
     </div>
-  </details>
+  </Disclosure>
 
   {#if wizard.preview?.force_allowed}
     <label class="flex items-center gap-2 text-warn-text" data-testid="force-toggle">

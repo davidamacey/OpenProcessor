@@ -31,9 +31,8 @@
     <p class="text-meta text-fg-2">Loading the active ingest profile.</p>
   {:else if profile.active.name === null}
     <p class="text-meta text-fg-2" data-testid="active-ingest-profile-none">
-      No ingest profile is active (source {profile.source}); ingest uses the deployment's
-      default detector{#if detector}:
-        <code class="text-fg-1">{detector.model}</code>
+      No ingest profile is active; ingest uses the detector this installation came with{#if detector}:
+        <span class="text-fg-1">{detector.display_name}</span>
         (version {detector.version}){/if}.
     </p>
   {:else}
@@ -46,8 +45,13 @@
   <p class="text-meta text-fg-3">
     The detector a project ingests with is chosen by its active ingest profile, not by
     this policy. See
-    <a class="text-accent-text hover:underline" href={DOCS} target="_blank" rel="noopener"
-      >Ingest profiles</a
-    >.
+    <a
+      class="text-accent-text hover:underline"
+      href={DOCS}
+      target="_blank"
+      rel="noopener"
+    >
+      Ingest profiles
+    </a>.
   </p>
 </section>

@@ -30,6 +30,7 @@ const CASES: [string, string[]][] = [
     'IngestDetectorInfo',
     keys<keyof T.IngestDetectorInfo>({
       model: true,
+      display_name: true,
       version: true,
       input_size: true,
       assigns_class: true,

@@ -521,9 +521,11 @@ def identity_text_words(**over: Any) -> dict[str, Any]:
         'IdentityTextWords',
         **{
             'modes': {
-                'off': word('Off', 'No text is read, stored, shown, searched or exported.'),
+                'off': word(
+                    'Do not keep text', 'No text is read, stored, shown, searched or exported.'
+                ),
                 'raw': word(
-                    'Store the text',
+                    'Keep the text',
                     'Text is read and stored as written. It can be shown, searched and grouped.',
                 ),
             },

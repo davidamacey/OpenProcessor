@@ -30,8 +30,10 @@
    * "absent on a pre-route backend" rule.
    */
 
+  import Button from '$components/ui/Button.svelte';
   import SaveBar from '$components/ui/SaveBar.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
+  import KeymapJumpList from '$components/settings/keymap/KeymapJumpList.svelte';
   import KeymapGroupsSection from '$components/settings/keymap/KeymapGroupsSection.svelte';
   import KeymapContextsSection from '$components/settings/keymap/KeymapContextsSection.svelte';
   import KeymapConfirmModals from '$components/settings/keymap/KeymapConfirmModals.svelte';
@@ -88,27 +90,26 @@
   {/if}
 
   <label class="mb-3 block">
-    <span class="sr-only">Search shortcuts</span>
+    <span class="mb-1 block text-meta text-fg-2">Search shortcuts</span>
     <input
       type="search"
       class="input w-full max-w-sm"
-      placeholder="Search shortcuts"
+      placeholder="An action or a key"
       data-testid="keymap-search"
       bind:value={ctl.filter}
     />
   </label>
+
+  <KeymapJumpList {ctl} />
 
   <KeymapGroupsSection {ctl} />
 
   <KeymapContextsSection {ctl} />
 
   <div class="mt-3">
-    <button
-      class="min-h-6 text-body text-fg-2 underline hover:text-fg-1"
-      onclick={() => (ctl.resetAllOpen = true)}
-    >
+    <Button variant="secondary" onclick={() => (ctl.resetAllOpen = true)}>
       Reset all to defaults
-    </button>
+    </Button>
     {#if ctl.validating}<span class="ml-3 text-meta text-fg-3">Checking…</span>{/if}
   </div>
 

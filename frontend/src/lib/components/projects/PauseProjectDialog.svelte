@@ -85,8 +85,9 @@
         data-testid="pause-project-confirm"
         disabled={busy}
         onclick={() => void confirm()}
-        >{busy ? 'Saving…' : target.pause ? 'Pause' : 'Resume'}</button
       >
+        {busy ? 'Saving…' : target.pause ? 'Pause' : 'Resume'}
+      </button>
     </div>
   </Modal>
 {/if}

@@ -250,10 +250,16 @@ def parse_bound(text: str | None, *, end: bool) -> dt.datetime | None:
     return as_utc(moment)
 
 
+TRACK_TITLE: Final[dict[str, str]] = {'gpx': 'GPS track', 'video': 'Track from a video'}
+"""``TrackCard.title`` for each wire source kind: a person is shown this, never a file name."""
+
+
 def _card(row: Mapping[str, Any]) -> TrackCard:
+    kind = WIRE_SOURCE_KIND[row['source_kind']]
     return TrackCard(
         track_id=str(row['track_id']),
-        source_kind=WIRE_SOURCE_KIND[row['source_kind']],
+        title=TRACK_TITLE[kind],
+        source_kind=kind,
         device=row['device'],
         file_name=row['file_name'],
         start_utc=_iso_z(row['start_utc']),

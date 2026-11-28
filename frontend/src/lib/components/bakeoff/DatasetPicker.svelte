@@ -41,18 +41,21 @@
         {#if d.is_current}
           <span
             class="rounded bg-success-soft px-1 text-caption text-success-text"
-            data-testid="dataset-current">current</span
+            data-testid="dataset-current"
           >
+            current
+          </span>
         {/if}
-        <span class="rounded bg-surface-2 px-1 text-caption text-fg-2"
-          >{KIND_LABEL[d.dataset_kind] ?? d.dataset_kind}</span
-        >
+        <span class="rounded bg-surface-2 px-1 text-caption text-fg-2">
+          {KIND_LABEL[d.dataset_kind] ?? d.dataset_kind}
+        </span>
         {#if d.frozen_ok === false}
           <span
             class="rounded bg-danger-soft px-1 text-caption text-danger-text"
             title="The test split no longer matches its frozen lock file."
-            >frozen check failed</span
           >
+            frozen check failed
+          </span>
         {/if}
       </span>
       <span class="block text-caption text-fg-3">

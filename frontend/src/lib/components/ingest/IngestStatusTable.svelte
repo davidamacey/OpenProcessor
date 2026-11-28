@@ -9,6 +9,7 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import { getIngestStatus } from '$lib/api_ingest';
+  import { humanizeId } from '$lib/humanizeId';
   import type { IngestStatus } from '$lib/types_ingest';
 
   interface Props {
@@ -62,9 +63,9 @@
   {:else}
     <p class="mb-2 text-meta text-fg-2">
       Total images:
-      <span class="text-fg-1 tabular-nums" data-testid="ingest-status-total"
-        >{status.total}</span
-      >
+      <span class="text-fg-1 tabular-nums" data-testid="ingest-status-total">
+        {status.total}
+      </span>
     </p>
     {#if status.by_source.length === 0}
       <p class="text-meta text-fg-3">No sources yet.</p>
@@ -79,7 +80,7 @@
         <tbody>
           {#each status.by_source as bucket (bucket.key)}
             <tr class="border-t border-line">
-              <td class="py-1 text-fg-2"><code>{bucket.key}</code></td>
+              <td class="py-1 text-fg-2" title={bucket.key}>{humanizeId(bucket.key)}</td>
               <td class="py-1 text-fg-2 tabular-nums">{bucket.doc_count}</td>
             </tr>
           {/each}

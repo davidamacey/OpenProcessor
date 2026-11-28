@@ -234,15 +234,19 @@
         <span
           class="text-body text-fg-1 tabular-nums"
           aria-live="polite"
-          data-testid="trash-count">{plural(selected.size, NOUN[kind])} selected</span
+          data-testid="trash-count"
         >
+          {plural(selected.size, NOUN[kind])} selected
+        </span>
         <Button
           variant="primary"
           icon="rotate-ccw"
           loading={busy}
           onclick={() => void restore()}
-          data-testid="restore">Restore</Button
+          data-testid="restore"
         >
+          Restore
+        </Button>
         <Button
           variant="ghost"
           icon="x"
@@ -255,23 +259,27 @@
           icon="circle-check"
           title="Select every row shown"
           data-testid="trash-select-all"
-          onclick={selectAll}>Select all</Button
+          onclick={selectAll}
         >
+          Select all
+        </Button>
         <Button
           variant="danger"
           icon="trash"
           loading={busy}
           onclick={() => void askEmpty()}
-          data-testid="empty-trash">Empty trash</Button
+          data-testid="empty-trash"
         >
+          Empty trash
+        </Button>
       {:else if status === 'loading'}
         <span
-          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>
         <span
-          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>
@@ -323,9 +331,9 @@
       description="Photos, videos and GPS tracks you trash wait here before they are erased, so you can still get them back."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {:else}
@@ -369,8 +377,10 @@
               </span>
               <span
                 class="block bg-surface-1 px-2 py-1 text-meta text-fg-2 tabular-nums"
-                data-testid="days-left">{plural(p.days_left, 'day')} left</span
+                data-testid="days-left"
               >
+                {plural(p.days_left, 'day')} left
+              </span>
             </button>
           </li>
         {/each}
@@ -378,9 +388,9 @@
     {/if}
     {#if nextCursor}
       <div class="mt-4 flex justify-center">
-        <Button loading={loadingMore} onclick={() => void more()} data-testid="load-more"
-          >Show more</Button
-        >
+        <Button loading={loadingMore} onclick={() => void more()} data-testid="load-more">
+          Show more
+        </Button>
       </div>
     {/if}
   {/if}

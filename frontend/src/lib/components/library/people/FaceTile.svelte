@@ -62,12 +62,14 @@
   {#if stateLabel}
     <span
       class="pointer-events-none absolute bottom-1 left-1 rounded-chip bg-black/60 px-1.5 py-0.5 text-caption text-white"
-      data-testid="face-state">{stateLabel}</span
+      data-testid="face-state"
     >
+      {stateLabel}
+    </span>
   {/if}
   <a
     href={resolve(libraryHref(photoPath) as '/')}
-    class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded-full bg-black/60 text-white max-md:size-9 {CHECK_SHOWN_ON_REACH}"
+    class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded-full bg-black/60 text-white touch:size-9 {CHECK_SHOWN_ON_REACH}"
     aria-label="Open the photo of this face"
     title="Open the photo"
   >

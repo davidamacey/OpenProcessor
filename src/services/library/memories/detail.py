@@ -80,6 +80,13 @@ def _items(raw: Any) -> list[ReasonItem]:
     return [ReasonItem(label=str(i['label']), value=str(i['value'])) for i in items]
 
 
+def memory_reasons(raw: Any, shown: int) -> list[ReasonItem]:
+    """The reasons stored at the build, then the one count the memory holds now (the card's own): the
+    build's count of photos it chose is not stored, as a photo taken out or hidden since would make it
+    disagree with the tiles."""
+    return [*_items(raw), ReasonItem(label='Photos in this memory', value=str(shown))]
+
+
 def memory_card(
     row: views.MemoryRow, n: int, cover_image_id: str, surfaced: ReasonItem | None = None
 ) -> MemoryCard:
@@ -282,7 +289,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             **card.model_dump(),
             'chapters': [c.model_dump() for c in chapters],
             'title_source': row.title_source,
-            'reasons': [i.model_dump() for i in _items(row.reasons)],
+            'reasons': [i.model_dump() for i in memory_reasons(row.reasons, card.photo_count)],
             'meanings': [m.model_dump() for m in meanings],
             'revision': row.revision,
             'note': note,

@@ -10,6 +10,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -90,7 +91,10 @@
   }
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
+<div
+  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  data-testid="person-screen"
+>
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
       <PageHeader title="Loading the person" titleLoading describing>
@@ -113,6 +117,15 @@
         onretry={() => void store.load()}
       />
     {:else}
+      <p class="mb-2">
+        <a
+          class="btn-sm btn-ghost touch:min-h-11"
+          href={resolve(libraryHref('/library/people') as '/')}
+          data-testid="person-back"
+        >
+          <Icon name="arrow-left" size={14} />All people
+        </a>
+      </p>
       <PageHeader
         title={person.name ?? 'Unnamed person'}
         description="{plural(person.photo_count, 'photo')}, {plural(
@@ -129,37 +142,33 @@
           {#if person.hidden}<Chip icon="eye-off">Hidden</Chip>{/if}
         {/snippet}
         {#snippet actions()}
-          <a
-            class="btn btn-ghost max-md:min-h-11"
-            href={resolve(libraryHref('/library/people') as '/')}
-            data-testid="person-back"
-          >
-            All people
-          </a>
           {#if !person.name}
             <Button
               variant={tabEmpty ? 'secondary' : 'primary'}
               icon="pencil"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               data-testid="person-name"
-              onclick={() => (renaming = true)}>Name this person</Button
+              onclick={() => (renaming = true)}
             >
+              Name this person
+            </Button>
           {/if}
           {#if person.name}
             <Button
               variant="secondary"
               icon="calendar"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               data-testid="person-birth"
               onclick={() => (editingBirth = true)}
-              >{person.birth_date
-                ? birthText(person.birth_date, person.age_years)
-                : 'Add birth date'}</Button
             >
+              {person.birth_date
+                ? birthText(person.birth_date, person.age_years)
+                : 'Add birth date'}
+            </Button>
           {/if}
           {#if person.suggested_count > 0}
             <a
-              class="btn max-md:min-h-11 {person.name && !tabEmpty ? 'btn-primary' : ''}"
+              class="btn touch:min-h-11 {person.name && !tabEmpty ? 'btn-primary' : ''}"
               href={resolve(libraryHref(`${base}/review`) as '/')}
               data-testid="person-review"
             >

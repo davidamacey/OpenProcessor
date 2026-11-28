@@ -234,7 +234,7 @@ class GpuDevice(Base):
     __tablename__ = 'gpu_devices'
 
     gpu_uuid: Mapped[str] = mapped_column(primary_key=True)
-    host: Mapped[str]
+    host: Mapped[str] = mapped_column(primary_key=True)
     nvml_index: Mapped[int] = mapped_column(Integer)
     cuda_index: Mapped[int | None] = mapped_column(Integer)
     name: Mapped[str]
@@ -252,8 +252,6 @@ class GpuDevice(Base):
 class GpuReservation(Base):
     __tablename__ = 'gpu_reservations'
 
-    gpu_uuid: Mapped[str] = mapped_column(
-        ForeignKey('gpu_devices.gpu_uuid', ondelete='RESTRICT'), primary_key=True
-    )
+    gpu_uuid: Mapped[str] = mapped_column(primary_key=True)
     holder_job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('jobs.id', ondelete='CASCADE'))
     reserved_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

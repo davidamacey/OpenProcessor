@@ -21,18 +21,18 @@ const proposalsSrc = readFileSync(
 
 describe('/classes layout', () => {
   it('F-53: the class registry renders before the proposals list, which is collapsed', () => {
-    expect(tableSrc).toContain('data-testid="class-row-{cls.id}"');
+    expect(tableSrc).toContain('rowTestId={(c) => `class-row-${c.id}`}');
     expect(proposalsSrc).toContain('data-testid="proposals-section"');
     const table = pageSrc.indexOf('<ClassRegistryTable');
     expect(table).toBeGreaterThan(-1);
     expect(pageSrc.indexOf('<NewClassProposalsPanel')).toBeGreaterThan(table);
     const proposals = proposalsSrc.indexOf('data-testid="proposals-section"');
-    // A <details> without `open` starts collapsed.
+    // A Disclosure without `open` starts collapsed.
     const tag = proposalsSrc.slice(
-      proposalsSrc.lastIndexOf('<details', proposals),
+      proposalsSrc.lastIndexOf('<Disclosure', proposals),
       proposals,
     );
-    expect(tag).toMatch(/<details/);
+    expect(tag).toMatch(/<Disclosure/);
     expect(tag).not.toMatch(/\bopen\b/);
   });
 

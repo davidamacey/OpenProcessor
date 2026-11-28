@@ -22,7 +22,7 @@ resolver = "3"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/davidamacey/OpenProcessor"
 publish = false
@@ -32,16 +32,16 @@ publish = false
 [workspace.dependencies]
 axum = { version = "=0.8.9", default-features = false }
 bytes = "=1.12.2"
-clap = { version = "=4.6.8", default-features = false }
+clap = { version = "=4.6.10", default-features = false }
 crossbeam-channel = "=0.5.17"
-crc32fast = "=1.5.5"
+crc32fast = "=1.5.6"
 cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cuda-13020", "dynamic-loading"] }
 deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }
 http = "=1.5.0"
 http-body-util = "=0.1.5"
-hyper = { version = "=1.12.0", default-features = false }
+hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
 libloading = "=0.9.1"
@@ -55,7 +55,7 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 prost = "=0.14.6"
 protox = "=0.10.0"
 rcgen = { version = "=0.14.10", default-features = false }
-regex = "=1.13.1"
+regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false }
 rustix = "=1.1.6"
 rustls = { version = "=0.23.46", default-features = false }
@@ -65,7 +65,7 @@ serde = "=1.0.229"
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
 # other crates' wire models read); `op_config/tests/workspace_features.rs` guards both.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
-sha2 = "=0.11.1"
+sha2 = "=0.11.2"
 tempfile = "=3.27.0"
 testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }
 thiserror = "=2.0.21"

@@ -131,8 +131,10 @@ def test_things_are_on_only_with_a_document_a_model_and_a_scorable_thing(
 def test_the_reason_says_what_is_missing() -> None:
     assert 'no set of things' in status.reason_of(_current(loaded=False))
     assert 'no image model' in status.reason_of(_current(model=None))
-    assert 'no measured threshold' in status.reason_of(_current(scorable=False))
-    assert '1 of 2' in status.reason_of(_current())
+    assert 'has not been measured yet' in status.reason_of(_current(scorable=False))
+    partial = status.reason_of(_current())
+    assert partial.startswith('Things are on. 1 of 2 may be less exact')
+    assert 'limit' not in partial, 'a person is not told about limits'
 
 
 # --- the page, the counts and the status on a real database -------------------------------------
@@ -489,6 +491,25 @@ def test_the_stored_matches_of_a_thing_come_best_first_inside_the_filter(
             return len(await reads.top_photos_of_meaning(session, w.project, w.keys['beach'], 5000))
 
     assert asyncio.run(unbounded()) <= reads.TOP_LIMIT
+
+
+@db
+def test_a_thing_is_served_with_the_thumbnail_of_its_best_visible_photo(
+    w: MeaningWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    monkeypatch.setattr(browse, 'project_api_base', lambda: '/curation/projects/shelf')
+    _four_things(w, monkeypatch)
+    for n, weight in ((0, 0.2), (1, 0.9), (2, 0.5), (3, 0.7)):
+        w.match('beach', [n], weight)
+    with psycopg.connect(w.base.conninfo, autocommit=True) as conn:
+        conn.execute('UPDATE photo_state SET hidden = true WHERE photo_key = %s', (w.photo(1),))
+    beach = {i.name: i for i in _page(w).items}['beach']
+    best = w.base.ids[w.photo(3)]
+    assert beach.cover_url == f'/curation/projects/shelf/images/{best}/thumbnail', (
+        'the hidden photo 1 is the best match but is not visible, so photo 3 is the cover'
+    )
 
 
 # --- the stored matches of a thing named in a typed query (search) -----------------------------

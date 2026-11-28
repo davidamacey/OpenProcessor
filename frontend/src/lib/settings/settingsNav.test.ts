@@ -25,7 +25,6 @@ describe('settingsNav', () => {
     const by = (g: string) =>
       SETTINGS_SECTIONS.filter((s) => s.group === g).map((s) => s.label);
     expect(by('project')).toEqual([
-      'General',
       'Ingest policy',
       'Open vocabulary',
       'Embedding spaces',
@@ -39,7 +38,7 @@ describe('settingsNav', () => {
       'Models and VLM',
       'Curation scores',
     ]);
-    expect(by('deployment')).toEqual(['Serving profiles', 'System status']);
+    expect(by('deployment')).toEqual(['General', 'Serving profiles', 'System status']);
     expect(by('personal')).toEqual(['Keyboard shortcuts']);
   });
 
@@ -73,7 +72,7 @@ describe('settingsNav', () => {
       'keyboard',
     ]);
     expect(
-      searchSections(SETTINGS_SECTIONS, 'deployment serving').map((s) => s.id),
+      searchSections(SETTINGS_SECTIONS, 'all projects serving').map((s) => s.id),
     ).toEqual(['serving-profiles']);
     expect(searchSections(SETTINGS_SECTIONS, '')).toHaveLength(SETTINGS_SECTIONS.length);
     expect(searchSections(SETTINGS_SECTIONS, 'zzzz')).toEqual([]);

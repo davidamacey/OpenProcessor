@@ -26,7 +26,7 @@
     <code>{preview.root}</code>
   </p>
 
-  <div class="overflow-x-auto">
+  <div class="overflow-x-auto scroll-cue-x">
     <table class="w-full text-left text-meta" data-testid="preview-splits">
       <thead class="text-fg-3">
         <tr>
@@ -126,10 +126,10 @@
       <p class="text-fg-2">
         Profile <span class="text-fg-1">{r.profile.name}</span>, region class
         <span class="text-fg-1">{r.region_class_name}</span>, parents from
-        <span class="text-fg-1"
-          >{formats.parents_modes.find((p) => p.value === r.parents_mode)?.label ??
-            r.parents_mode}</span
-        >; {r.standalone_boxes.toLocaleString()} boxes will become standalone items.
+        <span class="text-fg-1">
+          {formats.parents_modes.find((p) => p.value === r.parents_mode)?.label ??
+            r.parents_mode}
+        </span>; {r.standalone_boxes.toLocaleString()} boxes will become standalone items.
       </p>
     </div>
   {/if}

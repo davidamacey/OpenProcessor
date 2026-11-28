@@ -81,6 +81,10 @@ class ExclusionWords {
     return this.options?.evidence.find((w) => w.value === code)?.label ?? code;
   }
 
+  evidenceHelp(code: string): string {
+    return this.options?.evidence.find((w) => w.value === code)?.help ?? '';
+  }
+
   sweepState(code: string): string {
     return this.options?.sweep_states.find((w) => w.value === code)?.label ?? code;
   }

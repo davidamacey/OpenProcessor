@@ -38,9 +38,11 @@ def class_row(name, cid, count, validated, trainable, test):
     return {
         'class_id': cid,
         'class_name': name,
+        'display_name': name.capitalize(),
         'count': count,
         'validated_count': validated,
         'adequacy': 'ok',
+        'adequacy_label': 'Enough',
         'aug_target': 500,
         'aug_gap': 500 - validated,
         'trainable': trainable,
@@ -109,16 +111,16 @@ def test_export_header_click_asks_the_server_to_sort(stub, page, app_url):
     page.goto(f'{app_url}/p/default/export')
     expect(page.locator('tbody tr').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert sorts[0] == 'trainable_gap'
-    assert first_class(page) == 'fiat'
-    page.get_by_role('columnheader', name='Class').click()
-    expect(page.locator('th[aria-sort="ascending"]')).to_have_text('Class')
+    assert first_class(page).startswith('Fiat')
+    page.get_by_role('button', name='Class', exact=True).click()
+    expect(page.locator('th[aria-sort="ascending"]')).to_contain_text('Class')
     assert sorts[-1] == 'class_name'
-    assert first_class(page) == 'audi'
-    page.get_by_role('columnheader', name='Class').click()
+    assert first_class(page).startswith('Audi')
+    page.get_by_role('button', name='Class', exact=True).click()
     assert sorts[-1] == 'class_name:desc'
-    page.get_by_role('columnheader', name='Test').click()
+    page.get_by_role('button', name='Test photos').click()
     assert sorts[-1] == 'test_count'
-    assert first_class(page) == 'bmw'
+    assert first_class(page).startswith('Bmw')
 
 
 def test_export_screens(stub, page, app_url):
@@ -191,7 +193,7 @@ def test_train_cohorts_are_one_served_matrix(stub, page, app_url):
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(f'{app_url}/p/default/train')
         table = page.get_by_test_id('training-cohorts')
-        expect(table.get_by_role('button', name='Preview 120 Validated for ducati')).to_be_visible(
+        expect(table.get_by_role('button', name='Preview 120 Validated for Ducati')).to_be_visible(
             timeout=ACTION_TIMEOUT_MS
         )
         # Empty classes are hidden by default; the detector-only label is a row of its own.
@@ -200,6 +202,6 @@ def test_train_cohorts_are_one_served_matrix(stub, page, app_url):
         table.scroll_into_view_if_needed()
     save_screens(page, 'workflow_ux-e', 'train-cohorts', desktop=1600)
     assert len(reads) == 2
-    page.get_by_role('button', name='Preview 120 Validated for ducati').click()
+    page.get_by_role('button', name='Preview 120 Validated for Ducati').click()
     expect(page.get_by_test_id('cohort-preview')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     save_screens(page, 'workflow_ux-e', 'train-cohort-drawer', desktop=1600)

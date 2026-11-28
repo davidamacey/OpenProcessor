@@ -112,9 +112,9 @@ def test_the_list_has_every_detector_in_by_default_with_its_counts(
     body = client.get(URL).json()
     assert body['revision'] == 1
     assert body['detectors'] == [
-        {'id': 'face@2', 'name': 'face', 'version': '2', 'label': 'face', 'in_training_set': True,
+        {'id': 'face@2', 'name': 'face', 'version': '2', 'label': 'Face', 'in_training_set': True,
          'n_objects': 7, 'n_labelled': 0, 'counts_capped': True},
-        {'id': 'yolo', 'name': 'yolo', 'version': '', 'label': 'yolo', 'in_training_set': True,
+        {'id': 'yolo', 'name': 'yolo', 'version': '', 'label': 'Yolo', 'in_training_set': True,
          'n_objects': 10, 'n_labelled': 4, 'counts_capped': False},
     ]  # fmt: skip
 
@@ -124,7 +124,7 @@ def test_two_versions_of_one_model_are_two_rows_labelled_with_their_version(
 ) -> None:
     store.counts = [_count('yolo', '1'), _count('yolo', '2'), _count('face', '1')]
     labels = {d['id']: d['label'] for d in client.get(URL).json()['detectors']}
-    assert labels == {'face@1': 'face', 'yolo@1': 'yolo 1', 'yolo@2': 'yolo 2'}
+    assert labels == {'face@1': 'Face', 'yolo@1': 'Yolo 1', 'yolo@2': 'Yolo 2'}
 
 
 def test_a_profile_detector_with_no_object_yet_is_listed_with_zero(

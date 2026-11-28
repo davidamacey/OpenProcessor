@@ -36,17 +36,17 @@
     <div>
       <p class="mb-1 text-fg-3">Datasets</p>
       <ul class="space-y-0.5 text-fg-2">
-        <code
-          >{#each datasets as d (d)}<li>{d}</li>{/each}</code
-        >
+        <code>
+          {#each datasets as d (d)}<li>{d}</li>{/each}
+        </code>
       </ul>
     </div>
     <div>
       <p class="mb-1 text-fg-3">Models</p>
       <ul class="space-y-0.5 text-fg-2">
-        <code
-          >{#each models as m (m)}<li>{m}</li>{/each}</code
-        >
+        <code>
+          {#each models as m (m)}<li>{m}</li>{/each}
+        </code>
       </ul>
     </div>
   </div>

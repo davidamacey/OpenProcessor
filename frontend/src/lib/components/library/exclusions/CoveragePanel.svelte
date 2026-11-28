@@ -4,10 +4,12 @@
    * result, and the audit of earlier runs (counts only). It never calls the rule finished while
    * photos wait for processing: the waiting count is shown first when it is not zero.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { AuditRow, ExclusionCoverage } from '$contracts/ts/libraryWire';
   import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { formatCount } from '$lib/format/count';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
 
@@ -16,7 +18,7 @@
   }
   let { coverage }: Props = $props();
 
-  const when = (iso: string): string => new Date(iso).toLocaleString();
+  const when = formatInstant;
   const stateLabel = (state: string | null): string =>
     state === null ? 'Not run yet' : exclusionWords.sweepState(state);
   $effect(() => {
@@ -34,20 +36,20 @@
     {
       id: 'excluded',
       label: 'Left out',
-      align: 'right',
+      numeric: true,
       value: (r) => r.n_photos_excluded,
     },
     {
       id: 'candidates',
       label: 'To review',
-      align: 'right',
+      numeric: true,
       value: (r) => r.n_candidates,
     },
-    { id: 'reviewed', label: 'Reviewed', align: 'right', value: (r) => r.n_reviewed },
+    { id: 'reviewed', label: 'Reviewed', numeric: true, value: (r) => r.n_reviewed },
     {
       id: 'waiting',
       label: 'Not processed',
-      align: 'right',
+      numeric: true,
       value: (r) => r.n_pending_faces,
     },
     { id: 'state', label: 'Result', value: (r) => r.sweep_state },
@@ -106,10 +108,8 @@
     {/if}
   </p>
   {#if Object.keys(coverage.thresholds).length > 0}
-    <details class="mt-2 text-body text-fg-2">
-      <summary class="min-h-6 cursor-pointer max-md:min-h-11"
-        >How strict the match is</summary
-      >
+    <Disclosure class="mt-2 text-body text-fg-2" summaryClass="min-h-6 touch:min-h-11">
+      {#snippet summary()}How strict the match is{/snippet}
       <dl
         class="mt-1 grid max-w-sm grid-cols-[1fr_auto] gap-x-6"
         data-testid="coverage-thresholds"
@@ -119,7 +119,7 @@
           <dd class="text-right tabular-nums">{value}</dd>
         {/each}
       </dl>
-    </details>
+    </Disclosure>
   {/if}
   {#if coverage.audit.length > 0}
     <h3 class="mt-4 mb-2 text-body font-semibold text-fg-1">Earlier runs</h3>
@@ -132,7 +132,7 @@
       maxHeightClass="max-h-72"
     >
       {#snippet cell(row, col)}
-        {#if col.id === 'run_at'}{when(row.run_at)}
+        {#if col.id === 'run_at'}<span class="whitespace-nowrap">{when(row.run_at)}</span>
         {:else if col.id === 'excluded'}{row.n_photos_excluded.toLocaleString()}
         {:else if col.id === 'candidates'}{row.n_candidates.toLocaleString()}
         {:else if col.id === 'reviewed'}{row.n_reviewed.toLocaleString()}

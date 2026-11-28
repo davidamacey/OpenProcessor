@@ -7,20 +7,20 @@
 
   const columns: Column<ClassCoverage>[] = [
     { id: 'class_name', label: 'Class', value: (r) => r.class_name },
-    { id: 'validated', label: 'Checked', value: (r) => r.validated, align: 'right' },
+    { id: 'validated', label: 'Checked', value: (r) => r.validated, numeric: true },
     {
       id: 'machine_only',
       label: 'Machine only',
       value: (r) => r.machine_only,
-      align: 'right',
+      numeric: true,
     },
     {
       id: 'detector_only',
       label: 'Detector only',
       value: (r) => r.detector_only,
-      align: 'right',
+      numeric: true,
     },
-    { id: 'test', label: 'In test', value: (r) => r.test, align: 'right' },
+    { id: 'test', label: 'In test', value: (r) => r.test, numeric: true },
   ];
   const cellText = (r: ClassCoverage, id: string): string =>
     id === 'class_name'
@@ -30,7 +30,11 @@
         ).toLocaleString();
 </script>
 
-<div data-testid="readiness-coverage">
+<div data-testid="readiness-coverage" class="space-y-1">
+  <p class="text-meta text-fg-2" data-testid="coverage-total">
+    {coverage.length.toLocaleString()}
+    {coverage.length === 1 ? 'class' : 'classes'}, scroll for the rest
+  </p>
   <DataTable
     {columns}
     rows={coverage}

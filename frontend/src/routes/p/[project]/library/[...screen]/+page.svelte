@@ -31,9 +31,9 @@
       : 'Check the address, or go back to your photos.'}
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-        >Go to Photos</a
-      >
+      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+        Go to Photos
+      </a>
     {/snippet}
   </EmptyState>
 </PageShell>

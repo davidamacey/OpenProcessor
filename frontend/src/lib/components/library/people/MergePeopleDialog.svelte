@@ -64,12 +64,12 @@
             onchange={() => (keep = p.person_id)}
           />
           <FaceImage url={p.cover_url} size={96} class="size-10 shrink-0 rounded-full" />
-          <span class="min-w-0 flex-1 truncate text-body text-fg-1" title={label(p)}
-            >{label(p)}</span
-          >
-          <span class="text-meta text-fg-2 tabular-nums"
-            >{plural(p.photo_count, 'photo')}</span
-          >
+          <span class="min-w-0 flex-1 truncate text-body text-fg-1" title={label(p)}>
+            {label(p)}
+          </span>
+          <span class="text-meta text-fg-2 tabular-nums">
+            {plural(p.photo_count, 'photo')}
+          </span>
         </label>
       {/each}
     </div>

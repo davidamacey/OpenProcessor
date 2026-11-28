@@ -27,7 +27,7 @@
 <fieldset class="flex flex-col gap-1" data-testid="music-picker">
   <legend class="sr-only">Music</legend>
   <label
-    class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+    class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 touch:min-h-11"
   >
     <input
       type="radio"
@@ -40,7 +40,7 @@
   </label>
   {#each ordered as t (t.track_id)}
     <label
-      class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+      class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 touch:min-h-11"
     >
       <input
         type="radio"
@@ -51,14 +51,14 @@
         data-track-id={t.track_id}
       />
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-body text-fg-1" title="{t.title}, {t.artist}"
-          >{t.title}, {t.artist}</span
-        >
-        <span class="block text-meta text-fg-2 tabular-nums"
-          >{t.mood ? moodWord(t.mood) : 'No mood'}, {formatDuration(
+        <span class="block truncate text-body text-fg-1" title="{t.title}, {t.artist}">
+          {t.title}, {t.artist}
+        </span>
+        <span class="block text-meta text-fg-2 tabular-nums">
+          {t.mood ? moodWord(t.mood) : 'No mood'}, {formatDuration(
             t.duration_s,
-          )}{t.track_id === suggestedId ? ', suggested for this memory' : ''}</span
-        >
+          )}{t.track_id === suggestedId ? ', suggested for this memory' : ''}
+        </span>
       </span>
     </label>
   {/each}

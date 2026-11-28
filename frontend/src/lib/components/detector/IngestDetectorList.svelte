@@ -173,12 +173,12 @@
           >
             <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div class="flex min-w-0 items-center gap-x-3">
-                <span class="w-6 shrink-0 text-right text-meta tabular-nums text-fg-3"
-                  >{i + 1}</span
-                >
-                <code class="min-w-0 break-all text-fg-1" data-testid="detector-model"
-                  >{d.model}</code
-                >
+                <span class="w-6 shrink-0 text-right text-meta tabular-nums text-fg-3">
+                  {i + 1}
+                </span>
+                <code class="min-w-0 break-all text-fg-1" data-testid="detector-model">
+                  {d.model}
+                </code>
                 {#if i === 0}
                   <Badge tone="accent">Main detector</Badge>
                 {/if}
@@ -187,9 +187,9 @@
                 <label class="flex items-center gap-2 text-meta text-fg-2">
                   Output
                   {#if i === 0}
-                    <span class="text-fg-1" data-testid="detector-output-fixed"
-                      >{words(mainOutput ?? d.output)}</span
-                    >
+                    <span class="text-fg-1" data-testid="detector-output-fixed">
+                      {words(mainOutput ?? d.output)}
+                    </span>
                   {:else}
                     <select
                       class="select-sm max-sm:min-h-11"
@@ -279,8 +279,10 @@
               class="max-sm:min-h-11"
               disabled={atCap || chosen === ''}
               data-testid="detector-add-button"
-              onclick={add}>Add detector</Button
+              onclick={add}
             >
+              Add detector
+            </Button>
           </span>
         </div>
         {#if capText}

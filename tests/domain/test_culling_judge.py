@@ -11,6 +11,7 @@ from src.domain.culling import (
     EXPOSURE_LABEL,
     UTILITY_LABEL,
     Facts,
+    Reason,
     Thresholds,
     judge,
 )
@@ -84,3 +85,11 @@ def test_a_photo_in_no_stack_with_nothing_wrong_has_no_suggestion() -> None:
 )
 def test_the_stack_pass_leaves_what_an_earlier_pass_lists(facts: Facts, earlier: bool) -> None:
     assert judge(facts, LIMITS).earlier is earlier
+
+
+def test_a_measured_reason_reads_as_a_sentence_without_the_numbers() -> None:
+    blurry = Reason(BLUR_LABEL, 0.12, 0.3)
+    clipped = Reason(EXPOSURE_LABEL, 0.38, 0.25)
+    for reason in (blurry, clipped):
+        assert not any(ch.isdigit() for ch in reason.sentence), reason.sentence
+    assert Reason(COPY_LABEL).sentence == COPY_LABEL

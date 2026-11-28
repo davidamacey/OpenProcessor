@@ -55,7 +55,7 @@
         <Icon name={sev.icon} size={16} />
         <span data-testid="readiness-severity">{sev.word}</span>
       </span>
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 basis-56">
         <p class="text-body font-medium text-fg-1">{check.label}</p>
         <p class="text-body text-fg-2">{check.message}</p>
         {#if check.classes.length > 0}
@@ -67,9 +67,14 @@
         {/if}
       </div>
       {#if href}
-        <a class="btn btn-sm shrink-0" href={resolve(href as '/')}
-          >{OPEN[check.link?.section ?? ''] ?? 'Open'}</a
+        {@const openWords = OPEN[check.link?.section ?? ''] ?? 'Open'}
+        <a
+          class="btn btn-sm shrink-0"
+          href={resolve(href as '/')}
+          aria-label="{openWords}: {check.label}"
         >
+          {openWords}
+        </a>
       {/if}
     </li>
   {/each}

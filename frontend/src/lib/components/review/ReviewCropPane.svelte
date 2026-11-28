@@ -24,6 +24,7 @@
   import { slotOf } from '$lib/annotations/cropSlots';
   import { toCanvasBoxes } from '$lib/annotations/multiBox';
   import type { ReviewItemActions } from '$lib/review/reviewItemActions.svelte';
+  import { formatDay } from '$lib/format/date';
   import { kg } from '$lib/review/reviewKeys';
   import type { ReviewQueueLoader } from '$lib/review/reviewQueueLoader.svelte';
   import type { ReviewSlotActions } from '$lib/review/reviewSlotActions.svelte';
@@ -46,8 +47,6 @@
   let { current, tabs, loader, actions, picker, edit, slot }: Props = $props();
 
   /** The day a label was written, from the served timestamp. */
-  const formatDay = (iso: string | null | undefined): string =>
-    iso ? iso.slice(0, 10) : '';
 
   /** Under `lg` the source image is a 120 px strip under the crop; a tap opens it. */
   let sourceOpen = $state(false);
@@ -322,8 +321,10 @@
       <a
         class="btn-sm mt-2 inline-block border border-line-strong bg-surface-1 text-meta text-fg-1 hover:bg-surface-2"
         href={resolve(similarHref(current.id))}
-        data-testid="review-similar">More like this</a
+        data-testid="review-similar"
       >
+        More like this
+      </a>
     {/if}
 
     {#if activeSlot && slotLabels}

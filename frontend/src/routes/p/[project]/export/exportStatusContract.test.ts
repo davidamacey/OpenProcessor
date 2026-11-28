@@ -96,9 +96,11 @@ function makeFetchMock(
       {
         class_id: 1,
         class_name: 'widget_a',
+        display_name: 'widget_a',
         count: 300,
         validated_count: 200,
         adequacy: 'ok',
+        adequacy_label: 'Enough',
         aug_target: 500,
         aug_gap: 300,
         trainable: 200,
@@ -213,12 +215,12 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
     const audiRow = Array.from(target.querySelectorAll('tr')).find((tr) =>
       tr.textContent?.includes('widget_b'),
     );
-    expect(audiRow?.className).toContain('bg-danger/10');
+    expect(audiRow?.querySelector('[data-missing]')).not.toBeNull();
 
     const bmwRow = Array.from(target.querySelectorAll('tr')).find((tr) =>
       tr.textContent?.includes('widget_a'),
     );
-    expect(bmwRow?.className ?? '').not.toContain('bg-danger/10');
+    expect(bmwRow?.querySelector('[data-missing]')).toBeNull();
   });
 
   it('renders a null 4c9499a field as "—", never 0, for an export written before it was recorded', async () => {
@@ -403,9 +405,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 1,
             class_name: 'alpha_empty',
+            display_name: 'alpha_empty',
             count: 38,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -414,9 +418,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 2,
             class_name: 'beta_empty',
+            display_name: 'beta_empty',
             count: 5,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -425,9 +431,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 3,
             class_name: 'gamma_full',
+            display_name: 'gamma_full',
             count: 120,
             validated_count: 35,
             adequacy: 'ok',
+            adequacy_label: 'Enough',
             aug_target: 500,
             aug_gap: 465,
             trainable: 35,
@@ -453,7 +461,7 @@ describe('/export — class table puts classes with data first', () => {
       '[data-testid="export-empty-classes-toggle"]',
     );
     expect(toggle?.textContent?.replace(/\s+/g, ' ')).toContain(
-      '2 classes with no validated crops',
+      '2 classes with no checked objects',
     );
     toggle!.click();
     flushSync();
@@ -475,9 +483,11 @@ describe('/export — Gap column describes the served trainable_gap', () => {
           {
             class_id: 1,
             class_name: 'alpha_empty',
+            display_name: 'alpha_empty',
             count: 38,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -497,7 +507,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
       '[data-testid="export-empty-classes-toggle"]',
     );
     expect(toggle?.textContent?.replace(/\s+/g, ' ')).toContain(
-      '1 class with no validated crops',
+      '1 class with no checked objects',
     );
   });
 
@@ -509,9 +519,11 @@ describe('/export — Gap column describes the served trainable_gap', () => {
           {
             class_id: 3,
             class_name: 'gamma_short',
+            display_name: 'gamma_short',
             count: 120,
             validated_count: 35,
             adequacy: 'warn',
+            adequacy_label: 'Borderline',
             aug_target: 500,
             aug_gap: 465,
             trainable: 12,
@@ -535,7 +547,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
     flushSync();
 
     const header = Array.from(target.querySelectorAll('th')).find(
-      (th) => th.textContent?.trim() === 'Gap',
+      (th) => th.textContent?.trim() === 'Still needed',
     );
     expect(header?.getAttribute('title')).toContain('per-class minimum');
     expect(header?.getAttribute('title')).not.toMatch(/aug target/i);

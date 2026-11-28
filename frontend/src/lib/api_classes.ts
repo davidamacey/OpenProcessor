@@ -63,6 +63,7 @@ export async function getClasses(signal?: AbortSignal): Promise<ClassesResponse>
   type RawClass = {
     class_id: number;
     class_name: string;
+    display_name: string;
     group: string;
     sample_count: number;
     validated_count: number;
@@ -83,6 +84,7 @@ export async function getClasses(signal?: AbortSignal): Promise<ClassesResponse>
   const classes = res.classes.map((c) => ({
     id: c.class_id,
     name: c.class_name,
+    display_name: c.display_name,
     group: c.group || null,
     count: c.sample_count,
     validated_count: c.validated_count,

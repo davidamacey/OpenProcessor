@@ -78,7 +78,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Models">
+  <PageHeader title="Models and VLM">
     {#snippet actions()}
       <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
@@ -104,11 +104,16 @@
       />
       <p class="text-meta text-fg-2" data-testid="vlm-health">
         {#if health}
-          VLM service for this project: {health.reachable ? 'reachable' : 'not reachable'}
-          {#if health.model}· model <code>{health.model}</code>{/if}
-          {#if health.detail}· {health.detail}{/if}
-          {#if health.last_error}
-            · <span class="text-danger-text">{health.last_error}</span>
+          {#if health.reachable}
+            The VLM for this project is reachable{#if health.model}
+              (model <code>{health.model}</code>){/if}.
+          {:else}
+            The VLM for this project is not reachable.
+            {#if health.detail}{health.detail}.{/if}
+            {#if health.last_error}
+              <span class="text-danger-text">{health.last_error}</span>
+            {/if}
+            Add or fix an endpoint below, test it, then activate it for this project.
           {/if}
         {:else}
           No health read for this project yet.
@@ -118,13 +123,15 @@
 
     <section id="endpoints" class="surface flex flex-col gap-3 p-4">
       <div class="flex flex-wrap items-center gap-3">
-        <h2 class="text-title font-semibold">Endpoints (deployment-wide)</h2>
+        <h2 class="text-title font-semibold">Endpoints (shared by all projects)</h2>
         <span class="grow"></span>
         <a
           class="btn btn-sm"
           data-testid="vlm-new-endpoint"
-          href={resolve(projectHref('/settings/models/new-endpoint'))}>New endpoint</a
+          href={resolve(projectHref('/settings/models/new-endpoint'))}
         >
+          New endpoint
+        </a>
       </div>
       {#if models.loadError && !models.list}
         <p class="text-body text-danger-text" data-testid="vlm-load-error">

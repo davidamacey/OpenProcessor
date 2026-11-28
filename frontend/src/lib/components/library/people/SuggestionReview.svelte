@@ -11,6 +11,7 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import Kbd from '$components/ui/Kbd.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -55,11 +56,16 @@
       (res) => ({ ...res, items: res.faces }),
     ),
   );
-  const known = new CursorList<FaceCard>((cursor, signal) =>
-    getPersonFaces(personId, { state: 'confirmed', cursor, limit: COMPARE }, signal).then(
-      (res) => ({ ...res, items: res.faces }),
-    ),
-  );
+  // The faces to compare with: the confirmed ones, else the faces the grouping already holds for
+  // this person (a person nobody has confirmed yet would otherwise show nothing).
+  const known = new CursorList<FaceCard>(async (cursor, signal) => {
+    const read = (state: 'confirmed' | null) =>
+      getPersonFaces(personId, { state, cursor, limit: COMPARE }, signal);
+    const confirmed = await read('confirmed');
+    const res =
+      confirmed.faces.length > 0 || cursor !== null ? confirmed : await read(null);
+    return { ...res, items: res.faces };
+  });
   // the route keys this screen by the person
   // svelte-ignore state_referenced_locally
   const queue = new SuggestionQueue(
@@ -86,6 +92,8 @@
   const chosen = new SvelteSet<string>();
   let busy = $state<string | null>(null);
   const current = $derived(queue.current);
+  const hasReference = $derived(known.status === 'ready' && known.items.length > 0);
+  const allConfirmed = $derived(known.items.every((f) => f.state === 'confirmed'));
 
   function reread(): void {
     chosen.clear();
@@ -115,8 +123,13 @@
   $effect(() => {
     if (mode !== 'one') return;
     keyboardStore.setScope('review');
+    // Enter on the focused "Open the photo" link follows the link; it is not the confirm key.
     const reg = (id: string, run: () => void) =>
-      keyboardStore.registerAction(id, () => void run(), 'review');
+      keyboardStore.registerAction(
+        id,
+        (e) => (e.target instanceof HTMLAnchorElement ? false : void run()),
+        'review',
+      );
     const offs = [
       reg(
         'review.queue.confirm',
@@ -141,19 +154,21 @@
   }
 </script>
 
-<PageShell width="wide" data-testid="suggestion-review">
+<PageShell data-testid="suggestion-review">
   <PageHeader
     title="Same person?"
     description={person.person ? `Check each face against ${who}.` : undefined}
   >
     {#snippet actions()}
       <a
-        class="btn btn-ghost max-md:min-h-11"
+        class="btn touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
-        data-testid="review-back">Back to {who}</a
+        data-testid="review-back"
       >
+        <Icon name="arrow-left" size={16} />Back to {who}
+      </a>
       {#if suggestions.status === 'loading'}
-        <div class="h-8 w-56 max-md:h-11" data-testid="review-toggle-skeleton">
+        <div class="h-8 w-56 touch:h-11" data-testid="review-toggle-skeleton">
           <Skeleton block />
         </div>
       {:else if suggestions.status === 'ready' && suggestions.items.length > 0}
@@ -179,7 +194,7 @@
         <Skeleton block class="aspect-square w-full max-w-md" />
         <div class="mt-4 flex flex-wrap gap-2" data-testid="review-acts-skeleton">
           {#each [0, 1, 2, 3] as i (i)}
-            <div class="h-8 w-28 max-md:h-11"><Skeleton block /></div>
+            <div class="h-8 w-28 touch:h-11"><Skeleton block /></div>
           {/each}
         </div>
       </div>
@@ -198,9 +213,9 @@
       description="Every face is sorted for now. New suggestions appear when new photos are grouped."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}
-          >Back to {who}</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}>
+          Back to {who}
+        </a>
       {/snippet}
     </EmptyState>
   {:else if mode === 'one' && current}
@@ -223,21 +238,24 @@
         <FaceImage
           url={current.thumbnail_url}
           size={640}
-          class="aspect-square w-full max-w-md rounded-card max-md:max-w-72"
+          class="aspect-square w-full max-w-xs rounded-card"
         />
         <a
-          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline max-md:min-h-11"
+          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline touch:min-h-11"
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
-          data-testid="review-open-photo">Open the photo</a
+          data-image-id={current.image_id}
+          data-testid="review-open-photo"
         >
+          Open the photo
+        </a>
         <div class="mt-4 flex flex-wrap items-center gap-2" data-testid="review-acts">
           <Button
-            variant="primary"
+            variant={hasReference ? 'primary' : 'secondary'}
             icon="circle-check"
             loading={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-yes"
             onclick={() => void judgeCurrent('confirm')}
           >
@@ -250,7 +268,7 @@
           <Button
             icon="circle-x"
             disabled={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-no"
             onclick={() => void judgeCurrent('reject')}
           >
@@ -265,7 +283,7 @@
             icon="arrow-right"
             disabled={!queue.canNext}
             title={queue.canNext ? undefined : 'This is the last face'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-skip"
             onclick={() => queue.next()}
           >
@@ -277,21 +295,28 @@
             icon="arrow-left"
             disabled={!queue.canPrev}
             title={queue.canPrev ? undefined : 'This is the first face'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-prev"
-            onclick={() => queue.prev()}>Previous face</Button
+            onclick={() => queue.prev()}
           >
+            Previous face
+          </Button>
         </div>
       </section>
       <section aria-labelledby="review-known">
         <h2 id="review-known" class="mb-2 text-title font-semibold text-fg-1">
-          {name ? `${name}'s confirmed faces` : 'Confirmed faces'}
+          {#if allConfirmed}
+            {name ? `${name}'s confirmed faces` : 'Confirmed faces'}
+          {:else}
+            Faces grouped as {who}
+          {/if}
         </h2>
         {#if known.status === 'loading'}
           <Skeleton block class="h-32 w-full" />
         {:else if known.items.length === 0}
-          <p class="text-body text-fg-2">
-            Nothing is confirmed for {who} yet, so there is nothing to compare with.
+          <p class="text-body text-fg-2" data-testid="review-no-reference">
+            No face is grouped as {who} yet, so there is nothing to compare this face with.
+            Open the photo to see who is in it.
           </p>
         {:else}
           <ul class="grid max-w-md grid-cols-3 gap-2" data-testid="review-known">
@@ -315,11 +340,12 @@
         icon="circle-check"
         data-testid="review-select-all"
         onclick={() => suggestions.items.forEach((f) => chosen.add(f.face_id))}
-        >Select all {plural(suggestions.items.length, 'face')}</Button
       >
-      <span class="text-body text-fg-2 tabular-nums"
-        >{plural(suggestions.total, 'face')} to review</span
-      >
+        Select all {plural(suggestions.items.length, 'face')}
+      </Button>
+      <span class="text-body text-fg-2 tabular-nums">
+        {plural(suggestions.total, 'face')} to review
+      </span>
     </div>
     {#if chosen.size > 0}
       <SelectionBar

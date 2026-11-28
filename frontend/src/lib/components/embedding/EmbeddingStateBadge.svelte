@@ -31,6 +31,8 @@
     title={`${space ? `${space}: ` : ''}${copy.label}. ${copy.tooltip}`}
     data-testid="embedding-state-badge"
     data-embedding-state={embeddingState}
-    data-space={space}>{compact ? copy.compactLabel : copy.label}</span
+    data-space={space}
   >
+    {compact ? copy.compactLabel : copy.label}
+  </span>
 {/if}

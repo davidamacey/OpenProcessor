@@ -37,7 +37,6 @@ from src.schemas.curation.quality import (
     ReadinessSeverity,
     Verdict,
 )
-from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
 from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.export_manifest import read_export_manifest_of
@@ -50,7 +49,7 @@ from src.services.training.preflight_checks import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,6 +91,24 @@ class _Names:
     def get(self, class_id: int) -> Any:
         name = self._names.get(class_id)
         return None if name is None else type('Entry', (), {'class_name': name})()
+
+
+_LEVEL_NOUNS = {'image': 'photo', 'item': 'object'}
+_STALE_WORDS = {
+    'pending': 'have items not grouped yet',
+    'rebuild_required': 'need a full rebuild',
+    'no_run': 'have never been built',
+}
+
+
+def stale_phrases(levels: Iterable[tuple[str, Sequence[str]]]) -> list[str]:
+    """One phrase per reason the near-duplicate groups are out of date, naming every level it
+    holds for ("the photo and object groups have never been built"), so a reason is said once."""
+    nouns: dict[str, list[str]] = {}
+    for level, reasons in levels:
+        for reason in reasons:
+            nouns.setdefault(reason, []).append(_LEVEL_NOUNS[level])
+    return [f'the {" and ".join(n)} groups {_STALE_WORDS[reason]}' for reason, n in nouns.items()]
 
 
 def _link(section: str, query: str | None = None) -> ReadinessLink:
@@ -153,14 +170,13 @@ def _machine_labels(f: ReadinessFacts) -> ReadinessCheck:
         key=lambda r: (-r.count, r.class_name),
     )
     total = sum(r.count for r in rows)
-    queue = review_tabs.QUEUE_LABELS['check_machine'][0]
     top = ', '.join(f'{r.class_name} {r.count:,}' for r in rows[:3])
     return ReadinessCheck(
         id='machine_labels',
         label='Machine labels not checked',
         severity='warn' if total else 'ok',
         message=(
-            f'{total:,} machine labels are not checked ({top}). Check them in {queue}.'
+            f'{total:,} machine labels are not checked ({top}). Use the link to check them one by one.'
             if total
             else 'Every machine label has been checked.'
         ),
@@ -205,7 +221,7 @@ def _audit(f: ReadinessFacts) -> ReadinessCheck:
 def _near_duplicates(f: ReadinessFacts) -> ReadinessCheck:
     stale = f.near_dup_stale
     message = (
-        f'Near-duplicate groups are out of date ({", ".join(stale)}), so a duplicate may sit on '
+        f'Near-duplicate groups are out of date: {"; ".join(stale)}. A duplicate may sit on '
         'both sides of the train and test split.'
         if stale
         else 'Near-duplicate groups are up to date; no group spans train and test.'

@@ -5,7 +5,7 @@
    * promote. Reads only; nothing is computed or ranked here.
    */
   import { metricRows } from '$lib/embeddingSpaces/evaluationMetrics';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { EmbeddingEvaluationList } from '$lib/types_embeddingSpaces';
 
   interface Props {
@@ -49,18 +49,22 @@
           <code>{e.baseline_space_key}</code>
           <span
             class="rounded border border-line-strong px-1.5 text-caption"
-            data-testid="evaluation-verdict">{e.verdict}</span
+            data-testid="evaluation-verdict"
           >
+            {e.verdict}
+          </span>
           {#if e.counts_for_promote}
             <span
               class="rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
-              data-testid="evaluation-counts">counts for promote</span
+              data-testid="evaluation-counts"
             >
+              counts for promote
+            </span>
           {/if}
           <span class="grow"></span>
-          <span class="text-fg-3"
-            >{e.protocol} · {formatTimestamp(e.created_at)} · {e.created_by}</span
-          >
+          <span class="text-fg-3">
+            {e.protocol} · {formatInstant(e.created_at)} · {e.created_by}
+          </span>
         </header>
         <dl class="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-3 text-meta">
           {#each metricRows(e.metrics) as m (m.path)}

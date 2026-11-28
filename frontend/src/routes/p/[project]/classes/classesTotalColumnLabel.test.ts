@@ -21,14 +21,14 @@ const src = readFileSync(
 
 describe('the /classes item-count column is labeled as the served item count', () => {
   it('the column header says "Items", not the cluster bucket size', () => {
-    expect(src).toMatch(/>\s*Items\s*</);
+    expect(src).toMatch(/label: 'Items'/);
     expect(src).not.toMatch(/in cluster/i);
     expect(src).not.toMatch(/cluster_size/);
   });
 
   it("carries a tooltip distinguishing it from /export's Total column", () => {
-    const idx = src.indexOf('Items\n');
-    const before = src.slice(Math.max(0, idx - 400), idx);
-    expect(before).toMatch(/title="Items carrying this class/);
+    const idx = src.indexOf("label: 'Items'");
+    const column = src.slice(idx, idx + 300);
+    expect(column).toMatch(/title: 'Items carrying this class/);
   });
 });

@@ -44,18 +44,15 @@
       <a
         class="text-accent-text underline hover:text-accent-text"
         href={resolve(projectHref(`/settings/open-vocab/${encodeURIComponent(set)}`))}
-        ><code
-          >{set}{crop.open_vocab_revision != null
-            ? `@${crop.open_vocab_revision}`
-            : ''}</code
-        ></a
       >
+        <code>
+          {set}{crop.open_vocab_revision != null ? `@${crop.open_vocab_revision}` : ''}
+        </code>
+      </a>
     {:else}
-      <code
-        >{set}{crop.open_vocab_revision != null
-          ? `@${crop.open_vocab_revision}`
-          : ''}</code
-      >
+      <code>
+        {set}{crop.open_vocab_revision != null ? `@${crop.open_vocab_revision}` : ''}
+      </code>
     {/if}
   </dd>
 {/if}
@@ -69,7 +66,9 @@
     <a
       class="text-accent-text underline hover:text-accent-text"
       data-testid="ov-matching-link"
-      href={resolve(projectHref(`/workspace?${matchingQuery}`))}>Show matching items</a
+      href={resolve(projectHref(`/workspace?${matchingQuery}`))}
     >
+      Show matching items
+    </a>
   </dd>
 {/if}

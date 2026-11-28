@@ -89,7 +89,9 @@ def test_the_sidebar_has_a_curate_group_with_stacks(stub, page, app_url):
 # --- the list of stacks -----------------------------------------------------------------------
 
 
-def test_stacks_are_listed_with_the_served_size_and_who_chose_the_top(stub, page, app_url):
+def test_stacks_are_listed_with_the_served_size_and_say_only_when_you_chose_the_top(
+    stub, page, app_url
+):
     data = serve_stacks(stub)
     data.first().top_source = 'human'
     _open(page, app_url, STACKS_URL, 'stack-card')
@@ -98,7 +100,7 @@ def test_stacks_are_listed_with_the_served_size_and_who_chose_the_top(stub, page
     expect(cards).to_have_count(12)
     expect(cards.first).to_contain_text('3 photos')
     expect(cards.first).to_contain_text('Top photo chosen by you')
-    expect(cards.nth(1)).to_contain_text('Top photo chosen automatically')
+    expect(cards.nth(1)).not_to_contain_text('Top photo chosen')
 
 
 def test_more_stacks_are_read_by_cursor(stub, page, app_url):
@@ -146,9 +148,14 @@ def test_a_stack_shows_its_members_best_first_with_the_served_reasons(stub, page
     members = page.get_by_test_id('stack-member')
     expect(members).to_have_count(3)
     expect(members.first).to_contain_text('Top')
-    expect(members.first).to_contain_text('Score 0.90')
+    expect(members.first).to_contain_text('No. 1 of 3')
+    expect(members.first).not_to_contain_text('Score')
+    expect(page.get_by_test_id('keep-top')).to_have_text('Keep the top, trash 2 other photos')
     expect(members.nth(1).get_by_test_id('reasons')).to_contain_text('Sharper faces')
     assert members.first.get_by_test_id('make-top').count() == 0
+    expect(members.nth(1).get_by_test_id('make-top')).to_have_attribute(
+        'aria-label', 'Make this the top, photo 2 of 3'
+    )
 
 
 def test_making_another_photo_the_top_is_written_against_the_revision(stub, page, app_url):
@@ -224,7 +231,9 @@ def test_a_stack_that_is_gone_says_so(stub, page, app_url):
 # --- culling ----------------------------------------------------------------------------------
 
 
-def test_culling_shows_the_served_counts_and_the_values_behind_each_suggestion(stub, page, app_url):
+def test_culling_shows_the_served_counts_and_a_plain_reason_for_each_suggestion(
+    stub, page, app_url
+):
     _open_culling(stub, page, app_url)
     counts = page.get_by_test_id('culling-counts')
     expect(counts).to_contain_text('3 suggested picks')
@@ -232,7 +241,10 @@ def test_culling_shows_the_served_counts_and_the_values_behind_each_suggestion(s
     expect(counts).to_contain_text('9,000 with no suggestion')
     reject = page.locator('[data-suggest=reject]').first
     expect(reject).to_contain_text('Suggested reject')
-    expect(reject.get_by_test_id('culling-reasons')).to_contain_text('Blurry: 0.13, limit 0.3')
+    expect(reject.get_by_test_id('culling-reasons')).to_contain_text(
+        'Blurry: it is less sharp than your culling limit allows'
+    )
+    expect(reject.get_by_test_id('culling-reasons')).not_to_contain_text('0.13')
     pick = page.locator('[data-suggest=pick]').first
     expect(pick.get_by_test_id('culling-reasons')).to_contain_text('Sharpest of its stack')
 
@@ -246,6 +258,7 @@ def _open_culling(stub, page, app_url, viewport=DESKTOP, **kw):
 def test_apply_counts_first_then_writes_once_and_can_be_undone(stub, page, app_url):
     data = _open_culling(stub, page, app_url)
     page.get_by_role('radio', name='Rejects only').click()
+    expect(page.get_by_test_id('culling-apply')).to_have_text('Count the photos to mark')
     page.get_by_test_id('culling-apply').click()
     expect(page.get_by_test_id('culling-preview')).to_contain_text('This marks 6 photos')
     assert data.applied == []
@@ -303,6 +316,8 @@ def test_the_hide_low_quality_switch_is_written_against_the_settings_revision(st
     data = _open_culling(stub, page, app_url)
     switch = page.get_by_test_id('hide-low-quality-switch')
     expect(switch).not_to_be_checked()
+    expect(page.get_by_label('Hide low-quality photos')).to_have_count(1)
+    expect(page.get_by_test_id('hide-low-quality')).not_to_contain_text('blur limit')
     with page.expect_request(lambda r: r.method == 'PATCH') as sent:
         switch.check()
     assert json.loads(sent.value.post_data) == {'hide_low_quality': True, 'expected_revision': 4}

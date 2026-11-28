@@ -36,7 +36,7 @@
     summarizeStatsError,
   } from '$lib/datasetStats';
   import LabeledBySourceCard from '$components/dashboard/LabeledBySourceCard.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   // The slot whose `stats` capability titles this panel (its stats key,
   // panel title and coverage title). No slot with a stats capability ->
@@ -70,7 +70,7 @@
   <header class="flex items-center justify-between">
     <h2 class="text-body font-semibold text-fg-2">Pipeline stats</h2>
     <div class="flex items-center gap-2 text-meta text-fg-3">
-      <span title={lastUpdated ? new Date(lastUpdated).toLocaleString() : ''}>
+      <span title={lastUpdated ? formatInstant(new Date(lastUpdated).toISOString()) : ''}>
         updated {fmtRelative(lastUpdated)}
       </span>
       <!-- m29 (2026-09-24 interactive pass): this badge tracked only the
@@ -156,9 +156,10 @@
           {#if stateChips.length > 0}
             <div class="mt-2 flex flex-wrap gap-1" data-testid="embedding-by-state">
               {#each stateChips as chip (chip.state)}
-                <span class="chip text-caption" title={chip.title}
-                  >{chip.label} {fmt(chip.count)}</span
-                >
+                <span class="chip text-caption" title={chip.title}>
+                  {chip.label}
+                  {fmt(chip.count)}
+                </span>
               {/each}
             </div>
           {/if}
@@ -172,7 +173,7 @@
           <div class="flex justify-between">
             <dt class="text-fg-2">When</dt>
             <dd class="text-fg-2" title={stats.clusters.last_run_at ?? '—'}>
-              {formatTimestamp(stats.clusters.last_run_at)}
+              {formatInstant(stats.clusters.last_run_at)}
             </dd>
           </div>
           <div class="flex justify-between">
@@ -289,9 +290,9 @@
             {fmt(stats.total_crops - (p?.boxed ?? 0))} either had no visible detection (the
             visibility pre-filter said no), were rejected after detection, or the detectors
             haven't reached them yet.
-            {fmt(p?.total_detected ?? 0)} crops carry detector credit (<code
-              >regions.total_detected</code
-            >) — this may not cover every rejected or box-less attempt.
+            {fmt(p?.total_detected ?? 0)} crops carry detector credit (<code>
+              regions.total_detected
+            </code>) — this may not cover every rejected or box-less attempt.
           </p>
         </div>
       </div>
@@ -308,9 +309,9 @@
                class), so the "total" could exceed total_crops. The server
                serves no combined total, so the header shows its own
                class-less count and the rows below say what each is. -->
-          <span class="text-meta text-fg-3" data-testid="unlabeled-header-count"
-            >{fmt(stats.unlabeled.no_label_source)} without a class</span
-          >
+          <span class="text-meta text-fg-3" data-testid="unlabeled-header-count">
+            {fmt(stats.unlabeled.no_label_source)} without a class
+          </span>
         </header>
         <dl class="space-y-1.5 text-body">
           <div class="flex justify-between">
@@ -415,8 +416,9 @@
                 {#if drainRate == null}
                   <span class="text-fg-3">…</span>
                 {:else if drainRate < 0}
-                  <span class="text-danger-text">+{formatRate(-drainRate)} (growing)</span
-                  >
+                  <span class="text-danger-text">
+                    +{formatRate(-drainRate)} (growing)
+                  </span>
                 {:else if drainRate === 0}
                   <span class="text-fg-3">0 (stalled)</span>
                 {:else}

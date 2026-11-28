@@ -6924,6 +6924,7 @@
         "examples": [
           {
             "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "kind": "face",
             "score": 0.47
           }
@@ -6940,6 +6941,18 @@
             ],
             "description": "The face, for evidence of kind `face`.",
             "title": "Face Id"
+          },
+          "face_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The face cropped from the photo, for evidence that names a face.",
+            "title": "Face Url"
           },
           "kind": {
             "enum": [
@@ -6958,7 +6971,8 @@
         "required": [
           "kind",
           "score",
-          "face_id"
+          "face_id",
+          "face_url"
         ],
         "title": "CandidateEvidence",
         "type": "object"
@@ -7608,6 +7622,11 @@
             "title": "Deprecated",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "group": {
             "default": "",
             "title": "Group",
@@ -7667,7 +7686,8 @@
         },
         "required": [
           "class_id",
-          "class_name"
+          "class_name",
+          "display_name"
         ],
         "title": "ClassEntry",
         "type": "object"
@@ -7988,6 +8008,11 @@
             "title": "Adequacy",
             "type": "string"
           },
+          "adequacy_label": {
+            "description": "Words for `adequacy`: too few, borderline or enough.",
+            "title": "Adequacy Label",
+            "type": "string"
+          },
           "aug_gap": {
             "title": "Aug Gap",
             "type": "integer"
@@ -8007,6 +8032,11 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
           },
           "test_count": {
             "description": "Frozen test-holdout crops of the class.",
@@ -8036,11 +8066,13 @@
         "required": [
           "class_id",
           "class_name",
+          "display_name",
           "count",
           "validated_count",
           "trainable",
           "trainable_gap",
           "adequacy",
+          "adequacy_label",
           "aug_target",
           "aug_gap",
           "test_count",
@@ -9311,6 +9343,11 @@
             "title": "Counts Unknown",
             "type": "array"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "kind": {
             "description": "`class`: an active registry class. `detector`: a label the detector named on items without a class, for which the registry has no class.",
             "enum": [
@@ -9324,6 +9361,7 @@
         "required": [
           "class_id",
           "class_name",
+          "display_name",
           "kind",
           "counts",
           "counts_unknown"
@@ -10974,6 +11012,9 @@
           "reprocess": {
             "$ref": "#/components/schemas/ReprocessVocabulary"
           },
+          "segmenter_status": {
+            "$ref": "#/components/schemas/SegmenterAvailability"
+          },
           "segmenters": {
             "items": {
               "$ref": "#/components/schemas/SegmenterEntry"
@@ -11002,6 +11043,7 @@
         "required": [
           "detectors",
           "segmenters",
+          "segmenter_status",
           "vlm",
           "ocr",
           "text_reader_modes",
@@ -12096,6 +12138,7 @@
         "examples": [
           {
             "label": "Blurry",
+            "text": "Blurry: it is less sharp than your culling limit allows",
             "threshold": 0.3,
             "value": 0.12
           }
@@ -12104,6 +12147,11 @@
           "label": {
             "description": "Served.",
             "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "The reason in plain words, without the numbers; show this.",
+            "title": "Text",
             "type": "string"
           },
           "threshold": {
@@ -12133,6 +12181,7 @@
         },
         "required": [
           "label",
+          "text",
           "value",
           "threshold"
         ],
@@ -12144,7 +12193,7 @@
         "description": "A photo tile with what culling suggests and why. Never applied without the person.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -12156,6 +12205,7 @@
             "reasons": [
               {
                 "label": "Blurry",
+                "text": "Blurry: it is less sharp than your culling limit allows",
                 "threshold": 0.3,
                 "value": 0.12
               }
@@ -12295,7 +12345,7 @@
             },
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -12307,6 +12357,7 @@
                 "reasons": [
                   {
                     "label": "Blurry",
+                    "text": "Blurry: it is less sharp than your culling limit allows",
                     "threshold": 0.3,
                     "value": 0.12
                   }
@@ -14358,6 +14409,38 @@
         "title": "DeleteDryRunResponse",
         "type": "object"
       },
+      "DetailLink": {
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional search string for the link.",
+            "title": "Query"
+          },
+          "section": {
+            "description": "The project page the link opens, as `WorkflowStep.section`.",
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "description": "The words of `detail` that name a screen; shown as the link.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "section"
+        ],
+        "title": "DetailLink",
+        "type": "object"
+      },
       "DetectFilter": {
         "additionalProperties": false,
         "description": "Which detector outputs are stored. Every field empty = store all.\n\n``class_resolution`` ``by_name`` (the default) gives a detection the registry class whose\nname equals the detector's own label (``traffic light`` -> ``traffic_light``), creating the\nclass when the registry lacks it, written as the detector's own machine label\n(:data:`~src.domain.ingest_class_sources.DETECTOR_CLASS_SOURCE`: reviewable, still in the\nclustering pool); ``proposal`` leaves every detection an unlabeled proposal.",
@@ -15253,12 +15336,27 @@
       },
       "EmbeddingModelEntry": {
         "properties": {
+          "availability_label": {
+            "description": "Whether it can back a space now, as a sentence.",
+            "title": "Availability Label",
+            "type": "string"
+          },
           "available": {
             "title": "Available",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The encoder by name, with its version.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "licence": {
             "title": "Licence",
+            "type": "string"
+          },
+          "licence_label": {
+            "description": "The licence in words, to show instead of `licence`.",
+            "title": "Licence Label",
             "type": "string"
           },
           "matryoshka_dims": {
@@ -15302,11 +15400,14 @@
         "required": [
           "model_key",
           "version",
+          "display_name",
           "modalities",
           "native_dim",
           "matryoshka_dims",
           "licence",
-          "available"
+          "licence_label",
+          "available",
+          "availability_label"
         ],
         "title": "EmbeddingModelEntry",
         "type": "object"
@@ -15700,6 +15801,11 @@
             "title": "Dim",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The space by its encoder and size; `space_key` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "docs_with_vector": {
             "anyOf": [
               {
@@ -15711,6 +15817,11 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "encoder_name": {
+            "description": "The encoder by name, with its version.",
+            "title": "Encoder Name",
+            "type": "string"
           },
           "model_key": {
             "title": "Model Key",
@@ -15741,6 +15852,10 @@
             "title": "Role",
             "type": "string"
           },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -15765,6 +15880,18 @@
             "description": "Mode of that run (build, backfill, clear).",
             "title": "Run Mode"
           },
+          "run_mode_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words for `run_mode`.",
+            "title": "Run Mode Label"
+          },
           "run_status": {
             "anyOf": [
               {
@@ -15776,6 +15903,18 @@
             ],
             "description": "The run's job status (queued, running, succeeded, failed, cancelled ...).",
             "title": "Run Status"
+          },
+          "run_status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words for `run_status`.",
+            "title": "Run Status Label"
           },
           "space_key": {
             "title": "Space Key",
@@ -15793,18 +15932,32 @@
             "title": "Status",
             "type": "string"
           },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
           "target": {
             "$ref": "#/components/schemas/Target"
+          },
+          "target_label": {
+            "description": "Words for `target`.",
+            "title": "Target Label",
+            "type": "string"
           }
         },
         "required": [
           "space_key",
+          "display_name",
+          "encoder_name",
           "target",
+          "target_label",
           "model_key",
           "model_version",
           "dim",
           "role",
+          "role_label",
           "status",
+          "status_label",
           "ready_at",
           "docs_with_vector"
         ],
@@ -16756,11 +16909,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "help": "The percentage is how alike the faces are.",
             "label": "A face matches",
             "value": "face"
           }
         ],
         "properties": {
+          "help": {
+            "description": "What the evidence and its percentage mean, in plain words.",
+            "title": "Help",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -16777,7 +16936,8 @@
         },
         "required": [
           "value",
-          "label"
+          "label",
+          "help"
         ],
         "title": "EvidenceWord",
         "type": "object"
@@ -16880,7 +17040,7 @@
         "description": "A photo tile with why the rule might cover it.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -16889,6 +17049,7 @@
             "evidence": [
               {
                 "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "kind": "face",
                 "score": 0.47
               }
@@ -17016,7 +17177,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -17025,6 +17186,7 @@
                 "evidence": [
                   {
                     "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                    "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                     "kind": "face",
                     "score": 0.47
                   }
@@ -17239,6 +17401,7 @@
         "examples": [
           {
             "rule": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "enabled": true,
               "level": "hide",
               "n_candidates": 9,
@@ -17338,6 +17501,7 @@
           {
             "evidence": [
               {
+                "help": "The percentage is how alike the faces are.",
                 "label": "A face matches",
                 "value": "face"
               }
@@ -17586,6 +17750,7 @@
         "additionalProperties": false,
         "examples": [
           {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "enabled": true,
             "level": "hide",
             "n_candidates": 9,
@@ -17602,6 +17767,18 @@
           }
         ],
         "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person rule: the person's cover face, to tell look-alike rows apart; null for any other subject or a person with no face picture.",
+            "title": "Cover Url"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -17717,6 +17894,7 @@
           "subject_kind",
           "subject",
           "subject_label",
+          "cover_url",
           "level",
           "enabled",
           "note",
@@ -17880,6 +18058,7 @@
             "options": {
               "evidence": [
                 {
+                  "help": "The percentage is how alike the faces are.",
                   "label": "A face matches",
                   "value": "face"
                 }
@@ -17907,6 +18086,7 @@
             },
             "rules": [
               {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "enabled": true,
                 "level": "hide",
                 "n_candidates": 9,
@@ -19598,7 +19778,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -19634,7 +19814,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -21706,6 +21886,11 @@
             "title": "Confidence Floor Applies",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The name to show; `model` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "input_size": {
             "title": "Input Size",
             "type": "integer"
@@ -21732,6 +21917,7 @@
         },
         "required": [
           "model",
+          "display_name",
           "version",
           "input_size",
           "assigns_class",
@@ -26435,6 +26621,13 @@
           "grammar": {
             "$ref": "#/components/schemas/KeymapGrammarWire"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KeymapGroupWire"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
           "is_default": {
             "title": "Is Default",
             "type": "boolean"
@@ -26497,6 +26690,7 @@
           "updated_at",
           "grammar",
           "contexts",
+          "groups",
           "actions",
           "overrides",
           "reserved_hotkeys"
@@ -26552,6 +26746,24 @@
           "browser_reserved"
         ],
         "title": "KeymapGrammarWire",
+        "type": "object"
+      },
+      "KeymapGroupWire": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "KeymapGroupWire",
         "type": "object"
       },
       "KeymapPutRequest": {
@@ -26611,6 +26823,13 @@
           },
           "grammar": {
             "$ref": "#/components/schemas/KeymapGrammarWire"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KeymapGroupWire"
+            },
+            "title": "Groups",
+            "type": "array"
           },
           "is_default": {
             "title": "Is Default",
@@ -26682,6 +26901,7 @@
           "updated_at",
           "grammar",
           "contexts",
+          "groups",
           "actions",
           "overrides",
           "reserved_hotkeys"
@@ -28356,7 +28576,7 @@
             ],
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -30933,6 +31153,7 @@
           {
             "count": 420,
             "count_capped": false,
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "group": "theme",
             "kind": "theme",
             "label": "Beach",
@@ -30950,6 +31171,18 @@
             "description": "More than `count`; the count stops at 10,000.",
             "title": "Count Capped",
             "type": "boolean"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The thumbnail of the photo that matches the thing best, among the photos a person can see; null when none is visible.",
+            "title": "Cover Url"
           },
           "group": {
             "title": "Group",
@@ -30995,7 +31228,8 @@
           "group",
           "count",
           "count_capped",
-          "threshold"
+          "threshold",
+          "cover_url"
         ],
         "title": "MeaningItem",
         "type": "object"
@@ -31014,6 +31248,7 @@
               {
                 "count": 420,
                 "count_capped": false,
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "group": "theme",
                 "kind": "theme",
                 "label": "Beach",
@@ -31663,7 +31898,7 @@
                 "idx": 0,
                 "photos": [
                   {
-                    "alt": "Photo of 14 June 2019 in Lisbon",
+                    "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                     "aspect": 1.5,
                     "badges": [
                       "location",
@@ -31955,7 +32190,7 @@
         "description": "A photo of a memory's period that is not in it, with a served mark for a utility photo.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -32090,7 +32325,7 @@
             "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -32299,7 +32534,7 @@
             "idx": 0,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -32522,7 +32757,7 @@
         "description": "A photo of a memory, with its place in it.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -33315,6 +33550,18 @@
             ],
             "title": "Current"
           },
+          "current_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name to show for `current`.",
+            "title": "Current Label"
+          },
           "dims": {
             "anyOf": [
               {
@@ -33872,6 +34119,28 @@
             "title": "Name",
             "type": "string"
           },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "next_step_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Path"
+          },
           "optional": {
             "anyOf": [
               {
@@ -33957,6 +34226,10 @@
             "title": "Status",
             "type": "string"
           },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
           "unloadable": {
             "anyOf": [
               {
@@ -33986,7 +34259,8 @@
           "role",
           "kind",
           "model_type",
-          "status"
+          "status",
+          "status_label"
         ],
         "title": "ModelStatusEntry",
         "type": "object"
@@ -35624,6 +35898,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show: the set's own display name, else its id spelt out.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -35679,6 +35958,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -38365,7 +38645,7 @@
         "description": "One photo in a grid.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -41314,6 +41594,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -41382,6 +41667,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -41715,6 +42001,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -41762,6 +42053,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -43514,6 +43806,11 @@
             "title": "Name",
             "type": "string"
           },
+          "profile_display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Profile Display Name",
+            "type": "string"
+          },
           "read_only": {
             "title": "Read Only",
             "type": "boolean"
@@ -43574,6 +43871,7 @@
         },
         "required": [
           "name",
+          "profile_display_name",
           "source",
           "read_only",
           "revision",
@@ -43972,6 +44270,11 @@
             ],
             "title": "Active Revision"
           },
+          "detector_display_name": {
+            "description": "The name to show; empty without a detector.",
+            "title": "Detector Display Name",
+            "type": "string"
+          },
           "detector_model": {
             "title": "Detector Model",
             "type": "string"
@@ -44002,6 +44305,11 @@
             },
             "title": "Parent Classes",
             "type": "array"
+          },
+          "profile_display_name": {
+            "description": "The name to show for the profile; `name` is the id. `display_name` is the label of its regions.",
+            "title": "Profile Display Name",
+            "type": "string"
           },
           "read_only": {
             "title": "Read Only",
@@ -44058,6 +44366,7 @@
         },
         "required": [
           "name",
+          "profile_display_name",
           "source",
           "read_only",
           "revision",
@@ -44068,6 +44377,7 @@
           "text_reader",
           "reads_text",
           "detector_model",
+          "detector_display_name",
           "segmenter_text_prompt",
           "parent_classes",
           "max_regions_per_item",
@@ -48524,6 +48834,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -48548,6 +48863,7 @@
         "required": [
           "kind",
           "name",
+          "display_name",
           "revision",
           "description",
           "body",
@@ -50895,7 +51211,7 @@
             "count_unknown": false,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -51281,6 +51597,11 @@
             "title": "Field",
             "type": "string"
           },
+          "label": {
+            "description": "The scorer by name; the key is its id.",
+            "title": "Label",
+            "type": "string"
+          },
           "n_scored": {
             "title": "N Scored",
             "type": "integer"
@@ -51295,6 +51616,7 @@
           }
         },
         "required": [
+          "label",
           "field",
           "n_scored",
           "total",
@@ -52944,7 +53266,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -53300,6 +53622,23 @@
             "title": "Configured",
             "type": "boolean"
           },
+          "message": {
+            "description": "What is the case, as a sentence.",
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about it; null when the segmenter is ready.",
+            "title": "Next Step"
+          },
           "reachable": {
             "title": "Reachable",
             "type": "boolean"
@@ -53307,7 +53646,8 @@
         },
         "required": [
           "configured",
-          "reachable"
+          "reachable",
+          "message"
         ],
         "title": "SegmenterAvailability",
         "type": "object"
@@ -54056,7 +54396,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -54934,7 +55274,7 @@
             "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
             "members": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -55054,7 +55394,7 @@
         "description": "A member of a stack with its rank, score and why it ranks there.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -55214,7 +55554,7 @@
             "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
             "size": 5,
             "top": {
-              "alt": "Photo of 14 June 2019 in Lisbon",
+              "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
               "aspect": 1.5,
               "badges": [
                 "location",
@@ -55296,7 +55636,7 @@
                 "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
                 "size": 5,
                 "top": {
-                  "alt": "Photo of 14 June 2019 in Lisbon",
+                  "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                   "aspect": 1.5,
                   "badges": [
                     "location",
@@ -56703,7 +57043,7 @@
             "bucket": "2019-06",
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -56943,7 +57283,7 @@
             "day": "2026-11-27",
             "featured": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -57207,6 +57547,7 @@
             ],
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
+            "title": "GPS track",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
@@ -57281,6 +57622,11 @@
             "title": "Start Utc",
             "type": "string"
           },
+          "title": {
+            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "title": "Title",
+            "type": "string"
+          },
           "track_id": {
             "title": "Track Id",
             "type": "string"
@@ -57300,6 +57646,7 @@
         },
         "required": [
           "track_id",
+          "title",
           "source_kind",
           "device",
           "file_name",
@@ -57332,6 +57679,7 @@
             "n_points": 2400,
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
+            "title": "GPS track",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
@@ -57378,6 +57726,11 @@
             "title": "Start Utc",
             "type": "string"
           },
+          "title": {
+            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "title": "Title",
+            "type": "string"
+          },
           "track_id": {
             "title": "Track Id",
             "type": "string"
@@ -57397,6 +57750,7 @@
         },
         "required": [
           "track_id",
+          "title",
           "source_kind",
           "device",
           "file_name",
@@ -57595,6 +57949,7 @@
                 "n_points": 2400,
                 "source_kind": "gpx",
                 "start_utc": "2019-06-14T08:00:00Z",
+                "title": "GPS track",
                 "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
               }
             ]
@@ -58789,7 +59144,7 @@
             "n_videos": 0,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -58931,7 +59286,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -61223,6 +61578,10 @@
             "title": "Active In",
             "type": "array"
           },
+          "api_key_label": {
+            "title": "Api Key Label",
+            "type": "string"
+          },
           "api_key_present": {
             "title": "Api Key Present",
             "type": "boolean"
@@ -61254,6 +61613,10 @@
           },
           "description": {
             "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
             "type": "string"
           },
           "etag": {
@@ -61365,12 +61728,14 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
           "etag",
           "description",
           "body",
+          "api_key_label",
           "api_key_present",
           "locality",
           "sends_images_externally",
@@ -61384,6 +61749,10 @@
           "active": {
             "title": "Active",
             "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
           },
           "locality": {
             "title": "Locality",
@@ -61445,6 +61814,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "model",
           "locality",
@@ -61733,6 +62103,10 @@
             "title": "Active In",
             "type": "array"
           },
+          "api_key_label": {
+            "title": "Api Key Label",
+            "type": "string"
+          },
           "api_key_present": {
             "title": "Api Key Present",
             "type": "boolean"
@@ -61765,6 +62139,10 @@
           },
           "description": {
             "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
             "type": "string"
           },
           "etag": {
@@ -61870,6 +62248,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -61882,6 +62261,7 @@
           "sends_images_externally",
           "warning",
           "api_key_ref",
+          "api_key_label",
           "api_key_present",
           "status",
           "last_probe_at"
@@ -62826,6 +63206,17 @@
             "description": "A served sentence with the counts behind `done`.",
             "title": "Detail",
             "type": "string"
+          },
+          "detail_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetailLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The screen `detail` names, so the client can link those words. Null when `detail` names none."
           },
           "done": {
             "title": "Done",
@@ -83734,6 +84125,89 @@
           }
         },
         "summary": "Patch Library Event",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/{event_id}/photos": {
+      "get": {
+        "description": "The visible photos of one event or trip, paged by the served cursor (404 for an unknown\none). `bucket` is empty: it is one list.",
+        "operationId": "list_library_event_photos_curation_projects__project__library_events__event_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Event Photos",
         "tags": [
           "Curation",
           "Library events"

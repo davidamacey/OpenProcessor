@@ -44,8 +44,8 @@ def build_binary() -> Path:
     cargo = shutil.which('cargo') or str(Path.home() / '.cargo' / 'bin' / 'cargo')
     if Path(cargo).exists():
         done = subprocess.run(  # fixed argument list, no shell
-            [cargo, 'build', '--release', '--locked', '--manifest-path',
-             str(ROOT / 'native' / 'Cargo.toml'), '-p', 'frame_engine'],
+            [cargo, 'build', '--release', '--locked', '-p', 'frame_engine'],
+            cwd=ROOT / 'native',  # rustup picks the toolchain from native/rust-toolchain.toml here
             capture_output=True, text=True, timeout=1800, check=False,
         )  # fmt: skip
         if done.returncode != 0:

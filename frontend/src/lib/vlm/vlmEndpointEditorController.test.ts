@@ -4,7 +4,7 @@
  * fatal); the validate adapter returns the served report and keeps the
  * response's facts, always with `name: null`; "Test connection" posts the
  * draft with `probe=true` and shows the served probe (a `probe_busy` 429 is
- * the served message); "Probe saved" re-reads the doc without touching the
+ * the served message); "Test saved endpoint" re-reads the doc without touching the
  * draft; a cleared "none" pick is the served empty_choice id; Save and its
  * conflict; the wake-ups.
  */

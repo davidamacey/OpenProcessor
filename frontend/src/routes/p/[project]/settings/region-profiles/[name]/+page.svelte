@@ -77,6 +77,7 @@
 <div class="flex flex-col gap-4">
   <ConfigDocHeader
     name={profileName}
+    title={ed.doc?.profile_display_name}
     doc={ed.doc}
     listPath="/settings/region-profiles"
     listLabel="All region profiles"
@@ -139,9 +140,9 @@
             <p class="text-meta text-fg-2" data-testid="profile-effective">
               {ed.viewing ? `Revision ${ed.viewing.revision}` : 'The saved revision'}:
               finds regions with
-              <span class="text-fg-1"
-                >{eff.legs.length > 0 ? eff.legs.join(' + ') : 'nothing'}</span
-              >;
+              <span class="text-fg-1">
+                {eff.legs.length > 0 ? eff.legs.join(' + ') : 'nothing'}
+              </span>;
               {eff.reads_text ? 'reads text' : 'reads no text'}{eff.text_hint_active
                 ? ' (with an OCR hint)'
                 : ''}; segmenter {eff.segmenter_enabled ? 'enabled' : 'not enabled'}.
@@ -192,20 +193,28 @@
               >
                 <h2 class="text-body font-semibold text-fg-1">{g.label}</h2>
                 {#if g.id === 'segmenter' && ed.vocabulary}
-                  <SegmenterStatus segmenters={ed.vocabulary.segmenters} />
+                  <SegmenterStatus
+                    status={ed.vocabulary.segmenter_status}
+                    segmenters={ed.vocabulary.segmenters}
+                  />
                 {/if}
                 {#if g.id === 'segmenter'}
                   <div class="flex flex-col gap-2">
                     <button
                       type="button"
                       class="btn btn-sm self-start"
-                      disabled={ed.promptChecking}
+                      disabled={ed.promptChecking ||
+                        (ed.vocabulary != null &&
+                          !ed.vocabulary.segmenter_status.configured)}
+                      title={ed.vocabulary != null &&
+                      !ed.vocabulary.segmenter_status.configured
+                        ? ed.vocabulary.segmenter_status.next_step
+                        : undefined}
                       data-testid="check-segmenter-prompt"
                       onclick={() => void ed.checkSegmenterPrompt()}
-                      >{ed.promptChecking
-                        ? 'Checking…'
-                        : 'Check segmenter prompt'}</button
                     >
+                      {ed.promptChecking ? 'Checking…' : 'Check segmenter prompt'}
+                    </button>
                     {#if ed.promptCheckError}
                       <p class="text-meta text-danger-text">{ed.promptCheckError}</p>
                     {/if}
@@ -234,15 +243,6 @@
                     onchange={(v) => ed.setField(f.field, v)}
                   />
                 {/each}
-                {#if !showAdvanced && visible.length < g.fields.length}
-                  <p class="text-meta text-fg-3">
-                    {g.fields.length - visible.length} advanced field{g.fields.length -
-                      visible.length ===
-                    1
-                      ? ''
-                      : 's'} hidden
-                  </p>
-                {/if}
               </section>
             {/if}
           {/each}

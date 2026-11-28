@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 API_PREFIX = '/curation'
 DEFAULT_MANIFEST_NAME = 'manifests/setp200.txt'
 UPLOAD_CHUNK = 10
+UPLOAD_TIMEOUT_S = 300.0
 MAX_SHEETS = 20
 SHEET_CROPS = 24
 PHASE_TIMEOUT_S = 900.0
@@ -207,16 +209,29 @@ def create_project(api: Any, slug: str) -> str:
     return prefix
 
 
-def upload_photos(api: Any, prefix: str, files: Sequence[Path]) -> dict[str, int]:
-    """Upload ten photos a call to the ingest front; the summed batch summaries."""
+def upload_photos(
+    base_url: str, headers: dict[str, str], prefix: str, files: Sequence[Path]
+) -> dict[str, int]:
+    """Upload ten photos a call to the ingest front; the summed batch summaries.
+
+    Sent with `urllib`, not the `APIRequestContext`: Playwright 1.64's request body path grows
+    quadratically with size (8 MB 4.6 s, 32 MB 90 s, measured 27 Nov 2026), so a ten-photo
+    chunk of about 70 MB took seven minutes against 2.5 s on the server.
+    """
     total = {'successful': 0, 'duplicates': 0, 'failed': 0, 'crops_indexed': 0}
     for i in range(0, len(files), UPLOAD_CHUNK):
         chunk = [(f.name, f.read_bytes()) for f in files[i : i + UPLOAD_CHUNK]]
         body, content_type = multipart_body(chunk, {'source': 'ui-acceptance'})
-        resp = api.post(
-            f'{prefix}/ingest/upload', data=body, headers={'Content-Type': content_type}
+        request = urllib.request.Request(
+            f'{base_url}{prefix}/ingest/upload',
+            data=body,
+            headers={**headers, 'Content-Type': content_type},
+            method='POST',
         )
-        summary = _json(resp, 'ingest upload', 200)['summary']
+        with urllib.request.urlopen(request, timeout=UPLOAD_TIMEOUT_S) as resp:
+            if resp.status != 200:
+                raise AssertionError(f'ingest upload: HTTP {resp.status}')
+            summary = json.loads(resp.read())['summary']
         for key in total:
             total[key] += int(summary[key])
     return total
@@ -260,16 +275,17 @@ def _clusters(api: Any, prefix: str) -> dict[str, Any]:
     return _json(api.get(f'{prefix}/clusters?max_clusters=1000&per_cluster=0'), 'clusters', 200)
 
 
-def wait_job(api: Any, prefix: str, job_id: str) -> None:
-    """Follow a job (`GET /jobs/{id}`) to a clean end; a failed, cancelled or interrupted one fails."""
+def wait_job(api: Any, prefix: str, job_id: str) -> dict[str, Any]:
+    """Follow a job (`GET /jobs/{id}`) to a clean end and return it; a failed, cancelled or
+    interrupted one fails."""
 
-    def ended() -> bool:
-        doc = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
+    def ended() -> dict[str, Any] | None:
+        doc: dict[str, Any] = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
         if doc['status'] in ('failed', 'cancelled', 'interrupted'):
             raise AssertionError(f'job {job_id} ended {doc["status"]}: {doc["error_message"]}')
-        return doc['status'] in ('completed', 'completed_with_errors')
+        return doc if doc['status'] in ('completed', 'completed_with_errors') else None
 
-    poll(f'job {job_id} to end', ended)
+    return dict(poll(f'job {job_id} to end', ended))
 
 
 def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
@@ -279,8 +295,10 @@ def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
 def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> dict[str, Any]:
     """The served cluster list once it has clusters.
 
-    The periodic refresh makes a partition; when it has not within `refresh_wait_s`, one run is
-    queued (`POST /clusters/runs`) and followed to its end.
+    The periodic refresh makes a partition; when none serves within `refresh_wait_s`, one run is
+    queued (`POST /clusters/runs`) and followed to its end. A workspace's cluster profile defaults
+    to `activation: human`, so the run's partition is then activated (`PUT /clusters/activation`,
+    a first activation) as the cluster screen's first load does.
     """
     with_clusters = poll(
         'the periodic refresh to serve clusters',
@@ -291,7 +309,17 @@ def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> 
     if with_clusters is not None:
         return with_clusters
     queued = _json(api.post(f'{prefix}/clusters/runs', data={'target': 'item'}), 'cluster run', 202)
-    wait_job(api, prefix, queued['job_id'])
+    result = wait_job(api, prefix, queued['job_id'])['result']
+    if not result['serving']:
+        accepted = _json(
+            api.put(
+                f'{prefix}/clusters/activation',
+                data={'target': 'item', 'level': 'class', 'partition_id': result['partition_id']},
+            ),
+            'cluster activation',
+            202,
+        )
+        wait_job(api, prefix, accepted['job_id'])
     return poll(
         'the served partition to have clusters', lambda: _with_items(_clusters(api, prefix))
     )
@@ -413,19 +441,22 @@ def train(api: Any, prefix: str, spec: dict[str, Any], timeout_s: float) -> dict
 
 
 def promote(api: Any, prefix: str, job: str, name: str) -> str:
-    """Promote without force; on a gate refusal once more with force (as the walk does).
+    """Promote without force; on a gate refusal (a 422 or a failed promote job) once more with force, as the walk does.
 
     Returns the served Triton name.
     """
     for force in (False, True):
-        accepted = _json(
-            api.post(
-                f'{prefix}/train/promote/{job}?force={str(force).lower()}',
-                data={'triton_name': name, 'force': force, 'overwrite': True},
-            ),
-            'promote',
-            202,
+        resp = api.post(
+            f'{prefix}/train/promote/{job}?force={str(force).lower()}',
+            data={'triton_name': name, 'force': force, 'overwrite': True},
         )
+        if not force and resp.status == 422:
+            # the promote gate refuses a weak model synchronously (422 "promote gate failed")
+            refused = _json(resp, 'promote', 422)
+            if 'promote gate failed' not in json.dumps(refused):
+                raise AssertionError(f'promote: HTTP 422 that is not a gate refusal: {refused}')
+            continue
+        accepted = _json(resp, 'promote', 202)
         pid = accepted['promote_id']
 
         def ended(pid: str = pid) -> dict[str, Any] | None:

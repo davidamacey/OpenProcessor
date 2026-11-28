@@ -11,16 +11,16 @@
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import type { SmartAlbum } from '$contracts/ts/libraryWire';
+  import type { RuleFieldSpec, SmartAlbum } from '$contracts/ts/libraryWire';
   import CalendarAlbumAddPhotos from './CalendarAlbumAddPhotos.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import Popover from '$components/ui/Popover.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import {
     ALBUM_KIND_LABELS,
     ALBUM_MODE_LABELS,
@@ -29,6 +29,7 @@
   } from '$components/library/calendar/calendarLabels';
   import {
     deleteSmartAlbum,
+    getRuleSchema,
     getSmartAlbum,
     removeFromSmartAlbum,
     setSmartAlbumMode,
@@ -39,6 +40,7 @@
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import { ruleSummary } from './ruleSummary';
   import SmartAlbumEditor from './SmartAlbumEditor.svelte';
 
   let { smartAlbumId }: { smartAlbumId: string } = $props();
@@ -56,6 +58,8 @@
   const editing = $derived(
     isNew || (page.url.searchParams.has('edit') && album?.kind !== 'calendar_album'),
   );
+  /** The schema's field labels, which put the rule into words; without them the codes show. */
+  let fields = $state<RuleFieldSpec[]>([]);
 
   async function load(signal?: AbortSignal): Promise<void> {
     if (isNew) {
@@ -76,6 +80,13 @@
   $effect(() => {
     const ctrl = new AbortController();
     void load(ctrl.signal);
+    if (!isNew) {
+      getRuleSchema(ctrl.signal).then(
+        (schema) => (fields = schema.fields),
+        // The words are a help: without the labels the rule shows by its field codes.
+        () => undefined,
+      );
+    }
     return () => ctrl.abort();
   });
 
@@ -218,17 +229,20 @@
       title={current.title}
       help={current.kind === 'calendar_album'
         ? `${followed(current)} · ${counts(current)}`
-        : wordsOf(ALBUM_KIND_LABELS, current.kind)}
+        : `${wordsOf(ALBUM_KIND_LABELS, current.kind)}. ${ruleSummary(current.rule, fields)}`}
       filter={{ ...NO_FILTER, smart_album: current.smart_album_id }}
       failedTitle="The photos of this smart album did not load"
     >
       {#snippet actions()}
+        <a class="btn" href={resolve(listHref as '/')} data-testid="all-smart-albums">
+          <Icon name="arrow-left" size={16} />All smart albums
+        </a>
         {#if current.kind === 'calendar_album'}
           <Popover label="Album mode" panelClass="w-80 p-3">
             {#snippet trigger({ open, attrs })}
               <button
                 type="button"
-                class="btn max-md:min-h-11"
+                class="btn touch:min-h-11"
                 data-testid="album-mode-toggle"
                 {...attrs}
               >
@@ -238,7 +252,7 @@
             {/snippet}
             <div role="radiogroup" aria-label="Album mode" class="flex flex-col gap-2">
               {#each Object.entries(ALBUM_MODE_LABELS) as [mode, words] (mode)}
-                <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+                <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
                   <input
                     type="radio"
                     class="mt-1"
@@ -260,20 +274,26 @@
           <Button
             icon="plus"
             onclick={() => (addingPhotos = true)}
-            data-testid="add-to-album">Add photos</Button
+            data-testid="add-to-album"
           >
+            Add photos
+          </Button>
         {:else}
           <a
             class="btn"
             href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
-            data-testid="edit-rule">Edit rule</a
+            data-testid="edit-rule"
           >
+            Edit rule
+          </a>
         {/if}
         <Button
           icon="trash"
           onclick={() => (deleting = true)}
-          data-testid="delete-smart-album">Delete smart album</Button
+          data-testid="delete-smart-album"
         >
+          Delete smart album
+        </Button>
       {/snippet}
       {#snippet empty()}
         <EmptyState
@@ -283,18 +303,8 @@
             : 'No photo matches this rule'}
           description={current.kind === 'calendar_album'
             ? 'The album fills itself with photos taken during the entry as they arrive.'
-            : 'The album fills itself as photos that match arrive. You can change the rule at any time.'}
-        >
-          {#snippet action()}
-            {#if current.kind !== 'calendar_album'}
-              <a
-                class="btn btn-primary"
-                href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
-                >Edit rule</a
-              >
-            {/if}
-          {/snippet}
-        </EmptyState>
+            : `${ruleSummary(current.rule, fields)}. The album fills itself as photos that match arrive. Use Edit rule above to change what it matches.`}
+        />
       {/snippet}
       {#snippet selectionActs({ run, busy: running })}
         {#if current.kind === 'calendar_album'}
@@ -302,8 +312,10 @@
             icon="minus"
             disabled={running}
             onclick={() => void run(takeOut(current.smart_album_id))}
-            data-testid="take-out-of-album">Take out of album</Button
+            data-testid="take-out-of-album"
           >
+            Take out of album
+          </Button>
         {/if}
       {/snippet}
     </LibraryPhotoList>

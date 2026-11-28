@@ -112,25 +112,14 @@ export function formatSpan(start: string, end: string | null, locale?: string): 
   const to = end ? localDate(end) : null;
   if (!to || to.date.getTime() === from.date.getTime()) return day(from.date, locale);
   if (day(from.date, locale) === day(to.date, locale)) {
-    return `${day(from.date, locale)}, ${clock(from.date, locale)} to ${clock(to.date, locale)}`;
+    // One unbreakable run, so "PM" never wraps alone onto a line of its own on a narrow card.
+    const times = `${clock(from.date, locale)} to ${clock(to.date, locale)}`.replace(
+      /\s/g,
+      '\u00a0',
+    );
+    return `${day(from.date, locale)}, ${times}`;
   }
   return `${day(from.date, locale)} to ${day(to.date, locale)}`;
-}
-
-/** An instant (a sync time) in the viewer's locale; empty for none. */
-export function formatMoment(
-  value: string | null,
-  locale?: string,
-  timeZone?: string,
-): string {
-  if (!value) return '';
-  const when = new Date(value);
-  if (Number.isNaN(when.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(when);
 }
 
 /** A language code as its name in the viewer's language ("en" is "English"). */

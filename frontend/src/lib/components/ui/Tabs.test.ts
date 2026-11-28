@@ -88,3 +88,16 @@ describe('Tabs on a narrow screen', () => {
     }
   });
 });
+
+describe('Tabs focus ring', () => {
+  it('is drawn inside the tab (the global rule reads --focus-offset) so the strip cannot clip it', () => {
+    const route2 = mountUi(Tabs, { items: route, value: 'audit', label: 'Sections' });
+    const inPage2 = mountUi(Tabs, { items: inPage, value: 'a', label: 'Sections' });
+    const tabs = [
+      ...route2.querySelectorAll('nav a'),
+      ...inPage2.querySelectorAll('[role="tab"]'),
+    ];
+    expect(tabs.length).toBeGreaterThan(0);
+    for (const tab of tabs) expect(tab.className).toContain('[--focus-offset:-2px]');
+  });
+});

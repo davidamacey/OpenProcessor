@@ -24,8 +24,9 @@
       disabled={ed.activationChecking}
       data-testid="check-activation"
       onclick={oncheck}
-      >{ed.activationChecking ? 'Checking…' : 'Check the draft for activation'}</button
     >
+      {ed.activationChecking ? 'Checking…' : 'Check the draft for activation'}
+    </button>
     {#if ed.activationCheckError}
       <p class="text-meta text-danger-text">{ed.activationCheckError}</p>
     {/if}

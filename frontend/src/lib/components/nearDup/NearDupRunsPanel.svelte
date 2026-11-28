@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import Button from '$components/ui/Button.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { staleReasonText } from '$lib/nearDup/staleRefusal';
   import type { NearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
   import type { NearDupLevel } from '$lib/types_nearDup';
@@ -42,7 +42,7 @@
         {#if lv.current_run}
           <p class="text-meta text-fg-2">
             Last run ({lv.current_run.mode}),
-            {formatTimestamp(lv.current_run.finished_at ?? lv.current_run.started_at)}:
+            {formatInstant(lv.current_run.finished_at ?? lv.current_run.started_at)}:
             {lv.current_run.dedup_groups} duplicate groups,
             {lv.current_run.leak_groups} leak groups,
             {lv.current_run.grouped_members} of {lv.current_run.members_scored} grouped.
@@ -70,12 +70,13 @@
             disabled={ctl.busyLevel !== null}
             data-testid="near-dup-run-full-{lv.level}"
             onclick={() => void ctl.startRun(lv.level, 'full')}
-            >{ctl.busyLevel === lv.level
+          >
+            {ctl.busyLevel === lv.level
               ? 'Running…'
               : lv.current_run
                 ? 'Full rebuild'
-                : 'Build'}</Button
-          >
+                : 'Build'}
+          </Button>
         </div>
       </div>
     {/each}

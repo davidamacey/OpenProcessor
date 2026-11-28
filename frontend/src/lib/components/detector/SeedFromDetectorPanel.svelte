@@ -5,6 +5,7 @@
   reports no detector.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { humanizeId } from '$lib/humanizeId';
@@ -40,10 +41,12 @@
 </script>
 
 {#if controller.available}
-  <details class="surface mt-4 p-4" data-testid="seed-panel">
-    <summary class="cursor-pointer text-body font-semibold text-fg-1">
-      Create classes from the detector
-    </summary>
+  <Disclosure
+    data-testid="seed-panel"
+    class="surface mt-4 p-4"
+    summaryClass="text-body font-semibold text-fg-1"
+  >
+    {#snippet summary()}Create classes from the detector{/snippet}
     <div class="mt-3 space-y-3 text-meta">
       <p class="text-fg-2">
         Choose detector labels to turn into classes. With none chosen, every label is
@@ -67,8 +70,10 @@
           class="btn btn-sm"
           data-testid="seed-preview"
           disabled={controller.busy}
-          onclick={() => void controller.preview()}>Preview</button
+          onclick={() => void controller.preview()}
         >
+          Preview
+        </button>
         {#if controller.result && controller.result.created.length > 0}
           <button
             type="button"
@@ -76,8 +81,9 @@
             data-testid="seed-create"
             disabled={controller.busy}
             onclick={() => (confirming = true)}
-            >Create {controller.result.created.length} classes</button
           >
+            Create {controller.result.created.length} classes
+          </button>
         {/if}
       </div>
 
@@ -126,7 +132,7 @@
         </div>
       {/if}
     </div>
-  </details>
+  </Disclosure>
 {/if}
 
 {#if confirming && controller.result}

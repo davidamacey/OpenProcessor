@@ -50,16 +50,18 @@
             <Icon name="album" class="mt-0.5 size-4 shrink-0 text-fg-3" />
             <span class="min-w-0">
               <span class="block truncate text-body text-fg-1">
-                <span class="text-meta text-fg-3" data-testid="collection-kind"
-                  >{hit.kind_label}</span
-                >
+                <span class="text-meta text-fg-3" data-testid="collection-kind">
+                  {hit.kind_label}
+                </span>
                 {hit.title}
               </span>
               {#if hit.snippet}
                 <span
                   class="block truncate text-meta text-fg-3"
-                  data-testid="collection-line">{hit.snippet}</span
+                  data-testid="collection-line"
                 >
+                  {hit.snippet}
+                </span>
               {/if}
             </span>
           </a>

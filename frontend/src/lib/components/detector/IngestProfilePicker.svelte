@@ -113,8 +113,10 @@
       size="sm"
       icon="plus"
       data-testid="ingest-profile-new"
-      onclick={() => void openCreate()}>New profile</Button
+      onclick={() => void openCreate()}
     >
+      New profile
+    </Button>
   </div>
   {#if ctl.loadError}
     <p
@@ -158,13 +160,17 @@
             class="btn btn-sm"
             href={resolve(editorPath(p.name))}
             data-testid="ingest-profile-edit"
-            aria-label="Edit {p.name}">Edit</a
+            aria-label="Edit {p.name}"
           >
+            Edit
+          </a>
           {#if p.active}
             <span
               class="rounded border border-success/40 bg-success/10 px-2 py-0.5 text-success-text"
-              data-testid="ingest-profile-active-chip">Active</span
+              data-testid="ingest-profile-active-chip"
             >
+              Active
+            </span>
           {:else}
             <button
               type="button"
@@ -175,8 +181,9 @@
                 : 'Activate'} {p.name}"
               aria-disabled={ctl.activating !== null}
               onclick={() => activate(p.name)}
-              >{ctl.activating === p.name ? 'Activating...' : 'Activate'}</button
             >
+              {ctl.activating === p.name ? 'Activating...' : 'Activate'}
+            </button>
           {/if}
         </li>
       {/each}
@@ -207,8 +214,9 @@
             data-testid="ingest-profile-force"
             aria-disabled={ctl.activating !== null}
             onclick={() => activate(refusal.name, true)}
-            >Activate anyway (the server allows overriding these errors)</button
           >
+            Activate anyway (the server allows overriding these errors)
+          </button>
         {/if}
       {/if}
     </div>

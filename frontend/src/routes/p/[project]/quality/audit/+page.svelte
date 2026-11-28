@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import { AuditController } from '$lib/labelConfirmation/auditController.svelte';
   import AuditClassTable from '$lib/components/audit/AuditClassTable.svelte';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import AuditOutcomes from '$lib/components/audit/AuditOutcomes.svelte';
   import AuditPendingStrip from '$lib/components/audit/AuditPendingStrip.svelte';
@@ -32,40 +33,29 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <header class="flex flex-wrap items-center gap-3">
-    <h2 class="text-title font-semibold text-fg-1">Accuracy audit</h2>
-    <span class="grow"></span>
-    <button
-      type="button"
-      class="btn"
-      disabled={audit.loading}
-      onclick={() => void audit.load()}>Refresh</button
-    >
+  <header class="flex justify-end">
+    <Button icon="refresh-cw" disabled={audit.loading} onclick={() => void audit.load()}>
+      Refresh
+    </Button>
   </header>
 
-  {#if !blank}
-    <AuditStartForm {audit} />
-  {/if}
+  <AuditStartForm {audit} />
 
   {#if audit.loading && !audit.report}
     <section class="surface p-6 text-body text-fg-3">Loading…</section>
   {:else if audit.loadError}
     <section class="surface flex flex-col gap-3 p-6 text-body">
       <p class="text-danger-text" data-testid="audit-load-error">{audit.loadError}</p>
-      <button type="button" class="btn w-fit" onclick={() => void audit.load()}
-        >Retry</button
-      >
+      <button type="button" class="btn w-fit" onclick={() => void audit.load()}>
+        Retry
+      </button>
     </section>
   {:else if blank}
     <div data-testid="audit-empty">
       <EmptyState
         title="No accuracy audit yet"
-        description="Draw a sample of machine-labelled crops, then label them: a human label is the ground truth the detector and the VLM are measured against."
-      >
-        {#snippet action()}
-          <AuditStartForm {audit} />
-        {/snippet}
-      </EmptyState>
+        description="Draw a sample above, then label its crops: a human label is the ground truth the detector and the VLM are measured against."
+      />
     </div>
   {:else if audit.report}
     {@const r = audit.report}
@@ -73,18 +63,18 @@
       class="surface flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-body"
       data-testid="audit-summary"
     >
-      <span
-        ><span class="text-title tabular-nums" data-testid="audit-audited"
-          >{r.audited}</span
-        >
-        <span class="text-fg-2">labeled by a human</span></span
-      >
-      <span
-        ><span class="text-title tabular-nums" data-testid="audit-pending"
-          >{r.pending}</span
-        >
-        <span class="text-fg-2">still waiting</span></span
-      >
+      <span>
+        <span class="text-title tabular-nums" data-testid="audit-audited">
+          {r.audited}
+        </span>
+        <span class="text-fg-2">labelled by a human</span>
+      </span>
+      <span>
+        <span class="text-title tabular-nums" data-testid="audit-pending">
+          {r.pending}
+        </span>
+        <span class="text-fg-2">still waiting</span>
+      </span>
       <AuditOutcomes outcomes={r.outcomes} />
     </section>
 
@@ -111,9 +101,9 @@
       <AuditPendingStrip audited={r.audited} pending={r.pending} />
     {:else}
       <section class="surface p-4 text-body">
-        <span class="text-fg-3" data-testid="audit-nothing-waiting"
-          >Nothing is waiting. Draw a sample to start an audit.</span
-        >
+        <span class="text-fg-3" data-testid="audit-nothing-waiting">
+          Nothing is waiting. Draw a sample to start an audit.
+        </span>
       </section>
     {/if}
   {/if}

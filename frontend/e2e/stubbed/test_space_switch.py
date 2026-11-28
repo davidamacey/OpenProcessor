@@ -68,7 +68,9 @@ def test_the_switch_names_the_current_space_and_the_kind_chip_agrees(stub, page,
     _open_workspace(stub, page, app_url)
     expect(_radio(page, 'Workspace')).to_be_checked()
     expect(_radio(page, 'Library')).not_to_be_checked()
-    expect(page.get_by_test_id('project-switcher-kind')).to_have_text('Workspace')
+    expect(page.get_by_test_id('project-switcher-trigger')).to_have_attribute(
+        'aria-label', re.compile(r'^Workspace ')
+    )
     shot(page, 'space-switch-workspace', widths=WIDTHS)
 
 
@@ -110,7 +112,9 @@ def test_the_only_library_opens_straight_and_workspace_returns_to_the_last_one(s
     _radio(page, 'Library').click()
     page.wait_for_url(re.compile(rf'/p/{LIBRARY_SLUG}/library'), timeout=ACTION_TIMEOUT_MS)
     expect(_radio(page, 'Library')).to_be_checked(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('project-switcher-kind')).to_have_text('Library')
+    expect(page.get_by_test_id('project-switcher-trigger')).to_have_attribute(
+        'aria-label', re.compile(r'^Library ')
+    )
     shot(page, 'space-switch-library', widths=WIDTHS)
     page.set_viewport_size({'width': 1440, 'height': 900})
     # back to the workspace this tab used last: `default`, not the other workspace `cars`
@@ -201,3 +205,16 @@ def test_the_drawer_carries_the_switch_on_a_phone(stub, page, app_url):
     drawer.get_by_role('radio', name='Library').click()
     page.wait_for_url(re.compile(rf'/p/{LIBRARY_SLUG}/library'), timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('drawer')).to_have_count(0)
+
+
+def test_the_switch_opens_the_library_picker_from_the_quality_page(stub, page, app_url):
+    _serve(stub, (LIBRARY_SLUG, 'family'))
+    stub.on('GET', r'/quality/readiness(\?|$)', {'verdict': 'ready', 'checks': [], 'coverage': []})
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto(f'{app_url}/p/default/quality/ready')
+    expect(page.get_by_test_id('space-switch-bar')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    _radio(page, 'Library').click()
+    menu = page.get_by_test_id('project-switcher-menu')
+    expect(menu).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('group', name='Workspaces')).to_have_count(0)
+    expect(menu.get_by_role('option')).to_have_count(2)

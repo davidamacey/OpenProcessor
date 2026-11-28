@@ -62,9 +62,9 @@
             }}
           >
             <span class="truncate">{q.label}</span>
-            <span class="text-meta text-fg-2 tabular-nums"
-              >{reviewTabsVocabularyStore.countTextFor(q.id) ?? ''}</span
-            >
+            <span class="text-meta text-fg-2 tabular-nums">
+              {reviewTabsVocabularyStore.countTextFor(q.id) ?? ''}
+            </span>
           </button>
           {#if reason}
             <p

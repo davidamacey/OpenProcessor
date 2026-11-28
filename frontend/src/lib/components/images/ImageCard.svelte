@@ -111,15 +111,19 @@
     {#if selected}
       <span
         class="pointer-events-none absolute top-1 left-1 flex h-5 w-5 items-center justify-center rounded-full bg-info text-meta text-white"
-        aria-hidden="true"><Icon name="check" size={14} /></span
+        aria-hidden="true"
       >
+        <Icon name="check" size={14} />
+      </span>
     {/if}
     {#if card.boxes_truncated}
       <span
         class="chip pointer-events-none absolute bottom-1 left-1"
         data-testid="boxes-truncated"
-        title="This image has more items than are drawn">+ more boxes</span
+        title="This image has more items than are drawn"
       >
+        + more boxes
+      </span>
     {/if}
     {#if card.near_dup}
       <span
@@ -138,14 +142,17 @@
       class="chip tabular-nums"
       data-testid="chip-items"
       title="Detections on this image, {card.counts.labeled} with a class"
-      >{card.counts.items} detection{card.counts.items === 1 ? '' : 's'}</span
     >
+      {card.counts.items} detection{card.counts.items === 1 ? '' : 's'}
+    </span>
     {#if card.counts.unlabeled > 0}
       <span
         class="chip tabular-nums unlabeled-chip"
         data-testid="chip-unlabeled"
-        title="Detections without a class">{card.counts.unlabeled} unlabelled</span
+        title="Detections without a class"
       >
+        {card.counts.unlabeled} unlabelled
+      </span>
     {/if}
   </div>
   <div
@@ -155,9 +162,12 @@
     <button
       type="button"
       class="inline-flex min-h-6 shrink-0 items-center underline hover:text-fg-1"
+      aria-label="Details of {card.file_name}"
       data-testid="image-card-open"
-      onclick={onopen}>Details</button
+      onclick={onopen}
     >
+      Details
+    </button>
   </div>
 </li>
 

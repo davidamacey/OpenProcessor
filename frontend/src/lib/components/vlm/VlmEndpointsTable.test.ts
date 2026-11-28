@@ -44,9 +44,9 @@ function render(
 }
 
 const row = (name: string) =>
-  target.querySelector<HTMLElement>(
-    `[data-testid="vlm-endpoint-row"][data-name="${name}"]`,
-  )!;
+  target
+    .querySelector<HTMLElement>(`[data-testid="vlm-endpoint-row"][data-name="${name}"]`)!
+    .closest<HTMLElement>('tr')!;
 const within = (el: HTMLElement, id: string) =>
   el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
@@ -57,13 +57,30 @@ afterEach(() => {
 });
 
 describe('VlmEndpointsTable', () => {
-  it('anchors the hidden "Actions" label to the scrolling box', () => {
-    // A screen-reader-only label is absolutely positioned; with no positioned ancestor inside the
-    // scroller it sits where the table's right edge is and widens the page on a phone.
+  it('is the shared table, so it scrolls inside its own frame and never widens the page', () => {
     render();
-    const scroller = target.querySelector('.overflow-x-auto')!;
-    expect(scroller.classList.contains('relative')).toBe(true);
-    expect(scroller.querySelector('.sr-only')).not.toBeNull();
+    expect(target.querySelector('[data-testid="data-table"]')).not.toBeNull();
+    expect(target.querySelector('table')!.getAttribute('aria-label')).toBe(
+      'VLM endpoints',
+    );
+  });
+
+  it('names an endpoint by its served display name and says nothing about a policy code', () => {
+    render();
+    expect(row('local_vlm').textContent).toContain('Local VLM');
+    expect(target.textContent).not.toContain('External policy');
+  });
+
+  it('names each row act starting with its visible words (WCAG 2.5.3 label in name)', () => {
+    render();
+    for (const id of ['vlm-activate', 'vlm-probe-btn']) {
+      const button = row('local_vlm').querySelector<HTMLButtonElement>(
+        `[data-testid="${id}"]`,
+      )!;
+      const visible = button.textContent!.trim();
+      expect(button.getAttribute('aria-label')!.startsWith(visible)).toBe(true);
+      expect(button.getAttribute('aria-label')).toContain('Local VLM');
+    }
   });
 
   it('lists the endpoints in served order', () => {
@@ -72,9 +89,6 @@ describe('VlmEndpointsTable', () => {
       (r) => r.getAttribute('data-name'),
     );
     expect(names).toEqual(['local_vlm', 'cloud_vlm', 'env_default']);
-    expect(target.querySelector('[data-testid="vlm-external-policy"]')?.textContent).toBe(
-      'ack',
-    );
   });
 
   it('prints status, locality and source through the served labels, raw when unlabeled', () => {
@@ -103,8 +117,8 @@ describe('VlmEndpointsTable', () => {
   it('shows the key reference and whether the host has it, never a key', () => {
     render();
     const key = within(row('cloud_vlm'), 'vlm-key-ref')!;
-    expect(key.textContent).toContain('CLOUD_VLM_KEY');
-    expect(key.textContent).toContain('present on the host');
+    expect(key.textContent).toContain('cloud_vlm_key');
+    expect(key.textContent).not.toContain('not found');
     expect(within(row('local_vlm'), 'vlm-key-ref')).toBeNull();
     const list = listFixture();
     list.endpoints[1]!.api_key_present = false;
@@ -112,7 +126,7 @@ describe('VlmEndpointsTable', () => {
     target.remove();
     render({}, list);
     expect(within(row('cloud_vlm'), 'vlm-key-ref')?.textContent).toContain(
-      'not found on the host',
+      'not found on the server',
     );
   });
 

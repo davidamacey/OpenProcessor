@@ -147,8 +147,10 @@
         <Button
           loading={loadingMore}
           onclick={() => void load(true)}
-          data-testid="add-photos-more">Show more photos</Button
+          data-testid="add-photos-more"
         >
+          Show more photos
+        </Button>
       </div>
     {/if}
   {/if}
@@ -163,11 +165,11 @@
     </p>
   {/if}
   <div class="mt-4 flex flex-wrap justify-end gap-2">
-    <Button class="max-md:min-h-11" variant="ghost" disabled={adding} onclick={onclose}
-      >Cancel</Button
-    >
+    <Button class="touch:min-h-11" variant="ghost" disabled={adding} onclick={onclose}>
+      Cancel
+    </Button>
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="primary"
       icon="plus"
       loading={adding}
@@ -175,7 +177,8 @@
       title={chosen.size === 0 ? 'Choose photos first' : undefined}
       onclick={() => void add()}
       data-testid="add-photos-submit"
-      >{chosen.size === 0 ? 'Add photos' : `Add ${plural(chosen.size, 'photo')}`}</Button
     >
+      {chosen.size === 0 ? 'Add photos' : `Add ${plural(chosen.size, 'photo')}`}
+    </Button>
   </div>
 </Modal>

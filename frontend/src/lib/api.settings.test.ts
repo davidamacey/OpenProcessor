@@ -278,9 +278,22 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         coverage: {
-          uniqueness: { field: 'uniqueness_score', n_scored: 0, total: 7961, pct: 0 },
-          near_dup: { field: 'dup_group_id', n_scored: 12, total: 7961, pct: 0.15 },
+          uniqueness: {
+            label: 'Uniqueness',
+            field: 'uniqueness_score',
+            n_scored: 0,
+            total: 7961,
+            pct: 0,
+          },
+          near_dup: {
+            label: 'Near duplicates',
+            field: 'dup_group_id',
+            n_scored: 12,
+            total: 7961,
+            pct: 0.15,
+          },
           mistakenness: {
+            label: 'Mistakenness',
             field: 'mistakenness_score',
             n_scored: 3200,
             total: 7961,
@@ -297,6 +310,7 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     expect(calledUrl).toContain(`${API_PREFIX}/scores/coverage`);
     expect(Object.keys(result)).toEqual(['uniqueness', 'near_dup', 'mistakenness']);
     expect(result.mistakenness).toEqual({
+      label: 'Mistakenness',
       field: 'mistakenness_score',
       n_scored: 3200,
       total: 7961,
@@ -308,7 +322,13 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         coverage: {
-          uniqueness: { field: 'uniqueness_score', n_scored: 5, total: 10, pct: 50 },
+          uniqueness: {
+            label: 'Uniqueness',
+            field: 'uniqueness_score',
+            n_scored: 5,
+            total: 10,
+            pct: 50,
+          },
           broken: { field: 'x' }, // missing n_scored/total/pct
           alsoBroken: null,
         },

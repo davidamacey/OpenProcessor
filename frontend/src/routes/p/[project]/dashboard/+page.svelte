@@ -6,6 +6,7 @@
    * collapsed disclosures. Refresh is the header action; the YOLO export lives on Model >
    * Export and VLM activation in Next steps and Settings.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiBase } from '$lib/api';
   import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -79,15 +80,15 @@
   });
 </script>
 
-<PageShell width="wide" class="space-y-6">
+<PageShell class="space-y-6">
   <PageHeader
     title="Dashboard"
     description="Where the dataset stands and what to do next."
   >
     {#snippet actions()}
-      <Button icon="refresh-cw" onclick={() => void refresh()} disabled={loading}
-        >{loading ? 'Refreshing…' : 'Refresh'}</Button
-      >
+      <Button icon="refresh-cw" onclick={() => void refresh()} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     {/snippet}
   </PageHeader>
 
@@ -96,8 +97,9 @@
       class="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-body text-danger-text"
     >
       <strong>API unavailable.</strong> Check that the OpenProcessor API is reachable from
-      <code>{apiBase || (typeof window !== 'undefined' ? window.location.host : '')}</code
-      >.
+      <code>
+        {apiBase || (typeof window !== 'undefined' ? window.location.host : '')}
+      </code>.
     </div>
   {/if}
 
@@ -115,7 +117,7 @@
   <DashboardKpis stats={feed.stats} />
   <LabeledBySourceCard stats={feed.stats} />
 
-  <div class="grid gap-6 lg:grid-cols-2">
+  <div class="grid items-start gap-6 lg:grid-cols-2">
     <ClusterRunPanel primary={false} />
     <DataQualityCard />
   </div>
@@ -133,20 +135,24 @@
     {/if}
   </section>
 
-  <details class="surface p-4" data-testid="pipeline-details">
-    <summary class="cursor-pointer text-title font-semibold text-fg-1"
-      >Pipeline details</summary
-    >
+  <Disclosure
+    data-testid="pipeline-details"
+    class="surface p-4"
+    summaryClass="text-title font-semibold text-fg-1"
+  >
+    {#snippet summary()}Pipeline details{/snippet}
     <div class="mt-4 space-y-6">
       <DatasetStats {feed} showLabeled={false} />
       <DetectionsSummaryPanel />
     </div>
-  </details>
+  </Disclosure>
 
-  <details class="surface p-4" data-testid="recent-labels">
-    <summary class="cursor-pointer text-title font-semibold text-fg-1"
-      >Recent labels</summary
-    >
+  <Disclosure
+    data-testid="recent-labels"
+    class="surface p-4"
+    summaryClass="text-title font-semibold text-fg-1"
+  >
+    {#snippet summary()}Recent labels{/snippet}
     {#if recent.length === 0}
       <p class="mt-3 text-body text-fg-3">No recent labels.</p>
     {:else}
@@ -169,7 +175,7 @@
         {/each}
       </ul>
     {/if}
-  </details>
+  </Disclosure>
 </PageShell>
 
 {#if adoptOpen}

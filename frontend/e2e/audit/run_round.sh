@@ -9,13 +9,14 @@
 # scripts runs on its own browsers, JOBS of them (default 4), so a whole round needs no shards and
 # writes `controls.json`, `presses.json` and `words.json` into OUT_DIR.
 #
-# Environment: JOBS (browsers per script), PORT (preview port, default 4174), PY (the e2e
+# Environment: WIDTHS (comma-separated screen widths; default the seven of collect_controls.py),
+# JOBS (browsers per script), PORT (preview port, default 4174), PY (the e2e
 # environment's python; default frontend/e2e/.venv/bin/python), SKIP_BUILD=1 to serve a build that
 # is already there. Do not run it on a host that is busy: three scripts times JOBS browsers.
 set -eu -o pipefail
 
 if [[ $# -lt 1 ]]; then
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 OUT=$(realpath -m "$1")
@@ -42,7 +43,7 @@ curl -sf -o /dev/null "$URL" || { echo "preview did not start: $OUT/preview.log"
 PIDS=()
 for script in collect_controls press_controls collect_words; do
   (
-    nice -n 5 timeout 14400 "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" "${ROUTES[@]}" \
+    nice -n 5 timeout 14400 "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" ${WIDTHS:+--widths "$WIDTHS"} "${ROUTES[@]}" \
       > "$OUT/$script.log" 2>&1
     echo "exit $?" >> "$OUT/$script.log"
   ) &

@@ -73,7 +73,7 @@
         <span class="mb-1 block text-meta text-fg-2">Day</span>
         <input
           type="text"
-          class="input w-20 max-md:min-h-11"
+          class="input w-20 touch:min-h-11"
           bind:value={day}
           maxlength="2"
           inputmode="numeric"
@@ -84,7 +84,7 @@
       <label class="block text-body">
         <span class="mb-1 block text-meta text-fg-2">Month</span>
         <select
-          class="select max-md:min-h-11"
+          class="select touch:min-h-11"
           bind:value={month}
           data-testid="birth-month"
         >
@@ -98,7 +98,7 @@
         <span class="mb-1 block text-meta text-fg-2">Year (optional)</span>
         <input
           type="text"
-          class="input w-28 max-md:min-h-11"
+          class="input w-28 touch:min-h-11"
           bind:value={year}
           maxlength="4"
           inputmode="numeric"
@@ -119,18 +119,20 @@
       {#if has}
         <button
           type="button"
-          class="btn btn-ghost mr-auto max-md:min-h-11"
+          class="btn btn-ghost mr-auto touch:min-h-11"
           disabled={busy}
           data-testid="birth-remove"
-          onclick={() => void run(null)}>Remove birth date</button
+          onclick={() => void run(null)}
         >
+          Remove birth date
+        </button>
       {/if}
-      <button type="button" class="btn max-md:min-h-11" disabled={busy} onclick={onclose}
-        >Cancel</button
-      >
+      <button type="button" class="btn touch:min-h-11" disabled={busy} onclick={onclose}>
+        Cancel
+      </button>
       <button
         type="submit"
-        class="btn btn-primary max-md:min-h-11"
+        class="btn btn-primary touch:min-h-11"
         disabled={!ready || busy}
         aria-busy={busy}
         data-testid="birth-save"

@@ -114,6 +114,7 @@
 <div class="flex flex-col gap-4">
   <ConfigDocHeader
     name={setName}
+    title={ed.doc?.display_name}
     doc={ed.doc}
     listPath="/settings/open-vocab"
     listLabel="All open-vocabulary sets"

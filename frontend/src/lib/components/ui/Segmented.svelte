@@ -85,8 +85,8 @@
         aria-label={o.label ? undefined : (o.title ?? o.value)}
         class="inline-flex items-center justify-center gap-1.5 rounded-chip px-2.5 whitespace-nowrap disabled:opacity-50 {size ===
         'sm'
-          ? 'h-6 text-meta max-md:h-11'
-          : 'h-7 text-control max-md:h-11'} {o.value === value
+          ? 'h-6 text-meta touch:h-11 touch:min-w-11'
+          : 'h-7 text-control touch:h-11 touch:min-w-11'} {o.value === value
           ? 'bg-accent-soft text-accent-text shadow-[inset_0_0_0_1px_var(--color-accent-line)]'
           : 'text-fg-2 hover:bg-surface-3 hover:text-fg-1'}"
         onclick={() => onchange(o.value)}

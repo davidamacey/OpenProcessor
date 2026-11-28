@@ -12,7 +12,7 @@
 
 <PageHeader
   title="Keyboard shortcuts"
-  description="Applies to this project, in every browser."
+  description="Your own shortcuts. They are the same in every browser."
 />
 {#if keymapAvailability.available === false}
   <div data-testid="keymap-unavailable">

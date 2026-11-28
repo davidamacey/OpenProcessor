@@ -1,15 +1,18 @@
 """Control inventory of every view state (UX audit, step A).
 
-For every view and state of `states.py`, at 1440 and 430 px: a full-page picture, and every
+For every view and state of `states.py`, at each width of `--widths` (default: 360, 430, 768, 1024,
+1440, 1920 and 2560 px, from a phone to a large screen): a full-page picture, and every
 button, link, input, tab and menu item with its role, visible label, accessible name, tooltip,
 size, enabled state and whether its text is clipped; whether the page scrolls sideways; console
 errors and failed requests. It exits non-zero when a control has no accessible name, an
 icon-only control has no tooltip, a target is under 24 px, text is clipped, the page scrolls
-sideways at 430 px, a view with no entry exists, or a request or the console failed.
+sideways at any width, a main act or kit control is under 44 px on a phone or tablet (up to
+1024 px, where the pass emulates touch), a view with no entry exists, or a request or the
+console failed.
 
 Run from `frontend/` with the e2e environment:
 
-    e2e/.venv/bin/python e2e/audit/collect_controls.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
+    e2e/.venv/bin/python e2e/audit/collect_controls.py OUT_DIR [--route TEXT] [--widths 360,1440] [--app-url URL] [--live]
 
 `E2E_APP_URL` (or `--app-url`) points at a built app served by `vite preview`; without it the app
 is built and served here. `OUT_DIR` gets `controls.json` and `<view>/<state>-<width>.png`.
@@ -48,10 +51,18 @@ states = importlib.import_module(
 live_views = importlib.import_module('live_views')
 
 
-WIDTHS = (1440, 430)
-NARROW = 430
+# One width per kind of screen: a small phone, a large phone, a tablet upright and across, a
+# laptop, a desktop monitor and a large one. Any width may be asked for with `--widths`.
+WIDTHS = (360, 430, 768, 1024, 1440, 1920, 2560)
+MIN_WIDTH_PX = 320
+MAX_WIDTH_PX = 7680
+# Up to here the audit's browser is a touch screen (`pointer: coarse`, `hover: none`): phones and
+# tablets, whose pointer is a finger. A laptop is a mouse even when its screen also takes touch.
+TOUCH_MAX = 1024
 MIN_TARGET_PX = 24
-MAIN_ACT_PX = 44  # a primary or submit button on a phone-width screen
+# A finger target: WCAG 2.5.5 (Target Size, AAA) and Apple's Human Interface Guidelines give 44 px;
+# Material Design gives 48 dp. The kit takes the 44 px the first two agree on.
+TOUCH_TARGET_PX = 44
 MAX_CAPTURE_PX = 8000  # the tallest picture of a scroll container
 IMAGE_WAIT_MS = 5000
 FOCUS_TABS = 4
@@ -199,6 +210,9 @@ INSPECT_JS = """
       inline_link: el.tagName === 'A' && cs.display === 'inline' && !rowBlock,
       main_act: el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
         || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit'),
+      // A control drawn by the kit's control classes: the one implementation of the 44 px rule.
+      kit_control: ['btn', 'btn-sm', 'select', 'select-sm', 'input', 'input-sm']
+        .some((c) => el.classList.contains(c)),
       scroll_region: scrollRegion(el),
       pressed: el.getAttribute('aria-pressed') === 'true',
       hover_only: !el.checkVisibility({ opacityProperty: true }),
@@ -501,19 +515,33 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
             found.append(f'{where} ({c["name"]}): text is clipped')
         if c.get('hover_only'):
             found.append(f'{where} ({c["name"]}): visible only on hover')
-        if width <= NARROW and c.get('main_act') and min(c['width'], c['height']) < MAIN_ACT_PX:
-            found.append(
-                f'{where} ({c["name"]}): main act {c["width"]}x{c["height"]} px under '
-                f'{MAIN_ACT_PX} at {width} px'
-            )
+        smaller = min(c['width'], c['height']) < TOUCH_TARGET_PX
+        if width <= TOUCH_MAX and smaller and not c.get('drawn_size'):
+            if c.get('main_act'):
+                found.append(
+                    f'{where} ({c["name"]}): main act {c["width"]}x{c["height"]} px under '
+                    f'{TOUCH_TARGET_PX} at {width} px'
+                )
+            elif c.get('kit_control') and not c['visually_hidden']:
+                found.append(
+                    f'{where} ({c["name"]}): touch target {c["width"]}x{c["height"]} px under '
+                    f'{TOUCH_TARGET_PX} at {width} px'
+                )
     found += [
         f'{t["element"]}: text "{t["text"]}" is wider than its box' for t in data['clipped_text']
     ]
-    if width <= NARROW and data['scrolls_sideways']:
+    if data['scrolls_sideways']:
         found.append(
             f'page scrolls sideways at {width} px (scroll width {data["page_scroll_width"]})'
         )
     return found
+
+
+def is_page_cancelled(failure: str | None) -> bool:
+    """Whether a request failure is the browser dropping a load the page itself abandoned (a
+    navigation away cancels the old page's chunk loads): Chromium's `net::ERR_ABORTED`, to which
+    Playwright adds a hint such as `; maybe frame was detached?` (`Request.failure`)."""
+    return (failure or '').startswith('net::ERR_ABORTED')
 
 
 class PageLog:
@@ -536,7 +564,7 @@ class PageLog:
     def _request_failed(self, request: Any) -> None:
         if live_views.is_blocked_failure(request.failure):  # refused on purpose by the live guard
             return
-        if request.failure != 'net::ERR_ABORTED':  # the page cancelled it itself
+        if not is_page_cancelled(request.failure):
             self.failed_requests.append(f'{request.method} {request.url} failed')
 
     def _console(self, message: Any) -> None:
@@ -599,6 +627,22 @@ def serve_app(preset: str | None) -> Iterator[str]:
         server._stop_group(proc)
 
 
+def parse_widths(text: str) -> tuple[int, ...]:
+    """The screen widths of a comma-separated `--widths` value, in the order given, each once."""
+    try:
+        found = [int(part) for part in text.split(',') if part.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f'widths are whole numbers of pixels: {text!r}') from exc
+    if not found:
+        raise argparse.ArgumentTypeError('give at least one width, such as 360,1440')
+    for width in found:
+        if not MIN_WIDTH_PX <= width <= MAX_WIDTH_PX:
+            raise argparse.ArgumentTypeError(
+                f'{width} px is not a screen width ({MIN_WIDTH_PX} to {MAX_WIDTH_PX})'
+            )
+    return tuple(dict.fromkeys(found))
+
+
 def parse_args(description: str, argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('out', type=Path, help='output folder')
@@ -606,6 +650,12 @@ def parse_args(description: str, argv: list[str] | None) -> argparse.Namespace:
         '--route',
         action='append',
         help='only views whose id or path contains this text (repeat for several)',
+    )
+    parser.add_argument(
+        '--widths',
+        type=parse_widths,
+        default=WIDTHS,
+        help=f'screen widths in px, comma-separated (default: {",".join(map(str, WIDTHS))})',
     )
     parser.add_argument('--app-url', help='a running `vite preview` (default: build and serve)')
     parser.add_argument(
@@ -701,7 +751,6 @@ def run_audit(
     *,
     fail_on_log: bool = True,
     views: list[Any] | None = None,
-    widths: tuple[int, ...] = WIDTHS,
     focus: bool = False,
 ) -> int:
     """Open every selected view state at every width, picture it, run `analyse`, write `<name>.json`.
@@ -726,7 +775,7 @@ def run_audit(
         plan = Plan(
             app_url,
             args.out,
-            widths,
+            args.widths,
             focus,
             fail_on_log,
             Path(sys.modules[analyse.__module__].__file__ or '').stem,
@@ -786,14 +835,18 @@ def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str
 
 def audit_context(browser: Any, width: int) -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
-    width it emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on hover is
-    shown as it is on a phone. The app is dark only, so the colour scheme is never varied. The
+    or tablet width (up to `TOUCH_MAX`) it emulates touch (`hover: none`, `pointer: coarse`), so a
+    control shown only on hover is shown as it is on a phone. The app is dark only, so the colour scheme is never varied. The
     deployment's login is not a context option: `live_views.guard_live_page` answers it."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
         color_scheme='dark',
-        has_touch=width <= NARROW,
+        has_touch=width <= TOUCH_MAX,
+        # Dates follow the browser's locale and zone: fixed, as the e2e suite fixes them, so a
+        # view state that names a control by its date finds it on any host.
+        locale='en-US',
+        timezone_id='UTC',
     )
 
 

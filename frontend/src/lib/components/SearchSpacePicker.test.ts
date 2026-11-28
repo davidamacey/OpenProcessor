@@ -14,6 +14,11 @@ const space = (
   over: Partial<EmbeddingSpaceView> = {},
 ): EmbeddingSpaceView => ({
   space_key: key,
+  target_label: 'Item',
+  display_name: key,
+  encoder_name: key,
+  role_label: 'In use',
+  status_label: 'Ready',
   target: 'item',
   model_key: key,
   model_version: 1,

@@ -10,6 +10,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getGroupingStatus, startGrouping } from '$lib/api_libraryPeople';
   import { pluralTotal } from '$lib/format/count';
+  import { formatInstant } from '$lib/format/date';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -53,8 +54,7 @@
     }
   }
 
-  const when = (iso: string): string =>
-    new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = formatInstant;
 </script>
 
 <div
@@ -75,17 +75,13 @@
       {#if status.faces_unassigned_unknown}
         Many faces may not be in a group yet.
       {:else if status.faces_unassigned > 0}
-        <span class="tabular-nums"
-          >{pluralTotal(
-            status.faces_unassigned,
-            status.faces_unassigned_capped,
-            'face',
-          )}</span
-        > not in a group yet.
+        <span class="tabular-nums">
+          {pluralTotal(status.faces_unassigned, status.faces_unassigned_capped, 'face')}
+        </span> not in a group yet.
       {/if}
     </span>
   {/if}
-  <Button size="sm" icon="refresh-cw" loading={busy} onclick={() => void group()}
-    >Group new faces</Button
-  >
+  <Button size="sm" icon="refresh-cw" loading={busy} onclick={() => void group()}>
+    Group new faces
+  </Button>
 </div>

@@ -44,6 +44,15 @@ def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_u
         'title', 'A photo from mem-1-p1'
     )
     expect(page.get_by_test_id('memory-reasons')).to_contain_text('Photos from one trip')
+    expect(page.get_by_test_id('memory-save')).to_have_attribute(
+        'title', 'Keep this memory in your Saved list'
+    )
+    expect(page.get_by_test_id('memory-dismiss')).to_have_attribute(
+        'title', 'Hide this memory from your suggestions; you can restore it later'
+    )
+    expect(page.get_by_text('Suggested', exact=True).first).to_have_attribute(
+        'title', re.compile('^Suggested: the library made this memory')
+    )
     assert data.details['mem-1']['revision'] == 4
 
 

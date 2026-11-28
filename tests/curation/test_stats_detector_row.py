@@ -37,14 +37,26 @@ def _label_step(*, unchecked: int = 0, below_floor: int = 0) -> str:
 
 def test_the_label_step_names_the_queue_the_machine_labels_are_in() -> None:
     detail = _label_step(unchecked=1131, below_floor=2)
-    assert detail.startswith('1,131 machine labels to check in Check machine labels')
+    assert detail.startswith('1,131 machine labels are waiting in the Check machine labels queue.')
     assert '2 classes have too few validated examples' in detail
     steps = build_steps(WorkflowFacts(images=1, active_classes=1, machine_labels_unchecked=1))
     step = next(s for s in steps.steps if s.id == 'label')
-    assert step.detail.startswith('1 machine label to check in Check machine labels')
+    assert step.detail.startswith('1 machine label is waiting in the Check machine labels queue.')
     assert (step.section, step.query) == ('workspace', 'queue=check_machine')
 
 
 def test_the_label_step_keeps_its_old_copy_when_nothing_waits_in_the_queue() -> None:
     assert _label_step(below_floor=2) == '2 classes have too few validated examples.'
     assert _label_step() == 'Every class has enough validated examples.'
+
+
+def test_the_waiting_sentence_serves_the_link_to_the_queue_it_names() -> None:
+    steps = build_steps(WorkflowFacts(images=1, active_classes=1, machine_labels_unchecked=3))
+    step = next(s for s in steps.steps if s.id == 'label')
+    link = step.detail_link
+    assert link is not None
+    assert link.text == 'Check machine labels'
+    assert link.text in step.detail
+    assert (link.section, link.query) == ('workspace', 'queue=check_machine')
+    quiet = build_steps(WorkflowFacts(images=1, active_classes=1))
+    assert next(s for s in quiet.steps if s.id == 'label').detail_link is None

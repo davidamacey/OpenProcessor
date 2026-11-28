@@ -5,7 +5,7 @@
   import ProbeControl from '$components/ProbeControl.svelte';
   import RunResults from '$components/RunResults.svelte';
   import { canRunProbe } from '$lib/probe';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { bestMapDisplay } from '$lib/trainRunsTable';
   import { isTerminalTrainState } from '$lib/trainResults';
   import { familyLabel, statePillClass } from '$lib/train/trainDisplay';
@@ -27,9 +27,11 @@
 <section class="rounded-md border border-line bg-surface-1">
   <header class="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
     <h2 class="text-body font-semibold text-fg-1">Past runs</h2>
-    <span class="text-meta text-fg-3 tabular-nums"
-      >{ctl.runs.length} / {ctl.runsTotal}</span
-    >
+    {#if ctl.runsTotal > 0}
+      <span class="text-meta text-fg-3 tabular-nums">
+        {ctl.runs.length} / {ctl.runsTotal}
+      </span>
+    {/if}
   </header>
   {#if ctl.runsError}
     <p class="px-3 py-2 text-meta text-danger-text">
@@ -63,17 +65,18 @@
             <tr class="border-t border-line hover:bg-surface-2/50">
               <td class="px-3 py-2">
                 <div class="flex items-center gap-2 text-meta text-fg-1">
-                  <span class="min-w-0" title={r.job_id} data-testid="run-label"
-                    >{r.started_at ? formatTimestamp(r.started_at) : r.job_id}</span
-                  >
+                  <span class="min-w-0" title={r.job_id} data-testid="run-label">
+                    {r.started_at ? formatInstant(r.started_at) : r.job_id}
+                  </span>
                   <button
                     type="button"
                     class="btn-sm btn-ghost"
                     title="Copy the run id {r.job_id}"
                     data-testid="run-copy-id"
                     onclick={() => void navigator.clipboard?.writeText(r.job_id)}
-                    >Copy id</button
                   >
+                    Copy id
+                  </button>
                 </div>
                 {#if r.campaign_id}
                   <div class="truncate text-caption text-fg-3" title={r.campaign_id}>

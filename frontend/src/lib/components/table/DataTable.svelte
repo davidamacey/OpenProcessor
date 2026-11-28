@@ -143,8 +143,10 @@
                 <span
                   class="{c.kind === 'number' ? 'tabular-nums' : ''} {cell?.tone
                     ? TONE[cell.tone]
-                    : 'text-fg-1'}">{cell?.text ?? ''}</span
+                    : 'text-fg-1'}"
                 >
+                  {cell?.text ?? ''}
+                </span>
               {/if}
             </td>
           {/each}

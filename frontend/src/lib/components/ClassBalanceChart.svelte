@@ -21,6 +21,14 @@
 
   const view = $derived(buildClassBalance(rows, holdoutByClass(holdout), limit));
 
+  function legend(t: ClassThresholds): Array<{ tier: string; text: string }> {
+    return [
+      { tier: 'ok', text: `${t.warn_below} or more` },
+      { tier: 'warn', text: `${t.block_below} to ${t.warn_below - 1}` },
+      { tier: 'block', text: `under ${t.block_below}` },
+    ];
+  }
+
   function tierBg(t: string): string {
     if (t === 'ok') return 'bg-success';
     if (t === 'warn') return 'bg-warn';
@@ -30,13 +38,21 @@
 
 <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <h2 class="text-body font-semibold text-fg-2">Class balance (validated)</h2>
-  <!-- m6: the served thresholds, never a hardcoded legend. -->
-  <span class="text-meta text-fg-3">
-    {#if thresholds}
-      green &ge;{thresholds.warn_below} · orange {thresholds.block_below}–{thresholds.warn_below -
-        1} · red &lt;{thresholds.block_below}
-    {/if}
-  </span>
+  <!-- m6: the served thresholds, never a hardcoded legend. A swatch carries the colour, so the
+       words are the numbers, not colour names. -->
+  {#if thresholds && view.bars.length > 0}
+    <ul
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-fg-3"
+      data-testid="class-balance-legend"
+    >
+      {#each legend(thresholds) as key (key.tier)}
+        <li class="inline-flex items-center gap-1.5">
+          <span class="size-2.5 rounded-sm {tierBg(key.tier)}" aria-hidden="true"></span>
+          {key.text}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </header>
 
 {#if rows.length === 0}
@@ -61,9 +77,9 @@
             class="w-44 shrink-0 whitespace-nowrap text-right text-fg-2 tabular-nums"
             title="{row.validated} validated, {row.test} frozen as test holdout"
           >
-            {`${row.trainable} trainable`}{#if row.test > 0}<span class="text-fg-3"
-                >{` · ${row.test} test`}</span
-              >{/if}
+            {`${row.trainable} trainable`}{#if row.test > 0}<span class="text-fg-3">
+                {` · ${row.test} test`}
+              </span>{/if}
           </span>
         </li>
       {/each}

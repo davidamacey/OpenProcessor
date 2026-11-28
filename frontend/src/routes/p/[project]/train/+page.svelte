@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * /train — model training cockpit (Phase 2 of the training pipeline
@@ -18,9 +19,12 @@
    * sections in `$lib/components/train/` render them.
    */
   import { onDestroy, onMount } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { projectHref } from '$lib/projectPaths';
   import { getTestHoldoutStats } from '$lib/api_export';
   import { getTrainPresets, getTrainProfiles, tailTrainLog } from '$lib/api_train';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import CampaignCard from '$components/CampaignCard.svelte';
@@ -114,13 +118,13 @@
 <PageShell class="space-y-4">
   <PageHeader
     title="Train model"
-    description="YOLO26 detector training over the frozen export. Submits a job to the curation-trainer container and tails progress until it finishes."
+    description="Train a detector on the training set you exported. Progress shows here until the run finishes."
   >
     {#snippet actions()}
       <ResourceLinksRow />
-      <button
-        type="button"
-        class="btn"
+      <Button
+        icon="refresh-cw"
+        loading={dataset.refreshing}
         onclick={async () => {
           await Promise.all([
             dataset.refreshDataset(),
@@ -128,10 +132,9 @@
             runs.pullStatus(),
           ]);
         }}
-        disabled={dataset.refreshing}
       >
-        {dataset.refreshing ? 'Refreshing…' : 'Refresh'}
-      </button>
+        Refresh page
+      </Button>
     {/snippet}
   </PageHeader>
 
@@ -176,11 +179,15 @@
     </p>
   {/if}
   {#if !dataset.datasetExport}
-    <p
-      class="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-meta text-warn-text"
+    <EmptyState
+      icon="download"
+      title="No exported training set yet"
+      description="Training needs an exported training set. Export one on the Export page first, then come back here."
     >
-      Form disabled until a frozen export is available.
-    </p>
+      {#snippet action()}
+        <a class="btn btn-primary" href={resolve(projectHref('/export'))}>Go to Export</a>
+      {/snippet}
+    </EmptyState>
   {:else}
     <TrainForm
       datasetExport={dataset.datasetExport}

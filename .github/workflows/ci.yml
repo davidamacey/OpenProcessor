@@ -284,7 +284,9 @@ jobs:
   # The native frame engine (native/, plan 17 section 3.1). The cargo hooks of pre-commit run
   # here, once; the `pre-commit` job below skips them. Toolchain: the version native/rust-toolchain.toml
   # pins (rustup 1.28 stopped installing it on first use, the documented command installs it
-  # explicitly: https://github.com/rust-lang/rustup/blob/master/CHANGELOG.md). Caches: the cargo
+  # explicitly: https://github.com/rust-lang/rustup/blob/master/CHANGELOG.md). Every cargo step runs
+  # in native/ (`working-directory`), where rustup resolves that file
+  # (https://rust-lang.github.io/rustup/overrides.html). Caches: the cargo
   # registry and the build output, keyed on the lockfile and the toolchain file
   # (https://github.com/actions/cache). `cargo install --locked cargo-deny@<pin>` is cached with it.
   native:
@@ -333,27 +335,34 @@ jobs:
         run: command -v cargo-deny >/dev/null || cargo install --locked cargo-deny@0.20.2
 
       - name: Format
-        run: cargo fmt --manifest-path native/Cargo.toml --all -- --check
+        working-directory: native
+        run: cargo fmt --all -- --check
 
       - name: Clippy, warnings denied
-        run: cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked -- -D warnings
+        working-directory: native
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Documentation, rustdoc warnings denied
+        working-directory: native
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --manifest-path native/Cargo.toml --workspace --no-deps --locked
+        run: cargo doc --workspace --no-deps --locked
 
       - name: Unit tests (no GPU, no network)
-        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
+        working-directory: native
+        run: cargo test --workspace --locked
 
       - name: Licences, bans, sources
-        run: cargo deny --manifest-path native/Cargo.toml check licenses bans sources
+        working-directory: native
+        run: cargo deny check licenses bans sources
 
       - name: Advisories (RustSec database)
-        run: cargo deny --manifest-path native/Cargo.toml check advisories
+        working-directory: native
+        run: cargo deny check advisories
 
       - name: Release build
-        run: cargo build --manifest-path native/Cargo.toml --workspace --release --locked
+        working-directory: native
+        run: cargo build --workspace --release --locked
 
       - name: Binary tests (tests/native/, marker native)
         run: |

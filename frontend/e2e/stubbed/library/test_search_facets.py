@@ -47,6 +47,22 @@ def _search(page, words):
     box.press('Enter')
 
 
+def test_the_placeholder_fits_the_search_box_at_430(stub, page, app_url):
+    _open(stub, page, app_url, viewport=NARROW)
+    box = page.get_by_test_id('search-input')
+    expect(box).to_be_visible()
+    needed = box.evaluate(
+        """(el) => {
+          const s = getComputedStyle(el);
+          const c = document.createElement('canvas').getContext('2d');
+          c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+          const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+          return [c.measureText(el.placeholder).width, room];
+        }"""
+    )
+    assert needed[0] <= needed[1], needed
+
+
 def test_it_asks_for_nothing_until_there_is_something_to_search_for(stub, page, app_url):
     _, seen = _open(stub, page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text('Search')

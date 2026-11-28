@@ -126,8 +126,10 @@
       {#each list as word (word)}
         <Chip
           onremove={() => onvalue(list.filter((w) => w !== word))}
-          removeLabel="Remove {word}">{word}</Chip
+          removeLabel="Remove {word}"
         >
+          {word}
+        </Chip>
       {/each}
       <input
         class="input-sm w-36"

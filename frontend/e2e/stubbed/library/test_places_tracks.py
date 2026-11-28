@@ -228,6 +228,9 @@ def test_the_tracks_view_lists_every_track_and_a_card_opens_it(stub, page, app_u
     expect(cards).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     expect(cards.nth(1)).to_contain_text('2,400 points')
     expect(cards.first).to_contain_text('Garmin')
+    expect(cards.first).to_contain_text('GPS track')
+    expect(cards.first).not_to_contain_text('lisbon.gpx')
+    expect(cards.nth(2)).to_contain_text('Track from a video')
     expect(page.get_by_text('3 tracks')).to_be_visible()
     cards.first.click()
     expect(page).to_have_url(re.compile(rf'{TRACK}$'))
@@ -270,7 +273,7 @@ def test_no_tracks_says_what_appears_here(stub, page, app_url):
 def test_the_marker_follows_the_slider_on_the_served_points(stub, page, app_url):
     cursors = _track(stub, page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text(
-        'lisbon.gpx', timeout=ACTION_TIMEOUT_MS
+        'GPS track', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_text('GPX file')).to_be_visible()
     expect(page.get_by_text('Garmin')).to_be_visible()

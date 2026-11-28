@@ -56,8 +56,8 @@
       void save();
     }}
   >
-    <label class="text-meta text-fg-2"
-      >Title
+    <label class="text-meta text-fg-2">
+      Title
       <input
         class="input mt-1 w-full"
         type="text"
@@ -66,8 +66,8 @@
         bind:value={titleDraft}
       />
     </label>
-    <label class="text-meta text-fg-2"
-      >Caption
+    <label class="text-meta text-fg-2">
+      Caption
       <textarea
         class="input mt-1 w-full"
         rows="3"
@@ -82,21 +82,23 @@
       </p>
     {/if}
     <div class="flex justify-end gap-2">
-      <Button onclick={() => (editing = false)} disabled={session.status === 'applying'}
-        >Cancel</Button
-      >
+      <Button onclick={() => (editing = false)} disabled={session.status === 'applying'}>
+        Cancel
+      </Button>
       <Button
         variant="primary"
         type="submit"
         loading={session.status === 'applying'}
         disabled={!changed}
         title={changed ? undefined : 'Change the title or the caption first'}
-        data-testid="text-save">Save title and caption</Button
+        data-testid="text-save"
       >
+        Save title and caption
+      </Button>
     </div>
   </form>
 {:else}
-  <Button size="sm" variant="ghost" icon="pencil" data-testid="text-edit" onclick={edit}
-    >Edit title and caption</Button
-  >
+  <Button size="sm" variant="ghost" icon="pencil" data-testid="text-edit" onclick={edit}>
+    Edit title and caption
+  </Button>
 {/if}

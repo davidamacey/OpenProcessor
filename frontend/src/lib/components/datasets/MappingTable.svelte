@@ -46,7 +46,7 @@
   }
 </script>
 
-<div class="overflow-x-auto">
+<div class="overflow-x-auto scroll-cue-x">
   <table class="w-full text-left text-meta" data-testid="mapping-table">
     <thead class="text-fg-3">
       <tr>
@@ -82,11 +82,12 @@
               </div>
             {/if}
           </td>
-          <td class="px-2 py-1.5 text-right tabular-nums">{row.boxes.toLocaleString()}</td
-          >
-          <td class="px-2 py-1.5 text-right tabular-nums"
-            >{row.images.toLocaleString()}</td
-          >
+          <td class="px-2 py-1.5 text-right tabular-nums">
+            {row.boxes.toLocaleString()}
+          </td>
+          <td class="px-2 py-1.5 text-right tabular-nums">
+            {row.images.toLocaleString()}
+          </td>
           <td class="px-2 py-1.5">
             {#if row.suggestion}
               <span
@@ -104,8 +105,10 @@
               <button
                 type="button"
                 class="mt-0.5 text-caption text-accent-text hover:underline"
-                onclick={() => wizard.useSuggestion(row)}>Use suggestion</button
+                onclick={() => wizard.useSuggestion(row)}
               >
+                Use suggestion
+              </button>
             {:else}
               <span class="text-fg-3">—</span>
             {/if}

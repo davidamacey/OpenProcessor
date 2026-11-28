@@ -1,7 +1,7 @@
 """``GET {L}``: the library's counts, each equal to the list it opens.
 
 ``photos_total`` and ``photos_undated`` are the timeline's own totals (``sum_timeline_now``, shown
-photos); ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
+photos) while nothing narrows the default list, else the grouped counts of that list; ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
 calls too, so the two cannot differ. While an exclusion rule hides photos, the photo counts are the
 grouped counts of the lists they open (``query.count``), never the summed tallies.
 ``places_data_set`` is the loaded GeoNames version (``None`` until ``places install`` has run).
@@ -14,12 +14,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from src.db.queries.library_filter.exclusions import rules_of
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_photo_reads as reads, library_places as places_repo
 from src.db.repos.library_track_reads import track_total, video_total
 from src.domain.library_filter import UNDATED, LibraryFilterSpec
 from src.domain.library_visibility import has_view
 from src.schemas.curation.library_organise import CoverageCount, LibrarySummary
-from src.services.library import query
+from src.services.library import query, timeline
 from src.services.library.exclusion_filters import view_filter_of
 
 
@@ -66,12 +67,23 @@ async def count_places(session: AsyncSession, scope: FilterScope) -> int:
 
 
 async def _shown(session: AsyncSession, scope: FilterScope) -> reads.ShownPhotoCounts:
-    """The default list's total and undated count: the summed tallies, or while an exclusion rule
-    hides photos the grouped count of the list and of its ``undated`` bucket."""
-    if not has_view(rules_of(scope)):
+    """The default list's total and undated count: the summed tallies, or the grouped count of the
+    list and of its ``undated`` bucket while an exclusion rule hides photos or the library setting
+    ``hide_low_quality`` leaves photos out of the Photos list, or a stack run collapses near-copies to
+    one tile (the tallies hold every photo, so the sidebar would count more photos than the grid
+    shows)."""
+    narrowed = isinstance(scope, LibraryScope) and (
+        scope.hide_low_quality or scope.stack_run_id is not None
+    )
+    if not has_view(rules_of(scope)) and not narrowed:
         return await reads.shown_photo_counts(session, _project(scope))
-    every = query.ListSpec(LibraryFilterSpec())
-    undated = query.ListSpec(LibraryFilterSpec(), buckets=query.buckets_of([UNDATED]))
+    plain = (
+        timeline.defaulted(scope, LibraryFilterSpec())
+        if isinstance(scope, LibraryScope)
+        else LibraryFilterSpec()
+    )
+    every = query.ListSpec(plain)
+    undated = query.ListSpec(plain, buckets=query.buckets_of([UNDATED]))
     return reads.ShownPhotoCounts(
         await _grouped(session, scope, every), await _grouped(session, scope, undated)
     )

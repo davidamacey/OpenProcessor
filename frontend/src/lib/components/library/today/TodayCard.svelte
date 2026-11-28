@@ -68,10 +68,12 @@
         icon={store.folded ? 'chevron-down' : 'chevron-up'}
         aria-expanded={!store.folded}
         aria-controls="today-body"
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         onclick={() => store.toggleFold()}
-        data-testid="today-fold">{store.folded ? 'Show today' : 'Hide today'}</Button
+        data-testid="today-fold"
       >
+        {store.folded ? 'Show today' : 'Hide today'}
+      </Button>
     </div>
 
     <div id="today-body" class="mt-3" hidden={store.folded}>
@@ -108,8 +110,10 @@
                 libraryHref(
                   `/library/memories/${encodeURIComponent(today.collecting.memory_id)}`,
                 ) as '/',
-              )}>{today.collecting.title}</a
+              )}
             >
+              {today.collecting.title}
+            </a>
           </p>
         {/if}
 
@@ -128,8 +132,10 @@
                     libraryHref(
                       `/library/people/${encodeURIComponent(b.person_id)}`,
                     ) as '/',
-                  )}>{b.label}</a
+                  )}
                 >
+                  {b.label}
+                </a>
               </li>
             {/each}
           </ul>
@@ -152,18 +158,22 @@
                 </div>
                 <div class="flex gap-2">
                   <Button
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     loading={store.answering.has(a.smart_album_id)}
                     onclick={() => void store.make(a.smart_album_id, a.title)}
-                    data-testid="today-album-make">Make album</Button
+                    data-testid="today-album-make"
                   >
+                    Make album
+                  </Button>
                   <Button
                     variant="ghost"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     disabled={store.answering.has(a.smart_album_id)}
                     onclick={() => void store.notNow(a.smart_album_id, a.title)}
-                    data-testid="today-album-later">Not now</Button
+                    data-testid="today-album-later"
                   >
+                    Not now
+                  </Button>
                 </div>
               </li>
             {/each}

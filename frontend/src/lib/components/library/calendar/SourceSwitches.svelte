@@ -151,14 +151,16 @@
           </label>
           <Button
             size="sm"
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             disabled={busy || parsed(row) === null || parsed(row) === saved(row.field)}
             title={parsed(row) === null
               ? `Give a number from ${row.min}${row.max !== undefined ? ` to ${row.max}` : ''}`
               : undefined}
             data-testid="limit-save-{row.field}"
-            onclick={() => void save(row)}>Save limit</Button
+            onclick={() => void save(row)}
           >
+            Save limit
+          </Button>
         </div>
       {/if}
     </div>

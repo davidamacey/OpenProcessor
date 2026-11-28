@@ -5,17 +5,14 @@ No app, no stub: each page is set as HTML, so a failure here is the tool's, not 
 
 from __future__ import annotations
 
-import concurrent.futures
-import functools
-import http.server
 import importlib
 import json
 import sys
-import threading
 import time
 from pathlib import Path
 
 import pytest
+from audit_support import CLEAN, ICON, failures_of, media_matches, run_outside_the_event_loop
 from playwright.sync_api import sync_playwright
 
 
@@ -24,24 +21,6 @@ collect_controls = importlib.import_module('collect_controls')
 press_controls = importlib.import_module('press_controls')
 collect_words = importlib.import_module('collect_words')
 states = importlib.import_module('states')
-
-ICON = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 0h12v12z"/></svg>'
-
-CLEAN = f"""
-<main>
-  <h1>Clean page</h1>
-  <button style="width:80px;height:32px">Save</button>
-  <button title="Delete" style="width:32px;height:32px">{ICON}</button>
-  <label>Name <input style="height:32px"></label>
-  <a href="/x" style="display:inline-block;width:40px;height:32px">Go</a>
-</main>
-"""
-
-
-def failures_of(page, html: str, width: int = 1440) -> list[str]:
-    page.set_viewport_size({'width': width, 'height': 800})
-    page.set_content(html)
-    return collect_controls.control_failures(collect_controls.inspect_page(page), width)
 
 
 def test_a_button_with_no_name_is_reported(page):
@@ -125,10 +104,13 @@ def test_a_target_the_size_of_a_drawn_box_is_not_reported_but_an_ordinary_one_is
     )
 
 
-def test_a_page_wider_than_430_px_is_reported_only_at_430(page):
-    wide = '<div style="width:900px;height:20px;background:#ccc">wide</div>'
-    assert any('scrolls sideways' in f for f in failures_of(page, wide, 430))
-    assert not any('scrolls sideways' in f for f in failures_of(page, wide, 1440))
+def test_a_page_wider_than_its_screen_is_reported_at_every_width(page):
+    wide = '<div style="width:3000px;height:20px;background:#ccc">wide</div>'
+    for width in (360, 430, 768, 1024, 1440, 2560):
+        assert any('scrolls sideways' in f for f in failures_of(page, wide, width)), width
+    fits = '<div style="width:300px;height:20px;background:#ccc">fits</div>'
+    for width in (360, 2560):
+        assert not any('scrolls sideways' in f for f in failures_of(page, fits, width)), width
 
 
 SR_ONLY = (
@@ -201,12 +183,6 @@ def test_every_route_of_the_app_has_a_view_or_is_reported():
 
 def test_no_route_of_the_app_is_left_without_a_view():
     assert states.uncovered_routes(states.all_views()) == []
-
-
-def run_outside_the_event_loop(call):
-    """The sync Playwright API refuses to start inside pytest-playwright's running loop."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(call).result(timeout=120)
 
 
 PRESS_PAGE = """
@@ -580,6 +556,36 @@ def test_a_failed_request_after_a_press_that_stays_on_the_screen_is_reported(pag
     assert any('/missing' in f for f in press_controls.press_failures(record))
 
 
+class _FailedRequest:
+    method = 'GET'
+    url = 'http://app/_app/immutable/chunks/x.js'
+
+    def __init__(self, failure):
+        self.failure = failure
+
+
+@pytest.mark.parametrize(
+    ('failure', 'counted'),
+    [
+        ('net::ERR_ABORTED', False),
+        ('net::ERR_ABORTED; maybe frame was detached?', False),
+        ('net::ERR_CONNECTION_REFUSED', True),
+        ('net::ERR_FAILED', True),
+        (None, True),
+    ],
+)
+def test_a_load_the_page_abandoned_is_not_a_failed_request(failure, counted):
+    class FakePage:
+        def on(self, name, handler):
+            if name == 'requestfailed':
+                self.handler = handler
+
+    fake = FakePage()
+    log = collect_controls.PageLog(fake)
+    fake.handler(_FailedRequest(failure))
+    assert bool(log.failed_requests) is counted
+
+
 def test_failed_requests_of_a_state_that_expects_them_are_not_reported(page):
     pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
     (record,) = press_site(page, pages)
@@ -770,22 +776,6 @@ def test_the_words_come_in_reading_order_with_their_kind(page):
     ]
 
 
-@pytest.fixture
-def fixture_site(tmp_path):
-    """A tiny static server whose `/` is the clean page; stopped at teardown."""
-    (tmp_path / 'site').mkdir()
-    (tmp_path / 'site' / 'index.html').write_text(CLEAN)
-    handler = functools.partial(
-        http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / 'site')
-    )
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f'http://127.0.0.1:{server.server_port}'
-    server.shutdown()
-    thread.join(timeout=5)
-
-
 def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
     fixture_site, tmp_path, monkeypatch
 ):
@@ -796,10 +786,10 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
         lambda: collect_controls.main([str(out), '--app-url', fixture_site], [view])
     )
     report = json.loads((out / 'controls.json').read_text())
-    assert [r['failures'] for r in report['results']] == [[], []]
-    assert [r['width'] for r in report['results']] == [1440, 430]
-    assert (out / 'fixture' / 'full-1440.png').stat().st_size > 0
-    assert (out / 'fixture' / 'full-430.png').stat().st_size > 0
+    assert [r['failures'] for r in report['results']] == [[]] * len(collect_controls.WIDTHS)
+    assert [r['width'] for r in report['results']] == list(collect_controls.WIDTHS)
+    for width in collect_controls.WIDTHS:
+        assert (out / 'fixture' / f'full-{width}.png').stat().st_size > 0
     assert not list((out / 'fixture').glob('*light*'))  # the app is dark only
     focus = report['results'][0]['focus']
     assert (out / focus['picture']).stat().st_size > 0
@@ -1151,14 +1141,6 @@ def test_a_control_that_also_shows_on_focus_is_not_hover_only(page):
 
 
 # ---- UX-T4: what the audit tooling measured wrongly or missed (T1 to T13)
-
-
-def media_matches(page, width: int, query: str) -> bool:
-    context = collect_controls.audit_context(page.context.browser, width)
-    try:
-        return bool(context.new_page().evaluate('(q) => matchMedia(q).matches', query))
-    finally:
-        context.close()
 
 
 def test_the_phone_width_pass_emulates_touch_and_the_desktop_pass_does_not(page):

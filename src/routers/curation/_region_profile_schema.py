@@ -50,7 +50,7 @@ GROUPS: tuple[RegionProfileGroup, ...] = (
 )
 
 _CHOICES: dict[str, tuple[ChoicesFrom, RegionProfileChoice | None]] = {
-    'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector leg')),
+    'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector')),
     'segmenter_name': ('segmenters', None),
     'ocr_rec_model': ('ocr_rec_models', RegionProfileChoice(id='', label='No OCR recognizer')),
     'text_recognizer': ('text_recognizers', None),
@@ -86,10 +86,10 @@ _HELP: dict[str, str] = {
         'Skip the segmenter for an item class that keeps missing; the class is still sampled '
         'so it can recover. Skipped items stay re-runnable.'
     ),
-    'detector_model': 'Triton detector that proposes boxes. Empty turns the detector leg off.',
+    'detector_model': 'The detection model that proposes boxes. Leave it empty to find regions without one.',
     'confidence_floor': 'Detections scoring below this are dropped.',
     'max_regions_per_item': 'Boxes kept per item. Above 1 enables multi-box regions.',
-    'segmenter_text_prompt': 'Text prompt for the segmenter leg (one short line).',
+    'segmenter_text_prompt': 'The words the segmenter looks for, on one short line. Leave it empty to find regions without the segmenter.',
     'text_reader': 'Which reader fills the region text; none stores no text.',
     'text_recognizer': (
         'What reads a region cut: the text detector and recogniser, or one model that reads the '

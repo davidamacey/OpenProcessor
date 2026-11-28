@@ -20,6 +20,7 @@ from src.config.cluster_profile import TARGET_AXES
 from src.db.models.config import ACTIVATION_AXES, DEPLOYMENT_CONFIG_KINDS
 from src.db.repos import config as repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.display_names import pack_display_name
 from src.schemas.curation.research_config import (
     RESEARCH_BODY_MODELS,
     ResearchAxis,
@@ -258,6 +259,7 @@ def wire_doc(doc: repo.ConfigDoc) -> ResearchConfigDoc:
     return ResearchConfigDoc(
         kind=doc.kind,
         name=doc.name,
+        display_name=pack_display_name(doc.name),
         revision=doc.revision,
         description=doc.description,
         body=doc.body,

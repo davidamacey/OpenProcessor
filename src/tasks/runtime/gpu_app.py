@@ -166,7 +166,7 @@ class _DeviceScope:
 
 @dataclass(frozen=True)
 class GpuDevice:
-    """One ``gpu_devices`` row, keyed by the NVML UUID (CUDA numbers cards fastest first)."""
+    """One ``gpu_devices`` row, keyed by the NVML UUID and the host (CUDA numbers cards fastest first)."""
 
     gpu_uuid: str
     host: str
@@ -247,24 +247,35 @@ def _import_pynvml() -> Any:
     return pynvml
 
 
-def start_inventory(device_uuid: str | None, nvml: Any = None) -> None:
-    """Upsert a ``gpu_devices`` row for every visible card and list them in the capabilities.
+def visible_devices(nvml: Any = None) -> list[GpuDevice]:
+    """The cards this container sees right now, from NVML; ``[]`` when it has no NVIDIA runtime.
 
-    ``device_uuid``, when given, must be one of the visible cards. A container with no cards
-    records nothing; cards without a registered writer is a wiring error and refuses to start.
+    NVML is initialised and shut down inside the call, so it is safe from a worker thread
+    (NVML is thread-safe: https://docs.nvidia.com/deploy/nvml-api/nvml-api-reference.html).
     """
-    global _inventory  # noqa: PLW0603 - the heartbeat refreshes what the start recorded
     library = nvml if nvml is not None else _import_pynvml()
     try:
         library.nvmlInit()
     except (library.NVMLError_LibraryNotFound, library.NVMLError_DriverNotLoaded):
         # No NVIDIA runtime in this container (no libnvidia-ml, no driver): it sees no cards.
         logger.info('gpu_inventory_no_nvml')
-        return
+        return []
     try:
-        devices = read_devices(library)
+        return read_devices(library)
     finally:
         library.nvmlShutdown()
+
+
+def start_inventory(device_uuid: str | None, nvml: Any = None) -> None:
+    """Upsert a ``gpu_devices`` row for every visible card and list them in the capabilities.
+
+    ``device_uuid``, when given, must be one of the visible cards. A container with no cards
+    records nothing; cards without a registered writer is a wiring error and refuses to start.
+    The rows are keyed by card and host, so each container keeps its own numbering of a card it
+    shares with others.
+    """
+    global _inventory  # noqa: PLW0603 - the heartbeat refreshes what the start recorded
+    devices = visible_devices(nvml)
     if not devices:
         logger.info('gpu_inventory_none_visible')
         return

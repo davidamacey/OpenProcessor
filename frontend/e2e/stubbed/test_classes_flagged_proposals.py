@@ -124,8 +124,9 @@ def test_classes_flagged_terms_are_listed_with_no_create_action(stub, page, app_
 
 
 def test_classes_table_fits_800px(stub, page, app_url):
-    """Visual audit 2026-09-24 L5: at 800px the class table was 932px wide
-    and scrolled sideways; the ID and Added columns now hide below lg."""
+    """Visual audit 2026-09-24 L5: at 800px the class table was 932px wide and scrolled
+    sideways. It is a DataTable now (stacked only below md): at 800px every column except the
+    class number shows and the table still fits its card."""
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
     stub.on('GET', r'/review/new_class_proposals/summary(\?|$)', PROPOSALS_SUMMARY)
     stub.on(
@@ -146,8 +147,8 @@ def test_classes_table_fits_800px(stub, page, app_url):
     container = table.evaluate('t => t.parentElement.clientWidth')
     assert width <= container + 1, (width, container)
     headers = [h.strip().lower() for h in table.locator('thead th:visible').all_inner_texts()]
-    assert 'id' not in headers and 'added' not in headers, headers
-    assert 'validated' in headers, headers
+    assert 'id' not in headers, headers
+    assert 'validated' in headers and 'added' in headers, headers
 
 
 def test_class_table_keeps_its_height_under_a_long_proposals_list(stub, page, app_url):

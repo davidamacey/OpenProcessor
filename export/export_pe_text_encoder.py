@@ -81,6 +81,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from download_pe_weights import resolve_checkpoint
+from onnx_cache import reuse_or_build
 from pe_text_constants import (
     CONTEXT_LENGTH,
     DEFAULT_MAX_BATCH,
@@ -385,7 +387,14 @@ def main(argv: list[str] | None = None) -> int:
             f'--context-length is {cfg.context_length}'
         )
         return 2
-    onnx_path = export_text_onnx(clip_model, tokenizer, args.onnx_out, opset=args.opset)
+    onnx_path = reuse_or_build(
+        args.onnx_out,
+        lambda: export_text_onnx(clip_model, tokenizer, args.onnx_out, opset=args.opset),
+        inputs=[
+            resolve_checkpoint(args.variant, args.checkpoint_path, verify=args.verify_checkpoint)
+        ],
+        params=f'pe text {args.variant} opset {args.opset} context {cfg.context_length}',
+    )
 
     problems: list[str] = []
     if not args.skip_validate:

@@ -17,6 +17,7 @@
   import { listIdentityTextGroups } from '$lib/api_identityText';
   import { pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
+  import { formatDay } from '$lib/format/date';
   import { createPager } from '$lib/pager.svelte';
   import { projectHref } from '$lib/projectPaths';
   import OffNotice from './OffNotice.svelte';
@@ -49,8 +50,7 @@
       `/identity_text/group?same_text_as=${encodeURIComponent(g.representative.same_text_as)}`,
     );
   const failed = new SvelteSet<string>();
-  const dayOf = (iso: string): string =>
-    new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const dayOf = (iso: string): string => formatDay(iso);
   /** One day when the group was found on one day, else the first and last day. */
   const whenOf = (g: IdentityTextGroup): string => {
     const first = dayOf(g.first_indexed_at);
@@ -87,15 +87,16 @@
     {#each pager.items as group (group.representative.same_text_as)}
       <li>
         <a
-          class="surface flex h-full items-start gap-3 p-3 hover:bg-surface-2 max-md:min-h-11"
+          class="surface flex h-full items-start gap-3 p-3 hover:bg-surface-2 touch:min-h-11"
           href={resolve(hrefOf(group) as '/')}
           data-testid="group-card"
         >
           {#if failed.has(group.representative.same_text_as)}
             <span
               class="flex h-20 w-20 shrink-0 items-center justify-center rounded border border-line bg-surface-1 text-center text-caption text-fg-3"
-              >No preview</span
             >
+              No preview
+            </span>
           {:else}
             <img
               src={resolveApiUrl(group.representative.thumbnail_url)}
@@ -109,11 +110,13 @@
             <span
               class="block truncate text-title font-semibold text-fg-1 tabular-nums"
               title={group.text ?? undefined}
-              data-testid="group-text">{group.text ?? 'Text hidden'}</span
+              data-testid="group-text"
             >
-            <span class="block text-meta text-fg-2 tabular-nums"
-              >{plural(group.n_items, 'photo')}</span
-            >
+              {group.text ?? 'Text hidden'}
+            </span>
+            <span class="block text-meta text-fg-2 tabular-nums">
+              {plural(group.n_items, 'photo')}
+            </span>
             <span class="block text-meta text-fg-3">{whenOf(group)}</span>
           </span>
         </a>
@@ -125,8 +128,10 @@
       <Button
         loading={pager.loadingMore}
         data-testid="groups-more"
-        onclick={() => void pager.loadMore()}>Show more groups</Button
+        onclick={() => void pager.loadMore()}
       >
+        Show more groups
+      </Button>
     </div>
   {/if}
 {/if}

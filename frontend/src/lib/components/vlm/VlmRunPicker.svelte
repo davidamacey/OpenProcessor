@@ -23,6 +23,8 @@
     /** The no-pick option's label: "Project default" on a run, "Active
      *  endpoint" on a test (both send nothing). */
     defaultLabel?: string;
+    /** The label above the select, as the fields of a form have it, not beside it. */
+    stacked?: boolean;
     onchange: (next: { vlm: string | null; acknowledgeExternal: boolean }) => void;
   }
 
@@ -31,6 +33,7 @@
     acknowledgeExternal,
     disabled = false,
     defaultLabel = 'Project default',
+    stacked = false,
     onchange,
   }: Props = $props();
 
@@ -51,8 +54,10 @@
 
 {#if available}
   <div class="inline-flex flex-wrap items-center gap-1.5" data-testid="vlm-run-picker">
-    <label class="flex items-center gap-1.5">
-      <span class="text-fg-3">VLM</span>
+    <label
+      class={stacked ? 'flex flex-col items-start gap-1' : 'flex items-center gap-1.5'}
+    >
+      <span class={stacked ? 'text-fg-2' : 'text-fg-3'}>VLM</span>
       <select
         class="select-sm"
         value={vlm ?? ''}
@@ -62,11 +67,9 @@
       >
         <option value="">{defaultLabel}</option>
         {#each entries as e (e.id)}
-          <option value={e.id}
-            >{e.label}{e.endpoint_status_label
-              ? ` · ${e.endpoint_status_label}`
-              : ''}</option
-          >
+          <option value={e.id}>
+            {e.label}{e.endpoint_status_label ? ` · ${e.endpoint_status_label}` : ''}
+          </option>
         {/each}
       </select>
     </label>

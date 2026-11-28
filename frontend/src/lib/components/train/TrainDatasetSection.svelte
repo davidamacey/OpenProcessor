@@ -1,6 +1,7 @@
 <script lang="ts">
   /** /train's dataset card (which frozen export the run trains on) and,
    *  when the backend serves it, the single-class dataset export panel. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
   import { formatCount } from '$lib/format/count';
   import { classesStore } from '$stores/classes.svelte';
@@ -111,8 +112,9 @@
               dataset.multiClassExportState.image_count,
             )} images
             {#if dataset.multiClassExportState.group_key}
-              <span class="text-fg-3">(by {dataset.multiClassExportState.group_key})</span
-              >
+              <span class="text-fg-3">
+                (by {dataset.multiClassExportState.group_key})
+              </span>
             {/if}
           </span>
         {/if}
@@ -138,16 +140,14 @@
           </span>
         {/if}
       </div>
-      <details class="mt-2 text-meta text-fg-2">
-        <summary class="cursor-pointer hover:text-fg-1">
-          per-class object counts ({dataset.multiClassExportState.class_split_counts
-            .length})
-        </summary>
+      {@const classCount = dataset.multiClassExportState.class_split_counts.length}
+      <Disclosure class="mt-2 text-meta text-fg-2" summaryClass="hover:text-fg-1">
+        {#snippet summary()}per-class object counts ({classCount}){/snippet}
         <ClassSplitTable
           class="mt-1 max-h-48"
           rows={dataset.multiClassExportState.class_split_counts}
         />
-      </details>
+      </Disclosure>
     {:else}
       <!-- No per-export split data: the operator picked a past export
            version /export/status can't describe (or no export has run
@@ -166,12 +166,12 @@
         </span>
       </p>
     {/if}
-  {:else}
+  {:else if dataset.datasetKind === dataset.datasetExportSpec?.datasetKind}
     <p class="mt-1 text-body text-fg-2">
-      {dataset.datasetKind === dataset.datasetExportSpec?.datasetKind
-        ? `No ${dataset.datasetExportSpec?.label} yet — build one below.`
-        : (dataset.datasetMessage ?? 'Loading…')}
+      {`No ${dataset.datasetExportSpec?.label} yet. Build one below.`}
     </p>
+  {:else if dataset.datasetMessage}
+    <p class="mt-1 text-body text-fg-2">{dataset.datasetMessage}</p>
   {/if}
 </section>
 
@@ -217,9 +217,9 @@
         </select>
       </label>
       <label class="block">
-        <span class="mb-1 block text-meta text-fg-2"
-          >sample N positives (blank = all)</span
-        >
+        <span class="mb-1 block text-meta text-fg-2">
+          sample N positives (blank = all)
+        </span>
         <input
           type="number"
           min="0"

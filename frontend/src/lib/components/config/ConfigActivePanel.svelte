@@ -34,7 +34,8 @@
   import type { Snippet } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import type { ConfigActive } from '$lib/config/configActive.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
+  import { humanizeId } from '$lib/humanizeId';
   import type { ActiveConfigResponse, ActiveRef } from '$lib/types_config';
 
   interface Props {
@@ -61,6 +62,14 @@
   }: Props = $props();
 
   let confirming = $state<'rollback' | 'deactivate' | null>(null);
+
+  /** The words for the served `source` of an active ref. */
+  function sourceWords(source: string): string {
+    if (source === 'env') return 'default for this installation';
+    if (source === 'stored') return 'chosen in the app';
+    if (source === 'off') return 'turned off';
+    return humanizeId(source).toLowerCase();
+  }
 
   function noneText(source: string | null | undefined): string {
     return source === 'env' && copy.noneEnvText ? copy.noneEnvText : copy.noneText;
@@ -104,21 +113,21 @@
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-fg-2">{copy.title}</span>
       {#if a.active.name == null}
-        <span class="font-medium text-fg-1" data-testid="active-ref"
-          >{noneText(a.source)}</span
-        >
+        <span class="font-medium text-fg-1" data-testid="active-ref">
+          {noneText(a.source)}
+        </span>
       {:else}
-        <code class="font-medium text-success-text" data-testid="active-ref"
-          >{refText(a.active)}</code
-        >
+        <code class="font-medium text-success-text" data-testid="active-ref">
+          {refText(a.active)}
+        </code>
       {/if}
-      {#if a.source}<span class="text-meta text-fg-3" data-testid="active-source"
-          >({sourceLabels?.[a.source] ?? a.source})</span
-        >{/if}
+      {#if a.source}<span class="text-meta text-fg-3" data-testid="active-source">
+          ({sourceLabels?.[a.source] ?? sourceWords(a.source)})
+        </span>{/if}
       {#if a.activated_at}
-        <span class="text-meta text-fg-3" title={a.activated_at}
-          >since {formatTimestamp(a.activated_at)}</span
-        >
+        <span class="text-meta text-fg-3" title={a.activated_at}>
+          since {formatInstant(a.activated_at)}
+        </span>
       {/if}
       <span class="grow"></span>
       {@render actions?.()}
@@ -127,8 +136,10 @@
           type="button"
           class="btn btn-sm"
           disabled={ctl.busy}
-          onclick={() => open('rollback')}>Roll back to {refText(a.previous)}</button
+          onclick={() => open('rollback')}
         >
+          Roll back to {refText(a.previous)}
+        </button>
       {/if}
       {#if copy.deactivate && ondeactivate && a.active.name != null}
         <button
@@ -136,8 +147,10 @@
           class="btn btn-sm"
           disabled={ctl.busy}
           data-testid="active-deactivate"
-          onclick={() => open('deactivate')}>{copy.deactivate.label}</button
+          onclick={() => open('deactivate')}
         >
+          {copy.deactivate.label}
+        </button>
       {/if}
     </div>
     {#if a.stale}
@@ -151,7 +164,7 @@
     {#if a.applied && a.applied.length > 0}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
-        class="min-w-0 overflow-x-auto"
+        class="relative min-w-0 overflow-x-auto scroll-cue-x"
         tabindex="0"
         role="region"
         aria-label="Where this config is applied"
@@ -172,19 +185,21 @@
               <tr class="border-t border-line">
                 <td class="py-0.5 pr-3">{r.process}</td>
                 <td class="py-0.5 pr-3"><code>{r.host}</code></td>
-                <td class="py-0.5 pr-3"
-                  ><code>{appliedRefText(r[copy.appliedRef])}</code></td
-                >
+                <td class="py-0.5 pr-3">
+                  <code>{appliedRefText(r[copy.appliedRef])}</code>
+                </td>
                 <td class="py-0.5 pr-3 tabular-nums">{r.applied_config_revision}</td>
-                <td class="py-0.5 pr-3 tabular-nums" data-testid="applied-at"
-                  >{formatTimestamp(r.applied_at)}</td
-                >
+                <td class="py-0.5 pr-3 tabular-nums" data-testid="applied-at">
+                  {formatInstant(r.applied_at)}
+                </td>
                 <td class="py-0.5">
                   {#if r.lagging}
                     <span
                       class="rounded border border-warn/40 bg-warn/10 px-1.5 text-warn-text"
-                      data-testid="applied-lagging">lagging</span
+                      data-testid="applied-lagging"
                     >
+                      lagging
+                    </span>
                   {/if}
                 </td>
               </tr>

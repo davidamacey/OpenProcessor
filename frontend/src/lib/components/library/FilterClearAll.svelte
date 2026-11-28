@@ -17,6 +17,8 @@
     icon="x"
     title="Remove every filter"
     data-testid="filter-clear-all"
-    onclick={onclear}>Clear all</Button
+    onclick={onclear}
   >
+    Clear all
+  </Button>
 {/if}

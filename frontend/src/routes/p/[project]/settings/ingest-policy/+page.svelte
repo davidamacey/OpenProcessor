@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/ingest-policy` — what an ingest keeps and embeds
@@ -53,15 +54,14 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Ingest policy">
+  <PageHeader
+    title="Ingest policy"
+    description="Which detections an ingest keeps, and which of those get a vector. The policy changes only future ingests; embed detections already stored from the dashboard."
+  >
     {#snippet actions()}
       <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
   </PageHeader>
-  <p class="text-body text-fg-2">
-    Which detections an ingest keeps, and which of those get a vector. The policy changes
-    only future ingests; embed detections already stored from the dashboard.
-  </p>
 
   {#if editor.loadError}
     <p class="text-body text-danger-text" data-testid="policy-load-error">
@@ -93,14 +93,18 @@
             type="button"
             class="btn btn-sm"
             data-testid="policy-reload"
-            onclick={() => void editor.reload()}>Reload</button
+            onclick={() => void editor.reload()}
           >
+            Reload
+          </button>
           <button
             type="button"
             class="btn btn-sm"
             data-testid="policy-keep"
-            onclick={() => void editor.keepMyEdits()}>Keep my edits</button
+            onclick={() => void editor.keepMyEdits()}
           >
+            Keep my edits
+          </button>
         </div>
       </div>
     {:else if editor.saveLines.length > 0}
@@ -125,15 +129,18 @@
       </div>
     {/if}
 
-    <div class="flex items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+    <div>
+      <Button
+        variant="primary"
         data-testid="policy-save"
         disabled={!editor.dirty || editor.saving}
-        onclick={() => (confirming = true)}>Save policy</button
+        disabledReason={editor.saving
+          ? 'Saving is in progress.'
+          : 'There are no changes to save.'}
+        onclick={() => (confirming = true)}
       >
-      <span class="text-meta text-fg-3">Revision {editor.revision}</span>
+        Save policy
+      </Button>
     </div>
   {/if}
 </div>

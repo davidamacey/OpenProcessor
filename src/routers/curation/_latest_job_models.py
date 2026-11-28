@@ -31,6 +31,7 @@ class ScoresCancelResponse(ScoresState):
 
 
 class ScorerCoverage(BaseModel):
+    label: str = Field(description='The scorer by name; the key is its id.')
     field: str
     n_scored: int
     total: int

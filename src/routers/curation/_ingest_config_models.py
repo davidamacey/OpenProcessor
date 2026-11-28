@@ -67,6 +67,7 @@ class IngestDetectorInfo(BaseModel):
     """The deployment's ingest detector, read-only."""
 
     model: str
+    display_name: str = Field(description='The name to show; `model` is the id.')
     version: str
     input_size: int
     assigns_class: bool

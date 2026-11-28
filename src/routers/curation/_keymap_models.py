@@ -26,6 +26,11 @@ class KeymapContextWire(BaseModel):
     class_hotkeys_live: bool
 
 
+class KeymapGroupWire(BaseModel):
+    id: str
+    label: str
+
+
 class KeymapActionWire(BaseModel):
     id: str
     context: str
@@ -48,6 +53,7 @@ class KeymapGetResponse(BaseModel):
     updated_at: str | None
     grammar: KeymapGrammarWire
     contexts: list[KeymapContextWire]
+    groups: list[KeymapGroupWire]
     actions: list[KeymapActionWire]
     overrides: dict[str, list[str]]
     reserved_hotkeys: list[str]
@@ -92,6 +98,7 @@ __all__ = [
     'KeymapContextWire',
     'KeymapGetResponse',
     'KeymapGrammarWire',
+    'KeymapGroupWire',
     'KeymapPutRequest',
     'KeymapPutResponse',
     'KeymapResetRequest',

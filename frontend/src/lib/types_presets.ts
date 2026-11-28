@@ -14,6 +14,8 @@ export type PresetBody = Record<string, unknown>;
 export interface PresetDoc {
   kind: string;
   name: string;
+  /** The name to show; `name` is the id. */
+  display_name: string;
   revision: number;
   description: string;
   body: PresetBody;

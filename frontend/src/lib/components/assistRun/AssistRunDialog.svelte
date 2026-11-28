@@ -129,9 +129,9 @@
                 onchange={() => ctl.setChoice(c)}
               />
               <span class="flex min-w-0 flex-col gap-0.5">
-                <span class="font-medium text-fg-1"
-                  >{CHOICE_LABEL[c]}{c === 'selected' ? selectedCount() : ''}</span
-                >
+                <span class="font-medium text-fg-1">
+                  {CHOICE_LABEL[c]}{c === 'selected' ? selectedCount() : ''}
+                </span>
                 <span class="text-meta text-fg-2">{CHOICE_HINT[c]}</span>
               </span>
             </label>
@@ -206,10 +206,10 @@
                 oninput={(e) => (ctl.minAgreement = numberOrNull(e))}
                 data-testid="assist-min-agreement"
               />
-              <span class="text-fg-3"
-                >Share of the answers that must name the same class. Empty uses the
-                server's default.</span
-              >
+              <span class="text-fg-3">
+                Share of the answers that must name the same class. Empty uses the
+                server's default.
+              </span>
             </label>
           {/if}
           {#if ctl.actions.includes('segment')}

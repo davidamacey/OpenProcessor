@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
   import Icon from '$components/ui/Icon.svelte';
   /**
    * One region-profile field, rendered from its served schema row (§7.3):
@@ -9,7 +11,12 @@
    * No client rule checks the value; HTML `min`/`max` only hint.
    */
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
-  import { numberFromInput, selectOptions, valueText } from '$lib/profiles/profileFields';
+  import {
+    isEmptyValue,
+    numberFromInput,
+    selectOptions,
+    valueText,
+  } from '$lib/profiles/profileFields';
   import type { ValidationIssue } from '$lib/types_config';
   import type {
     Choice,
@@ -87,6 +94,7 @@
     }
   }
 
+  const hasDefault = $derived(!isEmptyValue(field.default));
   const rangeText = $derived(
     field.min != null && field.max != null
       ? `${field.min} to ${field.max}`
@@ -113,20 +121,24 @@
   <div class="flex flex-wrap items-baseline gap-2">
     <label
       class="inline-flex min-h-6 items-center text-body font-medium text-fg-1"
-      for={id}>{field.label}</label
+      for={id}
     >
-    <code class="text-caption text-fg-3">{field.field}</code>
+      {field.label}
+    </label>
+    <CopyId what="Field name" value={field.field} />
     {#if field.advanced}
-      <span class="rounded border border-line-strong px-1 text-caption text-fg-2"
-        >advanced</span
-      >
+      <span class="rounded border border-line-strong px-1 text-caption text-fg-2">
+        advanced
+      </span>
     {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
-  <p class="text-caption text-fg-3" data-testid="field-facts">
-    default: <code>{valueText(field.default)}</code>
-    {#if rangeText}· {rangeText}{/if}
-  </p>
+  {#if hasDefault || rangeText}
+    <p class="text-caption text-fg-3" data-testid="field-facts">
+      {#if hasDefault}default: <code>{valueText(field.default)}</code>{/if}
+      {#if rangeText}{hasDefault ? '· ' : ''}{rangeText}{/if}
+    </p>
+  {/if}
   {#if applies === false}
     <p class="text-caption text-warn-text" data-testid="field-not-applied">
       Not used by the saved revision ({field.applies_when} is off).
@@ -142,7 +154,6 @@
         disabled={readonly}
         onchange={(e) => onchange((e.currentTarget as HTMLInputElement).checked)}
       />
-      <span class="text-fg-2">{value === true ? 'on' : 'off'}</span>
     </label>
   {:else if field.type === 'enum' && (field.enum ?? choices)}
     <select
@@ -196,14 +207,17 @@
         <span
           class="flex items-center gap-1 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta"
           data-testid="list-item"
-          >{choices?.find((c) => c.id === item)?.label ?? String(item)}
+        >
+          {choices?.find((c) => c.id === item)?.label ?? String(item)}
           {#if !readonly}
             <button
               type="button"
               class="text-fg-3 hover:text-fg-1"
               aria-label="Remove {String(item)}"
-              onclick={() => removeItem(idx)}><Icon name="x" size={14} /></button
+              onclick={() => removeItem(idx)}
             >
+              <Icon name="x" size={14} />
+            </button>
           {/if}
         </span>
       {/each}
@@ -234,13 +248,15 @@
             {/each}
           </datalist>
         {/if}
-        <button
-          type="button"
-          class="btn btn-sm"
+        <Button
+          size="sm"
           data-testid="list-add"
           disabled={adding.trim() === ''}
-          onclick={addItem}>Add</button
+          disabledReason="Type the value to add first."
+          onclick={addItem}
         >
+          Add
+        </Button>
       </div>
     {/if}
   {:else if fixedArity > 0}

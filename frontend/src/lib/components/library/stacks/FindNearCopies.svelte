@@ -33,8 +33,10 @@
     icon="refresh-cw"
     loading={ctl.busyLevel !== null}
     title="Group photos that are near copies of each other again"
-    onclick={() => void run()}>{label}</Button
+    onclick={() => void run()}
   >
+    {label}
+  </Button>
   {#if ctl.runMessage}
     <p class="text-meta text-fg-2" role="status">{ctl.runMessage}</p>
   {/if}

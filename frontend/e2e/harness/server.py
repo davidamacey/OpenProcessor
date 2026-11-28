@@ -4,16 +4,22 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import socket
 import subprocess
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.constants import ROOT
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
 
 
 @pytest.fixture(scope='session')
@@ -78,9 +84,57 @@ def _wait_for_server(base_url: str, proc: subprocess.Popen[str], timeout: float 
         urllib.request.urlopen(base_url, timeout=max(timeout, 10))
 
 
+_BUILD_OK = 'ok'
+
+
+def build_once(shared_dir: Path, build: Callable[[], None]) -> None:
+    """Run `build` once for every worker that shares `shared_dir`; the others wait for it.
+
+    `npm run build` rewrites `.svelte-kit/` and `build/` in place, so two xdist workers building
+    at once clobber each other's files. A lock file serialises the workers; the first one in
+    builds and leaves a marker, the rest see it and skip. A failed build is recorded too, so the
+    waiting workers fail at once with its output instead of each repeating a 10-minute build.
+    This is the pytest-xdist pattern "Making session-scoped fixtures execute only once"
+    (https://pytest-xdist.readthedocs.io/en/stable/how-to.html), with `fcntl.flock` in place of
+    the `filelock` package, which the e2e venv does not carry. The lock is released when the
+    file closes, also if the holder dies.
+    """
+    marker = shared_dir / 'app-build.result'
+    with (shared_dir / 'app-build.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not marker.is_file():
+            try:
+                build()
+            except RuntimeError as exc:
+                marker.write_text(str(exc))
+                raise
+            marker.write_text(_BUILD_OK)
+            return
+    result = marker.read_text()
+    if result != _BUILD_OK:
+        raise RuntimeError(result)
+
+
+def _npm_build() -> None:
+    build = subprocess.run(
+        ['npm', 'run', 'build'],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    if build.returncode != 0:
+        raise RuntimeError(f'npm run build failed:\n{build.stdout}\n{build.stderr}')
+
+
 @pytest.fixture(scope='session')
-def app_url() -> Any:
-    """Build the app once, serve it via `vite preview`, tear down at session end.
+def app_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Any:
+    """Build the app once per session, serve it via `vite preview`, tear down at session end.
+
+    Under xdist every worker runs this fixture; `build_once` makes only one of them build, in a
+    folder all workers of the session share, and each worker then serves the same build on its
+    own port.
 
     Machine is heavily loaded (see CLAUDE.md) — build gets a generous timeout
     and preview startup is polled, never a fixed sleep.
@@ -97,20 +151,17 @@ def app_url() -> Any:
         yield preset.rstrip('/')
         return
 
-    build = subprocess.run(
-        ['npm', 'run', 'build'],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
-    if build.returncode != 0:
-        raise RuntimeError(f'npm run build failed:\n{build.stdout}\n{build.stderr}')
+    # Each xdist worker's basetemp is `popen-gwN` inside one folder per session; a plain run
+    # (worker_id "master") has that folder as its own basetemp.
+    base = tmp_path_factory.getbasetemp()
+    build_once(base if worker_id == 'master' else base.parent, _npm_build)
 
     port = _free_port()
     proc = subprocess.Popen(
-        ['npx', 'vite', 'preview', '--port', str(port), '--strictPort'],
+        # Every xdist worker serves the build on its own port; Vite's command lock (`cacheDir/lock`)
+        # refuses a second `preview` of one project root, so each worker opts out of it
+        # (https://vite.dev/guide/cli: `--bypass-lock`).
+        ['npx', 'vite', 'preview', '--port', str(port), '--strictPort', '--bypass-lock'],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Step 4 — the served preview, as served: the verdict, errors and
    * warnings, per-source counts, the target block, dedup counts and the
    * link/copy byte estimate. No count is computed here.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import CombineIssueList from '$components/combine/CombineIssueList.svelte';
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
@@ -38,7 +40,7 @@
   <CombineIssueList issues={preview.errors} testid="combine-errors" />
   <CombineIssueList issues={preview.warnings} testid="combine-warnings" />
 
-  <div class="overflow-x-auto rounded border border-line">
+  <div class="overflow-x-auto scroll-cue-x rounded border border-line">
     <table class="w-full text-meta" data-testid="combine-preview-sources">
       <thead class="bg-surface-1 text-left text-fg-2">
         <tr>
@@ -55,12 +57,12 @@
             <td class="px-2 py-1 text-fg-1"><code>{s.project}</code></td>
             <td class="px-2 py-1 text-right tabular-nums">{formatCount(s.images)}</td>
             <td class="px-2 py-1 text-right tabular-nums">{formatCount(s.items)}</td>
-            <td class="px-2 py-1 text-right tabular-nums"
-              >{formatCount(s.labeled_items)}</td
-            >
-            <td class="px-2 py-1 text-right tabular-nums"
-              >{formatCount(s.holdout_images)}</td
-            >
+            <td class="px-2 py-1 text-right tabular-nums">
+              {formatCount(s.labeled_items)}
+            </td>
+            <td class="px-2 py-1 text-right tabular-nums">
+              {formatCount(s.holdout_images)}
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -74,9 +76,9 @@
     <p class="mb-1 text-fg-2">
       Target <code class="text-fg-1">{target.slug ?? '—'}</code>
       {#if target.slug_available === false}
-        <span class="ml-1 text-danger-text" data-testid="combine-slug-unavailable"
-          >slug not available</span
-        >
+        <span class="ml-1 text-danger-text" data-testid="combine-slug-unavailable">
+          slug not available
+        </span>
       {:else if target.slug_available === true}
         <span class="ml-1 text-success-text">slug available</span>
       {/if}
@@ -96,10 +98,8 @@
             <span class="tabular-nums text-fg-2">· {formatCount(c.count)}</span>
             {#if (c.from ?? []).length > 0}
               <span class="text-fg-3">
-                from {(c.from ?? [])
-                  .map((f) => `${f.project}/${f.class}`)
-                  .join(', ')}</span
-              >
+                from {(c.from ?? []).map((f) => `${f.project}/${f.class}`).join(', ')}
+              </span>
             {/if}
           </li>
         {/each}
@@ -121,15 +121,20 @@
         : `${dedup.near_duplicate_pairs_estimate} near-duplicate pairs (estimate)`}
     </p>
     {#if (dedup.conflict_samples ?? []).length > 0}
-      <details class="mt-1" data-testid="combine-conflict-samples">
-        <summary class="cursor-pointer text-fg-2">Conflict samples</summary>
-        <pre
-          class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2">{JSON.stringify(
-            dedup.conflict_samples,
-            null,
-            2,
-          )}</pre>
-      </details>
+      <Disclosure
+        data-testid="combine-conflict-samples"
+        class="mt-1"
+        summaryClass="text-fg-2"
+      >
+        {#snippet summary()}Conflict samples{/snippet}
+        <ScrollRegion
+          tag="pre"
+          label="Conflict samples"
+          class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2"
+        >
+          {JSON.stringify(dedup.conflict_samples, null, 2)}
+        </ScrollRegion>
+      </Disclosure>
     {/if}
   </div>
 

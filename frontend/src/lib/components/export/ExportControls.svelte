@@ -1,8 +1,11 @@
 <script lang="ts">
-  /** /export's "Export to staging" section: options, registry downloads,
+  /** /export's "Export a training set" section: options, registry downloads,
    *  and the served status of the latest export. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import Button from '$components/ui/Button.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { exportStatusWords } from '$lib/export/exportStatusWords';
+  import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import { getClassRegistryUrl, getDataYamlUrl, getManifestUrl } from '$lib/api_export';
@@ -36,7 +39,7 @@
 
 <!-- Export controls + downloads + training command -->
 <section class="surface p-4">
-  <h2 class="mb-3 text-body font-semibold text-fg-2">Export to staging</h2>
+  <h2 class="mb-3 text-body font-semibold text-fg-2">Export a training set</h2>
   <NearDupStalePanel refresh={run.nearDup} />
   <div class="flex flex-wrap items-end gap-3">
     <label class="text-meta">
@@ -71,65 +74,64 @@
       />
       Collapse near-duplicates
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    <Button
+      variant="primary"
       onclick={() => void run.runExport()}
       disabled={run.exportRunning || run.exportBlocked}
-      title={run.exportBlocked && run.blockingReasons.length > 0
-        ? run.blockingReasons.join('. ')
-        : undefined}
+      disabledReason={run.exportRunning
+        ? 'An export is running.'
+        : run.blockingReasons.length > 0
+          ? run.blockingReasons.join('. ')
+          : 'The export is blocked until the problems above are fixed.'}
     >
       {run.exportRunning
         ? 'Exporting…'
         : run.exportState?.status === 'success'
           ? 'Re-export'
           : 'Export'}
-    </button>
+    </Button>
 
     <span class="grow"></span>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        class_registry.json
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        data.yaml
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        manifest.json
-      </button>
-      {#if !hasMulticlassExport}
-        <span class="text-caption text-fg-3">No frozen multi-class export yet</span>
-      {/if}
-    </div>
+    {#if hasMulticlassExport}
+      <div class="flex flex-wrap items-center gap-2" data-testid="export-downloads">
+        <span class="text-meta text-fg-2">Download the last export:</span>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
+          title="The list of classes and their numbers"
+        >
+          Class list
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
+          title="The dataset description the trainer reads"
+        >
+          Dataset description
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
+          title="What the export holds and how it was made"
+        >
+          Contents
+        </button>
+      </div>
+    {:else}
+      <span class="text-meta text-fg-3" data-testid="export-no-downloads">
+        Nothing to download until a training set has been exported.
+      </span>
+    {/if}
   </div>
 
-  {#if run.previewError}
+  {#if run.previewError && !run.blockingReasons.some( (r) => run.previewError?.includes(r) )}
     <p class="mt-2 text-meta text-warn-text" data-testid="export-preview-error">
       No count: {run.previewError}
     </p>
@@ -143,7 +145,7 @@
         ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labelled`
         : ''}.
     </p>
-    {#if run.preview.warning}
+    {#if run.preview.warning && !run.blockingReasons.some( (r) => run.preview?.warning?.includes(r) )}
       <p class="mt-1 text-meta text-warn-text" data-testid="export-preview-warning">
         {run.preview.warning}
       </p>
@@ -165,9 +167,11 @@
 
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
-      Last status: <span class="text-fg-1">{run.exportState.status}</span>
+      Last export: <span class="text-fg-1">
+        {exportStatusWords(run.exportState.status)}
+      </span>
       {#if run.exportState.last_run}
-        · {formatTimestamp(run.exportState.last_run)}
+        · {formatInstant(run.exportState.last_run)}
       {/if}
       {#if run.exportState.export_name}
         · <code class="text-fg-2">{run.exportState.export_name}</code>
@@ -181,8 +185,9 @@
         Next: <a
           href={resolve(projectHref('/train'))}
           class="text-accent-text underline hover:text-accent-text"
-          >train on this export from the Train cockpit</a
-        >.
+        >
+          train on this export from the Train cockpit
+        </a>.
       </p>
     {/if}
 
@@ -196,13 +201,13 @@
       <div class="mt-3 flex flex-wrap gap-2 text-meta">
         {#if run.exportState.image_count != null || run.exportState.object_count != null}
           <span class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1">
-            <span class="ml-1 text-fg-1 tabular-nums"
-              >{formatCount(run.exportState.object_count)}</span
-            >
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.object_count)}
+            </span>
             <span class="text-fg-3">objects in</span>
-            <span class="ml-1 text-fg-1 tabular-nums"
-              >{formatCount(run.exportState.image_count)}</span
-            >
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.image_count)}
+            </span>
             <span class="text-fg-3">images</span>
             {#if run.exportState.group_key}
               <span class="ml-1 text-fg-3">(grouped by {run.exportState.group_key})</span>
@@ -221,26 +226,26 @@
             data-testid="export-class-count"
           >
             {#if run.exportState.classes_with_objects != null}
-              <span class="text-fg-1 tabular-nums"
-                >{run.exportState.classes_with_objects}</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportState.classes_with_objects}
+              </span>
               <span class="text-fg-3">classes with objects</span>
-              <span class="ml-1 text-fg-3"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else if run.exportState.class_split_counts}
-              <span class="text-fg-1 tabular-nums"
-                >{run.exportClassSplit.withObjects.length}</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportClassSplit.withObjects.length}
+              </span>
               <span class="text-fg-3">classes with objects</span>
-              <span class="ml-1 text-fg-3"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else}
               <span class="text-fg-3">classes in registry</span>
-              <span class="ml-1 text-fg-1 tabular-nums"
-                >{run.exportState.class_count}</span
-              >
+              <span class="ml-1 text-fg-1 tabular-nums">
+                {run.exportState.class_count}
+              </span>
             {/if}
           </span>
         {/if}
@@ -322,10 +327,9 @@
     {/if}
 
     {#if run.exportState.class_split_counts && run.exportState.class_split_counts.length > 0}
-      <details class="mt-3 text-meta">
-        <summary class="cursor-pointer text-fg-2 hover:text-fg-1">
-          Per-class object counts ({run.exportClassSplit.withObjects.length} classes with objects)
-        </summary>
+      <Disclosure class="mt-3 text-meta" summaryClass="text-fg-2 hover:text-fg-1">
+        {#snippet summary()}Per-class object counts ({run.exportClassSplit.withObjects
+            .length} classes with objects){/snippet}
         <ClassSplitTable class="mt-2 max-h-64" rows={run.exportClassSplit.withObjects} />
         {#if run.exportClassSplit.empty.length > 0}
           <p class="mt-1 text-fg-3" data-testid="export-empty-classes">
@@ -335,7 +339,7 @@
               : 'es'} with no objects in this export
           </p>
         {/if}
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </section>

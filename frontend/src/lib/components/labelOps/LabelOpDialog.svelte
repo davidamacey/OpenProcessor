@@ -5,7 +5,7 @@
 <script lang="ts">
   import Modal from '$lib/components/Modal.svelte';
   import { formatCount } from '$lib/format/count';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { humanizeId } from '$lib/humanizeId';
   import { isFlagAct, labelOpHeading } from '$lib/labelOps/labelOpText';
   import type { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
@@ -29,8 +29,8 @@
 
   const facts = $derived<[string, string][]>([
     ['Kind', humanizeId(op.kind)],
-    ['Recorded', formatTimestamp(op.at)],
-    ['Finished', formatTimestamp(op.finished_at)],
+    ['Recorded', formatInstant(op.at)],
+    ['Finished', formatInstant(op.finished_at)],
     ['Status', humanizeId(op.status)],
     ['Class', op.class_name ?? '—'],
     ['Reason', op.reason ? humanizeId(op.reason) : '—'],
@@ -68,20 +68,21 @@
 
   {#if op.last_undo}
     <section class="mt-4 text-body" data-testid="label-op-last-undo">
-      <h3 class="font-medium">Last undo, {formatTimestamp(op.last_undo.at)}</h3>
+      <h3 class="font-medium">Last undo, {formatInstant(op.last_undo.at)}</h3>
       <ul class="mt-1 text-meta text-fg-2">
         <li>Restored: <span class="tabular-nums">{op.last_undo.restored}</span></li>
         <li>
           Already undone: <span class="tabular-nums">{op.last_undo.already_undone}</span>
         </li>
         <li>
-          Kept, changed since: <span class="tabular-nums"
-            >{op.last_undo.kept_changed}</span
-          >
+          Kept, changed since: <span class="tabular-nums">
+            {op.last_undo.kept_changed}
+          </span>
         </li>
         <li>
-          Kept, test holdout: <span class="tabular-nums">{op.last_undo.kept_holdout}</span
-          >
+          Kept, test holdout: <span class="tabular-nums">
+            {op.last_undo.kept_holdout}
+          </span>
         </li>
         <li>
           Kept, restore class renamed:
@@ -111,9 +112,9 @@
         {r.dry_run ? 'Dry run: nothing has been written' : 'Undo finished'}
       </h3>
       <p class="mt-1 text-meta text-fg-2">
-        Matched <span class="tabular-nums" data-testid="label-op-matched"
-          >{r.matched}</span
-        > items.
+        Matched <span class="tabular-nums" data-testid="label-op-matched">
+          {r.matched}
+        </span> items.
       </p>
       <ul class="mt-2 flex flex-col gap-0.5 text-meta">
         {#each OUTCOMES as [key, label] (key)}
@@ -135,8 +136,10 @@
         type="button"
         class="btn btn-danger"
         data-testid="label-op-confirm"
-        onclick={() => void ctl.confirmUndo()}>Confirm undo</button
+        onclick={() => void ctl.confirmUndo()}
       >
+        Confirm undo
+      </button>
     {:else if op.undoable && ctl.phase !== 'done'}
       <button
         type="button"
@@ -144,14 +147,15 @@
         disabled={busy}
         data-testid="label-op-undo"
         onclick={() => void ctl.startUndo()}
-        >{ctl.phase === 'dry' ? 'Checking…' : 'Undo…'}</button
       >
+        {ctl.phase === 'dry' ? 'Checking…' : 'Undo…'}
+      </button>
     {/if}
     {#if ctl.phase === 'writing'}
       <span class="self-center text-meta text-fg-2" role="status">Undoing…</span>
     {/if}
-    <button type="button" class="btn" disabled={busy} onclick={() => ctl.close()}
-      >Close</button
-    >
+    <button type="button" class="btn" disabled={busy} onclick={() => ctl.close()}>
+      Close
+    </button>
   </div>
 </Modal>

@@ -60,15 +60,15 @@
     <span class="mb-1 block text-meta text-fg-2">Text</span>
     <input
       type="text"
-      class="input w-full max-md:min-h-11"
+      class="input w-full touch:min-h-11"
       bind:value={draft.text}
       maxlength="200"
       autocomplete="off"
       data-testid="subject-text"
     />
-    <span class="mt-1 block text-caption text-fg-3"
-      >Photos where this text was read in the picture.</span
-    >
+    <span class="mt-1 block text-caption text-fg-3">
+      Photos where this text was read in the picture.
+    </span>
   </label>
 {:else if draft.kind === 'date_range'}
   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -76,7 +76,7 @@
       <span class="mb-1 block text-meta text-fg-2">First day</span>
       <input
         type="date"
-        class="input w-full max-md:min-h-11"
+        class="input w-full touch:min-h-11"
         bind:value={draft.from}
         data-testid="subject-from"
       />
@@ -85,7 +85,7 @@
       <span class="mb-1 block text-meta text-fg-2">Last day</span>
       <input
         type="date"
-        class="input w-full max-md:min-h-11"
+        class="input w-full touch:min-h-11"
         bind:value={draft.to}
         data-testid="subject-to"
       />
@@ -117,8 +117,10 @@
           No holidays are listed because no holiday country is set. Choose one in the
           <a
             class="text-accent-text hover:underline"
-            href={resolve(libraryHref('/library/settings') as '/')}>library settings</a
-          >.
+            href={resolve(libraryHref('/library/settings') as '/')}
+          >
+            library settings
+          </a>.
         </p>
       {/snippet}
     </ChoiceField>
@@ -127,17 +129,17 @@
       <label class="block text-body">
         <span class="mb-1 block text-meta text-fg-2">Month</span>
         <select
-          class="select w-full max-md:min-h-11"
+          class="select w-full touch:min-h-11"
           bind:value={draft.month}
           data-testid="subject-month"
         >
           <option value="" disabled>Month</option>
           {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
-            <option value={String(m)}
-              >{new Date(2000, m - 1, 1).toLocaleString(undefined, {
+            <option value={String(m)}>
+              {new Date(2000, m - 1, 1).toLocaleString(undefined, {
                 month: 'long',
-              })}</option
-            >
+              })}
+            </option>
           {/each}
         </select>
       </label>
@@ -147,7 +149,7 @@
           type="number"
           min="1"
           max="31"
-          class="input w-full max-md:min-h-11"
+          class="input w-full touch:min-h-11"
           value={draft.day}
           oninput={(e) => (draft.day = e.currentTarget.value)}
           data-testid="subject-day"
@@ -159,7 +161,7 @@
           type="number"
           min="0"
           max="30"
-          class="input w-full max-md:min-h-11"
+          class="input w-full touch:min-h-11"
           value={draft.span}
           oninput={(e) => (draft.span = e.currentTarget.value)}
           data-testid="subject-span"

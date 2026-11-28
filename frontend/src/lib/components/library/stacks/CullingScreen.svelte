@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
    * Culling: what the library suggests you pick and reject, with the measured value and the limit
-   * behind each suggestion. Nothing is written until you press Apply, which first counts the
+   * behind each suggestion. Nothing is written until you mark them, which first counts the
    * photos it would mark; the write is one operation that Undo takes back. A photo you flagged
    * yourself is never overwritten. The limits and weights open in a drawer.
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -37,18 +38,14 @@
   });
 
   const nothingToApply = $derived(store.counts.pick + store.counts.reject === 0);
-  const number = (n: number | null): string =>
-    n === null
-      ? 'not measured'
-      : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 </script>
 
 <PageShell width="full" data-testid="culling-screen">
   <PageHeader
     title="Culling"
     description={store.status === 'ready' && store.total > 0
-      ? `${pluralTotal(store.total, store.totalCapped, 'photo')} with a suggestion. Nothing changes until you apply.`
-      : undefined}
+      ? `${pluralTotal(store.total, store.totalCapped, 'photo')} with a suggestion. Nothing changes until you mark them.`
+      : 'Photos the library suggests you keep or reject, from how sharp, bright and well framed they are. Nothing changes until you mark them.'}
     describing={store.status === 'loading'}
   >
     {#snippet actions()}
@@ -57,8 +54,10 @@
           icon="settings"
           title="Change the limits and weights culling uses"
           data-testid="culling-settings"
-          onclick={() => (editing = true)}>Culling settings</Button
+          onclick={() => (editing = true)}
         >
+          Culling settings
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -95,10 +94,10 @@
     <div
       class="mb-4 flex flex-wrap items-end gap-3"
       role="group"
-      aria-label="Apply the suggestions"
+      aria-label="Mark the suggestions"
     >
       <Segmented
-        label="Apply"
+        label="Mark"
         showLabel
         value={store.accept}
         options={ACCEPT_OPTIONS.map((o) => ({ ...o }))}
@@ -113,26 +112,30 @@
           loading={store.previewBusy}
           disabled={nothingToApply}
           title={nothingToApply
-            ? 'There is nothing to apply'
-            : 'Count the photos this would mark'}
+            ? 'There is nothing to mark'
+            : 'Count the photos this would mark before anything changes'}
           data-testid="culling-apply"
-          onclick={() => void store.askPreview()}>Apply suggestions</Button
+          onclick={() => void store.askPreview()}
         >
+          Count the photos to mark
+        </Button>
       {:else}
-        <span class="text-body text-fg-1" role="status" data-testid="culling-preview"
-          >This marks {plural(store.preview, 'photo')}. Undo is offered afterwards.</span
-        >
+        <span class="text-body text-fg-1" role="status" data-testid="culling-preview">
+          This marks {plural(store.preview, 'photo')}. Undo is offered afterwards.
+        </span>
         <Button
           variant="primary"
           loading={store.applying}
           disabled={store.preview === 0}
           title={store.preview === 0 ? 'No photo would change' : undefined}
           data-testid="culling-confirm"
-          onclick={() => void store.apply()}>Mark {plural(store.preview, 'photo')}</Button
+          onclick={() => void store.apply()}
         >
-        <Button disabled={store.applying} onclick={() => store.cancelPreview()}
-          >Cancel</Button
-        >
+          Mark {plural(store.preview, 'photo')}
+        </Button>
+        <Button disabled={store.applying} onclick={() => store.cancelPreview()}>
+          Cancel
+        </Button>
       {/if}
     </div>
 
@@ -143,14 +146,14 @@
         description="No photo is below the limits culling uses. Change the limits in Culling settings to see more suggestions."
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-            >Go to Photos</a
-          >
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+            Go to Photos
+          </a>
         {/snippet}
       </EmptyState>
     {:else}
       <ul
-        class="grid grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-4"
+        class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4"
         data-testid="culling-suggestions"
       >
         {#each store.suggestions as s (s.image_id)}
@@ -177,32 +180,29 @@
               />
             </a>
             <div>
-              <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}
-                >{SUGGEST_LABEL[s.suggest] ?? s.suggest}</Chip
-              >
+              <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}>
+                {SUGGEST_LABEL[s.suggest] ?? s.suggest}
+              </Chip>
             </div>
             <ul class="text-meta text-fg-2" data-testid="culling-reasons">
               {#each s.reasons as r (r.label)}
-                <li>
-                  {r.label}{#if r.value !== null || r.threshold !== null}:
-                    <span class="tabular-nums">{number(r.value)}</span
-                    >{#if r.threshold !== null}, limit <span class="tabular-nums"
-                        >{number(r.threshold)}</span
-                      >{/if}{/if}
-                </li>
+                <li>{r.text}</li>
               {/each}
             </ul>
           </li>
         {/each}
       </ul>
       {#if store.nextCursor}
-        <div class="mt-4 flex justify-center">
-          <Button
-            loading={store.moreBusy}
-            onclick={() => void store.more()}
-            data-testid="load-more">Show more suggestions</Button
-          >
-        </div>
+        <ShowMore
+          shown={store.suggestions.length}
+          total={store.total}
+          capped={store.totalCapped}
+          unknown={store.totalUnknown}
+          noun="suggestions"
+          loading={store.moreBusy}
+          testid="load-more"
+          onmore={() => void store.more()}
+        />
       {/if}
     {/if}
   {/if}

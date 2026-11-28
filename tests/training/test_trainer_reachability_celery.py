@@ -81,6 +81,22 @@ async def test_a_consumer_with_its_capabilities_row_is_available(capabilities, m
 
 
 @pytest.mark.asyncio
+async def test_a_card_another_container_numbers_differently_does_not_move_the_order(
+    capabilities, monkeypatch
+) -> None:
+    """A second container sees CARD_A as its card 1: its row sits next to the trainer's, not over it."""
+    sql(
+        capabilities,
+        'INSERT INTO gpu_devices (gpu_uuid, host, nvml_index, name, compute_capability, '
+        'memory_total_mib, hw_jpeg_decoder, driver_version, cuda_version) '
+        "VALUES (%s, 'api-host', 1, 'RTX A6000', '8.6', 49140, false, '580', '13.0')",
+        CARD_A,
+    )
+    _consumers(monkeypatch, f'celery@{HOST}')
+    assert await reach.read_trainer_gpu_order() == [0, 2]
+
+
+@pytest.mark.asyncio
 async def test_a_consumer_on_a_host_without_a_row_is_only_a_warning(
     capabilities, monkeypatch
 ) -> None:

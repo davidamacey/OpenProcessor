@@ -69,3 +69,14 @@ describe('filled button contrast', () => {
     expect(contrast([255, 255, 255], token(name))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('form field outline contrast', () => {
+  it('--color-field-line reaches 3:1 on the page, a card and the field itself (WCAG 1.4.11)', () => {
+    for (const s of ['surface-0', 'surface-1', 'surface-2']) {
+      expect(
+        contrast(token('field-line'), token(s)),
+        `field-line on ${s}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

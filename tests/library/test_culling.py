@@ -275,6 +275,7 @@ async def test_the_list_names_each_photo_its_suggestion_and_its_reasons(
     by_id = {s.image_id: s for s in page.photos}
     blurry = by_id[ids[keys[6]]].reasons[0]
     assert (blurry.label, blurry.value, blurry.threshold) == (BLUR_LABEL, 2.0, 30.0)
+    assert not any(ch.isdigit() for ch in blurry.text)
     assert [r.label for r in by_id[ids[keys[3]]].reasons] == [BLUR_LABEL, COPY_LABEL]
     assert by_id[ids[keys[5]]].reasons[-1].value == 0.6
     assert (page.counts.pick, page.counts.reject, page.next_cursor) == (1, 3, None)

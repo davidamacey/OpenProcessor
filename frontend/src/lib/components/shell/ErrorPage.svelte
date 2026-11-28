@@ -5,6 +5,7 @@
    * dashboard). A 404 is not fixed by reloading; any other failure offers a reload and its
    * details.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
@@ -57,11 +58,11 @@
     </button>
   {/if}
   {#if message}
-    <details class="max-w-xl text-left text-meta text-fg-3">
-      <summary class="cursor-pointer">Details</summary>
+    <Disclosure class="max-w-xl text-left text-meta text-fg-3">
+      {#snippet summary()}Details{/snippet}
       <p class="mt-1 break-words" data-testid="app-error-detail">
         {page.status}: {message}
       </p>
-    </details>
+    </Disclosure>
   {/if}
 </div>

@@ -20,7 +20,7 @@
 # Isolated so neither git nor the clone's history reaches the runtime
 # image. Pinned to an upstream commit (upstream publishes no releases);
 # pass --build-arg SAM3_SHA=<sha> to move the pin deliberately.
-FROM alpine/git:v2.54.0@sha256:ce84fd6a057b4dc5cf5009da2dd832f1c6d096c1984bf50496cf3c256402264d AS sam3-src
+FROM alpine/git:v2.54.1@sha256:29cff25811f790b9f72fc266bf8009a5a911714c0e03c31c47339c50909d9aef AS sam3-src
 
 ARG SAM3_SHA=f1647e8d0c1d280991f4d1b7d974c2704537fe66
 WORKDIR /src

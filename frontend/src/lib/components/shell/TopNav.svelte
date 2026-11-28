@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The app's top bar: 48px, on the nav surface with elevation e2 and a backdrop blur. Left to
+   * The app's top bar: 48px (taller by the 44px finger targets on a touch screen), on the nav surface with elevation e2 and a backdrop blur. Left to
    * right: the menu button (below 768px), the logo, the space switch (Library | Workspace; in the
    * drawer below 768px), the project switcher, the breadcrumb, the
    * grouped nav in the order of the loop (Dashboard | Data | Workspace | Data quality | Model | Settings; a group with several pages is a
@@ -64,8 +64,13 @@
     ),
   );
 
+  // Past two crumbs the earlier ones collapse into one overflow menu, so the parent and the
+  // current page stay whole (WAI-ARIA APG breadcrumb; the usual collapsed-breadcrumb pattern).
+  const hiddenCrumbs = $derived(crumbs.length > 2 ? crumbs.slice(0, -2) : []);
+  const shownCrumbs = $derived(crumbs.length > 2 ? crumbs.slice(-2) : crumbs);
+
   const ITEM =
-    'relative inline-flex h-12 items-center gap-1 px-1.5 text-control whitespace-nowrap lg:px-2 xl:px-3 hover:text-fg-1 after:absolute after:inset-x-1.5 lg:after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full';
+    'relative inline-flex h-12 items-center gap-1 px-1 text-control whitespace-nowrap lg:px-2 xl:px-3 hover:text-fg-1 after:absolute after:inset-x-1 lg:after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full';
   const itemClass = (active: boolean): string =>
     `${ITEM} ${active ? 'text-fg-1 after:bg-accent' : 'text-fg-2 after:bg-transparent'}`;
 
@@ -76,7 +81,7 @@
 </script>
 
 <header
-  class="relative z-40 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
+  class="relative z-40 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
 >
   <div class="md:hidden">
     <Button
@@ -91,7 +96,7 @@
   <div class="flex shrink-0 items-center gap-2 text-body font-semibold tracking-tight">
     <button
       type="button"
-      class="flex shrink-0 items-center justify-center rounded-control border border-line-strong transition-transform duration-150 hover:scale-110 max-md:min-h-11 max-md:min-w-11"
+      class="flex shrink-0 items-center justify-center rounded-control border border-line-strong transition-transform duration-150 hover:scale-110 touch:min-h-11 touch:min-w-11"
       onclick={() => (aboutOpen = true)}
       aria-label="About {appName}"
       title="About {appName}"
@@ -100,8 +105,10 @@
     </button>
     <a
       href={resolve(projectHref('/dashboard'))}
-      class="hidden min-h-6 items-center hover:text-white xl:inline-flex">{appName}</a
+      class="hidden min-h-6 items-center hover:text-white xl:inline-flex"
     >
+      {appName}
+    </a>
   </div>
 
   <div class="shrink-0 max-md:hidden" data-testid="space-switch-bar">
@@ -115,29 +122,53 @@
 
   {#if crumbs.length}
     <nav
-      class="hidden shrink-0 items-center gap-1 text-control whitespace-nowrap lg:flex"
+      class="hidden min-w-0 shrink items-center gap-1 text-control whitespace-nowrap lg:flex"
       aria-label="Breadcrumb"
       data-testid="breadcrumb"
     >
-      {#each crumbs as crumb, i (i)}
-        {#if i > 0}<Icon name="chevron-right" size={14} class="text-fg-3" />{/if}
+      {#if hiddenCrumbs.length}
+        <Menu
+          label="Earlier breadcrumb items"
+          triggerIcon="ellipsis"
+          triggerClass="btn-sm btn-ghost min-h-6 min-w-6 shrink-0 justify-center px-1.5 touch:min-h-11 touch:min-w-11"
+          triggerTestid="breadcrumb-overflow"
+          items={hiddenCrumbs.map((c, k) => ({
+            id: String(k),
+            label: c.label,
+            href: c.href,
+            disabled: !c.href,
+            testid: 'breadcrumb-overflow-item',
+          }))}
+        />
+      {/if}
+      {#each shownCrumbs as crumb, k (k)}
+        {#if k > 0 || hiddenCrumbs.length}<Icon
+            name="chevron-right"
+            size={14}
+            class="shrink-0 text-fg-3"
+          />{/if}
         {#if crumb.href}
           <a
             href={resolve(crumb.href as '/')}
-            class="shrink-0 rounded-chip px-1.5 py-0.5 hover:bg-surface-2 hover:text-fg-1 {i ===
-            crumbs.length - 1
-              ? 'text-fg-1'
+            class="inline-flex min-h-6 min-w-6 items-center truncate rounded-chip px-1.5 py-0.5 touch:min-h-11 hover:bg-surface-2 hover:text-fg-1 {k ===
+            shownCrumbs.length - 1
+              ? 'shrink-0 text-fg-1'
               : 'text-fg-2'}"
-            aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{crumb.label}</a
+            aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
+            title={crumb.label}
           >
+            {crumb.label}
+          </a>
         {:else}
           <span
-            class="max-w-48 truncate px-1.5 {i === crumbs.length - 1
-              ? 'text-fg-1'
+            class="max-w-48 min-w-6 truncate px-1.5 {k === shownCrumbs.length - 1
+              ? 'shrink-0 text-fg-1'
               : 'text-fg-3'}"
-            aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-            >{crumb.label}</span
+            aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
+            title={crumb.label}
           >
+            {crumb.label}
+          </span>
         {/if}
       {/each}
     </nav>
@@ -152,8 +183,10 @@
         <a
           href={resolve(projectHref(`/${only.section}`))}
           class={itemClass(activeGroup === group.id)}
-          aria-current={section === only.section ? 'page' : undefined}>{only.label}</a
+          aria-current={section === only.section ? 'page' : undefined}
         >
+          {only.label}
+        </a>
       {:else}
         <Menu
           label={group.label}
@@ -194,9 +227,6 @@
 <!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
      any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
      inside it to the 48px bar instead of the viewport. -->
-<!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
-     any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
-     inside it to the 48px bar instead of the viewport. -->
 <AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
 
 {#if drawerOpen}
@@ -216,13 +246,15 @@
         {#each group.sections as s (s.section)}
           <a
             href={resolve(projectHref(`/${s.section}`))}
-            class="flex items-center border-l-2 px-4 py-2.5 text-body {section ===
+            class="flex min-h-11 items-center border-l-2 px-4 py-2.5 text-body {section ===
             s.section
               ? 'border-accent bg-accent-soft text-fg-1'
               : 'border-transparent text-fg-2 hover:bg-surface-2 hover:text-fg-1'}"
             aria-current={section === s.section ? 'page' : undefined}
-            onclick={() => (drawerOpen = false)}>{s.label}</a
+            onclick={() => (drawerOpen = false)}
           >
+            {s.label}
+          </a>
         {/each}
       {/each}
     </nav>

@@ -195,7 +195,7 @@
     e.preventDefault();
   }
 
-  const BAR = 'max-md:min-h-11';
+  const BAR = 'touch:min-h-11';
   const favouriteLabel = $derived(
     annotations?.favourite ? ACT_LABELS.unfavourite : ACT_LABELS.favourite,
   );
@@ -250,12 +250,15 @@
         aria-label="Zoom out"
         title={noPhoto ?? 'Zoom out'}
         disabled={!detail || zoom <= MIN}
+        disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
         onclick={() => zoomBy(-STEP)}
       />
       <span
         class="w-12 text-center text-meta text-fg-2 tabular-nums"
-        data-testid="viewer-zoom">{Math.round(zoom * 100)}%</span
+        data-testid="viewer-zoom"
       >
+        {Math.round(zoom * 100)}%
+      </span>
       <Button
         variant="ghost"
         size="sm"
@@ -263,6 +266,7 @@
         aria-label="Zoom in"
         title={noPhoto ?? 'Zoom in'}
         disabled={!detail || zoom >= MAX}
+        disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
         onclick={() => zoomBy(STEP)}
       />
     </div>
@@ -408,8 +412,9 @@
         title="Previous photo ({glyph('library.move_left')} or {glyph(
           'library.viewer_previous',
         )})"
-        class="absolute top-1/2 left-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        class="absolute top-1/2 left-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
         disabled={!viewer.previousId}
+        disabledReason="This is the first photo."
         data-testid="viewer-previous"
         onclick={() => viewer.previousId && onstep(viewer.previousId)}
       />
@@ -420,8 +425,9 @@
         title="Next photo ({glyph('library.move_right')} or {glyph(
           'library.viewer_next',
         )})"
-        class="absolute top-1/2 right-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        class="absolute top-1/2 right-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
         disabled={!viewer.nextId}
+        disabledReason="This is the last photo."
         data-testid="viewer-next"
         onclick={() => viewer.nextId && onstep(viewer.nextId)}
       />

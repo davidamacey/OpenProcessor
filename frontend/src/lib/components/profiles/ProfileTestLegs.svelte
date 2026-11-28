@@ -34,8 +34,10 @@
             : leg.status === 'ok'
               ? 'border-success/40 text-success-text'
               : 'border-line-strong text-fg-2'}"
-          data-testid="test-leg-status">{humanizeId(leg.status)}</span
+          data-testid="test-leg-status"
         >
+          {humanizeId(leg.status)}
+        </span>
         {#if leg.elapsed_ms != null}
           <span class="text-fg-3 tabular-nums">{leg.elapsed_ms} ms</span>
         {/if}
@@ -70,9 +72,9 @@
                 <td class="py-0.5 pr-3">{candidateLabel(leg.leg, c.candidate_index)}</td>
                 <td class="py-0.5 pr-3 text-right tabular-nums">{num(c.score)}</td>
                 <td class="py-0.5 pr-3">{c.selected ? 'yes' : 'no'}</td>
-                <td class="py-0.5 pr-3"
-                  >{c.drop_reason ? humanizeId(c.drop_reason) : ''}</td
-                >
+                <td class="py-0.5 pr-3">
+                  {c.drop_reason ? humanizeId(c.drop_reason) : ''}
+                </td>
                 <td class="py-0.5 pr-3 text-right tabular-nums">{num(c.mask_iou)}</td>
                 <td class="py-0.5 text-fg-2"><code>{c.detector ?? '—'}</code></td>
               </tr>

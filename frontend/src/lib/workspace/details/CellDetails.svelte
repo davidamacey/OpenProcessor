@@ -67,8 +67,10 @@
           type="button"
           class="btn"
           data-testid="cell-show"
-          onclick={() => ctl.showCell(cell, target.id)}>Show in {target.label}</button
+          onclick={() => ctl.showCell(cell, target.id)}
         >
+          Show in {target.label}
+        </button>
       {/if}
       <button type="button" class="btn" onclick={() => ctl.clearCell()}>Close</button>
     </div>

@@ -7,7 +7,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { datasetsAvailability } from '$lib/datasets/datasetsAvailability.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { projectHref } from '$lib/projectPaths';
   import type { Crop } from '$lib/types';
 
@@ -40,8 +40,9 @@
         <a
           class="text-accent-text underline hover:text-accent-text"
           href={resolve(projectHref(`/ingest/imports/${encodeURIComponent(id)}`))}
-          ><code>{id}</code></a
         >
+          <code>{id}</code>
+        </a>
       {:else}
         <code>{id}</code>
       {/if}
@@ -51,7 +52,7 @@
 {#if crop.imported_at}
   <dt class="text-fg-3">Imported</dt>
   <dd class="text-fg-2 tabular-nums" title={crop.imported_at} data-testid="import-at">
-    {formatTimestamp(crop.imported_at)}
+    {formatInstant(crop.imported_at)}
   </dd>
 {/if}
 {#if crop.proposed_by_import}
@@ -76,8 +77,9 @@
     {#each chain as step, i (i)}
       <span
         class="rounded border border-line-strong bg-surface-2/60 px-1 text-caption text-fg-2"
-        >{step}</span
       >
+        {step}
+      </span>
     {/each}
   </dd>
 {/if}

@@ -5,10 +5,15 @@
    * (what it would restore, what it would keep, the conflicts) before it
    * offers Confirm. Every figure is served.
    */
+  import { resolve } from '$app/paths';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { onMount } from 'svelte';
   import LabelOpDialog from '$lib/components/labelOps/LabelOpDialog.svelte';
   import LabelOpsList from '$lib/components/labelOps/LabelOpsList.svelte';
   import { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
+  import { formatCount } from '$lib/format/count';
+  import { projectHref } from '$lib/projectPaths';
 
   const ctl = new LabelOpsController();
 
@@ -20,22 +25,20 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <header class="flex flex-wrap items-center gap-3">
-    <h2 class="text-title font-semibold text-fg-1">Label history</h2>
-    <span class="grow"></span>
-    <button
-      type="button"
-      class="btn"
-      disabled={ctl.loading}
-      onclick={() => void ctl.load()}>Refresh</button
-    >
+  <header class="flex justify-end">
+    <Button icon="refresh-cw" disabled={ctl.loading} onclick={() => void ctl.load()}>
+      Refresh
+    </Button>
   </header>
-  <p class="text-meta text-fg-2">
-    Labels and moves recorded for this project, single or bulk. An undo restores only the
-    items still carrying the operation's label; anything edited since, in the test holdout
-    or whose restore class was renamed is kept as it is.
-    {#if ctl.retention != null && ctl.singleRetention != null}The newest {ctl.retention} bulk
-      operations and the newest {ctl.singleRetention} single labels are kept.{/if}
+  <p class="max-w-3xl text-meta text-fg-2">
+    Labels and moves recorded for this project, one at a time or in bulk. Undoing one puts
+    back only the items that still carry its label. An item is left as it is when someone
+    changed it since, when it is in the test set (crops kept back for testing), or when
+    the class it would go back to was renamed.
+    {#if ctl.retention != null && ctl.singleRetention != null}The newest {formatCount(
+        ctl.retention,
+      )} bulk operations and the newest {formatCount(ctl.singleRetention)} single labels are
+      kept.{/if}
   </p>
 
   {#if ctl.loading && ctl.items.length === 0 && !ctl.loadError}
@@ -45,14 +48,22 @@
       <p class="text-danger-text" role="alert" data-testid="label-ops-error">
         {ctl.loadError}
       </p>
-      <button type="button" class="btn w-fit" onclick={() => void ctl.load()}
-        >Retry</button
-      >
+      <button type="button" class="btn w-fit" onclick={() => void ctl.load()}>
+        Retry
+      </button>
     </section>
   {:else if ctl.items.length === 0}
-    <section class="surface p-6 text-body text-fg-2" data-testid="label-ops-empty">
-      No label operations recorded yet. A bulk label or move from a cluster shows up here.
-    </section>
+    <div data-testid="label-ops-empty">
+      <EmptyState
+        icon="rotate-ccw"
+        title="No label operations yet"
+        description="A bulk label or move from a cluster shows up here, and can be undone from here."
+      >
+        {#snippet action()}
+          <a class="btn" href={resolve(projectHref('/workspace'))}>Start labelling</a>
+        {/snippet}
+      </EmptyState>
+    </div>
   {:else}
     <LabelOpsList items={ctl.items} onopen={(id) => ctl.open(id)} />
     {#if ctl.olderError}
@@ -71,8 +82,9 @@
         disabled={ctl.loadingOlder}
         data-testid="label-ops-older"
         onclick={() => void ctl.loadOlder()}
-        >{ctl.loadingOlder ? 'Loading…' : 'Load older'}</button
       >
+        {ctl.loadingOlder ? 'Loading…' : 'Load older'}
+      </button>
     {:else}
       <p data-testid="label-ops-end" class="text-meta text-fg-3 self-center">
         No older operations.

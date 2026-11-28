@@ -212,7 +212,7 @@ describe('TrainingSetSection', () => {
       });
     const { onchanged } = await render();
     const undo = q('[data-testid="training-set-undo"]') as HTMLButtonElement;
-    expect(undo.disabled).toBe(true);
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
 
     q('[data-testid="training-set-act-in"]')!.click();
     await tick();
@@ -224,7 +224,7 @@ describe('TrainingSetSection', () => {
     await tick();
     flushSync();
     expect(onchanged).toHaveBeenCalled();
-    expect(undo.disabled).toBe(false);
+    expect(undo.getAttribute('aria-disabled')).toBeNull();
 
     undoStore.recordLabelOp('other-screen-op', []);
     onchanged.mockClear();
@@ -237,7 +237,7 @@ describe('TrainingSetSection', () => {
     expect(undoLabelOpToEnd).toHaveBeenCalledWith('op-1', false);
     expect(undoStore.stack.map((e) => e.op_id)).toEqual(['other-screen-op']);
     expect(onchanged).toHaveBeenCalled();
-    expect(undo.disabled).toBe(true);
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('Undo goes off when another screen already undid the entry', async () => {
@@ -260,9 +260,9 @@ describe('TrainingSetSection', () => {
     await tick();
     flushSync();
     const undo = q('[data-testid="training-set-undo"]') as HTMLButtonElement;
-    expect(undo.disabled).toBe(false);
+    expect(undo.getAttribute('aria-disabled')).toBeNull();
     undoStore.clear();
     flushSync();
-    expect(undo.disabled).toBe(true);
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
   });
 });

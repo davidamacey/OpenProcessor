@@ -22,7 +22,7 @@ describe('the words store', () => {
     await words.ensure();
     expect(api.getIdentityTextWords).toHaveBeenCalledTimes(1);
     expect(words.ready).toBe(true);
-    expect(words.mode('raw').label).toBe('Store the text');
+    expect(words.mode('raw').label).toBe('Keep the text');
     expect(words.match('fragment').label).toBe('Contains');
     expect(words.tier('partial').help).toBe('Some characters are uncertain.');
     expect(words.offSentence).toBe(WORDS_FIXTURE.off_sentence);

@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from src.config.env import env_choice, env_float, env_int, env_optional_str, env_path, env_str
 from src.core.logging import get_logger
+from src.domain.display_names import endpoint_display_name
 from src.services.labeling.vlm_endpoint_body import (
     FIELD_RANGES,
     JsonMode,
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ENV_ENDPOINT_NAME = 'env'
+ENV_DESCRIPTION = 'The VLM this installation was set up with.'
 ENV_KEY_REF = 'env:OP_VLM_API_KEY'
 SECRET_REF_RE = re.compile(r'^secret:([a-z0-9_]{1,64})$')
 _SECRET_SLUG_RE = re.compile(r'^[a-z0-9_]{1,64}$')
@@ -80,7 +82,7 @@ LOCALITY_LABELS: dict[str, str] = {
     'external': 'Outside this deployment',
     'unknown': 'Unknown (treated as outside)',
 }
-SOURCE_LABELS: dict[str, str] = {'env': 'Built in (environment)', 'stored': 'Saved'}
+SOURCE_LABELS: dict[str, str] = {'env': 'Built in', 'stored': 'Saved'}
 CATALOG_STATUS_LABELS: dict[str, str] = {
     'tested': 'Tested',
     'to_verify': 'Unverified (experimental)',
@@ -143,6 +145,11 @@ class VlmEndpoint:
         if self.revision is None:
             return f'{self.name}@{_sha12(self.body.model_dump())}'
         return f'{self.name}@{self.revision}'
+
+    @property
+    def display_name(self) -> str:
+        """The name a person reads; ``name`` is the id the registry and the URLs use."""
+        return endpoint_display_name(self.name, built_in=self.source == 'env')
 
     @property
     def model_id(self) -> str:
@@ -332,7 +339,7 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
         body=body,
         etag=f'vlm:env:{_sha12(body.model_dump())}',
         last_probe=probe,
-        description='From OP_VLM_URL / OP_VLM_MODEL',
+        description=ENV_DESCRIPTION,
     )
 
 
@@ -563,6 +570,7 @@ async def resolve_vlm_source(
 
 __all__ = [
     'CATALOG_STATUS_LABELS',
+    'ENV_DESCRIPTION',
     'ENV_ENDPOINT_NAME',
     'ENV_KEY_REF',
     'LOCALITY_LABELS',

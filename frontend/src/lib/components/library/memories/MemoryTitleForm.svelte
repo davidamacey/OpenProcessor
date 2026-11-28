@@ -70,8 +70,9 @@
       maxlength="200"
       data-testid="memory-subtitle"
     />
-    <span class="mt-1 block text-caption text-fg-3">Optional. Shown under the title.</span
-    >
+    <span class="mt-1 block text-caption text-fg-3">
+      Optional. Shown under the title.
+    </span>
   </label>
   {#if error}
     <p class="text-body text-danger-text" role="alert" data-testid="title-error">
@@ -80,11 +81,13 @@
   {/if}
   <div>
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       type="submit"
       loading={busy}
       disabled={!changed || title.trim() === ''}
-      data-testid="title-save">Save title</Button
+      data-testid="title-save"
     >
+      Save title
+    </Button>
   </div>
 </form>

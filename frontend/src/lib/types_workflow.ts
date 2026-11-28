@@ -18,10 +18,18 @@ export type WorkflowStepId =
   | 'review_disagreements'
   | 'audit';
 
+/** The screen a step's `detail` names: `text` is those words, the rest is the link. */
+export interface DetailLink {
+  text: string;
+  section: string;
+  query?: string | null;
+}
+
 export interface WorkflowStep {
   id: WorkflowStepId;
   label: string;
   detail: string;
+  detail_link?: DetailLink | null;
   done: boolean;
   /** A project sub-path: `ingest`, `classes`, `workspace`, `quality/audit`, ... */
   section: string;

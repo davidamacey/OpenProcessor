@@ -165,11 +165,14 @@
       class="min-w-0 text-fg-1"
       class:text-danger-text={!!ws.summary.error}
       aria-live="polite"
-      data-testid="bulk-summary">{text}</span
+      data-testid="bulk-summary"
     >
+      {text}
+    </span>
     {#if count !== null}
-      <span class="text-fg-3 tabular-nums" data-testid="bulk-count">{count} selected</span
-      >
+      <span class="text-fg-3 tabular-nums" data-testid="bulk-count">
+        {count} selected
+      </span>
     {/if}
     {#if ws.pendingSelectAll}
       <button

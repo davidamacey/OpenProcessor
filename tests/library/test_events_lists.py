@@ -65,9 +65,9 @@ def test_the_list_is_newest_first_with_counts_covers_and_served_titles(w: People
     assert {c.photo_count for c in page.events} == {12}
     assert all(c.cover_url and c.cover_url.endswith('/thumbnail') for c in page.events)
     assert [c.title for c in page.events] == [
-        'Saturday 27 June 2026',
-        'Saturday 20 June 2026',
-        'Saturday 13 June 2026',
+        'Saturday, June 27, 2026',
+        'Saturday, June 20, 2026',
+        'Saturday, June 13, 2026',
     ]
     assert {c.kind for c in page.events} == {'event'}
 
@@ -106,4 +106,30 @@ def test_the_detail_has_a_chapter_for_each_day_and_404_for_unknown(w: PeopleWorl
     for bad in (str(uuid.uuid4()), 'nope'):
         with pytest.raises(RequestRejectedError) as raised:
             one(bad)
+        assert raised.value.status_code == 404
+
+
+def test_the_photos_of_an_event_are_paged_by_the_served_cursor_and_404_for_unknown(
+    w: PeopleWorld,
+) -> None:
+    card = _list(w).events[0]
+
+    def photos(event_id: str, cursor: str | None = None, limit: int = 5) -> Any:
+        with w.bound():
+            return w.run(
+                lambda s: event_lists.list_event_photos(
+                    s, w.project, event_id, cursor=cursor, limit=limit
+                )
+            )
+
+    first = photos(card.event_id)
+    second = photos(card.event_id, first.next_cursor)
+    third = photos(card.event_id, second.next_cursor)
+    assert (first.bucket, first.total, first.total_capped) == ('', 12, False)
+    served = [p.image_id for p in [*first.photos, *second.photos, *third.photos]]
+    assert len(served) == len(set(served)) == card.photo_count
+    assert third.next_cursor is None
+    for bad in (str(uuid.uuid4()), 'nope'):
+        with pytest.raises(RequestRejectedError) as raised:
+            photos(bad)
         assert raised.value.status_code == 404

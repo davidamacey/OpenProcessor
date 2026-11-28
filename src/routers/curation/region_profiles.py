@@ -16,6 +16,7 @@ from fastapi import Query
 from src.config import get_curation_config
 from src.core.db_session import DbSessionDep
 from src.core.wire_json import WireJSONResponse
+from src.domain.display_names import model_display_name, pack_display_name
 from src.routers.curation._api_error import (
     active_conflict_error,
     api_error,
@@ -98,6 +99,7 @@ def _to_doc(record: ProfileRecord, *, validation: Any = None) -> RegionProfileDo
     profile = _decode_or_none(record.name, record.body)
     return RegionProfileDoc(
         name=record.name,
+        profile_display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -122,6 +124,7 @@ def _to_summary(record: ProfileRecord) -> RegionProfileSummary:
     profile = _decode_or_none(record.name, record.body)
     return RegionProfileSummary(
         name=record.name,
+        profile_display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -132,6 +135,9 @@ def _to_summary(record: ProfileRecord) -> RegionProfileSummary:
         text_reader=profile.text_reader if profile else 'none',
         reads_text=profile.reads_text if profile else False,
         detector_model=profile.detector_model if profile else '',
+        detector_display_name=model_display_name(profile.detector_model)
+        if profile and profile.detector_model
+        else '',
         segmenter_text_prompt=profile.segmenter_text_prompt if profile else '',
         parent_classes=sorted(profile.parent_classes) if profile else [],
         max_regions_per_item=profile.max_regions_per_item if profile else 1,

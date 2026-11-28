@@ -47,11 +47,14 @@ def test_the_list_shows_every_rule_with_its_served_counts_and_level(stub, page, 
     ana = _row(page, 'Ana')
     expect(ana.get_by_test_id('rule-counts')).to_have_text('412 photos left out 3 to review')
     expect(ana).to_contain_text('Hide')
+    expect(ana.locator('img')).to_have_count(1)
+    expect(ana.get_by_role('checkbox', name='Leave out photos of Ana')).to_be_checked()
+    expect(_row(page, 'bicycle').locator('img')).to_have_count(0)
     expect(ana.get_by_role('link', name='Review 3 photos')).to_be_visible()
     freedom = _row(page, 'Freedom Day')
     expect(freedom).to_contain_text('Off')
     expect(freedom.get_by_test_id('rule-counts')).to_contain_text('4 not processed yet')
-    expect(freedom.get_by_role('link', name='Review')).to_have_count(0)
+    expect(freedom.get_by_test_id('rule-review-link')).to_have_count(0)
 
 
 def test_turning_a_rule_off_writes_against_its_revision_and_undo_turns_it_on(stub, page, app_url):
@@ -330,7 +333,7 @@ def test_a_photo_covered_by_rules_carries_a_notice_and_a_section_in_its_panel(st
             {
                 'rule_id': 'rule-003',
                 'level': 'block',
-                'reason_label': '1 June 2019 to 30 June 2019',
+                'reason_label': 'June 1, 2019 to June 30, 2019',
             },
         ],
     )
@@ -338,7 +341,7 @@ def test_a_photo_covered_by_rules_carries_a_notice_and_a_section_in_its_panel(st
         page, app_url, f'{LIBRARY_URL}/photo/{photo_id("2024-12", 2)}?info=1', ready='photo-viewer'
     )
     banner = page.get_by_test_id('excluded-banner')
-    expect(banner).to_contain_text('Ana (hide); 1 June 2019 to 30 June 2019 (block)')
+    expect(banner).to_contain_text('Ana (hide); June 1, 2019 to June 30, 2019 (block)')
     expect(banner.get_by_role('link', name='See the rules')).to_have_attribute(
         'href', EXCLUSIONS_URL
     )

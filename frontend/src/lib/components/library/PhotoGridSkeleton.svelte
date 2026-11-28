@@ -39,8 +39,9 @@
           <span
             class="block bg-surface-1 px-2 py-1 text-meta"
             data-testid="grid-skeleton-caption"
-            ><span class="inline-block h-3 w-16 rounded-chip bg-surface-2"></span></span
           >
+            <span class="inline-block h-3 w-16 rounded-chip bg-surface-2"></span>
+          </span>
         </li>
       {/each}
     </ul>
@@ -53,9 +54,9 @@
       {#each Array.from({ length: TILES }, (_, i) => i) as i (i)}
         <li class="flex flex-col gap-2" data-testid="grid-skeleton-tile">
           <div class="aspect-square w-full rounded-card bg-surface-2"></div>
-          <span class="block text-body" data-testid="grid-skeleton-caption"
-            ><span class="inline-block h-3.5 w-16 rounded-chip bg-surface-2"></span></span
-          >
+          <span class="block text-body" data-testid="grid-skeleton-caption">
+            <span class="inline-block h-3.5 w-16 rounded-chip bg-surface-2"></span>
+          </span>
         </li>
       {/each}
     </ul>

@@ -6,6 +6,7 @@
    */
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -63,6 +64,7 @@
   let busy = $state(false);
   let grouping = $state(false);
 
+  const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
   // The empty state carries the one grouping act itself, so the status line beside the title
   // is not shown then.
@@ -130,11 +132,11 @@
   }
 </script>
 
-<PageShell width="wide" data-testid="people-screen">
+<PageShell data-testid="people-screen">
   <PageHeader
     title="People"
     description={list.status === 'ready' && list.total > 0
-      ? `${total} ${list.total === 1 && !list.totalCapped ? 'person' : 'people'}`
+      ? `${total} ${list.total === 1 && !list.totalCapped ? 'person' : 'people'}${hasUnnamed ? '. Open a person and give them a name, starting with the one in the most photos.' : ''}`
       : undefined}
   >
     {#snippet actions()}
@@ -145,8 +147,9 @@
           title={selecting ? 'Stop selecting people' : 'Select people to merge or hide'}
           data-testid="people-select"
           onclick={() => (selecting ? finish() : (selecting = true))}
-          >{selecting ? 'Done' : 'Select'}</Button
         >
+          {selecting ? 'Done' : 'Select'}
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -195,9 +198,9 @@
       description="Show everyone to see all the people found in your photos."
     >
       {#snippet action()}
-        <Button variant="primary" onclick={() => (filter = DEFAULT_PEOPLE_FILTER)}
-          >Show everyone</Button
-        >
+        <Button variant="primary" onclick={() => (filter = DEFAULT_PEOPLE_FILTER)}>
+          Show everyone
+        </Button>
       {/snippet}
     </EmptyState>
   {:else if list.items.length === 0}
@@ -207,9 +210,9 @@
       description="Faces in your photos are grouped into people. Group them now to see who is in your library."
     >
       {#snippet action()}
-        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}
-          >Group new faces</Button
-        >
+        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}>
+          Group new faces
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}
@@ -238,13 +241,16 @@
       </p>
     {/if}
     {#if list.nextCursor !== null}
-      <div class="mt-6 flex justify-center">
-        <Button
-          loading={list.moreBusy}
-          data-testid="people-more"
-          onclick={() => void list.more()}>Show more people</Button
-        >
-      </div>
+      <ShowMore
+        shown={list.items.length}
+        total={list.total}
+        capped={list.totalCapped}
+        unknown={list.totalUnknown}
+        noun="people"
+        loading={list.moreBusy}
+        testid="people-more"
+        onmore={() => void list.more()}
+      />
     {/if}
   {/if}
 </PageShell>

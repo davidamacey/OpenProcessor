@@ -178,9 +178,19 @@ def make_suggestions(n: int) -> list[dict[str, Any]]:
                 'alt': f'Photo cull-{i:03d}',
                 'suggest': 'reject' if reject else 'pick',
                 'reasons': [
-                    {'label': 'Blurry', 'value': 0.12 + i / 200, 'threshold': 0.3}
+                    {
+                        'label': 'Blurry',
+                        'text': 'Blurry: it is less sharp than your culling limit allows',
+                        'value': 0.12 + i / 200,
+                        'threshold': 0.3,
+                    }
                     if reject
-                    else {'label': 'Sharpest of its stack', 'value': None, 'threshold': None}
+                    else {
+                        'label': 'Sharpest of its stack',
+                        'text': 'Sharpest of its stack',
+                        'value': None,
+                        'threshold': None,
+                    }
                 ],
             }
         )

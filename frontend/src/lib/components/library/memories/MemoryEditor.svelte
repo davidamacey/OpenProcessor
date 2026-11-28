@@ -108,12 +108,14 @@
       <Button
         size="sm"
         icon="plus"
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         disabled={locked}
         title={locked ? lockedWhy : undefined}
         onclick={onaddphotos}
-        data-testid="memory-add-photos">Add photos</Button
+        data-testid="memory-add-photos"
       >
+        Add photos
+      </Button>
     {/snippet}
     <ShotOrder
       timeline={draft}
@@ -154,20 +156,24 @@
   {/if}
   <div class="flex flex-wrap gap-2">
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="primary"
       loading={busy}
       disabled={!dirty}
       title={dirty ? undefined : 'Change the order or the music first'}
       onclick={() => void save()}
-      data-testid="slideshow-save">Save slideshow</Button
+      data-testid="slideshow-save"
     >
+      Save slideshow
+    </Button>
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="ghost"
       disabled={!dirty || busy}
       onclick={() => ondraft(served.timeline)}
-      data-testid="slideshow-discard">Discard changes</Button
+      data-testid="slideshow-discard"
     >
+      Discard changes
+    </Button>
   </div>
 </div>

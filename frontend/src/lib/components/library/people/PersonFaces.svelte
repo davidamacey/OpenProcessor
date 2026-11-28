@@ -163,9 +163,9 @@
       >
         {#snippet action()}
           {#if shown !== 'all'}
-            <Button variant="primary" onclick={() => (shown = 'all')}
-              >Show all faces</Button
-            >
+            <Button variant="primary" onclick={() => (shown = 'all')}>
+              Show all faces
+            </Button>
           {:else if person.suggested_count > 0}
             <a
               class="btn btn-primary"
@@ -175,8 +175,9 @@
                 ) as '/',
               )}
               data-testid="faces-empty-review"
-              >Review {plural(person.suggested_count, 'suggestion')}</a
             >
+              Review {plural(person.suggested_count, 'suggestion')}
+            </a>
           {/if}
         {/snippet}
       </EmptyState>

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections_stub import serve_collections
 from encoder_stub import serve_encoder
 from fixtures.wire import library_model
-from stub_data import LIBRARY_PREFIX, serve_library
+from stub_data import LIBRARY_PREFIX, serve_library, tile
 from stub_places_search import suggestions
 
 
@@ -183,9 +183,15 @@ def event_detail(card: dict[str, Any], **over: Any) -> dict[str, Any]:
                 library_model(
                     'EventChapter',
                     start_local=card['start_local'],
+                    end_local=card['start_local'][:11] + '12:00:00',
+                    photo_count=card['photo_count'] - 5,
+                ),
+                library_model(
+                    'EventChapter',
+                    start_local=card['start_local'][:11] + '14:00:00',
                     end_local=card['end_local'],
-                    photo_count=card['photo_count'],
-                )
+                    photo_count=5,
+                ),
             ],
             'meanings': [library_model('EventMeaning')],
             **over,
@@ -227,6 +233,7 @@ class CalendarData:
     candidates: list[dict[str, Any]] = field(default_factory=list)
     dismissed: list[str | None] = field(default_factory=list)
     google_client_configured: bool = True
+    one_stretch: set[str] = field(default_factory=set)  # event ids that are a single chapter
     browser_hint: str = 'loopback'
     next_account: int = 1
     uploads: list[str] = field(default_factory=list)
@@ -560,7 +567,22 @@ def _serve_events(stub: Any, data: CalendarData) -> None:
 
     def detail(_request: Any, match: Any) -> Any:
         card = next(e for e in data.events if e['event_id'] == match['id'])
-        return event_detail(card, **data.extras.get(card['event_id'], {}))
+        detail_ = event_detail(card, **data.extras.get(card['event_id'], {}))
+        if card['event_id'] in data.one_stretch:
+            detail_['chapters'] = detail_['chapters'][:1]
+        return detail_
+
+    def event_photos(_request: Any, match: Any) -> Any:
+        card = next(e for e in data.events if e['event_id'] == match['id'])
+        return library_model(
+            'TimelinePhotos',
+            bucket='',
+            photos=[tile('2026-06', i, 'June') for i in range(card['photo_count'])],
+            total=card['photo_count'],
+            total_capped=False,
+            total_unknown=False,
+            next_cursor=None,
+        )
 
     def patch(request: Any, match: Any) -> Any:
         body = request.post_data_json
@@ -573,6 +595,7 @@ def _serve_events(stub: Any, data: CalendarData) -> None:
 
     stub.on('PATCH', r'/library/events/(?P<id>[^/]+)$', patch)
     stub.on('GET', r'/library/events$', listing)
+    stub.on('GET', r'/library/events/(?P<id>[^/]+)/photos$', event_photos)
     stub.on('GET', r'/library/events/(?P<id>[^/]+)$', detail)
     stub.on(
         'POST',

@@ -5,6 +5,6 @@
 # - certifi >=2026.10.18 clears GHSA-6q48-6c7w-9gw2, a CRITICAL the release gate fails on.
 starlette==1.10.0
 anyio==4.16.0
-certifi==2026.10.23
-filelock==4.2.9
+certifi==2026.11.20
+filelock==4.3.2
 packaging==26.2  # nvidia-dali (used by the GPU decode) requires packaging<=26.2

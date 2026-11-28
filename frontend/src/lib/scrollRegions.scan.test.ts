@@ -49,3 +49,21 @@ describe('named scroll regions', () => {
     expect(loose).toEqual([]);
   });
 });
+
+// A text or JSON dump never scrolls as a bare `<pre>`: it is a `ScrollRegion`, which is named and
+// focusable (a list of sentences goes in one too; a list of links or buttons has its own tab stops).
+describe('scrollers that hold text', () => {
+  it('are not bare <pre> boxes', () => {
+    const root = new URL('.', import.meta.url).pathname.replace(/\/lib\/$/, '/');
+    const bare = svelteFiles(root).flatMap((file) =>
+      (
+        readFileSync(file, 'utf8').match(
+          /<pre\b[^<>]*\boverflow-(?:x-|y-)?auto\b[^<>]*>/g,
+        ) ?? []
+      )
+        .filter((tag) => !OWN_KEYS.test(tag) && !/\btabindex="0"/.test(tag))
+        .map((tag) => `${file.slice(root.length)}: ${tag.replace(/\s+/g, ' ')}`),
+    );
+    expect(bare).toEqual([]);
+  });
+});

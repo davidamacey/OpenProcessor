@@ -16,7 +16,14 @@ from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_create import Event, Events, EventsQuery, EventsRebuildRequest
+from src.schemas.curation.library_create import (
+    Event,
+    EventPhotosQuery,
+    Events,
+    EventsQuery,
+    EventsRebuildRequest,
+)
+from src.schemas.curation.library_organise import TimelinePhotos
 from src.schemas.curation.library_today import EventPatch
 from src.services.curation.list_cursor import CursorError
 from src.services.jobs.service import start_job
@@ -77,3 +84,22 @@ async def patch_library_event(session: DbSessionDep, event_id: str, body: EventP
         return await event_lists.patch_event(session, current_project_id(), event_id, body)
     except RevisionConflictError as exc:
         raise revision_conflict_error(event_id, exc.actual) from exc
+
+
+@router.get(
+    '/library/events/{event_id}/photos',
+    response_model=TimelinePhotos,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_library_event_photos(
+    session: DbSessionDep, event_id: str, q: Annotated[EventPhotosQuery, Query()]
+) -> TimelinePhotos:
+    """The visible photos of one event or trip, paged by the served cursor (404 for an unknown
+    one). `bucket` is empty: it is one list."""
+    try:
+        return await event_lists.list_event_photos(
+            session, current_project_id(), event_id, cursor=q.cursor, limit=q.limit
+        )
+    except CursorError as exc:
+        raise _bad_request(exc) from exc

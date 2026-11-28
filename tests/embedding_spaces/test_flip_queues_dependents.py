@@ -1,4 +1,4 @@
-"""A flip queues the cluster refresh and the near-duplicate re-score for its target."""
+"""A flip queues the cluster refresh, the near-duplicate re-score and the meanings build for its target."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fixtures.job_rows import sql
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
+from src.services.embedding_spaces import dependents
 from src.services.embedding_spaces.dependents import queue_dependents
 from src.services.embedding_spaces.flip import promote
 from tests.embedding_spaces._seed import make_project
@@ -41,9 +42,19 @@ async def test_an_item_flip_queues_cluster_and_near_dup(
     assert kinds_of(pg, project) == ['cluster_run', 'near_dup_score']
 
 
-async def test_a_frame_flip_queues_only_near_dup(pg, pg_env, catalog, job_env, producer, wakes):
+async def test_a_frame_flip_queues_near_dup_and_meanings(
+    pg, pg_env, catalog, job_env, producer, wakes, monkeypatch
+):
     project, _ = make_project(pg_env.conninfo('super'))
-    assert await _flip(project, Target.FRAME) == ['near_dup_score']
+    started: list[Any] = []
+
+    async def start_build(session, project_id, photo_ids):
+        started.append((project_id, photo_ids))
+        return 'job'
+
+    monkeypatch.setattr(dependents, 'start_meanings_build', start_build)
+    assert await _flip(project, Target.FRAME) == ['near_dup_score', 'library_meanings_build']
+    assert started == [(project, None)]
 
 
 async def test_a_flip_with_no_dependents_queues_nothing(

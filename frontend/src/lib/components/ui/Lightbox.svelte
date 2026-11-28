@@ -70,9 +70,9 @@
       disabled={zoom <= MIN}
       onclick={() => (zoom = Math.max(MIN, zoom - STEP))}
     />
-    <span class="w-12 text-center text-meta text-fg-2" data-testid="lightbox-zoom"
-      >{Math.round(zoom * 100)}%</span
-    >
+    <span class="w-12 text-center text-meta text-fg-2" data-testid="lightbox-zoom">
+      {Math.round(zoom * 100)}%
+    </span>
     <Button
       variant="ghost"
       size="sm"

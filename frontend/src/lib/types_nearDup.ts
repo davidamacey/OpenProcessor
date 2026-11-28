@@ -189,6 +189,7 @@ export interface NearDupProfileBody {
 export interface NearDupProfileDoc {
   kind: string;
   name: string;
+  display_name: string;
   revision: number;
   description: string;
   body: NearDupProfileBody;

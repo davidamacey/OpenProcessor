@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyId from '$components/ui/CopyId.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { onMount, onDestroy } from 'svelte';
   import { getModelsStatus, unloadModel } from '$lib/api_models';
@@ -17,9 +18,8 @@
   import { toastStore } from '$stores/toast.svelte';
   import { isInstalled, modelStatusPill } from '$lib/modelStatus';
   import { resolve } from '$app/paths';
-  import { projectHref } from '$lib/projectPaths';
-  import { vlmAvailability, vlmStatusLabels } from '$lib/vlm/vlmAvailability.svelte';
-  import { vlmRowStatusPill } from '$lib/vlm/vlmStatusPill';
+  import { projectHref, type ProjectSubPath } from '$lib/projectPaths';
+  import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import type { StatusPill } from '$lib/modelStatus';
   import type { ModelInfo } from '$lib/types_models';
   import ModelSharingInfo from '$components/models/ModelSharingInfo.svelte';
@@ -68,13 +68,7 @@
     }
   }
 
-  /** A VLM row's status is the endpoint's own, named by the served
-   *  labels; every other row keeps the Triton pill. */
-  function pill(m: ModelInfo): StatusPill {
-    return m.kind === 'vlm'
-      ? vlmRowStatusPill(m, vlmStatusLabels.status)
-      : modelStatusPill(m);
-  }
+  const pill = (m: ModelInfo): StatusPill => modelStatusPill(m);
 
   onMount(() => {
     void vlmAvailability.init();
@@ -162,7 +156,7 @@
 <PageShell>
   <PageHeader
     title="Models"
-    description="Inference services that drive the labeling pipeline. Locally-hosted models run on the GPU box; each registered VLM endpoint is listed as its own row, and which one a project uses is chosen on Settings → Models. Models other projects shared with this one are listed too, with how their classes map onto this project's classes. Auto-refreshes every 15 seconds."
+    description="The models that drive labelling. Each labelling-model (VLM) endpoint has its own row; a project's choice is made on Models and VLM in Settings. Models shared by other projects are listed with how their classes map onto this project's. This page refreshes every 15 seconds."
   >
     {#snippet actions()}
       <div
@@ -195,45 +189,46 @@
         <li class="rounded-md border border-line bg-surface-1 p-4">
           <div class="mb-2 flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2
-                  class="min-w-0 break-words text-title font-semibold text-white"
-                  title={m.friendly_name}
-                >
-                  {m.friendly_name}
-                </h2>
-                <span
-                  class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {pill(
-                    m,
-                  ).className}"
-                  title={pill(m).title}
-                  data-testid="model-status-pill"
-                >
-                  {pill(m).label}
-                </span>
-              </div>
-              <p class="mt-1 truncate text-meta text-fg-3" title={m.name}>
-                <code>{m.name}{m.version ? ` (v${m.version})` : ''}</code>
-              </p>
-            </div>
-            <span
-              class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
-              title="Service kind"
-            >
-              {m.kind}
-            </span>
-            {#if m.kind === 'vlm' && m.active}
-              <!-- Served: this registered endpoint is the project's active one. -->
-              <span
-                class="rounded border border-success-line bg-success-soft px-2 py-0.5 text-caption text-success-text"
-                data-testid="model-vlm-active"
-                title={m.active_in?.length
-                  ? `Active in ${m.active_in.join(', ')}`
-                  : 'Active'}
+              <h2
+                class="min-w-0 break-words text-title font-semibold text-white"
+                title={m.friendly_name}
               >
-                active
+                {m.friendly_name}
+              </h2>
+              <CopyId
+                what="Model id"
+                value="{m.name}{m.version ? ` (v${m.version})` : ''}"
+              />
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <span
+                class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {pill(
+                  m,
+                ).className}"
+                title={pill(m).title}
+                data-testid="model-status-pill"
+              >
+                {pill(m).label}
               </span>
-            {/if}
+              <span
+                class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
+                title="Service kind"
+              >
+                {m.kind}
+              </span>
+              {#if m.kind === 'vlm' && m.active}
+                <!-- Served: this registered endpoint is the project's active one. -->
+                <span
+                  class="rounded border border-success-line bg-success-soft px-2 py-0.5 text-caption text-success-text"
+                  data-testid="model-vlm-active"
+                  title={m.active_in?.length
+                    ? `Active in ${m.active_in.join(', ')}`
+                    : 'Active'}
+                >
+                  active
+                </span>
+              {/if}
+            </div>
           </div>
 
           <p class="mb-3 text-body text-fg-2">{m.role}</p>
@@ -298,6 +293,21 @@
             </p>
           {/if}
 
+          {#if m.next_step}
+            <p class="mt-3 text-meta text-fg-2" data-testid="model-next-step">
+              {m.next_step}
+              {#if m.next_step_path}
+                <a
+                  class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
+                  href={resolve(projectHref(m.next_step_path as ProjectSubPath))}
+                  data-testid="model-next-step-link"
+                >
+                  Open Models and VLM
+                </a>
+              {/if}
+            </p>
+          {/if}
+
           {#if m.job_id}
             <p class="mt-3 truncate text-caption text-fg-3" title={m.job_id}>
               promoted from job <code>{m.job_id}</code>
@@ -307,10 +317,12 @@
           {#if m.kind === 'vlm' && vlmAvailability.available === true}
             <p class="mt-3 text-meta">
               <a
-                class="text-accent-text hover:underline"
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                 href={resolve(projectHref('/settings/models'))}
-                data-testid="model-vlm-manage">Manage on Settings → Models</a
+                data-testid="model-vlm-manage"
               >
+                Manage in Models and VLM settings
+              </a>
             </p>
           {/if}
 

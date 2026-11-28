@@ -292,7 +292,7 @@ class PhotoTile(LibraryResponse):
         favourite=False,
         pick='none',
         badges=['location', 'raw'],
-        alt='Photo of 14 June 2019 in Lisbon',
+        alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
         stack_size=None,
     )
 

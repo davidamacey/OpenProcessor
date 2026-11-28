@@ -44,11 +44,14 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Embedding spaces">
+  <PageHeader
+    title="Embedding spaces"
+    description="A space is one set of vectors for a target made by one encoder version. A project always has a primary space; register a candidate to build another, then promote it when the server allows."
+  >
     {#snippet actions()}
-      <button type="button" class="btn btn-sm" onclick={() => void st.load()}
-        >Refresh</button
-      >
+      <button type="button" class="btn btn-sm" onclick={() => void st.load()}>
+        Refresh
+      </button>
       <button
         type="button"
         class="btn btn-sm btn-primary"
@@ -56,16 +59,13 @@
         onclick={() => {
           st.clearRefusal();
           registering = true;
-        }}>Register a space</button
+        }}
       >
+        Register a space
+      </button>
       <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
   </PageHeader>
-  <p class="text-body text-fg-2">
-    A space is one set of vectors for a target made by one encoder version. A project
-    always has a primary space; register a candidate to build another, then promote it
-    when the server allows.
-  </p>
 
   {#if st.loadError && !st.spaces}
     <p class="text-body text-danger-text" data-testid="space-load-error">
@@ -81,6 +81,7 @@
         <EmbeddingSpacesTable
           state={st}
           target={t}
+          targetLabel={rows[0]!.target_label}
           spaces={rows}
           onaction={(action, space) => {
             st.clearRefusal();
@@ -126,7 +127,7 @@
     space={acting.space}
     ondone={(action, space) => {
       acting = null;
-      toastStore.success(`${DONE[action]}: ${space.space_key}`);
+      toastStore.success(`${DONE[action]}: ${space.display_name}`);
     }}
     oncancel={() => (acting = null)}
   />

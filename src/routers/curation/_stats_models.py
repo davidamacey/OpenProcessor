@@ -106,11 +106,13 @@ __all__ = ['DatasetStatsResponse']
 class ClassStatsRow(BaseModel):
     class_id: int
     class_name: str
+    display_name: str = Field(description='The name to show; `class_name` is the id.')
     count: int
     validated_count: int
     trainable: int = Field(description='Validated minus holdout minus human-excluded crops.')
     trainable_gap: int = Field(description='Shortfall against the per-class minimum, floored at 0.')
     adequacy: Literal['block', 'warn', 'ok']
+    adequacy_label: str = Field(description='Words for `adequacy`: too few, borderline or enough.')
     aug_target: int
     aug_gap: int
     test_count: int = Field(description='Frozen test-holdout crops of the class.')

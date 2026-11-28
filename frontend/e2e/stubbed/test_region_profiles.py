@@ -126,6 +126,11 @@ VOCABULARY: dict[str, Any] = {
         _model('item_detector_base'),
     ],
     'segmenters': [],
+    'segmenter_status': {
+        'configured': True,
+        'reachable': True,
+        'message': 'The segmenter is ready.',
+    },
     'vlm': {'active': {'name': 'env', 'revision': None}, 'endpoints': []},
     'ocr': {
         'available': False,
@@ -149,6 +154,7 @@ VOCABULARY: dict[str, Any] = {
 def doc(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'name': 'widget_tag',
+        'profile_display_name': 'Widget tag',
         'source': 'stored',
         'read_only': False,
         'revision': 3,
@@ -194,6 +200,7 @@ LIST: dict[str, Any] = {
     'profiles': [
         {
             'name': 'env_tags',
+            'profile_display_name': 'Env tags',
             'source': 'env',
             'read_only': True,
             'revision': None,
@@ -204,6 +211,7 @@ LIST: dict[str, Any] = {
             'text_reader': 'ocr',
             'reads_text': True,
             'detector_model': 'tag_detector_v1',
+            'detector_display_name': 'Tag detector v1',
             'segmenter_text_prompt': '',
             'parent_classes': ['widget'],
             'max_regions_per_item': 1,
@@ -212,6 +220,7 @@ LIST: dict[str, Any] = {
         },
         {
             'name': 'widget_tag',
+            'profile_display_name': 'Widget tag',
             'source': 'stored',
             'read_only': False,
             'revision': 3,
@@ -222,6 +231,7 @@ LIST: dict[str, Any] = {
             'text_reader': 'none',
             'reads_text': False,
             'detector_model': '',
+            'detector_display_name': '',
             'segmenter_text_prompt': 'tag',
             'parent_classes': ['widget', 'gadget'],
             'max_regions_per_item': 4,
@@ -603,7 +613,9 @@ def test_rollback_and_turn_off_from_the_list(stub, page, app_url):
         'widget_tag r2', timeout=ACTION_TIMEOUT_MS
     )
     expect(
-        page.locator('[data-name="widget_tag"]').get_by_test_id('profile-active-chip')
+        page.get_by_test_id('profile-row')
+        .filter(has_text='Widget tag')
+        .get_by_test_id('profile-active-chip')
     ).to_contain_text('active r2')
 
     page.get_by_role('button', name='Roll back to env_tags').click()
@@ -621,7 +633,7 @@ def test_rollback_and_turn_off_from_the_list(stub, page, app_url):
         deactivations
     )
     expect(page.get_by_test_id('active-ref')).to_have_text(
-        'off: region detection is off', timeout=ACTION_TIMEOUT_MS
+        'Region detection is off', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('active-deactivate')).to_have_count(0)
 

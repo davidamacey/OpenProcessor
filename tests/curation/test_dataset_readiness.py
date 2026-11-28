@@ -176,7 +176,7 @@ def test_machine_labels_are_counted_per_class_worst_first() -> None:
     assert (check.severity, check.count) == ('warn', 792)
     assert [(r.class_name, r.count) for r in check.classes] == [('car', 412), ('person', 380)]
     assert check.message.startswith('792 machine labels are not checked (car 412, person 380)')
-    assert 'Check machine labels' in check.message
+    assert 'Use the link to check them' in check.message
 
 
 @pytest.mark.parametrize(
@@ -211,6 +211,17 @@ def test_stale_near_duplicate_groups_warn_and_current_ones_do_not() -> None:
     assert (stale.severity, stale.count) == ('warn', 1)
     assert 'image: pending' in stale.message
     assert _check(build_readiness(_facts()), 'near_duplicates').severity == 'ok'
+
+
+def test_stale_phrases_say_each_reason_once_for_every_level_it_holds() -> None:
+    both = dr.stale_phrases([('image', ['no_run']), ('item', ['no_run'])])
+    assert both == ['the photo and object groups have never been built']
+    mixed = dr.stale_phrases([('image', ['pending']), ('item', ['no_run', 'pending'])])
+    assert mixed == [
+        'the photo and object groups have items not grouped yet',
+        'the object groups have never been built',
+    ]
+    assert dr.stale_phrases([('image', []), ('item', [])]) == []
 
 
 @pytest.mark.parametrize(('n', 'severity'), [(0, 'ok'), (31, 'warn')])

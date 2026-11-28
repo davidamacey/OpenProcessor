@@ -48,13 +48,16 @@
       />
     {/if}
     {#if event.kind === 'trip'}
-      <span class="absolute top-2 left-2"
-        ><Badge>{wordsOf(EVENT_KIND_LABELS, event.kind)}</Badge></span
-      >
+      <span class="absolute top-2 left-2">
+        <Badge>{wordsOf(EVENT_KIND_LABELS, event.kind)}</Badge>
+      </span>
     {/if}
   </div>
   <div class="min-w-0">
-    <p class="truncate text-body font-medium text-fg-1" title={event.title}>
+    <p
+      class="line-clamp-2 text-body font-medium break-words text-fg-1"
+      title={event.title}
+    >
       {event.title}
     </p>
     <p class="text-meta text-fg-2">{formatSpan(event.start_local, event.end_local)}</p>
@@ -67,12 +70,12 @@
     {#if event.calendar_match}
       <p class="mt-1 flex min-w-0 items-center gap-1 text-meta text-fg-2">
         <Icon name="calendar" size={14} />
-        <span class="truncate" title={event.calendar_match.summary}
-          >{event.calendar_match.summary}</span
-        >
-        <Badge tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}
-          >{wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}</Badge
-        >
+        <span class="truncate" title={event.calendar_match.summary}>
+          {event.calendar_match.summary}
+        </span>
+        <Badge tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}>
+          {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
+        </Badge>
       </p>
     {/if}
   </div>

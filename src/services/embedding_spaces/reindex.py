@@ -201,16 +201,26 @@ async def _begin(
     ctx: JobContext, params: EmbeddingReindexParams, row: repo.SpaceRow, index: ReindexIndex
 ) -> repo.SpaceRow:
     """``pending``/``failed`` -> ``building``; a ``building`` space is a redelivery or a restart,
-    and a ``ready`` one is only valid for a ``backfill``."""
+    and a ``ready`` one is only valid for a ``backfill``.
+
+    A full build starts from an empty table (a revived space or a half-filled one may hold rows of
+    a past fill): the worker, which holds the vector role, makes the table and empties it here, so
+    the API never opens that role."""
     assert ctx.project_id is not None
     if row.status in (Status.PENDING, Status.FAILED):
+
+        async def prepare(moved: repo.SpaceRow) -> None:
+            await index.prepare(moved)
+            if params.mode is ReindexMode.BUILD:
+                await index.clear(moved)
+
         async with async_session_factory()() as session:
             return await spaces.begin_build(
                 session,
                 ctx.project_id,
                 target=params.target,
                 key=params.space_key,
-                prepare=index.prepare,
+                prepare=prepare,
                 job_id=ctx.job_id,
             )
     if row.status is Status.BUILDING or (

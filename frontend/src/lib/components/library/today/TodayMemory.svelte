@@ -21,7 +21,7 @@
   href={resolve(
     libraryHref(`/library/memories/${encodeURIComponent(memory.memory_id)}`) as '/',
   )}
-  class="group flex min-w-0 items-center gap-3 rounded-card focus-visible:outline-offset-2 max-md:min-h-11"
+  class="group flex min-w-0 items-center gap-3 rounded-card focus-visible:outline-offset-2 touch:min-h-11"
   onclick={() => onopen(memory.memory_id)}
   data-testid="today-memory"
   data-memory-id={memory.memory_id}

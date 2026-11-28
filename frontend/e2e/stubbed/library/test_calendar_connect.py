@@ -4,6 +4,8 @@ matches to review, disconnecting, and the return from Google on the root page.""
 
 from __future__ import annotations
 
+import re
+
 from calendar_stub import (
     GOOGLE_AUTH_HOST,
     GOOGLE_ID,
@@ -136,6 +138,14 @@ def test_without_the_google_client_the_screen_says_so_and_ics_still_works(stub, 
     expect(connect).to_have_attribute('title', 'Google sign-in is not set up on this server')
     expect(page.get_by_test_id('google-not-configured')).to_contain_text('ICS')
     expect(page.get_by_test_id('add-ics')).to_be_enabled()
+
+
+def test_the_primary_act_is_the_one_that_works(stub, page, app_url):
+    serve_calendar(stub, google_client_configured=False)
+    _open(page, app_url)
+    expect(page.get_by_test_id('add-ics')).to_have_class(re.compile(r'btn-primary'))
+    expect(page.get_by_test_id('connect-google')).not_to_have_class(re.compile(r'btn-primary'))
+    expect(page.locator('.btn-primary')).to_have_count(1)
 
 
 def test_an_ics_file_is_added_with_a_press_and_a_link_too(stub, page, app_url):

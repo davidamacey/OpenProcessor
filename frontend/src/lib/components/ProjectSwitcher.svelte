@@ -67,6 +67,15 @@
   let root = $state<HTMLDivElement | null>(null);
 
   const current = $derived(projectsStore.current);
+
+  // The kind chip shows only below md (the space switch beside the button names the kind from
+  // there up), so the button's name carries the kind for everyone else. It starts with the
+  // visible text (kind, then name) so the name contains the label (WCAG 2.5.3).
+  const triggerLabel = $derived(
+    current
+      ? `${KIND_WORD[kindOf(current)]} ${current.display_name}, switch project`
+      : 'Switch project',
+  );
   const picker = new ProjectPickerController();
   let filterInput = $state<HTMLInputElement | null>(null);
   onDestroy(() => picker.dispose());
@@ -174,57 +183,73 @@
 
 <svelte:window onpointerdown={onWindowPointer} />
 
-<div class="relative min-w-0 shrink" bind:this={root} data-testid="project-switcher">
+<!-- Below sm the menu is as wide as the top bar (the nearest positioned ancestor), not hung from the
+     button, which sits 100 px in and pushed the page 30 px sideways. -->
+<div
+  class="relative min-w-24 shrink max-sm:static"
+  bind:this={root}
+  data-testid="project-switcher"
+>
   <button
     type="button"
-    class="flex max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong max-md:min-h-11"
+    class="flex w-full max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong touch:min-h-11"
     aria-haspopup="listbox"
     aria-expanded={open}
     title="Switch project"
+    aria-label={triggerLabel}
     data-testid="project-switcher-trigger"
     onclick={toggle}
     onkeydown={onKeydown}
   >
     {#if current}
-      <span class="shrink-0 md:max-lg:hidden" data-testid="project-switcher-kind">
+      <span class="shrink-0 max-sm:hidden md:hidden" data-testid="project-switcher-kind">
         <Chip
           icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
-          title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip
+          title={KIND_TITLE[kindOf(current)]}
         >
+          {KIND_WORD[kindOf(current)]}
+        </Chip>
       </span>
     {/if}
     <span
       class="truncate"
       title={current?.display_name}
-      data-testid="project-switcher-current">{current?.display_name ?? '—'}</span
+      data-testid="project-switcher-current"
     >
+      {current?.display_name ?? '—'}
+    </span>
     {#if current && current.status !== 'active'}
       <span
         class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
         data-testid="project-switcher-status"
-        >{projectsStore.statusLabel(current.status)}</span
       >
+        {projectsStore.statusLabel(current.status)}
+      </span>
     {/if}
     {#if paused}
       <span
         class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
         title={pausedTitle}
-        data-testid="project-switcher-paused">paused</span
+        data-testid="project-switcher-paused"
       >
+        paused
+      </span>
     {/if}
     {#if customKeys}
       <span
         class="shrink-0 rounded bg-surface-2 px-1 text-caption text-fg-2"
         title="This project's keyboard shortcuts differ from the defaults"
-        data-testid="project-switcher-custom-keys">custom keys</span
+        data-testid="project-switcher-custom-keys"
       >
+        custom keys
+      </span>
     {/if}
     <Icon name="chevron-down" size={14} class="text-fg-3" />
   </button>
 
   {#if open}
     <div
-      class="absolute left-0 top-full z-60 mt-1 w-72 max-w-[calc(100vw-1rem)] rounded border border-line-strong bg-surface-1 shadow-xl"
+      class="absolute left-0 top-full z-60 mt-1 w-72 max-w-[calc(100vw-1rem)] rounded border max-sm:left-2 max-sm:right-2 max-sm:w-auto max-sm:max-w-none border-line-strong bg-surface-1 shadow-xl"
       role="presentation"
       data-testid="project-switcher-menu"
       onkeydown={onKeydown}
@@ -232,7 +257,7 @@
       <input
         bind:this={filterInput}
         type="text"
-        class="block w-full rounded-t border-b border-line-strong bg-surface-0 px-3 py-1.5 text-body text-fg-1 placeholder:text-fg-3 focus:outline-none"
+        class="block w-full rounded-t border-b border-line-strong bg-surface-0 px-3 py-1.5 touch:min-h-11 text-body text-fg-1 placeholder:text-fg-3 focus:outline-none"
         placeholder="Find a project…"
         role="combobox"
         aria-label="Find a project"
@@ -260,10 +285,12 @@
           {#each picker.recents as r (r.slug)}
             <button
               type="button"
-              class="block w-full truncate px-3 py-1 text-left text-body text-fg-2 hover:bg-surface-2"
+              class="block w-full truncate px-3 py-1 text-left text-body text-fg-2 touch:min-h-11 hover:bg-surface-2"
               data-testid="project-recent-{r.slug}"
-              onclick={() => choose(r.slug)}>{r.display_name}</button
+              onclick={() => choose(r.slug)}
             >
+              {r.display_name}
+            </button>
           {/each}
         {/if}
         {#each groups as g (g.kind)}
@@ -285,7 +312,7 @@
                 role="option"
                 tabindex="-1"
                 aria-selected={i === picker.active}
-                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body {i ===
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body touch:min-h-11 {i ===
                 picker.active
                   ? 'bg-surface-2'
                   : ''} {p.slug === current?.slug ? 'text-white' : 'text-fg-2'}"
@@ -311,8 +338,9 @@
                 {#if p.status !== 'active'}
                   <span
                     class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
-                    >{projectsStore.statusLabel(p.status)}</span
                   >
+                    {projectsStore.statusLabel(p.status)}
+                  </span>
                 {/if}
                 {#if p.slug === current?.slug}
                   <span class="shrink-0 text-meta text-fg-3">current</span>
@@ -332,11 +360,13 @@
           <Button
             size="sm"
             variant="ghost"
-            class="w-full justify-start max-md:min-h-11"
+            class="w-full justify-start touch:min-h-11"
             title="Show photo libraries and workspaces together"
             data-testid="project-switcher-show-all"
-            onclick={() => picker.showAll()}>Show all projects</Button
+            onclick={() => picker.showAll()}
           >
+            Show all projects
+          </Button>
         </div>
       {/if}
       {#if picker.projects.length > 0}
@@ -351,8 +381,10 @@
               class="rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:border-fg-3"
               disabled={picker.loading}
               data-testid="project-switcher-more-button"
-              onclick={() => void picker.more()}>Show more</button
+              onclick={() => void picker.more()}
             >
+              Show more
+            </button>
           {/if}
         </div>
       {/if}
@@ -361,8 +393,10 @@
         href={resolve('/projects')}
         class="block px-3 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-white"
         data-testid="project-switcher-manage"
-        onclick={() => (open = false)}>Manage projects…</a
+        onclick={() => (open = false)}
       >
+        Manage projects…
+      </a>
     </div>
   {/if}
 </div>

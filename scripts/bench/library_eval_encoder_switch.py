@@ -3,10 +3,11 @@
 The gate switches the install's encoder itself (the installer re-run, the re-embed; see ``core_encoder_check.py``
 for the core routes). This tool is called around that switch:
 
-    library_eval_encoder_switch.py --api URL --project SLUG prepare --state FILE --source-dir DIR [--api-folder PATH]
+    library_eval_encoder_switch.py --api URL --project SLUG prepare --profile NAME --state FILE --source-dir DIR [--api-folder PATH]
     library_eval_encoder_switch.py --api URL --project SLUG verify  --state FILE [--expect promoted|blocked]
 
-``prepare`` (before the switch) edits the class of one box of the library (``PUT /crops/{crop_id}/label``, a
+``prepare`` (before the switch) activates the stored region profile ``--profile`` on the workspace (unless it is
+already active), then edits the class of one box of the library (``PUT /crops/{crop_id}/label``, a
 class other than its own), records the edit in ``--state``, writes one unreadable ``.jpg`` into ``--source-dir`` and runs
 the library's folder source whose ``folder`` is ``--api-folder`` (default ``--source-dir``; the path the API sees)
 through ``POST /ingest/sources/{id}/run``. It fails when that run reports no unreadable or failed file.
@@ -150,6 +151,19 @@ def _classes(api: Reader) -> list[dict[str, Any]]:
     return list(api.get('/classes')['classes'])
 
 
+def activate_profile(api: Any, name: str) -> None:
+    """Activate the stored region profile ``name`` on the workspace unless it is already active; a box
+    edit needs an active profile (``PUT /region_profiles/{name}/activate``, optimistic on the old one)."""
+    current = api.get('/region_profiles/active')
+    active = current['active'] if current.get('source') == 'stored' else None
+    if active is not None and active['name'] == name:
+        return
+    api.post(
+        f'/region_profiles/{name}/activate',
+        {'revision': api.get(f'/region_profiles/{name}')['revision'], 'expected_active': active},
+    )
+
+
 def prepare_edit(api: Any) -> dict[str, Any]:
     """Move one box to another class by the label route and return what was set."""
     rows = list(paged(api, '/regions', 'items', limit=LOOKUP_PAGE, max_pages=3))
@@ -192,7 +206,8 @@ def find_row(api: Reader, record: Mapping[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def run_prepare(api: Any, state: Path, source_dir: Path, api_folder: str) -> int:
+def run_prepare(api: Any, state: Path, source_dir: Path, api_folder: str, profile: str) -> int:
+    activate_profile(api, profile)
     record = prepare_edit(api)
     (source_dir / UNREADABLE_NAME).write_bytes(UNREADABLE_BYTES)
     run = scan_run(api, api_folder)
@@ -231,6 +246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     prep = sub.add_parser('prepare')
     prep.add_argument('--state', type=Path, required=True)
     prep.add_argument('--source-dir', type=Path, required=True)
+    prep.add_argument('--profile', required=True, help='stored region profile to activate first')
     prep.add_argument('--api-folder', help='the folder as the API sees it (default: --source-dir)')
     ver = sub.add_parser('verify')
     ver.add_argument('--state', type=Path, required=True)
@@ -240,7 +256,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.cmd == 'prepare':
             return run_prepare(
-                api, args.state, args.source_dir, args.api_folder or str(args.source_dir)
+                api,
+                args.state,
+                args.source_dir,
+                args.api_folder or str(args.source_dir),
+                args.profile,
             )
         return run_verify(api, args.state, args.expect)
     except PreconditionError as exc:

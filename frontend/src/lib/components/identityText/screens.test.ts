@@ -86,9 +86,9 @@ describe('the privacy mode', () => {
       expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
     );
     const radios = [...el.querySelectorAll('[role=radio]')].map((r) => words(r));
-    expect(radios).toEqual(['Off', 'Store the text']);
+    expect(radios).toEqual(['Do not keep text', 'Keep the text']);
     expect(el.querySelector('[data-testid=privacy-effective]')!.textContent).toBe(
-      'Store the text',
+      'Keep the text',
     );
     expect(el.querySelector('[data-testid=privacy-retention]')).not.toBeNull();
   });
@@ -120,10 +120,10 @@ describe('the privacy mode', () => {
       expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
     );
     const raw = [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(
-      (r) => words(r) === 'Store the text',
+      (r) => words(r) === 'Keep the text',
     )!;
     expect(raw.disabled).toBe(true);
-    expect(raw.title).toBe('This deployment allows at most: Off');
+    expect(raw.title).toBe('This installation allows at most: Do not keep text');
   });
 
   it('saves a changed mode against the revision on screen and says what happened', async () => {
@@ -140,7 +140,7 @@ describe('the privacy mode', () => {
       expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
     );
     [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')]
-      .find((r) => words(r) === 'Off')!
+      .find((r) => words(r) === 'Do not keep text')!
       .click();
     flushSync();
     el.querySelector<HTMLButtonElement>(
@@ -166,7 +166,7 @@ describe('the privacy mode', () => {
       expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
     );
     [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')]
-      .find((r) => words(r) === 'Off')!
+      .find((r) => words(r) === 'Do not keep text')!
       .click();
     flushSync();
     el.querySelector<HTMLButtonElement>(

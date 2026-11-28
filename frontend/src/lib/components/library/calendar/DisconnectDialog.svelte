@@ -60,9 +60,10 @@
     reads it from the start.
   </p>
   <fieldset class="mb-3 flex flex-col gap-2" disabled={busy}>
-    <legend class="mb-1 text-meta text-fg-2">What happens to what was already read</legend
-    >
-    <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+    <legend class="mb-1 text-meta text-fg-2">
+      What happens to what was already read
+    </legend>
+    <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
       <input
         type="radio"
         name="purge"
@@ -72,12 +73,12 @@
       />
       <span>
         Keep what was already stored
-        <span class="block text-meta text-fg-3"
-          >The events stay as a snapshot. Only the connection is removed.</span
-        >
+        <span class="block text-meta text-fg-3">
+          The events stay as a snapshot. Only the connection is removed.
+        </span>
       </span>
     </label>
-    <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+    <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
       <input
         type="radio"
         name="purge"
@@ -106,7 +107,9 @@
       variant="danger"
       loading={busy}
       data-testid="disconnect-confirm"
-      onclick={() => void disconnect()}>Disconnect</Button
+      onclick={() => void disconnect()}
     >
+      Disconnect
+    </Button>
   </div>
 </Modal>

@@ -9,7 +9,7 @@
   import AssistLoopBudgetEdit from '$components/assistLoop/AssistLoopBudgetEdit.svelte';
   import { formatCount } from '$lib/format/count';
   import { formatDuration } from '$lib/format/duration';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { LoopPoolBudget } from '$lib/types_assistLoop';
 
   interface Props {
@@ -62,9 +62,9 @@
   <div class="flex flex-col gap-1" data-testid="loop-pool-{name.toLowerCase()}">
     <div class="flex justify-between gap-2">
       <span class="text-fg-2">{name} crops</span>
-      <span class="text-fg-1 tabular-nums"
-        >{formatCount(b.crops_spent)} / {formatCount(b.max_crops)}</span
-      >
+      <span class="text-fg-1 tabular-nums">
+        {formatCount(b.crops_spent)} / {formatCount(b.max_crops)}
+      </span>
     </div>
     <div
       class="h-1.5 rounded bg-surface-2"
@@ -81,8 +81,9 @@
     </div>
     <div class="flex justify-between gap-2 text-fg-3">
       <span>{formatCount(b.crops_reserved)} in flight</span>
-      <span>{formatCount(b.requests_spent)} / {formatCount(b.max_requests)} requests</span
-      >
+      <span>
+        {formatCount(b.requests_spent)} / {formatCount(b.max_requests)} requests
+      </span>
     </div>
   </div>
 {/snippet}
@@ -100,26 +101,24 @@
       <p class="text-body text-fg-1" role="status" data-testid="loop-status">
         {STATUS_TEXT[loop.status] ?? loop.status}
         {#if loop.status === 'paused' && loop.pause_reason}
-          <span class="text-fg-2"
-            >: {PAUSE_TEXT[loop.pause_reason] ?? loop.pause_reason}</span
-          >
+          <span class="text-fg-2">
+            : {PAUSE_TEXT[loop.pause_reason] ?? loop.pause_reason}
+          </span>
         {:else if loop.stop_reason}
-          <span class="text-fg-2"
-            >: {STOP_TEXT[loop.stop_reason] ?? loop.stop_reason}</span
-          >
+          <span class="text-fg-2">
+            : {STOP_TEXT[loop.stop_reason] ?? loop.stop_reason}
+          </span>
         {/if}
       </p>
-      <span class="text-fg-3 tabular-nums" title={loop.created_at ?? ''}
-        ><code>{loop.loop_id}</code> · {formatTimestamp(
-          loop.started_at ?? loop.created_at,
-        )}</span
-      >
+      <span class="text-fg-3 tabular-nums" title={loop.created_at ?? ''}>
+        <code>{loop.loop_id}</code> · {formatInstant(loop.started_at ?? loop.created_at)}
+      </span>
       {#if control}
         <div class="ml-auto flex flex-wrap items-center gap-2">
           {#if control.state === 'pausing'}
-            <span class="text-fg-2" data-testid="loop-pausing"
-              >Pausing at the next cluster</span
-            >
+            <span class="text-fg-2" data-testid="loop-pausing">
+              Pausing at the next cluster
+            </span>
           {/if}
           {#if control.can_pause}
             <button
@@ -165,10 +164,10 @@
               Resume the loop
             </button>
           {:else if control.resume_blocked_reason}
-            <span class="text-warn-text" data-testid="loop-resume-blocked"
-              >{BLOCKED_TEXT[control.resume_blocked_reason] ??
-                control.resume_blocked_reason}</span
-            >
+            <span class="text-warn-text" data-testid="loop-resume-blocked">
+              {BLOCKED_TEXT[control.resume_blocked_reason] ??
+                control.resume_blocked_reason}
+            </span>
           {/if}
         </div>
       {/if}
@@ -191,9 +190,9 @@
         {/if}
         <div class="flex flex-col gap-1">
           <span class="text-fg-2">Time</span>
-          <span class="text-fg-1 tabular-nums" data-testid="loop-wall"
-            >{formatDuration(loop.budget.wall_s)} used</span
-          >
+          <span class="text-fg-1 tabular-nums" data-testid="loop-wall">
+            {formatDuration(loop.budget.wall_s)} used
+          </span>
         </div>
       </div>
     {/if}
@@ -241,9 +240,9 @@
 
     {#if loop.levels.length > 0}
       <table class="w-full text-left" data-testid="loop-levels">
-        <caption class="mb-1 text-left text-body font-medium text-fg-1"
-          >Progress by level</caption
-        >
+        <caption class="mb-1 text-left text-body font-medium text-fg-1">
+          Progress by level
+        </caption>
         <thead class="text-fg-3">
           <tr>
             <th scope="col" class="pr-3 font-normal">Level</th>
@@ -284,9 +283,9 @@
           </p>
         {:else}
           <p class="text-fg-2">
-            <span data-testid="loop-audit-status"
-              >{loop.audit.status.replace('_', ' ')}</span
-            >:
+            <span data-testid="loop-audit-status">
+              {loop.audit.status.replace('_', ' ')}
+            </span>:
             {formatCount(loop.audit.agreed)} of {formatCount(loop.audit.sampled)} sampled labels
             agreed
             {#if loop.audit.agreement !== null}

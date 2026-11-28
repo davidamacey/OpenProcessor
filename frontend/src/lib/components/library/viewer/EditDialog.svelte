@@ -123,15 +123,17 @@
   </div>
 
   <div class="mt-4 flex justify-end gap-2">
-    <Button class="max-md:min-h-11" onclick={onclose} disabled={busy}>Cancel</Button>
+    <Button class="touch:min-h-11" onclick={onclose} disabled={busy}>Cancel</Button>
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="primary"
       loading={busy}
       disabled={!canApply}
       title={reason}
       data-testid="edit-apply"
-      onclick={onapply}>{applyLabel}</Button
+      onclick={onapply}
     >
+      {applyLabel}
+    </Button>
   </div>
 </Modal>

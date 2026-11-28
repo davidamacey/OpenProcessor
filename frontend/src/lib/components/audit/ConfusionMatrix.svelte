@@ -38,7 +38,7 @@
   {#if rows.length === 0}
     <p class="text-body text-fg-3">No audited crops yet.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="text-left text-meta">
         <thead class="text-fg-3">
           <tr>
@@ -53,8 +53,9 @@
             <tr class="border-t border-line">
               <th
                 class="sticky left-0 bg-surface-1 py-1.5 pr-3 font-medium whitespace-nowrap text-fg-1"
-                >{r}</th
               >
+                {r}
+              </th>
               {#each cols as c (c)}
                 {@const n = confusion[r]?.[c] ?? 0}
                 <td
@@ -69,8 +70,10 @@
                     <a
                       class="text-accent-text hover:underline"
                       href={resolve(cellHref(r, c) as '/')}
-                      title="Open these crops in Detections">{n}</a
+                      title="Open these crops in Detections"
                     >
+                      {n}
+                    </a>
                   {:else}{n}{/if}
                 </td>
               {/each}

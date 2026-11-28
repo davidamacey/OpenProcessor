@@ -1,10 +1,12 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Served combine issues (`CombineIssue`): severity, the served message,
    * the project it concerns, the code (humanized only as a title; the id
    * stays visible) and the `detail` object in a disclosure. Nothing here
    * decides whether an issue blocks; `ok` on the preview does.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { CombineIssue } from '$lib/types_combine';
 
   interface Props {
@@ -31,22 +33,23 @@
       >
         <span class="font-semibold">{severity}</span>
         {#if i.project}
-          <code class="ml-1 rounded bg-surface-2 px-1 text-caption text-fg-2"
-            >{i.project}</code
-          >
+          <code class="ml-1 rounded bg-surface-2 px-1 text-caption text-fg-2">
+            {i.project}
+          </code>
         {/if}
         <span class="ml-1">{i.message}</span>
         <code class="ml-1 text-caption text-fg-3">{i.code}</code>
         {#if i.detail && Object.keys(i.detail).length > 0}
-          <details class="mt-1">
-            <summary class="cursor-pointer text-caption opacity-80">detail</summary>
-            <pre
-              class="mt-1 max-h-40 overflow-auto rounded bg-surface-0/60 p-1 text-caption text-fg-2">{JSON.stringify(
-                i.detail,
-                null,
-                2,
-              )}</pre>
-          </details>
+          <Disclosure class="mt-1" summaryClass="text-caption opacity-80">
+            {#snippet summary()}detail{/snippet}
+            <ScrollRegion
+              tag="pre"
+              label="Issue detail"
+              class="mt-1 max-h-40 overflow-auto rounded bg-surface-0/60 p-1 text-caption text-fg-2"
+            >
+              {JSON.stringify(i.detail, null, 2)}
+            </ScrollRegion>
+          </Disclosure>
         {/if}
       </li>
     {/each}

@@ -41,7 +41,6 @@ src/schemas/models.py	2	suppressions recorded when the ratchet landed; fix or ju
 src/services/clustering/run.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/curation/assist_loop/evaluate.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/curation/axis_copy.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/bulk_ingest/preflight.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/curation/bulk_ingest/sender.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/curation/dataset_import/upload.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/curation/edit_history.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

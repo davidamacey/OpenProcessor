@@ -15,7 +15,8 @@ from src.db.repos import library_memory_reads as reads, library_memory_writes as
 from src.domain.memory_selection import Pick, Reason, Selection, Shot
 from src.domain.memory_titles import load_templates
 from src.schemas.curation.memories_profile import MemoriesProfileBody
-from src.services.library.memories import builder, shots, store, title_sources
+from src.services.library.memories import builder, detail, shots, store, title_sources
+from src.services.library.memories.candidate_types import on_this_day_window
 from src.services.library.memories.candidates import Candidate
 
 
@@ -180,3 +181,32 @@ def test_a_memory_stores_the_terms_of_its_score_with_the_profiles_anniversary_ye
     assert store._details(plan, 9, 3, 'memories/1', None)['score_terms'] == terms
     words = replace(plan, score_terms=None)  # a memory of words has no score of the build
     assert 'score_terms' not in store._details(words, 9, 3, 'memories/1', None)
+
+
+def test_an_on_this_day_memory_dates_the_newest_year_that_has_photos() -> None:
+    today = dt.date(2026, 11, 27)
+    start, end, ago = on_this_day_window(today, [2020, 2022], 3)
+    assert (start, end, ago) == (dt.date(2022, 11, 24), dt.date(2022, 11, 30), 4)
+    start, end, ago = on_this_day_window(dt.date(2028, 2, 29), [2023], 3)
+    assert (start, end, ago) == (dt.date(2023, 2, 25), dt.date(2023, 3, 3), 5)
+
+
+def test_a_rebuild_rewrites_a_base_title_a_hosted_model_did_not_write() -> None:
+    chosen = Selection((pick(shot(1, 1), 0, 0, 'cover'),), 1)
+
+    def plan(source: str) -> store.MemoryPlan:
+        return store.MemoryPlan(
+            candidate('on_this_day'), '6 years ago this week', source, None, 'calm', 1.0, chosen, (), ()
+        )  # fmt: skip
+
+    assert store.refreshed_title(plan('template')) == '6 years ago this week'
+    assert store.refreshed_title(plan('vlm')) is None
+
+
+def test_a_memory_serves_one_count_of_its_photos_beside_the_reasons_it_was_made() -> None:
+    stored = {'items': [{'label': 'Why', 'value': 'Photos of this week'}]}
+    served = detail.memory_reasons(stored, 23)
+    assert [(r.label, r.value) for r in served] == [
+        ('Why', 'Photos of this week'),
+        ('Photos in this memory', '23'),
+    ]

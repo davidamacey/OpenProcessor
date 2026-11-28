@@ -44,8 +44,14 @@
   import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
   import RenderDialog from './RenderDialog.svelte';
-  import { cardDetail } from './memoryText';
-  import { STAGE_DRAFT, STAGE_WORDS, STATE_WORDS } from './memoryWords';
+  import { memoryLine } from './memoryText';
+  import {
+    ACT_HELP,
+    STAGE_DRAFT,
+    STAGE_WORDS,
+    STATE_HELP,
+    STATE_WORDS,
+  } from './memoryWords';
 
   interface Props {
     memoryId: string;
@@ -263,16 +269,17 @@
   <PageHeader
     title={memory?.title ?? 'Memory'}
     titleLoading={status === 'loading'}
-    description={memory
-      ? [memory.subtitle, cardDetail(memory)].filter(Boolean).join(', ')
-      : undefined}
+    description={memory ? memoryLine(memory) : undefined}
     describing={status === 'loading'}
   >
     {#snippet meta()}
       {#if memory}
-        <Chip tone={memory.state === 'saved' ? 'success' : 'neutral'}
-          >{STATE_WORDS[memory.state] ?? memory.state}</Chip
+        <Chip
+          tone={memory.state === 'saved' ? 'success' : 'neutral'}
+          title={STATE_HELP[memory.state]}
         >
+          {STATE_WORDS[memory.state] ?? memory.state}
+        </Chip>
         {#if memory.stage === STAGE_DRAFT}
           <Chip tone="info">{STAGE_WORDS[STAGE_DRAFT]}</Chip>
         {/if}
@@ -280,72 +287,89 @@
     {/snippet}
     {#snippet actions()}
       <a
-        class="btn max-md:min-h-11"
-        href={resolve(libraryHref('/library/memories') as '/')}>All memories</a
+        class="btn touch:min-h-11"
+        href={resolve(libraryHref('/library/memories') as '/')}
       >
+        All memories
+      </a>
       {#if memory && status === 'ready'}
         {#if memory.stage === STAGE_DRAFT}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="circle-check"
             loading={finishing}
             onclick={() => void finish()}
-            data-testid="memory-finish">Finish now</Button
+            data-testid="memory-finish"
           >
+            Finish now
+          </Button>
         {/if}
         {#if memory.n_new_photos > 0 && memory.state === 'saved'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="refresh-cw"
             loading={refreshing}
             onclick={() => void refresh()}
             data-testid="memory-refresh"
-            >Refresh with {plural(memory.n_new_photos, 'new photo')}</Button
           >
+            Refresh with {plural(memory.n_new_photos, 'new photo')}
+          </Button>
         {/if}
         {#if memory.state === 'suggested'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="check"
             loading={changing}
             onclick={() => void change('saved', `"${memory!.title}" saved`)}
-            data-testid="memory-save">Save memory</Button
+            title={ACT_HELP.save}
+            data-testid="memory-save"
           >
+            Save memory
+          </Button>
         {/if}
         {#if memory.state === 'dismissed'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="rotate-ccw"
             loading={changing}
             onclick={() => void change('suggested', `"${memory!.title}" restored`)}
-            data-testid="memory-restore">Restore</Button
+            data-testid="memory-restore"
           >
+            Restore
+          </Button>
         {:else}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             variant="ghost"
             icon="x"
             loading={changing}
             onclick={() => void change('dismissed', `"${memory!.title}" dismissed`)}
-            data-testid="memory-dismiss">Dismiss</Button
+            title={ACT_HELP.dismiss}
+            data-testid="memory-dismiss"
           >
+            Dismiss
+          </Button>
         {/if}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           icon="pencil"
           onclick={() => (editing = !editing)}
           aria-pressed={editing}
-          data-testid="memory-edit">{editing ? 'Done editing' : 'Edit slideshow'}</Button
+          data-testid="memory-edit"
         >
+          {editing ? 'Done editing' : 'Edit slideshow'}
+        </Button>
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant={editing ? 'secondary' : 'primary'}
           icon="video"
           disabled={dirty}
           title={dirty ? 'Save the slideshow first' : undefined}
           onclick={() => (rendering = true)}
-          data-testid="memory-render">Make video</Button
+          data-testid="memory-render"
         >
+          Make video
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>

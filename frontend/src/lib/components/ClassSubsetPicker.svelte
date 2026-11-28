@@ -279,8 +279,9 @@
                     <span
                       class="text-caption text-warn-text tabular-nums"
                       title="Short of the per-class minimum by {cls.trainable_gap} trainable crops (served trainable_gap)"
-                      >needs {cls.trainable_gap}</span
                     >
+                      needs {cls.trainable_gap}
+                    </span>
                   {/if}
                   <span class="text-meta text-fg-2 tabular-nums">
                     {(cls.validated_count ?? 0).toLocaleString()}

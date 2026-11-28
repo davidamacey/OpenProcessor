@@ -114,13 +114,15 @@
         />
         <span
           class="mt-1 block text-caption text-fg-3"
-          data-testid="create-project-kind-help">{KINDS[kind].help}</span
+          data-testid="create-project-kind-help"
         >
+          {KINDS[kind].help}
+        </span>
       </div>
       <label class="mb-3 block text-body">
-        <span class="mb-1 block text-meta text-fg-2"
-          >Slug (used in the URL, can't change)</span
-        >
+        <span class="mb-1 block text-meta text-fg-2">
+          Slug (used in the URL, can't change)
+        </span>
         <input
           type="text"
           bind:value={slug}
@@ -132,12 +134,14 @@
         {#if slugHint}
           <span
             class="mt-1 block text-caption text-warn-text"
-            data-testid="create-project-slug-hint">{slugHint}</span
+            data-testid="create-project-slug-hint"
           >
+            {slugHint}
+          </span>
         {:else if limits}
-          <span class="mt-1 block text-caption text-fg-3"
-            >{limits.slug_min}–{limits.slug_max} characters, {limits.slug_pattern}</span
-          >
+          <span class="mt-1 block text-caption text-fg-3">
+            {limits.slug_min}–{limits.slug_max} characters, {limits.slug_pattern}
+          </span>
         {/if}
       </label>
       <label class="mb-3 block text-body">
@@ -167,8 +171,9 @@
       {/if}
 
       <div class="flex items-center justify-end gap-2">
-        <button type="button" class="btn" onclick={onclose} disabled={busy}>Cancel</button
-        >
+        <button type="button" class="btn" onclick={onclose} disabled={busy}>
+          Cancel
+        </button>
         <button
           type="submit"
           class="btn btn-primary"

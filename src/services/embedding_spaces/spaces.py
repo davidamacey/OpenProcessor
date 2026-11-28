@@ -276,15 +276,14 @@ async def revive_space(
     *,
     target: Target,
     key: str,
-    empty: Prepare,
 ) -> repo.SpaceRow:
-    """``retired -> pending`` as a candidate, its table made and empty: a fresh build of the same row.
+    """``retired -> pending`` as a candidate: a fresh build of the same row.
 
-    The old vectors are never reused (photos and boxes changed since the space was demoted), so
-    ``empty`` (the caller's table prepare followed by its clear) runs first, outside any
-    transaction. Two revivers both empty the table; the status fence lets one win and the other
-    gets 409 ``embedding_space_state``. Refused with ``embedding_space_limit`` when the target
-    already holds the live maximum.
+    The old vectors are never reused (photos and boxes changed since the space was demoted): the
+    build job makes the table and empties it when it starts, in the worker that holds the vector
+    role, never here in the API. Two revivers: the status fence lets one win and the other gets 409
+    ``embedding_space_state``. Refused with ``embedding_space_limit`` when the target already
+    holds the live maximum.
     """
     async with project_tx(session, project_id):
         row = await _get(session, project_id, target, key)
@@ -292,7 +291,6 @@ async def revive_space(
         raise EmbeddingSpaceError(
             'embedding_space_state', f'{key} is {row.status.value}; only a retired space is revived'
         )
-    await empty(row)
     async with project_tx(session, project_id):
         if await repo.count_live_spaces(session, project_id, target) >= MAX_LIVE_SPACES_PER_TARGET:
             raise EmbeddingSpaceError(

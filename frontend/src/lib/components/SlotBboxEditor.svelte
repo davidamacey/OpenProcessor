@@ -160,9 +160,9 @@
       <span class="text-caption text-fg-3">no boxes — drag to draw one</span>
     {/if}
     {#if multiBox.maxBoxes != null}
-      <span class="text-caption text-fg-3"
-        >{multiBox.boxes.length} / {multiBox.maxBoxes} max</span
-      >
+      <span class="text-caption text-fg-3">
+        {multiBox.boxes.length} / {multiBox.maxBoxes} max
+      </span>
     {/if}
   </div>
   <!-- Footer: hotkey reference. -->
@@ -170,13 +170,13 @@
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
       <span><Kbd>{kg('box_edit.next_box')}</Kbd> next box</span>
       <span><Kbd>{kg('box_edit.delete_box')}</Kbd> delete selected</span>
-      <span
-        ><Kbd
-          >{kg('box_edit.nudge_left')}{kg('box_edit.nudge_up')}{kg(
+      <span>
+        <Kbd>
+          {kg('box_edit.nudge_left')}{kg('box_edit.nudge_up')}{kg(
             'box_edit.nudge_down',
-          )}{kg('box_edit.nudge_right')}</Kbd
-        > nudge selected</span
-      >
+          )}{kg('box_edit.nudge_right')}
+        </Kbd> nudge selected
+      </span>
       <span><Kbd>{kg('box_edit.save')}</Kbd> save</span>
       <span><Kbd>{kg('box_edit.cancel')}</Kbd> cancel</span>
     </div>

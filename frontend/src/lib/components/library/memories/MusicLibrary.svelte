@@ -28,13 +28,23 @@
   let busy = $state(false);
 
   const COLUMNS: Column<MusicTrack>[] = [
-    { id: 'title', label: 'Track', value: (t) => t.title.toLowerCase() },
-    { id: 'artist', label: 'Artist', value: (t) => t.artist.toLowerCase() },
+    {
+      id: 'title',
+      label: 'Track',
+      value: (t) => t.title.toLowerCase(),
+      full: (t) => t.title,
+    },
+    {
+      id: 'artist',
+      label: 'Artist',
+      value: (t) => t.artist.toLowerCase(),
+      full: (t) => t.artist,
+    },
     { id: 'mood', label: 'Mood', value: (t) => t.mood ?? '' },
-    { id: 'length', label: 'Length', value: (t) => t.duration_s, align: 'right' },
+    { id: 'length', label: 'Length', value: (t) => t.duration_s, numeric: true },
     { id: 'licence', label: 'Licence', value: (t) => t.licence.toLowerCase() },
-    { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, align: 'right' },
-    { id: 'actions', label: 'Actions' },
+    { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, numeric: true },
+    { id: 'actions', label: 'Actions', acts: true },
   ];
 
   async function load(signal?: AbortSignal): Promise<void> {
@@ -80,12 +90,14 @@
     {#snippet actions()}
       {#if status === 'ready' && tracks.length > 0}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
-          data-testid="add-track">Add a track</Button
+          data-testid="add-track"
         >
+          Add a track
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -102,12 +114,14 @@
     >
       {#snippet action()}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
-          data-testid="add-track">Add a track</Button
+          data-testid="add-track"
         >
+          Add a track
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}
@@ -137,7 +151,7 @@
             variant="ghost"
             icon="trash"
             aria-label="Delete {t.title}"
-            class="max-md:min-h-11 max-md:min-w-11"
+            class="touch:min-h-11 touch:min-w-11"
             onclick={() => (deleting = t)}
             data-testid="delete-track"
           />

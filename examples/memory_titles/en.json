@@ -9,6 +9,22 @@
     "three": "{a}, {b} and {c}",
     "more": "{a}, {b} and {n} more"
   },
+  "why": {
+    "on_this_day": "Made from photos taken around this date in earlier years.",
+    "trip": "Made from a trip: a stretch of days away from home.",
+    "event": "Made from an event: a busy day or weekend of photos.",
+    "person": "Made from the photos of one person over the years.",
+    "holiday": "Made from the photos taken on a holiday.",
+    "birthday": "Made from the photos taken around a birthday.",
+    "calendar": "Made from the photos taken during a calendar entry.",
+    "theme": "Made from photos that show the same thing.",
+    "prompt": "Made from the words you wrote.",
+    "period": "Made from all the photos of one month or year."
+  },
+  "years": {
+    "list": "Photos from {years}",
+    "range": "Photos from {first} to {last}"
+  },
   "plurals": {
     "year": {"one": "{n} year", "other": "{n} years"},
     "day": {"one": "{n} day", "other": "{n} days"}
@@ -211,12 +227,12 @@
       }
     },
     "prompt": {
-      "-": {"plain": "Your memory"}
+      "-": {"plain": "{words}"}
     },
     "period": {
       "-": {
         "plain": "{year}, looking back",
-        "month": "{month} {year} in pictures",
+        "month": "All of {month} {year}",
         "year": "{year}, looking back"
       }
     },

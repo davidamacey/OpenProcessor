@@ -26,6 +26,8 @@
     align?: 'start' | 'end';
     triggerClass?: string;
     triggerTestid?: string;
+    /** An icon instead of the visible label (the label stays the button's accessible name). */
+    triggerIcon?: IconName;
     /** The button is off; `disabledReason` is its tooltip, saying why. */
     disabled?: boolean;
     disabledReason?: string;
@@ -37,6 +39,7 @@
     align = 'start',
     triggerClass = 'btn-sm btn-ghost',
     triggerTestid,
+    triggerIcon,
     disabled = false,
     disabledReason,
   }: Props = $props();
@@ -45,7 +48,7 @@
   let list = $state<HTMLDivElement | null>(null);
 
   const ITEM =
-    'flex w-full items-center gap-2 px-3 py-1.5 max-md:min-h-11 text-left text-body hover:bg-surface-2 focus-visible:bg-surface-2';
+    'flex w-full items-center gap-2 px-3 py-1.5 touch:min-h-11 text-left text-body hover:bg-surface-2 focus-visible:bg-surface-2';
   const toneClass = (item: MenuItem): string =>
     item.tone === 'danger' ? 'text-danger-text' : 'text-fg-1';
 
@@ -84,11 +87,16 @@
       class={triggerClass}
       data-testid={triggerTestid}
       {disabled}
-      title={disabled ? disabledReason : undefined}
+      title={disabled ? disabledReason : triggerIcon ? label : undefined}
+      aria-label={triggerIcon ? label : undefined}
       {...attrs}
     >
-      {label}
-      <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
+      {#if triggerIcon}
+        <Icon name={triggerIcon} size={14} />
+      {:else}
+        {label}
+        <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
+      {/if}
     </button>
   {/snippet}
   <div

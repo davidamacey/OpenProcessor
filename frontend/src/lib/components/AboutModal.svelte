@@ -60,9 +60,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="52" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Ingest</text
-          >
+          <text x="52" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Ingest
+          </text>
 
           <line
             x1="96"
@@ -83,9 +83,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="200" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Cluster</text
-          >
+          <text x="200" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Cluster
+          </text>
 
           <line
             x1="248"
@@ -106,12 +106,12 @@
             fill="#18181b"
             stroke="#60a5fa"
           />
-          <text x="349" y="40" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Label</text
-          >
-          <text x="349" y="53" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >&amp; Sort</text
-          >
+          <text x="349" y="40" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Label
+          </text>
+          <text x="349" y="53" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            &amp; Sort
+          </text>
 
           <!-- down from Label & Sort to Train -->
           <line
@@ -134,9 +134,9 @@
             fill="#18181b"
             stroke="#f59e0b"
           />
-          <text x="349" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Train</text
-          >
+          <text x="349" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Train
+          </text>
 
           <line
             x1="304"
@@ -157,9 +157,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="200" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Evaluate</text
-          >
+          <text x="200" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Evaluate
+          </text>
 
           <line
             x1="150"
@@ -180,12 +180,12 @@
             fill="#18181b"
             stroke="#34d399"
           />
-          <text x="52" y="140" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Promote</text
-          >
-          <text x="52" y="153" text-anchor="middle" font-size="11" fill="#a1a1aa"
-            >best model</text
-          >
+          <text x="52" y="140" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Promote
+          </text>
+          <text x="52" y="153" text-anchor="middle" font-size="11" fill="#a1a1aa">
+            best model
+          </text>
 
           <!-- loop back up to Ingest, routed left of the diagram -->
           <path

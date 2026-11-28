@@ -4,7 +4,10 @@
  */
 export interface RegistryClass {
   id: number;
+  /** The class id by name: what every write and filter uses. */
   name: string;
+  /** The name to show, served by the backend. */
+  display_name: string;
   group: string | null;
   count: number;
   validated_count: number;

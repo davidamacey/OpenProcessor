@@ -47,9 +47,9 @@
       <button type="button" class="btn btn-sm" onclick={onretry}>Retry</button>
     {/if}
     {#if action}
-      <a class="btn btn-sm btn-primary" href={resolve(projectHref(action.path))}
-        >{action.label}</a
-      >
+      <a class="btn btn-sm btn-primary" href={resolve(projectHref(action.path))}>
+        {action.label}
+      </a>
     {/if}
   </div>
 {/if}

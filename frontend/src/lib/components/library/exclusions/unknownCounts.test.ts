@@ -9,6 +9,7 @@ vi.mock('$lib/components/library/exclusions/exclusionWords.svelte', () => ({
     ensure: () => Promise.resolve(),
     kind: (c: string) => c,
     level: (c: string) => c,
+    levelHelp: () => '',
     sweepState: (c: string) => c,
   },
   levelTone: () => 'neutral',

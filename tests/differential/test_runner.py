@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -16,9 +18,9 @@ from .providers import Fixtures
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 REAL = runner.Paths()
+REQUIREMENTS_TEST = Path(__file__).resolve().parents[2] / 'requirements-test.txt'
 
 
 def ok_answer(request: httpx.Request) -> httpx.Response:
@@ -421,7 +423,9 @@ def test_the_summary_names_the_library_versions_the_cases_depend_on(tmp_path: Pa
     _, lines = go(None, None, paths=tiny_paths(tmp_path), options=settings(dry_run=True))
     versions = lines[-1]['versions']
     assert set(versions) == {'schemathesis', 'hypothesis', 'httpx'}
-    assert versions['schemathesis'] == '4.33.4'
+    pinned = re.search(r'^schemathesis==(\S+)', REQUIREMENTS_TEST.read_text(), re.M)
+    assert pinned, 'requirements-test.txt pins schemathesis exactly'
+    assert versions['schemathesis'] == pinned.group(1)
 
 
 def test_the_real_contract_runs_end_to_end_for_one_family_over_fake_stacks() -> None:

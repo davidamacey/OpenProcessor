@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/projects/combine` — the combine-projects wizard (OpenProcessor P4;
@@ -64,15 +65,16 @@
     <a
       href={resolve('/projects')}
       class="inline-flex min-h-6 items-center text-body text-fg-2 hover:text-white"
-      >Projects</a
     >
+      Projects
+    </a>
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 space-y-6 p-4">
     <PageHeader title="Combine projects" />
     <p class="text-meta text-fg-2">
       Merge several projects into a new one. The sources are left untouched; the target is
-      created and filled by a background job.
+      created and filled in the background.
     </p>
 
     <CombineSourcesStep
@@ -90,14 +92,16 @@
     {#if preview}
       <section class="space-y-3" data-testid="combine-step-mapping">
         <div class="flex items-center gap-3">
-          <h2 class="text-body font-semibold text-fg-1">2. Class mapping</h2>
+          <h2 class="text-body font-semibold text-fg-1">Class mapping</h2>
           <span class="grow"></span>
           <button
             type="button"
             class="btn btn-sm"
             data-testid="combine-reset-suggestions"
-            onclick={() => wizard.resetToSuggestions()}>Reset to suggestions</button
+            onclick={() => wizard.resetToSuggestions()}
           >
+            Reset to suggestions
+          </button>
         </div>
         <p class="text-meta text-fg-3">
           Untouched rows follow the server's suggestions. A class is its name: a
@@ -151,21 +155,23 @@
           {/if}
         </div>
       {/if}
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         data-testid="combine-start"
         disabled={!wizard.canStart}
-        onclick={() => (confirmOpen = true)}>Start combine…</button
+        disabledReason="Choose the projects to combine and check the preview first."
+        onclick={() => (confirmOpen = true)}
       >
+        Combine projects…
+      </Button>
     </section>
   </main>
 </div>
 
 {#if confirmOpen && preview}
   <ConfirmDialog
-    title="Start combine?"
-    confirmLabel="Start combine"
+    title="Combine these projects?"
+    confirmLabel="Combine projects"
     busy={wizard.starting}
     onconfirm={() => void confirmStart()}
     oncancel={() => (confirmOpen = false)}

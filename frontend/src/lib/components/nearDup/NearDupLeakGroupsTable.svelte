@@ -14,12 +14,12 @@
 
   const columns: Column<NearDupGroupSummary>[] = [
     { id: 'group', label: 'Group', value: (g) => g.group_id },
-    { id: 'size', label: 'Members', value: (g) => g.size, align: 'right' },
+    { id: 'size', label: 'Members', value: (g) => g.size, numeric: true },
     {
       id: 'cos',
       label: 'Lowest similarity',
       value: (g) => g.min_edge_cosine,
-      align: 'right',
+      numeric: true,
     },
     { id: 'holdout', label: 'In the test set', value: (g) => Number(g.has_holdout) },
     { id: 'open', label: 'View' },
@@ -44,9 +44,9 @@
     >
       {ctl.groupsError}
     </p>
-    <button type="button" class="btn mt-2 w-fit" onclick={() => void ctl.loadGroups()}
-      >Retry</button
-    >
+    <button type="button" class="btn mt-2 w-fit" onclick={() => void ctl.loadGroups()}>
+      Retry
+    </button>
   {:else if !ctl.groupsLoaded}
     <p class="text-meta text-fg-3">Loading groups…</p>
   {:else if ctl.groups.length === 0}
@@ -74,8 +74,10 @@
           <a
             class="text-accent-text hover:underline"
             data-testid="near-dup-group-workspace"
-            href={resolve(href(g.group_id) as '/')}>Open in Detections</a
+            href={resolve(href(g.group_id) as '/')}
           >
+            Open in Detections
+          </a>
         {/if}
       {/snippet}
     </DataTable>
@@ -86,8 +88,9 @@
         disabled={ctl.groupsLoading}
         data-testid="near-dup-groups-more"
         onclick={() => void ctl.loadGroups(true)}
-        >{ctl.groupsLoading ? 'Loading…' : 'Load more'}</button
       >
+        {ctl.groupsLoading ? 'Loading…' : 'Load more'}
+      </button>
     {/if}
   {/if}
 </div>

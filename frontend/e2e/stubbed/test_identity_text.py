@@ -200,20 +200,20 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
     page.goto(f'{app_url}{URL}/privacy')
     # the page's own modes; the top bar's Library | Workspace switch is a radio group too
     modes = page.get_by_role('main').get_by_role('radio')
-    expect(modes).to_have_text(['Off', 'Store the text'], timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('privacy-effective')).to_have_text('Store the text')
+    expect(modes).to_have_text(['Do not keep text', 'Keep the text'], timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('privacy-effective')).to_have_text('Keep the text')
     expect(page.get_by_test_id('privacy-retention')).to_have_value('90')
     shot(page, 'identity-text-privacy', widths=(1440, 430))
     page.set_viewport_size({'width': 1440, 'height': 900})
 
-    page.get_by_role('radio', name='Off').click()
+    page.get_by_role('radio', name='Do not keep text').click()
     page.get_by_role('button', name='Save').click()
-    expect(page.get_by_test_id('privacy-effective')).to_have_text('Off')
+    expect(page.get_by_test_id('privacy-effective')).to_have_text('Do not keep text')
     assert seen.puts == [{'mode': 'off', 'raw_retention_days': None, 'expected_revision': 3}]
     expect(page.get_by_test_id('privacy-retention')).to_have_count(0)
 
     seen.policy = {**seen.policy, 'revision': 9}
-    page.get_by_role('radio', name='Store the text').click()
+    page.get_by_role('radio', name='Keep the text').click()
     page.get_by_role('button', name='Save').click()
     error = page.get_by_test_id('privacy-error')
     expect(error).to_contain_text('Someone else changed this setting.')
@@ -224,10 +224,10 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
 def test_a_mode_above_the_ceiling_cannot_be_picked(stub, page, app_url):
     serve(stub, policy=identity_text_policy(mode='off', ceiling='off', effective_mode='off'))
     page.goto(f'{app_url}{URL}/privacy')
-    raw = page.get_by_role('radio', name='Store the text')
+    raw = page.get_by_role('radio', name='Keep the text')
     expect(raw).to_be_disabled(timeout=ACTION_TIMEOUT_MS)
-    expect(raw).to_have_attribute('title', 'This deployment allows at most: Off')
-    expect(page.get_by_test_id('privacy-ceiling')).to_have_text('Off')
+    expect(raw).to_have_attribute('title', 'This installation allows at most: Do not keep text')
+    expect(page.get_by_test_id('privacy-ceiling')).to_have_text('Do not keep text')
 
 
 def test_a_failed_groups_read_says_why_and_retries(stub, page, app_url):
@@ -254,7 +254,8 @@ def test_every_tab_fits_a_430px_phone(stub, page, app_url):
     page.set_viewport_size({'width': 430, 'height': 900})
     for path in ('', '/search', '/privacy', '/group?same_text_as=crop-a%3Ab2'):
         page.goto(f'{app_url}{URL}{path}')
-        expect(page.get_by_role('heading', name='Text on objects')).to_be_visible(
+        # The privacy tab's section carries the same name as the page, so name the page title.
+        expect(page.get_by_role('heading', name='Text on objects', level=1)).to_be_visible(
             timeout=ACTION_TIMEOUT_MS
         )
         page.wait_for_timeout(200)

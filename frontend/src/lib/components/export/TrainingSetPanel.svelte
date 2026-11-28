@@ -4,6 +4,7 @@
    * many objects and labelled objects it holds. Two versions of one model are two rows. Every
    * name, count and sentence is served; the checkbox sends back the served ids.
    */
+  import CopyId from '$components/ui/CopyId.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -57,9 +58,12 @@
           class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-body"
           data-testid="training-set-row"
         >
-          <span class="min-w-0 grow truncate font-medium text-fg-1" title={d.label}
-            >{d.label}</span
-          >
+          <span class="flex min-w-0 grow items-center gap-1">
+            <span class="min-w-0 truncate font-medium text-fg-1" title={d.label}>
+              {d.label}
+            </span>
+            <CopyId what="Detector id" value={d.id} />
+          </span>
           <span
             class="text-meta text-fg-2 tabular-nums"
             title={d.counts_capped ? 'Counted up to a limit: there are more.' : undefined}

@@ -89,7 +89,7 @@
 
 <PageShell width="full">
   <PageHeader
-    title={track?.file_name ?? 'Track'}
+    title={track?.title ?? 'Track'}
     description={track
       ? `${formatUtc(from)} to ${formatUtc(to)}, ${plural(track.n_points, 'point')}`
       : undefined}
@@ -104,15 +104,19 @@
       {#if track && !track.video_id}<MoveToTrashButton kind="track" id={trackId} />{/if}
       {#if track?.video_id}
         <a
-          class="btn btn-primary max-md:min-h-11"
+          class="btn btn-primary touch:min-h-11"
           href={resolve(videoHref(track.video_id) as '/')}
-          data-testid="track-play-video"><Icon name="play" size={16} />Play the video</a
+          data-testid="track-play-video"
         >
+          <Icon name="play" size={16} />Play the video
+        </a>
       {/if}
       <a
-        class="btn max-md:min-h-11"
-        href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a
+        class="btn touch:min-h-11"
+        href={resolve(libraryHref('/library/places?view=tracks') as '/')}
       >
+        All tracks
+      </a>
     {/snippet}
   </PageHeader>
 
@@ -137,8 +141,10 @@
         <a
           class="btn btn-primary"
           href={resolve(libraryHref('/library/places?view=tracks') as '/')}
-          data-testid="track-empty-back">Show all tracks</a
+          data-testid="track-empty-back"
         >
+          Show all tracks
+        </a>
       {/snippet}
     </EmptyState>
   {:else if track}
@@ -179,9 +185,9 @@
           {#if position}
             <p class="text-body text-fg-1 tabular-nums" data-testid="track-position">
               {formatUtc(Date.parse(position.t_utc))}{typeof speed === 'number'
-                ? `, ${speed.toLocaleString(undefined, { maximumFractionDigits: 1 })} m/s`
+                ? `, speed ${speed.toLocaleString(undefined, { maximumFractionDigits: 1 })} m/s`
                 : ''}{typeof altitude === 'number'
-                ? `, ${Math.round(altitude).toLocaleString()} m high`
+                ? `, altitude ${Math.round(altitude).toLocaleString()} m`
                 : ''}
             </p>
           {/if}
@@ -197,9 +203,9 @@
         <section aria-labelledby="along-heading">
           <h2 id="along-heading" class="mb-2 text-title font-semibold text-fg-1">
             Photos along the track
-            <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums"
-              >{track.photos_along.length.toLocaleString()}</span
-            >
+            <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums">
+              {track.photos_along.length.toLocaleString()}
+            </span>
           </h2>
           {#if track.photos_along.length === 0}
             <p class="text-body text-fg-2" data-testid="track-no-photos">
@@ -210,15 +216,15 @@
               {#each track.photos_along as photo (photo.image_id)}
                 <li>
                   <a
-                    class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
+                    class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
                     href={resolve(photoHref(photo.image_id) as '/')}
                     data-testid="photo-along"
                     data-image-id={photo.image_id}
                   >
                     <Icon name="location" size={16} class="text-fg-3" />
-                    <span class="tabular-nums"
-                      >Photo taken {formatUtc(Date.parse(photo.taken_utc))}</span
-                    >
+                    <span class="tabular-nums">
+                      Photo taken {formatUtc(Date.parse(photo.taken_utc))}
+                    </span>
                   </a>
                 </li>
               {/each}
@@ -231,9 +237,9 @@
             <h2 id="videos-heading" class="mb-2 text-title font-semibold text-fg-1">
               Videos along this track
               {#if videos.loaded}
-                <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums"
-                  >{videos.totalText}</span
-                >
+                <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums">
+                  {videos.totalText}
+                </span>
               {/if}
             </h2>
             {#if videos.loading}
@@ -256,19 +262,19 @@
                 {#each videos.items as along (along.video_id)}
                   <li>
                     <a
-                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
+                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
                       href={resolve(videoHref(along.video_id) as '/')}
                       data-testid="video-along"
                       data-video-id={along.video_id}
                     >
                       <Icon name="video" size={16} class="shrink-0 text-fg-3" />
                       <span class="min-w-0">
-                        <span class="block truncate" title={along.file_name}
-                          >{along.file_name}</span
-                        >
-                        <span class="block text-meta text-fg-2 tabular-nums"
-                          >Starts {formatUtc(Date.parse(along.start_utc))}</span
-                        >
+                        <span class="block truncate" title={along.file_name}>
+                          {along.file_name}
+                        </span>
+                        <span class="block text-meta text-fg-2 tabular-nums">
+                          Starts {formatUtc(Date.parse(along.start_utc))}
+                        </span>
                       </span>
                     </a>
                   </li>
@@ -278,10 +284,12 @@
                 <div class="flex justify-center py-2">
                   <Button
                     loading={videos.loadingMore}
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     data-testid="videos-more"
-                    onclick={() => void videos.loadMore()}>Show more videos</Button
+                    onclick={() => void videos.loadMore()}
                   >
+                    Show more videos
+                  </Button>
                 </div>
               {/if}
             {/if}

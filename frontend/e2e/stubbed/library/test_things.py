@@ -42,6 +42,7 @@ def test_the_page_lists_things_under_the_served_headings_with_counts(stub, page,
         p for m, p in stub.handled if m == 'GET' and re.search(r'/library/meanings(/status)?$', p)
     ]
     assert len(reads) == 2, reads
+    expect(page.get_by_test_id('thing-card').locator('img')).to_have_count(5)
     expect(page.get_by_test_id('thing-card')).to_have_text(
         [
             re.compile(r'^\s*City\s*640 photos$'),
@@ -129,7 +130,8 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
     expect(page.get_by_role('heading', level=1)).to_have_text('Beach')
     expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('photo-tile')).to_have_count(100)
-    expect(page.get_by_text('420 photos')).to_be_visible()
+    expect(page.get_by_text('420 photos', exact=True)).to_be_visible()
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 420 photos')
     assert t.row('m-beach')['count'] == 420
     with expect_handled(
         page, lambda r: '/meanings/m-beach/photos' in r.url and 'cursor=100' in r.url
@@ -144,7 +146,7 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
 def test_a_capped_thing_reads_ten_thousand_plus(stub, page, app_url):
     serve_things(stub)
     _open(page, app_url, path=f'{THINGS}/m-dogs', ready='photo-tile')
-    expect(page.get_by_text('10,000+ photos')).to_be_visible()
+    expect(page.get_by_text('10,000+ photos', exact=True)).to_be_visible()
 
 
 def test_a_thing_with_no_photos_has_an_empty_state(stub, page, app_url):

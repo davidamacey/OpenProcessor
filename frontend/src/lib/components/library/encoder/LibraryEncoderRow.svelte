@@ -60,17 +60,17 @@
       <p class="text-body text-fg-2" role="status">
         The search model could not be read. The other settings still work.
       </p>
-      <Button size="sm" class="max-md:min-h-11" onclick={() => void enc.load()}
-        >Try again</Button
-      >
+      <Button size="sm" class="touch:min-h-11" onclick={() => void enc.load()}>
+        Try again
+      </Button>
     </div>
   {:else}
     <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
       <span class="font-medium" data-testid="encoder-label">{enc.encoder.label}</span>
       <span data-testid="encoder-state">
-        <Badge tone={words?.tone ?? 'neutral'}
-          >{words?.label ?? enc.encoder.state.replaceAll('_', ' ')}</Badge
-        >
+        <Badge tone={words?.tone ?? 'neutral'}>
+          {words?.label ?? enc.encoder.state.replaceAll('_', ' ')}
+        </Badge>
       </span>
     </p>
     <p class="mt-1 text-body text-fg-2" data-testid="encoder-reason">
@@ -101,11 +101,13 @@
       <div class="mt-2">
         <Button
           icon="refresh-cw"
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           loading={enc.starting}
           data-testid="encoder-re-embed"
-          onclick={() => void enc.start()}>Re-embed</Button
+          onclick={() => void enc.start()}
         >
+          Re-embed
+        </Button>
       </div>
     {/if}
     {#if enc.notice}

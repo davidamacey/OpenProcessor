@@ -59,6 +59,20 @@ describe('ProvenanceChip — served vocabulary label + role-driven color (m9)', 
     expect(span.className).toContain('border-accent/50');
   });
 
+  it('gives the cut label its own tooltip with the whole words', () => {
+    regionVocabularyStore.detectors = [
+      {
+        id: 'tag_detector_v1',
+        label: 'Tag detector',
+        role: 'detector',
+        filterable: true,
+      },
+    ];
+    const el = renderChip({ detector: 'tag_detector_v1' });
+    const label = el.querySelector('span.truncate') as HTMLElement;
+    expect(label.title).toBe('Tag detector');
+  });
+
   it('colors a verifier-role id (e.g. the VLM) teal', () => {
     regionVocabularyStore.chainActors = [
       { id: 'gemma-4-e4b', label: 'Gemma', role: 'verifier' },

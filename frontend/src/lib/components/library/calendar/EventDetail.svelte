@@ -11,6 +11,7 @@
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
+  import EventPhotos from '$components/library/calendar/EventPhotos.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -133,10 +134,10 @@
   });
 </script>
 
-<PageShell width="wide" data-testid="event-page">
+<PageShell data-testid="event-page">
   <p class="mb-2">
     <a
-      class="btn-sm btn-ghost max-md:min-h-11"
+      class="btn-sm btn-ghost touch:min-h-11"
       href={resolve(libraryHref('/library/events') as '/')}
       data-testid="events-back"
     >
@@ -164,13 +165,16 @@
       <img
         src={resolveApiUrl(event.cover_url)}
         alt=""
-        class="mb-4 max-h-96 w-full rounded-card bg-surface-2 object-cover"
+        class="mb-4 aspect-[3/2] w-full max-w-sm rounded-card bg-surface-2 object-cover object-top"
         data-testid="event-cover"
       />
     {/if}
-    <p class="mb-6 text-body text-fg-2 tabular-nums">
-      {plural(event.photo_count, 'photo')}
-    </p>
+    <Section
+      title="Photos"
+      description={`${plural(event.photo_count, 'photo')} you can see in this event. Open one to look at it.`}
+    >
+      <EventPhotos {eventId} />
+    </Section>
 
     {#if event.calendar_match}
       <Section
@@ -183,22 +187,26 @@
             <span class="min-w-0 break-words">{event.calendar_match.summary}</span>
             <Badge
               tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}
-              >{wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}</Badge
             >
+              {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
+            </Badge>
             <Button
               size="sm"
               variant="ghost"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon="plus"
               loading={makingAlbum}
               data-testid="event-make-album"
               onclick={() => void makeAlbum(event!.calendar_match!.calendar_event_id)}
-              >Make an album</Button
             >
+              Make an album
+            </Button>
             <a
-              class="btn-sm btn-ghost max-md:min-h-11"
-              href={resolve(libraryHref('/library/calendars') as '/')}>Review matches</a
+              class="btn-sm btn-ghost touch:min-h-11"
+              href={resolve(libraryHref('/library/calendars') as '/')}
             >
+              Review matches
+            </a>
           </p>
         </Card>
       </Section>
@@ -217,34 +225,40 @@
             <p class="min-w-0 break-words text-body text-fg-2">{event.note_suggestion}</p>
             <Button
               size="sm"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               loading={using}
               data-testid="note-use-suggestion"
               onclick={() => void useSuggestion(event!.note_suggestion!)}
-              >Use the entry's description</Button
             >
+              Use the entry's description
+            </Button>
           </div>
         {/if}
         <NoteBox value={event.note ?? ''} onsave={saveNote} />
       </div>
     </Section>
 
-    <Section title="Chapters" description="The stretches of time this event is made of.">
-      <ul class="flex flex-col gap-2" data-testid="event-chapters">
-        {#each event.chapters as c (c.start_local)}
-          <li>
-            <Card class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-body text-fg-1"
-                >{formatSpan(c.start_local, c.end_local)}</span
-              >
-              <span class="text-meta text-fg-2 tabular-nums"
-                >{plural(c.photo_count, 'photo')}</span
-              >
-            </Card>
-          </li>
-        {/each}
-      </ul>
-    </Section>
+    {#if event.chapters.length > 1}
+      <Section
+        title="Chapters"
+        description="The stretches of time this event is made of."
+      >
+        <ul class="flex flex-col" data-testid="event-chapters">
+          {#each event.chapters as c (c.start_local)}
+            <li
+              class="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2"
+            >
+              <span class="text-body text-fg-1">
+                {formatSpan(c.start_local, c.end_local)}
+              </span>
+              <span class="text-meta text-fg-2 tabular-nums">
+                {plural(c.photo_count, 'photo')}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </Section>
+    {/if}
 
     {#if event.meanings.length > 0}
       <Section

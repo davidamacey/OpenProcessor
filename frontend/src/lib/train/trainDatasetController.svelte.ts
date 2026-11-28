@@ -137,10 +137,6 @@ export function createTrainDatasetController() {
         : null;
       multiClassExportState = e;
       datasets = ds.datasets ?? [];
-      if (!multiClassExport) {
-        datasetMessage =
-          'No frozen export available — run /export first to produce a dataset.';
-      }
     } catch (e) {
       datasetMessage = `Export status fetch failed: ${apiErrorText(e)}`;
     } finally {

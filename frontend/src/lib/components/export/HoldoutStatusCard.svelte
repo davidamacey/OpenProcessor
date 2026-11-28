@@ -26,8 +26,9 @@
   <header class="mb-2 flex flex-wrap items-center gap-3">
     <h2 class="text-body font-semibold text-fg-2">Test holdout</h2>
     <span class="text-meta text-fg-3">
-      red badge: a class with frozen test crops that the server flags deficient (below {holdout?.min_test_per_class ??
-        '…'}). Classes with no validated crops have no test crops and are not flagged.
+      The test set is a group of checked crops kept back so training never sees them. A
+      red badge marks a class with fewer than {holdout?.min_test_per_class ?? '…'} of them.
+      A class with no checked crops has none and is not marked.
     </span>
     <span class="grow"></span>
     {#if !testFrozen}

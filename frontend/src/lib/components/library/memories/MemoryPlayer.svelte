@@ -6,6 +6,7 @@
    */
   import { onDestroy } from 'svelte';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { formatDuration } from '$lib/format/duration';
   import MemoryStage from './MemoryStage.svelte';
@@ -37,10 +38,27 @@
 </script>
 
 <div class="flex flex-col gap-3" data-testid="memory-player">
-  <MemoryStage {timeline} {frame} {previewUrls} {aspects} {alts} {reduced} />
+  <div class="relative">
+    <MemoryStage {timeline} {frame} {previewUrls} {aspects} {alts} {reduced} />
+    {#if !player.playing && player.time === 0 && length > 0}
+      <!-- The first frame is the title card, so a person sees a slideshow that has not started:
+           the button says what pressing the stage does. -->
+      <button
+        type="button"
+        class="absolute inset-0 flex items-end justify-center rounded-card pb-4 focus-visible:outline-offset-2"
+        aria-label="Play the preview"
+        data-testid="player-start"
+        onclick={() => player.toggle()}
+      >
+        <span class="btn btn-primary pointer-events-none">
+          <Icon name="play" size={16} />Play preview
+        </span>
+      </button>
+    {/if}
+  </div>
   <div class="flex items-center gap-3">
     <Button
-      class="max-md:min-h-11 max-md:min-w-11"
+      class="touch:min-h-11 touch:min-w-11"
       icon={player.playing ? 'pause' : 'play'}
       aria-label={player.playing ? 'Pause' : 'Play'}
       onclick={() => player.toggle()}
@@ -49,7 +67,7 @@
     />
     <input
       type="range"
-      class="h-6 min-w-0 flex-1 max-md:h-11"
+      class="h-6 min-w-0 flex-1 touch:h-11"
       style:accent-color="var(--color-accent-fill)"
       min="0"
       max={length}
@@ -60,9 +78,9 @@
       oninput={(e) => player.seek(Number(e.currentTarget.value))}
       data-testid="player-position"
     />
-    <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="player-time"
-      >{formatDuration(player.time)} / {formatDuration(length)}</span
-    >
+    <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="player-time">
+      {formatDuration(player.time)} / {formatDuration(length)}
+    </span>
   </div>
   <p class="text-meta text-fg-3" data-testid="player-music">
     {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'} The preview has no sound; the

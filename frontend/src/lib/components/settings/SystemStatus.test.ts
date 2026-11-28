@@ -260,7 +260,7 @@ describe('System status', () => {
     await vi.waitFor(() => expect(rowOf(el, 'disk')).not.toBeNull());
     expect(getSystemStatus).toHaveBeenCalledTimes(1);
     [...el.querySelectorAll('button')]
-      .find((b) => b.textContent?.includes('Check again'))!
+      .find((b) => b.textContent?.includes('Refresh'))!
       .click();
     flushSync();
     expect(poll).toHaveBeenCalledTimes(1);

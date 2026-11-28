@@ -29,8 +29,9 @@
   {#each timeline.items as shot, i (shot.image_id)}
     {@const photo = photos.get(shot.image_id)}
     <li class="flex items-center gap-2 rounded-control px-1 py-1" data-testid="shot-row">
-      <span class="w-6 shrink-0 text-right text-meta text-fg-3 tabular-nums">{i + 1}</span
-      >
+      <span class="w-6 shrink-0 text-right text-meta text-fg-3 tabular-nums">
+        {i + 1}
+      </span>
       {#if photo}
         <img
           src={resolveApiUrl(photo.thumbnail_url)}
@@ -48,7 +49,7 @@
         aria-label="Move photo {i + 1} earlier"
         title={i === 0 ? 'Already the first photo' : 'Move earlier'}
         disabled={i === 0}
-        class="max-md:min-h-11 max-md:min-w-11"
+        class="touch:min-h-11 touch:min-w-11"
         onclick={() => onmove(i, i - 1)}
         data-testid="shot-earlier"
       />
@@ -58,7 +59,7 @@
         aria-label="Move photo {i + 1} later"
         title={i === last ? 'Already the last photo' : 'Move later'}
         disabled={i === last}
-        class="max-md:min-h-11 max-md:min-w-11"
+        class="touch:min-h-11 touch:min-w-11"
         onclick={() => onmove(i, i + 1)}
         data-testid="shot-later"
       />
@@ -69,7 +70,7 @@
           aria-label="Remove photo {i + 1} from the memory"
           title={lockedReason ?? 'Remove from memory'}
           disabled={lockedReason !== null}
-          class="max-md:min-h-11 max-md:min-w-11"
+          class="touch:min-h-11 touch:min-w-11"
           onclick={() => onremove(shot.image_id)}
           data-testid="shot-remove"
         />

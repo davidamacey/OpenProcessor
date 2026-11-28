@@ -51,7 +51,7 @@
       </select>
     </label>
   </div>
-  <div class="overflow-x-auto rounded-lg border border-line">
+  <div class="overflow-x-auto scroll-cue-x rounded-lg border border-line">
     <table class="w-full text-body">
       <thead class="bg-surface-1 text-meta text-fg-2">
         <tr>
@@ -89,9 +89,9 @@
               >
                 {formatMetric(cellValue(m.model, ds.id), metric)}
                 {#if cellRank(m.model, ds.id) != null}
-                  <span class="ml-1 text-caption font-normal text-fg-3"
-                    >#{cellRank(m.model, ds.id)}</span
-                  >
+                  <span class="ml-1 text-caption font-normal text-fg-3">
+                    #{cellRank(m.model, ds.id)}
+                  </span>
                 {/if}
               </td>
             {/each}

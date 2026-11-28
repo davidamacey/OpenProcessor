@@ -297,8 +297,7 @@ def test_gpx_track_cards_show_their_times_in_the_locale(stub, page, app_url):
     expected = page.evaluate(
         """() => [...['2024-12-25T09:00:00Z', '2024-12-25T13:30:00Z']].map((t) =>
           new Intl.DateTimeFormat(undefined, {
-            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
-            minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+            dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
           }).format(new Date(t)))"""
     )
     assert f'{expected[0]} to {expected[1]}' in text

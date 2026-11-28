@@ -119,8 +119,9 @@
                 }}
               >
                 {f.value}
-                <span class="ml-1 tabular-nums text-fg-2">{f.count.toLocaleString()}</span
-                >
+                <span class="ml-1 tabular-nums text-fg-2">
+                  {f.count.toLocaleString()}
+                </span>
               </button>
             {/each}
           </div>
@@ -256,10 +257,10 @@
       <p class="text-fg-1" data-testid="selection-job">
         {statusLine}.
         {#if c.job?.status === 'queued'}
-          <span class="text-fg-2"
-            >You can close this: the change runs in the background and shows in Label
-            history.</span
-          >
+          <span class="text-fg-2">
+            You can close this: the change runs in the background and shows in Label
+            history.
+          </span>
         {/if}
       </p>
     {/if}

@@ -97,25 +97,21 @@
             class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
             data-testid="stack-card"
           >
-            <span class="relative block overflow-hidden rounded-card bg-surface-2">
+            <span class="block overflow-hidden rounded-card bg-surface-2">
               <img
                 src={resolveApiUrl(s.top.thumbnail_url)}
                 alt={s.top.alt}
                 loading="lazy"
                 class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
               />
-              <span
-                class="absolute top-1 right-1 flex items-center gap-1 rounded-full bg-black/50 py-1 pr-2 pl-1 text-meta text-white tabular-nums"
-              >
-                <Icon name="layers-2" size={12} />
-                {s.size}
-              </span>
             </span>
-            <span class="text-body text-fg-1 tabular-nums">{plural(s.size, 'photo')}</span
-            >
-            <span class="text-meta text-fg-2"
-              >{TOP_SOURCE_LABEL[s.top_source] ?? s.top_source}</span
-            >
+            <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
+              <Icon name="layers-2" size={14} />
+              {plural(s.size, 'photo')}
+            </span>
+            {#if s.top_source === 'human'}
+              <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>
+            {/if}
           </a>
         </li>
       {/each}
@@ -125,8 +121,10 @@
         <Button
           loading={list.moreBusy}
           onclick={() => void list.more()}
-          data-testid="load-more">Show more stacks</Button
+          data-testid="load-more"
         >
+          Show more stacks
+        </Button>
       </div>
       {#if list.moreError}
         <p class="mt-2 text-center text-meta text-danger-text" role="alert">

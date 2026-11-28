@@ -98,8 +98,10 @@
             <th class="px-2 py-2 text-right">Classes covered</th>
             <th
               class="px-2 py-2 text-right"
-              title="mAP@.5:.95 over the model's own classes">Own classes mAP@.5:.95</th
+              title="mAP@.5:.95 over the model's own classes"
             >
+              Own classes mAP@.5:.95
+            </th>
             <th class="px-2 py-2 text-right">Latency (ms)</th>
             <th class="px-2 py-2 text-right">Size (MB)</th>
           </tr>
@@ -108,9 +110,9 @@
           {#each c.models as r (r.model)}
             {@const b = scopeBlock(c, r)}
             <tr class="border-t border-line align-top" data-model={r.model}>
-              <td class="px-2 py-2 text-right tabular-nums"
-                >{formatMetric(r.rank, 'rank')}</td
-              >
+              <td class="px-2 py-2 text-right tabular-nums">
+                {formatMetric(r.rank, 'rank')}
+              </td>
               <td class="min-w-[14rem] px-3 py-2 text-meta">
                 <div>{r.display_name}</div>
                 <div class="text-caption text-fg-3">
@@ -132,18 +134,18 @@
               {#each SCOPE_METRICS as m (m)}
                 <td class="px-2 py-2 text-right tabular-nums">{formatMetric(b[m], m)}</td>
               {/each}
-              <td class="px-2 py-2 text-right tabular-nums"
-                >{r.coverage.n_covered} / {r.coverage.n_eval_classes}</td
-              >
-              <td class="px-2 py-2 text-right tabular-nums"
-                >{formatMetric(r.overall.map_50_95, 'map_50_95')}</td
-              >
-              <td class="px-2 py-2 text-right tabular-nums text-fg-2"
-                >{formatMetric(r.latency_ms?.mean, 'latency_ms')}</td
-              >
-              <td class="px-2 py-2 text-right tabular-nums text-fg-2"
-                >{formatMetric(r.size_mb, 'size_mb')}</td
-              >
+              <td class="px-2 py-2 text-right tabular-nums">
+                {r.coverage.n_covered} / {r.coverage.n_eval_classes}
+              </td>
+              <td class="px-2 py-2 text-right tabular-nums">
+                {formatMetric(r.overall.map_50_95, 'map_50_95')}
+              </td>
+              <td class="px-2 py-2 text-right tabular-nums text-fg-2">
+                {formatMetric(r.latency_ms?.mean, 'latency_ms')}
+              </td>
+              <td class="px-2 py-2 text-right tabular-nums text-fg-2">
+                {formatMetric(r.size_mb, 'size_mb')}
+              </td>
             </tr>
           {/each}
         </tbody>
@@ -202,12 +204,14 @@
                 {#if p && !p.covered}
                   <td
                     class="px-2 py-1.5 text-right text-meta text-fg-3 italic"
-                    data-testid="not-covered">not covered</td
+                    data-testid="not-covered"
                   >
+                    not covered
+                  </td>
                 {:else}
-                  <td class="px-2 py-1.5 text-right tabular-nums"
-                    >{formatMetric(p?.[perClassMetric], perClassMetric)}</td
-                  >
+                  <td class="px-2 py-1.5 text-right tabular-nums">
+                    {formatMetric(p?.[perClassMetric], perClassMetric)}
+                  </td>
                 {/if}
               {/each}
             </tr>

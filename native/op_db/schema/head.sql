@@ -1,4 +1,4 @@
--- alembic revision: 0020a_utility_by_metadata
+-- alembic revision: 0024_definer_reads
 --
 -- PostgreSQL database dump
 --
@@ -25,6 +25,13 @@ SET row_security = off;
 --
 
 -- *not* creating schema, since initdb creates it
+
+
+--
+-- Name: stats; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA stats;
 
 
 --
@@ -56,6 +63,20 @@ COMMENT ON EXTENSION btree_gin IS 'support for indexing common datatypes in GIN'
 
 
 --
+-- Name: pg_stat_statements; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA stats;
+
+
+--
+-- Name: EXTENSION pg_stat_statements; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION pg_stat_statements IS 'track planning and execution statistics of all SQL statements executed';
+
+
+--
 -- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -67,6 +88,20 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 --
 
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
+
+
+--
+-- Name: unaccent; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION unaccent; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
 
 
 --
@@ -300,6 +335,38 @@ END $$;
 
 
 --
+-- Name: op_capture_photos_in_box(box); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_capture_photos_in_box(q_box box) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT c.photo_key FROM public.photo_capture AS c WHERE c.project_id = v_project AND c.lat IS NOT NULL AND point(c.lon, c.lat) <@ q_box;
+END $$;
+
+
+--
+-- Name: op_capture_photos_in_polygon(polygon); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_capture_photos_in_polygon(q_ring polygon) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT c.photo_key FROM public.photo_capture AS c WHERE c.project_id = v_project AND c.lat IS NOT NULL AND point(c.lon, c.lat) <@ q_ring;
+END $$;
+
+
+--
 -- Name: op_erasure_allows(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -325,6 +392,22 @@ CREATE FUNCTION public.op_model_project(mid uuid) RETURNS uuid
 
 
 --
+-- Name: op_photos_matching(tsquery); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_photos_matching(q_query tsquery) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT ps.photo_key FROM public.photo_search AS ps WHERE ps.project_id = v_project AND ps.doc @@ q_query;
+END $$;
+
+
+--
 -- Name: op_project_delete_allows(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -334,6 +417,22 @@ CREATE FUNCTION public.op_project_delete_allows(pid uuid) RETURNS boolean
       SELECT pid IS NOT NULL
         AND coalesce(current_setting('op.project_delete', true), '') = pid::text
         AND EXISTS (SELECT 1 FROM projects p WHERE p.id = pid AND p.status = 'deleting') $$;
+
+
+--
+-- Name: op_rule_decision_claims(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_rule_decision_claims(q_rule_id text) RETURNS TABLE(claim_id bigint, photo_key bigint)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT c.claim_id, c.photo_key FROM public.claims AS c WHERE c.project_id = v_project AND c.kind IN ('exclusion_forced', 'exclusion_released') AND (c.payload ->> 'rule_id') = q_rule_id AND c.photo_key IS NOT NULL;
+END $$;
 
 
 --
@@ -374,6 +473,38 @@ CREATE FUNCTION public.op_scope_project() RETURNS uuid
       ELSE RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
     END CASE;
   END $$;
+
+
+--
+-- Name: op_state_photos_in_box(box); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_state_photos_in_box(q_box box) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT s.photo_key FROM public.photo_state AS s WHERE s.project_id = v_project AND s.lat IS NOT NULL AND point(s.lon, s.lat) <@ q_box;
+END $$;
+
+
+--
+-- Name: op_tracks_spanning(timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_tracks_spanning(q_at timestamp with time zone) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT t.track_key FROM public.media_tracks AS t WHERE t.project_id = v_project AND tstzrange(t.start_utc, t.end_utc, '[]') @> q_at;
+END $$;
 
 
 --
@@ -627,6 +758,71 @@ BEGIN
                                  WHERE strpos(' ' || t.words, ' ' || u.w) = 0)
                LIMIT q_max_items;
 END $$;
+
+
+--
+-- Name: op_simple; Type: TEXT SEARCH CONFIGURATION; Schema: public; Owner: -
+--
+
+CREATE TEXT SEARCH CONFIGURATION public.op_simple (
+    PARSER = pg_catalog."default" );
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR asciiword WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR word WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR numword WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR email WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR url WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR host WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR sfloat WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR version WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR hword_numpart WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR hword_part WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR hword_asciipart WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR numhword WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR asciihword WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR hword WITH public.unaccent, simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR url_path WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR file WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR "float" WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR "int" WITH simple;
+
+ALTER TEXT SEARCH CONFIGURATION public.op_simple
+    ADD MAPPING FOR uint WITH simple;
 
 
 SET default_tablespace = '';
@@ -1582,7 +1778,7 @@ CREATE TABLE public.config_activations (
     activated_at timestamp with time zone DEFAULT now() NOT NULL,
     activated_by text NOT NULL,
     CONSTRAINT ck_config_activations_axis CHECK ((axis = ANY (ARRAY['prompt_pack'::text, 'detection_profile'::text, 'vlm'::text, 'open_vocab'::text, 'ingest_profile'::text, 'clustering_item'::text, 'clustering_region_box'::text, 'assist_loop_preset'::text, 'near_dup'::text]))),
-    CONSTRAINT ck_config_activations_axis_kind CHECK ((((axis = 'prompt_pack'::text) AND (kind = 'prompt_pack'::text)) OR ((axis = 'detection_profile'::text) AND (kind = 'region_profile'::text)) OR ((axis = 'vlm'::text) AND (kind = 'vlm_endpoint'::text)) OR ((axis = 'open_vocab'::text) AND (kind = 'open_vocab_set'::text)) OR ((axis = 'ingest_profile'::text) AND (kind = 'ingest_profile'::text)) OR ((axis = 'clustering_item'::text) AND (kind = 'cluster_profile'::text)) OR ((axis = 'clustering_region_box'::text) AND (kind = 'cluster_profile'::text)) OR ((axis = 'assist_loop_preset'::text) AND (kind = 'assist_loop_preset'::text)) OR ((axis = 'near_dup'::text) AND (kind = 'near_dup_profile'::text))))
+    CONSTRAINT ck_config_activations_axis_kind CHECK (((((((((((axis = 'prompt_pack'::text) AND (kind = 'prompt_pack'::text)) OR ((axis = 'detection_profile'::text) AND (kind = 'region_profile'::text))) OR ((axis = 'vlm'::text) AND (kind = 'vlm_endpoint'::text))) OR ((axis = 'open_vocab'::text) AND (kind = 'open_vocab_set'::text))) OR ((axis = 'ingest_profile'::text) AND (kind = 'ingest_profile'::text))) OR ((axis = 'clustering_item'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'clustering_region_box'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'assist_loop_preset'::text) AND (kind = 'assist_loop_preset'::text))) OR ((axis = 'near_dup'::text) AND (kind = 'near_dup_profile'::text))))
 );
 
 ALTER TABLE ONLY public.config_activations FORCE ROW LEVEL SECURITY;
@@ -2850,6 +3046,20 @@ ALTER TABLE ONLY public.meaning_details FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: meaning_keep_out; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meaning_keep_out (
+    photo_key bigint NOT NULL,
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    score real NOT NULL
+);
+
+ALTER TABLE ONLY public.meaning_keep_out FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: media_track_points; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3727,7 +3937,7 @@ CREATE TABLE public.project_classes (
     CONSTRAINT ck_project_classes_hotkey_letter CHECK ((hotkey_letter ~ '^[a-z0-9]$'::text)),
     CONSTRAINT ck_project_classes_merged_into_deprecated CHECK (((merged_into IS NULL) OR deprecated)),
     CONSTRAINT ck_project_classes_merged_into_other CHECK (((merged_into IS NULL) OR (merged_into <> class_id))),
-    CONSTRAINT ck_project_classes_name CHECK (((length(name) >= 1) AND (length(name) <= 200) AND (name = btrim(name)))),
+    CONSTRAINT ck_project_classes_name CHECK ((((length(name) >= 1) AND (length(name) <= 200)) AND (name = btrim(name)))),
     CONSTRAINT ck_project_classes_name_key CHECK ((name_key ~ '^[a-z0-9_]+$'::text))
 );
 
@@ -4670,7 +4880,7 @@ CREATE TABLE public.video_playables (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     last_played_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_video_playables_failure CHECK (((failure IS NULL) OR (failure = ANY (ARRAY['source_unreadable'::text, 'unsupported_input'::text, 'out_of_space'::text, 'timeout'::text, 'encoder_unavailable'::text, 'cancelled'::text, 'job_lost'::text])))),
+    CONSTRAINT ck_video_playables_failure CHECK (((failure IS NULL) OR (failure = ANY (ARRAY['source_unreadable'::text, 'unsupported_input'::text, 'out_of_space'::text, 'timeout'::text, 'encoder_unavailable'::text, 'cancelled'::text, 'job_lost'::text, 'store_unavailable'::text])))),
     CONSTRAINT ck_video_playables_mode CHECK ((mode = ANY (ARRAY['remux'::text, 'transcode'::text]))),
     CONSTRAINT ck_video_playables_state CHECK ((state = ANY (ARRAY['preparing'::text, 'ready'::text, 'failed'::text])))
 );
@@ -5433,6 +5643,14 @@ ALTER TABLE ONLY public.library_videos
 
 ALTER TABLE ONLY public.meaning_details
     ADD CONSTRAINT pk_meaning_details PRIMARY KEY (entity_key);
+
+
+--
+-- Name: meaning_keep_out pk_meaning_keep_out; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_keep_out
+    ADD CONSTRAINT pk_meaning_keep_out PRIMARY KEY (photo_key, entity_key);
 
 
 --
@@ -7238,6 +7456,20 @@ CREATE INDEX ix_meaning_details_project_id ON public.meaning_details USING btree
 
 
 --
+-- Name: ix_meaning_keep_out_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_meaning_keep_out_entity_key ON public.meaning_keep_out USING btree (entity_key);
+
+
+--
+-- Name: ix_meaning_keep_out_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_meaning_keep_out_project_id ON public.meaning_keep_out USING btree (project_id);
+
+
+--
 -- Name: ix_media_track_points_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7514,7 +7746,7 @@ CREATE INDEX ix_photo_provenance_project_id ON public.photo_provenance USING btr
 -- Name: ix_photo_search_doc; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_photo_search_doc ON public.photo_search USING gin (doc);
+CREATE INDEX ix_photo_search_doc ON public.photo_search USING gin (project_id, doc);
 
 
 --
@@ -9590,6 +9822,30 @@ ALTER TABLE ONLY public.meaning_details
 
 
 --
+-- Name: meaning_keep_out fk_meaning_keep_out_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_keep_out
+    ADD CONSTRAINT fk_meaning_keep_out_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: meaning_keep_out fk_meaning_keep_out_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_keep_out
+    ADD CONSTRAINT fk_meaning_keep_out_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: meaning_keep_out fk_meaning_keep_out_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_keep_out
+    ADD CONSTRAINT fk_meaning_keep_out_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: media_track_points fk_media_track_points_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11162,6 +11418,12 @@ ALTER TABLE public.library_videos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meaning_details ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: meaning_keep_out; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meaning_keep_out ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: media_track_points; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -11835,6 +12097,13 @@ CREATE POLICY p_library_videos_project ON public.library_videos USING ((( SELECT
 --
 
 CREATE POLICY p_meaning_details_project ON public.meaning_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: meaning_keep_out p_meaning_keep_out_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_meaning_keep_out_project ON public.meaning_keep_out USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --

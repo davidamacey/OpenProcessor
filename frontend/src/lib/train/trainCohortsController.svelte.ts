@@ -70,7 +70,9 @@ export function createTrainCohortsController() {
     const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
     return summary.rows.filter(
       (r) =>
-        terms.every((t) => r.class_name.toLowerCase().includes(t)) &&
+        terms.every((t) =>
+          `${r.display_name} ${r.class_name}`.toLowerCase().includes(t),
+        ) &&
         (!hideEmpty || !isEmptyRow(r)),
     );
   });

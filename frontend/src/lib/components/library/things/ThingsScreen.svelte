@@ -115,7 +115,7 @@
                 href={hrefOf(t)}
                 title={t.label}
                 detail={pluralTotal(t.count, t.count_capped, 'photo')}
-                coverUrl={null}
+                coverUrl={t.cover_url}
                 icon="things"
                 testid="thing-card"
               />
@@ -129,8 +129,10 @@
         <Button
           loading={things.loadingMore}
           data-testid="things-more"
-          onclick={() => void things.loadMore()}>Show more things</Button
+          onclick={() => void things.loadMore()}
         >
+          Show more things
+        </Button>
       </div>
     {/if}
   {/if}

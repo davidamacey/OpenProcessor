@@ -9,6 +9,7 @@
    * (`targets[2].prompt`). Nothing here blocks enabling more targets than
    * the served limit: the validator answers that.
    */
+  import Button from '$components/ui/Button.svelte';
   import ProfileFieldEditor from '$components/profiles/ProfileFieldEditor.svelte';
   import {
     issuePath,
@@ -78,9 +79,9 @@
     <span class="text-meta text-fg-2" data-testid="targets-facts">{facts}</span>
     <span class="grow"></span>
     {#if !readonly}
-      <button type="button" class="btn btn-sm" data-testid="target-add" onclick={onadd}
-        >Add target</button
-      >
+      <button type="button" class="btn btn-sm" data-testid="target-add" onclick={onadd}>
+        Add target
+      </button>
     {/if}
   </div>
 
@@ -99,32 +100,39 @@
       <li class="rounded border border-line p-3" data-testid="target-row" data-index={i}>
         <div class="mb-2 flex flex-wrap items-center gap-2">
           <span class="text-meta text-fg-3 tabular-nums">#{i}</span>
-          <span class="truncate text-body text-fg-1">{t.prompt || 'untitled target'}</span
-          >
+          <span class="truncate text-body text-fg-1">
+            {t.prompt || 'untitled target'}
+          </span>
           <span class="grow"></span>
           {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
+            <Button
+              size="sm"
               aria-label="Move target {i} up"
               disabled={i === 0}
+              disabledReason="This is the first target."
               data-testid="target-up"
-              onclick={() => onmove(i, -1)}>Up</button
+              onclick={() => onmove(i, -1)}
             >
-            <button
-              type="button"
-              class="btn btn-sm"
+              Up
+            </Button>
+            <Button
+              size="sm"
               aria-label="Move target {i} down"
               disabled={i === targets.length - 1}
+              disabledReason="This is the last target."
               data-testid="target-down"
-              onclick={() => onmove(i, 1)}>Down</button
+              onclick={() => onmove(i, 1)}
             >
+              Down
+            </Button>
             <button
               type="button"
               class="btn btn-sm"
               data-testid="target-remove"
-              onclick={() => onremove(i)}>Remove</button
+              onclick={() => onremove(i)}
             >
+              Remove
+            </button>
           {/if}
         </div>
 
@@ -132,9 +140,12 @@
           {#each basic as r (r.field)}
             {#if r.field === 'class_name'}
               <div class="flex flex-col gap-1.5" data-testid="target-class-cell">
-                <label class="text-body font-medium text-fg-1" for="target-{i}-class-name"
-                  >{r.label}</label
+                <label
+                  class="text-body font-medium text-fg-1"
+                  for="target-{i}-class-name"
                 >
+                  {r.label}
+                </label>
                 {#if r.help}<p class="text-meta text-fg-2">{r.help}</p>{/if}
                 <input
                   id="target-{i}-class-name"
@@ -187,8 +198,9 @@
             class="mt-2 inline-flex min-h-6 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
-            >{open[i] ? 'Hide' : 'Show'} advanced ({advanced.length})</button
           >
+            {open[i] ? 'Hide' : 'Show'} advanced fields ({advanced.length})
+          </button>
           {#if open[i]}
             <div class="mt-2 grid gap-3 md:grid-cols-2" data-testid="target-advanced">
               {#each advanced as r (r.field)}

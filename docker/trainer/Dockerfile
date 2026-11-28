@@ -32,7 +32,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1: build -- resolve every wheel into a relocatable --user tree
 # -----------------------------------------------------------------------------
-FROM python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
 
 WORKDIR /build
 
@@ -58,9 +58,9 @@ ARG TORCH_CUDA_INDEX=https://download.pytorch.org/whl/cu132
 # Ultralytics is installed from the commit of the release tag, the same release as every other
 # image (requirements.txt; tests/test_requirements_contract.py reads the line below): a run's
 # manifest records this SHA so the image can be rebuilt at the same point in time.
-# ULTRALYTICS_VERSION=8.4.208
-# SHA of tag v8.4.208 (`gh api repos/ultralytics/ultralytics/commits/v8.4.208 --jq .sha`).
-ARG ULTRALYTICS_SHA=675c5569220bc7b6695ef552610882e6dca5e9a9
+# ULTRALYTICS_VERSION=8.4.220
+# SHA of tag v8.4.220 (`gh api repos/ultralytics/ultralytics/commits/v8.4.220 --jq .sha`).
+ARG ULTRALYTICS_SHA=b62088e5cd032d92de9476ac84a00013b8da9256
 
 COPY docker/trainer/requirements.txt requirements.txt
 
@@ -77,7 +77,7 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-scri
 # -----------------------------------------------------------------------------
 # Stage 2: runtime
 # -----------------------------------------------------------------------------
-FROM python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 LABEL org.opencontainers.image.title="OpenProcessor Curation Trainer" \
       org.opencontainers.image.description="YOLO training worker for the gpu_train job queue" \
@@ -164,7 +164,7 @@ ARG OP_BUILD_SHA=""
 ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
-ARG ULTRALYTICS_SHA=675c5569220bc7b6695ef552610882e6dca5e9a9
+ARG ULTRALYTICS_SHA=b62088e5cd032d92de9476ac84a00013b8da9256
 # Promoted from ARG to ENV so it is readable at *runtime*
 # (`os.environ['ULTRALYTICS_SHA']`) and lands in each run's manifest under
 # code_versions.ultralytics_sha. An ARG alone only exists at build time.

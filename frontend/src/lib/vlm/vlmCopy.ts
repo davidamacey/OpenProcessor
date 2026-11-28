@@ -6,7 +6,7 @@ import type { ActivePanelCopy } from '$components/config/ConfigActivePanel.svelt
 
 export const VLM_ACTIVE_COPY: ActivePanelCopy = {
   title: 'VLM for this project',
-  noneText: 'off: no VLM runs for this project',
+  noneText: 'No VLM runs for this project',
   appliedColumn: 'VLM',
   appliedRef: 'vlm',
   appliedNoneText: 'no VLM',

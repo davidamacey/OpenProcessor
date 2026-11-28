@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Guarded delete. Opening it runs the served dry run
    * (`DELETE /projects/{slug}?dry_run=true`, writes nothing) and shows
@@ -149,11 +150,16 @@
           type="button"
           class="btn mb-3"
           data-testid="delete-project-retry"
-          onclick={retry}>Retry</button
+          onclick={retry}
         >
+          Retry
+        </button>
       {/if}
     {:else if report}
-      <div class="mb-3 max-h-56 overflow-auto rounded border border-line p-2 text-meta">
+      <ScrollRegion
+        label="What deleting removes"
+        class="mb-3 max-h-56 rounded border border-line p-2 text-meta"
+      >
         <p class="mb-1 text-fg-2">Would delete:</p>
         <ul class="space-y-0.5 text-fg-2" data-testid="delete-project-report">
           {#each report.dirs as d (d.path)}
@@ -173,7 +179,7 @@
         {#if report.running_jobs.length > 0}
           <p class="mt-2 text-warn-text">{report.running_jobs.length} running job(s)</p>
         {/if}
-      </div>
+      </ScrollRegion>
       {#if report.referenced_by.length > 0}
         <div
           class="mb-3 rounded border border-warn-line bg-warn-soft px-2 py-1.5 text-meta text-warn-text"
@@ -214,9 +220,9 @@
     >
       {#if report && !blocked}
         <label class="mb-3 block text-body">
-          <span class="mb-1 block text-meta text-fg-2"
-            >Type <code class="text-fg-1">{project.slug}</code> to confirm</span
-          >
+          <span class="mb-1 block text-meta text-fg-2">
+            Type <code class="text-fg-1">{project.slug}</code> to confirm
+          </span>
           <input
             type="text"
             bind:value={typed}
@@ -243,11 +249,14 @@
             class="btn"
             data-testid="delete-project-retry"
             onclick={retry}
-            disabled={busy}>Retry</button
+            disabled={busy}
           >
+            Retry
+          </button>
         {/if}
-        <button type="button" class="btn" onclick={onclose} disabled={busy}>Cancel</button
-        >
+        <button type="button" class="btn" onclick={onclose} disabled={busy}>
+          Cancel
+        </button>
         <button
           type="submit"
           class="btn border-danger-line text-danger-text hover:border-danger"

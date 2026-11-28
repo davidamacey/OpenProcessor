@@ -43,8 +43,10 @@
             <a
               class="underline"
               href={resolve(href as '/')}
-              data-testid="memory-fact-link">{shown(fact)}</a
+              data-testid="memory-fact-link"
             >
+              {shown(fact)}
+            </a>
           {:else}
             {shown(fact)}
           {/if}

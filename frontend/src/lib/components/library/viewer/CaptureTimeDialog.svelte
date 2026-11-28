@@ -123,8 +123,8 @@
         />
       </div>
       <div class="grid grid-cols-3 gap-2">
-        <label class="text-meta text-fg-2"
-          >Days
+        <label class="text-meta text-fg-2">
+          Days
           <input
             class="input mt-1 w-full tabular-nums"
             type="number"
@@ -132,8 +132,8 @@
             bind:value={days}
           />
         </label>
-        <label class="text-meta text-fg-2"
-          >Hours
+        <label class="text-meta text-fg-2">
+          Hours
           <input
             class="input mt-1 w-full tabular-nums"
             type="number"
@@ -141,8 +141,8 @@
             bind:value={hours}
           />
         </label>
-        <label class="text-meta text-fg-2"
-          >Minutes
+        <label class="text-meta text-fg-2">
+          Minutes
           <input
             class="input mt-1 w-full tabular-nums"
             type="number"
@@ -156,30 +156,30 @@
       </p>
     </div>
   {:else if mode === 'set'}
-    <label class="text-meta text-fg-2" data-testid="time-set"
-      >Date and time
+    <label class="text-meta text-fg-2" data-testid="time-set">
+      Date and time
       <input
         class="input mt-1 w-full tabular-nums"
         type="datetime-local"
         step="1"
         bind:value={setTime}
       />
-      <span class="mt-1 block text-fg-3"
-        >The time on the clock where the photo was taken, with no time zone.</span
-      >
+      <span class="mt-1 block text-fg-3">
+        The time on the clock where the photo was taken, with no time zone.
+      </span>
     </label>
   {:else}
-    <label class="text-meta text-fg-2" data-testid="time-offset"
-      >Time zone
+    <label class="text-meta text-fg-2" data-testid="time-offset">
+      Time zone
       <select class="select mt-1 w-full" bind:value={offset}>
         {#each OFFSETS as m (m)}
           <option value={m}>{formatOffset(m)}</option>
         {/each}
       </select>
-      <span class="mt-1 block text-fg-3"
-        >How far the place where the photo was taken is from UTC. The clock time stays the
-        same.</span
-      >
+      <span class="mt-1 block text-fg-3">
+        How far the place where the photo was taken is from UTC. The clock time stays the
+        same.
+      </span>
     </label>
   {/if}
 </EditDialog>

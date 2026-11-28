@@ -62,6 +62,7 @@ def test_every_setting_shows_its_served_value_in_words(stub, page, app_url):
     expect(page.get_by_test_id('setting-memories-enabled')).to_be_checked()
     expect(page.get_by_test_id('setting-calendar-descriptions')).not_to_be_checked()
     expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()
+    expect(page.get_by_text('Nothing is deleted. Choose Low quality', exact=False)).to_be_visible()
     expect(page.get_by_test_id('setting-body-link')).not_to_be_checked()
     expect(page.get_by_test_id('setting-holiday-country')).to_have_value('PT')
     expect(page.get_by_test_id('home-place-name')).to_have_text('Not set')
@@ -172,7 +173,9 @@ def test_the_line_says_whether_things_in_photos_are_on_with_the_served_reason(st
     line = page.get_by_test_id('things-status')
     expect(line).to_contain_text('On', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('things-reason')).to_have_text(data.things['reason'])
-    expect(line).to_contain_text('96 things, 4 not measured yet')
+    expect(line).to_contain_text('96 things')
+    # The served reason says what is less exact; the count line does not repeat it.
+    expect(line).not_to_contain_text('not measured yet')
 
     serve_calendar(stub, things_on=False)
     page.goto(f'{app_url}{SETTINGS}')

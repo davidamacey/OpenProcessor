@@ -30,8 +30,10 @@
   </div>
   <Button
     variant="primary"
-    class="max-md:min-h-11"
+    class="touch:min-h-11"
     icon="link"
-    onclick={() => onreconnect(account)}>Reconnect</Button
+    onclick={() => onreconnect(account)}
   >
+    Reconnect
+  </Button>
 </section>

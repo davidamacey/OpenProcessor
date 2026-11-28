@@ -1,10 +1,24 @@
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
 import DataTableHarness from './DataTableHarness.test.svelte';
 
 const names = (el: HTMLElement) =>
   [...el.querySelectorAll('tbody tr td:first-child')].map((c) => c.textContent?.trim());
+
+describe('DataTable edge fade', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows the fade at every width while the frame has more to the right', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const el = mountUi(DataTableHarness);
+    flushSync();
+    const fade = el.querySelector('[data-testid="data-table-fade"]');
+    expect(fade).not.toBeNull();
+    expect(fade!.className).not.toContain('md:hidden');
+  });
+});
 
 describe('DataTable', () => {
   it('has a sticky header and renders one row per item through the cell snippet', () => {
@@ -67,9 +81,13 @@ describe('DataTable', () => {
       h.textContent?.includes('Items'),
     )!;
     expect(th.className).toContain('tabular-nums');
+    expect(th.className).toContain('text-right');
     const cells = el.querySelectorAll('tbody tr td:nth-child(2)');
     expect(cells.length).toBe(3);
-    for (const c of cells) expect(c.className).toContain('tabular-nums');
+    for (const c of cells) {
+      expect(c.className).toContain('tabular-nums');
+      expect(c.className).toContain('text-right');
+    }
     expect(el.querySelector('tbody tr td:nth-child(1)')!.className).not.toContain(
       'tabular-nums',
     );
@@ -82,5 +100,88 @@ describe('DataTable', () => {
       expect(c.className).toContain('max-md:left-0');
     }
     expect(el.querySelector('tbody td:nth-child(2)')!.className).not.toContain('sticky');
+  });
+
+  it('a column with full text is cut with an ellipsis and shows the full text as a tooltip', () => {
+    const el = mountUi(DataTableHarness);
+    const cells = [...el.querySelectorAll<HTMLElement>('tbody td:nth-child(4)')];
+    expect(cells.length).toBe(3);
+    for (const c of cells) expect(c.className).toContain('truncate');
+    expect(cells[0]!.title).toBe('The full name of cog');
+    expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
+  });
+
+  it('a table with an acts column stacks below md: blocks, labelled cells, nothing pinned', () => {
+    const el = mountUi(DataTableHarness, { withActs: true });
+    expect(el.querySelector('table')!.className).toContain('max-md:block');
+    expect(el.querySelector('thead')!.className).toContain('max-md:sr-only');
+    expect(el.querySelector('[data-testid="data-table"]')!.className).toContain(
+      'max-md:max-h-none',
+    );
+    expect(el.querySelector('tbody tr')!.className).toContain('max-md:block');
+    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
+      'Class',
+      'Items',
+      'Note',
+      'Long',
+      null,
+    ]);
+    expect(cells[0]!.className).toContain('max-md:flex');
+    expect(el.querySelector('tbody td:first-child')!.className).not.toContain(
+      'max-md:sticky',
+    );
+  });
+
+  it('a table without an acts column keeps the pinned, sideways-scrolling layout', () => {
+    const el = mountUi(DataTableHarness);
+    expect(el.querySelector('table')!.className).not.toContain('max-md:block');
+    expect(el.querySelector('tbody td')!.hasAttribute('data-label')).toBe(false);
+  });
+
+  it('the frame and its wrapper may shrink to their column (min-w-0)', () => {
+    const el = mountUi(DataTableHarness);
+    const frame = el.querySelector('[data-testid="data-table"]')!;
+    expect(frame.className).toContain('min-w-0');
+    expect(frame.parentElement!.className).toContain('min-w-0');
+  });
+
+  it('rowTestId puts a test id on each body row', () => {
+    const el = mountUi(DataTableHarness);
+    expect(el.querySelector('tbody tr')!.getAttribute('data-testid')).toBe('row-cog');
+  });
+
+  describe('when the caller sorts (serverSort)', () => {
+    const th = (el: HTMLElement, label: string) =>
+      [...el.querySelectorAll('th')].find((h) => h.textContent?.includes(label))!;
+
+    it('a header click asks the caller and leaves the rows in the order given', () => {
+      const asked: string[] = [];
+      const el = mountUi(DataTableHarness, {
+        server: { applied: null, onSort: (id: string) => asked.push(id) },
+      });
+      th(el, 'Class').querySelector('button')!.click();
+      flushSync();
+      expect(asked).toEqual(['name']);
+      expect(names(el)).toEqual(['cog', 'bolt', 'person']);
+    });
+
+    it('aria-sort and the arrow follow the order the caller applied', () => {
+      const el = mountUi(DataTableHarness, {
+        server: { applied: { column: 'name', dir: 'desc' }, onSort: () => {} },
+      });
+      expect(th(el, 'Class').getAttribute('aria-sort')).toBe('descending');
+      expect(th(el, 'Note').getAttribute('aria-sort')).toBe('none');
+      expect(names(el)).toEqual(['cog', 'bolt', 'person']);
+    });
+
+    it('only the headers the caller says are sortable are buttons', () => {
+      const el = mountUi(DataTableHarness, {
+        server: { applied: null, onSort: () => {} },
+      });
+      expect(th(el, 'Note').querySelector('button')).not.toBeNull();
+      expect(th(el, 'Items').querySelector('button')).toBeNull();
+      expect(th(el, 'Items').hasAttribute('aria-sort')).toBe(false);
+    });
   });
 });

@@ -27,7 +27,7 @@
 </script>
 
 <section class="space-y-3" data-testid="combine-step-sources">
-  <h2 class="text-body font-semibold text-fg-1">1. Sources and target</h2>
+  <h2 class="text-body font-semibold text-fg-1">Sources and target</h2>
 
   <ol class="space-y-1" data-testid="combine-source-list">
     {#each wizard.sources as s, i (s.project)}
@@ -62,22 +62,28 @@
           aria-label="Move {s.project} up"
           data-testid="combine-source-up-{s.project}"
           disabled={i === 0}
-          onclick={() => wizard.moveSource(s.project, -1)}>Up</button
+          onclick={() => wizard.moveSource(s.project, -1)}
         >
+          Up
+        </button>
         <button
           type="button"
           class="btn btn-sm"
           aria-label="Move {s.project} down"
           data-testid="combine-source-down-{s.project}"
           disabled={i === wizard.sources.length - 1}
-          onclick={() => wizard.moveSource(s.project, 1)}>Down</button
+          onclick={() => wizard.moveSource(s.project, 1)}
         >
+          Down
+        </button>
         <button
           type="button"
           class="btn btn-sm text-danger-text"
           data-testid="combine-source-remove-{s.project}"
-          onclick={() => wizard.removeSource(s.project)}>Remove</button
+          onclick={() => wizard.removeSource(s.project)}
         >
+          Remove
+        </button>
       </li>
     {:else}
       <li class="text-meta text-fg-3">No sources yet. Add at least one.</li>
@@ -112,7 +118,7 @@
 
   <div class="grid gap-3 sm:grid-cols-2">
     <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Target slug</span>
+      <span class="mb-1 block text-meta text-fg-2">Address of the new project</span>
       <input
         type="text"
         class="w-full rounded border border-line-strong bg-surface-1 px-2 py-1.5 font-mono text-body text-fg-1"
@@ -123,9 +129,10 @@
           wizard.setTarget({ slug: (e.currentTarget as HTMLInputElement).value })}
       />
       {#if slugPattern}
-        <span class="mt-0.5 block text-caption text-fg-3" data-testid="combine-slug-hint"
-          >Pattern: <code>{slugPattern}</code></span
-        >
+        <span class="mt-0.5 block text-caption text-fg-3" data-testid="combine-slug-hint">
+          Lowercase letters and numbers, with single hyphens between words. It starts with
+          a letter.
+        </span>
       {/if}
     </label>
     <label class="block text-body">

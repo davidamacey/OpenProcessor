@@ -51,7 +51,8 @@
     <span
       class="pointer-events-none absolute right-1 top-1 rounded bg-surface-1/90 px-1.5 py-0.5 text-caption text-fg-2"
       data-testid="scroll-hint"
-      >scroll <Icon name="arrow-right" size={12} class="inline-block" /></span
     >
+      scroll <Icon name="arrow-right" size={12} class="inline-block" />
+    </span>
   {/if}
 </div>

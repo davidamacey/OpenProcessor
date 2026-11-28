@@ -290,6 +290,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     session, project, 'event', (page[-1].start_local, page[-1].entity_key), 500
                 ),
             )
+            await step('taken years', 'pk_photo_state', reads.taken_years(session, project, photos))
             await step('median event size', None, reads.median_event_size(session, project))
             await step(
                 'photo facts',
@@ -369,6 +370,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'delete edges except',
                 'pk_entity_edges',
                 writes.delete_edges_except(session, keys[0], 1, {1, 2}),
+            )
+            await step(
+                'rename machine',
+                'entities_pkey|pk_entities',
+                writes.rename_machine(session, keys[0], 'x'),
             )
             await step(
                 'replace chapters',

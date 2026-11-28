@@ -9,6 +9,7 @@ import {
   STAGE_DRAFT,
   STAGE_WORDS,
   STATE_TABS,
+  STATE_HELP,
   STATE_WORDS,
   moodWord,
   presetFacts,
@@ -29,6 +30,7 @@ describe('the words for the values the contract fixes', () => {
   it('has a word for every memory state, and a tab for each', () => {
     expect(Object.keys(STATE_WORDS).sort()).toEqual(enumOf('MemoryCard', 'state').sort());
     expect([...STATE_TABS].sort()).toEqual(enumOf('MemoryCard', 'state').sort());
+    expect(Object.keys(STATE_HELP).sort()).toEqual(enumOf('MemoryCard', 'state').sort());
   });
 
   it('has a word for every memory stage, and the draft stage is one of them', () => {

@@ -4168,6 +4168,41 @@ The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request m
 
 ---
 
+## Vector benchmark: pgvector against VectorChord
+
+One command runs both Postgres arms on the same seeded synthetic vectors (1,024 dimensions, planted
+clusters) and writes `vector_bench_<mode>.json` and `.md`. It measures index build time, peak
+container memory, size on disk, p50 and p95 single-client latency for five filters (none, project,
+project and class, review default, 0.1 % selectivity) at three search settings, and recall@10
+against exact search on sampled queries. The arms are pgvector HNSW (`halfvec_cosine_ops`, the
+product's `m` and `ef_construction`) and the maintained pgsty/vchord `vchordrq` index
+(`docker/bench/vectordb/vchord/Dockerfile`).
+
+```bash
+# 100,000 vectors, minutes
+.venv/bin/python scripts/bench/final/vector_bench.py --mode small \
+  --data-dir /path/on/nvme/vecdb --out-dir artifacts_local/bench/vectors
+
+# 10,000,000 vectors, unattended, ten-hour wall limit; run it in the background
+.venv/bin/python scripts/bench/final/vector_bench.py --mode full \
+  --data-dir /path/on/nvme/vecdb --out-dir artifacts_local/bench/vectors
+```
+
+Rules of the run:
+
+- Databases and the generated vectors live below `--data-dir` (bind-mounted through `docker/bench/vectordb/compose.nvme.yml`);
+  a folder on the root disk is refused. Full mode needs about 60 GB of disk per arm and 47 GB of free
+  memory for the vectors; a short disk or memory stops the run before anything is written.
+- Arms run one after the other in the `vecdb` compose project, each in a fresh container removed
+  afterwards. Use `--arms pgvector` or `--arms vchord` for one.
+- `--timeout-s` overrides the mode's wall limit. On a timeout or a failure the containers are removed
+  and the report is still written, with its status.
+- Check the host first (`uptime`); the containers are capped at 16 cores and 64 GB each.
+- Recall is on synthetic vectors, so it describes this geometry; the real-set recall claim is in
+  `docs/research/vector_index_vectorchord.md`.
+
+---
+
 ## Summary
 
 ### Quick Checklist

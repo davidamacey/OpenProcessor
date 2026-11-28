@@ -22,6 +22,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from src.domain.meanings import Limits
 from src.domain.search_floor import phrase_floor
 from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS, MeaningEntry
 from src.services.library.meanings import document, template
@@ -65,6 +66,25 @@ MEASURED = {
 
 # measured on the whole phrase set as the product applies it, PE only (MobileCLIP uses the phrase floor)
 PE_ONLY_MEASURED = {'water': 0.20}
+
+SCREENSHOT_MOBILE_PHOTO = (
+    0.25  # precision 0.95 on both halves of the labelled photos, 25/26 held out
+)
+SCREENSHOT_MOBILE_KEEP_OUT = 0.178  # recall 0.98 of the screenshots of the tuning half
+# name -> (photo, keep_out) measured on the labelled utility photos, MobileCLIP2-S2 version 2
+UTILITY_MOBILE = {
+    'receipt': (0.2447, 0.229),  # photo: the phrase floor, no cosine reached precision 0.95
+    'document': (0.29, 0.167),
+    'whiteboard': (
+        0.33,
+        None,
+    ),  # keep-out at recall 0.98 (0.0623) would keep out 71 % of other photos
+}
+SCREENSHOT_CONTRAST = [
+    'a photo of a desk with a computer',
+    'a photo of a room with a TV',
+    'a hand holding a phone',
+]
 
 SNOW_PHRASES = [
     'a photo of a snowy landscape',
@@ -132,14 +152,39 @@ UTILITY_PE_THRESHOLD = (
 )
 
 
-def test_the_utility_meanings_carry_the_measured_pe_threshold_and_no_mobileclip_number(
+def test_the_utility_meanings_carry_the_measured_pe_threshold_and_all_but_slides_a_mobileclip_one(
     body,
 ) -> None:
     for name in NAMES['utility']:
         entry = _by_name(body)[name]
-        assert set(entry.thresholds) == {PE}, name
+        assert set(entry.thresholds) == ({PE} if name == 'slide' else {PE, MOBILE}), name
         assert entry.thresholds[PE].photo == UTILITY_PE_THRESHOLD
         assert entry.thresholds[PE].group is None
+
+
+@pytest.mark.parametrize(
+    ('name', 'photo', 'keep_out'), [(n, *v) for n, v in sorted(UTILITY_MOBILE.items())]
+)
+def test_receipts_documents_and_whiteboards_carry_their_measured_mobileclip_numbers(
+    body, name: str, photo: float, keep_out: float | None
+) -> None:
+    got = _by_name(body)[name].thresholds[MOBILE]
+    assert (got.photo, got.keep_out) == (photo, keep_out)
+    # a whiteboard has no keep-out: no cosine holds its photos without keeping out most others
+    assert keep_out is None or keep_out <= photo
+
+
+def test_screenshots_on_mobileclip_list_above_a_measured_cosine_and_keep_out_below_it(body) -> None:
+    entry = _by_name(body)['screenshot']
+    mobile = entry.thresholds[MOBILE]
+    assert (mobile.photo, mobile.keep_out) == (SCREENSHOT_MOBILE_PHOTO, SCREENSHOT_MOBILE_KEEP_OUT)
+    assert mobile.keep_out < mobile.photo
+    assert entry.contrast_phrases == SCREENSHOT_CONTRAST
+    # a photo of a desk, a room or a hand with a phone is no screenshot: contrast phrases, no monitor phrase
+    assert 'a photo of a computer monitor showing software' not in entry.phrases
+    assert document.limits_for(body, MOBILE)['screenshot'] == Limits(
+        SCREENSHOT_MOBILE_PHOTO, None, 'measured', SCREENSHOT_MOBILE_KEEP_OUT
+    )
 
 
 def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
@@ -188,7 +233,7 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
         assert city.photo == phrase_floor(model)
         assert mountains.source == 'measured'
         assert snow.source == 'measured'
-        assert document.n_not_measured(body, model) == (16 if model == PE else 24)
+        assert document.n_not_measured(body, model) == (16 if model == PE else 20)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:

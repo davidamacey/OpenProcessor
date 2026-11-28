@@ -24,9 +24,9 @@
       description="Select photos in Photos and choose Hide to keep them out of sight. They wait here."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {/snippet}
@@ -35,7 +35,9 @@
       icon="eye"
       disabled={busy}
       onclick={() => void run(UNHIDE)}
-      data-testid="unhide">Unhide</Button
+      data-testid="unhide"
     >
+      Unhide
+    </Button>
   {/snippet}
 </LibraryPhotoList>

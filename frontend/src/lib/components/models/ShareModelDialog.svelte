@@ -106,16 +106,20 @@
               class="btn btn-sm mt-2 text-danger-text"
               data-testid="share-model-force-confirm"
               disabled={busy}
-              onclick={() => void confirm(true)}>Confirm: unshare anyway</button
+              onclick={() => void confirm(true)}
             >
+              Confirm: unshare anyway
+            </button>
           {:else}
             <button
               type="button"
               class="btn btn-sm mt-2 text-danger-text"
               data-testid="share-model-force"
               disabled={busy}
-              onclick={() => (forceArmed = true)}>Unshare anyway</button
+              onclick={() => (forceArmed = true)}
             >
+              Unshare anyway
+            </button>
           {/if}
           {#if unreadable}
             <button
@@ -123,8 +127,10 @@
               class="btn btn-sm ml-2 mt-2"
               data-testid="share-model-retry"
               disabled={busy}
-              onclick={() => void confirm()}>Retry</button
+              onclick={() => void confirm()}
             >
+              Retry
+            </button>
           {/if}
         {/if}
       </div>
@@ -138,8 +144,9 @@
         data-testid="share-model-confirm"
         disabled={busy}
         onclick={() => void confirm()}
-        >{busy ? 'Saving…' : model.shared ? 'Stop sharing' : 'Share'}</button
       >
+        {busy ? 'Saving…' : model.shared ? 'Stop sharing' : 'Share'}
+      </button>
     </div>
   </Modal>
 {/if}

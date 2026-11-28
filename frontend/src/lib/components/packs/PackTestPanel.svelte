@@ -1,14 +1,17 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Test-on-crop for one pack (`POST /prompt_packs/test`). Absent unless the served schema marks a call
    * `testable`. Shows exactly what the server returns: the pack and VLM
    * that ran, the prompt it built, the raw reply, each crop's parsed
    * answer (or served skip reason) and the preview item.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { createPackTest } from '$lib/packs/packTestController.svelte';
   import type { PackTestCall } from '$lib/types_configTest';
   import type { PackSchemaCall, PromptPackBody } from '$lib/types_packs';
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import TestPreviewItem from '$components/config/TestPreviewItem.svelte';
   import TestRefs from '$components/configTest/TestRefs.svelte';
@@ -67,19 +70,23 @@
         Pack version
         <select class="select select-sm" bind:value={t.source} data-testid="test-source">
           {#if !savedOnly}<option value="draft">Unsaved draft</option>{/if}
-          <option value="saved"
-            >{revision == null ? 'Saved pack' : `Saved revision ${revision}`}</option
-          >
+          <option value="saved">
+            {revision == null ? 'Saved pack' : `Saved revision ${revision}`}
+          </option>
         </select>
       </label>
       <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
-        Crop ids (from review or browse, separated by commas or spaces)
+        Crops to test on
+        <span class="text-caption text-fg-3">
+          Pick some recent crops, or paste ids of crops you opened in Review, separated by
+          commas or spaces.
+        </span>
         <input
           class="input input-sm font-mono {t.missingCropIds.length > 0
             ? 'border-danger'
             : ''}"
           bind:value={t.cropIdsText}
-          placeholder="c_123, c_456"
+          placeholder="Crop ids"
           aria-invalid={t.missingCropIds.length > 0}
           data-testid="test-crop-ids"
         />
@@ -93,6 +100,9 @@
           </span>
         {/if}
       </label>
+      <div class="sm:col-span-2">
+        <UseRecentCrop count={3} onpick={(ids) => (t.cropIdsText = ids.join(', '))} />
+      </div>
       <label class="flex flex-col gap-1 text-meta text-fg-2">
         Boxes on the crop
         <select class="select select-sm" bind:value={t.useRegionBox}>
@@ -116,15 +126,16 @@
         <TestRefs pack={r.pack} vlm={r.vlm} latencyMs={r.latency_ms} />
         <p class="text-meta" data-testid="test-parse-status">
           {#if r.parse_ok}
-            <span class="rounded border border-success/40 px-1.5 text-success-text"
-              >parsed</span
-            >
+            <span class="rounded border border-success/40 px-1.5 text-success-text">
+              parsed
+            </span>
           {:else}
-            <span class="rounded border border-danger/40 px-1.5 text-danger-text"
-              >not parsed</span
-            >
-            {#if r.parse_error}<span class="ml-1 text-danger-text">{r.parse_error}</span
-              >{/if}
+            <span class="rounded border border-danger/40 px-1.5 text-danger-text">
+              not parsed
+            </span>
+            {#if r.parse_error}<span class="ml-1 text-danger-text">
+                {r.parse_error}
+              </span>{/if}
           {/if}
         </p>
         {#if r.validation}
@@ -133,28 +144,48 @@
             showField
           />
         {/if}
-        <details>
-          <summary class="cursor-pointer text-meta text-fg-2">Prompt sent</summary>
+        <Disclosure summaryClass="text-meta text-fg-2">
+          {#snippet summary()}Prompt sent{/snippet}
           <p class="mt-1 text-caption text-fg-3">System</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Prompt system text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-system">{r.prompt.system ?? ''}</pre>
+            data-testid="test-prompt-system"
+          >
+            {r.prompt.system ?? ''}
+          </ScrollRegion>
           <p class="mt-1 text-caption text-fg-3">User</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Prompt user text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-user">{r.prompt.user_text ?? ''}</pre>
-        </details>
+            data-testid="test-prompt-user"
+          >
+            {r.prompt.user_text ?? ''}
+          </ScrollRegion>
+        </Disclosure>
         <div>
           <p class="text-meta text-fg-3">Raw reply</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Raw reply"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-raw-reply">{r.raw_reply ?? ''}</pre>
+            data-testid="test-raw-reply"
+          >
+            {r.raw_reply ?? ''}
+          </ScrollRegion>
         </div>
         {#if r.reasoning}
           <div>
             <p class="text-meta text-fg-3">Reasoning</p>
-            <pre
-              class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap">{r.reasoning}</pre>
+            <ScrollRegion
+              tag="pre"
+              label="Reasoning"
+              class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
+            >
+              {r.reasoning}
+            </ScrollRegion>
           </div>
         {/if}
         {#each r.results as res, idx (res.crop_id + ':' + (res.box_id ?? '') + ':' + idx)}
@@ -177,24 +208,28 @@
                 {res.skipped}
               </p>
             {:else if res.parsed != null}
-              <pre
+              <ScrollRegion
+                tag="pre"
+                label="Parsed reply"
                 class="max-h-48 overflow-auto rounded bg-surface-1 p-2 text-caption"
-                data-testid="test-parsed">{JSON.stringify(res.parsed, null, 2)}</pre>
+                data-testid="test-parsed"
+              >
+                {JSON.stringify(res.parsed, null, 2)}
+              </ScrollRegion>
             {/if}
             {#if res.preview}
               <p class="text-caption text-fg-3">The item as this reply would leave it</p>
               <TestPreviewItem preview={res.preview} />
-              <details>
-                <summary class="cursor-pointer text-caption text-fg-2"
-                  >preview_item</summary
+              <Disclosure summaryClass="text-caption text-fg-2">
+                {#snippet summary()}preview_item{/snippet}
+                <ScrollRegion
+                  tag="pre"
+                  label="Preview item"
+                  class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption"
                 >
-                <pre
-                  class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption">{JSON.stringify(
-                    res.preview_item,
-                    null,
-                    2,
-                  )}</pre>
-              </details>
+                  {JSON.stringify(res.preview_item, null, 2)}
+                </ScrollRegion>
+              </Disclosure>
             {/if}
           </article>
         {/each}

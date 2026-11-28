@@ -4,6 +4,7 @@
   on `/settings/ingest-policy`.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { resolve } from '$app/paths';
   import { RESOLUTION_SHORT } from '$lib/detector/classResolution';
   import { projectHref } from '$lib/projectPaths';
@@ -43,7 +44,7 @@
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
       <dt class="text-fg-3">Model</dt>
       <dd class="text-fg-1">
-        <code>{detector.model}</code> (version {detector.version})
+        {detector.display_name} (version {detector.version})
       </dd>
       <dt class="text-fg-3">Input size</dt>
       <dd class="text-fg-1">{detector.input_size}</dd>
@@ -58,8 +59,8 @@
       <dt class="text-fg-3">Confidence floor applies</dt>
       <dd class="text-fg-1">{detector.confidence_floor_applies ? 'yes' : 'no'}</dd>
     </dl>
-    <details class="text-meta">
-      <summary class="cursor-pointer text-fg-2">{detector.n_labels} labels</summary>
+    <Disclosure class="text-meta" summaryClass="text-fg-2">
+      {#snippet summary()}{detector.n_labels} labels{/snippet}
       <table class="mt-2 w-full text-left">
         <thead class="text-fg-3">
           <tr><th class="pr-3">id</th><th class="pr-3">name</th><th>slug</th></tr>
@@ -74,7 +75,7 @@
           {/each}
         </tbody>
       </table>
-    </details>
+    </Disclosure>
   {/if}
   {#if policy}
     <p class="text-meta text-fg-2" data-testid="detector-policy-summary">
@@ -82,8 +83,10 @@
         filter: {detectFacts.join(', ')}{/if}.
       <a
         class="text-accent-text hover:underline"
-        href={resolve(projectHref('/settings/ingest-policy'))}>Edit the ingest policy</a
+        href={resolve(projectHref('/settings/ingest-policy'))}
       >
+        Edit the ingest policy
+      </a>
     </p>
   {/if}
 </section>

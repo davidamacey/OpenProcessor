@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * One prompt-pack field, rendered from its served schema row (§3.4):
    * label, help, placeholder and reply-key chips, the pipeline steps that
@@ -18,6 +19,7 @@
     listValue,
     normalizeList,
   } from '$lib/packs/packFieldValue';
+  import CopyId from '$components/ui/CopyId.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
 
   interface Props {
@@ -97,12 +99,17 @@
   data-field={field.field}
 >
   <div class="flex flex-wrap items-baseline gap-2">
-    <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}"
-      >{field.label}</label
-    >
-    <code class="text-caption text-fg-3">{field.field}</code>
+    <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}">
+      {field.label}
+    </label>
+    <CopyId what="Field name" value={field.field} />
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
+  {#if field.used_by.length > 0}
+    <p class="text-meta text-fg-3" data-testid="pack-field-used-by">
+      Used by: {field.used_by.join(', ')}
+    </p>
+  {/if}
 
   {#if field.allowed_placeholders.length > 0 || field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
     <div class="flex flex-wrap items-center gap-1 text-caption">
@@ -111,71 +118,89 @@
           class="rounded border border-info/50 bg-info/10 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="true"
-          title="required placeholder">{`{${p}}`} required</code
+          title="required placeholder"
         >
+          {`{${p}}`} required
+        </code>
       {/each}
       {#each optionalPlaceholders as p (p)}
         <code
           class="rounded border border-info/30 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="false"
-          title="allowed placeholder">{`{${p}}`}</code
+          title="allowed placeholder"
         >
+          {`{${p}}`}
+        </code>
       {/each}
       {#if field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
-        <span class="ml-1 text-fg-3">reply keys:</span>
+        <span class="ml-1 text-fg-3">The reply must contain:</span>
       {/if}
       {#each field.expected_reply_keys as k (k)}
         <code
           class="rounded border border-line-strong px-1.5 py-0.5 text-fg-1"
-          data-testid="reply-key-chip">{k}</code
+          data-testid="reply-key-chip"
         >
+          {k}
+        </code>
       {/each}
       {#each field.optional_reply_keys as k (k)}
         <code
           class="rounded border border-dashed border-line-strong px-1.5 py-0.5 text-fg-2"
           data-testid="reply-key-chip"
-          data-optional="true">{k} optional</code
+          data-optional="true"
         >
+          {k} optional
+        </code>
       {/each}
     </div>
   {/if}
 
   {#if isList}
     <div class="space-y-1" data-testid="pack-list">
-      {#each rows as p, idx (idx)}
-        <div class="flex items-center gap-1">
-          <input
-            class="input input-sm min-w-0 flex-1 font-mono"
-            aria-label="{field.label}: pattern {idx + 1}"
-            value={p}
-            {readonly}
-            maxlength={LIST_MAX_ENTRY_CHARS}
-            spellcheck="false"
-            oninput={(e) => setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
-          />
-          {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
-              aria-label="Remove {p || 'pattern'}"
-              onclick={() => removePattern(idx)}>Remove</button
-            >
-          {/if}
-          {#if dups.has(idx)}
-            <span class="text-caption text-warn-text">Duplicate, ignored</span>
-          {/if}
-        </div>
-      {:else}
-        <p class="text-meta text-fg-3">No patterns.</p>
-      {/each}
+      <p class="text-meta text-fg-3" data-testid="pack-list-count">
+        {rows.length.toLocaleString()} pattern{rows.length === 1 ? '' : 's'}
+      </p>
+      <div class="max-h-80 space-y-1 overflow-y-auto pr-1" data-testid="pack-list-rows">
+        {#each rows as p, idx (idx)}
+          <div class="flex items-center gap-1">
+            <input
+              class="input input-sm min-w-0 flex-1 font-mono"
+              aria-label="{field.label}: pattern {idx + 1}"
+              value={p}
+              {readonly}
+              maxlength={LIST_MAX_ENTRY_CHARS}
+              spellcheck="false"
+              oninput={(e) =>
+                setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
+            />
+            {#if !readonly}
+              <button
+                type="button"
+                class="btn btn-sm"
+                aria-label="Remove {p || 'pattern'}"
+                onclick={() => removePattern(idx)}
+              >
+                Remove
+              </button>
+            {/if}
+            {#if dups.has(idx)}
+              <span class="text-caption text-warn-text">Duplicate, ignored</span>
+            {/if}
+          </div>
+        {:else}
+          <p class="text-meta text-fg-3">No patterns.</p>
+        {/each}
+      </div>
       {#if !readonly}
         <button
           type="button"
           class="btn btn-sm"
           disabled={rows.length >= LIST_MAX_ENTRIES || rows.some((p) => p.trim() === '')}
-          onclick={addPattern}>Add pattern</button
+          onclick={addPattern}
         >
+          Add pattern
+        </button>
       {/if}
       <p class="text-caption text-fg-3">
         Case-insensitive globs (<code>blurry_*</code>, <code>*_scene</code>). A proposed
@@ -185,7 +210,7 @@
   {:else if isMap}
     <div class="space-y-1" data-testid="pack-map">
       {#each entries as [k, v], idx (idx)}
-        <div class="flex items-center gap-1">
+        <div class="flex flex-wrap items-center gap-1">
           <input
             class="input input-sm w-40 font-mono"
             aria-label="{field.label}: key {idx + 1}"
@@ -195,7 +220,7 @@
           />
           <span class="text-fg-3">→</span>
           <input
-            class="input input-sm min-w-0 flex-1 font-mono"
+            class="input input-sm min-w-32 flex-1 font-mono"
             aria-label="{field.label}: value {idx + 1}"
             value={v}
             {readonly}
@@ -206,8 +231,10 @@
               type="button"
               class="btn btn-sm"
               aria-label="Remove {k || 'entry'}"
-              onclick={() => removeEntry(idx)}>Remove</button
+              onclick={() => removeEntry(idx)}
             >
+              Remove
+            </button>
           {/if}
         </div>
       {:else}
@@ -218,8 +245,10 @@
           type="button"
           class="btn btn-sm"
           disabled={entries.some(([k]) => k === '')}
-          onclick={addEntry}>Add entry</button
+          onclick={addEntry}
         >
+          Add entry
+        </button>
       {/if}
     </div>
   {:else if isText}
@@ -237,15 +266,18 @@
   {:else}
     <div data-testid="pack-unknown" class="space-y-1">
       <p class="text-meta text-warn-text">
-        Unsupported field kind “{field.kind}”: shown read-only and saved unchanged.
+        This field is a kind this version cannot edit (“{field.kind}”). It is shown as it
+        is and saved unchanged.
       </p>
-      <pre
-        class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2">{unknownText}</pre>
+      <ScrollRegion
+        tag="pre"
+        label="Field value as stored"
+        class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2"
+      >
+        {unknownText}
+      </ScrollRegion>
     </div>
   {/if}
 
-  {#if field.used_by.length > 0}
-    <p class="text-caption text-fg-3">used by: {field.used_by.join(', ')}</p>
-  {/if}
   <ConfigIssueList {issues} showField={isMap || isList} />
 </div>

@@ -20,7 +20,7 @@ const NAV_GROUP_LABELS = {
   data: 'Data',
   work: 'Workspace',
   quality: 'Data quality',
-  model: 'Model',
+  model: 'Training',
   settings: 'Settings',
 } as const;
 export type NavGroupId = keyof typeof NAV_GROUP_LABELS;
@@ -135,7 +135,8 @@ const SUBPAGE_LABELS: Partial<Record<ProjectSection, Record<string, string>>> = 
     'near-dup-profiles': 'Near-duplicate profiles',
     'serving-profiles': 'Serving profiles',
     scores: 'Curation scores',
-    models: 'Models',
+    models: 'Models and VLM',
+    'new-endpoint': 'New endpoint',
     'open-vocab': 'Open vocabulary',
     presets: 'Presets',
     'prompt-packs': 'Prompt packs',
@@ -145,6 +146,12 @@ const SUBPAGE_LABELS: Partial<Record<ProjectSection, Record<string, string>>> = 
 
 /** Sub-page segments that have no page of their own: the objects under them are listed on the
  *  page named here, so their crumb says that page and links to it. */
+/** Path segments that only group the pages under them and have no page of their own: they
+ *  get no crumb (`/settings/models/vlm/<name>` is an endpoint, not a "vlm" page). */
+const GROUPING_SEGMENTS: Partial<Record<ProjectSection, readonly string[]>> = {
+  settings: ['presets', 'vlm'],
+};
+
 const SUBPAGE_HOMES: Partial<Record<ProjectSection, Record<string, string>>> = {
   settings: { 'ingest-profiles': 'ingest-policy' },
 };
@@ -193,7 +200,9 @@ export function breadcrumbOf(
     href: projectHref(sectionPath as ProjectSubPath, slug),
   });
   const labels = SUBPAGE_LABELS[section] ?? {};
-  const segments = section === 'ingest' ? rest.slice(1) : rest;
+  const grouping = GROUPING_SEGMENTS[section] ?? [];
+  const all = section === 'ingest' ? rest.slice(1) : rest;
+  const segments = all;
   let path = `/${section}${section === 'ingest' ? '/imports' : ''}`;
   const homes = SUBPAGE_HOMES[section] ?? {};
   segments.forEach((seg, i) => {
@@ -201,6 +210,7 @@ export function breadcrumbOf(
     const home = last ? undefined : homes[seg];
     path += `/${home ?? seg}`;
     const shown = home ?? seg;
+    if (!last && grouping.includes(shown)) return;
     crumbs.push({
       label:
         last && objectName ? objectName : (labels[shown] ?? decodeURIComponent(shown)),

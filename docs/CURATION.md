@@ -207,6 +207,7 @@ photo already and are not stacked. There is no burst stack. A library gets its f
 photo run ends: that run starts the first near-duplicate build by itself, and the stacks show as soon as
 the build finishes, not at the weekly build. New photos join stacks
 through the rescore that follows ingest.
+The near-duplicate cut is seeded per image encoder: 0.98 on PE-Core and 0.96 on MobileCLIP2-S2, whose cosines sit lower for the same re-save (measured on three samples: at 0.96 MobileCLIP stacks 0.97-0.99 of JPEG q60 re-saves, against 0.61 at 0.98, with no mixed stack in 447 groups; see `docs/research/near_duplicate_detection.md` sections 10 and 11).
 
 The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which
 are compared in a fixed order and the first difference decides: a screenshot or document ranks last, sharper
@@ -953,6 +954,11 @@ archived or hidden, is a receipt or another utility photo, is below the culling 
 top of its stack, or is covered by a `block` or `hide` exclusion rule is left out, and the rules are applied
 again at every read, so a rule you add today removes the photo from memories you were already offered.
 
+The keep-outs are measured, not absolute: on the evaluation the bar is a point rate of at most 0.5 % and a
+one-sided 95 % upper bound of at most 1.0 % of the placed photos for an excluded person's photo or a utility photo
+(a face turned away below the detection gate, or a screenshot just under its keep-out limit, can still slip into a
+memory; remove it from the memory and it stays out). Receipts and documents are kept out of memories on MobileCLIP as well as on PE.
+
 A build is the job `library_memories_build`. It runs every night at 03:00 in the library's time zone (the
 setting `time_zone`; none means UTC) for each library whose setting `memories_enabled` is on, and
 `POST {L}/memories/build` (optional `kinds`) starts it by hand (`409
@@ -1322,7 +1328,8 @@ home) by time and place alone, and keeps an event's identity when new photos arr
   and `place_label`. A photo a person cannot see (hidden, archived, in the trash, or left out by a rule) is not
   counted, and an event of such photos only is not listed.
 - `GET /curation/projects/{project}/library/events/{event_id}` adds one chapter for each local day of the visible
-  photos. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
+  photos. `GET /curation/projects/{project}/library/events/{event_id}/photos` lists the event's visible photos by the
+  served cursor, for the grid on the event page. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
   scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
   a new group by at least half keeps its id).
 - Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).
@@ -1415,8 +1422,8 @@ when a cat or dog fills at least 2 % of the frame (a COCO box). Snow's threshold
 A pet far from the camera or hidden in a dark room scores like a close one, so no cosine keeps it out; pets carry a guard instead: a detected cat, dog, bird or horse whose box covers at least `require_class_min_share` (0.05) of the frame, and two close-up phrases besides the first three. With the guard the threshold falls to the encoder's phrase floor (PE 0.121, MobileCLIP 0.1452), which the rule's 0.95 target reached below the floor, and the guard decides: the box share was chosen on the COCO ground-truth boxes (the detector's own boxes were not read), the fraction with the best PE Wilson lower bound at a recall of 0.9. On the held-out half PE holds precision 112 of 114 (0.98, Wilson 0.94-0.99) and 0.91 of the pets (before: 70 of 76 and 0.48 on the old truth); MobileCLIP 112 of 116 (0.97, 0.92-0.99), 0.91 (before, on the phrase floor, 0.47). Sunset, forest and water are set to 0.20: the
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
 did not accept the caption truth, so they match few photos until a larger labelled set measures
-them. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
-not measured. They also carry a keep-out limit (`keep_out`, 0.1374, PE only): a photo at or above it that is not
+them. The five documents and screenshots carry one PE threshold (0.1665), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
+not measured. Screenshots also carry a MobileCLIP2-S2 number: three contrast phrases (a desk with a computer, a room with a TV, a hand holding a phone) keep the photos where a screen is a small part of the frame out of the list, the monitor phrase became "a screenshot of a video game", and a photo is listed at 0.25, the lowest cosine whose hits kept a precision of 0.95 on both halves of the labelled photos (held out 25 of 26, Wilson 0.81-0.99, 0.53 of the screenshots; before, on the phrase floor 0.2447, 22 of 35 and 0.47). Of 50 served MobileCLIP screenshots a visual judge had marked 22 wrong; with the change 4 of the 30 still served are wrong and 18 wrong and 2 right ones drop out. They also carry a keep-out limit (`keep_out`, 0.1374 on PE; on MobileCLIP screenshots 0.178, receipts 0.229 and documents 0.167; held out they keep out 45 of 47 screenshots (Wilson 0.86-0.99, 7.2 % of the other photos), 27 of 30 receipts (0.74-0.97, 1.1 %) and 59 of 60 documents (0.91-1.00, 5.1 %). Whiteboards and slides have none: a whiteboard limit at recall 0.98 is 0.0623, below the search floor, and keeps out 71 % of the other photos, and no labelled slide photo exists to measure one. MobileCLIP lists documents at 0.29 (precision 0.95 on both halves, 20 of 20 held out), whiteboards at 0.33 (13 of 13) and receipts at the phrase floor 0.2447, because no cosine reached 0.95 for them): a photo at or above it that is not
 listed is still kept out of created outputs. Listing a photo under Receipts is fitted for precision; keeping a
 screenshot out of a memory is fitted for recall, because a memory that loses an ordinary photo still works and one that
 shows a screenshot does not. The limit is the highest cosine that keeps 98 % of the utility photos of the tuning half
@@ -1595,6 +1602,14 @@ environment-variable prefixes are rejected at startup by
 - Text reading and the OCR text hint are not previewed by the profile test route.
 - The trainer needs internet access on first use of a base checkpoint unless you point
   `hyperparameters.model` at a local file.
+- On MobileCLIP2-S2 (the small-card encoder) some events are recognised less reliably than on
+  PE-Core. At the 27 Nov 2026 gate, 7 of 10 made-up event groups got their event meaning, against
+  10 of 10 on PE. The three misses were concert, graduation and picnic:
+  - Stage-lit concert photos and graduation-ceremony photos score as screenshots, slides or
+    documents, so they are kept out of memories.
+  - Picnic photos rarely clear the phrase floor.
+
+  Single-photo meanings pass on both encoders. Tuning these events for MobileCLIP is open work.
 
 ## Resource links
 

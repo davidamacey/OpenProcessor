@@ -1,10 +1,12 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Bulk ingest of a server folder or manifest as a background run: start it,
    * watch live progress and rates, cancel it, resume it. The run lives in the
    * backend (the same runner the command line drives); this panel renders the
    * served run and sends start/cancel. All state is in `bulkIngestController`.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     BulkIngest,
@@ -134,8 +136,8 @@
           {controller.previewing ? 'Scanning… (click to cancel)' : 'Preview'}
         </button>
       </div>
-      <details class="text-meta text-fg-2">
-        <summary class="cursor-pointer">Advanced</summary>
+      <Disclosure class="text-meta text-fg-2">
+        {#snippet summary()}Advanced{/snippet}
         <div class="mt-2 flex flex-wrap items-end gap-3">
           <label>
             File extensions
@@ -171,7 +173,7 @@
             />
           </label>
         </div>
-      </details>
+      </Disclosure>
     </form>
 
     {#if controller.previewError}
@@ -243,20 +245,22 @@
           </div>
         {/if}
         <div class="flex flex-wrap gap-2 text-meta">
-          <span class="chip" data-testid="bulk-ingested"
-            >ingested {progress.ingested}</span
-          >
+          <span class="chip" data-testid="bulk-ingested">
+            ingested {progress.ingested}
+          </span>
           <span class="chip">duplicate {progress.duplicates}</span>
           <span
             class="chip {progress.failed > 0
               ? 'border-danger-line text-danger-text'
-              : ''}">failed {progress.failed}</span
+              : ''}"
           >
+            failed {progress.failed}
+          </span>
           <span class="chip">crops {progress.crops_indexed}</span>
-          <span class="chip"
-            >embedded {progress.n_embedded} · not embedded {progress.n_not_embedded}{#if progress.n_embed_failed > 0}
-              · encoder failed {progress.n_embed_failed}{/if}</span
-          >
+          <span class="chip">
+            embedded {progress.n_embedded} · not embedded {progress.n_not_embedded}{#if progress.n_embed_failed > 0}
+              · encoder failed {progress.n_embed_failed}{/if}
+          </span>
         </div>
         <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-meta sm:grid-cols-4">
           <div>
@@ -328,8 +332,8 @@
         </div>
 
         {#if stageRows(run).length > 0}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer">Where the time went</summary>
+          <Disclosure class="text-meta text-fg-2">
+            {#snippet summary()}Where the time went{/snippet}
             <table class="mt-2 w-full max-w-md" data-testid="bulk-stages">
               <tbody>
                 {#each stageRows(run) as [stage, seconds] (stage)}
@@ -343,12 +347,12 @@
             <p class="mt-1 text-fg-3">
               Seconds summed over concurrent work, so a stage can exceed the elapsed time.
             </p>
-          </details>
+          </Disclosure>
         {/if}
 
         {#if decodeRouteRows(run).length > 0}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer">How the photos were decoded</summary>
+          <Disclosure class="text-meta text-fg-2">
+            {#snippet summary()}How the photos were decoded{/snippet}
             <table class="mt-2 w-full max-w-md" data-testid="bulk-decode-routes">
               <tbody>
                 {#each decodeRouteRows(run) as [route, photos] (route)}
@@ -363,7 +367,7 @@
               gpu is the GPU decode; cpu_ followed by a reason is a photo that took the
               CPU path.
             </p>
-          </details>
+          </Disclosure>
         {/if}
 
         {#if controller.failures && controller.failures.total > 0}
@@ -373,15 +377,17 @@
                 ? ''
                 : 's'}
             </p>
-            <ul class="max-h-48 overflow-y-auto text-meta">
-              {#each controller.failures.items as f (f.path)}
-                <li class="border-b border-line py-1 break-all">
-                  <code>{f.path}</code>
-                  <span class="text-fg-3"> [{f.error_kind}]</span>
-                  <span class="text-danger-text"> — {f.error}</span>
-                </li>
-              {/each}
-            </ul>
+            <ScrollRegion label="Failed files" class="max-h-48">
+              <ul class="text-meta">
+                {#each controller.failures.items as f (f.path)}
+                  <li class="border-b border-line py-1 break-all">
+                    <code>{f.path}</code>
+                    <span class="text-fg-3"> [{f.error_kind}]</span>
+                    <span class="text-danger-text"> — {f.error}</span>
+                  </li>
+                {/each}
+              </ul>
+            </ScrollRegion>
             {#if controller.failures.total > FAILURES_PAGE_SIZE}
               <div class="flex gap-2 text-meta">
                 <button
@@ -391,8 +397,10 @@
                   onclick={() =>
                     void controller.loadFailures(
                       Math.max(0, controller.failuresOffset - FAILURES_PAGE_SIZE),
-                    )}>Previous</button
+                    )}
                 >
+                  Previous
+                </button>
                 <button
                   class="btn btn-sm"
                   type="button"
@@ -401,8 +409,10 @@
                   onclick={() =>
                     void controller.loadFailures(
                       controller.failuresOffset + FAILURES_PAGE_SIZE,
-                    )}>Next</button
+                    )}
                 >
+                  Next
+                </button>
               </div>
             {/if}
           </div>
@@ -411,8 +421,8 @@
     {/if}
 
     {#if controller.recent.length > 1}
-      <details class="text-meta text-fg-2" data-testid="bulk-recent">
-        <summary class="cursor-pointer">Recent runs</summary>
+      <Disclosure data-testid="bulk-recent" class="text-meta text-fg-2">
+        {#snippet summary()}Recent runs{/snippet}
         <ul class="mt-2 space-y-1">
           {#each controller.recent as r (r.run_id)}
             <li class="flex flex-wrap items-baseline gap-2">
@@ -422,12 +432,14 @@
               <button
                 class="text-accent-text hover:underline"
                 type="button"
-                onclick={() => controller.select(r)}>View</button
+                onclick={() => controller.select(r)}
               >
+                View
+              </button>
             </li>
           {/each}
         </ul>
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </div>

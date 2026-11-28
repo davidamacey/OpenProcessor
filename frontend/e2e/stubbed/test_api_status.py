@@ -130,7 +130,7 @@ def test_an_unreachable_api_says_why_and_clears_when_it_returns(stub, page, app_
     expect(notice).to_have_attribute('title', re.compile('stub: health unavailable'))
     expect(page.get_by_test_id('system-status-unreachable')).to_be_visible()
     state['up'] = True
-    page.get_by_role('button', name='Check again').click()
+    page.get_by_role('button', name='Refresh').click()
     expect(page.get_by_test_id('health-notice')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
     expect(page.locator('[data-service="api"]')).to_contain_text('Online')
     expect(page.locator('[data-service="database"]')).to_contain_text('OK')

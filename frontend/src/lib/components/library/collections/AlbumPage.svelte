@@ -9,6 +9,7 @@
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -112,13 +113,20 @@
       : 'The photos of this album did not load'}
   >
     {#snippet actions()}
+      <a
+        class="btn"
+        href={resolve(libraryHref('/library/albums') as '/')}
+        data-testid="all-albums"
+      >
+        <Icon name="arrow-left" size={16} />All albums
+      </a>
       {#if current.kind === 'manual'}
-        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album"
-          >Edit album</Button
-        >
-        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album"
-          >Delete album</Button
-        >
+        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
+          Edit album
+        </Button>
+        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album">
+          Delete album
+        </Button>
       {/if}
     {/snippet}
     {#snippet empty()}
@@ -132,9 +140,9 @@
           : 'Select photos in Photos and add them to this album.'}
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-            >Go to Photos</a
-          >
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+            Go to Photos
+          </a>
         {/snippet}
       </EmptyState>
     {/snippet}
@@ -144,8 +152,10 @@
           icon="minus"
           disabled={running}
           onclick={() => void run(removeFromAlbumAct(current.album_id))}
-          data-testid="remove-from-album">Remove from album</Button
+          data-testid="remove-from-album"
         >
+          Remove from album
+        </Button>
       {/if}
     {/snippet}
   </LibraryPhotoList>

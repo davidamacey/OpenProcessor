@@ -208,6 +208,15 @@ def served_keymap_doc(revision: int = 1) -> dict:
             'locked_keys': ['escape', 'enter', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'],
             'max_combos_per_action': 3,
         },
+        'groups': [
+            {'id': 'cancel', 'label': 'Cancel or close'},
+            {'id': 'skip', 'label': 'Skip'},
+            {'id': 'undo', 'label': 'Undo'},
+            {'id': 'confirm', 'label': 'Confirm'},
+            {'id': 'discard', 'label': 'Discard'},
+            {'id': 'prev', 'label': 'Previous item'},
+            {'id': 'next', 'label': 'Next item'},
+        ],
         'contexts': [
             {
                 'id': 'global',
@@ -337,8 +346,8 @@ def test_keymap_rebind_persists_and_applies_live(stub, page, app_url):
         timeout=ACTION_TIMEOUT_MS
     )
 
-    # Find the Discard row, remove the default 'd' key, add 'x' instead.
-    discard_row = page.locator('tr', has_text='Discard').first
+    # The Discard group's own row (the group name is its heading): remove 'd', add 'x'.
+    discard_row = page.locator('[data-testid="group-discard"] tr').first
     discard_row.get_by_role('button', name='remove d').click()
     expect(discard_row.get_by_role('button', name='remove d')).to_have_count(
         0, timeout=ACTION_TIMEOUT_MS

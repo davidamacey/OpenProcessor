@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from src.db.queries.item_filter.scope import FilterScope
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_photo_reads as reads, library_places as places_repo
 from src.services.library import summary as summary_module
 from src.services.library.summary import COVERAGE_KINDS, count_favourites, library_summary
@@ -105,3 +106,36 @@ async def test_favourites_is_the_function_the_album_calls(fake_reads: dict[str, 
 async def test_a_scope_without_a_project_is_refused() -> None:
     with pytest.raises(ValueError, match='bound to a project'):
         await count_favourites(None, FilterScope())  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_the_photo_total_is_the_grid_total_while_low_quality_photos_are_hidden(
+    fake_reads: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Any] = []
+
+    async def grouped(_session: Any, _scope: Any, spec: Any) -> int:
+        asked.append(spec)
+        return 3 if spec.buckets is not None else 4541
+
+    monkeypatch.setattr(summary_module, '_grouped', grouped)
+    scope = LibraryScope(project_id=SCOPE.project_id, hide_low_quality=True)
+    out = await library_summary(None, scope)  # type: ignore[arg-type]
+    assert (out.photos_total, out.photos_undated) == (4541, 3)
+    assert all(spec.filter.quality == 'ok' for spec in asked)
+    shown = await library_summary(None, LibraryScope(project_id=SCOPE.project_id))  # type: ignore[arg-type]
+    assert shown.photos_total == 90, 'with the setting off the stored tallies still answer'
+
+
+@pytest.mark.asyncio
+async def test_the_photo_total_is_the_grid_total_while_a_stack_run_collapses_near_copies(
+    fake_reads: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def grouped(_session: Any, _scope: Any, spec: Any) -> int:
+        assert spec.filter.collapse_stacks is True
+        return 3 if spec.buckets is not None else 4541
+
+    monkeypatch.setattr(summary_module, '_grouped', grouped)
+    scope = LibraryScope(project_id=SCOPE.project_id, stack_run_id=uuid.uuid4())
+    out = await library_summary(None, scope)  # type: ignore[arg-type]
+    assert (out.photos_total, out.photos_undated) == (4541, 3), 'the tallies count every near-copy'

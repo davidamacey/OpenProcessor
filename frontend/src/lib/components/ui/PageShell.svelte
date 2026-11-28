@@ -1,20 +1,22 @@
 <script lang="ts">
   /**
-   * The page body wrapper: one width scale and one gutter for every page, so a page no
-   * longer picks its own `max-w-*` (Quality and Settings used to jump width between tabs).
-   * `default` is 6xl, `wide` is 7xl, `full` fills the pane (editors and the Workspace).
+   * The page body wrapper: one content column width (7xl) and one gutter for every page, so
+   * a page neither picks its own `max-w-*` nor jumps width between screens or tabs, and the
+   * `SaveBar` lines up with it. `full` fills the pane up to 1920px (editors, the Workspace and the
+   * photo grids), so on a large screen the page has margins instead of lines and grids that
+   * stretch edge to edge.
    */
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
 
   interface Props extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'class'> {
-    width?: 'default' | 'wide' | 'full';
+    width?: 'default' | 'full';
     class?: string;
     children: Snippet;
   }
   let { width = 'default', class: className = '', children, ...rest }: Props = $props();
 
-  const MAX = { default: 'max-w-6xl', wide: 'max-w-7xl', full: '' } as const;
+  const MAX = { default: 'max-w-7xl', full: 'max-w-page-wide' } as const;
 </script>
 
 <div

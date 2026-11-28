@@ -160,9 +160,9 @@
                   <p class="text-meta text-fg-3">{m.calendar_event.source_title}</p>
                   {#if m.decided_by && decidedBy[m.decided_by]}
                     <p class="mt-1" data-testid="match-decided-by">
-                      <Badge tone={m.decided_by === 'auto' ? 'info' : 'neutral'}
-                        >{decidedBy[m.decided_by]}</Badge
-                      >
+                      <Badge tone={m.decided_by === 'auto' ? 'info' : 'neutral'}>
+                        {decidedBy[m.decided_by]}
+                      </Badge>
                     </p>
                   {/if}
                 </div>
@@ -216,31 +216,37 @@
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     icon="plus"
                     loading={busy === m.match_id}
                     data-testid="match-make-album"
-                    onclick={() => void makeAlbum(m)}>Make an album</Button
+                    onclick={() => void makeAlbum(m)}
                   >
+                    Make an album
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     icon="x"
                     disabled={busy === m.match_id}
                     data-testid="match-reject"
-                    onclick={() => void decide(m, false)}>Reject</Button
+                    onclick={() => void decide(m, false)}
                   >
+                    Reject
+                  </Button>
                 {/if}
                 {#if shown !== 'accepted'}
                   <Button
                     size="sm"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     icon="check"
                     disabled={busy === m.match_id}
                     data-testid="match-accept"
-                    onclick={() => void decide(m, true)}>Accept</Button
+                    onclick={() => void decide(m, true)}
                   >
+                    Accept
+                  </Button>
                 {/if}
               </div>
             </Card>
@@ -249,9 +255,9 @@
       </ul>
       {#if cursor}
         <div class="mt-3 flex justify-center">
-          <Button data-testid="matches-more" onclick={() => void load(true)}
-            >Show more matches</Button
-          >
+          <Button data-testid="matches-more" onclick={() => void load(true)}>
+            Show more matches
+          </Button>
         </div>
       {/if}
     {/if}

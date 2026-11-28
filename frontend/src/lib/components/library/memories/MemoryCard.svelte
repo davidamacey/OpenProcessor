@@ -10,7 +10,7 @@
   import type { MemoryCard } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { plural } from '$lib/format/plural';
-  import { cardDetail } from './memoryText';
+  import { memoryLine } from './memoryText';
   import { STAGE_DRAFT, STAGE_WORDS } from './memoryWords';
 
   interface Props {
@@ -23,7 +23,7 @@
   <CollectionCard
     href={libraryHref(`/library/memories/${encodeURIComponent(memory.memory_id)}`)}
     title={memory.title}
-    detail={cardDetail(memory)}
+    detail={memoryLine(memory)}
     coverUrl={memory.cover_url}
     icon="memories"
     testid="memory-link"

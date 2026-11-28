@@ -81,8 +81,10 @@
         type="button"
         class="btn"
         onclick={run.closeExportModal}
-        disabled={run.exportRunning}>Close</button
+        disabled={run.exportRunning}
       >
+        Close
+      </button>
     </div>
   </Modal>
 {/if}

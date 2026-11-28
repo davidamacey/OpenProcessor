@@ -60,3 +60,47 @@ describe('VlmEndpointForm provider rows', () => {
     expect(onchange).toHaveBeenCalledWith('temperature', null);
   });
 });
+
+describe('VlmEndpointForm read-only view', () => {
+  function renderReadonly(body: VlmEndpointBody) {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(VlmEndpointForm, {
+      target,
+      props: {
+        schema: schemaFixture(),
+        body,
+        report: null,
+        list: null,
+        catalog: null,
+        readonly: true,
+        apiKeyLabel: 'The key this installation was set up with',
+        onchange: vi.fn(),
+      },
+    });
+    flushSync();
+  }
+
+  it('shows values as words with no disabled control and no raw key reference', () => {
+    renderReadonly(
+      bodyFixture({ api_key_ref: 'env:OP_VLM_API_KEY', allow_external: false }),
+    );
+    expect(
+      target.querySelector('select, textarea, input:not([data-testid="show-advanced"])'),
+    ).toBeNull();
+    expect(target.querySelector('[disabled]')).toBeNull();
+    const text = target.textContent!;
+    expect(text).toContain('The key this installation was set up with');
+    expect(text).not.toContain('OP_VLM_API_KEY');
+    expect(
+      target.querySelector('[data-testid="vlm-readonly-note"]')!.textContent,
+    ).toContain('Clone the endpoint');
+  });
+
+  it('puts every read-only term and value inside a description list (axe dlitem)', () => {
+    renderReadonly(bodyFixture({}));
+    const terms = target.querySelectorAll('dt, dd');
+    expect(terms.length).toBeGreaterThan(0);
+    for (const el of terms) expect(el.closest('dl')).not.toBeNull();
+  });
+});

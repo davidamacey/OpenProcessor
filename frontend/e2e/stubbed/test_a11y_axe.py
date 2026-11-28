@@ -16,6 +16,7 @@ from fixtures.image_editor import Editor
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_api_status import SERVICES, UP
 from test_assist_loop_panel import (
     open_panel,
     serve_loop,
@@ -32,6 +33,8 @@ from test_embedding_spaces_page import serve_spaces
 from test_embedding_view import serve as serve_embedding
 from test_fresh_run_cosmetics import EMPTY_PROPOSALS
 from test_gallery_view import serve as serve_gallery
+from test_ingest_policy import PREVIEW, _stub_policy
+from test_ingest_profile_picker import LIST as INGEST_PROFILES
 from test_label_ops import serve as serve_label_ops
 from test_map_view import _cells as map_cells, _meta as map_meta
 from test_near_duplicates import _serve as serve_near_dups
@@ -73,6 +76,12 @@ def serve_projects_page(stub) -> None:
         project(API_PREFIX, 'widgets-a', display_name='Widgets A'),
     ]
     stub.on('GET', rf'^{API_PREFIX}/projects$', (200, projects_response(API_PREFIX, rows)))
+
+
+def serve_system_status(stub) -> None:
+    stub.on('GET', r'/health$', UP)
+    stub.on('GET', r'/system/status$', SERVICES)
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
 
 
 def serve_review(stub) -> None:
@@ -120,6 +129,17 @@ def serve_settings(stub) -> None:
     stub.on('GET', r'/settings(\?|$)', SETTINGS_EMPTY)
 
 
+def serve_long_policy_preview(stub) -> None:
+    # Forty classes overflow the preview's max height, which is what axe's
+    # scrollable-region-focusable rule needs to see.
+    classes = [
+        {'name': f'class_{i:02d}', 'would_embed': i, 'would_not_embed': 40 - i} for i in range(40)
+    ]
+    _stub_policy(stub, lambda _req, _m: {})
+    stub.on('GET', r'/ingest_profiles(\?|$)', INGEST_PROFILES)
+    stub.on('POST', r'/ingest/policy/preview(\?|$)', {**PREVIEW, 'by_class': classes})
+
+
 def serve_prompt_packs(stub) -> None:
     serve_packs(stub)
     stub.on('GET', r'/scores/coverage(\?|$)', {'coverage': {}})
@@ -147,7 +167,7 @@ def serve_cluster_with_facets(stub) -> None:
 
 def show_label_op_dry_run(page) -> None:
     page.get_by_role(
-        'button', name='Details for Labelled 12 items as widget_a at 2026-10-30 10:00:00 UTC'
+        'button', name='Details for Labelled 12 items as widget_a at Oct 30, 2026, 10:00 AM'
     ).click()
     page.get_by_test_id('label-op-undo').click()
     expect(page.get_by_test_id('label-op-confirm')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
@@ -383,6 +403,24 @@ PAGES = [
         '[data-testid="model-table"]',
     ),
     (
+        'settings-ingest-policy-preview',
+        '/p/default/settings/ingest-policy',
+        serve_long_policy_preview,
+        '[data-testid="ingest-policy-form"]',
+        lambda page: (
+            page.get_by_test_id('policy-mode').select_option('selected'),
+            expect(page.get_by_test_id('policy-preview-classes')).to_be_visible(
+                timeout=ACTION_TIMEOUT_MS
+            ),
+        ),
+    ),
+    (
+        'settings-system',
+        '/p/default/settings/system',
+        serve_system_status,
+        '[data-testid="system-status"]',
+    ),
+    (
         'export-training-set',
         '/p/default/export',
         serve_training_set,
@@ -396,17 +434,61 @@ PAGES = [
     [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES],
     ids=[p[0] for p in PAGES],
 )
-def test_page_has_no_axe_violations(stub, page, app_url, path, setup, ready, reveal):
+def axe_violations(page) -> list[dict]:
+    page.wait_for_load_state('networkidle')
+    page.add_script_tag(path=str(AXE_JS))
+    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
+    return [
+        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
+        for v in result['violations']
+    ]
+
+
+def show_page(stub, page, app_url, path, setup, ready, reveal) -> None:
     setup(stub)
     page.goto(f'{app_url}{path}')
     expect(page.locator(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     if reveal is not None:
         reveal(page)
-    page.wait_for_load_state('networkidle')
-    page.add_script_tag(path=str(AXE_JS))
-    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
-    found = [
-        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
-        for v in result['violations']
-    ]
+
+
+@pytest.mark.parametrize(
+    ('path', 'setup', 'ready', 'reveal'),
+    [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES],
+    ids=[p[0] for p in PAGES],
+)
+def test_page_has_no_axe_violations(stub, page, app_url, path, setup, ready, reveal):
+    show_page(stub, page, app_url, path, setup, ready, reveal)
+    found = axe_violations(page)
     assert found == [], json.dumps(found, indent=2)
+
+
+# A few pages, one per kind of layout (a list, a grid, a table, a form), at a small phone, a
+# tablet and a large screen: axe's rules that depend on size (target size, overflow, reflow).
+AT_WIDTHS = {
+    'projects',
+    'workspace-clusters',
+    'workspace-table',
+    'classes',
+    'settings',
+    'settings-system',
+}
+
+
+@pytest.mark.parametrize('width', [360, 768, 2560])
+@pytest.mark.parametrize(
+    ('path', 'setup', 'ready', 'reveal'),
+    [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES if p[0] in AT_WIDTHS],
+    ids=[p[0] for p in PAGES if p[0] in AT_WIDTHS],
+)
+def test_page_has_no_axe_violations_at_width(
+    stub, page, app_url, path, setup, ready, reveal, width
+):
+    page.set_viewport_size({'width': width, 'height': 900})
+    show_page(stub, page, app_url, path, setup, ready, reveal)
+    found = axe_violations(page)
+    assert found == [], json.dumps(found, indent=2)
+    sizes = page.evaluate(
+        '() => ({sw: document.documentElement.scrollWidth, vw: window.innerWidth})'
+    )
+    assert sizes['sw'] <= sizes['vw'], f'page scrolls sideways at {width} px: {sizes}'

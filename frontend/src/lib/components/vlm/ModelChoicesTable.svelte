@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
-   * Every model choice the deployment exposes, read only
-   * (`GET /config/vocabulary` `model_choices`): the label, where it
-   * is set (the served scope label), its current value, the dimensions,
-   * the choices, and whether it is settable (with the served
-   * `settable_via` / `reason` as help). A role that has an editor links to
-   * it (`modelChoiceLinks.ts`).
+   * Every model choice the installation exposes, read only
+   * (`GET /config/vocabulary` `model_choices`): the label, where it is set (the served scope
+   * label), its current value by name, the vector size, the options, and whether a person can
+   * change it (with the served `settable_via` / `reason` as help). A role that has an editor
+   * links to it (`modelChoiceLinks.ts`).
    */
   import { resolve } from '$app/paths';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import { modelChoiceLink } from '$lib/vlm/modelChoiceLinks';
   import { projectHref } from '$lib/projectPaths';
   import type { ModelChoice } from '$lib/types_profiles';
@@ -19,6 +19,24 @@
   }
 
   let { choices, scopeLabels }: Props = $props();
+
+  const columns: Column<ModelChoice>[] = [
+    { id: 'choice', label: 'Choice', value: (c) => c.label },
+    {
+      id: 'set',
+      label: 'Where it is set',
+      value: (c) => scopeLabels[c.scope] ?? c.scope,
+    },
+    {
+      id: 'current',
+      label: 'Current',
+      value: (c) => c.current_label ?? c.current ?? '',
+      full: (c) => c.current_label ?? c.current ?? '',
+    },
+    { id: 'dims', label: 'Vector size', numeric: true, value: (c) => c.dims ?? 0 },
+    { id: 'options', label: 'Options' },
+    { id: 'change', label: 'Changing it' },
+  ];
 </script>
 
 {#if choices.length === 0}
@@ -26,54 +44,51 @@
     No model choices served.
   </p>
 {:else}
-  <div class="overflow-x-auto">
-    <table class="w-full text-left text-meta" data-testid="model-choices">
-      <thead class="text-fg-3">
-        <tr>
-          <th class="py-1 pr-3 font-normal">Choice</th>
-          <th class="py-1 pr-3 font-normal">Set</th>
-          <th class="py-1 pr-3 font-normal">Current</th>
-          <th class="py-1 pr-3 font-normal">Dimensions</th>
-          <th class="py-1 pr-3 font-normal">Choices</th>
-          <th class="py-1 font-normal">Changing it</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each choices as c (c.role)}
+  <div data-testid="model-choices">
+    <DataTable
+      {columns}
+      rows={choices}
+      rowKey={(c) => c.role}
+      label="Model choices"
+      maxHeightClass="max-h-none"
+    >
+      {#snippet cell(c, col)}
+        {#if col.id === 'choice'}
           {@const link = modelChoiceLink(c.role)}
-          <tr
-            class="border-t border-line align-top"
-            data-testid="model-choice-row"
-            data-role={c.role}
-          >
-            <td class="py-1.5 pr-3">
-              {#if link}
-                <a
-                  class="text-accent-text hover:underline"
-                  href={resolve(projectHref(link))}>{c.label}</a
-                >
-              {:else}
-                <span class="text-fg-1">{c.label}</span>
-              {/if}
-            </td>
-            <td class="py-1.5 pr-3">{scopeLabels[c.scope] ?? c.scope}</td>
-            <td class="py-1.5 pr-3">{c.current ?? '—'}</td>
-            <td class="py-1.5 pr-3 tabular-nums">{c.dims ?? '—'}</td>
-            <td class="py-1.5 pr-3">
-              {#each c.choices as ch (ch.id)}
-                <span class="mr-1 inline-block">{ch.label}</span>
-              {:else}
-                <span class="text-fg-3">—</span>
-              {/each}
-            </td>
-            <td class="py-1.5 text-fg-2">
-              {c.settable ? 'settable' : 'not settable'}
-              {#if c.settable_via}<span class="block">{c.settable_via}</span>{/if}
-              {#if c.reason}<span class="block">{c.reason}</span>{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+          <span data-testid="model-choice-row" data-role={c.role}>
+            {#if link}
+              <a
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                href={resolve(projectHref(link))}
+              >
+                {c.label}
+              </a>
+            {:else}
+              <span class="text-fg-1">{c.label}</span>
+            {/if}
+          </span>
+        {:else if col.id === 'set'}
+          <span class="text-meta">{scopeLabels[c.scope] ?? c.scope}</span>
+        {:else if col.id === 'current'}
+          <span class="text-meta">{c.current_label ?? c.current ?? '—'}</span>
+        {:else if col.id === 'dims'}
+          <span class="text-meta">{c.dims ?? '—'}</span>
+        {:else if col.id === 'options'}
+          <span class="block min-w-40 whitespace-normal text-meta">
+            {#each c.choices as ch (ch.id)}
+              <span class="mr-1 inline-block">{ch.label}</span>
+            {:else}
+              <span class="text-fg-3">—</span>
+            {/each}
+          </span>
+        {:else if col.id === 'change'}
+          <span class="block min-w-72 whitespace-normal text-meta text-fg-2">
+            {c.settable ? 'You can change it.' : 'Fixed for this installation.'}
+            {#if c.settable_via}<span class="block">{c.settable_via}</span>{/if}
+            {#if c.reason}<span class="block">{c.reason}</span>{/if}
+          </span>
+        {/if}
+      {/snippet}
+    </DataTable>
   </div>
 {/if}

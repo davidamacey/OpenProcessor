@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from onnx_cache import reuse_or_build
 from torch import nn
 from trt_build_settings import max_batch, workspace_bytes
 
@@ -305,13 +306,13 @@ def _build_engine(
         # kernel for them and stops with "Could not find any implementation
         # for node .../reparam_conv/Conv + PWN(...)" otherwise (#224).
         print('  Baking FP16 (onnxconverter-common, TRT 11 typed builds)...')
-        onnx_path = bake_fp16_onnx(onnx_path)
+        onnx_path = bake_fp16_onnx(onnx_path, reuse=True)
 
     # After the bake, which keeps the graph input float32; ``v / 255`` is MobileCLIP2-S2's whole
     # normalisation (mean 0, std 1), so no mean and std.
-    from uint8_input import add_uint8_input
+    from uint8_input import add_uint8_input_reusing
 
-    onnx_path = add_uint8_input(onnx_path, Path(onnx_path).with_suffix('.u8.onnx'))
+    onnx_path = add_uint8_input_reusing(onnx_path, Path(onnx_path).with_suffix('.u8.onnx'))
 
     print('  Parsing ONNX model...')
     with Path(onnx_path).open('rb') as f:
@@ -494,7 +495,12 @@ def main() -> None:
     encoder.eval()
 
     # Export to ONNX
-    onnx_path = export_to_onnx(model, onnx_output)
+    onnx_path = reuse_or_build(
+        Path(onnx_output),
+        lambda: export_to_onnx(model, onnx_output),
+        inputs=[Path(checkpoint_path)],
+        params=f'mobileclip image encoder {model_name} opset {ONNX_OPSET_VERSION} size {IMAGE_SIZE}',
+    )
 
     # Validate ONNX
     if not validate_onnx(encoder, onnx_path):

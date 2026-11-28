@@ -107,10 +107,18 @@ describe('ToolStrip', () => {
     expect(c.onlabels).toHaveBeenCalledOnce();
   });
 
-  it('disables undo and redo until there is something to undo or redo', () => {
-    render();
-    expect(btn('editor.undo').disabled).toBe(true);
-    expect(btn('editor.redo').disabled).toBe(true);
+  it('turns undo and redo off, saying why, until there is something to undo or redo', () => {
+    const c = render();
+    for (const [id, reason] of [
+      ['editor.undo', 'nothing to undo'],
+      ['editor.redo', 'nothing to redo'],
+    ]) {
+      expect(btn(id).getAttribute('aria-disabled')).toBe('true');
+      expect(btn(id).title).toContain(reason);
+      btn(id).click();
+    }
+    expect(c.onundo).not.toHaveBeenCalled();
+    expect(c.onredo).not.toHaveBeenCalled();
   });
 
   it('names what undo would undo, with its key', () => {

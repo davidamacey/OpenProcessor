@@ -8,7 +8,9 @@
    * candidate hit with what selection did with it, drawn over the image as
    * served. A segmenter failure is an error banner, never "no hits".
    */
+  import Button from '$components/ui/Button.svelte';
   import { onDestroy } from 'svelte';
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import { dropReasonText, hitShapes, optionLabel } from '$lib/openVocab/hitShapes';
@@ -108,14 +110,20 @@
       </label>
       {#if t.source === 'crop'}
         <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
-          Crop id (from review or browse)
+          Crop to test on
+          <span class="text-caption text-fg-3">
+            Pick a recent crop, or paste the id of one you opened in Review.
+          </span>
           <input
             class="input input-sm font-mono"
             bind:value={t.cropId}
-            placeholder="c_123"
+            placeholder="Crop id"
             data-testid="ov-test-crop-id"
           />
         </label>
+        <div class="sm:col-span-2">
+          <UseRecentCrop onpick={(ids) => (t.cropId = ids[0])} />
+        </div>
       {:else}
         <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
           JPEG or PNG
@@ -133,13 +141,17 @@
       </label>
     </div>
     <div>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
+      <Button
+        size="sm"
         disabled={!t.canRun}
+        disabledReason={t.running
+          ? 'A test is already running.'
+          : 'Enter a crop id, or choose a file, to test on first.'}
         data-testid="ov-test-run"
-        onclick={run}>{t.running ? 'Testing…' : 'Run test'}</button
+        onclick={run}
       >
+        {t.running ? 'Testing…' : 'Run test'}
+      </Button>
     </div>
   {/if}
 
@@ -162,9 +174,9 @@
         <span class="text-fg-3">Prompt</span>
         <span class="text-fg-1">{r.prompt}</span>
         <span class="ml-2 text-fg-3">Class</span>
-        <span class="text-fg-1" data-testid="ov-test-class"
-          >{r.class_name || 'discovery'}</span
-        >
+        <span class="text-fg-1" data-testid="ov-test-class">
+          {r.class_name || 'discovery'}
+        </span>
         <span class="ml-2 text-fg-3">Took</span>
         <span class="text-fg-1 tabular-nums">{Math.round(r.elapsed_ms)} ms</span>
       </p>
@@ -194,7 +206,7 @@
           The segmenter returned no candidates.
         </p>
       {:else}
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto scroll-cue-x">
           <table class="w-full text-left text-meta" data-testid="ov-test-hits">
             <thead class="text-fg-3">
               <tr>
@@ -214,9 +226,9 @@
                   <td class="py-1 pr-3 tabular-nums">#{i}</td>
                   <td class="py-1 pr-3 tabular-nums">{h.score.toFixed(2)}</td>
                   <td class="py-1 pr-3">{h.selected ? 'yes' : 'no'}</td>
-                  <td class="py-1" title={h.drop_reason ?? ''}
-                    >{dropReasonText(h.drop_reason, vocabulary.drop_reasons)}</td
-                  >
+                  <td class="py-1" title={h.drop_reason ?? ''}>
+                    {dropReasonText(h.drop_reason, vocabulary.drop_reasons)}
+                  </td>
                 </tr>
               {/each}
             </tbody>

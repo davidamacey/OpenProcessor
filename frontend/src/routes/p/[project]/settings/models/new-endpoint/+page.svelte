@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models/new-endpoint` — register a VLM endpoint
@@ -121,12 +122,12 @@
               class="flex flex-wrap items-center gap-2 text-meta"
               data-testid="report-counts"
             >
-              <span class={counts.errors > 0 ? 'text-danger-text' : 'text-fg-2'}
-                >{counts.errors} error{counts.errors === 1 ? '' : 's'}</span
-              >
-              <span class={counts.warnings > 0 ? 'text-warn-text' : 'text-fg-2'}
-                >{counts.warnings} warning{counts.warnings === 1 ? '' : 's'}</span
-              >
+              <span class={counts.errors > 0 ? 'text-danger-text' : 'text-fg-2'}>
+                {counts.errors} error{counts.errors === 1 ? '' : 's'}
+              </span>
+              <span class={counts.warnings > 0 ? 'text-warn-text' : 'text-fg-2'}>
+                {counts.warnings} warning{counts.warnings === 1 ? '' : 's'}
+              </span>
               {#if creator.validating}<span class="text-fg-3">checking…</span>{/if}
             </div>
             {#if creator.validateError}
@@ -135,22 +136,27 @@
               </p>
             {/if}
             <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={!creator.canCreate}
+                disabledReason={creator.creating
+                  ? 'The endpoint is being created.'
+                  : 'Fill in the required fields and fix the problems above first.'}
                 data-testid="vlm-create"
                 onclick={() => void doCreate()}
-                >{creator.creating ? 'Creating…' : 'Create'}</button
               >
+                {creator.creating ? 'Creating…' : 'Create'}
+              </Button>
               <button
                 type="button"
                 class="btn btn-sm"
                 disabled={creator.checks.testing}
                 data-testid="vlm-test-connection"
                 onclick={() => void creator.testConnection()}
-                >{creator.checks.testing ? 'Testing…' : 'Test connection'}</button
               >
+                {creator.checks.testing ? 'Testing…' : 'Test connection'}
+              </button>
             </div>
             {#if creator.createError}
               <p class="text-meta text-danger-text" data-testid="vlm-create-error">

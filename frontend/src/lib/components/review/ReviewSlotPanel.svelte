@@ -282,11 +282,11 @@
              served vocabulary (e.g. verifier_no_verdict) used to
              sit raw in an editable box; show its served label
              instead. Changing the status still re-asks. -->
-        <span class="text-fg-2" data-testid="served-rejection-reason"
-          >{regionVocabularyStore.rejectionReasonLabel(
+        <span class="text-fg-2" data-testid="served-rejection-reason">
+          {regionVocabularyStore.rejectionReasonLabel(
             slotData?.lifecycle?.rejectionReason,
-          )}</span
-        >
+          )}
+        </span>
       {:else}
         <input
           type="text"

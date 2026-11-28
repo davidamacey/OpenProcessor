@@ -262,3 +262,15 @@ def test_a_region_cohort_is_asked_by_its_mode(client: TestClient) -> None:
     modes = {q.mode for q in queries}
     # the catalog lists the region cohorts only with a region profile; whatever it lists is a mode
     assert modes - {None} == {c['id'] for c in cohort_catalog() if c['row_kind'] == 'region'}
+
+
+def test_every_row_serves_the_words_for_its_class_and_detector_label() -> None:
+    summary = build_summary(
+        cohort_catalog(),
+        _results(),
+        _count(1, {'potted_plant': 1}),
+        cast('Any', [*CLASSES, _Class(5, 'dining_table')]),
+    )
+    names = {r['class_name']: r['display_name'] for r in summary['rows']}
+    assert names['dining_table'] == 'Dining table'
+    assert names['potted_plant'] == 'Potted plant'

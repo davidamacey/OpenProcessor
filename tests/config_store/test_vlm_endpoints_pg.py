@@ -159,7 +159,7 @@ async def test_activating_the_env_builtin_stores_a_system_revision_and_keeps_the
         assert stored is not None
         revisions = await repo.list_revisions(session, stored.id)
     assert [(r.created_by, r.description) for r in revisions] == [
-        ('system', 'From OP_VLM_URL / OP_VLM_MODEL')
+        ('system', 'The VLM this installation was set up with.')
     ]
     # the reserved env document is not offered as a saved endpoint
     registry = get_global_config_store()

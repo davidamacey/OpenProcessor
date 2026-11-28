@@ -4,8 +4,8 @@
    * ThumbHash placeholder shows at once, the served 360 px thumbnail fades in over it. One badge
    * per served `badges` value that has an icon in the registry (a value without one shows
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
-   * it shows on hover, on focus in the tile, on a touch screen, and on every tile while something
-   * is selected.
+   * it shows on hover, on focus in the tile and on every tile while something is selected, never
+   * on a touch screen at rest: a long press on the photo starts a selection there.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
   import Icon from '$components/ui/Icon.svelte';
@@ -13,7 +13,8 @@
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { placeholderUrl } from '$lib/library/placeholder';
-  import { CHECK_SHOWN_ON_REACH, checkClass } from '$lib/library/selectCheck';
+  import { longPress } from '$lib/actions/longPress';
+  import { CHECK_SHOWN_ON_HOVER, checkClass } from '$lib/library/selectCheck';
   import { SLOTS } from '$lib/library/slots';
   import type { Box } from '$lib/library/timelineLayout';
 
@@ -56,6 +57,7 @@
     data-month={month}
     data-selected={selected || undefined}
     onclick={onpress}
+    use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
     <img
       src={resolveApiUrl(photo.thumbnail_url)}
@@ -77,10 +79,10 @@
   {/if}
   <button
     type="button"
-    class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity max-md:size-11 max-md:items-start max-md:justify-start max-md:p-1.5 {selected ||
+    class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity touch:size-11 touch:items-start touch:justify-start touch:p-1.5 {selected ||
     selecting
       ? 'opacity-100'
-      : CHECK_SHOWN_ON_REACH}"
+      : CHECK_SHOWN_ON_HOVER}"
     aria-label="Select {photo.alt}"
     aria-pressed={selected}
     tabindex={-1}

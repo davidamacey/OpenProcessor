@@ -1,9 +1,11 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * The tracked comparison job: served state, progress and every failed
    * piece; plus, for a job enqueued from this page, the enqueue-time class
    * mapping per model × dataset and the served warnings.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { BakeoffRunAccepted, BakeoffStatus } from '$lib/types_bakeoff';
   import { failureWhere, formatOverlap, hasOverlap, isTerminal } from '$lib/bakeoff/view';
 
@@ -51,11 +53,13 @@
         : status?.state === 'done'
           ? 'bg-success-soft text-success-text'
           : 'bg-surface-2 text-fg-2'}"
-      data-testid="run-state">{status?.state ?? 'enqueued'}</span
+      data-testid="run-state"
     >
-    {#if status?.profile}<span class="text-meta text-fg-3"
-        >profile <code>{status.profile}</code></span
-      >{/if}
+      {status?.state ?? 'enqueued'}
+    </span>
+    {#if status?.profile}<span class="text-meta text-fg-3">
+        profile <code>{status.profile}</code>
+      </span>{/if}
   </div>
 
   {#if progress && progress.total > 0}
@@ -83,21 +87,26 @@
       <p class="mb-1 font-medium">
         {status.failed.length} failed piece{status.failed.length === 1 ? '' : 's'}
       </p>
-      <ul class="max-h-40 space-y-0.5 overflow-auto" data-testid="run-failures">
-        {#each status.failed as f, i (i)}
-          <li>{failureWhere(f)} — {f.error}</li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Failed pieces" class="max-h-40">
+        <ul class="space-y-0.5" data-testid="run-failures">
+          {#each status.failed as f, i (i)}
+            <li>{failureWhere(f)} — {f.error}</li>
+          {/each}
+        </ul>
+      </ScrollRegion>
     </div>
   {/if}
 
   {#if mine}
-    <details class="mt-3 text-meta" open={hasNotes} data-testid="enqueue-summary">
-      <summary class="cursor-pointer text-fg-2">
-        Class mapping at enqueue{mine.warnings.length
+    <Disclosure
+      open={hasNotes}
+      data-testid="enqueue-summary"
+      class="mt-3 text-meta"
+      summaryClass="text-fg-2"
+    >
+      {#snippet summary()}Class mapping at enqueue{mine.warnings.length
           ? ` · ${mine.warnings.length} warning${mine.warnings.length === 1 ? '' : 's'}`
-          : ''}
-      </summary>
+          : ''}{/snippet}
       {#if mine.warnings.length}
         <ul class="mt-2 list-disc pl-5 text-warn-text">
           {#each mine.warnings as w, i (i)}<li>{w}</li>{/each}
@@ -147,6 +156,6 @@
           {/each}
         </tbody>
       </table>
-    </details>
+    </Disclosure>
   {/if}
 </section>

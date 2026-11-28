@@ -1,5 +1,5 @@
 /** The words of a recorded label operation in the history list. Every value is the served one. */
-import { formatTimestamp } from '$lib/format/date';
+import { formatInstant } from '$lib/format/date';
 import { plural } from '$lib/format/plural';
 import { humanizeId } from '$lib/humanizeId';
 import type { LabelOp } from '$lib/types_labelOps';
@@ -62,7 +62,7 @@ export function labelOpSubtitle(op: LabelOp): string {
     op.label_source
       ? `by ${op.label_source === 'human' ? 'a person' : humanizeId(op.label_source)}`
       : null,
-    formatTimestamp(op.at),
+    formatInstant(op.at),
   ]
     .filter((p): p is string => p !== null)
     .join(' · ');

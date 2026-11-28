@@ -49,6 +49,8 @@ export function summaryFixture(
 ): VlmEndpointSummary {
   return {
     name: 'local_vlm',
+    display_name: 'Local VLM',
+    api_key_label: 'No key',
     source: 'stored',
     read_only: false,
     revision: 3,
@@ -74,6 +76,7 @@ function externalSummaryFixture(
 ): VlmEndpointSummary {
   return summaryFixture({
     name: 'cloud_vlm',
+    display_name: 'Cloud VLM',
     revision: 1,
     etag: 'vlm:cloud_vlm:1',
     description: 'A hosted model',
@@ -83,6 +86,7 @@ function externalSummaryFixture(
     sends_images_externally: true,
     warning: EXTERNAL_WARNING,
     api_key_ref: 'CLOUD_VLM_KEY',
+    api_key_label: 'cloud_vlm_key',
     api_key_present: true,
     status: 'unprobed',
     last_probe_at: null,
@@ -94,6 +98,7 @@ function externalSummaryFixture(
 function envSummaryFixture(over: Partial<VlmEndpointSummary> = {}): VlmEndpointSummary {
   return summaryFixture({
     name: 'env_default',
+    display_name: 'Built-in VLM',
     source: 'env',
     read_only: true,
     revision: null,
@@ -262,6 +267,8 @@ export function schemaFixture(): VlmEndpointSchema {
 export function docFixture(over: Partial<VlmEndpointDoc> = {}): VlmEndpointDoc {
   return {
     name: 'local_vlm',
+    display_name: 'Local VLM',
+    api_key_label: 'No key',
     source: 'stored',
     read_only: false,
     revision: 3,

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The library's "hide low quality photos" setting (`LibrarySettings.hide_low_quality`): with
-   * it on, the Photos list leaves out photos below the blur limit unless the list asks for
+   * it on, the Photos list leaves out blurry photos unless the list asks for
    * them. It is written against the settings revision on screen, and the server's own refusal
    * is shown as sent.
    */
@@ -11,6 +11,10 @@
   import { apiErrorText } from '$lib/api_errors';
   import Button from '$components/ui/Button.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import {
+    HIDE_LOW_QUALITY_HELP,
+    HIDE_LOW_QUALITY_LABEL,
+  } from '$lib/library/lowQualityWords';
 
   let settings = $state.raw<LibrarySettings | null>(null);
   let failure = $state<string | null>(null);
@@ -60,12 +64,9 @@
         data-testid="hide-low-quality-switch"
         onchange={(e) => void set(e.currentTarget.checked)}
       />
-      Hide low quality photos in Photos
+      {HIDE_LOW_QUALITY_LABEL}
     </label>
-    <p class="text-meta text-fg-2">
-      Leaves out photos below the blur limit. Photos stays complete when you set Quality
-      to Low quality.
-    </p>
+    <p class="text-meta text-fg-2">{HIDE_LOW_QUALITY_HELP}</p>
   {:else if failure}
     <p class="text-body text-danger-text" role="alert">{failure}</p>
     <div><Button size="sm" onclick={() => void load()}>Try again</Button></div>

@@ -14,7 +14,7 @@
   import { reviewSearch } from '$lib/workspace/workspaceUrl';
   import { createCombineJob } from '$lib/combine/combineJobController.svelte';
   import { combineLabel, reportCell } from '$lib/combine/combineText';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { formatCount } from '$lib/format/count';
   import { projectHref } from '$lib/projectPaths';
   import { createProjectsAdmin } from '$lib/projects/projectsAdminController.svelte';
@@ -83,8 +83,9 @@
     <a
       href={resolve('/projects')}
       class="inline-flex min-h-6 items-center text-body text-fg-2 hover:text-white"
-      >Projects</a
     >
+      Projects
+    </a>
   </header>
 
   <main class="mx-auto w-full max-w-4xl flex-1 space-y-4 p-4">
@@ -111,12 +112,14 @@
                 ? 'bg-danger-soft text-danger-text'
                 : 'bg-warn-soft text-warn-text'}"
             data-testid="combine-job-status"
-            data-status={served.status}>{combineLabel(served.status)}</span
+            data-status={served.status}
           >
+            {combineLabel(served.status)}
+          </span>
           {#if served.phase}
-            <span class="text-meta text-fg-2" data-testid="combine-job-phase"
-              >Phase: {combineLabel(served.phase)}</span
-            >
+            <span class="text-meta text-fg-2" data-testid="combine-job-phase">
+              Phase: {combineLabel(served.phase)}
+            </span>
           {/if}
           <span class="grow"></span>
           <code class="text-caption text-fg-3">{served.job_id}</code>
@@ -144,9 +147,9 @@
             <code>{(served.sources ?? []).join(', ') || '—'}</code>
           </dd>
           <dt class="text-fg-3">Started</dt>
-          <dd class="text-fg-2">{formatTimestamp(served.started_at)}</dd>
+          <dd class="text-fg-2">{formatInstant(served.started_at)}</dd>
           <dt class="text-fg-3">Finished</dt>
-          <dd class="text-fg-2">{formatTimestamp(served.finished_at)}</dd>
+          <dd class="text-fg-2">{formatInstant(served.finished_at)}</dd>
         </dl>
 
         {#if served.error}
@@ -178,24 +181,30 @@
             type="button"
             class="btn"
             data-testid="combine-cancel"
-            onclick={() => (confirm = 'cancel')}>Cancel</button
+            onclick={() => (confirm = 'cancel')}
           >
+            Cancel
+          </button>
         {/if}
         {#if job.canResume}
           <button
             type="button"
             class="btn"
             data-testid="combine-resume"
-            onclick={() => (confirm = 'resume')}>Resume</button
+            onclick={() => (confirm = 'resume')}
           >
+            Resume
+          </button>
         {/if}
         {#if job.completed && target}
           <a
             data-sveltekit-preload-data="tap"
             class="btn btn-primary"
             href={resolve(projectHref('/dashboard', target))}
-            data-testid="combine-open-project">Open project</a
+            data-testid="combine-open-project"
           >
+            Open project
+          </a>
           <a
             data-sveltekit-preload-data="tap"
             class="btn"
@@ -205,8 +214,10 @@
                 target,
               ),
             )}
-            data-testid="combine-review-conflicts">Review flagged conflicts</a
+            data-testid="combine-review-conflicts"
           >
+            Review flagged conflicts
+          </a>
           <CombineNextSteps
             steps={served.next_steps ?? []}
             ready={job.canRunNextStep}
@@ -219,8 +230,10 @@
             type="button"
             class="btn text-danger-text"
             data-testid="combine-undo"
-            onclick={() => (undoing = targetProject)}>Undo combine</button
+            onclick={() => (undoing = targetProject)}
           >
+            Undo combine
+          </button>
         {/if}
       </section>
 
@@ -242,15 +255,15 @@
       {#if reportRows.length > 0}
         <section data-testid="combine-job-report">
           <h2 class="mb-1 text-body font-semibold text-fg-1">Report</h2>
-          <div class="overflow-x-auto rounded border border-line">
+          <div class="overflow-x-auto scroll-cue-x rounded border border-line">
             <table class="w-full text-meta">
               <tbody>
                 {#each reportRows as [k, v] (k)}
                   <tr class="border-t border-line first:border-t-0">
                     <td class="px-2 py-1 text-fg-2">{combineLabel(k)}</td>
-                    <td class="px-2 py-1 text-fg-1" data-report-key={k}
-                      >{reportCell(v)}</td
-                    >
+                    <td class="px-2 py-1 text-fg-1" data-report-key={k}>
+                      {reportCell(v)}
+                    </td>
                   </tr>
                 {/each}
               </tbody>

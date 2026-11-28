@@ -8,15 +8,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.domain.date_words import day_words, month_words
+
 
 if TYPE_CHECKING:
     from datetime import datetime
 
 WEEKDAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
-MONTHS = (
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-)  # fmt: skip
+
+
+def _day(moment: datetime, *, year: bool = True) -> str:
+    """ "June 13, 2026": month first, as the screens write a date (``formatDay`` of the front)."""
+    return day_words(moment, with_year=year)
 
 
 def event_title(
@@ -27,10 +30,10 @@ def event_title(
         msg = f'no title words for the language {language!r}'
         raise ValueError(msg)
     where = f' in {place_label}' if place_label else ''
-    month = f'{MONTHS[start.month - 1]} {start.year}'
+    month = month_words(start.year, start.month)
     if kind == 'trip':
         return f'Trip to {place_label}, {month}' if place_label else f'Trip, {month}'
     if start.date() == end.date():
         weekday = WEEKDAYS[start.weekday()]
-        return f'{weekday}{where}' if place_label else f'{weekday} {start.day} {month}'
-    return f'{start.day} {MONTHS[start.month - 1]} to {end.day} {MONTHS[end.month - 1]}{where}'
+        return f'{weekday}{where}' if place_label else f'{weekday}, {_day(start)}'
+    return f'{_day(start, year=False)} to {_day(end, year=False)}{where}'

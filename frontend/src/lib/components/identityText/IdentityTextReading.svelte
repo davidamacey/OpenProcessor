@@ -30,16 +30,18 @@
     data-testid="identity-text-reading"
   >
     {#if box.textTier}
-      <span
-        >Reading confidence: <span class="text-fg-1"
-          >{words.tier(box.textTier).label}</span
-        ></span
-      >
+      <span>
+        Reading confidence: <span class="text-fg-1">
+          {words.tier(box.textTier).label}
+        </span>
+      </span>
     {/if}
     {#if frames}
-      <span class="tabular-nums"
-        >{frames.agree} of {frames.of} {frames.noun} {frames.verb}</span
-      >
+      <span class="tabular-nums">
+        {frames.agree} of {frames.of}
+        {frames.noun}
+        {frames.verb}
+      </span>
     {/if}
     {#if box.textVoteId}
       <CopyId what="Vote id" value={box.textVoteId} />

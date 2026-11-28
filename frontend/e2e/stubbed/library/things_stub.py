@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from stub_data import serve_library, serve_writes, tile
+from stub_data import LIBRARY_PREFIX, serve_library, serve_writes, tile
 
 
 OFF_REASON = 'Things need the photo vectors of this library, which are not built yet.'
@@ -38,6 +38,7 @@ def item(
         'count': count,
         'count_capped': capped,
         'threshold': 'measured',
+        'cover_url': f'{LIBRARY_PREFIX}/library/photos/cover-{meaning_id}/thumbnail',
     }
 
 

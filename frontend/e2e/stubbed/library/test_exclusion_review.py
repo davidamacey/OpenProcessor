@@ -5,6 +5,7 @@ arrows move), the served counts, Undo, and the states when nothing is left or th
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from exclusions_stub import serve_exclusions
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
+from stub_places_search import SERVER_FAILURE
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -31,9 +33,12 @@ def test_the_review_shows_one_photo_with_why_it_might_match(stub, page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text('Review photos')
     expect(page.get_by_text('the rule for Ana')).to_be_visible()
     expect(page.get_by_test_id('review-position')).to_have_text('Photo 1 of 6')
-    expect(page.get_by_test_id('review-evidence').locator('li')).to_have_text(
-        ['A face matches 62%']
-    )
+    first = page.get_by_test_id('review-evidence').locator('li')
+    expect(first).to_have_count(1)
+    expect(first).to_contain_text('A face matches')
+    expect(first).to_contain_text('62%')
+    expect(first).to_contain_text('How alike the faces are.')
+    expect(first.locator('img')).to_have_count(1)
     page.keyboard.press('n')
     expect(page.get_by_test_id('review-evidence').locator('li')).to_have_count(2)
     expect(page.get_by_test_id('review-evidence')).to_contain_text(
@@ -160,3 +165,27 @@ def test_the_review_has_no_axe_violations_and_no_sideways_scroll(stub, page, app
     ]
     assert found == [], json.dumps(found, indent=2)
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+
+
+@pytest.mark.parametrize('closer', ['escape', 'close-button'])
+def test_closing_the_viewer_gives_focus_back_to_the_open_photo_link(stub, page, app_url, closer):
+    # WAI-ARIA APG, Dialog (Modal) pattern: on close, focus returns to the element that opened it.
+    serve_exclusions(stub)
+    stub.on('GET', r'/library/photos/[^/]+(?:/neighbours)?$', (404, SERVER_FAILURE))
+    _open(page, app_url)
+    link = page.get_by_test_id('review-open-photo')
+    image_id = link.get_attribute('data-image-id')
+    link.focus()
+    link.press('Enter')
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/'), timeout=ACTION_TIMEOUT_MS)
+    if closer == 'escape':
+        page.keyboard.press('Escape')
+    else:
+        page.get_by_test_id('viewer-close').click()
+    expect(page).to_have_url(re.compile(r'/exclusions/rule-001/review'))
+    page.wait_for_function(
+        """(id) => document.activeElement?.dataset.testid === 'review-open-photo'
+          && document.activeElement.dataset.imageId === id""",
+        arg=image_id,
+        timeout=ACTION_TIMEOUT_MS,
+    )

@@ -33,7 +33,7 @@
   {#if stats.length === 0}
     <p class="text-body text-fg-3">No audited crops yet.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta">
         <thead class="text-fg-3">
           <tr>
@@ -58,17 +58,19 @@
                   <span
                     class="ml-1 whitespace-nowrap rounded border border-warn/40 bg-warn/10 px-1 text-caption text-warn-text"
                     title="Fewer than {minPerClass} audited crops: not enough to trust this precision."
-                    data-testid="insufficient-sample">insufficient sample</span
+                    data-testid="insufficient-sample"
                   >
+                    insufficient sample
+                  </span>
                 {/if}
               </td>
               <td class="py-1.5 pr-3 text-right tabular-nums">{row.n}</td>
               <td class="py-1.5 pr-3 text-right tabular-nums">{row.correct}</td>
               <td class="py-1.5 text-right tabular-nums">
                 <span data-testid="audit-precision">{percentText(row.precision, 1)}</span>
-                <span class="block text-caption whitespace-nowrap text-fg-3"
-                  >{percentText(row.ci_low, 1)} to {percentText(row.ci_high, 1)}</span
-                >
+                <span class="block text-caption whitespace-nowrap text-fg-3">
+                  {percentText(row.ci_low, 1)} to {percentText(row.ci_high, 1)}
+                </span>
                 <span
                   class="relative ml-auto mt-1 block h-1.5 w-28 rounded-full bg-surface-3"
                   data-testid="audit-interval"

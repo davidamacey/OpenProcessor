@@ -23,6 +23,8 @@ import { isLatestJobStatus, type LatestJobStatus } from '$lib/jobs/jobPhase';
 
 /** One scorer's coverage row, keyed by scorer id in `ScoresCoverage`. */
 export interface ScoreCoverageEntry {
+  /** The scorer by name; the map key is its id. */
+  label: string;
   /** The OpenSearch field this scorer writes — an `exists` count on this
    *  field is what `n_scored` counts. */
   field: string;
@@ -39,12 +41,13 @@ export type ScoresCoverage = Record<string, ScoreCoverageEntry>;
 
 function parseScoreCoverageEntry(raw: unknown): ScoreCoverageEntry | null {
   if (!isPlainObject(raw)) return null;
-  const { field, n_scored, total, pct } = raw;
+  const { label, field, n_scored, total, pct } = raw;
+  if (typeof label !== 'string') return null;
   if (typeof field !== 'string') return null;
   if (typeof n_scored !== 'number') return null;
   if (typeof total !== 'number') return null;
   if (typeof pct !== 'number') return null;
-  return { field, n_scored, total, pct };
+  return { label, field, n_scored, total, pct };
 }
 
 function parseScoresCoverage(raw: unknown): ScoresCoverage {

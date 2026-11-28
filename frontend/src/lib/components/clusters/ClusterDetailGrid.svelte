@@ -48,9 +48,9 @@
     {#if view.cropPager.loading && view.cropPager.items.length === 0}
       <p class="text-body text-fg-3" data-testid="cluster-first-load">
         Loading...
-        {#if view.slowFirstLoad}<span data-testid="cluster-slow-load-hint"
-            >{firstLoadHint(view.cluster?.size ?? null)}</span
-          >{/if}
+        {#if view.slowFirstLoad}<span data-testid="cluster-slow-load-hint">
+            {firstLoadHint(view.cluster?.size ?? null)}
+          </span>{/if}
       </p>
     {:else if view.cropPager.error}
       <p class="text-body text-danger-text">API unavailable: {view.cropPager.error}</p>
@@ -130,11 +130,12 @@
   <span class="text-meta text-fg-3 tabular-nums">
     <span
       title="Loaded / reviewable members matching the current filters. Test-holdout and ignored crops are never listed, so this can be lower than the header's cluster size."
-      >{listedText(view.pagerState)}</span
     >
-    {#if view.sel.size > 0}<span class="ml-2 text-accent-text"
-        >· {view.sel.size} selected</span
-      >{/if}
+      {listedText(view.pagerState)}
+    </span>
+    {#if view.sel.size > 0}<span class="ml-2 text-accent-text">
+        · {view.sel.size} selected
+      </span>{/if}
   </span>
   <span class="text-meta text-fg-2 tabular-nums">
     {statusBarText(view.pagerState)}

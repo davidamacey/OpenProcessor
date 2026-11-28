@@ -20,12 +20,13 @@
 </script>
 
 <div class="flex flex-col gap-1" data-testid="track-slider">
-  <label for="track-time" class="text-body font-medium text-fg-1">Time on the track</label
-  >
+  <label for="track-time" class="text-body font-medium text-fg-1">
+    Time on the track
+  </label>
   <input
     id="track-time"
     type="range"
-    class="h-6 w-full cursor-pointer accent-accent max-md:h-11"
+    class="h-6 w-full cursor-pointer accent-accent touch:h-11"
     min="0"
     max={SLIDER_STEPS}
     step="1"

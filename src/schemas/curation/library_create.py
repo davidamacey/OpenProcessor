@@ -193,6 +193,12 @@ class EventsQuery(LibraryFilter, PageQuery):
     kind: EventKind | None = Field(default=None, description='Events and trips when left out.')
 
 
+class EventPhotosQuery(PageQuery):
+    """``GET {L}/events/{event_id}/photos``: answers `TimelinePhotos` with `bucket=''`."""
+
+    model_config = example(limit=100)
+
+
 class Events(CountedPage):
     model_config = page_example(events=[sample(EventCard)])
 
@@ -772,6 +778,7 @@ class MeaningItem(LibraryResponse):
         count=420,
         count_capped=False,
         threshold='measured',
+        cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
     )
 
     meaning_id: str
@@ -784,6 +791,10 @@ class MeaningItem(LibraryResponse):
     threshold: Literal['measured', 'phrase_floor'] = Field(
         description="`measured`: the thing's own threshold for the library's image model was used; "
         "`phrase_floor`: it has none and the encoder's general limit was used."
+    )
+    cover_url: str | None = Field(
+        description='The thumbnail of the photo that matches the thing best, among the photos a '
+        'person can see; null when none is visible.'
     )
 
 

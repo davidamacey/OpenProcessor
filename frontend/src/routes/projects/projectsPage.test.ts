@@ -226,6 +226,20 @@ describe('row actions follow served flags only', () => {
     expect(document.querySelector('[data-testid="project-delete-alpha"]')).not.toBeNull();
   });
 
+  it('names each row act for its project, and labels the search box in words', async () => {
+    listed = [DEFAULT, testProject({ slug: 'alpha', display_name: 'Alpha cars' })];
+    await render();
+    expect(q('project-open-alpha')!.getAttribute('aria-label')).toBe('Open Alpha cars');
+    expect(
+      document
+        .querySelector('[data-testid="project-more-alpha"] button')!
+        .getAttribute('aria-label'),
+    ).toBe('More actions for Alpha cars');
+    const search = q<HTMLInputElement>('projects-search')!;
+    expect(search.closest('label')!.textContent).toContain('Find a project');
+    expect(search.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('Archive / Unarchive read the served archivable / unarchivable, not status', async () => {
     // Flags that contradict what status/writable would suggest: the served
     // flags win, so no client-side inference can survive this test.
