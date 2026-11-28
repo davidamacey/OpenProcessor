@@ -139,15 +139,9 @@ async def write_edited_group(
                 min_edge_cosine=lowest,
                 min_cosine_to_rep=lowest,
                 auto_top_key=original,
+                reason=EDITED_COPY,
             )
         ],
-    )
-    await session.execute(
-        text(
-            'UPDATE near_dup_groups SET reason = :reason '
-            "WHERE run_id = :run AND purpose = 'dedup' AND lineage_id = :lineage"
-        ),
-        {'reason': EDITED_COPY, 'run': run_id, 'lineage': lineage},
     )
     return lineage
 

@@ -338,3 +338,37 @@ async def test_a_curation_project_has_no_stacks_to_complete(
     with bind_project(workspace_record):
         await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
     assert pass_calls == []
+
+
+# --- the reason a run carries -----------------------------------------------------------------------
+
+
+def test_an_untouched_group_keeps_its_reason_into_an_incremental_run() -> None:
+    from src.db.repos.near_dup import StoredGroup
+    from src.services.near_duplicates.grouping import copied
+
+    stored = StoredGroup(G1, 1, (1, 2), {1: 1.0, 2: 0.9}, 0.9, 0.9, 1, 'edited_copy')
+    assert copied(stored).reason == 'edited_copy'
+    assert copied(StoredGroup(G1, 1, (1, 2), {}, 1.0, 1.0)).reason == 'near_copy'
+
+
+def test_a_snapshot_of_an_edited_stack_puts_it_back_as_one() -> None:
+    from src.db.repos.library_stacks import GroupSnapshot
+
+    snap = GroupSnapshot(G1, 1, (1, 2), (1.0, 0.9), 0.9, 0.9, 1, 'edited_copy')
+    again = GroupSnapshot.from_json(snap.to_json())
+    assert again == snap
+    assert again.to_write().reason == 'edited_copy'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_group_written_with_a_reason_is_read_back_with_it(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.db.repos.near_dup import load_groups
+
+    await _run_pass(pass_world)
+    async with _env(pass_world).scope() as session:
+        groups = await load_groups(session, _current_run(pass_world), 'dedup')
+    assert sorted(g.reason for g in groups) == ['edited_copy', 'edited_copy']

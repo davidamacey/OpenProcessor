@@ -90,6 +90,7 @@ class GroupSnapshot:
     min_edge_cosine: float
     min_cosine_to_rep: float
     auto_top_key: int | None
+    reason: str = 'near_copy'
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -100,6 +101,7 @@ class GroupSnapshot:
             'min_edge_cosine': self.min_edge_cosine,
             'min_cosine_to_rep': self.min_cosine_to_rep,
             'auto_top_key': self.auto_top_key,
+            'reason': self.reason,
         }
 
     @classmethod
@@ -112,6 +114,7 @@ class GroupSnapshot:
             float(raw['min_edge_cosine']),
             float(raw['min_cosine_to_rep']),
             None if raw['auto_top_key'] is None else int(raw['auto_top_key']),
+            raw.get('reason', 'near_copy'),
         )
 
     def to_write(self) -> GroupToWrite:
@@ -123,6 +126,7 @@ class GroupSnapshot:
             min_edge_cosine=self.min_edge_cosine,
             min_cosine_to_rep=self.min_cosine_to_rep,
             auto_top_key=self.auto_top_key,
+            reason=self.reason,
         )
 
 
@@ -373,7 +377,7 @@ async def groups_snapshot(
     heads = await session.execute(
         text(
             'SELECT id, lineage_id, representative_id, min_edge_cosine, min_cosine_to_rep, '
-            'auto_top_key FROM near_dup_groups WHERE id = ANY(:ids) ORDER BY id'
+            'auto_top_key, reason FROM near_dup_groups WHERE id = ANY(:ids) ORDER BY id'
         ),
         {'ids': list(group_ids)},
     )
@@ -396,6 +400,7 @@ async def groups_snapshot(
             float(h.min_edge_cosine),
             float(h.min_cosine_to_rep),
             None if h.auto_top_key is None else int(h.auto_top_key),
+            h.reason,
         )
         for h in heads
         if h.id in held
