@@ -25,16 +25,17 @@ PYPROJECT = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
 DENY = tomllib.loads((NATIVE / 'deny.toml').read_text(encoding='utf-8'))
 CARGO = tomllib.loads((NATIVE / 'Cargo.toml').read_text(encoding='utf-8'))
 
+HOOK_WRAPPER = 'scripts/dev/native_cargo.sh'
+# The cargo command of each gate, run from native/ (the hook through the wrapper, CI through
+# `working-directory`) so rustup resolves native/rust-toolchain.toml.
 CARGO_HOOKS = {
-    'cargo-fmt': 'cargo fmt --manifest-path native/Cargo.toml --all -- --check',
-    'cargo-clippy': (
-        'cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked'
-        ' -- -D warnings'
-    ),
-    'cargo-doc': 'cargo doc --manifest-path native/Cargo.toml --workspace --no-deps --locked',
-    'cargo-test': 'cargo test --manifest-path native/Cargo.toml --workspace --locked',
-    'cargo-deny': 'cargo deny --manifest-path native/Cargo.toml check licenses bans sources',
+    'cargo-fmt': 'cargo fmt --all -- --check',
+    'cargo-clippy': 'cargo clippy --workspace --all-targets --locked -- -D warnings',
+    'cargo-doc': 'cargo doc --workspace --no-deps --locked',
+    'cargo-test': 'cargo test --workspace --locked',
+    'cargo-deny': 'cargo deny check licenses bans sources',
 }
+ADVISORIES = 'cargo deny check advisories'
 
 
 def _hooks() -> dict[str, dict[str, Any]]:
@@ -45,6 +46,7 @@ def _hooks() -> dict[str, dict[str, Any]]:
 def test_cargo_hook_runs_its_documented_command_on_native_only(hook_id: str, command: str) -> None:
     hook = _hooks()[hook_id]
     assert command in hook['entry']
+    assert hook['entry'].startswith(f'{HOOK_WRAPPER} ')
     assert hook['files'] == '^native/'
     assert hook['pass_filenames'] is False
     assert hook['language'] == 'system'
@@ -53,7 +55,7 @@ def test_cargo_hook_runs_its_documented_command_on_native_only(hook_id: str, com
 
 def test_advisories_run_before_push_on_native_only() -> None:
     hook = _hooks()['cargo-deny-advisories']
-    assert 'cargo deny --manifest-path native/Cargo.toml check advisories' in hook['entry']
+    assert hook['entry'] == f'{HOOK_WRAPPER} {ADVISORIES}'
     assert hook['stages'] == ['pre-push']
     assert hook['files'] == '^native/'
 
@@ -62,10 +64,17 @@ def test_ci_native_job_runs_the_gates_once_on_native_changes() -> None:
     job = WORKFLOW['jobs']['native']
     assert 'changes' in job['needs']
     assert 'needs.changes.outputs.native' in job['if']
+    cargo_steps = {
+        step['run']: step for step in job['steps'] if step.get('run', '').startswith('cargo ')
+    }
+    for command in [
+        *CARGO_HOOKS.values(),
+        ADVISORIES,
+        'cargo build --workspace --release --locked',
+    ]:
+        step = next(s for run, s in cargo_steps.items() if run.startswith(command))
+        assert step['working-directory'] == 'native', f'{command} must run in native/'
     run = '\n'.join(step.get('run', '') for step in job['steps'])
-    for command in CARGO_HOOKS.values():
-        assert command in run
-    assert 'cargo deny --manifest-path native/Cargo.toml check advisories' in run
     assert 'cargo install --locked cargo-deny@0.20.2' in run
     assert 'pytest -m native tests/native/' in run
 
