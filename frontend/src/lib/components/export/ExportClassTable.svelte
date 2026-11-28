@@ -7,9 +7,12 @@
   import {
     GAP_COLUMN_TITLE,
     gapCellTitle,
+    isServedSortField,
+    nextClassSort,
     TRAINABLE_COLUMN_TITLE,
     type ExportRow,
   } from '$lib/export/exportDatasetRows';
+  import type { SortOption } from '$lib/types_cursor';
 
   interface Props {
     /** The rows in the order the server sent them. */
@@ -18,9 +21,22 @@
     error: string | null;
     /** The served `thresholds.block_below` the Gap cell titles cite. */
     blockBelow: number | null;
+    /** The served order of `rows` (`<field>:<direction>`) and the orders the server accepts. */
+    sortApplied: string | null;
+    sortOptions: SortOption[];
+    onSort: (sort: string) => void;
   }
 
-  let { rows, loading, error, blockBelow }: Props = $props();
+  let { rows, loading, error, blockBelow, sortApplied, sortOptions, onSort }: Props =
+    $props();
+
+  // The server orders the rows (`GET /stats/classes?sort=`); a header click asks it again. A
+  // column id is the served field it sorts by; the adequacy column has no served order.
+  const appliedOrder = $derived.by((): { column: string; dir: 'asc' | 'desc' } | null => {
+    const [column, dir] = (sortApplied ?? '').split(':');
+    if (!column) return null;
+    return { column, dir: dir === 'asc' ? 'asc' : 'desc' };
+  });
 
   const isActive = (r: ExportRow) => r.validated > 0 || r.test_count > 0;
   const emptyRows = $derived(rows.filter((r) => !isActive(r)));
@@ -33,55 +49,48 @@
 
   // Plain words and a tooltip for every column; the figures are the served ones.
   const columns: Column<ExportRow>[] = [
-    { id: 'class', label: 'Class', value: (r) => r.display_name },
+    { id: 'class_name', label: 'Class' },
     {
-      id: 'total',
+      id: 'count',
       label: 'Labelled',
       numeric: true,
-      value: (r) => r.total,
       title:
         'Photos with an object of this class. Regions are not counted here, so this can differ from the Classes page.',
     },
     {
-      id: 'validated',
+      id: 'validated_count',
       label: 'Checked',
       numeric: true,
-      value: (r) => r.validated,
       title: 'Objects a person checked, including any frozen as test photos',
     },
     {
       id: 'trainable',
       label: 'Usable',
       numeric: true,
-      value: (r) => r.trainable,
       title: TRAINABLE_COLUMN_TITLE,
     },
     {
       id: 'aug_target',
       label: 'Goal with copies',
       numeric: true,
-      value: (r) => r.aug_target,
       title:
         'How many examples the class should have once training has added altered copies',
     },
     {
-      id: 'gap',
+      id: 'trainable_gap',
       label: 'Still needed',
       numeric: true,
-      value: (r) => r.trainableGap,
       title: GAP_COLUMN_TITLE,
     },
     {
-      id: 'test',
+      id: 'test_count',
       label: 'Test photos',
       numeric: true,
-      value: (r) => r.test_count,
       title: 'Objects kept back for testing; training never sees them',
     },
     {
       id: 'adequacy',
       label: 'Enough to train?',
-      value: (r) => r.adequacy_label,
       title: 'Whether the class has enough checked examples to train on',
     },
   ];
@@ -123,22 +132,27 @@
       rowKey={(r) => String(r.class_id)}
       label="Classes in the dataset"
       maxHeightClass="max-h-[70vh]"
+      serverSort={{
+        applied: appliedOrder,
+        sortable: (col) => isServedSortField(col.id, sortOptions),
+        onSort: (col) => onSort(nextClassSort(col.id, sortApplied)),
+      }}
     >
       {#snippet cell(row, col)}
-        {#if col.id === 'class'}
+        {#if col.id === 'class_name'}
           <span class="inline-flex items-center gap-1 text-fg-1">
             {row.display_name}
             <CopyId what="Class id" value={row.class_name} />
           </span>
-        {:else if col.id === 'total'}
+        {:else if col.id === 'count'}
           <span class="text-fg-2">{row.total.toLocaleString()}</span>
-        {:else if col.id === 'validated'}
+        {:else if col.id === 'validated_count'}
           <span class="text-fg-2">{row.validated.toLocaleString()}</span>
         {:else if col.id === 'trainable'}
           <span class="text-fg-1">{row.trainable.toLocaleString()}</span>
         {:else if col.id === 'aug_target'}
           <span class="text-fg-2">{row.aug_target.toLocaleString()}</span>
-        {:else if col.id === 'gap'}
+        {:else if col.id === 'trainable_gap'}
           <span
             class="rounded-md border px-1.5 py-0.5 text-meta {gapClass(
               row.trainableGap,
@@ -147,7 +161,7 @@
           >
             {row.trainableGap > 0 ? '+' : ''}{row.trainableGap.toLocaleString()}
           </span>
-        {:else if col.id === 'test'}
+        {:else if col.id === 'test_count'}
           <span
             class="rounded-md border px-1.5 py-0.5 text-meta {testBadge(
               row.testDeficient,
