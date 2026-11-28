@@ -52,7 +52,7 @@ services:
     volumes: ["qdrant_data:/qdrant/storage"]
 
   pgvector:
-    image: pgvector/pgvector:0.8.7-pg17-trixie
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     <<: *limits
     profiles: [pgvector]
     shm_size: 8g
@@ -65,7 +65,7 @@ services:
       -c max_worker_processes=16 -c effective_cache_size=48GB -c max_wal_size=32GB
       -c checkpoint_timeout=30min -c synchronous_commit=off
     ports: ["127.0.0.1:4704:5432"]
-    volumes: ["pg_data:/var/lib/postgresql/data"]
+    volumes: ["pg_data:/var/lib/postgresql"]
 
   # VectorChord (Postgres extension vchord, index vchordrq): the maintained fork's release on the
   # product's pinned pgvector image, built from ./vchord/Dockerfile (tensorchord/vchord-postgres is

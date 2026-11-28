@@ -55,7 +55,7 @@ def where_clause(flt: FilterSpec) -> tuple[str, list[Any]]:
 class PgvectorAdapter(Adapter):
     engine = 'pgvector'
     container = 'pgvector'
-    data_path = '/var/lib/postgresql/data'
+    data_path = '/var/lib/postgresql'
     extension_sql = 'CREATE EXTENSION IF NOT EXISTS vector'
 
     def __init__(self, arm: dict[str, Any], endpoint: str) -> None:

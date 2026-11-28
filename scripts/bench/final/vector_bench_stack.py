@@ -27,7 +27,7 @@ COMPOSE_DIR: Final = _REPO_ROOT / 'docker/bench/vectordb'
 COMPOSE_STEP_TIMEOUT_S: Final = 1800  # a first vchord build downloads and checks the package
 READY_TIMEOUT_S: Final = 300
 POSTGRES_UID: Final = 999
-HELPER_IMAGE: Final = 'pgvector/pgvector:0.8.7-pg17-trixie'
+HELPER_IMAGE: Final = 'pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa'
 """Any image with sh, rm and chown; this one is the pgvector arm's own, so it is pulled anyway."""
 
 
