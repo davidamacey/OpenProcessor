@@ -244,15 +244,6 @@
                     onchange={(v) => ed.setField(f.field, v)}
                   />
                 {/each}
-                {#if !showAdvanced && visible.length < g.fields.length}
-                  <p class="text-meta text-fg-3">
-                    {g.fields.length - visible.length} advanced field{g.fields.length -
-                      visible.length ===
-                    1
-                      ? ''
-                      : 's'} hidden
-                  </p>
-                {/if}
               </section>
             {/if}
           {/each}

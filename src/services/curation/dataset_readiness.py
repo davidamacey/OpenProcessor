@@ -49,7 +49,7 @@ from src.services.training.preflight_checks import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +91,24 @@ class _Names:
     def get(self, class_id: int) -> Any:
         name = self._names.get(class_id)
         return None if name is None else type('Entry', (), {'class_name': name})()
+
+
+_LEVEL_NOUNS = {'image': 'photo', 'item': 'object'}
+_STALE_WORDS = {
+    'pending': 'have items not grouped yet',
+    'rebuild_required': 'need a full rebuild',
+    'no_run': 'have never been built',
+}
+
+
+def stale_phrases(levels: Iterable[tuple[str, Sequence[str]]]) -> list[str]:
+    """One phrase per reason the near-duplicate groups are out of date, naming every level it
+    holds for ("the photo and object groups have never been built"), so a reason is said once."""
+    nouns: dict[str, list[str]] = {}
+    for level, reasons in levels:
+        for reason in reasons:
+            nouns.setdefault(reason, []).append(_LEVEL_NOUNS[level])
+    return [f'the {" and ".join(n)} groups {_STALE_WORDS[reason]}' for reason, n in nouns.items()]
 
 
 def _link(section: str, query: str | None = None) -> ReadinessLink:

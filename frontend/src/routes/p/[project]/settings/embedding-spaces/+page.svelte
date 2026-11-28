@@ -44,7 +44,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Embedding spaces">
+  <PageHeader
+    title="Embedding spaces"
+    description="A space is one set of vectors for a target made by one encoder version. A project always has a primary space; register a candidate to build another, then promote it when the server allows."
+  >
     {#snippet actions()}
       <button type="button" class="btn btn-sm" onclick={() => void st.load()}
         >Refresh</button
@@ -61,11 +64,6 @@
       <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
   </PageHeader>
-  <p class="text-body text-fg-2">
-    A space is one set of vectors for a target made by one encoder version. A project
-    always has a primary space; register a candidate to build another, then promote it
-    when the server allows.
-  </p>
 
   {#if st.loadError && !st.spaces}
     <p class="text-body text-danger-text" data-testid="space-load-error">

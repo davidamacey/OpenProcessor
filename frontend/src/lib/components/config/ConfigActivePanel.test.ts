@@ -82,7 +82,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
     await render(
       profileActiveFixture({ active: { name: null, revision: null }, previous: null }),
     );
-    expect(q('active-ref')?.textContent).toBe('off: region detection is off');
+    expect(q('active-ref')?.textContent).toBe('Region detection is off');
     expect(q('active-deactivate')).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
     await render(
       profileActiveFixture({ active: nameless, previous: null, source: 'off' }),
     );
-    expect(q('active-ref')?.textContent).toBe('off: region detection is off');
+    expect(q('active-ref')?.textContent).toBe('Region detection is off');
     unmount(instance!);
     instance = undefined;
     target.remove();
@@ -99,7 +99,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
       profileActiveFixture({ active: nameless, previous: null, source: 'env' }),
     );
     expect(q('active-ref')?.textContent).toBe(
-      'None: no region profile configured (region detection off)',
+      'No region profile is configured (region detection is off)',
     );
     unmount(instance!);
     instance = undefined;
@@ -107,7 +107,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
     await render(
       profileActiveFixture({ active: nameless, previous: null, source: 'stored' }),
     );
-    expect(q('active-ref')?.textContent).toBe('off: region detection is off');
+    expect(q('active-ref')?.textContent).toBe('Region detection is off');
     unmount(instance!);
     instance = undefined;
     target.remove();
@@ -130,7 +130,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
       }),
       { copy: VLM_ACTIVE_COPY },
     );
-    expect(q('active-ref')?.textContent).toBe('off: no VLM runs for this project');
+    expect(q('active-ref')?.textContent).toBe('No VLM runs for this project');
   });
 
   it('an applied vlm ref: null is "not reported", a null name is "no VLM"', async () => {
@@ -180,7 +180,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.getAttribute('aria-label')).toBe('Turn off region detection');
     expect(dialog.textContent).toContain('widget_tag r2');
-    expect(dialog.textContent).toContain('off: region detection is off');
+    expect(dialog.textContent).toContain('Region detection is off');
     expect(ondeactivate).not.toHaveBeenCalled();
     [...dialog.querySelectorAll('button')]
       .find((b) => b.textContent?.trim() === 'Turn off')!

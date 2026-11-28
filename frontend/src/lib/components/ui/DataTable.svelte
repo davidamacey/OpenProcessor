@@ -26,7 +26,8 @@
    * caller's. Every sortable header shows a sort cue (the arrow of the current sort, a
    * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
    * wide matrix never widens the page; below `md` the first column stays pinned while the rest
-   * scrolls, and a fade at the right edge says there is more. A `numeric` column is right-aligned
+   * scrolls, and a fade at the right edge says there is more (at any width: a tablet or a page with a
+   * sidebar holds a wide table too). A `numeric` column is right-aligned
    * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
    * below `md` instead (one block per row, cells labelled by their column, no height cap, so a
    * phone scrolls the page and not a box inside it).
@@ -224,7 +225,7 @@
   </div>
   {#if moreRight}
     <div
-      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1 md:hidden"
+      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1"
       aria-hidden="true"
       data-testid="data-table-fade"
     ></div>

@@ -34,6 +34,12 @@
 
   const numberText = $derived(displayNoText({ display_no: displayNo }));
 
+  // The button's text is cut with an ellipsis in a narrow card: its tooltip holds the same words.
+  const shownText = $derived(
+    `${numberText} · ${displayName}${displayNameNote(displayNameKind) ? ' (detector)' : ''}`,
+  );
+  const unlabeledText = $derived(`Unlabeled ${numberText}`.trim());
+
   function open(e: MouseEvent): void {
     e.stopPropagation();
     void goto(resolve(projectHref(`/workspace${clusterScopeSearch(clusterUid)}`)));
@@ -45,17 +51,17 @@
     type="button"
     onclick={open}
     class="pointer-events-auto block max-w-full truncate rounded border border-line-strong bg-surface-1/90 px-1.5 py-0.5 text-caption text-fg-1 hover:border-accent/60 hover:text-accent-text"
-    title="Open cluster {clusterUid}"
+    title="{shownText}: open cluster {clusterUid}"
   >
-    {numberText} · {displayName}{displayNameNote(displayNameKind) ? ' (detector)' : ''}
+    {shownText}
   </button>
 {:else}
   <button
     type="button"
     onclick={open}
     class="pointer-events-auto min-h-6 block max-w-full truncate rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 text-caption text-warn-text hover:bg-warn/20"
-    title="Open cluster {clusterUid} (unlabeled)"
+    title="{unlabeledText}: open cluster {clusterUid}"
   >
-    Unlabeled {numberText}
+    {unlabeledText}
   </button>
 {/if}

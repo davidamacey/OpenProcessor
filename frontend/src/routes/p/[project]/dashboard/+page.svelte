@@ -116,7 +116,7 @@
   <DashboardKpis stats={feed.stats} />
   <LabeledBySourceCard stats={feed.stats} />
 
-  <div class="grid gap-6 lg:grid-cols-2">
+  <div class="grid items-start gap-6 lg:grid-cols-2">
     <ClusterRunPanel primary={false} />
     <DataQualityCard />
   </div>

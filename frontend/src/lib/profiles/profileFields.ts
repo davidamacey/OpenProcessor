@@ -130,10 +130,15 @@ export function groupFields(schema: RegionProfileSchema): FieldGroup[] {
   return groups.filter((g) => g.fields.length > 0);
 }
 
+/** A served value that says nothing: absent, an empty string or an empty list. */
+export function isEmptyValue(v: unknown): boolean {
+  return v == null || v === '' || (Array.isArray(v) && v.length === 0);
+}
+
 /** A served value as one line of text (defaults, list summaries). */
 export function valueText(v: unknown): string {
-  if (v == null || v === '') return '—';
-  if (Array.isArray(v)) return v.length === 0 ? '—' : v.join(', ');
+  if (isEmptyValue(v)) return '—';
+  if (Array.isArray(v)) return v.join(', ');
   if (typeof v === 'object') return JSON.stringify(v);
   return String(v);
 }

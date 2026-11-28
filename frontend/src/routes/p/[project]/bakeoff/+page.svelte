@@ -196,7 +196,7 @@
     />
   {/if}
 
-  <div class="grid grid-cols-[220px_minmax(0,1fr)] gap-6">
+  <div class="grid grid-cols-1 gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
     <aside>
       <h2 class="mb-2 text-body font-medium text-fg-2">Previous runs</h2>
       <ul class="space-y-1" data-testid="runs-list">

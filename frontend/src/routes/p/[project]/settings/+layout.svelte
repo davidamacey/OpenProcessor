@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Settings: one left sidebar (a select below 768 px) over one route per section, the content
+   * Settings: one left sidebar (a select below 1024 px, so a table on a tablet has the width) over one route per section, the content
    * at 6xl. The sidebar search (`/` focuses it) filters the static navigation index in
    * `$lib/settings/settingsNav`; each page shows its scope as a badge here (after its group heading, unless that is the same word), so a deployment-wide
    * page is never mistaken for a project one.
@@ -73,8 +73,8 @@
 
 <svelte:window onkeydown={focusSearch} />
 
-<PageShell class="md:flex md:gap-8">
-  <aside class="mb-4 shrink-0 md:mb-0 md:w-60" data-testid="settings-sidebar">
+<PageShell class="lg:flex lg:gap-8">
+  <aside class="mb-4 shrink-0 lg:mb-0 lg:w-60" data-testid="settings-sidebar">
     <label class="relative mb-3 block">
       <span class="sr-only">Search settings</span>
       <input
@@ -96,7 +96,12 @@
       </span>
     </label>
     {#if groups.length > 0}
-      <SidebarNav {groups} current={current?.id ?? ''} label="Settings sections" />
+      <SidebarNav
+        {groups}
+        current={current?.id ?? ''}
+        label="Settings sections"
+        collapseBelow="lg"
+      />
     {:else}
       <p class="px-3 text-meta text-fg-3" data-testid="settings-search-empty">
         No setting matches “{query}”.

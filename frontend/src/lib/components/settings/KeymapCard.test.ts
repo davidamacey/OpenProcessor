@@ -351,6 +351,18 @@ describe('KeymapCard', () => {
     expect(target.querySelector('[data-testid="detached-cluster.discard"]')).toBeNull();
   });
 
+  it('the search box has a visible label, not only a placeholder', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>(
+      '[data-testid="keymap-search"]',
+    )!;
+    const label = input.closest('label')!.querySelector('span')!;
+    expect(label.textContent).toBe('Search shortcuts');
+    expect(label.classList.contains('sr-only')).toBe(false);
+    expect(input.placeholder).not.toBe('Search shortcuts');
+  });
+
   it('the search keeps only the rows that match every term', () => {
     instance = mount(KeymapCard, { target });
     flushSync();

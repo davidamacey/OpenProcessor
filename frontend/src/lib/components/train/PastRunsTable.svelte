@@ -27,9 +27,11 @@
 <section class="rounded-md border border-line bg-surface-1">
   <header class="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
     <h2 class="text-body font-semibold text-fg-1">Past runs</h2>
-    <span class="text-meta text-fg-3 tabular-nums"
-      >{ctl.runs.length} / {ctl.runsTotal}</span
-    >
+    {#if ctl.runsTotal > 0}
+      <span class="text-meta text-fg-3 tabular-nums"
+        >{ctl.runs.length} / {ctl.runsTotal}</span
+      >
+    {/if}
   </header>
   {#if ctl.runsError}
     <p class="px-3 py-2 text-meta text-danger-text">

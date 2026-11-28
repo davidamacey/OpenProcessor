@@ -84,7 +84,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="General">
+  <PageHeader
+    title="General"
+    description="Defaults for sorting, grouping and how far the VLM may label."
+  >
     {#snippet actions()}
       <button type="button" class="btn" onclick={reload}>Refresh</button>
     {/snippet}

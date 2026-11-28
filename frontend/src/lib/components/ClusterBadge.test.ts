@@ -40,6 +40,15 @@ describe('ClusterBadge', () => {
     expect(b.title).toContain('u-1');
   });
 
+  it('the tooltip holds the words of the button, so a cut label can be read in full', () => {
+    for (const b of [
+      badge({ displayName: 'dog', displayNameKind: 'class' }),
+      badge({ displayName: null, displayNameKind: 'none' }),
+    ]) {
+      expect(b.title).toContain(b.textContent!.trim());
+    }
+  });
+
   it('opens the cluster scope with goto and stops the click', () => {
     const b = badge({ displayName: 'dog', displayNameKind: 'class' });
     const ev = new MouseEvent('click', { bubbles: true, cancelable: true });

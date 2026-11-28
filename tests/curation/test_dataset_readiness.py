@@ -213,6 +213,17 @@ def test_stale_near_duplicate_groups_warn_and_current_ones_do_not() -> None:
     assert _check(build_readiness(_facts()), 'near_duplicates').severity == 'ok'
 
 
+def test_stale_phrases_say_each_reason_once_for_every_level_it_holds() -> None:
+    both = dr.stale_phrases([('image', ['no_run']), ('item', ['no_run'])])
+    assert both == ['the photo and object groups have never been built']
+    mixed = dr.stale_phrases([('image', ['pending']), ('item', ['no_run', 'pending'])])
+    assert mixed == [
+        'the photo and object groups have items not grouped yet',
+        'the object groups have never been built',
+    ]
+    assert dr.stale_phrases([('image', []), ('item', [])]) == []
+
+
 @pytest.mark.parametrize(('n', 'severity'), [(0, 'ok'), (31, 'warn')])
 def test_unlabelled_objects_on_exportable_photos(n: int, severity: str) -> None:
     check = _check(build_readiness(_facts(unlabeled_on_exportable=n)), 'unlabeled_objects')

@@ -16,6 +16,7 @@ import {
   appliesInSaved,
   choiceList,
   groupFields,
+  isEmptyValue,
   numberFromInput,
   selectOptions,
   valueText,
@@ -146,6 +147,15 @@ describe('groupFields', () => {
 });
 
 describe('small formatters', () => {
+  it('isEmptyValue: only an absent, blank or empty-list value says nothing', () => {
+    expect(isEmptyValue(null)).toBe(true);
+    expect(isEmptyValue(undefined)).toBe(true);
+    expect(isEmptyValue('')).toBe(true);
+    expect(isEmptyValue([])).toBe(true);
+    expect(isEmptyValue(0)).toBe(false);
+    expect(isEmptyValue(false)).toBe(false);
+    expect(isEmptyValue([0])).toBe(false);
+  });
   it('valueText', () => {
     expect(valueText(null)).toBe('—');
     expect(valueText('')).toBe('—');

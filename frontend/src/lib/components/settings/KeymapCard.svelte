@@ -90,11 +90,11 @@
   {/if}
 
   <label class="mb-3 block">
-    <span class="sr-only">Search shortcuts</span>
+    <span class="mb-1 block text-meta text-fg-2">Search shortcuts</span>
     <input
       type="search"
       class="input w-full max-w-sm"
-      placeholder="Search shortcuts"
+      placeholder="An action or a key"
       data-testid="keymap-search"
       bind:value={ctl.filter}
     />

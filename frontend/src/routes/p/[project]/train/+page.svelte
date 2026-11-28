@@ -24,6 +24,7 @@
   import { getTestHoldoutStats } from '$lib/api_export';
   import { getTrainPresets, getTrainProfiles, tailTrainLog } from '$lib/api_train';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import CampaignCard from '$components/CampaignCard.svelte';
@@ -121,20 +122,17 @@
   >
     {#snippet actions()}
       <ResourceLinksRow />
-      <button
-        type="button"
-        class="btn"
+      <Button
+        icon="refresh-cw"
+        loading={dataset.refreshing}
         onclick={async () => {
           await Promise.all([
             dataset.refreshDataset(),
             runs.refreshRuns(),
             runs.pullStatus(),
           ]);
-        }}
-        disabled={dataset.refreshing}
+        }}>Refresh page</Button
       >
-        {dataset.refreshing ? 'Refreshing…' : 'Refresh'}
-      </button>
     {/snippet}
   </PageHeader>
 

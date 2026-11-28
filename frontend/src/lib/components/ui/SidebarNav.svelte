@@ -2,8 +2,9 @@
   /**
    * A grouped vertical nav (the Settings sections): group headings, links with an optional
    * icon and count, the current one marked by an accent bar and `aria-current`. Below 768px
-   * it collapses to a select under a visible label (`selectLabel`, else `label`), so a long
-   * list never takes the screen. `href`s are app paths from `projectHref`.
+   * (`collapseBelow="lg"`: 1024px, for a page whose content needs the width a tablet has) it
+   * collapses to a select under a visible label (`selectLabel`, else `label`), so a long list
+   * never takes the screen. `href`s are app paths from `projectHref`.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -28,8 +29,13 @@
     label: string;
     /** The visible label above the select below md; defaults to `label`. */
     selectLabel?: string;
+    /** The width from which the list is a sidebar; below it, the select. */
+    collapseBelow?: 'md' | 'lg';
   }
-  let { groups, current, label, selectLabel }: Props = $props();
+  let { groups, current, label, selectLabel, collapseBelow = 'md' }: Props = $props();
+  // Whole class names, so Tailwind sees them.
+  const SELECT_HIDDEN = { md: 'md:hidden', lg: 'lg:hidden' } as const;
+  const NAV_SHOWN = { md: 'md:flex', lg: 'lg:flex' } as const;
   const selectId = $props.id();
 
   function onchange(e: Event): void {
@@ -40,12 +46,14 @@
   }
 </script>
 
-<label for={selectId} class="mb-1 block text-meta font-medium text-fg-2 md:hidden"
+<label
+  for={selectId}
+  class="mb-1 block text-meta font-medium text-fg-2 {SELECT_HIDDEN[collapseBelow]}"
   >{selectLabel ?? label}</label
 >
 <select
   id={selectId}
-  class="select w-full md:hidden"
+  class="select w-full {SELECT_HIDDEN[collapseBelow]}"
   value={current}
   {onchange}
   data-testid="sidebar-select"
@@ -59,7 +67,11 @@
   {/each}
 </select>
 
-<nav class="hidden flex-col gap-4 md:flex" aria-label={label} data-testid="sidebar-nav">
+<nav
+  class="hidden flex-col gap-4 {NAV_SHOWN[collapseBelow]}"
+  aria-label={label}
+  data-testid="sidebar-nav"
+>
   {#each groups as g (g.heading)}
     <div>
       <p class="mb-1 px-3 text-meta font-medium text-fg-2">

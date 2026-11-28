@@ -208,6 +208,15 @@ def served_keymap_doc(revision: int = 1) -> dict:
             'locked_keys': ['escape', 'enter', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'],
             'max_combos_per_action': 3,
         },
+        'groups': [
+            {'id': 'cancel', 'label': 'Cancel or close'},
+            {'id': 'skip', 'label': 'Skip'},
+            {'id': 'undo', 'label': 'Undo'},
+            {'id': 'confirm', 'label': 'Confirm'},
+            {'id': 'discard', 'label': 'Discard'},
+            {'id': 'prev', 'label': 'Previous item'},
+            {'id': 'next', 'label': 'Next item'},
+        ],
         'contexts': [
             {
                 'id': 'global',

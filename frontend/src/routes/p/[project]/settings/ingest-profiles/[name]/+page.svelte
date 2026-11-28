@@ -3,7 +3,7 @@
 
   const ACTIVE_COPY: ActivePanelCopy = {
     title: 'Active ingest profile',
-    noneText: 'None: ingest uses the detectors of the deployment settings',
+    noneText: 'Ingest uses the detectors of the deployment settings',
     appliedColumn: 'Profile',
     appliedRef: 'profile',
     appliedNoneText: 'none',

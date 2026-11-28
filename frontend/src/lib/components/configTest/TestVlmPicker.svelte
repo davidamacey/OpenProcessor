@@ -26,6 +26,7 @@
     acknowledgeExternal={pick.acknowledgeExternal}
     {disabled}
     defaultLabel="Active endpoint"
+    stacked
     onchange={(next) => onchange(toTestVlmSelection(next))}
   />
 </div>

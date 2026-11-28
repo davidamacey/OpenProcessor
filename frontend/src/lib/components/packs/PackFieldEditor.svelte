@@ -198,7 +198,7 @@
   {:else if isMap}
     <div class="space-y-1" data-testid="pack-map">
       {#each entries as [k, v], idx (idx)}
-        <div class="flex items-center gap-1">
+        <div class="flex flex-wrap items-center gap-1">
           <input
             class="input input-sm w-40 font-mono"
             aria-label="{field.label}: key {idx + 1}"
@@ -208,7 +208,7 @@
           />
           <span class="text-fg-3">→</span>
           <input
-            class="input input-sm min-w-0 flex-1 font-mono"
+            class="input input-sm min-w-32 flex-1 font-mono"
             aria-label="{field.label}: value {idx + 1}"
             value={v}
             {readonly}

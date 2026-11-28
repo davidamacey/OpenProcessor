@@ -6,7 +6,7 @@
    */
   import type { Snippet } from 'svelte';
   import { focusOnMount } from '$lib/actions/focusOnMount';
-  import { formatShortcutKey } from '$lib/keyboardDisplay';
+  import { formatShortcutKeyName } from '$lib/keyboardDisplay';
   import type { KeymapCardController } from '$components/settings/keymap/keymapCardController.svelte';
 
   interface Props {
@@ -28,11 +28,11 @@
     <span
       class="flex items-center gap-1 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-accent-text"
     >
-      {formatShortcutKey(k)}
+      {formatShortcutKeyName(k)}
       <button
-        class="inline-flex size-6 items-center justify-center text-fg-3 hover:text-danger-text max-md:size-11"
-        aria-label={`Remove ${formatShortcutKey(k)} from ${label}`}
-        title={`Remove ${formatShortcutKey(k)}`}
+        class="inline-flex size-6 items-center justify-center text-fg-3 hover:text-danger-text touch:size-11"
+        aria-label={`Remove ${formatShortcutKeyName(k)} from ${label}`}
+        title={`Remove ${formatShortcutKeyName(k)}`}
         onclick={() => onremove(k)}
       >
         <Icon name="x" size={14} />
@@ -51,7 +51,7 @@
     </button>
   {:else}
     <button
-      class="min-h-6 rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white max-md:min-h-11"
+      class="min-h-6 rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white touch:min-h-11"
       aria-label="Change the shortcut for {label}"
       onclick={onstart}
     >
