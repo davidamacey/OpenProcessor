@@ -115,6 +115,7 @@
         <Segmented
           label="Location in the copies"
           showLabel
+          orientation="vertical"
           value={location}
           options={choices.map((c) => ({ value: c.value, label: c.label }))}
           onchange={(v) => (location = v)}
