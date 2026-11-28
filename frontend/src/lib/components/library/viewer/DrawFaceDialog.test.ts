@@ -9,6 +9,7 @@ vi.mock('$lib/api_libraryPeople', () => ({
   PEOPLE_PAGE_LIMIT: 60,
 }));
 vi.mock('$lib/api_library', () => ({ undoLibraryOperation: vi.fn() }));
+import { undoLibraryOperation } from '$lib/api_library';
 import { getPeople } from '$lib/api_libraryPeople';
 import { drawFace } from '$lib/api_libraryViewer';
 import DrawFaceDialog from '$lib/components/library/viewer/DrawFaceDialog.svelte';
@@ -28,7 +29,7 @@ const drawn = (over: Partial<PhotoFaceDrawn> = {}): PhotoFaceDrawn => ({
   face: { face_id: 'f1', box: [0.1, 0.1, 0.3, 0.3], person_id: 'p1', name: 'Ana' },
   person: card('p1', 'Ana'),
   has_vector: true,
-  sentence: null,
+  sentence: 'Face added to Ana.',
   op_id: 'op-1',
   ...over,
 });
@@ -130,6 +131,31 @@ describe('DrawFaceDialog', () => {
     const toast = push.mock.calls[0]![0];
     expect(toast.text).toBe('Saved. This face has no match data.');
     expect(toast.action!.label).toBe('Undo');
+  });
+
+  it('says the served sentence for an added face, and the served one for its removal', async () => {
+    const push = vi.spyOn(toastStore, 'push');
+    const success = vi.spyOn(toastStore, 'success');
+    vi.mocked(undoLibraryOperation).mockResolvedValue({
+      dry_run: false,
+      n_media: 1,
+      samples: [],
+      op_id: 'op-1',
+      job_id: null,
+      sentence: 'Face removed (served).',
+    });
+    const doc = await open();
+    vi.mocked(drawFace).mockResolvedValue(drawn({ sentence: 'Added to Ana (served).' }));
+    (doc.querySelectorAll('[name=drawn-person]')[0] as HTMLInputElement).click();
+    flushSync();
+    press(doc, 'draw-save');
+    await vi.waitFor(() => expect(push).toHaveBeenCalled());
+    const toast = push.mock.calls[0]![0];
+    expect(toast.text).toBe('Added to Ana (served).');
+    toast.action!.run();
+    await vi.waitFor(() =>
+      expect(success).toHaveBeenCalledWith('Face removed (served).'),
+    );
   });
 
   it('shows the served refusal and keeps the dialog open', async () => {

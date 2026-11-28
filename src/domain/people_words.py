@@ -18,6 +18,16 @@ def pin_limit(most: int) -> str:
     return f'You can pin at most {most} people. Unpin one first.'
 
 
+def face_added(name: str | None) -> str:
+    """The toast after a drawn face is kept with match data."""
+    return 'Face added.' if name is None else f'Face added to {name}.'
+
+
+def face_removed() -> str:
+    """The toast after the undo of a drawn face."""
+    return 'Face removed.'
+
+
 def face_exists(name: str | None) -> str:
     """Said when a drawn box lies on a face the photo already holds."""
     if name is None:

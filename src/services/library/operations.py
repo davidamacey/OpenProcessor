@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.library_operations import count_library_operations, list_library_operations
 from src.db.repos.records import RecordNotFoundError, get_label_operation
 from src.db.session import async_session_factory, project_tx
+from src.domain import people_words
 from src.domain.library_operations import (
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
@@ -147,7 +148,14 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
     if row.kind == FACE_DRAW:
         n = await faces_drawn.undo_draw(project, key, row.params)
-        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
+        return MetadataOpResponse(
+            dry_run=False,
+            n_media=n,
+            samples=[],
+            op_id=op_id,
+            job_id=None,
+            sentence=people_words.face_removed(),
+        )
     if row.kind == 'stack_edit' and is_stack_edit(row.params):
         async with async_session_factory()() as session:
             n = await stacks.undo_edit(session, project, key, row.params)

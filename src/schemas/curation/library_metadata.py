@@ -210,6 +210,10 @@ class MetadataOpResponse(LibraryResponse):
         description='The recorded operation (undo it by id); null on a dry run.'
     )
     job_id: str | None = Field(description='The job that finishes a large edit; null when inline.')
+    sentence: str | None = Field(
+        default=None,
+        description='Served, shown as it is, for an undo that has a sentence of its own (a drawn face removed); else null.',
+    )
 
 
 class CaptureTimeRequest(LibraryWire):

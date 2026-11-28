@@ -246,6 +246,29 @@ def test_the_sentence_for_a_face_with_no_match_data_names_the_person() -> None:
     assert 'this person' in words.no_vector(None)
 
 
+def test_the_toast_sentences_are_served_with_the_person_named() -> None:
+    assert words.face_added('Ana') == 'Face added to Ana.'
+    assert words.face_added(None) == 'Face added.'
+    assert words.face_removed() == 'Face removed.'
+
+
+def test_the_drawn_answer_always_carries_a_sentence_and_the_undo_answer_may() -> None:
+    from src.schemas.curation.library_metadata import MetadataOpResponse
+
+    with pytest.raises(ValidationError):
+        PhotoFaceDrawn.model_validate(
+            {**PhotoFaceDrawn.model_json_schema()['examples'][0], 'sentence': None}
+        )
+    undone = MetadataOpResponse(
+        dry_run=False, n_media=1, samples=[], op_id='x', job_id=None, sentence=words.face_removed()
+    )
+    assert undone.sentence == 'Face removed.'
+    assert (
+        MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id='x', job_id=None).sentence
+        is None
+    )
+
+
 def test_drawing_a_face_is_a_person_operation_the_library_undoes() -> None:
     assert FACE_DRAW in LIBRARY_OPERATION_KINDS
     assert FACE_DRAW in PERSON_OPERATION_KINDS  # it holds the people lock
@@ -313,7 +336,7 @@ def test_a_found_face_and_a_not_found_face_are_both_kept_and_named(
     key1, marks1, score1, kind1 = _face_row(world, first)
     key2, marks2, score2, kind2 = _face_row(world, second)
     assert kind1 == kind2 == 'face_drawn'
-    assert (first.has_vector, first.sentence) == (True, None)
+    assert (first.has_vector, first.sentence) == (True, words.face_added('Grandma'))
     assert marks1 is not None
     assert score1 is not None
     assert (second.has_vector, marks2, score2) == (False, None, None)

@@ -1625,6 +1625,7 @@ export interface MetadataOpResponse {
   samples: OpSample[];
   op_id: string | null;
   job_id: string | null;
+  sentence: string | null;
 }
 
 export interface MetadataReport {
@@ -1923,7 +1924,7 @@ export interface PhotoFaceDrawn {
   face: PhotoFaceWire;
   person: PersonCard;
   has_vector: boolean;
-  sentence: string | null;
+  sentence: string;
   op_id: string;
 }
 

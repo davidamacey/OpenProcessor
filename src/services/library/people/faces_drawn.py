@@ -284,7 +284,7 @@ async def draw_face(
         ),
         person=card,
         has_vector=found is not None,
-        sentence=None if found is not None else words.no_vector(card.name),
+        sentence=words.face_added(card.name) if found is not None else words.no_vector(card.name),
         op_id=str(written.op_id),
     )
 

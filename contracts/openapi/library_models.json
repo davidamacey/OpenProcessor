@@ -14772,6 +14772,19 @@
             },
             "title": "Samples",
             "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served, shown as it is, for an undo that has a sentence of its own (a drawn face removed); else null.",
+            "title": "Sentence"
           }
         },
         "required": [
@@ -14779,7 +14792,8 @@
           "n_media",
           "samples",
           "op_id",
-          "job_id"
+          "job_id",
+          "sentence"
         ],
         "title": "MetadataOpResponse",
         "type": "object"
@@ -17553,16 +17567,9 @@
             "$ref": "#/components/schemas/PersonCard"
           },
           "sentence": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Served: what to know when there is no vector.",
-            "title": "Sentence"
+            "description": "Served, shown as it is: who the face was added to, or what to know when it has no vector.",
+            "title": "Sentence",
+            "type": "string"
           }
         },
         "required": [
