@@ -7,19 +7,9 @@ vi.mock('$lib/api_library', async () => {
 });
 import { getTimelineBuckets, getTimelinePhotos } from '$lib/api_library';
 import { TimelineStore } from '$lib/library/timelineStore.svelte';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
 
-const tile = (id: string) => ({
-  image_id: id,
-  aspect: 1.5,
-  thumbhash: null,
-  thumbnail_url: `/t/${id}`,
-  taken_local: null,
-  favourite: false,
-  pick: 'none',
-  badges: [],
-  alt: id,
-  stack_size: null,
-});
+const tile = (id: string) => photoTile(id);
 const bucket = (key: string, count: number) => ({
   key,
   label: key,

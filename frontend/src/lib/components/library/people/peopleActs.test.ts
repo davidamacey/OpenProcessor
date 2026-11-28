@@ -23,6 +23,7 @@ import {
   setPeopleHidden,
 } from '$lib/components/library/people/peopleActs';
 import { toastStore } from '$stores/toast.svelte';
+import { person } from '$lib/test/fixtures/libraryWire';
 
 const answer = (n: number) => ({ n_faces: n, person_id: 'p1', op_id: 'op-3' });
 
@@ -82,19 +83,15 @@ describe('judgeFaces', () => {
   });
 });
 
-const card = (id: string, revision: number, name: string | null = id) => ({
-  person_id: id,
-  name,
-  hidden: false,
-  photo_count: 2,
-  cover_url: null,
-  face_count: 3,
-  suggested_count: 0,
-  state: 'named',
-  revision,
-  birth_date: null,
-  age_years: null,
-});
+const card = (id: string, revision: number, name: string | null = id) =>
+  person({
+    person_id: id,
+    name,
+    photo_count: 2,
+    face_count: 3,
+    state: 'named',
+    revision,
+  });
 
 describe('mergeInto', () => {
   it('merges the others into the kept person against every current revision', async () => {

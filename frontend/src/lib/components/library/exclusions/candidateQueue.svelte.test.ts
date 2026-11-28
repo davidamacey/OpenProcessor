@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExclusionCandidatePhoto } from '$contracts/ts/libraryWire';
 import { CursorList } from '$lib/components/library/people/cursorList.svelte';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
 
 const decide = vi.fn();
 vi.mock('$lib/components/library/exclusions/exclusionActs', () => ({
@@ -9,16 +10,7 @@ vi.mock('$lib/components/library/exclusions/exclusionActs', () => ({
 import { CandidateQueue } from '$lib/components/library/exclusions/candidateQueue.svelte';
 
 const photo = (id: string): ExclusionCandidatePhoto => ({
-  image_id: id,
-  aspect: 1.5,
-  thumbhash: null,
-  thumbnail_url: `/t/${id}`,
-  taken_local: null,
-  favourite: false,
-  pick: 'none',
-  badges: [],
-  alt: id,
-  stack_size: null,
+  ...photoTile(id),
   evidence: [],
 });
 

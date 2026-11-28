@@ -44,6 +44,11 @@ describe('the whole filter of a list rides in the address', () => {
       quality: 'low',
       event: ['ev1'],
       trip: ['tr1'],
+      folder: null,
+      rule: null,
+      size_min_bytes: null,
+      size_max_bytes: null,
+      colour: null,
     },
   };
 
