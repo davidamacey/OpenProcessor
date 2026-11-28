@@ -220,10 +220,12 @@ button {
 }
 
 /* Focus: a 2px accent ring, offset 2; a white ring on filled controls, where an accent
-   ring would vanish into the fill. */
+   ring would vanish into the fill. This rule is not in a layer, so a Tailwind `outline-offset-*`
+   utility never beats it; a control that must keep its ring inside (a tab in a strip that
+   clips) sets `--focus-offset` instead. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  outline-offset: var(--focus-offset, 2px);
 }
 .btn-primary:focus-visible,
 .btn-danger:focus-visible {
