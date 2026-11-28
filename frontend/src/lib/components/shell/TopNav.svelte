@@ -153,7 +153,7 @@
               ? 'shrink-0 text-fg-1'
               : 'text-fg-2'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
-            >{crumb.label}</a
+            title={crumb.label}>{crumb.label}</a
           >
         {:else}
           <span
@@ -161,7 +161,7 @@
               ? 'shrink-0 text-fg-1'
               : 'text-fg-3'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
-            >{crumb.label}</span
+            title={crumb.label}>{crumb.label}</span
           >
         {/if}
       {/each}

@@ -87,11 +87,12 @@
       class={triggerClass}
       data-testid={triggerTestid}
       {disabled}
-      title={disabled ? disabledReason : undefined}
+      title={disabled ? disabledReason : triggerIcon ? label : undefined}
+      aria-label={triggerIcon ? label : undefined}
       {...attrs}
     >
       {#if triggerIcon}
-        <Icon name={triggerIcon} size={14} {label} />
+        <Icon name={triggerIcon} size={14} />
       {:else}
         {label}
         <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
