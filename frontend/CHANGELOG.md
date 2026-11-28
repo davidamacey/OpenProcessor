@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A VLM endpoint's title row no longer prints the endpoint id as its source ("env env"): the source word is the served one or absent.
 - Models: the class-mapping lines read as sentences ("4 classes match classes in this project") and the list opener says what it opens ("Show the 2 classes this project does not have").
 - Embedding spaces: a space with no document count says why (`docs_with_vector_note`: "Not built yet") and an encoder with no smaller sizes says so (`smaller_sizes_label`: "None, one size only") instead of a bare dash.
 - The editor's object rows are told apart: each row reads the served `row_name` ("person 1", "person 2" when a photo holds several with one label) instead of the same label on every row.

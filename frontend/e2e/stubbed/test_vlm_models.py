@@ -24,6 +24,7 @@ import copy
 from typing import Any
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 from harness.waits import expect_handled
 from playwright.sync_api import expect
 
@@ -754,3 +755,28 @@ def test_absent_when_the_registry_404s(stub, page, app_url):
     # registry: /settings reads it whether or not the registry is served.
     vlm_calls = [p for _m, p in stub.handled if '/vlm/' in p and not p.endswith('/vlm/policy')]
     assert vlm_calls and all(p.endswith('/vlm/endpoints') for p in vlm_calls), vlm_calls
+
+
+def test_a_built_in_endpoint_title_row_never_prints_its_id_as_a_source_word(stub, page, app_url):
+    serve_registry(stub)
+    built_in = doc(
+        name='env',
+        display_name='Built-in VLM',
+        source='env',
+        read_only=True,
+        revision=None,
+        active_in=[],
+    )
+    stub.on('GET', r'/vlm/endpoints/env$', built_in)
+    stub.on('GET', r'/vlm/endpoints/env/revisions$', {'name': 'env', 'revisions': []})
+    # The served source words have no entry for "env": the id must not stand in for it.
+    unlabeled = listing()
+    unlabeled['labels']['source'] = {}
+    stub.on('GET', r'/vlm/endpoints(\?|$)', unlabeled)
+    page.goto(f'{app_url}/p/default/settings/models/vlm/env')
+    expect(page.get_by_role('heading', level=1)).to_have_text(
+        'Built-in VLM', timeout=ACTION_TIMEOUT_MS
+    )
+    meta = page.get_by_test_id('config-meta')
+    expect(meta).to_have_text('read-only')
+    shot(page, 'settings-models-vlm-name', widths=(360, 768, 1440, 2560), height=1800)

@@ -92,9 +92,13 @@
       {#if ed.doc}
         {@const d = ed.doc}
         <span class="text-body text-fg-2" data-testid="config-meta">
-          {ed.list?.labels.source[d.source] ?? d.source}{d.revision != null
-            ? ` · revision ${d.revision}`
-            : ''}{d.read_only ? ' · read-only' : ''}
+          {[
+            ed.list?.labels.source[d.source],
+            d.revision != null ? `revision ${d.revision}` : null,
+            d.read_only ? 'read-only' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
         {#if activeHere}
           <span
