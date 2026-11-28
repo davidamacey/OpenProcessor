@@ -87,6 +87,19 @@ def test_a_matched_event_names_its_calendar_entry(stub, page, app_url):
     expect(first).to_contain_text('Accepted')
 
 
+def test_an_event_of_one_stretch_has_no_chapters_section(stub, page, app_url):
+    # A single chapter only repeats the date and count already in the header.
+    data = serve_calendar(stub)
+    one = data.events[0]
+    data.one_stretch.add(one['event_id'])
+    _open(page, app_url)
+    page.get_by_test_id('event-card').first.click()
+    expect(page.get_by_role('heading', level=1)).to_have_text(
+        one['title'], timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('event-chapters')).to_have_count(0)
+
+
 def test_an_event_opens_with_its_chapters_and_things(stub, page, app_url):
     data = serve_calendar(stub)
     data.events[0]['calendar_match'] = {'summary': 'Anna`s birthday', 'state': 'accepted'}
@@ -95,7 +108,7 @@ def test_an_event_opens_with_its_chapters_and_things(stub, page, app_url):
     expect(page.get_by_role('heading', level=1)).to_have_text(
         data.events[0]['title'], timeout=ACTION_TIMEOUT_MS
     )
-    expect(page.get_by_test_id('event-chapters').get_by_role('listitem')).to_have_count(1)
+    expect(page.get_by_test_id('event-chapters').get_by_role('listitem')).to_have_count(2)
     expect(page.get_by_test_id('event-things')).to_contain_text('Beach')
     expect(page.get_by_text('Anna`s birthday')).to_be_visible()
     photos = page.get_by_test_id('event-photos').get_by_test_id('photo-tile')

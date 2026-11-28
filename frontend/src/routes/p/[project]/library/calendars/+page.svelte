@@ -91,7 +91,7 @@
 {#snippet connectActs(primary: boolean)}
   <Button
     variant={primary && googleConfigured ? 'primary' : 'secondary'}
-    class="max-md:min-h-11"
+    class="touch:min-h-11"
     icon="calendar"
     disabled={!googleConfigured}
     title={googleConfigured ? undefined : 'Google sign-in is not set up on this server'}
@@ -100,7 +100,7 @@
   >
   <Button
     variant={primary && !googleConfigured ? 'primary' : 'secondary'}
-    class="max-md:min-h-11"
+    class="touch:min-h-11"
     icon="plus"
     data-testid="add-ics"
     onclick={() => (dialog = { kind: 'ics' })}>Add an ICS calendar</Button
@@ -121,7 +121,7 @@
 
   {#if status === 'ready' && !googleConfigured}
     <p
-      class="mb-4 flex items-start gap-2 rounded-card border border-line bg-surface-2 px-3 py-2 text-meta text-fg-2"
+      class="mb-4 flex items-start gap-2 rounded-card border border-info-line bg-info-soft px-3 py-2 text-body text-info-text"
       data-testid="google-not-configured"
     >
       <Icon name="info" size={16} class="mt-0.5" />
