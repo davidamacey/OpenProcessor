@@ -36,6 +36,7 @@ from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.totals import rows_in_budget
 from src.db.repos import calendar_albums as calendar_albums_repo, library_calendar as calendar_repo
 from src.db.session import project_tx
+from src.domain import rule_presets as presets_domain
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RULE_VERSION, validate_rule
@@ -46,6 +47,8 @@ from src.schemas.curation.library_organise import DEFAULT_PAGE
 from src.schemas.curation.library_rules import (
     LibraryRule,
     RuleFieldSpec,
+    RulePreset,
+    RulePresets,
     RulePreview,
     RuleSchema,
     SmartAlbum,
@@ -96,6 +99,22 @@ def rule_schema() -> RuleSchema:
         ],
         max_depth=MAX_DEPTH,
         max_conditions=MAX_CONDITIONS,
+    )
+
+
+def rule_presets() -> RulePresets:
+    """The ready-made rules the bound library can run: a preset whose field the served schema lacks is
+    left out. Saving one is the smart album's create route."""
+    return RulePresets(
+        presets=[
+            RulePreset(
+                preset_id=p.preset_id,
+                title=p.title,
+                help=p.help,
+                rule=LibraryRule.model_validate(p.rule),
+            )
+            for p in presets_domain.served(rule_fields())
+        ]
     )
 
 
@@ -379,6 +398,7 @@ __all__ = [
     'get_smart_album',
     'list_smart_albums',
     'preview_rule',
+    'rule_presets',
     'rule_schema',
     'save_smart_album',
     'smart_album_photos',

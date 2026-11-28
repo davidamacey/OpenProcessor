@@ -51663,6 +51663,92 @@
         "title": "RuleGroup",
         "type": "object"
       },
+      "RulePreset": {
+        "additionalProperties": false,
+        "description": "A ready-made rule the person can save as a smart album; its list equals the same rule\nwritten by hand.",
+        "examples": [
+          {
+            "help": "Photos that have no position yet, so you can place them.",
+            "preset_id": "no_place",
+            "rule": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "has_location",
+                  "op": "is",
+                  "value": false
+                }
+              ]
+            },
+            "title": "Photos with no place"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "preset_id": {
+            "description": "Stable; a preset the grammar cannot express is not served.",
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/LibraryRule-Output"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id",
+          "title",
+          "help",
+          "rule"
+        ],
+        "title": "RulePreset",
+        "type": "object"
+      },
+      "RulePresets": {
+        "additionalProperties": false,
+        "description": "``GET {L}/rules/presets``: a short, closed list, so not paged.",
+        "examples": [
+          {
+            "presets": [
+              {
+                "help": "Photos that have no position yet, so you can place them.",
+                "preset_id": "no_place",
+                "rule": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "field": "has_location",
+                      "op": "is",
+                      "value": false
+                    }
+                  ]
+                },
+                "title": "Photos with no place"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/RulePreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "RulePresets",
+        "type": "object"
+      },
       "RulePreview": {
         "additionalProperties": false,
         "description": "Count and first page of an unsaved rule.",
@@ -92724,6 +92810,50 @@
         "tags": [
           "Curation",
           "Library music and renders"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/rules/presets": {
+      "get": {
+        "description": "The ready-made rules the library can run; saving one is `POST {L}/smart_albums`.",
+        "operationId": "get_rule_presets_curation_projects__project__library_rules_presets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePresets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rule Presets",
+        "tags": [
+          "Curation",
+          "Library smart albums"
         ]
       }
     },

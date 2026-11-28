@@ -4,7 +4,7 @@
 with no date last; ``GET {L}/timeline/photos`` serves one bucket (a month, a year, a day or ``undated``) page by page;
 ``GET {L}/timeline/locate`` says in which bucket a date or a photo sits and at which index;
 ``GET {L}/photos/{image_id}/neighbours`` gives the photos before and after one (up to ``reach`` each
-way, one answer) in the list it was opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, and the
+way, one answer) in the list it was opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, ``GET {L}/rules/presets`` the ready-made rules, and the
 ``{L}/smart_albums`` routes store, list, evaluate and preview saved rules; ``GET {L}/facets`` counts
 the photos each value of a field would leave. Every route needs a
 library project (409 ``project_not_library``) and the list routes take the library
@@ -40,6 +40,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.schemas.curation.library_rules import (
     RuleInvalidDetail,
+    RulePresets,
     RulePreview,
     RulePreviewRequest,
     RuleSchema,
@@ -172,6 +173,17 @@ async def get_photo_neighbours(
 async def get_rule_schema() -> RuleSchema:
     """The fields a rule may test, their operators and value editors, and the limits."""
     return smart_albums.rule_schema()
+
+
+@router.get(
+    '/library/rules/presets',
+    response_model=RulePresets,
+    tags=['Library smart albums'],
+    dependencies=_LIBRARY,
+)
+async def get_rule_presets() -> RulePresets:
+    """The ready-made rules the library can run; saving one is `POST {L}/smart_albums`."""
+    return smart_albums.rule_presets()
 
 
 @router.get(

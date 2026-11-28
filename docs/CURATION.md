@@ -932,6 +932,11 @@ with groups inside groups up to three levels and 50 conditions. The list keeps t
 rule. A rule that breaks the limits or names a field the library does not serve is refused with the place of the fault.
 A list can also be narrowed by file size, with a smallest and a largest size in bytes (both ends included).
 
+**Ready-made rules.** `GET {L}/rules/presets` lists rules a person can start an album from, each with a title, a help line
+and the rule itself (today: photos with no place, and photos taken on this day). Saving one is the ordinary smart album
+save, and its list is the same as the rule written by hand. A ready-made rule that needs a field the library does not serve is
+not offered.
+
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
 is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),
