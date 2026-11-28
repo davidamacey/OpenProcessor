@@ -109,7 +109,7 @@ def build() -> list[Any]:
 
     def turn_on_quarantine(page: Any) -> None:
         page.get_by_test_id('setting-quarantine').check()
-        page.get_by_test_id('tidy-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+        page.get_by_test_id('settings-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     cards = '[data-testid=cleanup-category]'
     rows = '[data-testid=rule-row]'

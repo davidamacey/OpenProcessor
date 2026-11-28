@@ -5,24 +5,16 @@
    * days a moved file is listed as ready for the person to delete (the product never deletes
    * it). Readable folder tree: whether uploaded originals are also linked into a tree of
    * readable folders, its layout, how far it is built, and a button to build it now. A switch
-   * applies at once with a message and Undo; every write carries the settings revision, and a
-   * refusal is shown in the server's own words.
+   * applies at once with a message and Undo; the settings and the writer come from the page
+   * (`SettingsSectionProps`), so a write carries the page's revision and a refusal shows on the
+   * page's own error line. The served sentences and counts are read again after each write.
    */
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type {
-    LibrarySettings,
-    Quarantine,
-    StorageTree,
-  } from '$contracts/ts/libraryWire';
+  import type { Quarantine, StorageTree } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import {
-    getLibrarySettings,
-    patchLibrarySettings,
-    type SettingsChange,
-  } from '$lib/api_librarySettings';
   import {
     getQuarantine,
     getStorageTree,
@@ -32,33 +24,32 @@
   import { plural } from '$lib/format/plural';
   import { toastStore } from '$stores/toast.svelte';
   import SettingSwitch from '../calendar/SettingSwitch.svelte';
+  import type { SettingsSectionProps } from './sectionProps';
 
-  const UNDO_TTL_MS = 8000;
+  let { settings, apply, busy }: SettingsSectionProps = $props();
+
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
-  let settings = $state.raw<LibrarySettings | null>(null);
   let quarantine = $state.raw<Quarantine | null>(null);
   let tree = $state.raw<StorageTree | null>(null);
-  let busy = $state(false);
   let building = $state(false);
-  let error = $state<string | null>(null);
-  let days = $state('');
-  let template = $state('');
+  let buildError = $state<string | null>(null);
+  let attempt = $state(0);
+  // svelte-ignore state_referenced_locally
+  let days = $state(String(settings.quarantine_days));
+  // svelte-ignore state_referenced_locally
+  let template = $state(settings.storage_tree_template);
 
-  function adopt(next: LibrarySettings): void {
-    settings = next;
-    days = String(next.quarantine_days);
-    template = next.storage_tree_template;
-  }
-
-  onMount(() => {
+  // The served sentences and counts are read again whenever a write moves the settings revision.
+  $effect(() => {
+    void settings.revision;
+    void attempt;
     const ctrl = new AbortController();
-    Promise.all([
-      getLibrarySettings(ctrl.signal),
-      getQuarantine(null, ctrl.signal),
-      getStorageTree(ctrl.signal),
-    ]).then(
-      ([s, q, t]) => {
-        adopt(s);
+    untrack(() => {
+      days = String(settings.quarantine_days);
+      template = settings.storage_tree_template;
+    });
+    Promise.all([getQuarantine(null, ctrl.signal), getStorageTree(ctrl.signal)]).then(
+      ([q, t]) => {
         quarantine = q;
         tree = t;
         status = 'ready';
@@ -70,46 +61,8 @@
     return () => ctrl.abort();
   });
 
-  async function apply(
-    change: SettingsChange,
-    said: string,
-    undo: SettingsChange | null,
-  ): Promise<boolean> {
-    if (!settings || busy) return false;
-    busy = true;
-    error = null;
-    try {
-      adopt(
-        await patchLibrarySettings({ ...change, expected_revision: settings.revision }),
-      );
-      toastStore.push({
-        kind: 'success',
-        text: said,
-        ttl_ms: UNDO_TTL_MS,
-        ...(undo
-          ? {
-              action: {
-                label: 'Undo',
-                run: () => void apply(undo, 'Setting restored', null),
-              },
-            }
-          : {}),
-      });
-      const [q, t] = await Promise.all([getQuarantine(null), getStorageTree()]);
-      quarantine = q;
-      tree = t;
-      return true;
-    } catch (e) {
-      error = apiErrorText(e);
-      return false;
-    } finally {
-      busy = false;
-    }
-  }
-
   function saveDays(e: SubmitEvent): void {
     e.preventDefault();
-    if (!settings) return;
     const n = Number(days);
     if (!Number.isInteger(n) || n < 0) return;
     void apply({ quarantine_days: n }, `Files are held for ${plural(n, 'day')}`, {
@@ -119,7 +72,6 @@
 
   function saveTemplate(e: SubmitEvent): void {
     e.preventDefault();
-    if (!settings) return;
     void apply({ storage_tree_template: template }, 'Folder layout saved', {
       storage_tree_template: settings.storage_tree_template,
     });
@@ -128,11 +80,12 @@
   async function build(): Promise<void> {
     if (building) return;
     building = true;
+    buildError = null;
     try {
       await postStorageTreeBuild();
       toastStore.success('Building the readable folder tree');
     } catch (e) {
-      error = apiErrorText(e);
+      buildError = apiErrorText(e);
     } finally {
       building = false;
     }
@@ -141,17 +94,22 @@
 
 {#if status === 'loading'}
   <div class="mb-6" data-testid="tidy-settings-loading"><Skeleton lines={4} /></div>
-{:else if status === 'ready' && settings && quarantine && tree}
-  {#if error}
-    <p
-      class="mb-4 rounded-card border border-danger-line bg-danger-soft px-3 py-2 text-body text-danger-text"
-      role="alert"
-      data-testid="tidy-error"
+{:else if status === 'failed' || !quarantine || !tree}
+  <p
+    class="mb-6 flex flex-wrap items-center gap-3 text-body text-fg-2"
+    data-testid="tidy-settings-failed"
+  >
+    <span>The settings for folders could not be read.</span>
+    <Button
+      size="sm"
+      icon="refresh-cw"
+      data-testid="tidy-settings-retry"
+      onclick={() => attempt++}
     >
-      {error}
-    </p>
-  {/if}
-
+      Try again
+    </Button>
+  </p>
+{:else}
   <Section
     title="Quarantine"
     description="What happens to a photo in one of your folders when you empty the trash."
@@ -241,6 +199,15 @@
         Save layout
       </Button>
     </form>
+    {#if buildError}
+      <p
+        class="mb-2 text-body text-danger-text"
+        role="alert"
+        data-testid="storage-tree-build-error"
+      >
+        {buildError}
+      </p>
+    {/if}
     {#if settings.storage_tree}
       <div class="flex flex-wrap items-center gap-3">
         <p class="text-meta tabular-nums text-fg-2" data-testid="storage-tree-status">
