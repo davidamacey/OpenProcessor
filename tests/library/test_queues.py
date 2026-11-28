@@ -1,0 +1,205 @@
+"""The queues page: the closed lists, the view, hold and resume (lane L-JB).
+
+The offline tests read the lists and the pure parts; the ``db`` tests run the service on a real database.
+A hold is a deployment-wide row, so a second project shows the same state and counts only its own jobs.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+
+import pytest
+from fixtures.job_rows import insert_row, make_project, sql
+from fixtures.reaper_support import Broker, environment, reaper, status
+
+from src.config.job_kinds import KINDS
+from src.config.queue import TaskQueues
+from src.core.exceptions import RequestRejectedError
+from src.db.models.analysis import ANALYSER_KINDS
+from src.db.session import async_session_factory
+from src.domain import queue_words as words
+from src.services.jobs import queue_controls as service
+
+
+# --- the closed lists -------------------------------------------------------------------------
+
+
+def test_the_beat_and_what_a_person_waits_for_are_never_held() -> None:
+    held = set(words.PAUSABLE_QUEUES)
+    assert not held & {TaskQueues.PERIODIC, TaskQueues.INTERACTIVE, TaskQueues.ARBITER}
+    assert not held & {TaskQueues.JOBS}  # project create and delete
+
+
+def test_every_held_queue_is_known_and_has_a_label_and_a_kind() -> None:
+    assert set(words.PAUSABLE_QUEUES) <= set(TaskQueues.ALL)
+    assert set(words.QUEUE_LABELS) == set(words.PAUSABLE_QUEUES)
+    assert all(words.kinds_of(queue) for queue in words.PAUSABLE_QUEUES)
+
+
+def test_a_status_counts_under_a_key_that_has_a_served_word() -> None:
+    assert set(words.COUNT_OF_STATUS.values()) == set(words.COUNT_LABELS)
+    assert {'queued', 'running', 'paused', 'failed'} <= set(words.COUNT_OF_STATUS)
+
+
+def test_the_erasure_kinds_run_on_a_held_queue_and_are_registered() -> None:
+    assert set(KINDS) >= words.EXEMPT_KINDS
+    assert {KINDS[k].queue for k in words.EXEMPT_KINDS} <= set(words.PAUSABLE_QUEUES)
+
+
+def test_a_stage_names_a_real_job_a_held_queue_and_a_ledger_kind() -> None:
+    for stage in words.STAGES:
+        assert stage.job_kind in KINDS
+        assert KINDS[stage.job_kind].queue in words.PAUSABLE_QUEUES
+        assert stage.ledger_kind in ANALYSER_KINDS
+        assert stage.scopes == ('missing',)  # no job of these takes a scope that means every photo
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('queue', ['periodic', 'interactive', 'jobs', 'nonsense'])
+async def test_a_queue_that_cannot_be_held_is_not_found(queue: str) -> None:
+    for act in (service.pause_queue, service.resume_queue):
+        with pytest.raises(RequestRejectedError) as refused:
+            await act(None, uuid.uuid4(), queue)  # type: ignore[arg-type]
+        assert refused.value.status_code == 404
+
+
+def test_counts_are_kept_per_queue_and_every_key_is_served() -> None:
+    counts = {
+        ('library_places', 'queued'): 3,
+        ('library_places', 'interrupted'): 1,
+        ('library_places', 'running'): 1,
+        ('library_render', 'failed'): 2,
+    }
+    by_queue = {s.queue: s for s in service._states({}, counts)}
+    assert by_queue['library'].counts == {'queued': 4, 'running': 1, 'paused': 0, 'failed': 0}
+    assert by_queue['media_render'].counts == {'queued': 0, 'running': 0, 'paused': 0, 'failed': 2}
+    assert not any(s.paused for s in by_queue.values())
+
+
+# --- hold and resume on a database ------------------------------------------------------------
+
+db = pytest.mark.db
+HOUR = dt.timedelta(hours=1)
+
+
+@pytest.fixture
+def broker() -> Broker:
+    return Broker()
+
+
+@pytest.fixture
+def env(pg, pg_env, wakes, monkeypatch):
+    yield from environment(pg, monkeypatch)
+    sql(pg, 'DELETE FROM queue_controls')
+
+
+async def call(fn, *args):
+    async with async_session_factory()() as session:
+        return await fn(session, *args)
+
+
+def state_of(view, queue: str):
+    return next(q for q in view.queues if q.queue == queue)
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_pause_holds_for_every_library_and_running_jobs_finish(env) -> None:
+    mine, other = make_project(env), make_project(env)
+    running = insert_row(env, mine, 'running', kind='library_metadata_scan', queue='library')
+    insert_row(env, mine, 'queued', kind='library_places', queue='library')
+    insert_row(env, other, 'queued', kind='library_places', queue='library')
+
+    view = await call(service.pause_queue, mine, 'library')
+    assert state_of(view, 'library').paused
+    assert state_of(view, 'library').counts == {'queued': 1, 'running': 1, 'paused': 0, 'failed': 0}
+    assert '1 job that is running now will finish' in view.sentence
+    assert status(env, running) == 'running'  # nothing stops what started
+
+    seen_by_other = await call(service.read_queues, other)
+    assert state_of(seen_by_other, 'library').paused  # one machine: held for every library
+    assert state_of(seen_by_other, 'library').counts['queued'] == 1  # its own jobs only
+    assert not state_of(seen_by_other, 'media_render').paused
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_pausing_twice_changes_nothing_the_second_time(env) -> None:
+    project = make_project(env)
+    await call(service.pause_queue, project, 'library')
+    [first] = sql(env, "SELECT paused_at, paused_by FROM queue_controls WHERE queue = 'library'")
+    await call(service.pause_queue, project, 'library')
+    assert sql(env, "SELECT paused_at, paused_by FROM queue_controls WHERE queue = 'library'") == [
+        first
+    ]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_resume_starts_the_wait_again_and_the_next_tick_sends_the_jobs(env, broker) -> None:
+    project = make_project(env)
+    long_ago = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
+    waiting = insert_row(
+        env, project, 'queued', kind='library_places', queue='library', queued_at=long_ago,
+        max_queue_wait=HOUR, last_dispatched_at=long_ago,
+    )  # fmt: skip
+    person_paused = insert_row(env, project, 'paused', kind='library_places', queue='library')
+    await call(service.pause_queue, project, 'library')
+    reaper(broker).tick()
+    assert broker.sent == []
+    assert status(env, waiting) == 'queued'  # not failed for the held time
+
+    view = await call(service.resume_queue, project, 'library')
+    assert not state_of(view, 'library').paused
+    assert state_of(view, 'library').counts['paused'] == 1
+    report = reaper(broker).tick()
+    assert report.queue_wait_failed == 0  # the wait began again at the resume
+    assert [j for _k, j in broker.sent] == [waiting]  # sent within one tick
+    assert status(env, person_paused) == 'paused'  # a person's pause stands
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_resuming_a_queue_that_is_not_held_leaves_the_waits_alone(env) -> None:
+    project = make_project(env)
+    waiting = insert_row(env, project, 'queued', kind='library_places', queue='library')
+    [(before,)] = sql(env, 'SELECT queued_at FROM jobs WHERE id = %s', waiting)
+    await call(service.resume_queue, project, 'library')
+    assert sql(env, 'SELECT queued_at FROM jobs WHERE id = %s', waiting) == [(before,)]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_stage_counts_the_photos_with_an_open_ledger_row(env) -> None:
+    project = make_project(env)
+    analyser = sql(
+        env,
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('geocoder', 'q', '1', %s) "
+        'RETURNING analyser_id',
+        'b' * 64,
+    )[0][0]
+    for state in ('pending', 'failed', 'done', 'skipped'):
+        image_id = uuid.uuid4()
+        [(photo,)] = sql(
+            env,
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+            "frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, 1, 'gpu', 'test') "
+            'RETURNING photo_key',
+            project, image_id, image_id.bytes, f'source/{image_id.hex}.jpg',
+        )  # fmt: skip
+        sql(
+            env,
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "VALUES (%s, %s, 'geocoder', %s, %s)",
+            photo, project, analyser, state,
+        )  # fmt: skip
+    view = await call(service.read_queues, project)
+    places = next(s for s in view.stages if s.stage == 'places')
+    assert (places.n_missing, places.scopes, places.job_kind) == (2, ['missing'], 'library_places')
+    assert next(s for s in view.stages if s.stage == 'meanings').n_missing == 0

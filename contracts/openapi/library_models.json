@@ -19633,7 +19633,7 @@
             "type": "string"
           },
           "n_all": {
-            "description": "The count `scope=all` would run on; confirm it.",
+            "description": "The count `scope=all` would run on; confirm it. 0 where `all` is not offered.",
             "minimum": 0,
             "title": "N All",
             "type": "integer"
@@ -19725,6 +19725,12 @@
         "description": "``GET {L}/queues`` (also the answer of pause, resume and clear failed).",
         "examples": [
           {
+            "count_labels": {
+              "failed": "Failed",
+              "paused": "Paused",
+              "queued": "Waiting",
+              "running": "Running"
+            },
             "queues": [
               {
                 "counts": {
@@ -19754,6 +19760,14 @@
           }
         ],
         "properties": {
+          "count_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The word for each key of a queue's `counts`; the screen shows these, never its own.",
+            "title": "Count Labels",
+            "type": "object"
+          },
           "queues": {
             "items": {
               "$ref": "#/components/schemas/QueueState"
@@ -19776,6 +19790,7 @@
         "required": [
           "queues",
           "stages",
+          "count_labels",
           "sentence"
         ],
         "title": "Queues",

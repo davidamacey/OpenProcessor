@@ -42821,6 +42821,195 @@
         "title": "QuantizeRequest",
         "type": "object"
       },
+      "QueueStage": {
+        "additionalProperties": false,
+        "description": "A library stage that can run again, and the job kind it starts.",
+        "examples": [
+          {
+            "job_kind": "library_places",
+            "label": "Places",
+            "n_all": 48000,
+            "n_missing": 120,
+            "scopes": [
+              "missing",
+              "all"
+            ],
+            "stage": "places"
+          }
+        ],
+        "properties": {
+          "job_kind": {
+            "title": "Job Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "n_all": {
+            "description": "The count `scope=all` would run on; confirm it. 0 where `all` is not offered.",
+            "minimum": 0.0,
+            "title": "N All",
+            "type": "integer"
+          },
+          "n_missing": {
+            "description": "The count `scope=missing` would run on.",
+            "minimum": 0.0,
+            "title": "N Missing",
+            "type": "integer"
+          },
+          "scopes": {
+            "description": "`all` is offered only where the kind takes it.",
+            "items": {
+              "enum": [
+                "missing",
+                "all"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "job_kind",
+          "scopes",
+          "n_missing",
+          "n_all"
+        ],
+        "title": "QueueStage",
+        "type": "object"
+      },
+      "QueueState": {
+        "additionalProperties": false,
+        "description": "One work queue: held or running, and this library's jobs in it by state.",
+        "examples": [
+          {
+            "counts": {
+              "failed": 0,
+              "queued": 3,
+              "running": 1
+            },
+            "label": "Library work",
+            "paused": false,
+            "queue": "library"
+          }
+        ],
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Jobs of this library in the queue, by job status.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Held for every library on this server.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "queue": {
+            "description": "The queue name the pause and resume routes take.",
+            "title": "Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "label",
+          "paused",
+          "counts"
+        ],
+        "title": "QueueState",
+        "type": "object"
+      },
+      "Queues": {
+        "additionalProperties": false,
+        "description": "``GET {L}/queues`` (also the answer of pause, resume and clear failed).",
+        "examples": [
+          {
+            "count_labels": {
+              "failed": "Failed",
+              "paused": "Paused",
+              "queued": "Waiting",
+              "running": "Running"
+            },
+            "queues": [
+              {
+                "counts": {
+                  "failed": 0,
+                  "queued": 3,
+                  "running": 1
+                },
+                "label": "Library work",
+                "paused": false,
+                "queue": "library"
+              }
+            ],
+            "sentence": "Pausing a queue holds it for every library on this server.",
+            "stages": [
+              {
+                "job_kind": "library_places",
+                "label": "Places",
+                "n_all": 48000,
+                "n_missing": 120,
+                "scopes": [
+                  "missing",
+                  "all"
+                ],
+                "stage": "places"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "count_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The word for each key of a queue's `counts`; the screen shows these, never its own.",
+            "title": "Count Labels",
+            "type": "object"
+          },
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueState"
+            },
+            "title": "Queues",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/QueueStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues",
+          "stages",
+          "count_labels",
+          "sentence"
+        ],
+        "title": "Queues",
+        "type": "object"
+      },
       "RankingPatch": {
         "additionalProperties": false,
         "description": "``PATCH {L}/memories_ranking``: `on` only from `offered`; `reset` is `off` and forgets the fit.",
@@ -92619,6 +92808,156 @@
         "tags": [
           "Curation",
           "Library places"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues": {
+      "get": {
+        "description": "The pausable queues with this library's jobs by state, and the stages that can run again.",
+        "operationId": "get_library_queues_curation_projects__project__library_queues_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Queues",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/pause": {
+      "post": {
+        "description": "Hold the queue for every library on this server; running jobs finish. Idempotent. 404\n`not_found` for a queue that cannot be held.",
+        "operationId": "pause_library_queue_curation_projects__project__library_queues__queue__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Library Queue",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/resume": {
+      "post": {
+        "description": "Release the queue; its waiting jobs are sent again within one reaper tick. Idempotent.",
+        "operationId": "resume_library_queue_curation_projects__project__library_queues__queue__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Library Queue",
+        "tags": [
+          "Curation",
+          "Library queues"
         ]
       }
     },

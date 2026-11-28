@@ -1302,6 +1302,20 @@ the end card and the caption bands on an empty canvas.
   `stale_at` and `file_deleted_at`; a tick starts it every ten minutes in each library that has a render with
   a file.
 
+## Pausing work
+
+The running page shows the queues of work on this server: library work, the two kinds of video preparation, and movies and
+music. For each it counts this library's jobs that wait, run, are paused or failed. `GET .../library/queues` serves the
+queues, the word for each count and the stages that can run again.
+
+- A pause holds a queue for every library on the server, because the server is one machine. `POST .../library/queues/{queue}/pause`
+  and `.../resume` change it and answer the same view; both are safe to repeat.
+- Work that has started finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
+  a job sent to the broker before the pause is acknowledged without running, and the reaper neither sends it again nor fails it
+  for waiting. Resuming starts the waiting time again and the reaper sends the jobs within one tick.
+- Erasing photos is never held: the trash, an expiry and a person's erase request run while the queue is paused.
+- The beat's own ticks and the work a person waits for are not queues you can hold.
+
 ## Library settings
 
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.

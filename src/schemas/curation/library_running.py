@@ -125,7 +125,10 @@ class QueueStage(LibraryResponse):
     job_kind: str
     scopes: list[StageScope] = Field(description='`all` is offered only where the kind takes it.')
     n_missing: int = Field(ge=0, description='The count `scope=missing` would run on.')
-    n_all: int = Field(ge=0, description='The count `scope=all` would run on; confirm it.')
+    n_all: int = Field(
+        ge=0,
+        description='The count `scope=all` would run on; confirm it. 0 where `all` is not offered.',
+    )
 
 
 class Queues(LibraryResponse):
@@ -134,11 +137,20 @@ class Queues(LibraryResponse):
     model_config = example(
         queues=[sample(QueueState)],
         stages=[sample(QueueStage)],
+        count_labels={
+            'queued': 'Waiting',
+            'running': 'Running',
+            'paused': 'Paused',
+            'failed': 'Failed',
+        },
         sentence='Pausing a queue holds it for every library on this server.',
     )
 
     queues: list[QueueState]
     stages: list[QueueStage]
+    count_labels: dict[str, str] = Field(
+        description="The word for each key of a queue's `counts`; the screen shows these, never its own."
+    )
     sentence: str
 
 

@@ -2168,6 +2168,7 @@ export interface QueueState {
 export interface Queues {
   queues: QueueState[];
   stages: QueueStage[];
+  count_labels: Record<string, string>;
   sentence: string;
 }
 
