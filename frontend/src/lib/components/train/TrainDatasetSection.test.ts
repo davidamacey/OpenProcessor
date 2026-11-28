@@ -8,8 +8,8 @@ const dataset = (kind: string) =>
     datasetKind: kind,
     datasetExportAvailable: true,
     datasetExportSpec: {
-      datasetKind: 'plates',
-      label: 'Plates',
+      datasetKind: 'widget_tags',
+      label: 'Widget tags',
       singleClass: true,
       blurb: '',
     },
