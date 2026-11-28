@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The stack answers (`GET {L}/stacks`, `GET {L}/stacks/{group_id}`) carry `reason` (`near_copy` or `edited_copy`) and the served `reason_label`; an edit stacked with its original has the original on top. The stack screens do not show the label yet.
 - The audit has views of the folders, the timeline zoom levels, the new filters and chips, the presets, the map's "Show these photos", the command palette and the shortcut sheet (`e2e/audit/browse_views.py`), and a "Coming in a later update" view for each chapter 9 route whose screen is not built yet.
 - A command palette (Ctrl+K, Cmd+K, or the Commands button above the sidebar) lists every library screen and every served rule preset ("New smart album: Large files"); typing narrows it, the arrows move, Enter goes, Escape closes and returns the focus. `?` shows the keyboard shortcuts (the app's shortcut sheet, which now lists the timeline zoom keys and the palette).
 - A photo with a clip (`motion_url`) plays it, muted, after the pointer has rested on its tile for 300 ms; never for a finger, never when less motion is asked for. The Places map has "Show these photos": it opens the Photos timeline narrowed to the map area on screen (`bbox`) and the dates the address names (`from`, `to`).

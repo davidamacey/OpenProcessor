@@ -48,6 +48,7 @@ class GroupRow:
     member_count: int
     auto_top_key: int | None
     representative_id: int
+    reason: str = 'near_copy'
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,7 @@ class GroupSnapshot:
     min_edge_cosine: float
     min_cosine_to_rep: float
     auto_top_key: int | None
+    reason: str = 'near_copy'
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -100,6 +102,7 @@ class GroupSnapshot:
             'min_edge_cosine': self.min_edge_cosine,
             'min_cosine_to_rep': self.min_cosine_to_rep,
             'auto_top_key': self.auto_top_key,
+            'reason': self.reason,
         }
 
     @classmethod
@@ -112,6 +115,7 @@ class GroupSnapshot:
             float(raw['min_edge_cosine']),
             float(raw['min_cosine_to_rep']),
             None if raw['auto_top_key'] is None else int(raw['auto_top_key']),
+            raw.get('reason', 'near_copy'),
         )
 
     def to_write(self) -> GroupToWrite:
@@ -123,6 +127,7 @@ class GroupSnapshot:
             min_edge_cosine=self.min_edge_cosine,
             min_cosine_to_rep=self.min_cosine_to_rep,
             auto_top_key=self.auto_top_key,
+            reason=self.reason,
         )
 
 
@@ -146,7 +151,7 @@ async def stack_page(
         keyset = 'AND (g.member_count < :stk_mc OR (g.member_count = :stk_mc AND g.lineage_id > :stk_lid)) '
         bound |= {'stk_mc': after[0], 'stk_lid': after[1]}
     sql = (
-        'SELECT g.id AS group_id, g.lineage_id, g.member_count, g.auto_top_key, g.representative_id '  # nosec B608  constant fragments; values are bound
+        'SELECT g.id AS group_id, g.lineage_id, g.member_count, g.auto_top_key, g.representative_id, g.reason '  # nosec B608  constant fragments; values are bound
         "FROM near_dup_groups g WHERE g.run_id = :stk_run AND g.purpose = 'dedup' "
         f'{keyset}'
         'AND (SELECT count(*) FROM (SELECT 1 FROM near_dup_members nm '
@@ -156,7 +161,9 @@ async def stack_page(
     )
     found = await session.execute(text(sql), bound)
     return [
-        GroupRow(r.group_id, r.lineage_id, r.member_count, r.auto_top_key, r.representative_id)
+        GroupRow(
+            r.group_id, r.lineage_id, r.member_count, r.auto_top_key, r.representative_id, r.reason
+        )
         for r in _rows(found)
     ]
 
@@ -209,7 +216,7 @@ async def group_of_lineage(
     """The dedup group of the run with this lineage id."""
     found = await session.execute(
         text(
-            'SELECT id AS group_id, lineage_id, member_count, auto_top_key, representative_id '
+            'SELECT id AS group_id, lineage_id, member_count, auto_top_key, representative_id, reason '
             "FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' AND lineage_id = :l"
         ),
         {'run': run_id, 'l': lineage_id},
@@ -218,7 +225,12 @@ async def group_of_lineage(
     if r is None:
         return None
     return GroupRow(
-        r['group_id'], r['lineage_id'], r['member_count'], r['auto_top_key'], r['representative_id']
+        r['group_id'],
+        r['lineage_id'],
+        r['member_count'],
+        r['auto_top_key'],
+        r['representative_id'],
+        r['reason'],
     )
 
 
@@ -250,7 +262,7 @@ async def groups_needing_a_top(
     redo: bool = False,
 ) -> list[GroupToRank]:
     """Up to ``limit`` dedup groups of the run with no stored automatic top (every group when
-    ``redo``), largest first after ``after`` (the last group's member count and lineage id), each
+    ``redo``; an ``edited_copy`` group never: its top is its original), largest first after ``after`` (the last group's member count and lineage id), each
     with its members: what the ranking reads. The order is the one of ``ix_near_dup_groups_run``, so
     a page reads the run's own groups and no other run's."""
     keyset = ''
@@ -262,6 +274,7 @@ async def groups_needing_a_top(
         'SELECT g.id, g.member_count, g.lineage_id, '  # nosec B608  constant fragments; values are bound
         'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
         "FROM (SELECT id, member_count, lineage_id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
+        "AND reason <> 'edited_copy' "
         f'{"" if redo else "AND auto_top_key IS NULL "}{keyset}'
         'ORDER BY member_count DESC, lineage_id LIMIT :lim) g '
         'JOIN near_dup_members nm ON nm.group_id = g.id '
@@ -373,7 +386,7 @@ async def groups_snapshot(
     heads = await session.execute(
         text(
             'SELECT id, lineage_id, representative_id, min_edge_cosine, min_cosine_to_rep, '
-            'auto_top_key FROM near_dup_groups WHERE id = ANY(:ids) ORDER BY id'
+            'auto_top_key, reason FROM near_dup_groups WHERE id = ANY(:ids) ORDER BY id'
         ),
         {'ids': list(group_ids)},
     )
@@ -396,6 +409,7 @@ async def groups_snapshot(
             float(h.min_edge_cosine),
             float(h.min_cosine_to_rep),
             None if h.auto_top_key is None else int(h.auto_top_key),
+            h.reason,
         )
         for h in heads
         if h.id in held

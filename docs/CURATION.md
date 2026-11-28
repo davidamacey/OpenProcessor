@@ -207,6 +207,17 @@ photo already and are not stacked. There is no burst stack. A library gets its f
 photo run ends: that run starts the first near-duplicate build by itself, and the stacks show as soon as
 the build finishes, not at the weekly build. New photos join stacks
 through the rescore that follows ingest.
+
+An edit made in another app is stacked with its original (`reason` `edited_copy`; a near-copy stack has
+`near_copy`, and both answers serve `reason_label`). A photo is the edit of another when the two were taken
+within two seconds with the same camera, the edit carries an editing program's software tag (EXIF
+`Software` or XMP `CreatorTool`; a camera's own firmware or OS version does not count) and the other none or
+the camera's own, and their image vectors have a cosine at or above the edited-copy cut of the library's
+encoder. Only the edit looks for an original and it joins the one it matches best, so the edit of burst frame k
+never stacks with frame k + 1, and frames of one burst (one software tag) are never an edited copy. The
+original is the top of such a stack until a person picks another. A photo already in a near-copy stack joins
+it and the stack stays a near-copy stack. The pass runs after every image-level run; an encoder whose cut has
+not been measured is skipped (the stacks of the run stand without edited copies).
 The near-duplicate cut is seeded per image encoder: 0.98 on PE-Core and 0.96 on MobileCLIP2-S2, whose cosines sit lower for the same re-save (measured on three samples: at 0.96 MobileCLIP stacks 0.97-0.99 of JPEG q60 re-saves, against 0.61 at 0.98, with no mixed stack in 447 groups; see `docs/research/near_duplicate_detection.md` sections 10 and 11).
 
 The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which

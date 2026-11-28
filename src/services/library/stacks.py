@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from itertools import combinations
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 from src.db.repos import (
     claims as claims_repo,
@@ -29,16 +29,19 @@ from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain import claim_builders, claim_builders_library_advanced as advanced
+from src.domain.edited_copies import EDITED_COPY
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.near_dup import DEFAULT_MAX_GROUP_SIZE
 from src.domain.stack_pick import PICKED_LABEL, rank
+from src.domain.stack_words import ORIGINAL_LABEL, reason_label
 from src.domain.wire_ids import WireIdError
 from src.schemas.curation.library_curate import (
     Stack,
     StackKeepTopRequest,
     StackMakeRequest,
     StackMember,
+    StackReason,
     Stacks,
     StacksQuery,
     StackSummary,
@@ -104,6 +107,13 @@ def _after(cursor: str | None) -> tuple[int, uuid.UUID] | None:
         raise CursorError(msg) from exc
 
 
+def _reason(value: str) -> StackReason:
+    """The stored reason as the wire's closed type (the column's check keeps it to these two)."""
+    if value not in get_args(StackReason):
+        raise KeyError(value)
+    return cast('StackReason', value)
+
+
 def _wire(lineage: uuid.UUID) -> str:
     return str(lineage)
 
@@ -139,6 +149,8 @@ async def list_stacks(session: AsyncSession, project: uuid.UUID, q: StacksQuery)
             size=tops[r.group_id].size,
             top=tiles[tops[r.group_id].photo_key],
             top_source='human' if tops[r.group_id].picked else 'auto',
+            reason=_reason(r.reason),
+            reason_label=reason_label(r.reason),
         )
         for r in page
         if r.group_id in tops and tops[r.group_id].photo_key in tiles
@@ -173,14 +185,21 @@ async def _stack(
     profile = await culling_profile.load(session, project)
     ranked = rank([member_of(facts[k], utility) for k in keys], profile.body.weights.model_dump())
     picked = [k for k in keys if facts[k].pick_group == lineage]
-    top = picked[0] if picked else ranked[0].photo_key
+    original = (
+        group.auto_top_key if group.reason == EDITED_COPY and group.auto_top_key in facts else None
+    )
+    top = picked[0] if picked else (original or ranked[0].photo_key)
     order = [top, *(r.photo_key for r in ranked if r.photo_key != top)]
     by_key = {r.photo_key: r for r in ranked}
     tiles = dict(await keyed_tiles_for(session, scope, order))
     out = []
     for place, key in enumerate(order, start=1):
         r = by_key[key]
-        reasons = [PICKED_LABEL, *r.reasons] if picked and key == top else r.reasons
+        reasons = r.reasons
+        if picked and key == top:
+            reasons = [PICKED_LABEL, *reasons]
+        elif original is not None and key == original:
+            reasons = [ORIGINAL_LABEL, *reasons]
         out.append(
             StackMember(
                 **tiles[key].model_dump(),
@@ -195,6 +214,8 @@ async def _stack(
         members=out,
         top_image_id=tiles[top].image_id,
         top_source='human' if picked else 'auto',
+        reason=_reason(group.reason),
+        reason_label=reason_label(group.reason),
         revision=await repo.members_revision(session, members),
     )
     return stack, members

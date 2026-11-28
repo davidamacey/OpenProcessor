@@ -26,6 +26,8 @@ const stack = (top: string, revision: number): Stack => ({
   members: [member('a', top === 'a' ? 1 : 2), member('b', top === 'b' ? 1 : 2)],
   top_image_id: top,
   top_source: top === 'a' ? 'auto' : 'human',
+  reason: 'near_copy',
+  reason_label: 'Near copies',
   revision,
 });
 

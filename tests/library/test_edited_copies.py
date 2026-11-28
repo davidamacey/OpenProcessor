@@ -1,0 +1,431 @@
+"""The edited-copy pass: which pairs are found, what is written, what a second pass writes.
+
+Offline: the matching of candidate pairs by cosine (:func:`matches`), the plan of what to write for the groups
+the photos are in (:func:`plan_stacks`) and the refusal of an encoder with no cut. The statements (the window,
+the camera, no capture time, trashed photos) and the writes are in the ``db`` tests at the end, pending the
+wave run: ``.venv/bin/python -m pytest tests/library/test_edited_copies.py tests/db/test_library9_plans.py -m db``.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pytest
+from _exclusion_worlds import _sql
+from _stack_worlds import seed_run
+
+from src.db.repos import library_edited_copies as edited_repo
+from src.db.repos.library_edited_copies import CandidatePair, Held
+from src.db.session import async_session_factory, project_tx
+from src.domain import edited_copies as rule
+from src.domain.edited_copies import EditedCopyCutMissingError
+from src.services.library import edited_copies as service, stack_chain
+from src.services.near_duplicates.runs import Env
+from src.services.near_duplicates.vectors import MemberDoc
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+
+CUT = 0.90
+CAMERA = ('SONY', 'ILCE-7M3')
+G1, G2 = uuid.UUID(int=1), uuid.UUID(int=2)
+
+
+def pair(
+    edit: int, other: int, software: str | None = 'Snapseed 2.0', other_sw: str | None = None
+) -> CandidatePair:
+    return CandidatePair(edit, other, software, other_sw, CAMERA[1])
+
+
+def test_an_edit_matches_its_original() -> None:
+    found = service.matches([pair(100, 1)], {(100, 1): 0.95}, CUT)
+    assert found == {100: (1, 0.95)}
+
+
+def test_a_burst_of_one_software_is_no_pair() -> None:
+    frames = [pair(1, 2, None, None), pair(2, 1, None, None), pair(1, 3, 'Ver.1.0', 'Ver.1.0')]
+    assert service.matches(frames, {(1, 2): 0.99, (2, 1): 0.99, (1, 3): 0.99}, CUT) == {}
+
+
+def test_the_edit_of_burst_frame_k_matches_frame_k_not_the_next() -> None:
+    pairs = [pair(100, 10), pair(100, 11), pair(100, 12)]
+    cosines = {(100, 10): 0.96, (100, 11): 0.93, (100, 12): 0.91}
+    assert service.matches(pairs, cosines, CUT) == {100: (10, 0.96)}
+
+
+def test_the_unedited_side_never_looks_for_an_original() -> None:
+    reverse = pair(1, 100, None, 'Snapseed 2.0')
+    assert service.matches([reverse], {(1, 100): 0.99}, CUT) == {}
+
+
+def test_a_pair_under_the_cut_or_without_a_vector_is_not_stacked() -> None:
+    pairs = [pair(100, 1), pair(101, 2)]
+    assert service.matches(pairs, {(100, 1): 0.85}, CUT) == {}
+
+
+def held(group: uuid.UUID, reason: str, rep: int, count: int = 2) -> Held:
+    return Held(group, reason, rep, count)
+
+
+def test_two_loose_photos_make_one_stack_with_all_the_edits_of_the_original() -> None:
+    plan = service.plan_stacks({100: (1, 0.95), 101: (1, 0.92)}, {})
+    assert plan.stacks == (service.NewStack(1, ((100, 0.95), (101, 0.92))),)
+    assert plan.joins == ()
+
+
+def test_an_original_in_a_group_takes_its_edit_in_and_the_reason_stays() -> None:
+    plan = service.plan_stacks({100: (1, 0.95)}, {1: held(G1, 'near_copy', 1)})
+    assert plan.stacks == ()
+    assert plan.joins == (service.Join(100, 1, G1, 0.95),)
+
+
+def test_an_edit_in_a_near_copy_group_takes_its_original_in() -> None:
+    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'near_copy', 100)})
+    assert plan.joins == (service.Join(1, 100, G1, 0.95),)
+
+
+def test_an_edit_already_stacked_with_another_original_keeps_that_stack() -> None:
+    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'edited_copy', 2)})
+    assert plan.empty
+
+
+def test_photos_in_two_different_groups_are_left_alone() -> None:
+    plan = service.plan_stacks(
+        {100: (1, 0.95)}, {1: held(G1, 'near_copy', 1), 100: held(G2, 'near_copy', 100)}
+    )
+    assert plan.empty
+
+
+def test_a_second_pass_writes_nothing() -> None:
+    best = {100: (1, 0.95), 101: (1, 0.92)}
+    first = service.plan_stacks(best, {})
+    assert not first.empty
+    both = held(G1, 'edited_copy', 1, 3)
+    again = service.plan_stacks(best, {1: both, 100: both, 101: both})
+    assert again.empty
+
+
+def test_an_original_joins_only_one_group() -> None:
+    plan = service.plan_stacks(
+        {100: (1, 0.95), 101: (1, 0.94)},
+        {100: held(G1, 'near_copy', 100), 101: held(G2, 'near_copy', 101)},
+    )
+    assert [j.photo_key for j in plan.joins] == [1]
+
+
+@pytest.mark.asyncio
+async def test_an_encoder_without_a_cut_refuses_before_any_read() -> None:
+    env: Any = SimpleNamespace(plan=SimpleNamespace(space_key='some_other_encoder_v1'))
+    with pytest.raises(EditedCopyCutMissingError):
+        await service.stack_edited_copies(env, uuid.uuid4(), None)
+
+
+T1 = dt.datetime.fromisoformat('2024-05-01T10:00:00')
+T2 = dt.datetime.fromisoformat('2024-05-01T11:30:00')
+
+
+def _set(
+    world: dict[str, Any], position: int, taken: dt.datetime | None, software: str | None
+) -> None:
+    key = world['keys'][position]
+    _sql(
+        world['pg'],
+        'UPDATE photo_capture SET taken_local = %s, camera_make = %s, camera_model = %s, software = %s '
+        'WHERE photo_key = %s',
+        taken, CAMERA[0], CAMERA[1], software, key,
+    )  # fmt: skip
+    _sql(world['pg'], 'UPDATE photo_state SET taken_local = %s WHERE photo_key = %s', taken, key)
+
+
+def _vector(angle: float) -> np.ndarray:
+    return np.array([np.cos(angle), np.sin(angle)], dtype=np.float32)
+
+
+def _env(world: dict[str, Any]) -> Env:
+    @asynccontextmanager
+    async def scope() -> AsyncIterator[Any]:
+        async with async_session_factory()() as session, project_tx(session, world['project']):
+            yield session
+
+    plan: Any = SimpleNamespace(space_key='pe_core_l14_336_v1')
+    return Env(scope=scope, project_id=world['project'], profile=None, plan=plan, job_id=None)  # type: ignore[arg-type]
+
+
+def _groups(world: dict[str, Any]) -> dict[tuple[int, ...], str]:
+    rows = _sql(
+        world['pg'],
+        'SELECT g.reason, array_agg(m.member_id ORDER BY m.member_id) FROM near_dup_groups g '
+        'JOIN near_dup_members m ON m.group_id = g.id WHERE g.project_id = %s GROUP BY g.id, g.reason',
+        world['project'],
+    )
+    index = {k: i for i, k in enumerate(world['keys'])}
+    return {tuple(index[k] for k in members): reason for reason, members in rows}
+
+
+@pytest.fixture
+def pass_world(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Photo 0 and its edit 1 at T1; burst frames 2 and 3 and the edit 4 of frame 3 at T2; photo 5, an
+    edit with no capture time, whose vector is as near as the others."""
+    monkeypatch.setattr(rule, 'EDITED_COPY_CUT_BY_ENCODER', {'pe': 0.90})
+    for position, taken, software in (
+        (0, T1, None), (1, T1, 'Snapseed 2.0'),
+        (2, T2, None), (3, T2, None), (4, T2, 'Snapseed 2.0'),
+        (5, None, 'Snapseed 2.0'),
+    ):  # fmt: skip
+        _set(world, position, taken, software)
+    vectors = {
+        0: _vector(0.0), 1: _vector(0.2), 2: _vector(1.0), 3: _vector(1.8), 4: _vector(1.7), 5: _vector(0.1),
+    }  # fmt: skip
+
+    async def fetch(_env: Env, keys: Any) -> dict[int, MemberDoc]:
+        by_key = {k: vectors[i] for i, k in enumerate(world['keys']) if i in vectors}
+        return {k: MemberDoc(k, by_key[k]) for k in keys if k in by_key}
+
+    monkeypatch.setattr(service, 'fetch_members', fetch)
+    seed_run(world, [])
+    return world
+
+
+def _current_run(world: dict[str, Any]) -> uuid.UUID:
+    rows = _sql(
+        world['pg'],
+        "SELECT id FROM near_dup_runs WHERE project_id = %s AND status = 'current'",
+        world['project'],
+    )
+    return rows[0][0]
+
+
+async def _run_pass(world: dict[str, Any]) -> service.Outcome:
+    return await service.stack_edited_copies(_env(world), _current_run(world), None)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_pairs_are_stacked_and_a_burst_frame_is_not(pass_world: dict[str, Any]) -> None:
+    done = await _run_pass(pass_world)
+    assert (done.stacks, done.joined) == (2, 0)
+    assert _groups(pass_world) == {(0, 1): 'edited_copy', (3, 4): 'edited_copy'}
+    top = _sql(
+        pass_world['pg'],
+        'SELECT auto_top_key FROM near_dup_groups WHERE project_id = %s AND representative_id = %s',
+        pass_world['project'], pass_world['keys'][3],
+    )  # fmt: skip
+    assert top == [(pass_world['keys'][3],)]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_second_run_of_the_pass_writes_nothing(pass_world: dict[str, Any]) -> None:
+    await _run_pass(pass_world)
+    before = _groups(pass_world)
+    again = await _run_pass(pass_world)
+    assert (again.stacks, again.joined) == (0, 0)
+    assert _groups(pass_world) == before
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_photo_with_no_capture_time_is_never_a_candidate(
+    pass_world: dict[str, Any],
+) -> None:
+    await _run_pass(pass_world)
+    assert all(5 not in members for members in _groups(pass_world))
+    async with _env(pass_world).scope() as session:
+        pairs = await edited_repo.candidate_pairs(
+            session, pass_world['project'], [pass_world['keys'][5]]
+        )
+    assert pairs == []
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_photo_in_a_near_copy_stack_is_joined_and_the_reason_stays(
+    pass_world: dict[str, Any],
+) -> None:
+    run = _current_run(pass_world)
+    keys = pass_world['keys']
+    group = _sql(
+        pass_world['pg'],
+        'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, member_count, '
+        "min_edge_cosine, min_cosine_to_rep, auto_top_key) VALUES (%s, 'dedup', gen_random_uuid(), %s, 2, 0.99, 0.99, %s) "
+        'RETURNING id',
+        run, keys[0], keys[0],
+    )[0]  # fmt: skip
+    for key in (keys[0], keys[6]):
+        _sql(
+            pass_world['pg'],
+            "INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, cosine_to_rep) "
+            "VALUES (%s, 'dedup', %s, %s, %s, 0.99)",
+            run, key, group[0], key == keys[0],
+        )  # fmt: skip
+    await _run_pass(pass_world)
+    reasons = _groups(pass_world)
+    assert reasons[(0, 1, 6)] == 'near_copy'
+    assert 'edited_copy' not in [r for m, r in reasons.items() if 0 in m]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_encoder_without_a_cut_writes_nothing(
+    pass_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rule, 'EDITED_COPY_CUT_BY_ENCODER', {})
+    with pytest.raises(EditedCopyCutMissingError):
+        await _run_pass(pass_world)
+    assert _groups(pass_world) == {}
+
+
+# --- the call after an image-level run -------------------------------------------------------------
+
+
+@pytest.fixture
+def pass_calls(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    calls: list[Any] = []
+
+    async def stack(env: Any, run: Any, touched: Any) -> service.Outcome:
+        calls.append((run, touched))
+        return service.Outcome()
+
+    monkeypatch.setattr(service, 'stack_edited_copies', stack)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_a_library_run_stacks_the_edited_copies_of_the_photos_it_touched(
+    bound_library: Any, pass_calls: list[Any]
+) -> None:
+    run = uuid.uuid4()
+    await stack_chain.after_image_run(SimpleNamespace(), run, {3, 4})  # type: ignore[arg-type]
+    assert pass_calls == [(run, {3, 4})]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_pass_leaves_the_run_standing(
+    bound_library: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(*_a: Any) -> service.Outcome:
+        raise EditedCopyCutMissingError('no cut')
+
+    monkeypatch.setattr(service, 'stack_edited_copies', refuse)
+    await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_any_other_failure_of_the_pass_ends_the_job(
+    bound_library: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*_a: Any) -> service.Outcome:
+        raise RuntimeError('db')
+
+    monkeypatch.setattr(service, 'stack_edited_copies', fail)
+    with pytest.raises(RuntimeError):
+        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_curation_project_has_no_stacks_to_complete(
+    workspace_record: Any, pass_calls: list[Any]
+) -> None:
+    from src.config.project_context import bind_project
+
+    with bind_project(workspace_record):
+        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+    assert pass_calls == []
+
+
+# --- the reason a run carries -----------------------------------------------------------------------
+
+
+def test_an_untouched_group_keeps_its_reason_into_an_incremental_run() -> None:
+    from src.db.repos.near_dup import StoredGroup
+    from src.services.near_duplicates.grouping import copied
+
+    stored = StoredGroup(G1, 1, (1, 2), {1: 1.0, 2: 0.9}, 0.9, 0.9, 1, 'edited_copy')
+    assert copied(stored).reason == 'edited_copy'
+    assert copied(StoredGroup(G1, 1, (1, 2), {}, 1.0, 1.0)).reason == 'near_copy'
+
+
+def test_a_snapshot_of_an_edited_stack_puts_it_back_as_one() -> None:
+    from src.db.repos.library_stacks import GroupSnapshot
+
+    snap = GroupSnapshot(G1, 1, (1, 2), (1.0, 0.9), 0.9, 0.9, 1, 'edited_copy')
+    again = GroupSnapshot.from_json(snap.to_json())
+    assert again == snap
+    assert again.to_write().reason == 'edited_copy'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_group_written_with_a_reason_is_read_back_with_it(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.db.repos.near_dup import load_groups
+
+    await _run_pass(pass_world)
+    async with _env(pass_world).scope() as session:
+        groups = await load_groups(session, _current_run(pass_world), 'dedup')
+    assert sorted(g.reason for g in groups) == ['edited_copy', 'edited_copy']
+
+
+# --- the stack answer ----------------------------------------------------------------------------------
+
+
+def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
+    from typing import get_args
+
+    from src.db.models.near_dup import STACK_REASONS
+    from src.domain.stack_words import REASON_LABELS, reason_label
+    from src.schemas.curation.library_curate import StackReason
+
+    assert set(get_args(StackReason)) == set(STACK_REASONS) == set(REASON_LABELS)
+    assert reason_label('edited_copy') == 'Edited copy'
+    with pytest.raises(KeyError):
+        reason_label('burst')
+
+
+def test_the_stack_reason_check_and_the_rule_agree() -> None:
+    from src.db.models.near_dup import STACK_REASONS
+
+    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_edited_stack_is_served_with_its_reason_and_the_original_on_top(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.schemas.curation.library_curate import StacksQuery
+    from src.services.library import stacks
+
+    await _run_pass(pass_world)
+    project, ids, keys = pass_world['project'], pass_world['ids'], pass_world['keys']
+    async with async_session_factory()() as session:
+        listed = await stacks.list_stacks(session, project, StacksQuery())
+        assert {s.reason for s in listed.stacks} == {'edited_copy'}
+        assert {s.reason_label for s in listed.stacks} == {'Edited copy'}
+        by_top = {s.top.image_id: s.group_id for s in listed.stacks}
+        assert set(by_top) == {ids[keys[0]], ids[keys[3]]}
+        one = await stacks.get_stack(session, project, by_top[ids[keys[0]]])
+    assert (one.reason, one.top_image_id, one.top_source) == ('edited_copy', ids[keys[0]], 'auto')
+    assert one.members[0].reasons[0] == 'The unedited original'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_ranking_never_picks_a_top_for_an_edited_stack(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.db.repos import library_stacks as stack_repo
+
+    await _run_pass(pass_world)
+    async with _env(pass_world).scope() as session:
+        run = _current_run(pass_world)
+        redo = await stack_repo.groups_needing_a_top(session, run, None, 100, redo=True)
+    assert redo == []

@@ -71,6 +71,7 @@ SweepState = Literal['done', 'failed']
 Evidence = Literal['face', 'context', 'body']
 CandidateDecision = Literal['forced', 'released']
 TopSource = Literal['auto', 'human']
+StackReason = Literal['near_copy', 'edited_copy']
 Suggestion = Literal['pick', 'reject', 'none']
 CullAccept = Literal['pick', 'reject', 'both']
 
@@ -523,12 +524,25 @@ class StacksQuery(LibraryFilter, PageQuery):
 
 
 class StackSummary(LibraryResponse):
-    model_config = example(group_id=GROUP_ID, size=5, top=sample(PhotoTile), top_source='auto')
+    model_config = example(
+        group_id=GROUP_ID,
+        size=5,
+        top=sample(PhotoTile),
+        top_source='auto',
+        reason='near_copy',
+        reason_label='Near copies',
+    )
 
     group_id: str
     size: int
     top: PhotoTile
     top_source: TopSource
+    reason: StackReason = Field(
+        default='near_copy',
+        description='Why the photos are one stack: near copies of one shot, or an edit made in '
+        'another app stacked with its unedited original.',
+    )
+    reason_label: str = Field(default='Near copies', description='Served: the words for `reason`.')
 
 
 class Stacks(CountedPage):
@@ -562,6 +576,8 @@ class Stack(LibraryResponse):
         members=[sample(StackMember)],
         top_image_id=IMAGE_ID,
         top_source='auto',
+        reason='near_copy',
+        reason_label='Near copies',
         revision=1,
     )
 
@@ -569,6 +585,12 @@ class Stack(LibraryResponse):
     members: list[StackMember]
     top_image_id: str
     top_source: TopSource
+    reason: StackReason = Field(
+        default='near_copy',
+        description='Why the photos are one stack: near copies of one shot, or an edit made in '
+        'another app stacked with its unedited original (its top is the original).',
+    )
+    reason_label: str = Field(default='Near copies', description='Served: the words for `reason`.')
     revision: int = Field(description='Pass as `expected_revision` when the top is changed.')
 
 
