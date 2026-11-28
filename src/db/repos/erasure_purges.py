@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, Text, bindparam, text
 
 from src.db.repos.erasure import PersonFace
+from src.domain import job_states
 
 
 if TYPE_CHECKING:
@@ -51,6 +52,19 @@ _FACE_PROJECTS = text(
     "SELECT DISTINCT project_id FROM faces UNION SELECT DISTINCT project_id FROM entity_state WHERE kind = 'person'"
 )
 _TEXT_PROJECTS = text('SELECT DISTINCT project_id FROM text_lines')
+# A purge of every face of the library that has not ended (ix_jobs_project_recent: project, then kind).
+_PURGE_RUNNING = text(
+    "SELECT EXISTS (SELECT 1 FROM jobs WHERE project_id = :project AND kind = 'library_erasure' "
+    "AND status = ANY(:active) AND params ->> 'subject' = 'faces_all')"
+).bindparams(bindparam('active', type_=ARRAY(Text())))
+
+
+async def faces_purge_running(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether a job that removes every face of the project is queued, running, paused or stopping."""
+    found = await session.execute(
+        _PURGE_RUNNING, {'project': project_id, 'active': sorted(job_states.ACTIVE)}
+    )
+    return bool(found.scalar_one())
 
 
 async def lock_first_faces(

@@ -242,7 +242,11 @@ async def test_a_confirmed_purge_starts_one_faces_all_job_for_this_project(
     got = await _purge(OFF, monkeypatch, confirm_count=40)
     assert got.job_id == str(uuid.UUID(int=77))
     assert jobs == [
-        ('library_erasure', PROJECT, {'params': {'subject': 'faces_all'}, 'requested_by': 'api'})
+        (
+            'library_erasure',
+            PROJECT,
+            {'params': {'subject': 'faces_all', 'while_faces_off': True}, 'requested_by': 'api'},
+        )
     ]
 
 
@@ -634,3 +638,182 @@ async def test_the_assign_job_of_a_library_that_is_off_places_nothing(
     ctx = SimpleNamespace(cancelled=lambda: False, session=never)
     totals = await assignment.run_assign_job(ctx)  # type: ignore[arg-type]
     assert totals == {'photos': 0, 'faces': 0, 'accepted': 0, 'questioned': 0, 'skipped': 0}
+
+
+# --- a purge never races a switch turned back on ---------------------------------------------------------
+
+
+def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
+    """``erase_all_faces`` with its database steps replaced: ``chunks`` face chunks, then one person
+    chunk, then the audit row; the list records the order they ran in."""
+    from src.services.erasure import files, purges, runner
+
+    ran: list[str] = []
+    left = {'face': chunks, 'person': 1}
+
+    async def project_of(_project: Any) -> Any:
+        return SimpleNamespace(id=PROJECT)
+
+    async def open_row(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(state='running')
+
+    async def chunk(kind: str, _project: Any, row: Any) -> tuple[Any, bool]:
+        ran.append(kind)
+        left[kind] -= 1
+        return row, left[kind] > 0
+
+    async def face(project: Any, row: Any) -> tuple[Any, bool]:
+        return await chunk('face', project, row)
+
+    async def person(project: Any, row: Any) -> tuple[Any, bool]:
+        return await chunk('person', project, row)
+
+    async def remove(_project: Any, row: Any) -> Any:
+        return row
+
+    async def finish(*_a: Any) -> None:
+        ran.append('finish')
+
+    async def totals(*_a: Any) -> dict[str, Any]:
+        return {'faces': 1}
+
+    monkeypatch.setattr(runner, 'project_of', project_of)
+    monkeypatch.setattr(runner, 'open_row', open_row)
+    monkeypatch.setattr(runner, 'finish', finish)
+    monkeypatch.setattr(files, 'remove_pending', remove)
+    monkeypatch.setattr(purges, '_face_chunk', face)
+    monkeypatch.setattr(purges, '_person_chunk', person)
+    monkeypatch.setattr(purges, '_totals', totals)
+    return ran
+
+
+@pytest.mark.asyncio
+async def test_a_purge_with_a_guard_stops_at_its_start_when_faces_are_on_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+
+    async def back_on(_project: Any) -> bool:
+        return True
+
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT, stop_if=back_on)
+    assert ran == []  # not one face was removed, and no audit row says the purge is done
+    assert result['stopped'] == 'faces_on'
+
+
+@pytest.mark.asyncio
+async def test_a_purge_with_a_guard_stops_between_its_slices_when_faces_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+    asked: list[int] = []
+
+    async def back_on_after_one(_project: Any) -> bool:
+        asked.append(1)
+        return len(ran) >= 1
+
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT, stop_if=back_on_after_one)
+    assert ran == ['face']  # the slice in hand finished, the next did not start
+    assert result['stopped'] == 'faces_on'
+    assert 'finish' not in ran
+
+
+@pytest.mark.asyncio
+async def test_a_purge_without_a_guard_runs_every_slice_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT)
+    assert ran == ['face', 'face', 'face', 'person', 'finish']
+    assert 'stopped' not in result
+
+
+@pytest.mark.asyncio
+async def test_the_library_purge_job_carries_the_guard_and_the_deployment_purge_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges, runner
+
+    seen: list[Any] = []
+
+    async def erase(_job: Any, _project: Any, *, stop_if: Any = None) -> dict[str, Any]:
+        seen.append(stop_if)
+        return {}
+
+    monkeypatch.setattr(purges, 'erase_all_faces', erase)
+    for params in (
+        {'subject': 'faces_all', 'while_faces_off': True},
+        {'subject': 'faces_all'},
+    ):
+        ctx = SimpleNamespace(project_id=PROJECT, job_id=uuid.UUID(int=2), params=params)
+        await runner.run(ctx)  # type: ignore[arg-type]
+    assert seen == [purges.library_faces_on, None]
+
+
+@pytest.mark.asyncio
+async def test_the_guard_reads_the_librarys_switch_and_the_deployments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    async def read(_project: Any) -> settings.LibraryValues:
+        return ON
+
+    monkeypatch.setattr(face_switch, 'library_values', read)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    assert await purges.library_faces_on(PROJECT) is True
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    assert await purges.library_faces_on(PROJECT) is False
+
+
+class _ReachedError(Exception):
+    """The settings write began: nothing refused it."""
+
+
+def _settings_write(monkeypatch: pytest.MonkeyPatch, *, purging: bool) -> None:
+    async def get(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(library={'faces_enabled': False})
+
+    async def running(_session: Any, _project: Any) -> bool:
+        return purging
+
+    async def put(*_a: Any, **_k: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(settings, 'project_tx', _no_tx)
+    monkeypatch.setattr(settings.repo, 'get_settings', get)
+    monkeypatch.setattr(settings.erasure_purges, 'faces_purge_running', running)
+    monkeypatch.setattr(settings.repo, 'put_settings', put)
+
+
+@pytest.mark.asyncio
+async def test_faces_cannot_be_turned_on_while_a_purge_of_this_library_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.schemas.curation.library_create import LibrarySettingsPatch
+
+    _settings_write(monkeypatch, purging=True)
+    patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
+    with pytest.raises(RequestRejectedError) as refused:
+        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]
+    assert refused.value.status_code == 409
+    assert refused.value.detail['message'] == words.PURGE_RUNNING
+    other = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'quarantine_days': 9})
+    with pytest.raises(_ReachedError):  # a patch that leaves the switch alone is not held up
+        await settings.patch_settings(None, PROJECT, other)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_faces_can_be_turned_on_when_no_purge_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.schemas.curation.library_create import LibrarySettingsPatch
+
+    _settings_write(monkeypatch, purging=False)
+    patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
+    with pytest.raises(_ReachedError):
+        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]

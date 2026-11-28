@@ -24,9 +24,13 @@ from src.services.erasure import files, runner
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from src.db.repos.projects import ProjectRow
 
 FACE_COUNTS = ('faces', 'persons', 'operations', 'smart_albums', 'files')
+STOPPED_FACES_ON = 'faces_on'
+"""The ``stopped`` value of a library's purge that met its face switch turned back on."""
 TEXT_COUNTS = ('text_lines',)
 
 
@@ -80,19 +84,54 @@ async def _totals(job_id: uuid.UUID, names: tuple[str, ...]) -> dict[str, Any]:
         return dict(runner.sum_rows(await repo.job_rows(session, job_id), names))
 
 
-async def erase_all_faces(job_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, Any]:
-    """Erase every face and person entity of the project; the numbers of the job."""
+async def library_faces_on(project_id: uuid.UUID) -> bool:
+    """Whether face recognition is on for the library now (the deployment's switch and the library's):
+    the guard of a purge started for one library, which must never empty what recognition refills."""
+    from src.services.library.people import face_switch
+
+    return face_switch.faces_on(await face_switch.library_values(project_id))
+
+
+async def _faces_and_files(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
+    row, more = await _face_chunk(project, row)
+    return await files.remove_pending(project, row), more
+
+
+async def _slices(
+    chunk: Callable[[ProjectRow, repo.JobRow], Awaitable[tuple[repo.JobRow, bool]]],
+    project: ProjectRow,
+    row: repo.JobRow,
+    stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None,
+) -> tuple[repo.JobRow, bool]:
+    """Run ``chunk`` until none is left; ``(row, stopped)``. ``stop_if`` is asked before every slice."""
+    more = True
+    while more:
+        if stop_if is not None and await stop_if(project.id):
+            return row, True
+        row, more = await chunk(project, row)
+    return row, False
+
+
+async def erase_all_faces(
+    job_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None = None,
+) -> dict[str, Any]:
+    """Erase every face and person entity of the project; the numbers of the job.
+
+    ``stop_if`` is asked before every slice (the first included): when it answers true the job ends
+    cleanly with what it has removed so far and ``stopped`` in its numbers, writes no audit row of a
+    finished purge, and leaves its rows for a later run to continue.
+    """
     project = await runner.project_of(project_id)
     row = await runner.open_row(job_id, project_id, runner.FACES_ALL)
     if row.state == repo.RUNNING:
         row = await files.remove_pending(project, row)
-        more = True
-        while more:
-            row, more = await _face_chunk(project, row)
-            row = await files.remove_pending(project, row)
-        more = True
-        while more:
-            row, more = await _person_chunk(project, row)
+        for chunk in (_faces_and_files, _person_chunk):
+            row, stopped = await _slices(chunk, project, row, stop_if)
+            if stopped:
+                return {**await _totals(job_id, FACE_COUNTS), 'stopped': STOPPED_FACES_ON}
         await runner.finish(job_id, 'faces', FACE_COUNTS)
     return await _totals(job_id, FACE_COUNTS)
 

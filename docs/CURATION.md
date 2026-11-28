@@ -1406,7 +1406,9 @@ While it is off the library's ingest stores each photo with no face branch (the 
 served sentence that says which switch is off (the grouping status, the forget of a person and a face crop
 keep answering). `GET {L}/settings` serves `faces_available` (read only: whether the deployment runs face
 recognition at all), so the people screens can say why faces are off before any call. Nothing already found is
-removed by the switch alone.
+removed by the switch alone. The purge (`POST {L}/people/purge`, only while the switch is off) stops cleanly
+if the switch is turned back on while it runs, and the settings write refuses to turn it on (`409 in_use`) while
+the library's purge is running.
 
 `POST .../library/people/purge` removes what recognition found, for this library only (another library's faces
 stay). It takes the body of the person forget (`dry_run`, `confirm_count`) and answers its shape

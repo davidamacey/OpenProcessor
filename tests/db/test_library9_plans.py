@@ -569,3 +569,17 @@ def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each
     assert 'pk_entity_state' in plan, plan
     assert 'Seq Scan on entity_state' not in plan, plan
     assert 'Seq Scan on person_details' not in plan, plan
+
+
+def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner) -> None:
+    from src.db.repos import erasure_purges
+
+    conn, params = planner
+    named = {
+        **params,
+        'project': params['p'],
+        'active': ['queued', 'running', 'paused', 'cancelling'],
+    }
+    found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
+    assert 'ix_jobs_project_recent' in found, found
+    assert 'Seq Scan on jobs' not in found, found

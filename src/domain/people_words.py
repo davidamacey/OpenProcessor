@@ -7,6 +7,7 @@ from __future__ import annotations
 FACES_OFF_LIBRARY = 'Face recognition is off for this library.'
 FACES_OFF_DEPLOYMENT = 'Face recognition is off for this server.'
 PURGE_WHILE_ON = 'Turn face recognition off for this library first, then remove the faces it found.'
+PURGE_RUNNING = 'Face recognition cannot be turned on while the faces it found are being removed. Try again when that is done.'
 
 
 def purge_count_changed(now: int, asked: int) -> str:

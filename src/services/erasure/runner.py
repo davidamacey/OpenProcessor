@@ -558,6 +558,9 @@ PHOTO = 'photo'
 PERSON = 'person'
 IDENTITY_TEXT = 'identity_text'
 FACES_ALL = 'faces_all'
+WHILE_FACES_OFF = 'while_faces_off'
+"""A ``faces_all`` job started for one library carries this param: it stops when the library's face
+switch is on again (the deployment's purge, which has no library, does not carry it)."""
 TEXT_ALL = 'text_all'
 
 
@@ -631,8 +634,10 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     if subject in (FACES_ALL, TEXT_ALL):
         from src.services.erasure import purges
 
-        erase = purges.erase_all_faces if subject == FACES_ALL else purges.erase_all_text
-        return await erase(ctx.job_id, ctx.project_id)
+        if subject == FACES_ALL:
+            guard = purges.library_faces_on if ctx.params.get(WHILE_FACES_OFF) else None
+            return await purges.erase_all_faces(ctx.job_id, ctx.project_id, stop_if=guard)
+        return await purges.erase_all_text(ctx.job_id, ctx.project_id)
     if subject == IDENTITY_TEXT:
         return job_result(await erase_identity_text(ctx.job_id, ctx.project_id))
     if subject == PERSON:
