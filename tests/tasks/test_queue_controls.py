@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,9 +20,13 @@ from fixtures.job_rows import insert_row, make_project, project_session, sql, st
 from fixtures.reaper_support import Broker, environment, reaper, row, status
 
 from src.config.job_kinds import KINDS
+from src.core.exceptions import RequestRejectedError
 from src.db.engine import dispose_engines, get_sync_engine
 from src.db.repos import jobs as repo
+from src.db.session import async_session_factory
 from src.domain.queue_words import EXEMPT_KINDS
+from src.services.jobs import blockers
+from src.services.jobs.service import resume_job
 from src.tasks.runtime import job_task
 from src.tasks.runtime.job_task import run_job
 
@@ -171,3 +176,39 @@ def test_the_erasure_of_a_held_queue_is_still_sent_by_rule_c(env, broker) -> Non
     job = queued(env, kind='library_erasure')
     reaper(broker).tick()
     assert [j for _k, j in broker.sent] == [job]
+
+
+# --- a person's resume in a held queue --------------------------------------------------------
+
+
+def fake_job(kind: str = 'library_places', queue: str = LIBRARY) -> SimpleNamespace:
+    return SimpleNamespace(kind=kind, queue=queue, project_id=None, pause_reason='user')
+
+
+def test_a_resume_in_a_held_queue_is_refused_with_its_reason(monkeypatch) -> None:
+    monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue == LIBRARY)
+    assert blockers.resume_blocker(None, fake_job(), vlm_ok=True) == 'queue_paused'  # type: ignore[arg-type]
+    assert blockers.resume_blocker(None, fake_job(queue='media_render'), vlm_ok=True) is None  # type: ignore[arg-type]
+    assert blockers.resume_blocker(None, fake_job('library_erasure'), vlm_ok=True) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_person_pause_stays_through_the_queue_pause_and_resumes_after_it(
+    env, producer, kinds
+) -> None:
+    project = make_project(env)
+    job = insert_row(env, project, 'paused', kind='library_places', queue=LIBRARY)
+    hold(env)
+    async with async_session_factory()() as session:
+        with pytest.raises(RequestRejectedError) as refused:
+            await resume_job(session, job, project)
+    assert refused.value.status_code == 409
+    assert refused.value.detail['reason'] == 'queue_paused'
+    assert status(env, job) == 'paused'
+
+    release(env)
+    async with async_session_factory()() as session:
+        resumed = await resume_job(session, job, project)
+    assert resumed.job.status == 'queued'

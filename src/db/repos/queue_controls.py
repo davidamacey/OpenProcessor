@@ -35,6 +35,18 @@ def read_all(session: Session) -> dict[str, QueueControl]:
     return {r.queue: QueueControl(r.queue, r.paused_at, r.paused_by) for r in rows}
 
 
+def is_paused(session: Session, queue: str) -> bool:
+    return bool(
+        session.execute(
+            text(
+                'SELECT EXISTS (SELECT 1 FROM queue_controls '
+                'WHERE queue = :queue AND paused_at IS NOT NULL)'
+            ),
+            {'queue': queue},
+        ).scalar_one()
+    )
+
+
 def pause(session: Session, queue: str, by: str) -> bool:
     """Hold the queue; false when it was held already (the first person's time and name stay)."""
     row = session.execute(
