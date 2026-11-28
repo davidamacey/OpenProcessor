@@ -225,6 +225,32 @@ async def test_a_retry_names_the_project_it_reads_the_job_in(monkeypatch) -> Non
     assert asked == {'job': job, 'project': project}
 
 
+# --- what a stage counts is what its job takes ---------------------------------------------------------
+
+
+def test_the_people_stage_counts_only_the_rows_its_job_takes() -> None:
+    from src.db.repos import person_faces
+
+    people = words.stage_of('people')
+    assert people is not None
+    assert people.ledger_states == ('pending',)
+    sql = str(person_faces._PENDING)  # the work list of the assign job
+    assert all(f"state = '{state}'" in sql for state in people.ledger_states)
+    assert "state = 'failed'" not in sql
+
+
+def test_a_stage_adds_up_only_the_states_it_counts() -> None:
+    rows = {
+        ('face_grouping', 'pending'): 3,
+        ('face_grouping', 'failed'): 2,
+        ('geocoder', 'pending'): 4,
+        ('geocoder', 'failed'): 1,
+        ('geocoder', 'skipped'): 9,
+    }
+    by_stage = {s.stage: s.n_missing for s in service._stages(rows)}
+    assert by_stage == {'people': 3, 'places': 5, 'meanings': 0}
+
+
 # --- hold and resume on a database ------------------------------------------------------------
 
 db = pytest.mark.db
@@ -539,3 +565,52 @@ async def test_a_stage_is_refused_while_its_queue_is_paused(env, broker, wakes) 
     assert refused.value.status_code == 409
     assert refused.value.detail['message'] == words.PAUSED_REFUSAL
     assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'library_places'") == [(0,)]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_people_count_after_a_run_is_the_rows_the_job_leaves(env) -> None:
+    """Pending rows are the job's work; a failed row is not, and the count never promises it."""
+    from src.db.repos import person_faces
+    from src.db.session import project_tx
+
+    project = make_project(env)
+    analyser = sql(
+        env,
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('face_grouping', 'q', '1', %s) "
+        'RETURNING analyser_id',
+        'c' * 64,
+    )[0][0]
+    photos = []
+    for state in ('pending', 'pending', 'failed', 'done'):
+        image_id = uuid.uuid4()
+        [(photo,)] = sql(
+            env,
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+            "frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, 1, 'gpu', 'test') "
+            'RETURNING photo_key',
+            project, image_id, image_id.bytes, f'source/{image_id.hex}.jpg',
+        )  # fmt: skip
+        sql(
+            env,
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "VALUES (%s, %s, 'face_grouping', %s, %s)",
+            photo, project, analyser, state,
+        )  # fmt: skip
+        photos.append(photo)
+
+    view = await call(service.read_queues, project)
+    people = next(s for s in view.stages if s.stage == 'people')
+    async with async_session_factory()() as session, project_tx(session, project):
+        taken = await person_faces.pending_photos(session, project, after=0, limit=100)
+    assert people.n_missing == len(taken) == 2  # what the job would take
+    sql(
+        env,
+        "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = ANY(%s) AND state = 'pending'",
+        photos,
+    )
+    after = next(
+        s for s in (await call(service.read_queues, project)).stages if s.stage == 'people'
+    )
+    assert after.n_missing == 0  # the failed row stays failed and is not counted as waiting

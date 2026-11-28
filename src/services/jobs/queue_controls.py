@@ -80,14 +80,14 @@ def _states(
     return states
 
 
-def _stages(waiting: dict[str, int]) -> list[QueueStage]:
+def _stages(waiting: dict[tuple[str, str], int]) -> list[QueueStage]:
     return [
         QueueStage(
             stage=s.stage,
             label=s.label,
             job_kind=s.job_kind,
             scopes=list(s.scopes),
-            n_missing=waiting.get(s.ledger_kind, 0),
+            n_missing=sum(waiting.get((s.ledger_kind, state), 0) for state in s.ledger_states),
             n_all=0,
         )
         for s in STAGES
