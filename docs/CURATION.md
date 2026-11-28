@@ -1737,7 +1737,8 @@ findings and never scans or hashes.
 The check only reports: it never repairs, moves or deletes a file. The unknown, missing-in-folder and unmounted findings come
 from the source scan, which already holds the listing; the job `library_health` adds the kept originals the store lost, the
 leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
-never-checked first), stopping at `health_check_minutes` and carrying on the next night. A second run adds no duplicate.
+never-checked first), stopping at `health_check_minutes` and carrying on the next night. An hourly beat starts it once a day
+from the library's local 02:00 (after the source scan has read the folders). A second run adds no duplicate.
 `POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
 answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
 true}` hides a finding, or with `false` shows it again; either answers the open list.

@@ -65,3 +65,6 @@ LIBRARY_RANKING_FIT = 81
 # pg_try_advisory_xact_lock(91, <project lock_key>): the hourly tick that starts the nightly statistics job of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_STATISTICS_NIGHTLY = 91
+# pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
+# library project (chapter 9; the job itself is one at a time by its exclusive group).
+LIBRARY_HEALTH_NIGHTLY = 90

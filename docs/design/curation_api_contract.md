@@ -3329,3 +3329,5 @@ the open list; a finding of another library or a token this build did not make i
 (`unknown_file`, `missing_original` in a folder, `root_unmounted`) and by the job (`missing_original` of kept originals,
 `checksum_mismatch`, `orphan_derived`) through one upsert on (kind, photo, path); a later run that sees a finding fixed sets
 `resolved_at`, and a person's `dismissed_at` is a different fact that stays.
+The job is started nightly by `op.periodic.library_health` (hourly beat at minute 45, the library's local hour 2 or later, one
+idempotency key a local day, advisory class `LIBRARY_HEALTH_NIGHTLY` = 90 for the tick body only).

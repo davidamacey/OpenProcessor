@@ -44,10 +44,17 @@ EXPECTED = {
     'library_render_sweep',
     'library_exclusion',
     'library_statistics',
+    'library_health',
     'project_size_reconcile',
     'region_text_vote',
 }
-EVERY_HOUR = {'library_memories', 'library_meanings', 'library_exclusion', 'library_statistics'}
+EVERY_HOUR = {
+    'library_memories',
+    'library_meanings',
+    'library_exclusion',
+    'library_statistics',
+    'library_health',
+}
 
 
 @pytest.fixture(autouse=True)
