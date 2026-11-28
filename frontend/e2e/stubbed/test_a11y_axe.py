@@ -16,6 +16,7 @@ from fixtures.image_editor import Editor
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_api_status import SERVICES, UP
 from test_assist_loop_panel import (
     open_panel,
     serve_loop,
@@ -74,6 +75,12 @@ def serve_projects_page(stub) -> None:
         project(API_PREFIX, 'widgets-a', display_name='Widgets A'),
     ]
     stub.on('GET', rf'^{API_PREFIX}/projects$', (200, projects_response(API_PREFIX, rows)))
+
+
+def serve_system_status(stub) -> None:
+    stub.on('GET', r'/health$', UP)
+    stub.on('GET', r'/system/status$', SERVICES)
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
 
 
 def serve_review(stub) -> None:
@@ -406,6 +413,12 @@ PAGES = [
         ),
     ),
     (
+        'settings-system',
+        '/p/default/settings/system',
+        serve_system_status,
+        '[data-testid="system-status"]',
+    ),
+    (
         'export-training-set',
         '/p/default/export',
         serve_training_set,
@@ -419,17 +432,61 @@ PAGES = [
     [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES],
     ids=[p[0] for p in PAGES],
 )
-def test_page_has_no_axe_violations(stub, page, app_url, path, setup, ready, reveal):
+def axe_violations(page) -> list[dict]:
+    page.wait_for_load_state('networkidle')
+    page.add_script_tag(path=str(AXE_JS))
+    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
+    return [
+        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
+        for v in result['violations']
+    ]
+
+
+def show_page(stub, page, app_url, path, setup, ready, reveal) -> None:
     setup(stub)
     page.goto(f'{app_url}{path}')
     expect(page.locator(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     if reveal is not None:
         reveal(page)
-    page.wait_for_load_state('networkidle')
-    page.add_script_tag(path=str(AXE_JS))
-    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
-    found = [
-        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
-        for v in result['violations']
-    ]
+
+
+@pytest.mark.parametrize(
+    ('path', 'setup', 'ready', 'reveal'),
+    [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES],
+    ids=[p[0] for p in PAGES],
+)
+def test_page_has_no_axe_violations(stub, page, app_url, path, setup, ready, reveal):
+    show_page(stub, page, app_url, path, setup, ready, reveal)
+    found = axe_violations(page)
     assert found == [], json.dumps(found, indent=2)
+
+
+# A few pages, one per kind of layout (a list, a grid, a table, a form), at a small phone, a
+# tablet and a large screen: axe's rules that depend on size (target size, overflow, reflow).
+AT_WIDTHS = {
+    'projects',
+    'workspace-clusters',
+    'workspace-table',
+    'classes',
+    'settings',
+    'settings-system',
+}
+
+
+@pytest.mark.parametrize('width', [360, 768, 2560])
+@pytest.mark.parametrize(
+    ('path', 'setup', 'ready', 'reveal'),
+    [(*p[1:4], p[4] if len(p) > 4 else None) for p in PAGES if p[0] in AT_WIDTHS],
+    ids=[p[0] for p in PAGES if p[0] in AT_WIDTHS],
+)
+def test_page_has_no_axe_violations_at_width(
+    stub, page, app_url, path, setup, ready, reveal, width
+):
+    page.set_viewport_size({'width': width, 'height': 900})
+    show_page(stub, page, app_url, path, setup, ready, reveal)
+    found = axe_violations(page)
+    assert found == [], json.dumps(found, indent=2)
+    sizes = page.evaluate(
+        '() => ({sw: document.documentElement.scrollWidth, vw: window.innerWidth})'
+    )
+    assert sizes['sw'] <= sizes['vw'], f'page scrolls sideways at {width} px: {sizes}'
