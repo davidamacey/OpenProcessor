@@ -187,7 +187,7 @@ def test_a_list_with_only_favourites_still_offers_new_album_in_an_empty_state(st
     c.albums[:] = [a for a in c.albums if a['kind'] == 'favourites']
     _open(page, app_url, ALBUMS, 'collections-grid')
     expect(page.get_by_test_id('favourites-card')).to_be_visible()
-    expect(page.get_by_test_id('empty-state')).to_contain_text('No albums yet')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('You have not made an album yet')
     expect(page.get_by_test_id('new-album')).to_have_count(0)
     expect(
         page.get_by_test_id('empty-state').get_by_role('button', name='New album')
