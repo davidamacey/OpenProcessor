@@ -17,7 +17,7 @@ const src = readFileSync(
 
 describe('the /export Total column is labeled as the labelled (class_id) count', () => {
   it('the column header says "Labelled", not a bare "Total"', () => {
-    expect(src).toMatch(/id: 'total',\s*label: 'Labelled'/);
+    expect(src).toMatch(/id: 'count',\s*label: 'Labelled'/);
   });
 
   it('carries a tooltip distinguishing it from the sidebar/classes Total column', () => {
