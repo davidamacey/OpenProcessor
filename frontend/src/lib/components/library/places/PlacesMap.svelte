@@ -8,14 +8,16 @@
    */
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import MapView from '$components/map/MapView.svelte';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { getLibraryMapCells } from '$lib/api_map';
   import { plural } from '$lib/format/plural';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
@@ -30,9 +32,26 @@
   let cellsCtrl: AbortController | null = null;
 
   let view: MapViewQuery = { zoom: 0 };
+  // The area the map shows now, for "Show these photos" (null until the map has reported it).
+  let shownBox = $state.raw<number[] | null>(null);
+
+  /** The Photos timeline of the area on screen, in the dates the address names. */
+  const timelineHref = $derived.by(() => {
+    if (!shownBox) return null;
+    const params = page.url.searchParams;
+    const query = filterQuery({
+      ...NO_FILTER,
+      geo_bbox: shownBox,
+      taken_from: params.get('from'),
+      taken_to: params.get('to'),
+    });
+    return `${libraryHref('/library')}?${query}`;
+  });
 
   async function onview(next: MapViewQuery): Promise<void> {
     view = next;
+    const box = next.bbox?.split(',').map(Number);
+    shownBox = box?.length === 4 && box.every(Number.isFinite) ? box : null;
     cellsCtrl?.abort();
     const ctrl = (cellsCtrl = new AbortController());
     try {
@@ -102,11 +121,31 @@
     {/snippet}
   </EmptyState>
 {:else}
-  <p class="mb-2 text-body text-fg-2" data-testid="places-map-counts">
-    {plural(meta.n_located, 'photo')} with a location{meta.n_without_location > 0
-      ? `, ${meta.n_without_location.toLocaleString()} without`
-      : ''}
-  </p>
+  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <p class="text-body text-fg-2" data-testid="places-map-counts">
+      {plural(meta.n_located, 'photo')} with a location{meta.n_without_location > 0
+        ? `, ${meta.n_without_location.toLocaleString()} without`
+        : ''}
+    </p>
+    {#if timelineHref}
+      <a
+        class="btn touch:min-h-11"
+        href={resolve(timelineHref as '/')}
+        data-testid="map-show-photos"
+      >
+        Show these photos
+      </a>
+    {:else}
+      <Button
+        disabled
+        title="The map is still loading"
+        class="touch:min-h-11"
+        data-testid="map-show-photos"
+      >
+        Show these photos
+      </Button>
+    {/if}
+  </div>
   {#if cellsError}
     <p class="mb-2 text-body text-danger-text" role="status">{cellsError}</p>
   {/if}

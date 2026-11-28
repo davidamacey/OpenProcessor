@@ -8,14 +8,20 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ClassChip from '$components/library/ClassChip.svelte';
+  import FilterChip from '$components/library/FilterChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
   import TodayCard from '$components/library/today/TodayCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import { filterOf, libraryHref, withoutClass } from '$lib/library/libraryUrl';
+  import { filterTerms, termText } from '$lib/library/facets';
+  import { filterOf, libraryHref, withFilter } from '$lib/library/libraryUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { projectHref } from '$lib/projectPaths';
 
   const filter = $derived(filterOf(page.url));
+  const terms = $derived(filterTerms(filter, () => undefined));
+  const go = (to: typeof filter): void =>
+    void goto(resolve(withFilter(page.url, to) as '/'));
 </script>
 
 <LibraryPhotoList title="Photos" {filter} failedTitle="Your photos did not load">
@@ -23,21 +29,17 @@
     <TodayCard />
   {/snippet}
   {#snippet chips()}
-    {#if filter.class_name}
-      {#each filter.class_name as name (name)}
-        <ClassChip
-          className={name}
-          onremove={() => void goto(resolve(withoutClass(page.url, name) as '/'))}
-        />
-      {/each}
-      <FilterClearAll
-        count={filter.class_name.length}
-        onclear={() => void goto(resolve(libraryHref('/library') as '/'))}
-      />
-    {/if}
+    {#each terms as term (term.id)}
+      {#if term.kind === 'class'}
+        <ClassChip className={term.label} onremove={() => go(term.without)} />
+      {:else}
+        <FilterChip text={termText(term)} onremove={() => go(term.without)} />
+      {/if}
+    {/each}
+    <FilterClearAll count={terms.length} onclear={() => go(NO_FILTER)} />
   {/snippet}
   {#snippet empty()}
-    {#if filter.class_name}
+    {#if terms.length > 0}
       <EmptyState
         icon="funnel"
         title="No photos match these filters"

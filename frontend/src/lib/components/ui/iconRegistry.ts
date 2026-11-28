@@ -99,6 +99,17 @@ import Plane from '@lucide/svelte/icons/plane';
 import Music from '@lucide/svelte/icons/music';
 import Pause from '@lucide/svelte/icons/pause';
 import Sparkles from '@lucide/svelte/icons/sparkles';
+import Bookmark from '@lucide/svelte/icons/bookmark';
+import BrushCleaning from '@lucide/svelte/icons/brush-cleaning';
+import ChartColumn from '@lucide/svelte/icons/chart-column';
+import FolderTree from '@lucide/svelte/icons/folder-tree';
+import Globe from '@lucide/svelte/icons/globe';
+import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+import Command from '@lucide/svelte/icons/command';
+import Keyboard from '@lucide/svelte/icons/keyboard';
+import Import from '@lucide/svelte/icons/import';
+import ListChecks from '@lucide/svelte/icons/list-checks';
+import Workflow from '@lucide/svelte/icons/workflow';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -207,6 +218,20 @@ export const ICONS = {
   memories: Sparkles,
   music: Music,
   pause: Pause,
+  // Chapter 9: the folder tree, tidying up, importing, rules, and the pages about running the library.
+  // The command palette and the shortcut sheet.
+  keyboard: Keyboard,
+  command: Command,
+  // A search kept to run again.
+  'saved-search': Bookmark,
+  folders: FolderTree,
+  cleanup: BrushCleaning,
+  imports: Import,
+  rules: Workflow,
+  health: HeartPulse,
+  jobs: ListChecks,
+  statistics: ChartColumn,
+  outbound: Globe,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

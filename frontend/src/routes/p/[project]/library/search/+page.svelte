@@ -17,6 +17,9 @@
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import { clearPadding } from '$lib/library/barClearance.svelte';
+  import BrowseFilters from '$components/library/search/BrowseFilters.svelte';
+  import GroupedFilterDialog from '$components/library/search/GroupedFilterDialog.svelte';
+  import SaveSearchDialog from '$components/library/search/SaveSearchDialog.svelte';
   import CollectionHits from '$components/library/search/CollectionHits.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
@@ -28,8 +31,17 @@
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import type { LibraryFilter, SearchTile, SuggestItem } from '$contracts/ts/libraryWire';
+  import type {
+    LibraryFilter,
+    LibraryRule,
+    SearchTile,
+    SuggestItem,
+  } from '$contracts/ts/libraryWire';
   import { getSearch } from '$lib/api_libraryPlaces';
+  import { saveSearch } from '$lib/api_libraryBrowse';
+  import { deleteSmartAlbum } from '$lib/api_libraryCollections';
+  import { apiErrorText } from '$lib/api_errors';
+  import { toastStore } from '$stores/toast.svelte';
   import type { CollectionHit } from '$contracts/ts/libraryWire';
   import {
     applySuggestion,
@@ -40,6 +52,7 @@
     type FacetFieldName,
   } from '$lib/library/facets';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { ColourStore } from '$lib/library/colourStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
   import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
@@ -68,13 +81,19 @@
   // Names the server gave to values the person picked (a place key's name), kept for the chips.
   const picked = new SvelteMap<string, string>();
   const facets = new FacetsStore();
+  const colours = new ColourStore();
   const suggest = new SuggestStore();
-  $effect(() => () => {
-    facets.dispose();
-    suggest.close();
+  $effect(() => {
+    void colours.load();
+    return () => {
+      facets.dispose();
+      colours.dispose();
+      suggest.close();
+    };
   });
 
   function labelOf(field: string, value: string): string | undefined {
+    if (field === 'colour') return colours.labelOf(value);
     const served = facets.facets
       ? valuesOf(facets.facets, field as FacetFieldName).find((v) => v.value === value)
       : undefined;
@@ -147,6 +166,38 @@
     open,
   );
   let filtersOpen = $state(false);
+  let savingSearch = $state(false);
+  let groupOpen = $state(false);
+
+  /** What "Save this search" keeps, in the words the chips already use. */
+  const savedSummary = $derived(
+    [search.q ? `Words: ${search.q}` : null, ...terms.map(termText)]
+      .filter((part) => part !== null)
+      .join(' · '),
+  );
+
+  async function saveThisSearch(title: string): Promise<void> {
+    const saved = await saveSearch({
+      title,
+      q: search.q || null,
+      example_image_id: null,
+      filter: search.filter,
+    });
+    savingSearch = false;
+    toastStore.push({
+      kind: 'success',
+      text: `Saved search "${saved.title}" saved`,
+      ttl_ms: 8000,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void deleteSmartAlbum(saved.smart_album_id).then(
+            () => toastStore.info('Saved search removed'),
+            (e: unknown) => toastStore.error(apiErrorText(e)),
+          ),
+      },
+    });
+  }
 
   // Only the address starts a read; what the reads themselves touch must not restart them.
   $effect(() => {
@@ -182,6 +233,11 @@
     go(withFilter(toggleFacet(search.filter, field, value)));
   }
 
+  function applyRule(rule: LibraryRule): void {
+    groupOpen = false;
+    go(withFilter({ ...search.filter, rule: JSON.stringify(rule) }));
+  }
+
   $effect(() => list.listen());
 
   // Back from the viewer: read on until the photo it was left on is in the list, then scroll to it.
@@ -198,6 +254,15 @@
   });
 </script>
 
+{#snippet before()}
+  <BrowseFilters
+    filter={search.filter}
+    {colours}
+    onchange={(next) => go(withFilter(next))}
+    ongroup={() => (groupOpen = true)}
+  />
+{/snippet}
+
 <div
   class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
   data-testid="search-screen"
@@ -210,6 +275,16 @@
         : undefined}
     >
       {#snippet actions()}
+        <Button
+          icon="saved-search"
+          disabled={!searching}
+          title={searching ? undefined : 'Search for something first'}
+          aria-haspopup="dialog"
+          data-testid="save-search"
+          onclick={() => (savingSearch = true)}
+        >
+          Save this search
+        </Button>
         <Button
           icon="funnel"
           class="md:hidden"
@@ -323,6 +398,7 @@
         filter={search.filter}
         {ontoggle}
         onretry={() => void facets.show(search.filter)}
+        {before}
       />
     </aside>
   </div>
@@ -338,6 +414,7 @@
         filter={search.filter}
         {ontoggle}
         onretry={() => void facets.show(search.filter)}
+        {before}
       />
       <div
         class="sticky bottom-0 mt-auto flex gap-2 border-t border-line bg-surface-1 p-3"
@@ -362,4 +439,24 @@
       </div>
     </div>
   </Drawer>
+{/if}
+
+{#if savingSearch}
+  <SaveSearchDialog
+    summary={savedSummary}
+    onsave={saveThisSearch}
+    onclose={() => (savingSearch = false)}
+  />
+{/if}
+
+{#if groupOpen}
+  <GroupedFilterDialog
+    current={search.filter.rule}
+    onapply={applyRule}
+    onremove={() => {
+      groupOpen = false;
+      go(withFilter({ ...search.filter, rule: null }));
+    }}
+    onclose={() => (groupOpen = false)}
+  />
 {/if}

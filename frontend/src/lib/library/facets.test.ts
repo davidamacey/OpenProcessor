@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import {
+  type LabelOf,
   applySuggestion,
   filterTerms,
   isFacetOn,
@@ -109,5 +110,57 @@ describe('a facet value as a library filter term', () => {
     });
     expect(picked.class_name).toEqual(['tree']);
     expect(picked.text).toBe('stop');
+  });
+});
+
+describe('the chips of the browse terms', () => {
+  const term = (filter: Partial<typeof NO_FILTER>, labelOf: LabelOf = () => undefined) =>
+    filterTerms({ ...NO_FILTER, ...filter }, labelOf);
+
+  it('names a folder by its path and takes it out again', () => {
+    const [t] = term({ folder: 'source/nas/2019' });
+    expect(termText(t!)).toBe('Folder: source/nas/2019');
+    expect(t!.without.folder).toBeNull();
+  });
+
+  it('names a colour by its served label, one chip per colour', () => {
+    const terms = term({ colour: ['red', 'blue'] }, (f, v) =>
+      f === 'colour'
+        ? ({ red: 'Red', blue: 'Blue' } as Record<string, string>)[v]
+        : undefined,
+    );
+    expect(terms.map(termText)).toEqual(['Colour: Red', 'Colour: Blue']);
+    expect(terms[0]!.without.colour).toEqual(['blue']);
+    expect(terms[1]!.without.colour).toEqual(['red']);
+  });
+
+  it('says a file size as at least, at most or a range, in bytes units', () => {
+    expect(termText(term({ size_min_bytes: 1048576 })[0]!)).toBe(
+      'File size: at least 1.0 MB',
+    );
+    expect(termText(term({ size_max_bytes: 5242880 })[0]!)).toBe(
+      'File size: at most 5.0 MB',
+    );
+    const both = term({ size_min_bytes: 1048576, size_max_bytes: 5242880 })[0]!;
+    expect(termText(both)).toBe('File size: 1.0 MB to 5.0 MB');
+    expect(both.without.size_min_bytes).toBeNull();
+    expect(both.without.size_max_bytes).toBeNull();
+  });
+
+  it('shows a grouped filter as one chip that takes it out', () => {
+    const [t] = term({ rule: '{"match":"all","rules":[]}' });
+    expect(termText(t!)).toBe('Grouped filter');
+    expect(t!.without.rule).toBeNull();
+  });
+
+  it('shows dates that are not a whole year as a range chip', () => {
+    const [t] = term({ taken_from: '2019-06-01', taken_to: '2019-06-30' });
+    // The browser's date format puts a thin space round the dash.
+    expect(termText(t!).replace(/\s/g, ' ')).toBe('Dates: Jun 1 – 30, 2019');
+    expect(t!.without.taken_from).toBeNull();
+    expect(t!.without.taken_to).toBeNull();
+    expect(
+      term({ taken_from: '2019-01-01', taken_to: '2019-12-31' }).map(termText),
+    ).toEqual(['Year: 2019']);
   });
 });

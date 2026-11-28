@@ -4,6 +4,7 @@
  * are the generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
+import type { Zoom } from '$lib/library/timelineZoom';
 import type {
   AnnotationsRequest,
   ByContentResponse,
@@ -31,7 +32,7 @@ export function getLibrarySummary(signal?: AbortSignal): Promise<LibrarySummary>
 
 /** `GET {L}/timeline/buckets`: every month of the filtered library with its photo count. */
 export function getTimelineBuckets(
-  query: LibraryFilter & { granularity: 'month' },
+  query: LibraryFilter & { granularity: Zoom },
   signal?: AbortSignal,
 ): Promise<TimelineBuckets> {
   return apiFetch<TimelineBuckets>(
@@ -61,7 +62,7 @@ export function getTimelinePhotos(
 /** `GET {L}/timeline/locate`: the month a photo sits in, in the list `filter` names (404 when
  *  the list leaves it out). */
 export function getTimelineLocate(
-  query: LibraryFilter & { image_id: string; granularity: 'month' },
+  query: LibraryFilter & { image_id: string; granularity: Zoom },
   signal?: AbortSignal,
 ): Promise<TimelineLocate> {
   return apiFetch<TimelineLocate>(

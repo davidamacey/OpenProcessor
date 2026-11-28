@@ -215,6 +215,7 @@
     />
     {#key smartAlbumId}
       <SmartAlbumEditor
+        presetId={isNew ? page.url.searchParams.get('preset') : null}
         smartAlbum={album ?? undefined}
         oncancel={() =>
           void goto(resolve((isNew ? listHref : pageOf(smartAlbumId)) as '/'))}

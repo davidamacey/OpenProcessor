@@ -4,7 +4,7 @@
  * what they are. Reading and writing are inverses.
  */
 import type { LibraryFilter } from '$contracts/ts/libraryWire';
-import { filterOf, libraryHref } from '$lib/library/libraryUrl';
+import { filterOf, libraryHref, writeBrowseTerms } from '$lib/library/libraryUrl';
 
 export interface SearchState {
   q: string;
@@ -21,20 +21,11 @@ const LISTS = [
   ['person', 'person'],
 ] as const;
 
-function bboxOf(raw: string | null): number[] | null {
-  if (!raw) return null;
-  const parts = raw.split(',').map((p) => Number(p));
-  return parts.length === 4 && parts.every(Number.isFinite) ? parts : null;
-}
-
 /** The words and the filter an address carries; nothing narrowed without any. */
 export function searchStateOf(url: SearchUrl): SearchState {
   const params = url.searchParams;
   const filter: LibraryFilter = {
     ...filterOf(url),
-    taken_from: params.get('from'),
-    taken_to: params.get('to'),
-    geo_bbox: bboxOf(params.get('bbox')),
     text: params.get('text'),
     album: params.get('album'),
   };
@@ -59,6 +50,7 @@ export function searchQueryOf(state: SearchState): string {
   if (filter.text) params.set('text', filter.text);
   if (filter.album) params.set('album', filter.album);
   if (filter.geo_bbox) params.set('bbox', filter.geo_bbox.join(','));
+  writeBrowseTerms(params, filter);
   return params.toString();
 }
 
