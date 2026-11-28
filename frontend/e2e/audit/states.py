@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import browse_views
 import calendar_views
 import confirm_views
 import exclusions_views
@@ -1425,6 +1426,7 @@ def all_views() -> list[View]:
         + today_views.build()
         + people_settings_views.build()
         + stacks_views.build()
+        + browse_views.build()
     )
 
 

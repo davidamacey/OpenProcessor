@@ -164,9 +164,13 @@
               onpointermove={() => (marked = i)}
             >
               <Icon name={command.icon} size={16} class="shrink-0 text-fg-3" />
-              <span class="min-w-0 flex-1 truncate">{command.label}</span>
+              <span class="min-w-0 flex-1 truncate" title={command.label}>
+                {command.label}
+              </span>
               {#if command.hint}
-                <span class="max-w-48 truncate text-meta text-fg-2">{command.hint}</span>
+                <span class="max-w-48 truncate text-meta text-fg-2" title={command.hint}>
+                  {command.hint}
+                </span>
               {/if}
             </button>
           </li>

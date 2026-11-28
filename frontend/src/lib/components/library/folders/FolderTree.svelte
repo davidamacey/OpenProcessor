@@ -33,12 +33,12 @@
       />
       {#if node.has_children}
         <a
-          class="min-w-0 flex-1 truncate text-body font-medium text-fg-1 hover:underline"
+          class="flex min-h-6 min-w-0 flex-1 items-center text-body font-medium text-fg-1 hover:underline touch:min-h-11"
           href={resolve(foldersHref(node.path) as '/')}
           title="Open {node.name}"
           data-testid="folder-open"
         >
-          {node.name}
+          <span class="truncate">{node.name}</span>
         </a>
       {:else}
         <span
