@@ -3,8 +3,10 @@
 A hold is a deployment-wide row (:mod:`src.db.repos.queue_controls`); the worker's claim and the reaper
 obey it, so a message already sent to the broker is held too. Celery's worker remote control
 (``cancel_consumer``, ``add_consumer``) is not used: the job table is the queue's truth and the broker only
-carries job ids (https://docs.celeryq.dev/en/stable/userguide/workers.html). A job that is running when its
-queue is held finishes what it started.
+carries job ids (https://docs.celeryq.dev/en/stable/userguide/workers.html). A job of a pausable kind that is
+running when its queue is held is asked to pause at its next step, with the reason ``queue_paused``; the
+reaper puts it back in the queue when the queue runs again (a job a person paused has the reason ``user`` and
+stays paused). A running job of any other kind finishes what it started.
 """
 
 from __future__ import annotations
@@ -13,7 +15,9 @@ import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.config.job_kinds import KINDS
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
+    job_events,
     jobs as jobs_repo,
     jobs_reaper,
     library_stage_runs as stage_repo,
@@ -24,6 +28,7 @@ from src.domain import job_states as js
 from src.domain.queue_words import (
     COUNT_LABELS,
     COUNT_OF_STATUS,
+    EXEMPT_KINDS,
     PAUSABLE_QUEUES,
     QUEUE_LABELS,
     QUEUES_SENTENCE,
@@ -33,7 +38,8 @@ from src.domain.queue_words import (
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import Queues, QueueStage, QueueState
-from src.services.jobs.service import start_job
+from src.services.jobs.blockers import QUEUE_PAUSED
+from src.services.jobs.service import pause_job, start_job
 from src.services.rejections import rejection
 
 
@@ -41,6 +47,7 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 REQUESTER = 'api'
 CLEAR_BATCHES = 50
@@ -108,27 +115,61 @@ async def read_queues(
     )
 
 
+def _emit_all(session: Session, rows: list[jobs_repo.JobRow]) -> None:
+    for row in rows:
+        job_events.emit_state(session, row)
+
+
+async def _ask_to_pause(session: AsyncSession, running: list[repo.RunningJob]) -> tuple[int, int]:
+    """Ask each running job of a pausable kind to pause at its next step; ``(asked, finishing)``.
+
+    ``finishing`` counts the running jobs that are not asked (another kind, an erasure, one being
+    cancelled). A job that finished between the read and the ask refuses (409) and is in neither.
+    """
+    asked = finishing = 0
+    for job in running:
+        if job.status != js.RUNNING or not KINDS[job.kind].pausable or job.kind in EXEMPT_KINDS:
+            finishing += 1
+            continue
+        try:
+            await pause_job(session, job.id, job.project_id, reason=QUEUE_PAUSED)
+        except RequestRejectedError:
+            continue
+        asked += 1
+    return asked, finishing
+
+
 async def pause_queue(session: AsyncSession, project: uuid.UUID, queue: str) -> Queues:
-    """Hold the queue for every library; idempotent. Running jobs finish; the answer counts them."""
+    """Hold the queue for every library; idempotent. Running jobs of a pausable kind are asked to pause at
+    their next step; the others finish, and the answer counts both."""
     _require_pausable(queue)
     async with deployment_tx(session, 'hold a queue for every library'):
         await session.run_sync(lambda s: repo.pause(s, queue, REQUESTER))
-        running = await session.run_sync(lambda s: repo.running_count(s, queue))
-    label = QUEUE_LABELS[queue]
-    sentence = f'{label} is paused for every library on this server.'
-    if running:
-        noun = 'job that is' if running == 1 else 'jobs that are'
-        sentence += f' {running} {noun} running now will finish what they started.'
+        running = await session.run_sync(lambda s: repo.running_jobs(s, queue))
+    asked, finishing = await _ask_to_pause(session, running)
+    sentence = f'{QUEUE_LABELS[queue]} is paused for every library on this server.'
+    if asked:
+        who = 'running job will pause at its' if asked == 1 else 'running jobs will pause at their'
+        sentence += f' {asked} {who} next step.'
+    if finishing:
+        noun = 'job that is' if finishing == 1 else 'jobs that are'
+        sentence += f' {finishing} {noun} running now will finish what they started.'
     return await read_queues(session, project, sentence)
 
 
 async def resume_queue(session: AsyncSession, project: uuid.UUID, queue: str) -> Queues:
-    """Release the queue; its waiting jobs start their wait again and the reaper sends them within a tick."""
+    """Release the queue; its waiting jobs start their wait again and the reaper sends them within a tick.
+
+    A job the hold asked to pause that has not paused yet keeps running; one that paused is put back in the
+    queue by the reaper (rule h). A job a person paused stays paused.
+    """
     _require_pausable(queue)
     async with deployment_tx(session, 'release a queue for every library'):
         released = await session.run_sync(lambda s: repo.resume(s, queue))
         if released:
             await session.run_sync(lambda s: repo.restart_waits(s, queue))
+            asks = await session.run_sync(lambda s: jobs_reaper.clear_queue_pause_asks(s, queue))
+            await session.run_sync(_emit_all, asks)
     return await read_queues(session, project, f'{QUEUE_LABELS[queue]} is running again.')
 
 

@@ -16,7 +16,7 @@ c     ``queued`` with no recent dispatch and no marker: send the message again (
 d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``; not a held queue's)
 f     retention
 g     expired stream-worker claims
-h     a system pause whose cause is gone: requeue
+h     a system pause (project, VLM, held queue) whose cause is gone: requeue
 ====  =========================================================================================
 """
 
@@ -238,6 +238,8 @@ class Reaper:
                     ready = job.project_id is None or not blockers.project_is_paused(
                         s, job.project_id
                     )
+                elif job.pause_reason == blockers.QUEUE_PAUSED:
+                    ready = not blockers.queue_is_held(s, job)
                 else:
                     if vlm_ok is None:
                         vlm_ok = self._vlm_available(s)

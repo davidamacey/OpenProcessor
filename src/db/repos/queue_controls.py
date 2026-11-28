@@ -107,13 +107,24 @@ def job_counts(
     return {(r.kind, r.status): int(r.n) for r in rows}
 
 
-def running_count(session: Session, queue: str) -> int:
+RUNNING_CAP = 1000
+"""Most running jobs one hold reads; a queue runs as many jobs as it has workers, far fewer."""
+
+_RUNNING = text(
+    'SELECT id, project_id, kind, status FROM jobs '
+    "WHERE queue = :queue AND status IN ('running', 'cancelling') ORDER BY queued_at LIMIT :cap"
+)
+
+
+@dataclass(frozen=True)
+class RunningJob:
+    id: uuid.UUID
+    project_id: uuid.UUID | None
+    kind: str
+    status: str
+
+
+def running_jobs(session: Session, queue: str) -> list[RunningJob]:
     """Jobs of the queue that run now, in every project (``ix_jobs_live``); deployment scope."""
-    return int(
-        session.execute(
-            text(
-                "SELECT count(*) FROM jobs WHERE queue = :queue AND status IN ('running', 'cancelling')"
-            ),
-            {'queue': queue},
-        ).scalar_one()
-    )
+    rows = session.execute(_RUNNING, {'queue': queue, 'cap': RUNNING_CAP})
+    return [RunningJob(r.id, r.project_id, r.kind, r.status) for r in rows]

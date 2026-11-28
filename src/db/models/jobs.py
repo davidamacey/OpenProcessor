@@ -23,7 +23,14 @@ from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain import job_states
 
 
-PAUSE_REASONS = ('user', 'audit', 'budget', 'project_paused', 'vlm_unavailable')
+PAUSE_REASONS = (
+    'user',
+    'audit',
+    'budget',
+    'project_paused',
+    'vlm_unavailable',
+    'queue_paused',
+)
 ATTEMPT_OUTCOMES = (
     'completed',
     'completed_with_errors',

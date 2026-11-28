@@ -93918,7 +93918,7 @@
     },
     "/curation/projects/{project}/library/queues/{queue}/pause": {
       "post": {
-        "description": "Hold the queue for every library on this server; running jobs finish. Idempotent. 404\n`not_found` for a queue that cannot be held.",
+        "description": "Hold the queue for every library on this server. A running job of a pausable kind is asked to pause at its\nnext step and comes back when the queue is resumed; any other running job finishes. Idempotent. 404\n`not_found` for a queue that cannot be held.",
         "operationId": "pause_library_queue_curation_projects__project__library_queues__queue__pause_post",
         "parameters": [
           {

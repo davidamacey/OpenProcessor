@@ -55,8 +55,8 @@ COUNT_OF_STATUS: Final[dict[str, str]] = {
 
 PAUSED_REFUSAL: Final = 'This work is paused. Resume the queue first.'
 QUEUES_SENTENCE: Final = (
-    'A pause holds a queue for every library on this server. Work that has started finishes, and '
-    'erasing photos is never held.'
+    'A pause holds a queue for every library on this server. Work that can pause stops at its next step, '
+    'other work that has started finishes, and erasing photos is never held.'
 )
 
 

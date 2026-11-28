@@ -35,7 +35,8 @@ async def get_library_queues(session: DbSessionDep) -> Queues:
     '/library/queues/{queue}/pause', response_model=Queues, tags=[TAG], dependencies=LIBRARY
 )
 async def pause_library_queue(session: DbSessionDep, queue: str) -> Queues:
-    """Hold the queue for every library on this server; running jobs finish. Idempotent. 404
+    """Hold the queue for every library on this server. A running job of a pausable kind is asked to pause at its
+    next step and comes back when the queue is resumed; any other running job finishes. Idempotent. 404
     `not_found` for a queue that cannot be held."""
     return await queue_controls.pause_queue(session, current_project_id(), queue)
 

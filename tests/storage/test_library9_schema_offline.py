@@ -138,8 +138,13 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     from src.db.models.analysis import ANALYSER_KINDS
     from src.db.models.config import CONFIG_KINDS
+    from src.db.models.jobs import PAUSE_REASONS
 
-    models = {'analysers': ANALYSER_KINDS, 'config_documents': CONFIG_KINDS}
+    models = {
+        'analysers': ANALYSER_KINDS,
+        'config_documents': CONFIG_KINDS,
+        'jobs': PAUSE_REASONS,
+    }
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
     assert models[table] == expected

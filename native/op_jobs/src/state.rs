@@ -139,6 +139,8 @@ pub enum PauseReason {
     ProjectPaused,
     /// The VLM is not available; the reaper resumes the job when it is.
     VlmUnavailable,
+    /// The job's queue is held; the reaper resumes the job when the queue runs again.
+    QueuePaused,
 }
 
 impl PauseReason {
@@ -151,6 +153,7 @@ impl PauseReason {
             Self::Budget => "budget",
             Self::ProjectPaused => "project_paused",
             Self::VlmUnavailable => "vlm_unavailable",
+            Self::QueuePaused => "queue_paused",
         }
     }
 
@@ -163,6 +166,7 @@ impl PauseReason {
             Self::Budget,
             Self::ProjectPaused,
             Self::VlmUnavailable,
+            Self::QueuePaused,
         ]
         .into_iter()
         .find(|r| r.as_str() == text)
@@ -292,6 +296,7 @@ mod tests {
             PauseReason::Budget,
             PauseReason::ProjectPaused,
             PauseReason::VlmUnavailable,
+            PauseReason::QueuePaused,
         ]
         .map(PauseReason::as_str)
         .to_vec();

@@ -1553,7 +1553,8 @@
     "audit",
     "budget",
     "project_paused",
-    "vlm_unavailable"
+    "vlm_unavailable",
+    "queue_paused"
   ],
   "queues": [
     "jobs",

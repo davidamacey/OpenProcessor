@@ -1351,7 +1351,7 @@ queues, the word for each count and the stages that can run again.
 
 - A pause holds a queue for every library on the server, because the server is one machine. `POST .../library/queues/{queue}/pause`
   and `.../resume` change it and answer the same view; both are safe to repeat.
-- Work that has started finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
+- Work that has started and can pause is asked to pause at its next step (the reaper puts it back in the queue when you resume; a job you paused yourself stays paused); other running work finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
   a job sent to the broker before the pause is acknowledged without running, and the reaper neither sends it again nor fails it
   for waiting. Resuming starts the waiting time again and the reaper sends the jobs within one tick.
 - Erasing photos is never held: the trash, an expiry and a person's erase request run while the queue is paused.

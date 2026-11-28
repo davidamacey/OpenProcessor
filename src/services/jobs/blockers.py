@@ -1,7 +1,7 @@
 """Reasons a job may not be resumed, and when the reaper may resume a system pause for it.
 
 A held queue (``queue_controls``) refuses a person's resume of a job of that queue: the claim would hold
-the job again. A project pause stops its jobs until the project resumes (``projects.paused_at``); a job paused
+the job again, and the reaper puts a job the hold paused back in the queue once the queue runs (rule h). A project pause stops its jobs until the project resumes (``projects.paused_at``); a job paused
 because the VLM was taken for training waits until ``deployment_settings('vlm_paused_for_training')``
 holds no claim and no model swap (:mod:`src.domain.gpu_arbiter_state`) and a VLM endpoint answers its latest probe (02b section 4, rule h).
 """
@@ -62,6 +62,11 @@ async def vlm_ready() -> bool:
         return await session.run_sync(vlm_available)
 
 
+def queue_is_held(session: Session, job: JobRow) -> bool:
+    """The job's queue is held for it: a held queue stops every kind but the exempt ones."""
+    return job.kind not in EXEMPT_KINDS and queue_controls.is_paused(session, job.queue)
+
+
 def resume_blocker(session: Session, job: JobRow, *, vlm_ok: bool) -> str | None:
     """The reason a person's resume is refused right now, or ``None``.
 
@@ -69,7 +74,7 @@ def resume_blocker(session: Session, job: JobRow, *, vlm_ok: bool) -> str | None
     """
     if job.project_id is not None and project_is_paused(session, job.project_id):
         return PROJECT_PAUSED
-    if job.kind not in EXEMPT_KINDS and queue_controls.is_paused(session, job.queue):
+    if queue_is_held(session, job):
         return QUEUE_PAUSED
     if job.pause_reason == VLM_UNAVAILABLE and not vlm_ok:
         return VLM_UNAVAILABLE

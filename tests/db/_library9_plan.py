@@ -107,6 +107,9 @@ CLOSED_LISTS = {
         'culling_profile', 'memories_profile', 'meaning_set', 'memories_ranking',
         'library_automation',
     ),
+    ('jobs', 'ck_jobs_pause_reason'): (
+        'user', 'audit', 'budget', 'project_paused', 'vlm_unavailable', 'queue_paused',
+    ),
 }  # fmt: skip
 
 # the closed lists as the revisions before 0031 left them (the downgrade restores them)
@@ -115,6 +118,7 @@ PREVIOUS_LISTS = {
     ('config_documents', 'ck_config_documents_kind'): CLOSED_LISTS[
         'config_documents', 'ck_config_documents_kind'
     ][:-1],
+    ('jobs', 'ck_jobs_pause_reason'): CLOSED_LISTS['jobs', 'ck_jobs_pause_reason'][:-1],
 }
 
 # closed lists written beside a new column or inside a new table: (table, check name) -> the values
