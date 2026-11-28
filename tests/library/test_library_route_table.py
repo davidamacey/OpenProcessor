@@ -9,6 +9,7 @@ line here.
 
 from __future__ import annotations
 
+import datetime as dt
 import inspect
 import sys
 import typing
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.queries.library_filter import LibraryScope
+from src.db.repos import library_event_reads
 from src.services.library import query
 
 
@@ -79,6 +81,21 @@ async def test_every_library_list_route_builds_through_query_build(
     monkeypatch.setattr(query, 'build', probe)
     monkeypatch.setattr(
         query, 'library_scope', AsyncMock(return_value=LibraryScope(project_id=PROJECT))
+    )
+    # the event's photos route answers 404 for an unknown event before it builds the list
+    monkeypatch.setattr(
+        library_event_reads,
+        'event_row',
+        AsyncMock(
+            return_value=library_event_reads.EventRow(
+                1,
+                PROJECT,
+                'event',
+                dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+                dt.datetime(2026, 1, 2, tzinfo=dt.UTC),
+                None,
+            )
+        ),
     )
     module = sys.modules[route.endpoint.__module__]
     if hasattr(module, 'current_project_id'):
