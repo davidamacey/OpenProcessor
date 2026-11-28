@@ -74,6 +74,14 @@ describe('VlmRunPicker', () => {
     expect(q('vlm-run-picker')).toBeNull();
   });
 
+  it('stacked puts the label above the select, as a form field has it', () => {
+    strategiesStore.methods = parseMethodsResponse(WIRE);
+    render({ vlm: null, acknowledgeExternal: false, stacked: true, onchange: vi.fn() });
+    expect(target.querySelector('label')!.className).toContain('flex-col');
+    render({ vlm: null, acknowledgeExternal: false, onchange: vi.fn() });
+    expect(target.querySelector('label')!.className).not.toContain('flex-col');
+  });
+
   it('lists Project default first, then the served entries with their status label', () => {
     strategiesStore.methods = parseMethodsResponse(WIRE);
     render({ vlm: null, acknowledgeExternal: false, onchange: vi.fn() });

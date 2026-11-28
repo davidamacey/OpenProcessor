@@ -633,7 +633,7 @@ def test_rollback_and_turn_off_from_the_list(stub, page, app_url):
         deactivations
     )
     expect(page.get_by_test_id('active-ref')).to_have_text(
-        'off: region detection is off', timeout=ACTION_TIMEOUT_MS
+        'Region detection is off', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('active-deactivate')).to_have_count(0)
 

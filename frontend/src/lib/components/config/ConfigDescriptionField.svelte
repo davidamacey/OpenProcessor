@@ -10,13 +10,17 @@
   }
 
   let { ed }: Props = $props();
+  const text = $derived(
+    ed.viewing ? (ed.viewing.description ?? '') : ed.draftDescription,
+  );
 </script>
 
 <label class="flex flex-col gap-1 text-meta text-fg-2">
   Description
   <input
     class="input input-sm text-body"
-    value={ed.viewing ? (ed.viewing.description ?? '') : ed.draftDescription}
+    value={text}
+    title={text || undefined}
     readonly={!ed.editable}
     oninput={(e) => ed.setDescription((e.currentTarget as HTMLInputElement).value)}
   />

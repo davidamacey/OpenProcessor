@@ -81,6 +81,7 @@
           class="btn btn-sm"
           disabled={list.impactLoading}
           data-testid="impact-open"
+          title="How many items each profile revision made, and which items a profile change never touches."
           onclick={() => void list.loadImpact()}
           >{list.impact ? 'Refresh impact' : 'Show impact'}</button
         >
