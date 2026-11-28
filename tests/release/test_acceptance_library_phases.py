@@ -490,3 +490,16 @@ def test_a_symlinked_photo_is_uploaded(fake, tmp_path):
     assert by_name(data)['library_ingest']['status'] == 'pass', proc.stdout
     assert f.count('POST', f'{L}/ingest/upload') == 1
     assert 'uploaded 3 images' in json.dumps(by_name(data)['library_ingest']['evidence'])
+
+
+def test_teardown_waits_for_every_extra_project_to_go(fake, tmp_path, images):
+    routes = _library_routes()
+    routes[('DELETE', L)] = (202, {'project': {'slug': LIB, 'status': 'deleting'}, 'job_id': 'pd'})
+    f = fake(routes)  # the library keeps resolving: its delete job never finishes
+    _proc, data = run(
+        f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images),
+        extra_env={'ACC_GONE_S': '1'},
+    )  # fmt: skip
+    ph = by_name(data)['teardown']
+    assert ph['status'] == 'fail', ph
+    assert f'project {LIB} still resolves after 1s' in ph['message'], ph
