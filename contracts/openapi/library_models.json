@@ -22793,6 +22793,8 @@
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
+            "reason": "near_copy",
+            "reason_label": "Near copies",
             "revision": 1,
             "top_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "top_source": "auto"
@@ -22809,6 +22811,22 @@
             },
             "title": "Members",
             "type": "array"
+          },
+          "reason": {
+            "default": "near_copy",
+            "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original (its top is the original).",
+            "enum": [
+              "near_copy",
+              "edited_copy"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "default": "Near copies",
+            "description": "Served: the words for `reason`.",
+            "title": "Reason Label",
+            "type": "string"
           },
           "revision": {
             "description": "Pass as `expected_revision` when the top is changed.",
@@ -22833,6 +22851,8 @@
           "members",
           "top_image_id",
           "top_source",
+          "reason",
+          "reason_label",
           "revision"
         ],
         "title": "Stack",
@@ -23080,6 +23100,8 @@
         "examples": [
           {
             "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
+            "reason": "near_copy",
+            "reason_label": "Near copies",
             "size": 5,
             "top": {
               "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
@@ -23106,6 +23128,22 @@
             "title": "Group Id",
             "type": "string"
           },
+          "reason": {
+            "default": "near_copy",
+            "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original.",
+            "enum": [
+              "near_copy",
+              "edited_copy"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "default": "Near copies",
+            "description": "Served: the words for `reason`.",
+            "title": "Reason Label",
+            "type": "string"
+          },
           "size": {
             "title": "Size",
             "type": "integer"
@@ -23126,7 +23164,9 @@
           "group_id",
           "size",
           "top",
-          "top_source"
+          "top_source",
+          "reason",
+          "reason_label"
         ],
         "title": "StackSummary",
         "type": "object"
@@ -23166,6 +23206,8 @@
             "stacks": [
               {
                 "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
+                "reason": "near_copy",
+                "reason_label": "Near copies",
                 "size": 5,
                 "top": {
                   "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",

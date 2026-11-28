@@ -2506,6 +2506,8 @@ export interface Stack {
   members: StackMember[];
   top_image_id: string;
   top_source: string;
+  reason: string;
+  reason_label: string;
   revision: number;
 }
 
@@ -2541,6 +2543,8 @@ export interface StackSummary {
   size: number;
   top: PhotoTile;
   top_source: string;
+  reason: string;
+  reason_label: string;
 }
 
 export interface StackTopRequest {

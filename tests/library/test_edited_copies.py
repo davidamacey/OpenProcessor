@@ -372,3 +372,60 @@ async def test_a_group_written_with_a_reason_is_read_back_with_it(
     async with _env(pass_world).scope() as session:
         groups = await load_groups(session, _current_run(pass_world), 'dedup')
     assert sorted(g.reason for g in groups) == ['edited_copy', 'edited_copy']
+
+
+# --- the stack answer ----------------------------------------------------------------------------------
+
+
+def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
+    from typing import get_args
+
+    from src.db.models.near_dup import STACK_REASONS
+    from src.domain.stack_words import REASON_LABELS, reason_label
+    from src.schemas.curation.library_curate import StackReason
+
+    assert set(get_args(StackReason)) == set(STACK_REASONS) == set(REASON_LABELS)
+    assert reason_label('edited_copy') == 'Edited copy'
+    with pytest.raises(KeyError):
+        reason_label('burst')
+
+
+def test_the_stack_reason_check_and_the_rule_agree() -> None:
+    from src.db.models.near_dup import STACK_REASONS
+
+    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_edited_stack_is_served_with_its_reason_and_the_original_on_top(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.schemas.curation.library_curate import StacksQuery
+    from src.services.library import stacks
+
+    await _run_pass(pass_world)
+    project, ids, keys = pass_world['project'], pass_world['ids'], pass_world['keys']
+    async with async_session_factory()() as session:
+        listed = await stacks.list_stacks(session, project, StacksQuery())
+        assert {s.reason for s in listed.stacks} == {'edited_copy'}
+        assert {s.reason_label for s in listed.stacks} == {'Edited copy'}
+        by_top = {s.top.image_id: s.group_id for s in listed.stacks}
+        assert set(by_top) == {ids[keys[0]], ids[keys[3]]}
+        one = await stacks.get_stack(session, project, by_top[ids[keys[0]]])
+    assert (one.reason, one.top_image_id, one.top_source) == ('edited_copy', ids[keys[0]], 'auto')
+    assert one.members[0].reasons[0] == 'The unedited original'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_ranking_never_picks_a_top_for_an_edited_stack(
+    pass_world: dict[str, Any],
+) -> None:
+    from src.db.repos import library_stacks as stack_repo
+
+    await _run_pass(pass_world)
+    async with _env(pass_world).scope() as session:
+        run = _current_run(pass_world)
+        redo = await stack_repo.groups_needing_a_top(session, run, None, 100, redo=True)
+    assert redo == []
