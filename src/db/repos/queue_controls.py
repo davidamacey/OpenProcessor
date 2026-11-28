@@ -1,0 +1,119 @@
+"""The held queues of the deployment: one row per queue, ``paused_at`` set while it is held.
+
+The row is the truth of a hold. The worker's claim (:func:`src.db.repos.jobs.claim`) and the reaper's rules
+c and d read it in their own statements; this module is the writer and the reader of the queues page.
+Functions take the caller's sync session and never commit. ``queue_controls`` has no project column and no
+row-level security, so a project scope reads and writes it as the deployment scope does.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
+
+@dataclass(frozen=True)
+class QueueControl:
+    queue: str
+    paused_at: dt.datetime | None
+    paused_by: str | None
+
+
+def read_all(session: Session) -> dict[str, QueueControl]:
+    """Every row (at most one per queue, the primary key): the queues page reads the whole table."""
+    rows = session.execute(text('SELECT queue, paused_at, paused_by FROM queue_controls'))
+    return {r.queue: QueueControl(r.queue, r.paused_at, r.paused_by) for r in rows}
+
+
+def is_paused(session: Session, queue: str) -> bool:
+    return bool(
+        session.execute(
+            text(
+                'SELECT EXISTS (SELECT 1 FROM queue_controls '
+                'WHERE queue = :queue AND paused_at IS NOT NULL)'
+            ),
+            {'queue': queue},
+        ).scalar_one()
+    )
+
+
+def pause(session: Session, queue: str, by: str) -> bool:
+    """Hold the queue; false when it was held already (the first person's time and name stay)."""
+    row = session.execute(
+        text(
+            'INSERT INTO queue_controls (queue, paused_at, paused_by) VALUES (:queue, now(), :by) '
+            'ON CONFLICT (queue) DO UPDATE SET paused_at = now(), paused_by = :by '
+            'WHERE queue_controls.paused_at IS NULL RETURNING queue'
+        ),
+        {'queue': queue, 'by': by},
+    ).first()
+    return row is not None
+
+
+def resume(session: Session, queue: str) -> bool:
+    """Release the queue; false when it was not held."""
+    row = session.execute(
+        text(
+            'UPDATE queue_controls SET paused_at = NULL, paused_by = NULL '
+            'WHERE queue = :queue AND paused_at IS NOT NULL RETURNING queue'
+        ),
+        {'queue': queue},
+    ).first()
+    return row is not None
+
+
+def restart_waits(session: Session, queue: str) -> int:
+    """Start the queue wait of its queued jobs again and forget their last dispatch.
+
+    Rule d fails a job past its queue wait, and the time a queue was held is not the job's fault; rule c
+    sends a queued job whose last dispatch is old or unset and whose marker is gone, which the held
+    deliveries cleared.
+    """
+    result = session.execute(
+        text(
+            'UPDATE jobs SET queued_at = now(), last_dispatched_at = NULL, updated_at = now() '
+            "WHERE queue = :queue AND status = 'queued'"
+        ),
+        {'queue': queue},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+_COUNTS = text(
+    'SELECT kind, status, count(*) AS n FROM jobs '
+    'WHERE project_id = :project AND kind = ANY(:kinds) AND status = ANY(:statuses) '
+    'GROUP BY kind, status'
+)
+
+
+def job_counts(
+    session: Session, project: uuid.UUID, kinds: Sequence[str], statuses: Sequence[str]
+) -> dict[tuple[str, str], int]:
+    """This project's jobs of ``kinds`` in ``statuses``, counted by ``(kind, status)`` in one statement
+    (``ix_jobs_project_recent``: project, then kind)."""
+    rows = session.execute(
+        _COUNTS, {'project': project, 'kinds': sorted(kinds), 'statuses': sorted(statuses)}
+    )
+    return {(r.kind, r.status): int(r.n) for r in rows}
+
+
+def running_count(session: Session, queue: str) -> int:
+    """Jobs of the queue that run now, in every project (``ix_jobs_live``); deployment scope."""
+    return int(
+        session.execute(
+            text(
+                "SELECT count(*) FROM jobs WHERE queue = :queue AND status IN ('running', 'cancelling')"
+            ),
+            {'queue': queue},
+        ).scalar_one()
+    )

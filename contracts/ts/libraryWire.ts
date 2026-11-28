@@ -399,6 +399,10 @@ export interface CleanupMergeRequest {
   dry_run: boolean;
 }
 
+export interface ClearFailedRequest {
+  confirm_count: number;
+}
+
 export interface CollectionHit {
   kind: string;
   kind_label: string;
@@ -2170,6 +2174,7 @@ export interface QueueState {
 export interface Queues {
   queues: QueueState[];
   stages: QueueStage[];
+  count_labels: Record<string, string>;
   sentence: string;
 }
 

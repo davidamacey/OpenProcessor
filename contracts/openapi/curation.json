@@ -8236,6 +8236,27 @@
         "title": "ClassifyResult",
         "type": "object"
       },
+      "ClearFailedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",
+        "examples": [
+          {
+            "confirm_count": 2
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "minimum": 0.0,
+            "title": "Confirm Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm_count"
+        ],
+        "title": "ClearFailedRequest",
+        "type": "object"
+      },
       "CloneSettingsRequest": {
         "description": "``POST {prefix}/clone_settings`` (P3).",
         "properties": {
@@ -43224,6 +43245,195 @@
         "title": "QuantizeRequest",
         "type": "object"
       },
+      "QueueStage": {
+        "additionalProperties": false,
+        "description": "A library stage that can run again, and the job kind it starts.",
+        "examples": [
+          {
+            "job_kind": "library_places",
+            "label": "Places",
+            "n_all": 48000,
+            "n_missing": 120,
+            "scopes": [
+              "missing",
+              "all"
+            ],
+            "stage": "places"
+          }
+        ],
+        "properties": {
+          "job_kind": {
+            "title": "Job Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "n_all": {
+            "description": "The count `scope=all` would run on; confirm it. 0 where `all` is not offered.",
+            "minimum": 0.0,
+            "title": "N All",
+            "type": "integer"
+          },
+          "n_missing": {
+            "description": "The count `scope=missing` would run on.",
+            "minimum": 0.0,
+            "title": "N Missing",
+            "type": "integer"
+          },
+          "scopes": {
+            "description": "`all` is offered only where the kind takes it.",
+            "items": {
+              "enum": [
+                "missing",
+                "all"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "job_kind",
+          "scopes",
+          "n_missing",
+          "n_all"
+        ],
+        "title": "QueueStage",
+        "type": "object"
+      },
+      "QueueState": {
+        "additionalProperties": false,
+        "description": "One work queue: held or running, and this library's jobs in it by state.",
+        "examples": [
+          {
+            "counts": {
+              "failed": 0,
+              "queued": 3,
+              "running": 1
+            },
+            "label": "Library work",
+            "paused": false,
+            "queue": "library"
+          }
+        ],
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Jobs of this library in the queue, by job status.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Held for every library on this server.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "queue": {
+            "description": "The queue name the pause and resume routes take.",
+            "title": "Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "label",
+          "paused",
+          "counts"
+        ],
+        "title": "QueueState",
+        "type": "object"
+      },
+      "Queues": {
+        "additionalProperties": false,
+        "description": "``GET {L}/queues`` (also the answer of pause, resume and clear failed).",
+        "examples": [
+          {
+            "count_labels": {
+              "failed": "Failed",
+              "paused": "Paused",
+              "queued": "Waiting",
+              "running": "Running"
+            },
+            "queues": [
+              {
+                "counts": {
+                  "failed": 0,
+                  "queued": 3,
+                  "running": 1
+                },
+                "label": "Library work",
+                "paused": false,
+                "queue": "library"
+              }
+            ],
+            "sentence": "Pausing a queue holds it for every library on this server.",
+            "stages": [
+              {
+                "job_kind": "library_places",
+                "label": "Places",
+                "n_all": 48000,
+                "n_missing": 120,
+                "scopes": [
+                  "missing",
+                  "all"
+                ],
+                "stage": "places"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "count_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The word for each key of a queue's `counts`; the screen shows these, never its own.",
+            "title": "Count Labels",
+            "type": "object"
+          },
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueState"
+            },
+            "title": "Queues",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/QueueStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues",
+          "stages",
+          "count_labels",
+          "sentence"
+        ],
+        "title": "Queues",
+        "type": "object"
+      },
       "RankingPatch": {
         "additionalProperties": false,
         "description": "``PATCH {L}/memories_ranking``: `on` only from `offered`; `reset` is `off` and forgets the fit.",
@@ -56770,6 +56980,43 @@
           "stacks"
         ],
         "title": "Stacks",
+        "type": "object"
+      },
+      "StageRunRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served.",
+        "examples": [
+          {
+            "confirm_count": 48000,
+            "scope": "all"
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Count"
+          },
+          "scope": {
+            "enum": [
+              "missing",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "StageRunRequest",
         "type": "object"
       },
       "StartCampaignResponse": {
@@ -81532,6 +81779,59 @@
         ]
       }
     },
+    "/curation/projects/{project}/jobs/{job_id}/retry": {
+      "post": {
+        "description": "A failed job again, as a new job of the same kind and parameters; the failed row keeps its\nhistory. 409 `invalid_transition` for a job that did not fail, 409 `job_busy` while another job\nof its group is active, 404 `not_found` for another project's id.",
+        "operationId": "retry_project_job_curation_projects__project__jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Project Job",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
     "/curation/projects/{project}/keymap": {
       "get": {
         "operationId": "get_keymap_curation_projects__project__keymap_get",
@@ -93319,6 +93619,219 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/queues": {
+      "get": {
+        "description": "The pausable queues with this library's jobs by state, and the stages that can run again.",
+        "operationId": "get_library_queues_curation_projects__project__library_queues_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Queues",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/clear_failed": {
+      "post": {
+        "description": "Remove this library's failed jobs of the queue's kinds. 409 `confirm_mismatch` when `confirm_count`\nis not the number of failed jobs now; a failed job a run or an import still points at is kept.",
+        "operationId": "clear_library_failed_jobs_curation_projects__project__library_queues__queue__clear_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Library Failed Jobs",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/pause": {
+      "post": {
+        "description": "Hold the queue for every library on this server; running jobs finish. Idempotent. 404\n`not_found` for a queue that cannot be held.",
+        "operationId": "pause_library_queue_curation_projects__project__library_queues__queue__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Library Queue",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/resume": {
+      "post": {
+        "description": "Release the queue; its waiting jobs are sent again within one reaper tick. Idempotent.",
+        "operationId": "resume_library_queue_curation_projects__project__library_queues__queue__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Library Queue",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/renders/{render_id}": {
       "get": {
         "description": "A render with its `status`, the `encoder` that ran (`hardware` or `cpu`; null until the job starts)\nand, once `done`, the `file_url`. The rules are applied as they stand now: a render that holds a photo\nthat is no longer eligible reads `stale` with no `file_url`. 404 for a render the library does not hold.",
@@ -96592,6 +97105,69 @@
         "tags": [
           "Curation",
           "Library stacks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/stages/{stage}/run": {
+      "post": {
+        "description": "Run a stage again for the photos that miss it (`scope` `missing`). 409 `validation_failed` for a\nscope the stage does not offer (see `scopes` of `GET {L}/queues`) or while its queue is paused,\n409 `job_busy` while its job runs, 404 `not_found` for an unknown stage.",
+        "operationId": "run_library_stage_curation_projects__project__library_stages__stage__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Library Stage",
+        "tags": [
+          "Curation",
+          "Library queues"
         ]
       }
     },

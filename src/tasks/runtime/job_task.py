@@ -3,7 +3,8 @@
 ``run_job`` is what every registered job task calls with its job id. In order: read the job's
 project and kind; refuse a project that was archived or deleted while the job waited; claim the
 row in one statement (a second delivery, a cancelled, paused or finished row, or a spent retry
-budget claims nothing and is acknowledged); start the heartbeat thread; run the handler in an
+budget claims nothing and is acknowledged; so does a queued job of a held queue: its row and attempt
+count stay as they are and its dispatch marker is cleared, so the resume sends it again); start the heartbeat thread; run the handler in an
 event loop of its own; stop the heartbeat; write the one fenced terminal write. A zero-row fence
 write means the lease was lost: nothing is written.
 
@@ -132,19 +133,25 @@ def _claim(job_id: uuid.UUID) -> _Claim | None:
 
 def _after_claim(head: repo.JobHead, job: repo.JobRow) -> None:
     structlog.contextvars.bind_contextvars(project=head.project_slug, attempt=job.attempt)
+    _forget_marker(job.id)
+    wake(job.project_id)
+
+
+def _forget_marker(job_id: uuid.UUID) -> None:
     queue = hooks.queue_hooks()
     if queue is not None:
         try:
-            queue.clear_queued(str(job.id))
+            queue.clear_queued(str(job_id))
         except hooks.HookError as exc:
-            logger.warning('queued_marker_not_cleared job_id=%s error=%s', job.id, exc)
-    wake(job.project_id)
+            logger.warning('queued_marker_not_cleared job_id=%s error=%s', job_id, exc)
 
 
 def _refused(session: Session, head: repo.JobHead, result: repo.ClaimRefused) -> None:
     if result.reason == 'exhausted':
         _fail_unclaimed(session, head, 'attempts_exhausted', 'every attempt ended in a failure')
         return
+    if result.reason == 'queue_paused':
+        _forget_marker(head.id)  # the row stays queued; the resume restarts its dispatch
     logger.info(
         'claim_skipped job_id=%s reason=%s status=%s', head.id, result.reason, result.status
     )

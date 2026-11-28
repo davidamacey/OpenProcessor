@@ -12,8 +12,8 @@ message is sent. Valkey down: rules a, b, d, f, g still run; the marker of rule 
 ====  =========================================================================================
 a     lease expired: ``running -> interrupted`` (``cancelling -> cancelled``), attempt ``lost``
 b     interrupted and ``auto_resume``: requeue (a savepoint per row) or ``failed`` exhausted
-c     ``queued`` with no recent dispatch and no marker: send the message again
-d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``)
+c     ``queued`` with no recent dispatch and no marker: send the message again (not a held queue's)
+d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``; not a held queue's)
 f     retention
 g     expired stream-worker claims
 h     a system pause whose cause is gone: requeue

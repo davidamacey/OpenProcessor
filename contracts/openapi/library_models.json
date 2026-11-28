@@ -3338,6 +3338,27 @@
         "title": "CleanupMergeRequest",
         "type": "object"
       },
+      "ClearFailedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",
+        "examples": [
+          {
+            "confirm_count": 2
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "minimum": 0,
+            "title": "Confirm Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm_count"
+        ],
+        "title": "ClearFailedRequest",
+        "type": "object"
+      },
       "CollectionHit": {
         "additionalProperties": false,
         "description": "A collection (event, trip, album or memory) found by the words of its title or note.",
@@ -19649,7 +19670,7 @@
             "type": "string"
           },
           "n_all": {
-            "description": "The count `scope=all` would run on; confirm it.",
+            "description": "The count `scope=all` would run on; confirm it. 0 where `all` is not offered.",
             "minimum": 0,
             "title": "N All",
             "type": "integer"
@@ -19741,6 +19762,12 @@
         "description": "``GET {L}/queues`` (also the answer of pause, resume and clear failed).",
         "examples": [
           {
+            "count_labels": {
+              "failed": "Failed",
+              "paused": "Paused",
+              "queued": "Waiting",
+              "running": "Running"
+            },
             "queues": [
               {
                 "counts": {
@@ -19770,6 +19797,14 @@
           }
         ],
         "properties": {
+          "count_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The word for each key of a queue's `counts`; the screen shows these, never its own.",
+            "title": "Count Labels",
+            "type": "object"
+          },
           "queues": {
             "items": {
               "$ref": "#/components/schemas/QueueState"
@@ -19792,6 +19827,7 @@
         "required": [
           "queues",
           "stages",
+          "count_labels",
           "sentence"
         ],
         "title": "Queues",
