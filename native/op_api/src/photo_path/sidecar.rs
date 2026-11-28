@@ -8,6 +8,11 @@
 //! own, then put in the store (replacing an earlier export). The original is not written, and not
 //! even opened. A destination that is not under the project's sidecar folder, is not an `.xmp` file
 //! or names an original is that item's error, so the call can never write beside a source file.
+//!
+//! The second call of this file, `POST /internal/photo-path/v1/location_copy`, makes a copy of one
+//! original with its place rewritten ([`op_media::sidecar::location`]) for a zip export: `{key,
+//! destination, location}`, the destination under `projects/<project key>/derived/exports/`. The
+//! original is read, never written; the copy is kept in the store for the caller to read and remove.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -17,6 +22,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_local_file::Root;
+use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
 use op_media::sidecar::{SidecarError, TagValues, check_tags, make_xmp};
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
@@ -30,7 +36,12 @@ use crate::state::AppState;
 
 /// The route of this call.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/internal/photo-path/v1/sidecar", post(handler))
+    Router::new()
+        .route("/internal/photo-path/v1/sidecar", post(handler))
+        .route(
+            "/internal/photo-path/v1/location_copy",
+            post(location_handler),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,6 +120,31 @@ fn one_item_per_key(items: &[Item]) -> Result<(), ApiError> {
 
 /// The key of the sidecar file, when `destination` is one this project may write.
 fn destination_key(project: ProjectId, destination: &str) -> Result<StorageKey, ItemError> {
+    let key = key_under(
+        project,
+        destination,
+        "sidecars",
+        "the project's sidecar folder",
+    )?;
+    let segments: Vec<&str> = key.segments().collect();
+    let file = segments[segments.len() - 1];
+    if file.len() <= ".xmp".len() || !file.ends_with(".xmp") {
+        return Err(ItemError::new(
+            ErrorKind::BadKey,
+            "the destination does not end in .xmp",
+        ));
+    }
+    Ok(key)
+}
+
+/// The key `destination` names when it is a file under `projects/<project key>/derived/<folder>/`;
+/// an original or another project's folder is `not_allowed`.
+fn key_under(
+    project: ProjectId,
+    destination: &str,
+    folder: &str,
+    what: &str,
+) -> Result<StorageKey, ItemError> {
     let key = StorageKey::parse(destination)
         .map_err(|e| ItemError::new(ErrorKind::BadKey, e.to_string()))?;
     let segments: Vec<&str> = key.segments().collect();
@@ -117,22 +153,15 @@ fn destination_key(project: ProjectId, destination: &str) -> Result<StorageKey, 
         && segments.len() >= 4
         && segments[0] == project_segment
         && segments[1] == "derived"
-        && segments[2] == "sidecars";
+        && segments[2] == folder;
     if !inside {
         let original = key.root() != Root::Projects || segments.get(1) == Some(&"originals");
         let what = if original {
-            "the destination names an original"
+            "the destination names an original".to_owned()
         } else {
-            "the destination is not under the project's sidecar folder"
+            format!("the destination is not under {what}")
         };
         return Err(ItemError::new(ErrorKind::NotAllowed, what));
-    }
-    let file = segments[segments.len() - 1];
-    if file.len() <= ".xmp".len() || !file.ends_with(".xmp") {
-        return Err(ItemError::new(
-            ErrorKind::BadKey,
-            "the destination does not end in .xmp",
-        ));
     }
     Ok(key)
 }
@@ -198,6 +227,155 @@ async fn write_one(
             ItemError::new(
                 ErrorKind::Failed,
                 format!("the store refused the sidecar: {e}"),
+            )
+        })?;
+    Ok(Written {
+        key: key.to_string(),
+        destination: destination.to_string(),
+        size,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocationRequest {
+    project_key: i64,
+    items: Vec<LocationItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocationItem {
+    key: String,
+    destination: String,
+    location: String,
+}
+
+/// The largest copy this call keeps: the copy goes through memory into the store.
+const MAX_COPY_BYTES: u64 = 256 * 1024 * 1024;
+
+async fn location_handler(
+    State(state): State<AppState>,
+    Json(request): Json<LocationRequest>,
+) -> Result<Json<ItemResults>, ApiError> {
+    let destinations: Vec<&str> = request
+        .items
+        .iter()
+        .map(|i| i.destination.as_str())
+        .collect();
+    one_of_each("keys", request.items.iter().map(|i| i.key.as_str()))?;
+    one_of_each("destinations", destinations.iter().copied())?;
+    let project = ProjectId(request.project_key);
+    let keys: Vec<String> = request.items.iter().map(|i| i.key.clone()).collect();
+    let by_key: BTreeMap<&str, &LocationItem> =
+        request.items.iter().map(|i| (i.key.as_str(), i)).collect();
+    let (state, reads) = (&state, PoolReads::for_call(&state));
+    let (reads, by_key) = (&reads, &by_key);
+    run_items(state, Call::new("location_copy"), &keys, |key| async move {
+        let item = by_key
+            .get(key.as_str())
+            .ok_or_else(|| ItemError::new(ErrorKind::BadKey, "the key is not an item's key"))?;
+        copy_one(state, reads, project, &key, item).await
+    })
+    .await
+}
+
+fn one_of_each<'a>(field: &str, values: impl Iterator<Item = &'a str>) -> Result<(), ApiError> {
+    let mut seen = HashSet::new();
+    for (index, value) in values.enumerate() {
+        if !seen.insert(value) {
+            return Err(body_field_refusal(
+                "items",
+                Some(index),
+                format!("each of the {field} is named once per call"),
+                "value_error",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The extension of the source for the scratch copy (ExifTool picks the file type from the source;
+/// a plain, short extension keeps the name safe).
+fn copy_extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_default()
+}
+
+fn location_failure(error: &LocationError) -> ItemError {
+    match error {
+        LocationError::BadPosition => {
+            ItemError::new(ErrorKind::Failed, "the file's position is not a number")
+        }
+        LocationError::ExifTool(e) => pool_failure(e, "location copy"),
+    }
+}
+
+async fn copy_one(
+    state: &AppState,
+    reads: &PoolReads,
+    project: ProjectId,
+    key: &StorageKey,
+    item: &LocationItem,
+) -> Result<Written, ItemError> {
+    if !matches!(key.root(), Root::Source | Root::Projects) {
+        return Err(ItemError::new(
+            ErrorKind::BadKey,
+            "a copy is made of a photo of a source folder or a kept original",
+        ));
+    }
+    let choice = LocationChoice::parse(&item.location)
+        .ok_or_else(|| ItemError::new(ErrorKind::NotAllowed, "location must be coarse or drop"))?;
+    let destination = key_under(
+        project,
+        &item.destination,
+        "exports",
+        "the project's exports folder",
+    )?;
+    let source = file_of(state, key.clone()).await?;
+    let measured = source.to_path_buf();
+    let length = on_blocking(move || std::fs::metadata(measured))
+        .await?
+        .map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))?
+        .len();
+    if length > MAX_COPY_BYTES {
+        return Err(ItemError::new(
+            ErrorKind::TooLarge,
+            "the file is too large to rewrite its place",
+        ));
+    }
+    let scratch = scratch_dir().await?;
+    let out = scratch.join(format!("copy{}", copy_extension(&source)));
+    let made = reads
+        .read(async { Ok(rewrite_copy(&state.exiftool, &source, &out, choice).await) })
+        .await
+        .map_err(|e| pool_failure(&e, "location copy"))
+        .and_then(|made| made.map_err(|e| location_failure(&e)));
+    let bytes = match made {
+        Ok(()) => {
+            let made = out.clone();
+            on_blocking(move || std::fs::read(made))
+                .await
+                .and_then(|read| {
+                    read.map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))
+                })
+        }
+        Err(e) => Err(e),
+    };
+    remove_scratch(scratch).await;
+    let bytes = bytes?;
+    let size = bytes.len();
+    state
+        .derived
+        .put(&destination, Bytes::from(bytes))
+        .await
+        .map_err(|e| {
+            ItemError::new(
+                ErrorKind::Failed,
+                format!("the store refused the copy: {e}"),
             )
         })?;
     Ok(Written {
