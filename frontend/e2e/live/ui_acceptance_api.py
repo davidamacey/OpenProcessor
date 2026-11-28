@@ -441,19 +441,22 @@ def train(api: Any, prefix: str, spec: dict[str, Any], timeout_s: float) -> dict
 
 
 def promote(api: Any, prefix: str, job: str, name: str) -> str:
-    """Promote without force; on a gate refusal once more with force (as the walk does).
+    """Promote without force; on a gate refusal (a 422 or a failed promote job) once more with force, as the walk does.
 
     Returns the served Triton name.
     """
     for force in (False, True):
-        accepted = _json(
-            api.post(
-                f'{prefix}/train/promote/{job}?force={str(force).lower()}',
-                data={'triton_name': name, 'force': force, 'overwrite': True},
-            ),
-            'promote',
-            202,
+        resp = api.post(
+            f'{prefix}/train/promote/{job}?force={str(force).lower()}',
+            data={'triton_name': name, 'force': force, 'overwrite': True},
         )
+        if not force and resp.status == 422:
+            # the promote gate refuses a weak model synchronously (422 "promote gate failed")
+            refused = _json(resp, 'promote', 422)
+            if 'promote gate failed' not in json.dumps(refused):
+                raise AssertionError(f'promote: HTTP 422 that is not a gate refusal: {refused}')
+            continue
+        accepted = _json(resp, 'promote', 202)
         pid = accepted['promote_id']
 
         def ended(pid: str = pid) -> dict[str, Any] | None:
