@@ -56,7 +56,11 @@ def test_the_placeholder_fits_the_search_box_at_430(stub, page, app_url):
           const s = getComputedStyle(el);
           const c = document.createElement('canvas').getContext('2d');
           c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-          const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+          // Not clientWidth: Chromium reports an input's clientWidth as its content box, so the
+          // paddings came off twice and a placeholder that fits read as cut.
+          const edge = (a, b) => parseFloat(s[a]) + parseFloat(s[b]);
+          const room =
+            el.offsetWidth - edge('borderLeftWidth', 'borderRightWidth') - edge('paddingLeft', 'paddingRight');
           return [c.measureText(el.placeholder).width, room];
         }"""
     )
