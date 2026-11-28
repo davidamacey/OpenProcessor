@@ -155,6 +155,7 @@
     <button
       type="button"
       class="inline-flex min-h-6 shrink-0 items-center underline hover:text-fg-1"
+      aria-label="Details of {card.file_name}"
       data-testid="image-card-open"
       onclick={onopen}>Details</button
     >

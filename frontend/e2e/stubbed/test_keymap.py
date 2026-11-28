@@ -337,8 +337,8 @@ def test_keymap_rebind_persists_and_applies_live(stub, page, app_url):
         timeout=ACTION_TIMEOUT_MS
     )
 
-    # Find the Discard row, remove the default 'd' key, add 'x' instead.
-    discard_row = page.locator('tr', has_text='Discard').first
+    # The Discard group's own row (the group name is its heading): remove 'd', add 'x'.
+    discard_row = page.locator('[data-testid="group-discard"] tr').first
     discard_row.get_by_role('button', name='remove d').click()
     expect(discard_row.get_by_role('button', name='remove d')).to_have_count(
         0, timeout=ACTION_TIMEOUT_MS

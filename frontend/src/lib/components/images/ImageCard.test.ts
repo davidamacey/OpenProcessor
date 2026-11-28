@@ -122,6 +122,14 @@ describe('ImageCard', () => {
     expect(onopen).toHaveBeenCalledOnce();
   });
 
+  it('names the Details button for its photo, so a grid of them reads as different buttons', () => {
+    const card = imageCard();
+    const el = render({ card });
+    expect(
+      el.querySelector('[data-testid="image-card-open"]')!.getAttribute('aria-label'),
+    ).toBe(`Details of ${card.file_name}`);
+  });
+
   it('retries a failed thumbnail once, then shows the served source-missing badge', async () => {
     vi.useFakeTimers();
     const spy = vi.spyOn(sourceMissing, 'fetchSourceMissing').mockResolvedValue({
