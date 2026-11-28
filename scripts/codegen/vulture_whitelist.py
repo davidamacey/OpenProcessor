@@ -239,5 +239,4 @@ _.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a ch
 _.ReviewCounts  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-PP (chapter 9); entry removed by that lane
 _.PhotoFaceDrawRequest  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
 _.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
-_.SearchSaveRequest  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane
 _.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane

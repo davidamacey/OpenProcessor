@@ -4,7 +4,7 @@
 with no date last; ``GET {L}/timeline/photos`` serves one bucket (a month, a year, a day or ``undated``) page by page;
 ``GET {L}/timeline/locate`` says in which bucket a date or a photo sits and at which index;
 ``GET {L}/photos/{image_id}/neighbours`` gives the photos before and after one (up to ``reach`` each
-way, one answer) in the list it was opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, ``GET {L}/rules/presets`` the ready-made rules, and the
+way, one answer) in the list it was opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, ``GET {L}/rules/presets`` the ready-made rules, ``POST {L}/search/save`` keeps a search, and the
 ``{L}/smart_albums`` routes store, list, evaluate and preview saved rules; ``GET {L}/facets`` counts
 the photos each value of a field would leave. Every route needs a
 library project (409 ``project_not_library``) and the list routes take the library
@@ -44,6 +44,7 @@ from src.schemas.curation.library_rules import (
     RulePreview,
     RulePreviewRequest,
     RuleSchema,
+    SearchSaveRequest,
     SmartAlbum,
     SmartAlbums,
     SmartAlbumWrite,
@@ -186,6 +187,26 @@ async def get_rule_presets() -> RulePresets:
     return smart_albums.rule_presets()
 
 
+@router.post(
+    '/library/search/save',
+    response_model=SmartAlbum,
+    status_code=201,
+    responses=_RULE_INVALID,
+    tags=_SMART_TAGS,
+    dependencies=_LIBRARY,
+)
+async def post_search_save(session: DbSessionDep, body: SearchSaveRequest) -> SmartAlbum:
+    """Keep a search as a saved search: its filter and its words or example photo, run again on the
+    library's encoder when opened (`GET {L}/search?smart_album=<id>`). With neither words nor an
+    example it is a plain smart album."""
+    try:
+        return await smart_albums.save_search(session, current_project_id(), body)
+    except RuleError as exc:
+        raise _rule_invalid(exc) from exc
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+
+
 @router.get(
     '/library/smart_albums', response_model=SmartAlbums, tags=_SMART_TAGS, dependencies=_LIBRARY
 )
@@ -221,10 +242,21 @@ async def post_smart_album(session: DbSessionDep, body: SmartAlbumWrite) -> Smar
     tags=_SMART_TAGS,
     dependencies=_LIBRARY,
 )
-async def post_smart_album_preview(session: DbSessionDep, body: RulePreviewRequest) -> RulePreview:
-    """The count and first photos of an unsaved rule; writes nothing."""
+async def post_smart_album_preview(
+    request: Request, session: DbSessionDep, body: RulePreviewRequest
+) -> RulePreview:
+    """The count and first photos of an unsaved rule; writes nothing. A saved search's meaning is
+    ranked by the search route's own list."""
     try:
-        return await smart_albums.preview_rule(session, current_project_id(), body)
+        return await smart_albums.preview_rule(
+            session,
+            current_project_id(),
+            body,
+            search.TextEncoder(
+                lambda space: ready_text_tower(request, 'the library search', space),
+                search_executor(),
+            ),
+        )
     except RuleError as exc:
         raise _rule_invalid(exc) from exc
     except ValueError as exc:

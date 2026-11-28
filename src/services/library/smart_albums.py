@@ -39,11 +39,21 @@ from src.db.session import project_tx
 from src.domain import rule_presets as presets_domain
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RULE_VERSION, validate_rule
+from src.domain.library_rules import (
+    MAX_CONDITIONS,
+    MAX_DEPTH,
+    MEANING_FIELD,
+    MEANING_LIKE,
+    MEANING_MATCHES,
+    RULE_VERSION,
+    conditions_of_filter,
+    holds_meaning,
+    validate_rule,
+)
 from src.domain.library_visibility import show_less_test
 from src.domain.list_totals import TOTAL_CAP
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_organise import DEFAULT_PAGE
+from src.schemas.curation.library_organise import DEFAULT_PAGE, PhotoTile
 from src.schemas.curation.library_rules import (
     LibraryRule,
     RuleFieldSpec,
@@ -53,12 +63,14 @@ from src.schemas.curation.library_rules import (
     RuleSchema,
     SmartAlbum,
     SmartAlbums,
+    SmartAlbumWrite,
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, rule_holidays, timeline
+from src.services.library import query, rule_holidays, search, timeline
 from src.services.library.calendar.events import entry_row
 from src.services.library.tiles import tiles_for
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -68,7 +80,7 @@ if TYPE_CHECKING:
 
     from src.schemas.curation.library_calendar import CalendarEventRow
     from src.schemas.curation.library_organise import PageQuery, TimelinePhotos, TimelinePhotosQuery
-    from src.schemas.curation.library_rules import RulePreviewRequest, SmartAlbumWrite
+    from src.schemas.curation.library_rules import RulePreviewRequest, SearchSaveRequest
 
 SMART_ALBUM_PAGE_BUDGET_MS = 300
 """The budget of a page's counts and covers: the preview's budget at 500,000 photos."""
@@ -83,7 +95,8 @@ class SmartAlbumNotFoundError(LookupError):
 
 def rule_schema() -> RuleSchema:
     """The fields of ``library_rule/1`` the bound library serves, their operators and editors, where
-    the choices of each value come from (the facet of the same name), and the limits."""
+    the choices of each value come from (the facet of the same name), and the limits. A meaning search
+    is not among them: only ``POST {L}/search/save`` makes one, so a rule builder never offers it."""
     library = f'{project_api_base()}/library'
     return RuleSchema(
         version=RULE_VERSION,
@@ -96,6 +109,7 @@ def rule_schema() -> RuleSchema:
                 value_source_url=f'{library}/facets?fields={row.field}' if row.facet else None,
             )
             for row in rule_fields().values()
+            if not row.semantic
         ],
         max_depth=MAX_DEPTH,
         max_conditions=MAX_CONDITIONS,
@@ -156,26 +170,31 @@ async def counted(
         rules=[r['rule'] for r in rows if r['kind'] != 'calendar_album'],
         smart_albums=calendar_ids,
     )
+    # a saved search that holds a meaning search is ranked by the search route, not counted here
+    counted_rows = [i for i, r in enumerate(rows) if not _is_search(r)]
     branches: list[tuple[str, ...]] = []
     params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
     lessening = Binder(prefix='sl')
-    for i, row in enumerate(rows):
+    for slot, i in enumerate(counted_rows):
+        row = rows[i]
         spec = (
             query.ListSpec(LibraryFilterSpec(smart_album=str(row['smart_album_id'])))
             if row['kind'] == 'calendar_album'
             else query.ListSpec(LibraryFilterSpec(), rule=row['rule'])
         )
-        built = query.build(scope, spec, prefix=f'sa{i}p')
+        built = query.build(scope, spec, prefix=f'sa{slot}p')
         branches.append(built.where)
         params.update(built.params)
     less = show_less_test(rules_of(scope), ExclusionSql(scope, lessening))
     params.update(lessening.params)
-    lessened = [less if row['kind'] == 'calendar_album' else None for row in rows]
-    sql = smart_album_page_sql(
-        branches, ORDERS['taken'].sort, cap_param='cap_plus', lessened=lessened
-    )
-    found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
-    by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
+    lessened = [less if rows[i]['kind'] == 'calendar_album' else None for i in counted_rows]
+    found: Sequence[Any] | None = []
+    if branches:
+        sql = smart_album_page_sql(
+            branches, ORDERS['taken'].sort, cap_param='cap_plus', lessened=lessened
+        )
+        found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
+    by_row = {} if found is None else {counted_rows[int(r[0])]: (int(r[1]), r[2]) for r in found}
     events, private = await _entries_of(session, project_id, rows)
     overrides = await calendar_albums_repo.override_counts(
         session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
@@ -194,7 +213,7 @@ async def counted(
                 pinned=row['pinned'],
                 count=min(n, TOTAL_CAP),
                 count_capped=n > TOTAL_CAP,
-                count_unknown=found is None,
+                count_unknown=found is None or _is_search(row),
                 cover_url=None if cover is None else thumbnail_url(prefix, to_wire(cover)),
                 revision=int(row['revision']),
                 state=row['state'],
@@ -205,6 +224,11 @@ async def counted(
             )
         )
     return out
+
+
+def _is_search(row: Mapping[str, Any]) -> bool:
+    """A stored rule that holds a meaning search: it is opened from search and has no count here."""
+    return row['kind'] != 'calendar_album' and holds_meaning(row['rule'])
 
 
 async def _entries_of(
@@ -367,14 +391,26 @@ async def smart_album_photos(
 
 
 async def preview_rule(
-    session: AsyncSession, project_id: uuid.UUID, body: RulePreviewRequest
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    body: RulePreviewRequest,
+    encoder: search.TextEncoder,
 ) -> RulePreview:
-    """The count (by the totals rule) and the first page of photos of an unsaved rule.
+    """The count (by the totals rule) and the first page of photos of an unsaved rule. A rule that holds a
+    meaning search is previewed by the search route's own list (its count is the search's).
 
     Raises:
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
     """
     rule = await checked_rule(session, project_id, body.rule, 'saved_search')
+    if holds_meaning(rule):
+        found = await search.preview_saved(session, project_id, rule, encoder)
+        return RulePreview(
+            count=found.total,
+            count_capped=found.total_capped,
+            count_unknown=found.total_unknown,
+            photos=[PhotoTile(**t.model_dump(exclude={'score'})) for t in found.photos],
+        )
     spec = query.ListSpec(LibraryFilterSpec(), rule=rule)
     async with project_tx(session, project_id):
         scope = await query.library_scope(session, project_id, rules=[rule])
@@ -384,6 +420,46 @@ async def preview_rule(
     return RulePreview(
         count=total.n, count_capped=total.capped, count_unknown=total.unknown, photos=photos
     )
+
+
+async def save_search(
+    session: AsyncSession, project_id: uuid.UUID, body: SearchSaveRequest
+) -> SmartAlbum:
+    """Keep a search: its filter as the conditions of a rule and, when it had typed words or an example
+    photo, its ``meaning`` (``matches`` the words, ``like_photo`` the example's wire id); that is a
+    ``saved_search``. A search with neither is saved as a plain smart album. The search itself runs again
+    on open, on the library's encoder of that day.
+
+    Raises:
+        ValueError: both words and an example photo, nothing to keep, or a filter term the grammar
+            cannot say (400).
+        RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+        RequestRejectedError: the example photo is not in this library (404).
+    """
+    words = None if body.q is None or not body.q.strip() else body.q.strip()
+    if words is not None and body.example_image_id is not None:
+        msg = 'give q or example_image_id, not both'
+        raise ValueError(msg)
+    kept = [] if body.filter is None else conditions_of_filter(query.spec_of(body.filter))
+    if words is not None:
+        kept.append({'field': MEANING_FIELD, 'op': MEANING_MATCHES, 'value': words})
+    if body.example_image_id is not None:
+        async with project_tx(session, project_id):
+            if not await search.photo_present(session, project_id, body.example_image_id):
+                raise rejection(
+                    404, 'not_found', f'photo {body.example_image_id!r} is not in this library'
+                )
+        kept.append({'field': MEANING_FIELD, 'op': MEANING_LIKE, 'value': body.example_image_id})
+    if not kept:
+        msg = 'nothing to save: give words, an example photo or a filter term'
+        raise ValueError(msg)
+    is_search = words is not None or body.example_image_id is not None
+    write = SmartAlbumWrite(
+        title=body.title,
+        kind='saved_search' if is_search else 'smart_album',
+        rule=LibraryRule.model_validate({'match': 'all', 'rules': kept}),
+    )
+    return await create_smart_album(session, project_id, write)
 
 
 __all__ = [
@@ -400,6 +476,7 @@ __all__ = [
     'preview_rule',
     'rule_presets',
     'rule_schema',
+    'save_search',
     'save_smart_album',
     'smart_album_photos',
 ]

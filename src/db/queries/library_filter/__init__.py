@@ -44,7 +44,16 @@ from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
 from src.domain.library_filter import set_fields
-from src.domain.library_rules import is_forgotten, validate_rule
+from src.domain.library_rules import (
+    MEANING_FIELD,
+    MEANING_LIKE,
+    MEANING_MATCHES,
+    SAVED_SEARCH_SENTENCE,
+    holds_meaning,
+    is_forgotten,
+    validate_rule,
+)
+from src.domain.library_rules_schema import RuleFieldSpecRow
 from src.domain.library_visibility import created_clauses
 
 
@@ -53,7 +62,7 @@ if TYPE_CHECKING:
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.library_filter import LibraryFilterSpec
-    from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
+    from src.domain.library_rules_schema import FacetSpec
 
 
 class _Clauses(Protocol):
@@ -119,6 +128,14 @@ FAMILIES: dict[str, LibraryFamily] = {
 # through every family (one level: no rule field names a smart album), and ``rule`` is a rule
 # the request carries as JSON
 REGISTRY_FIELDS = frozenset({'smart_album', 'rule'})
+
+# the one rule field no family answers: a saved search's meaning search is ranked by the search route
+# and never compiled (a stored rule that holds one is refused by every reader that would compile it)
+REGISTRY_RULE_FIELDS = (
+    RuleFieldSpecRow(
+        MEANING_FIELD, 'Looks like', 'text', (MEANING_MATCHES, MEANING_LIKE), semantic=True
+    ),
+)
 
 # family -> the filter fields it will answer; the lane named beside each fills it and deletes its
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
@@ -257,7 +274,13 @@ def family_of_rule_field(field: str) -> LibraryFamily | None:
 def rule_fields() -> dict[str, RuleFieldSpecRow]:
     """Every served rule field by name, in the families' order: the schema the rule validator and
     ``GET {L}/rules/schema`` read."""
-    return {row.field: row for fam in FAMILIES.values() for row in fam.rule_fields}
+    return {
+        row.field: row
+        for row in (
+            *(r for fam in FAMILIES.values() for r in fam.rule_fields),
+            *REGISTRY_RULE_FIELDS,
+        )
+    }
 
 
 def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
@@ -266,6 +289,9 @@ def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     field, op, value = item['field'], item['op'], item['value']
     if is_forgotten(field, value):
         return 'FALSE'
+    if field == MEANING_FIELD:
+        msg = f'{field}: a meaning search is read by the search route only'
+        raise ValueError(msg)
     family = family_of_rule_field(field)
     if family is None:
         msg = f'{field}: no family serves this rule field'
@@ -346,6 +372,8 @@ def smart_album_clause(smart_album_id: str, scope: FilterScope, b: Binder) -> st
     rule = rules[smart_album_id]
     if rule is None:
         return 'FALSE'
+    if holds_meaning(rule):
+        raise ValueError(SAVED_SEARCH_SENTENCE)
     album = scope.calendar_albums.get(smart_album_id) if isinstance(scope, LibraryScope) else None
     if album is None:
         return compile_rule(rule, scope, b)
@@ -497,6 +525,7 @@ __all__ = [
     'ORDERS',
     'PENDING',
     'REGISTRY_FIELDS',
+    'REGISTRY_RULE_FIELDS',
     'FilterNotMovedError',
     'LibraryFamily',
     'LibraryScope',

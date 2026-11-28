@@ -932,6 +932,13 @@ with groups inside groups up to three levels and 50 conditions. The list keeps t
 rule. A rule that breaks the limits or names a field the library does not serve is refused with the place of the fault.
 A list can also be narrowed by file size, with a smallest and a largest size in bytes (both ends included).
 
+**Saved searches.** `POST {L}/search/save` keeps a search: its filter terms and either its typed words or the example photo it
+looked for. The album list shows it with its title and no count; opening it is `GET {L}/search?smart_album=<its id>`, which
+searches the words (or finds photos like the example) again on the library's current encoder, so a change of encoder is
+followed. If the example photo was erased the search says so and runs without it. A filter term the saved rule cannot say
+(a map box, an album, stacks or low quality, a folder, a file size, a colour, the trash and hidden lists) is refused by name
+rather than dropped.
+
 **Ready-made rules.** `GET {L}/rules/presets` lists rules a person can start an album from, each with a title, a help line
 and the rule itself (today: photos with no place, and photos taken on this day). Saving one is the ordinary smart album
 save, and its list is the same as the rule written by hand. A ready-made rule that needs a field the library does not serve is

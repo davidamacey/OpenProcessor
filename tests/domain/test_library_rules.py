@@ -89,7 +89,8 @@ def _fault(rule: Any, kind: str = 'smart_album', fields: Any = None) -> RuleErro
 
 def test_the_served_fields_are_the_table_of_the_card() -> None:
     served = {f: (r.value_kind, r.operators) for f, r in rule_fields().items()}
-    assert served == SERVED
+    # the meaning search is the registry's own row (a saved search's; no family compiles it)
+    assert served == {**SERVED, 'meaning': ('text', ('matches', 'like_photo'))}
 
 
 @pytest.mark.parametrize(

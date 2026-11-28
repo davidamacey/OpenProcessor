@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import psycopg
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,7 +127,9 @@ async def test_an_invalid_rule_answers_422_rule_invalid_with_its_path(
         'path': 'rules[1].group.rules[0].field',
     }
     with pytest.raises(HTTPException) as preview:
-        await library_timeline.post_smart_album_preview(session, RulePreviewRequest(rule=bad))
+        await library_timeline.post_smart_album_preview(
+            MagicMock(spec=Request), session, RulePreviewRequest(rule=bad)
+        )
     assert preview.value.status_code == 422
     session.execute.assert_not_called()
 

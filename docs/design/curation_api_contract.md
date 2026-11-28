@@ -2814,6 +2814,13 @@ inlines its rule.
 `LibraryFilter.rule` is a `library_rule/1` as a JSON string, so every list can combine terms with all, any and none. It is
 parsed and checked as a smart album's rule is (3 levels of groups, 50 conditions, no meaning search) and ANDed with the
 flat terms inside the one builder; a fault answers `400` with the JSON path, a string that is not a rule `422`.
+A saved search's `meaning` is a rule field only a `saved_search` may hold (one, directly in a rule that matches `all`; `422
+rule_invalid` elsewhere); it is never compiled to SQL. `GET {L}/search?smart_album=<saved search id>` runs it: its words or
+example photo are searched on the library's encoder, its other conditions are the list's `rule`, and a `rule` or filter
+of the caller is ANDed (typed words beside it are `400`). When its example photo was erased `query_echo` says so and the
+search runs without it. Every other list that is given such an id as `smart_album` answers `400` "open this saved search
+from search"; the smart album list serves it with `count_unknown` and no cover. `GET {L}/rules/schema` does not list
+`meaning`: only `POST {L}/search/save` makes one.
 `LibraryFilter.size_min_bytes` and `size_max_bytes` keep the photos whose stored file is at least and at most that many
 bytes (`photos.size_bytes`, both ends included; a minimum above the maximum is `422`).
 
@@ -2825,9 +2832,10 @@ bytes (`photos.size_bytes`, both ends included; a minimum above the maximum is `
 | GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<smart_album_id>`, `reach` 1-25, `LibraryFilter`) | `PhotoNeighbours` (`before`, `after`: ids nearest first) | `404`, `400` (an unknown context) |
 | GET | `{L}/rules/schema` | | `RuleSchema` (`library_rule/1`, the served fields with `value_kind`, operators and `value_source_url`, `max_depth` 3, `max_conditions` 50) | |
 | GET | `{L}/rules/presets` | | `RulePresets` (`presets`: `preset_id`, `title`, `help`, `rule`; a ready-made rule whose field the served schema lacks is left out; saving one is `POST {L}/smart_albums`) | |
+| POST | `{L}/search/save` | `SearchSaveRequest` (`title`, `q` or `example_image_id`, `filter`) | `201 SmartAlbum`: a `saved_search` whose rule holds the filter as conditions and a `meaning` condition (`matches` the words, `like_photo` the example photo's `image_id`); with neither words nor an example, a plain `smart_album`. The search runs again when opened, on the library's encoder of that day | `400` (words and an example together, nothing to keep, a filter term the grammar cannot say, named), `404 not_found` (the example photo), `422 rule_invalid` |
 | GET | `{L}/smart_albums` | `PageQuery` | `SmartAlbums` (oldest first; each `count`, `count_capped`, `count_unknown` and `cover_url` from one statement per page; on a timeout every row is `count_unknown` with no cover) | `400` (a cursor this list did not serve) |
 | POST | `{L}/smart_albums` | `SmartAlbumWrite` | `201 SmartAlbum` (revision 1) | `422 rule_invalid` (`detail` is a `RuleInvalidDetail` with the JSON path) |
-| POST | `{L}/smart_albums/preview` | `RulePreviewRequest` | `RulePreview` (`count` by the totals rule, `count_unknown` on a timeout, the first page of tiles); a read (`x-op-read-only`) | `422 rule_invalid` |
+| POST | `{L}/smart_albums/preview` | `RulePreviewRequest` | `RulePreview` (`count` by the totals rule, `count_unknown` on a timeout, the first page of tiles; a rule holding a `meaning` is previewed through the search route's own list); a read (`x-op-read-only`) | `422 rule_invalid` |
 | GET | `{L}/smart_albums/{smart_album_id}` | | `SmartAlbum` | `404 not_found` |
 | GET | `{L}/smart_albums/{smart_album_id}/photos` | `TimelinePhotosQuery` | `TimelinePhotos` (the timeline with the album's `smart_album` filter) | `400` (the filter names another smart album) |
 | PUT | `{L}/smart_albums/{smart_album_id}` | `SmartAlbumWrite` | `SmartAlbum` (revision + 1) | `404 not_found`, `422 rule_invalid` |
