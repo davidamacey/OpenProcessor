@@ -1,4 +1,5 @@
-"""``gpu_devices``: the card inventory, keyed by NVML UUID. Deployment data, no row-level security.
+"""``gpu_devices``: the card inventory, one row per card per host (container), keyed by NVML UUID and
+host. Deployment data, no row-level security.
 
 The upsert is the one statement every writer uses: the GPU worker at start, and a reservation in
 the transaction that reserves the card (review RR-9), so a card no worker ever recorded can still
@@ -44,7 +45,7 @@ UPSERT = text(
     'memory_total_mib, numa_node, pcie_gen, pcie_width, hw_jpeg_decoder, driver_version, '
     'cuda_version, seen_at) VALUES (:gpu_uuid, :host, :nvml_index, :name, :compute_capability, '
     ':memory_total_mib, :numa_node, :pcie_gen, :pcie_width, :hw_jpeg_decoder, :driver_version, '
-    ':cuda_version, now()) ON CONFLICT (gpu_uuid) DO UPDATE SET host = excluded.host, '
+    ':cuda_version, now()) ON CONFLICT (gpu_uuid, host) DO UPDATE SET '
     'nvml_index = excluded.nvml_index, name = excluded.name, '
     'compute_capability = excluded.compute_capability, '
     'memory_total_mib = excluded.memory_total_mib, numa_node = excluded.numa_node, '

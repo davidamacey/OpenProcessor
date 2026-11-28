@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 
     from src.tasks.runtime.gpu_app import GpuDevice
 
-_TOUCH_DEVICES = text('UPDATE gpu_devices SET seen_at = now() WHERE gpu_uuid = ANY(:uuids)')
+_TOUCH_DEVICES = text(
+    'UPDATE gpu_devices SET seen_at = now() WHERE host = :host AND gpu_uuid = ANY(:uuids)'
+)
 _UPSERT_CAPABILITIES = text(
     'INSERT INTO worker_capabilities (worker_id, queue, host, capabilities, seen_at) '
     'VALUES (:worker_id, :queue, :host, CAST(:capabilities AS jsonb), now()) '
@@ -71,7 +73,7 @@ class DbInventoryWriter:
 
     def touch_devices(self, uuids: Sequence[str]) -> None:
         with self._session() as session, sync_deployment_tx(session, 'gpu inventory refresh'):
-            session.execute(_TOUCH_DEVICES, {'uuids': list(uuids)})
+            session.execute(_TOUCH_DEVICES, {'host': socket.gethostname(), 'uuids': list(uuids)})
 
     def record_capabilities(self, capabilities: dict[str, Any]) -> None:
         with self._session() as session, sync_deployment_tx(session, 'worker capabilities'):
