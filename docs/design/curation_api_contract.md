@@ -2814,6 +2814,8 @@ inlines its rule.
 `LibraryFilter.rule` is a `library_rule/1` as a JSON string, so every list can combine terms with all, any and none. It is
 parsed and checked as a smart album's rule is (3 levels of groups, 50 conditions, no meaning search) and ANDed with the
 flat terms inside the one builder; a fault answers `400` with the JSON path, a string that is not a rule `422`.
+`LibraryFilter.size_min_bytes` and `size_max_bytes` keep the photos whose stored file is at least and at most that many
+bytes (`photos.size_bytes`, both ends included; a minimum above the maximum is `422`).
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|

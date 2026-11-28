@@ -34,6 +34,7 @@ from src.db.queries.library_filter import (
     people,
     place,
     quality,
+    size,
     stacks,
     text,
     time,
@@ -111,6 +112,7 @@ FAMILIES: dict[str, LibraryFamily] = {
     'calendar': LibraryFamily(
         calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
     ),
+    'size': LibraryFamily(size.FIELDS, size.clauses, size.condition, size.RULE_FIELDS),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
@@ -123,7 +125,6 @@ REGISTRY_FIELDS = frozenset({'smart_album', 'rule'})
 PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         'folders': ('folder',),  # L-FT
-        'size': ('size_min_bytes', 'size_max_bytes'),  # L-SR
         'colour': ('colour',),  # L-COL
     }
 )

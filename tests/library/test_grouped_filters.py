@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from src.db.queries.library_filter import PENDING, LibraryScope, filter_rule, known_fields
+from src.db.queries.library_filter import FAMILIES, PENDING, LibraryScope, filter_rule, known_fields
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_DEPTH, RuleError
 from src.schemas.curation.library_organise import LibraryFilter
@@ -109,3 +109,27 @@ async def test_the_scope_of_a_list_resolves_what_its_rule_names(
     seen.clear()
     await timeline.scope_for(None, uuid.uuid4(), LibraryFilterSpec())  # type: ignore[arg-type]
     assert list(seen['rules']) == []
+
+
+def test_a_size_range_is_one_probe_of_the_photo_by_its_key() -> None:
+    where = _where(size_min_bytes=1_000, size_max_bytes=5_000)
+    sql = next(w for w in where if 'size_bytes' in w)
+    assert sql.startswith('EXISTS (SELECT 1 FROM photos p WHERE p.photo_key = s.photo_key')
+    assert 'p.project_id = s.project_id' in sql
+    assert 'p.size_bytes >= ' in sql
+    assert 'p.size_bytes <= ' in sql
+    built = query.build(
+        SCOPE, query.ListSpec(LibraryFilterSpec(size_min_bytes=1_000, size_max_bytes=5_000))
+    )
+    assert sorted(v for v in built.params.values() if isinstance(v, int)) == [1_000, 5_000]
+
+
+def test_one_side_of_the_size_range_is_enough() -> None:
+    assert 'p.size_bytes <=' not in ' '.join(_where(size_min_bytes=10))
+    assert 'p.size_bytes >=' not in ' '.join(_where(size_max_bytes=10))
+
+
+def test_size_is_no_longer_pending_and_has_no_rule_field() -> None:
+    assert 'size' not in PENDING
+    assert FAMILIES['size'].fields == frozenset({'size_min_bytes', 'size_max_bytes'})
+    assert FAMILIES['size'].rule_fields == ()

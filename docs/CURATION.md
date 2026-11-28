@@ -930,6 +930,7 @@ date wins.
 (`GET {L}/rules/schema` lists the fields) written as JSON, so the filter can say "all of", "any of" or "none of" these,
 with groups inside groups up to three levels and 50 conditions. The list keeps the photos that match the flat terms and the
 rule. A rule that breaks the limits or names a field the library does not serve is refused with the place of the fault.
+A list can also be narrowed by file size, with a smallest and a largest size in bytes (both ends included).
 
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
