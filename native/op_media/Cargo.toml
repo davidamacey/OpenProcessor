@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64 = "=0.22.1"
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 serde_json = { workspace = true }
