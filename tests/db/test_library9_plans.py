@@ -43,7 +43,6 @@ from _library_people_seed import seed_people
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
@@ -462,21 +461,56 @@ def test_j1_the_reaper_rules_c_and_d_read_the_queued_index(planner, rule: str) -
     assert 'Seq Scan on jobs' not in found, found
 
 
-def test_j1_clear_failed_reads_the_project_and_kind_index(planner) -> None:
+def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
+    """The delete ``clear_failed`` sends: the reaper's retention delete narrowed to the project, the kinds
+    and ``failed``, with the ``NOT EXISTS`` probe of every table that keeps its job (read from the catalog)."""
+    from sqlalchemy import delete
+    from sqlalchemy.dialects.postgresql import psycopg as pg_dialect
+    from sqlalchemy.orm import Session
+
+    from src.db.models.jobs import Job
+
     conn, params = planner
+    engine = pg.engine('super')
+    with Session(engine) as session:
+        conditions = jobs_reaper._unreferenced_jobs_conditions(session)
+    engine.dispose()
+    assert conditions, 'the catalog names tables that keep their job'
     ids = jobs_reaper.oldest_terminal_ids(
-        [],
+        conditions,
         dt.timedelta(0),
         200,
         project_id=params['p'],
         kinds=['library_places', 'library_people_assign'],
         statuses=['failed'],
     )
-    statement = str(
-        ids.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-    )
-    found = explain(conn, statement, {}, project=params['p'])
+    compiled = delete(Job).where(Job.id.in_(ids)).compile(dialect=pg_dialect.dialect())
+    found = explain(conn, str(compiled), compiled.params, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
+    assert 'Seq Scan on jobs' not in found, found
+    assert found.count('SubPlan') + found.count('Anti Join') >= len(conditions), found
+
+
+def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index(planner) -> None:
+    conn, _params = planner
+    rows = app_explain(
+        conn, 'EXPLAIN ' + _named(queue_controls._RESTART_WAITS), {'queue': 'library'}, project=None
+    )  # a resume acts for every library: deployment scope
+    found = '\n'.join(r[0] for r in rows.fetchall())
+    assert 'ix_jobs_queued' in found, found
+    assert 'Seq Scan on jobs' not in found, found
+
+
+def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) -> None:
+    conn, _params = planner
+    rows = app_explain(
+        conn,
+        'EXPLAIN ' + _named(queue_controls._RUNNING),
+        {'queue': 'library', 'cap': queue_controls.RUNNING_CAP},
+        project=None,
+    )
+    found = '\n'.join(r[0] for r in rows.fetchall())
+    assert 'ix_jobs_live' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
 

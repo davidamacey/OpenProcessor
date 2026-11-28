@@ -251,6 +251,14 @@ def test_a_stage_adds_up_only_the_states_it_counts() -> None:
     assert by_stage == {'people': 3, 'places': 5, 'meanings': 0}
 
 
+def test_the_statements_the_plan_tests_explain_are_the_ones_the_repository_sends() -> None:
+    from src.db.repos import queue_controls
+
+    restart = str(queue_controls._RESTART_WAITS)
+    assert "WHERE queue = :queue AND status = 'queued'" in restart
+    assert "queue = :queue AND status IN ('running', 'cancelling')" in str(queue_controls._RUNNING)
+
+
 # --- hold and resume on a database ------------------------------------------------------------
 
 db = pytest.mark.db

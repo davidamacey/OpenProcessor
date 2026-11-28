@@ -72,20 +72,20 @@ def resume(session: Session, queue: str) -> bool:
     return row is not None
 
 
+_RESTART_WAITS = text(
+    'UPDATE jobs SET queued_at = now(), last_dispatched_at = NULL, updated_at = now() '
+    "WHERE queue = :queue AND status = 'queued'"
+)
+
+
 def restart_waits(session: Session, queue: str) -> int:
     """Start the queue wait of its queued jobs again and forget their last dispatch.
 
     Rule d fails a job past its queue wait, and the time a queue was held is not the job's fault; rule c
     sends a queued job whose last dispatch is old or unset and whose marker is gone, which the held
-    deliveries cleared.
+    deliveries cleared (``ix_jobs_queued``: the queued rows by their wait).
     """
-    result = session.execute(
-        text(
-            'UPDATE jobs SET queued_at = now(), last_dispatched_at = NULL, updated_at = now() '
-            "WHERE queue = :queue AND status = 'queued'"
-        ),
-        {'queue': queue},
-    )
+    result = session.execute(_RESTART_WAITS, {'queue': queue})
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
