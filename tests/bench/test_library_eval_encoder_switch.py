@@ -98,3 +98,55 @@ def test_blocked_passes_only_for_a_failed_state_that_names_the_cause() -> None:
     assert les.blocked_failures(_encoder('ready'))
     assert les.blocked_failures({**_encoder('failed', encoder='pe'), 'reason': ''})
     assert les.blocked_failures(_encoder('failed', encoder='mobileclip'))
+
+
+class _FakeApi:
+    def __init__(self, active: dict[str, Any] | None) -> None:
+        self.active = active
+        self.calls: list[tuple[str, Any]] = []
+
+    def get(self, path: str) -> dict[str, Any]:
+        if path == '/region_profiles/active':
+            return (
+                {'source': 'stored', 'active': self.active}
+                if self.active
+                else {'source': 'default'}
+            )
+        assert path == '/region_profiles/vehicles'
+        return {'revision': 4}
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((path, body))
+        return {}
+
+
+def test_activate_profile_activates_with_the_old_one_as_the_check() -> None:
+    api = _FakeApi({'name': 'other', 'revision': 2})
+    les.activate_profile(api, 'vehicles')
+    assert api.calls == [
+        (
+            '/region_profiles/vehicles/activate',
+            {'revision': 4, 'expected_active': {'name': 'other', 'revision': 2}},
+        )
+    ]
+
+
+def test_activate_profile_does_nothing_when_it_is_already_active() -> None:
+    api = _FakeApi({'name': 'vehicles', 'revision': 4})
+    les.activate_profile(api, 'vehicles')
+    assert api.calls == []
+
+
+def test_prepare_activates_the_profile_before_the_box_edit(tmp_path: Any, monkeypatch: Any) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(les, 'activate_profile', lambda _a, _n: order.append('activate'))
+
+    def edit(_api: Any) -> dict[str, Any]:
+        order.append('edit')
+        return RECORD
+
+    monkeypatch.setattr(les, 'prepare_edit', edit)
+    monkeypatch.setattr(les, 'scan_run', lambda _a, _f: {'progress': {}})
+    monkeypatch.setattr(les, 'unreadable_failures', lambda _r: [])
+    les.run_prepare(object(), tmp_path / 's.json', tmp_path, str(tmp_path), 'vehicles')
+    assert order == ['activate', 'edit']

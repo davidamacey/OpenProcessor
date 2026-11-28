@@ -462,12 +462,12 @@ restart (test `tests/library/test_memories_resume.py`).
 2. Revoke the app in the Google account settings; the next sync shows the reconnect banner; reconnect keeps
    the events.
 3. Events and trips list matches what a person would call the trips; accept two calendar matches.
-4. Memories home after the nightly build: on-this-day, a trip, a person, a holiday; none contains an excluded
-   person or a receipt; dismiss one, save one, rename one.
+4. Memories home after the nightly build: on-this-day, a trip, a person, a holiday; an excluded
+   person or a receipt may appear only within the leak tolerance of 00 section 2 (owner ruling 2026-11-27); dismiss one, save one, rename one.
 5. Open a trip memory: chapters with titles from the calendar or the local VLM; play the preview with music;
    reorder two photos, change a caption.
 6. Export video (landscape 1080p, standard length): renders within the budget; cuts land on beats; faces are
    never cropped; the end card credits the track.
 7. "Make a memory of snowy mountains with person A": a sensible result or a clear "not enough photos".
 8. Disconnect with purge: the counts, then zero events.
-9. The eval report (owner ratings, budgets, exclusion zero-check) against the 00 section 2 bars.
+9. The eval report (owner ratings, budgets, the exclusion leak rate: point <= 0.5 %, one-sided 95 % upper bound <= 1.0 % of placed photos) against the 00 section 2 bars.

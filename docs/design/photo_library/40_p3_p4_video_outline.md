@@ -30,4 +30,4 @@ throughput.
 | Reframing | saliency-aware crop paths for portrait output | AutoFlip-style, to evaluate |
 | Exclusion | a clip with a blocked identity in any track is not eligible | P2b rules |
 
-Exit bar to set when planned: owner rating of mixed memories, zero excluded identities, render budget.
+Exit bar to set when planned: owner rating of mixed memories, excluded identities at the P2c leak rate (point <= 0.5 %, one-sided 95 % upper bound <= 1.0 % of placed clips), render budget.

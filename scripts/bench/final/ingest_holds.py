@@ -420,7 +420,21 @@ def data_dir_bytes(path: Path) -> int:
     return int(out.split()[0])
 
 
-def database_bytes(container: str, user: str, database: str) -> int:
+def container_env(container: str, name: str) -> str:
+    """One variable of the container's own environment (the install's PostgreSQL role and database)."""
+    out = subprocess.run(  # nosec B603 B607  fixed argv, no shell
+        ['docker', 'exec', container, 'printenv', name],
+        capture_output=True,
+        text=True,
+        timeout=TOOL_TIMEOUT_S,
+        check=True,
+    ).stdout
+    return out.strip()
+
+
+def database_bytes(container: str, user: str | None, database: str | None) -> int:
+    user = user or container_env(container, 'POSTGRES_USER')
+    database = database or container_env(container, 'POSTGRES_DB')
     out = subprocess.run(  # nosec B603 B607  fixed argv, no shell
         [
             'docker',
@@ -511,8 +525,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     finish.add_argument('--out-dir', required=True)
     finish.add_argument('--data-dir', help='the install data folder, sized with du -sb')
     finish.add_argument('--pg-container', help='the PostgreSQL container, for the database size')
-    finish.add_argument('--pg-user', default='postgres')
-    finish.add_argument('--pg-db', default='postgres')
+    finish.add_argument('--pg-user', help='default: POSTGRES_USER of the container')
+    finish.add_argument('--pg-db', help='default: POSTGRES_DB of the container')
     args = parser.parse_args(argv)
     if args.command == 'hold' and args.cards < 1:
         parser.error('--cards must be at least 1')
