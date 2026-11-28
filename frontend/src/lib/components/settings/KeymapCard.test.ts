@@ -405,6 +405,22 @@ describe('KeymapCard', () => {
     expect(firstRow.textContent).not.toContain('Discard on every page');
   });
 
+  it('a group is headed by its served label, not its id', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        groups: FALLBACK_KEYMAP.groups.map((g) =>
+          g.id === 'prev' ? { ...g, label: 'Served previous name' } : g,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const heading =
+      target.querySelector('[data-testid="group-prev"] > summary')?.textContent ?? '';
+    expect(heading).toContain('Served previous name');
+  });
+
   it('a group on one page has no per-page disclosure: it would only repeat the row', () => {
     keymapStore.setDocument(
       servedDoc({

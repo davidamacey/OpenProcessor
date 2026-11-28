@@ -41,8 +41,7 @@ export function groupMembers(groupId: string): KeymapAction[] {
 }
 
 export function groupLabel(groupId: string): string {
-  const words = groupId.replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return keymapStore.document.groups.find((g) => g.id === groupId)?.label ?? groupId;
 }
 
 /**

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keyboard settings heads each group by its served name (`groups` in the keymap document: "Previous item", "Move the box") instead of its raw id, and the Next steps card links the screen a served sentence names ("Check machine labels") through the step's `detail_link`.
 - A read-only VLM endpoint lists its settings as a description list, so screen readers pair each label with its value (axe dlitem).
 - The VLM endpoint row buttons (Activate here, Test connection) name the endpoint after their visible words, so speech input and screen readers agree (axe label-content-name-mismatch).
 

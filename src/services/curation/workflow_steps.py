@@ -23,7 +23,7 @@ from src.db.repos.review_counts import has_probe_predictions, tab_totals
 from src.db.session import project_tx
 from src.domain import job_states as js
 from src.domain.class_hotkeys import free_letters
-from src.schemas.curation.workflow_steps import WorkflowStep, WorkflowSteps
+from src.schemas.curation.workflow_steps import DetailLink, WorkflowStep, WorkflowSteps
 from src.services.classes.registry import keymap_letters
 from src.services.clustering.assign import serving_partition_id
 from src.services.clustering.partitions import list_partitions
@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
 
 ITEM_LEVEL: Final = 'class'
+CHECK_MACHINE_QUERY: Final = 'queue=check_machine'
 SEEDED_CLASS_GROUPS: Final = frozenset(
     {DETECTOR_CLASS_GROUP, REGION_CLASS_GROUP, OPEN_VOCAB_CLASS_GROUP}
 )
@@ -132,9 +133,14 @@ def _label_step(f: WorkflowFacts) -> WorkflowStep:
         id='label',
         label='Label enough examples of every class',
         detail=waiting + floor,
+        detail_link=(
+            DetailLink(text=queue, section='workspace', query=CHECK_MACHINE_QUERY)
+            if unchecked
+            else None
+        ),
         done=f.active_classes > 0 and f.classes_below_floor == 0,
         section='workspace',
-        query='queue=check_machine' if f.machine_labels_unchecked else None,
+        query=CHECK_MACHINE_QUERY if unchecked else None,
     )
 
 

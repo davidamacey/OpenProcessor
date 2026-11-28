@@ -25,10 +25,21 @@ StepId = Literal[
 ]
 
 
+class DetailLink(BaseModel):
+    text: str = Field(description='The words of `detail` that name a screen; shown as the link.')
+    section: str = Field(description='The project page the link opens, as `WorkflowStep.section`.')
+    query: str | None = Field(default=None, description='Optional search string for the link.')
+
+
 class WorkflowStep(BaseModel):
     id: StepId
     label: str = Field(description='What to do, for example "Create classes from the detector".')
     detail: str = Field(description='A served sentence with the counts behind `done`.')
+    detail_link: DetailLink | None = Field(
+        default=None,
+        description='The screen `detail` names, so the client can link those words. Null when '
+        '`detail` names none.',
+    )
     done: bool
     section: str = Field(
         description='The project page that does it: `ingest`, `classes`, `workspace`, '

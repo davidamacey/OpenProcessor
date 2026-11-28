@@ -48,3 +48,15 @@ def test_the_label_step_names_the_queue_the_machine_labels_are_in() -> None:
 def test_the_label_step_keeps_its_old_copy_when_nothing_waits_in_the_queue() -> None:
     assert _label_step(below_floor=2) == '2 classes have too few validated examples.'
     assert _label_step() == 'Every class has enough validated examples.'
+
+
+def test_the_waiting_sentence_serves_the_link_to_the_queue_it_names() -> None:
+    steps = build_steps(WorkflowFacts(images=1, active_classes=1, machine_labels_unchecked=3))
+    step = next(s for s in steps.steps if s.id == 'label')
+    link = step.detail_link
+    assert link is not None
+    assert link.text == 'Check machine labels'
+    assert link.text in step.detail
+    assert (link.section, link.query) == ('workspace', 'queue=check_machine')
+    quiet = build_steps(WorkflowFacts(images=1, active_classes=1))
+    assert next(s for s in quiet.steps if s.id == 'label').detail_link is None

@@ -1510,5 +1510,51 @@
     ],
     "printable": "abcdefghijklmnopqrstuvwxyz0123456789`~/\\[];',.-=?"
   },
+  "groups": [
+    {
+      "id": "cancel",
+      "label": "Cancel or close"
+    },
+    {
+      "id": "skip",
+      "label": "Skip"
+    },
+    {
+      "id": "undo",
+      "label": "Undo"
+    },
+    {
+      "id": "confirm",
+      "label": "Confirm"
+    },
+    {
+      "id": "discard",
+      "label": "Discard"
+    },
+    {
+      "id": "keep",
+      "label": "Keep my label"
+    },
+    {
+      "id": "reject",
+      "label": "Reject"
+    },
+    {
+      "id": "ignore",
+      "label": "Ignore"
+    },
+    {
+      "id": "prev",
+      "label": "Previous item"
+    },
+    {
+      "id": "next",
+      "label": "Next item"
+    },
+    {
+      "id": "nudge",
+      "label": "Move the box"
+    }
+  ],
   "source": "src/config/keymap_actions.json"
 }
