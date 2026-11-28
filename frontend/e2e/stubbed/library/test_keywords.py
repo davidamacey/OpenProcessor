@@ -4,7 +4,7 @@ words), opening the photos of a keyword, and the empty, loading and failed state
 
 from __future__ import annotations
 
-from collections_stub import serve_collections
+from collections_stub import keyword, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -163,3 +163,30 @@ def test_the_tree_fits_430_px(stub, page, app_url):
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     _row(page, 'Lisbon').get_by_test_id('keyword-menu').click()
     expect(page.get_by_role('menuitem', name='Rename')).to_be_visible()
+
+
+def test_a_long_list_shows_its_first_rows_and_how_many_there_are(stub, page, app_url):
+    c = serve_collections(stub)
+    c.keywords[:] = [
+        keyword(f'k-{i}', f'Word {i:03d}', None, f'Word {i:03d}', i) for i in range(250)
+    ]
+    _open(page, app_url)
+    expect(page.get_by_test_id('keyword-row')).to_have_count(100)
+    expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 keywords')
+    page.get_by_test_id('keywords-more').click()
+    expect(page.get_by_test_id('keyword-row')).to_have_count(200)
+    page.get_by_test_id('keywords-more').click()
+    expect(page.get_by_test_id('keyword-row')).to_have_count(250)
+    expect(page.get_by_test_id('keywords-more')).to_have_count(0)
+
+
+def test_a_flat_list_has_no_empty_column_before_each_keyword(stub, page, app_url):
+    c = serve_collections(stub)
+    c.keywords[:] = [
+        keyword('k-a', 'Alpha', None, 'Alpha', 3),
+        keyword('k-b', 'Beta', None, 'Beta', 2),
+    ]
+    _open(page, app_url)
+    icon_x = page.get_by_test_id('keyword-row').first.locator('svg').first.bounding_box()['x']
+    row_x = page.get_by_test_id('keyword-row').first.bounding_box()['x']
+    assert icon_x - row_x < 12, (icon_x, row_x)

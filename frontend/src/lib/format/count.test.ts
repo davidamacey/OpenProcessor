@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, formatTotal, pluralTotal } from './count';
+import { formatCount, formatTotal, pluralTotal, shownOfTotal } from './count';
 
 describe('formatCount', () => {
   it('renders null as an em dash, not 0', () => {
@@ -38,5 +38,17 @@ describe('pluralTotal', () => {
     expect(pluralTotal(1204, false, 'photo')).toBe('1,204 photos');
     expect(pluralTotal(1, false, 'photo')).toBe('1 photo');
     expect(pluralTotal(10000, true, 'photo')).toBe('10,000+ photos');
+  });
+});
+
+describe('shownOfTotal', () => {
+  it('says how many of the whole list are on screen', () => {
+    expect(shownOfTotal(48, 268, false, false)).toBe('48 of 268');
+    expect(shownOfTotal(1500, 12000, false, false)).toBe('1,500 of 12,000');
+  });
+
+  it('marks a capped total and leaves an uncounted one out', () => {
+    expect(shownOfTotal(48, 10000, true, false)).toBe('48 of 10,000+');
+    expect(shownOfTotal(48, 0, false, true)).toBe('48');
   });
 });

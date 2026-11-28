@@ -6,6 +6,7 @@
    */
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -239,13 +240,16 @@
       </p>
     {/if}
     {#if list.nextCursor !== null}
-      <div class="mt-6 flex justify-center">
-        <Button
-          loading={list.moreBusy}
-          data-testid="people-more"
-          onclick={() => void list.more()}>Show more people</Button
-        >
-      </div>
+      <ShowMore
+        shown={list.items.length}
+        total={list.total}
+        capped={list.totalCapped}
+        unknown={list.totalUnknown}
+        noun="people"
+        loading={list.moreBusy}
+        testid="people-more"
+        onmore={() => void list.more()}
+      />
     {/if}
   {/if}
 </PageShell>
