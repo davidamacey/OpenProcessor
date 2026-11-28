@@ -87,7 +87,10 @@
   }
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
+<div
+  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  data-testid="person-screen"
+>
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
       <PageHeader title="Loading the person" titleLoading describing>

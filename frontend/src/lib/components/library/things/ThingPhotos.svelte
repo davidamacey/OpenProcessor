@@ -68,7 +68,10 @@
   $effect(() => list.listen());
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="thing-photos">
+<div
+  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  data-testid="thing-photos"
+>
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       title={label ?? 'Photos of this thing'}

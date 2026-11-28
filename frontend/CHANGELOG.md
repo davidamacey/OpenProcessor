@@ -87,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Calendars notice that Google sign-in is not set up is body-sized and info-coloured. A track says "altitude" and "speed" before its numbers.
 - A photo with no text read yet says where the progress is shown (Ingest). The memory preview has a "Play preview" button over its first frame. The person page has its "All people" link above the title and the review page's back link is a button.
 - Duplicates says what opening a group does.
+- On a screen wider than 1920 px the photo grids (Photos, a person, a thing, Search and every list built on them) stay inside the same capped column as their title instead of running to the screen's edge.
 
 ### Changed
 
