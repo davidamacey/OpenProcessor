@@ -3,8 +3,10 @@
 A new memory is a machine entity of kind ``memory`` in the state ``suggested`` titled by the winning title
 source; a rebuild keeps the entity (so a person's claims stay folded over the new base), rewrites the
 details, chapters, member details and the generator's edges, and refolds the entity so its cover follows
-the new ``cover`` row. A rebuild never renames the entity: its title is the first one the generator
-gave, or the person's. A photo a person took out stays out: the pool never held it, and a human
+the new ``cover`` row. A rebuild renames nothing a person named (their title is a claim over the
+base) but keeps the base title true: a title the generator wrote from facts that changed (the years of
+an on-this-day memory) is rewritten, while a hosted model's title is kept as first given so a rebuild
+does not make it flip. A photo a person took out stays out: the pool never held it, and a human
 ``member_removed`` claim beats a machine edge when the pair is folded.
 
 Locks follow the storage design: the entity (rank 4), then the photos (rank 5).
@@ -51,6 +53,11 @@ class MemoryPlan:
     reasons: tuple[tuple[str, str], ...]
     chapter_captions: tuple[str | None, ...] = ()
     """One caption per chapter title; none given (a memory made from a person's words) means no captions."""
+
+
+def refreshed_title(plan: MemoryPlan) -> str | None:
+    """The base title a rebuild writes over the stored one; ``None`` keeps it (a hosted model's)."""
+    return None if plan.title_source == 'vlm' else plan.title
 
 
 def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
@@ -152,6 +159,8 @@ async def write_memory(
         else:
             key = existing
         await lock_entities(session, [key])
+        if existing is not None and (title := refreshed_title(plan)) is not None:
+            await writes.rename_machine(session, key, title)
         held = set(await lock_photos(session, [p.shot.photo_key for p in plan.selection.picks]))
         picks = [p for p in plan.selection.picks if p.shot.photo_key in held]
         await writes.write_details(session, project, [_details(plan, key, analyser_id, version)])

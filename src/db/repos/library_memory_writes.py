@@ -17,6 +17,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   primary keys.
 * ``mark_seen``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
+* ``rename_machine``: the primary key of ``entities``.
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
   ``replace_members``: the primary keys of ``memory_chapters`` and ``memory_member_details`` (both lead
   with ``entity_key``).
@@ -27,8 +28,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, insert, text
+from sqlalchemy import delete, insert, text, update
 
+from src.db.models.gallery import Entity
 from src.db.models.library_advanced import MemberDetail, MemoryChapter, MemoryDetail
 from src.db.repos.upserts import any_of, upsert_distinct
 
@@ -203,6 +205,16 @@ async def write_details(
     rows changed."""
     return await upsert_distinct(
         session, MemoryDetail, [{'project_id': project, **r} for r in rows], key=('entity_key',)
+    )
+
+
+async def rename_machine(session: AsyncSession, key: int, name: str) -> None:
+    """Make ``name`` the generator's base title of the memory; a person's own title is a claim over it and
+    stays."""
+    await session.execute(
+        update(Entity)
+        .where(Entity.entity_key == key, Entity.machine_name.is_distinct_from(name))
+        .values(machine_name=name)
     )
 
 

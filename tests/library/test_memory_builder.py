@@ -156,3 +156,15 @@ def test_an_on_this_day_memory_dates_the_newest_year_that_has_photos() -> None:
     assert (start, end, ago) == (dt.date(2022, 11, 24), dt.date(2022, 11, 30), 4)
     start, end, ago = on_this_day_window(dt.date(2028, 2, 29), [2023], 3)
     assert (start, end, ago) == (dt.date(2023, 2, 25), dt.date(2023, 3, 3), 5)
+
+
+def test_a_rebuild_rewrites_a_base_title_a_hosted_model_did_not_write() -> None:
+    chosen = Selection((pick(shot(1, 1), 0, 0, 'cover'),), 1)
+
+    def plan(source: str) -> store.MemoryPlan:
+        return store.MemoryPlan(
+            candidate('on_this_day'), '6 years ago this week', source, None, 'calm', 1.0, chosen, (), ()
+        )  # fmt: skip
+
+    assert store.refreshed_title(plan('template')) == '6 years ago this week'
+    assert store.refreshed_title(plan('vlm')) is None
