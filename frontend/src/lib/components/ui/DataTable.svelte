@@ -127,7 +127,7 @@
 <div class="relative min-w-0">
   <div
     bind:this={frame}
-    class="min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
+    class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
       ? 'max-md:max-h-none'
       : ''}"
     data-testid="data-table"

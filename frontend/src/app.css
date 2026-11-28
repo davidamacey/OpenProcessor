@@ -275,6 +275,23 @@ button {
       var(--scroll-cue-bg, var(--color-surface-1));
   }
 
+  /* The vertical twin of `.scroll-cue-x`, for a box with a height cap that scrolls on its own: a
+     light fade at each edge that has more beyond it, gone at the end. The cue is the strong
+     hairline colour, not black: a black shadow is invisible on the near-black cards. The box
+     keeps its own background colour; `--scroll-cue-bg` names the colour the covers fade from
+     when the box sits on something other than a card. */
+  .scroll-cue-y {
+    background:
+      linear-gradient(var(--scroll-cue-bg, var(--color-surface-1)), transparent) center
+        top / 100% 2rem no-repeat local,
+      linear-gradient(to top, var(--scroll-cue-bg, var(--color-surface-1)), transparent)
+        center bottom / 100% 2rem no-repeat local,
+      linear-gradient(var(--color-line-strong), transparent) center top / 100% 1.25rem
+        no-repeat scroll,
+      linear-gradient(to top, var(--color-line-strong), transparent) center bottom / 100%
+        1.25rem no-repeat scroll;
+  }
+
   .btn,
   .btn-sm {
     display: inline-flex;
