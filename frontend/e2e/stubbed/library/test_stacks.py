@@ -314,6 +314,8 @@ def test_the_hide_low_quality_switch_is_written_against_the_settings_revision(st
     data = _open_culling(stub, page, app_url)
     switch = page.get_by_test_id('hide-low-quality-switch')
     expect(switch).not_to_be_checked()
+    expect(page.get_by_label('Hide low-quality photos')).to_have_count(1)
+    expect(page.get_by_test_id('hide-low-quality')).not_to_contain_text('blur limit')
     with page.expect_request(lambda r: r.method == 'PATCH') as sent:
         switch.check()
     assert json.loads(sent.value.post_data) == {'hide_low_quality': True, 'expected_revision': 4}
