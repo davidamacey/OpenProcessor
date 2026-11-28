@@ -578,6 +578,13 @@ button {
     .btn-sm.btn-icon {
       width: 2.75rem;
     }
+    /* A button whose only element is its icon is as wide as it is high, whatever width class a
+       page gave it (a `w-8` "More actions" button was 32px wide). */
+    .btn:has(> svg:only-child),
+    .btn-sm:has(> svg:only-child) {
+      min-width: 2.75rem;
+      justify-content: center;
+    }
     button.chip,
     a.chip,
     summary.chip {

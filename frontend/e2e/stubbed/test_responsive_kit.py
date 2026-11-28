@@ -55,12 +55,14 @@ def open_classes(stub, page, app_url) -> None:
 KIT_SIZES_JS = """
 () => [...document.querySelectorAll('main .btn, main .btn-sm, main .select, main .select-sm, main .input, main .input-sm')]
   .filter((el) => el.checkVisibility() && !el.closest('.sr-only'))
-  .map((el) => ({ cls: el.className.toString().split(' ')[0], h: el.getBoundingClientRect().height }))
+  .map((el) => ({ cls: el.className.toString().split(' ')[0], h: Math.min(el.getBoundingClientRect().height, el.getBoundingClientRect().width) }))
 """
 
 
 @at(EVERY)
-def test_kit_controls_are_finger_sized_on_phones_and_tablets_only(stub, page, app_url, width):
+def test_kit_controls_are_finger_sized_both_ways_on_phones_and_tablets_only(
+    stub, page, app_url, width
+):
     open_classes(stub, page, app_url)
     sizes = page.evaluate(KIT_SIZES_JS)
     assert sizes, 'the page has kit controls to measure'
