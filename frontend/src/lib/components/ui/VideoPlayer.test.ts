@@ -168,8 +168,8 @@ describe('VideoPlayer', () => {
     expect(skin.classList.contains('aspect-video')).toBe(false);
     // The frame is as tall as the viewport leaves room for, and no wider than that height allows.
     const frame = root.querySelector('[data-testid="video-player"]') as HTMLElement;
-    expect(frame.style.maxWidth).toContain('100dvh');
-    expect(frame.style.maxWidth).toContain('0.5625');
+    // jsdom 31 folds the calc: (100dvh - 12rem) * 0.5625 is 56.25dvh - 6.75rem.
+    expect(frame.style.maxWidth).toBe('max(16rem, 56.25dvh - 6.75rem)');
   });
 
   it('keeps 16:9 only while the size is not known', async () => {
