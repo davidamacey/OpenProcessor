@@ -135,14 +135,15 @@ def act_of(kind: str, params: Mapping[str, Any]) -> PhotoAct:
 async def selection_scope(
     session: AsyncSession, project: uuid.UUID, selection: LibrarySelection
 ) -> Any:
-    """The scope the resolver reads the selection under: the classes and the people its filter names,
-    and those its ``rule`` names, resolved (the same reads :func:`timeline.scope_for` makes for a list)."""
+    """The scope the resolver reads the selection under: the classes, the people and the smart album its
+    filter names, and those its ``rule`` names, resolved (the same reads :func:`timeline.scope_for` makes for a list)."""
     f = selection.filter
     return await query.library_scope(
         session,
         project,
         positions=False,
         class_names=[] if f is None else f.class_name or [],
+        smart_albums=() if f is None or f.smart_album is None else (f.smart_album,),
         rules=() if f is None or f.rule is None else (filter_rule(f.rule),),
         persons=() if f is None else query.persons_of(f),
     )
