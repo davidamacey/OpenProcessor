@@ -26,6 +26,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import LibraryStatistics, StatisticsDay
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
+from src.services.library import settings
 
 
 if TYPE_CHECKING:
@@ -59,7 +60,8 @@ async def compute(
     bytes_of = await repo.photo_bytes(session, project)
     roles = await repo.file_roles(session, project)
     videos = await repo.video_totals(session, project)
-    days = await repo.added_per_day(session, project, at)
+    values = await settings.read_values(session, project)
+    days = await repo.added_per_day(session, project, at, values.time_zone)
     return {
         'n_photos': sum(n for _month, n in months),
         'n_videos': videos.n,

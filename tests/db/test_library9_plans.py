@@ -238,8 +238,10 @@ def test_s1_the_heatmap_reads_the_last_365_days_through_an_index(planner) -> Non
     from src.db.repos.library_statistics import ADDED_DAYS_SQL
 
     conn, params = planner
-    statement = ADDED_DAYS_SQL.text.replace(':project', '%(p)s').replace(
-        ':since', "now() - interval '365 days'"
+    statement = (
+        ADDED_DAYS_SQL.text.replace(':project', '%(p)s')
+        .replace(':since', "now() - interval '365 days'")
+        .replace(':zone', "'Europe/Lisbon'")
     )
     assert_plan(conn, params, statement, 'photos', 'ix_photos_')
 
