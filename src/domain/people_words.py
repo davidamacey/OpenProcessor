@@ -16,3 +16,10 @@ def purge_count_changed(now: int, asked: int) -> str:
 
 def pin_limit(most: int) -> str:
     return f'You can pin at most {most} people. Unpin one first.'
+
+
+def no_vector(name: str | None) -> str:
+    """Said after a drawn face the detector found no landmarks in: it is kept and named, but has no
+    match data to find more of the person by."""
+    who = 'this person' if name is None else name
+    return f'Saved. This face has no match data, so it is not used to find more of {who}.'

@@ -41,6 +41,8 @@ from src.schemas.curation.library_people import (
     Person,
     PersonPatch,
     PersonPhotosQuery,
+    PhotoFaceDrawn,
+    PhotoFaceDrawRequest,
     ReviewCounts,
     SplitRequest,
     SplitResponse,
@@ -52,6 +54,7 @@ from src.services.library.people import (
     face_purge,
     face_switch,
     faces,
+    faces_drawn,
     forget,
     grouping,
     listing,
@@ -283,3 +286,19 @@ async def get_face_thumbnail(face_id: str, q: Annotated[FaceThumbnailQuery, Quer
         _THUMBNAIL_HEADERS,
         'face crop render failed',
     )
+
+
+@router.post(
+    '/library/photos/{image_id}/faces',
+    response_model=PhotoFaceDrawn,
+    tags=[TAG],
+    dependencies=FACES_ON,
+)
+async def draw_face(image_id: str, body: PhotoFaceDrawRequest) -> PhotoFaceDrawn:
+    """Add a face the detector missed: a box drawn on the photo, given to an existing person
+    (`person_id`) or to a new one (`name`). The engine looks for the face in the box; its vector is
+    stored when it finds one, and `has_vector` is false (with a `sentence`) when it does not: the face is
+    kept and named either way. The face is the person's own, so no regrouping moves it. One operation
+    (`op_id`): its undo removes the face. 404 for an unknown photo or person, 409 `in_use` while the
+    person is being forgotten, 422 for a box outside the photo."""
+    return await faces_drawn.draw_face(current_project_id(), image_id, body)

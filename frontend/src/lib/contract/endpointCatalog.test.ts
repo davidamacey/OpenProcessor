@@ -652,7 +652,6 @@ const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = 
   { route: 'DELETE /library/automations/*', lane: 'L-RU', chapter: 9 },
   { route: 'POST /library/automations/*/preview', lane: 'L-RU', chapter: 9 },
   { route: 'GET /library/automations/*/runs', lane: 'L-RU', chapter: 9 },
-  { route: 'POST /library/photos/*/faces', lane: 'L-FR/L-DF', chapter: 9 },
   { route: 'GET /library/photos/*/text', lane: 'L-MP', chapter: 9 },
   { route: 'GET /library/colours', lane: 'L-COL', chapter: 9 },
 ];
