@@ -164,6 +164,7 @@ RESEARCH_BODY_MODELS: dict[str, type[BaseModel]] = {
 class ResearchConfigDoc(BaseModel):
     kind: str
     name: str
+    display_name: str = Field(description='The name to show; `name` is the id.')
     revision: int
     description: str
     body: dict[str, Any]

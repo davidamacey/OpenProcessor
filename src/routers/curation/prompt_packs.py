@@ -304,7 +304,9 @@ async def list_prompt_packs() -> PromptPackList:
     names = all_known_names() - set(template_names())
     packs = [build_record(name) for name in sorted(names)]
     templates = [
-        PromptPackTemplateSummary(name=n, path=f'examples/prompt_packs/{n}.json')
+        PromptPackTemplateSummary(
+            name=n, path=f'examples/prompt_packs/{n}.json', display_name=pack_display_name(n)
+        )
         for n in sorted(template_names())
     ]
     active_name, active_revision = None, None

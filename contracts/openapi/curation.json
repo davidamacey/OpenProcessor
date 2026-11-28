@@ -47358,6 +47358,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -47382,6 +47387,7 @@
         "required": [
           "kind",
           "name",
+          "display_name",
           "revision",
           "description",
           "body",
