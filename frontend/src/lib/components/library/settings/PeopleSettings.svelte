@@ -6,10 +6,16 @@
    * revision and a refusal shows on the page's own error line.
    */
   import SettingSwitch from '$components/library/calendar/SettingSwitch.svelte';
+  import Button from '$components/ui/Button.svelte';
   import Section from '$components/ui/Section.svelte';
+  import PurgeFacesDialog from '$lib/components/library/people/PurgeFacesDialog.svelte';
   import type { SettingsSectionProps } from './sectionProps';
 
   let { settings, apply, busy }: SettingsSectionProps = $props();
+
+  let purging = $state(false);
+  // Face recognition runs only while the server has it available and the library has it on.
+  const recognitionOn = $derived(settings.faces_enabled && settings.faces_available);
 
   function toggle(
     key: 'faces_enabled' | 'face_regions_import' | 'face_regions_export',
@@ -23,12 +29,29 @@
 <Section title="Faces" description="Who is in your photos.">
   <SettingSwitch
     label="Find faces and group them into people"
-    help="Faces are found in new photos and grouped into the people you see under People."
+    help={settings.faces_available
+      ? 'Faces are found in new photos and grouped into the people you see under People.'
+      : 'This server has face recognition turned off, so it cannot be turned on for this library.'}
     checked={settings.faces_enabled}
-    disabled={busy}
+    disabled={busy || !settings.faces_available}
     testid="setting-faces-enabled"
     onchange={toggle('faces_enabled', 'Face recognition')}
   />
+  {#if !recognitionOn}
+    <div class="py-2">
+      <Button
+        icon="trash"
+        class="touch:min-h-11"
+        data-testid="setting-faces-purge"
+        onclick={() => (purging = true)}
+      >
+        Remove faces found so far
+      </Button>
+      <p class="mt-1 text-meta text-fg-2">
+        Removes the faces and people found earlier. Your photos stay.
+      </p>
+    </div>
+  {/if}
 </Section>
 <Section
   title="Face names in files"
@@ -51,3 +74,7 @@
     onchange={toggle('face_regions_export', 'Writing face names into files')}
   />
 </Section>
+
+{#if purging}
+  <PurgeFacesDialog onclose={() => (purging = false)} onpurged={() => {}} />
+{/if}

@@ -3,14 +3,17 @@
    * What waits for the person on the People screen: the faces in the review band and the people
    * without a name, each count as the server counted it (a capped count carries a plus, an
    * unfinished one says "many"). Nothing is shown when nothing waits. The unnamed people are one
-   * press away (the screen's own filter); the review itself is each person's page.
+   * press away (the screen's own filter); the faces to review link to the review of the person
+   * the server names (`review_person_id`), which is that person's page.
    */
+  import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { ReviewCounts } from '$contracts/ts/libraryWire';
   import { getReviewCounts } from '$lib/api_libraryPeople';
   import { pluralTotal } from '$lib/format/count';
+  import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
     /** Changes when the people changed under the banner; the counts are read again. */
@@ -82,6 +85,19 @@
   >
     <Icon name="faces" size={16} />
     {#if faces}<span data-testid="review-faces">{faces}</span>{/if}
+    {#if faces && counts?.review_person_id}
+      <a
+        class="btn btn-sm touch:min-h-11"
+        href={resolve(
+          libraryHref(
+            `/library/people/${encodeURIComponent(counts.review_person_id)}/review`,
+          ) as '/',
+        )}
+        data-testid="review-open"
+      >
+        Review these faces
+      </a>
+    {/if}
     {#if people}
       <span data-testid="review-people">{people}</span>
       <Button

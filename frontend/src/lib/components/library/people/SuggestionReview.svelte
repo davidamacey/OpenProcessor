@@ -10,7 +10,6 @@
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Kbd from '$components/ui/Kbd.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -27,6 +26,7 @@
   import FaceGrid from '$lib/components/library/people/FaceGrid.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import { judgeFaces, personLabel } from '$lib/components/library/people/peopleActs';
+  import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import { PersonStore } from '$lib/components/library/people/personStore.svelte';
   import SelectionBar, {
     type BarAct,
@@ -201,7 +201,7 @@
       <Skeleton lines={4} />
     </div>
   {:else if suggestions.status === 'failed'}
-    <ErrorState
+    <PeopleErrorState
       title="The suggestions did not load"
       error={suggestions.error}
       onretry={() => void suggestions.load()}

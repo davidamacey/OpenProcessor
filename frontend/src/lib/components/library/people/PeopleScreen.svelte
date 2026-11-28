@@ -9,7 +9,6 @@
   import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -18,8 +17,10 @@
   import { apiErrorText } from '$lib/api_errors';
   import { plural } from '$lib/format/plural';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
+  import { facesOffMessage } from '$lib/components/library/people/facesOff';
   import GroupingStatusLine from '$lib/components/library/people/GroupingStatusLine.svelte';
   import MergePeopleDialog from '$lib/components/library/people/MergePeopleDialog.svelte';
+  import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import PeopleFilters from '$lib/components/library/people/PeopleFilters.svelte';
   import SelectionBar, {
     type BarAct,
@@ -72,6 +73,10 @@
 
   const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  // Face recognition is off: only the served sentence and its next steps are shown.
+  const facesOff = $derived(
+    list.status === 'failed' && facesOffMessage(list.error) !== null,
+  );
   // The empty state carries the one grouping act itself, so the status line beside the title
   // is not shown then.
   const noPeopleYet = $derived(
@@ -190,14 +195,14 @@
     {/snippet}
   </PageHeader>
 
-  {#if !noPeopleYet}
+  {#if !noPeopleYet && !facesOff}
     <GroupingStatusLine onstarted={reload} />
     <ReviewCountsBanner
       version={changes}
       onshowunnamed={() => (filter = { ...filter, named: false })}
     />
   {/if}
-  {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
+  {#if !facesOff && (list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter))}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
 
@@ -231,7 +236,7 @@
       {/each}
     </div>
   {:else if list.status === 'failed'}
-    <ErrorState
+    <PeopleErrorState
       title="Your people did not load"
       error={list.error}
       onretry={() => void list.load()}

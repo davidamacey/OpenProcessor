@@ -131,6 +131,15 @@ export function forgetPerson(id: string, body: ForgetRequest): Promise<ForgetRes
   );
 }
 
+/** `POST {L}/people/purge`: the counts of removing every face the library found (a dry run), or
+ *  with the counted number of faces the removal job. Refused (409) while face recognition is on. */
+export function purgeFaces(body: ForgetRequest): Promise<ForgetResponse> {
+  return apiFetch<ForgetResponse>(`${scoped()}/library/people/purge`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
 /** `GET {L}/people/grouping/status`: when faces were last grouped and how many wait. */
 export function getGroupingStatus(signal?: AbortSignal): Promise<GroupingStatus> {
   return apiFetch<GroupingStatus>(
