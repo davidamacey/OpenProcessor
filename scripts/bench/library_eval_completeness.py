@@ -39,6 +39,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import (
+    _eval_fetch_ch9 as fetcher,
     _eval_rows_intake as intake_rows,
     _eval_rows_library as library_rows,
     _eval_rows_tidy as tidy_rows,
@@ -176,9 +177,22 @@ POOL_SLICES = {
     'motion': media_sets.MOTION_GOOD + len(media_sets.CRAFTED) + 1,
 }
 PREPARED = ('folders', 'edited', 'health', 'takeout', 'immich', 'formats', 'motion')
-FROM_INPUTS = ('faces', 'regions', 'text')  # made from a JSON of fetched public rows (--inputs)
+FROM_INPUTS = (
+    'faces',
+    'regions',
+    'text',
+    'panorama',
+)  # made from a JSON of fetched public rows (--inputs)
 MOTION_CLIP_SECONDS = '1.5'
 FFMPEG_TIMEOUT_SECONDS = 120
+FETCH_FOLDER = '_fetch'
+FETCH_KINDS = (
+    'faces',
+    'text',
+    'regions',
+    'panorama',
+    'formats',
+)  # each fills the inputs entry of its name
 DEFAULT_API = 'http://localhost:4603'
 DEFAULT_TIMEOUT = 600.0
 
@@ -257,6 +271,7 @@ def make_set(
     slices: Mapping[str, list[Path]],
     exif: sets.Exif,
     seed: int,
+    given: Mapping[str, tuple[Path, sets.Source]] | None = None,
 ) -> dict[str, Any]:
     if name == 'folders':
         return sets.make_folders(tree, inputs.coco_2k(), COCO_SOURCE, seed)
@@ -270,7 +285,7 @@ def make_set(
         return import_sets.make_immich(tree, slices['takeout'], COCO_SOURCE, seed)
     if name == 'formats':
         by_ext = dict(zip(FORMAT_PHOTO_EXTENSIONS, slices['formats'], strict=True))
-        return media_sets.make_formats(tree, by_ext, {}, COCO_SOURCE, seed)
+        return media_sets.make_formats(tree, by_ext, given or {}, COCO_SOURCE, seed)
     if name == 'motion':
         clip = cut_clip(inputs, tree)
         return media_sets.make_motion(
@@ -278,6 +293,12 @@ def make_set(
         )
     *photos, unknown = slices['health']
     return sets.make_health(tree, photos, unknown, COCO_SOURCE, seed)
+
+
+def given_formats(spec: Mapping[str, Any]) -> dict[str, tuple[Path, sets.Source]]:
+    """The fetched public samples (jxl, svg, heic) the formats set keeps as they are, from ``--inputs``."""
+    rows = spec.get('formats', {}).get('given', {})
+    return {ext: (Path(r['path']), source_of(r)) for ext, r in rows.items()}
 
 
 def source_of(row: Mapping[str, Any]) -> sets.Source:
@@ -307,6 +328,8 @@ def make_from_inputs(
         return people_sets.make_faces(
             tree, pool, missed, {r['file']: source_of(r) for r in rows}, args.seed
         )
+    if name == 'panorama':
+        return media_sets.make_panoramas(tree, spec['files'], exif, args.seed)
     if name == 'regions':
         rows = [{**r, 'path': Path(r['path'])} for r in spec['rows']]
         return people_sets.make_regions(
@@ -339,7 +362,7 @@ def prepare(
                     raise SystemExit(f'the {name} set needs --inputs <json> with a {name!r} entry')
                 manifest = make_from_inputs(name, tree, spec[name], args, exif)
             else:
-                manifest = make_set(name, tree, inputs, slices, exif, seed)
+                manifest = make_set(name, tree, inputs, slices, exif, seed, given_formats(spec))
             done[name] = {
                 'files': len(manifest['files']),
                 'sources': [s['name'] for s in manifest['sources']],
@@ -382,12 +405,40 @@ def run_rows(args: argparse.Namespace, api_for: Callable[[str], Any] | None = No
     return code
 
 
+def fetch_inputs(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Run one fetcher and merge its answer into ``<work>/_fetch/inputs.json`` (the ``--inputs`` file)."""
+    if args.fetch in ('regions', 'formats') and not args.data_root:
+        parser.error(f'--fetch {args.fetch} needs --data-root')
+    if args.fetch == 'text' and not (args.textocr and args.oi_images_csv):
+        parser.error('--fetch text needs --textocr and --oi-images-csv')
+    tree = sets.WorkTree(args.work / FETCH_FOLDER)
+    with fetcher.make_client() as client:
+        fet = fetcher.Fetcher(tree, client)
+        fragment = fetcher.run_fetch(args.fetch, fet, args)
+    target = tree.under('inputs.json')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    spec = json.loads(target.read_text()) if target.is_file() else {}
+    spec[args.fetch] = fragment
+    target.write_text(json.dumps(spec, indent=1, sort_keys=True))
+    print(json.dumps({args.fetch: {'bytes_downloaded': fet.spent, 'inputs': str(target)}}))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
         '--prepare', action='store_true', help='make the public test sets in --work'
+    )
+    parser.add_argument(
+        '--fetch',
+        choices=FETCH_KINDS,
+        help='download one public input kind into --work/_fetch and add it to --work/_fetch/inputs.json',
+    )
+    parser.add_argument('--textocr', type=Path, help='TextOCR annotations JSON (--fetch text)')
+    parser.add_argument(
+        '--oi-images-csv', type=Path, help='the Open Images train image list (--fetch text)'
     )
     parser.add_argument('--bars', action='store_true', help='print every registered bar and stop')
     parser.add_argument(
@@ -453,6 +504,8 @@ def main(argv: Sequence[str] | None = None, api_for: Callable[[str], Any] | None
         return 0
     if not args.work:
         parser.error('--work is required')
+    if args.fetch:
+        return fetch_inputs(args, parser)
     if args.prepare:
         if not args.data_root:
             parser.error('--prepare needs --data-root')

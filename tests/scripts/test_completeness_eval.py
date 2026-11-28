@@ -210,6 +210,9 @@ class Recorder:
         self.xmp: dict[Path, bytes] = {}
         self.structs: dict[Path, dict[str, str]] = {}
 
+    def get_tag(self, path: Path, tag: str) -> str | None:
+        return None
+
     def set_tags(self, path: Path, tags: Any) -> None:
         self.tags.setdefault(path, {}).update(tags)
 
