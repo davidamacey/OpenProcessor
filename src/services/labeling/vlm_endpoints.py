@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ENV_ENDPOINT_NAME = 'env'
+ENV_DESCRIPTION = 'The VLM this installation was set up with.'
 ENV_KEY_REF = 'env:OP_VLM_API_KEY'
 SECRET_REF_RE = re.compile(r'^secret:([a-z0-9_]{1,64})$')
 _SECRET_SLUG_RE = re.compile(r'^[a-z0-9_]{1,64}$')
@@ -338,7 +339,7 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
         body=body,
         etag=f'vlm:env:{_sha12(body.model_dump())}',
         last_probe=probe,
-        description='The VLM this installation was set up with.',
+        description=ENV_DESCRIPTION,
     )
 
 
@@ -569,6 +570,7 @@ async def resolve_vlm_source(
 
 __all__ = [
     'CATALOG_STATUS_LABELS',
+    'ENV_DESCRIPTION',
     'ENV_ENDPOINT_NAME',
     'ENV_KEY_REF',
     'LOCALITY_LABELS',

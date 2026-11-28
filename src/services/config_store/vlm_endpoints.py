@@ -20,6 +20,7 @@ from src.services.config_store import documents
 from src.services.config_store.global_store import get_global_config_store
 from src.services.config_store.snapshot_load import LOCAL_VLM_DESIRED_KEY
 from src.services.labeling.vlm_endpoints import (
+    ENV_DESCRIPTION,
     ENV_ENDPOINT_NAME,
     VlmEndpoint,
     probe_fingerprint,
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
 
     from src.services.labeling.vlm_endpoint_body import VlmEndpointBody, VlmProbeRecord
 
-ENV_DESCRIPTION = 'The endpoint this installation was set up with'
 _SETTING_ATTEMPTS = 3
 
 
