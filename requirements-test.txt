@@ -26,6 +26,9 @@
 # `make contracts`.
 fastapi==0.165.0
 pydantic==2.14.4
+# fastapi only floors starlette (>=1.6.0); contracts/json/cors_cases.json records what this exact
+# release answers and the Rust front is held to it, so the generator's release is pinned.
+starlette==1.10.0
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 orjson==3.13.0
@@ -156,3 +159,7 @@ testcontainers[postgres,redis]==4.15.0
 # tests/differential/: the OpenAPI-driven differential runner generates its requests with the
 # Schemathesis Python API (pytest -m differential; never part of the offline suite)
 schemathesis==4.34.4
+
+# scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
+# (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
+pgvector==0.5.1
