@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keyboard settings names the arrow keys ("Left arrow", "Shift+Up arrow") in the key chips and in the names of their buttons instead of printing a glyph, and its search box has a visible label.
 - A config field with no default no longer prints a "default: —" line under it (the region profile, open-vocab and VLM endpoint forms); a range alone still shows.
 - Keyboard settings heads each group by its served name (`groups` in the keymap document: "Previous item", "Move the box") instead of its raw id, and the Next steps card links the screen a served sentence names ("Check machine labels") through the step's `detail_link`.
 - A dialog never grows past the screen: it scrolls inside itself (`.modal-panel`) instead of running off a short phone, and a picker dialog sits near the top on a phone instead of 96 px down.
