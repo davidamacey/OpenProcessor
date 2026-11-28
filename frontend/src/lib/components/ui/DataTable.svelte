@@ -30,6 +30,10 @@
    * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
    * below `md` instead (one block per row, cells labelled by their column, no height cap, so a
    * phone scrolls the page and not a box inside it).
+   *
+   * `serverSort` hands the order to the caller (a list the server sorts): the rows render as
+   * given, a header click calls `onSort` and `aria-sort` follows `applied`. Without it the table
+   * sorts the loaded rows itself.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
@@ -43,6 +47,13 @@
     /** Height cap of the scrolling frame, a Tailwind class. */
     maxHeightClass?: string;
     initialSort?: { column: string; dir: 'asc' | 'desc' };
+    /** The caller sorts: `applied` is the order the rows arrive in, `sortable` says which headers
+     *  are buttons, `onSort` asks for another order (the caller reloads `rows`). */
+    serverSort?: {
+      applied: { column: string; dir: 'asc' | 'desc' } | null;
+      sortable: (column: Column<T>) => boolean;
+      onSort: (column: Column<T>) => void;
+    };
     /** A `data-testid` for each body row, for a test or a stub to find one row. */
     rowTestId?: (row: T) => string;
   }
@@ -54,6 +65,7 @@
     cell,
     maxHeightClass = 'max-h-[60vh]',
     initialSort,
+    serverSort,
     rowTestId,
   }: Props = $props();
 
@@ -62,9 +74,14 @@
     untrack(() => initialSort) ?? null,
   );
 
+  // The order the header shows: the caller's when it sorts, else this table's own.
+  const active = $derived(serverSort ? serverSort.applied : sort);
+  const sortable = (col: Column<T>): boolean =>
+    serverSort ? serverSort.sortable(col) : !!col.value;
+
   const sorted = $derived.by(() => {
     const col = columns.find((c) => c.id === sort?.column);
-    if (!col?.value || !sort) return rows;
+    if (serverSort || !col?.value || !sort) return rows;
     const value = col.value;
     const sign = sort.dir === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
@@ -108,6 +125,10 @@
     'max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:before:text-meta max-md:before:text-fg-2 max-md:before:content-[attr(data-label)]';
 
   function toggle(col: Column<T>): void {
+    if (serverSort) {
+      if (serverSort.sortable(col)) serverSort.onSort(col);
+      return;
+    }
     if (!col.value) return;
     sort =
       sort?.column === col.id
@@ -115,11 +136,11 @@
         : { column: col.id, dir: col.numeric ? 'desc' : 'asc' };
   }
   const ariaSort = (col: Column<T>) =>
-    sort?.column === col.id
-      ? sort.dir === 'asc'
+    active?.column === col.id
+      ? active.dir === 'asc'
         ? 'ascending'
         : 'descending'
-      : col.value
+      : sortable(col)
         ? 'none'
         : undefined;
 </script>
@@ -152,16 +173,16 @@
               aria-sort={ariaSort(col)}
               title={col.title}
             >
-              {#if col.value}
+              {#if sortable(col)}
                 <button
                   type="button"
                   class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1"
                   onclick={() => toggle(col)}
                 >
                   {col.label}
-                  {#if sort?.column === col.id}
+                  {#if active?.column === col.id}
                     <Icon
-                      name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
+                      name={active.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
                       size={12}
                     />
                   {:else}

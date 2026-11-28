@@ -136,4 +136,38 @@ describe('DataTable', () => {
     const el = mountUi(DataTableHarness);
     expect(el.querySelector('tbody tr')!.getAttribute('data-testid')).toBe('row-cog');
   });
+
+  describe('when the caller sorts (serverSort)', () => {
+    const th = (el: HTMLElement, label: string) =>
+      [...el.querySelectorAll('th')].find((h) => h.textContent?.includes(label))!;
+
+    it('a header click asks the caller and leaves the rows in the order given', () => {
+      const asked: string[] = [];
+      const el = mountUi(DataTableHarness, {
+        server: { applied: null, onSort: (id: string) => asked.push(id) },
+      });
+      th(el, 'Class').querySelector('button')!.click();
+      flushSync();
+      expect(asked).toEqual(['name']);
+      expect(names(el)).toEqual(['cog', 'bolt', 'person']);
+    });
+
+    it('aria-sort and the arrow follow the order the caller applied', () => {
+      const el = mountUi(DataTableHarness, {
+        server: { applied: { column: 'name', dir: 'desc' }, onSort: () => {} },
+      });
+      expect(th(el, 'Class').getAttribute('aria-sort')).toBe('descending');
+      expect(th(el, 'Note').getAttribute('aria-sort')).toBe('none');
+      expect(names(el)).toEqual(['cog', 'bolt', 'person']);
+    });
+
+    it('only the headers the caller says are sortable are buttons', () => {
+      const el = mountUi(DataTableHarness, {
+        server: { applied: null, onSort: () => {} },
+      });
+      expect(th(el, 'Note').querySelector('button')).not.toBeNull();
+      expect(th(el, 'Items').querySelector('button')).toBeNull();
+      expect(th(el, 'Items').hasAttribute('aria-sort')).toBe(false);
+    });
+  });
 });

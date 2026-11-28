@@ -231,7 +231,9 @@ class TestUnavailableDependencies:
         )
         by_role = {r.role: r for r in results}
         assert by_role['segmenter'].ready is False
-        assert 'not configured' in by_role['segmenter'].detail
+        assert by_role['segmenter'].detail == (
+            'No segmenter is set up. Ask whoever runs this installation to set one up.'
+        )
 
 
 class TestStallReason:

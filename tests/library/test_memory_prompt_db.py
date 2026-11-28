@@ -89,14 +89,18 @@ async def test_the_words_make_a_memory_of_kind_prompt_of_the_librarys_photos(
     assert result['created'] == 1
     assert _members(world) <= set(world['keys'])
     assert len(_members(world)) >= fp.MIN_PHOTOS
-    ((kind, title, source, subtitle),) = _sql(
+    ((kind, title, source, subtitle, reasons),) = _sql(
         world['pg'],
-        'SELECT d.kind, s.name, d.title_source, d.subtitle FROM memory_details d JOIN entity_state s '
+        'SELECT d.kind, s.name, d.title_source, d.subtitle, d.reasons FROM memory_details d '
+        'JOIN entity_state s '
         "ON s.entity_key = d.entity_key WHERE d.project_id = %s AND d.kind = 'prompt'",
         world['project'],
     )
-    assert (kind, source, subtitle) == ('prompt', 'template', 'the beach in summer')
-    assert title == result['title']
+    # the title is the person's words, so the subtitle does not repeat them (c40e2894e); the words
+    # stay on the memory as the first reason
+    assert (kind, source, subtitle) == ('prompt', 'template', None)
+    assert title == result['title'] == 'The beach in summer'
+    assert reasons['items'][0] == {'label': 'Your words', 'value': 'the beach in summer'}
 
 
 async def test_a_job_that_runs_twice_makes_one_memory(world: dict[str, Any]) -> None:
