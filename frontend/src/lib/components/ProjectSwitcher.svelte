@@ -183,7 +183,13 @@
 
 <svelte:window onpointerdown={onWindowPointer} />
 
-<div class="relative min-w-24 shrink" bind:this={root} data-testid="project-switcher">
+<!-- Below sm the menu is as wide as the top bar (the nearest positioned ancestor), not hung from the
+     button, which sits 100 px in and pushed the page 30 px sideways. -->
+<div
+  class="relative min-w-24 shrink max-sm:static"
+  bind:this={root}
+  data-testid="project-switcher"
+>
   <button
     type="button"
     class="flex w-full max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong touch:min-h-11"
@@ -234,7 +240,7 @@
 
   {#if open}
     <div
-      class="absolute left-0 top-full z-60 mt-1 w-72 max-w-[calc(100vw-1rem)] rounded border border-line-strong bg-surface-1 shadow-xl"
+      class="absolute left-0 top-full z-60 mt-1 w-72 max-w-[calc(100vw-1rem)] rounded border max-sm:left-2 max-sm:right-2 max-sm:w-auto max-sm:max-w-none border-line-strong bg-surface-1 shadow-xl"
       role="presentation"
       data-testid="project-switcher-menu"
       onkeydown={onKeydown}

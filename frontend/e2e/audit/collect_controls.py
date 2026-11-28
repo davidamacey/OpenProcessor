@@ -843,6 +843,10 @@ def audit_context(browser: Any, width: int) -> Any:
         permissions=['clipboard-read', 'clipboard-write'],
         color_scheme='dark',
         has_touch=width <= TOUCH_MAX,
+        # Dates follow the browser's locale and zone: fixed, as the e2e suite fixes them, so a
+        # view state that names a control by its date finds it on any host.
+        locale='en-US',
+        timezone_id='UTC',
     )
 
 

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone the project menu spans the top bar (it made the page 408 px wide at 360 px); the detector label of a region's provenance and the cluster badge carry their full words as a tooltip when cut.
 - Bake-off: the list of previous runs stacks above the selected run's results below 768 px instead of squeezing both side by side.
 - Classes has a one-line description; the Privacy tab of Text on objects titles its section for what it sets and lists its two state lines as a labelled list.
 - Every button is at least 44 px wide on a touch screen (a one-word button such as Up, Add or Edit was 24-40 px); the Workspace view bar wraps on a phone when the AI labeling chip shows a loop status instead of scrolling the page sideways; a prompt pack's map rows wrap; cut provenance words have a tooltip.
