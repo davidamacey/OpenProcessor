@@ -1,10 +1,24 @@
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
 import DataTableHarness from './DataTableHarness.test.svelte';
 
 const names = (el: HTMLElement) =>
   [...el.querySelectorAll('tbody tr td:first-child')].map((c) => c.textContent?.trim());
+
+describe('DataTable edge fade', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows the fade at every width while the frame has more to the right', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const el = mountUi(DataTableHarness);
+    flushSync();
+    const fade = el.querySelector('[data-testid="data-table-fade"]');
+    expect(fade).not.toBeNull();
+    expect(fade!.className).not.toContain('md:hidden');
+  });
+});
 
 describe('DataTable', () => {
   it('has a sticky header and renders one row per item through the cell snippet', () => {

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Settings on a tablet: the sidebar becomes the sections select below 1024 px (`SidebarNav` takes `collapseBelow`), so a table has the width of the page at 768 px; a `DataTable` shows its right-edge fade at every width, not only below 768 px. General has a one-line description, Ingest policy and Embedding spaces carry theirs in the page header (no gap under the title), and Ingest policy no longer prints the revision number beside Save.
 - Data quality: Accuracy audit and Label history drop the heading that repeated their tab and share the Refresh button of Ready to train (with its icon); an empty Label history offers Start labelling; the history intro is no wider than a readable line; one spelling ("labelled") across the audit and the VLM scope words.
 - On a phone the Workspace's Details button is 44 px wide, and the Groups cards on Text on objects are 44 px high on any touch screen.
 - The model cards keep the status, kind and active chips together on the right of the card's title instead of wrapping under it on a phone; the links in a card are 44 px tall on a touch screen.

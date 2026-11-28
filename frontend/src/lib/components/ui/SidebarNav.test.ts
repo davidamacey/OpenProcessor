@@ -65,4 +65,19 @@ describe('SidebarNav', () => {
     expect(named.querySelector('label')!.textContent).toBe('Library section');
     expect(named.querySelector('nav')!.getAttribute('aria-label')).toBe('Library');
   });
+
+  it('collapses to the select below lg when asked, below md otherwise', () => {
+    const md = mountUi(SidebarNav, { groups, current: 'cluster', label: 'Sections' });
+    expect(md.querySelector('select')!.className).toContain('md:hidden');
+    expect(md.querySelector('nav')!.className).toContain('md:flex');
+    const lg = mountUi(SidebarNav, {
+      groups,
+      current: 'cluster',
+      label: 'Sections',
+      collapseBelow: 'lg',
+    });
+    expect(lg.querySelector('select')!.className).toContain('lg:hidden');
+    expect(lg.querySelector('nav')!.className).toContain('lg:flex');
+    expect(lg.querySelector('nav')!.className).not.toContain('md:flex');
+  });
 });
