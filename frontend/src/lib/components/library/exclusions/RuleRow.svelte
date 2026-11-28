@@ -22,6 +22,13 @@
   }
   let { rule, busy, onenabled }: Props = $props();
 
+  // Rules of unnamed people share a label, so the counts tell their links apart (the visible text
+  // stays first in the name, WCAG 2.5.3).
+  const linkName = $derived(
+    rule.n_excluded == null
+      ? `${rule.subject_label}, ${rule.n_candidates.toLocaleString()} to review`
+      : `${rule.subject_label}, ${plural(rule.n_excluded, 'photo')} left out, ${rule.n_candidates.toLocaleString()} to review`,
+  );
   const base = $derived(
     `/library/exclusions/${encodeURIComponent(rule.rule_id)}` as `/library/${string}`,
   );
@@ -41,6 +48,7 @@
         class="min-w-0 truncate text-title font-semibold text-fg-1 hover:underline"
         href={resolve(libraryHref(base) as '/')}
         title={rule.subject_label}
+        aria-label={linkName}
         data-testid="rule-link">{rule.subject_label}</a
       >
       <Chip>{exclusionWords.kind(rule.subject_kind)}</Chip>
@@ -69,6 +77,7 @@
       <a
         class="btn btn-sm max-md:min-h-11"
         href={resolve(libraryHref(`${base}/review` as `/library/${string}`) as '/')}
+        aria-label="Review {plural(rule.n_candidates, 'photo')} of {rule.subject_label}"
         data-testid="rule-review-link">Review {plural(rule.n_candidates, 'photo')}</a
       >
     {/if}

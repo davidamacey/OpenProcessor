@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Repeated row buttons in the library say which row they act on: the exclusion rule link and review link name the person or class and the counts, each keyword's edit menu is "Edit <keyword>" (an ellipsis button with that tooltip), and a stack photo's button reads "Make this the top, photo 2 of 3".
 - On a phone the Music table cuts a long track or artist on one line (full text as a tooltip) instead of wrapping it over five lines, and the exclusion rule's "Earlier runs" dates stay on one line.
 - The library sidebar counts the photos the grid shows (near-copies in a stack count once), and a Favourites or Albums entry with nothing in it shows no "0" badge.
 - The project switcher's button no longer repeats the kind chip beside the Library | Workspace switch from md up, so a long breadcrumb leaves room for the project name; the button's accessible name still says the kind ("Workspace default, switch project"), and the chip stays on a phone, where the switch is in the menu.
