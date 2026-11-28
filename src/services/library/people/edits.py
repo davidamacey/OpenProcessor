@@ -24,6 +24,7 @@ from src.db.repos.entities import create_entity, entity_id_for
 from src.db.repos.faces import face_keys_by_id, face_refs
 from src.db.repos.person_details import read_birth_dates
 from src.db.session import async_session_factory, project_tx
+from src.domain import people_words as words
 from src.domain.claim_builders_entity import (
     entity_cover_set,
     entity_created,
@@ -32,7 +33,7 @@ from src.domain.claim_builders_entity import (
     entity_named,
 )
 from src.domain.claim_builders_face import face_confirmed, face_rejected
-from src.domain.claim_builders_library_advanced import person_birth_date_set
+from src.domain.claim_builders_library_advanced import person_birth_date_set, person_pinned_set
 from src.domain.person_age import birthday_in
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import (
@@ -177,13 +178,34 @@ async def _birth_change(
     return asked, 'cleared' if asked is None else 'set'
 
 
+async def _pin_change(
+    project: uuid.UUID, person: reads.PersonRow, patch: PersonPatch
+) -> bool | None:
+    """What the patch asks of the person's pin: the new value, or ``None`` when it asks nothing or the
+    person is already so.
+
+    Raises:
+        RequestRejectedError: 422 when it pins a person and the library already pins the most
+            (:data:`~src.db.repos.library_people_reads.PINNED_MAX`: the pinned block of the list is one
+            bounded read, so a pin past it would be hidden).
+    """
+    if patch.pinned is None or patch.pinned == person.pinned:
+        return None
+    if patch.pinned:
+        async with async_session_factory()() as session, project_tx(session, project):
+            held = await reads.pinned_people(session, project, include_hidden=True, named=None)
+        if len(held) >= reads.PINNED_MAX:
+            raise rejection(422, 'validation_failed', words.pin_limit(reads.PINNED_MAX))
+    return patch.pinned
+
+
 async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) -> Person:
-    """Name, hide or unhide, set the cover and the birth date of a person, in one operation checked against
+    """Name, hide or unhide, pin or unpin, set the cover and the birth date of a person, in one operation checked against
     ``expected_revision``. A change that is already so writes nothing (no operation).
 
     Raises:
         RequestRejectedError: 404 unknown person, 409 ``revision_conflict`` or ``in_use``, 422 for a
-            cover face that is not the person's, a birth date for a person with no name or in the future. The
+            pin past the limit, a cover face that is not the person's, a birth date for a person with no name or in the future. The
             operation's params say ``birth_date: 'set'`` or ``'cleared'``, never the date.
     """
     (person,) = await live_people(project, [person_id])
@@ -194,6 +216,7 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
         None if patch.cover_face_id is None else await _cover(project, person, patch.cover_face_id)
     )
     birth = await _birth_change(project, person, name, patch)
+    pin = await _pin_change(project, person, patch)
 
     def drafts(op_id: str) -> list[ClaimDraft]:
         made: list[ClaimDraft] = []
@@ -220,6 +243,10 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
                     op_id=op_id,
                 )
             )
+        if pin is not None:
+            made.append(
+                person_pinned_set(person.entity_key, entity_kind='person', pinned=pin, op_id=op_id)
+            )
         return made
 
     asked = {
@@ -227,6 +254,7 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
         'hidden': patch.hidden,
         'cover_face_id': patch.cover_face_id,
         'birth_date': None if birth is None else birth[1],
+        'pinned': pin,
     }
     await _one(
         project,

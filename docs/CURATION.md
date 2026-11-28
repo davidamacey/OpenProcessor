@@ -1317,6 +1317,15 @@ answers `409 revision_conflict`. `home_place` is set by the person only, as a `p
 project's settings row, so its revision is the settings' revision; this route is separate from
 `GET,PUT /curation/projects/{project}/settings` (the strategy defaults).
 
+## People: pin the ones you care about
+
+`PATCH .../library/people/{person_id}` takes `pinned` (with `expected_revision`, like the other fields of the
+person). The people list starts with the pinned people the filter keeps (`named`, `include_hidden`, a hide rule),
+in the order they were pinned, whatever the sort; the rest follow in the chosen sort and a pinned person is not
+listed twice. A library pins at most 50 people (`422` past that, with the sentence). `PersonCard.pinned` and
+`Person.pinned` say which. A pin is an operation of kind `person_edit` that Undo takes back; merging people keeps
+the survivor's pin and a person merged away is not listed.
+
 ## People: what waits for you
 
 `GET .../library/people/review_counts` gives the three numbers the people screen shows as "25 faces to

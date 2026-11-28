@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MERGE_CHAIN_MAX = 64
+PINNED_MAX = 50
+"""The most people a library pins: the pinned block of the list is one read of at most this many."""
 SUGGESTED = ('suggested',)
 PEOPLE_SORTS: dict[str, SortSpec] = {
     'photos': sort_spec(
@@ -106,7 +108,9 @@ _PERSON_KEYS = text(
     "AND en.entity_id = ANY(:ids) AND en.kind = 'person'"
 ).bindparams(bindparam('ids', type_=ARRAY(UUID(as_uuid=True))))
 _PERSONS = text(
-    f"""SELECT {_CARD} FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key {_COVER}
+    f"""SELECT {_CARD}, (pd.pinned_at IS NOT NULL) AS pinned FROM entity_state e
+JOIN entities en ON en.entity_key = e.entity_key
+LEFT JOIN person_details pd ON pd.entity_key = e.entity_key {_COVER}
 WHERE e.entity_key = ANY(:ks) AND e.project_id = :p AND e.kind = 'person'"""  # nosec B608  constant fragments; values are bound
 ).bindparams(_STATES, bindparam('ks', type_=ARRAY(BigInteger())))
 _OWNED_FACE = text(
@@ -166,6 +170,7 @@ class PersonRow:
     revision: int
     state: str
     cover_face_id: uuid.UUID | None
+    pinned: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,7 +192,7 @@ def person_row(m: Mapping[Any, Any]) -> PersonRow:
     """The :class:`PersonRow` of a row that selected the card columns."""
     return PersonRow(
         m['entity_key'], m['entity_id'], m['name'], m['hidden'], m['member_count'], m['revision'],
-        m['state'], m['cover_face_id'],
+        m['state'], m['cover_face_id'], bool(m['pinned']),
     )  # fmt: skip
 
 
@@ -328,11 +333,45 @@ def people_page_statement(
     ``view`` takes out what an exclusion rule hides."""
     where = _people_where(include_hidden=include_hidden, named=named, view=view)
     return text(
-        f'SELECT {_CARD}, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
+        f'SELECT {_CARD}, FALSE AS pinned, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
         f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
         f'WHERE {where}{" AND " + keyset_sql if keyset_sql else ""} '
         f'ORDER BY {order_terms(sort)} LIMIT :limit'
     ).bindparams(_STATES)
+
+
+def pinned_people_statement(
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+) -> Any:
+    """PP1: the pinned people the list shows, in the order they were pinned (``pinned_at``, then the
+    key), at most :data:`PINNED_MAX`. The where-clause is the page's own, so a person the filter or a
+    hide rule leaves out is not shown because it is pinned. ``ix_person_details_pinned`` (the project's
+    pinned people in order), then each person by ``pk_entity_state``."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    return text(
+        f'SELECT {_CARD}, TRUE AS pinned FROM person_details pd '  # nosec B608  constant fragments; values are bound
+        'JOIN entity_state e ON e.entity_key = pd.entity_key '
+        f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
+        f'WHERE pd.project_id = :p AND pd.pinned_at IS NOT NULL AND {where} '
+        'ORDER BY pd.pinned_at, e.entity_key LIMIT :pinned_max'
+    ).bindparams(_STATES)
+
+
+async def pinned_people(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    include_hidden: bool,
+    named: bool | None,
+    view: PeopleView = NO_VIEW,
+) -> list[dict[str, Any]]:
+    """The pinned people (see :func:`pinned_people_statement`) as person cards."""
+    statement = pinned_people_statement(include_hidden=include_hidden, named=named, view=view)
+    rows = await session.execute(
+        statement,
+        {**view.binds(), 'p': project, 'states': list(OWNING), 'pinned_max': PINNED_MAX},
+    )
+    return [dict(r._mapping) for r in rows]
 
 
 async def people_page(

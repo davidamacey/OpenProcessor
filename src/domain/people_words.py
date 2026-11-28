@@ -11,3 +11,7 @@ PURGE_WHILE_ON = 'Turn face recognition off for this library first, then remove 
 
 def purge_count_changed(now: int, asked: int) -> str:
     return f'The library has {now} faces now, not {asked}.'
+
+
+def pin_limit(most: int) -> str:
+    return f'You can pin at most {most} people. Unpin one first.'

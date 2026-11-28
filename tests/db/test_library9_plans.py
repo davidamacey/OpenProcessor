@@ -9,7 +9,8 @@ of the lane that owns the statement). A lane that adds a statement appends a loa
 and one test function that explains the statement and asserts the index it names and no sequential scan
 of its table; it edits nothing above its own lines.
 
-Statement PP1 (lane L-PP), the pinned people first, is B9's.
+Statement PP1 (lane L-PP), the pinned people first, is planned twice: its shape on the frame's 30,000 people (B9),
+and the statement the people list sends (``reads.pinned_people_statement``) on the library of ``seed_people``.
 """
 
 from __future__ import annotations
@@ -115,6 +116,12 @@ def people_planner(pg):
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         people = seed_people(conn, app_role=pg.settings.user('app'))
+        conn.execute(
+            'INSERT INTO person_details (entity_key, project_id, pinned_at) '
+            'SELECT entity_key, project_id, CASE WHEN entity_key % 100 = 0 THEN now() END '
+            "FROM entities WHERE kind = 'person' ON CONFLICT DO NOTHING"
+        )
+        conn.execute('ANALYZE person_details')
         yield (
             conn,
             {
@@ -173,3 +180,15 @@ def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_plan
     assert 'uq_faces_face_id' in plan, plan
     assert 'ix_faces_photo_key' in plan, plan
     assert 'Seq Scan on faces' not in plan, plan
+
+
+def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each_person_by_key(
+    people_planner,
+) -> None:
+    conn, params = people_planner
+    statement = _psycopg(reads.pinned_people_statement(include_hidden=False, named=None))
+    plan = explain(conn, statement, {**params, 'pinned_max': reads.PINNED_MAX}, project=params['p'])
+    assert 'ix_person_details_pinned' in plan, plan
+    assert 'pk_entity_state' in plan, plan
+    assert 'Seq Scan on entity_state' not in plan, plan
+    assert 'Seq Scan on person_details' not in plan, plan
