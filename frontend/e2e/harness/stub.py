@@ -15,6 +15,7 @@ from fixtures.wire import (
     REGION_PROFILE,
     REGION_TAB_LABEL,
     identity_text_words,
+    library_model,
     make_item,
     projects_response,
     review_tab,
@@ -443,6 +444,14 @@ class Stub:
         # The project layout reads `GET {prefix}/map` on every page to show the
         # Map link; a failed read hides it. test_map_page.py overrides it.
         self.on('GET', r'/map(\?|$)', (404, {'detail': 'Not Found'}))
+        # Library settings read the quarantine and the readable folder tree for their help lines
+        # (lane F9b); both are off by default. A test that checks them overrides these.
+        self.on(
+            'GET',
+            r'/library/quarantine(\?|$)',
+            library_model('Quarantine', enabled=False, items=[], total=0, refusals=[]),
+        )
+        self.on('GET', r'/library/storage_tree$', library_model('StorageTree', enabled=False))
 
         page.route(f'**{api_prefix}/**', self._dispatch)
 
