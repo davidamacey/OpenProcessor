@@ -1721,6 +1721,18 @@ timeline's own tallies, the no-date bucket left out) and the photos added per da
 starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
 0 and `computed_at` is null.
 
+## Clean up
+
+`GET /curation/projects/{project}/library/cleanup` shows what takes space and what you may not need, in five categories:
+files on your folders that repeat a photo the library holds, near copies that are not the best of their stack, screenshots,
+receipts and documents (by what the picture is or by what its file says), blurry photos, and videos over 500 MB. Each
+category gives a count (stopped at 10,000, like a list), the bytes it holds, what emptying the trash frees (originals the
+product kept) and what quarantine only moves (originals on your folders, when the library's `quarantine` setting is on;
+they keep their space until you delete the quarantine folder), a sentence that says both, and the filter that opens its
+list. A photo category's count is the count of the list its filter opens. A stack of an edit and its original is never a
+near copy. `GET /curation/projects/{project}/library/cleanup/duplicate_files` lists the files that repeat a stored photo,
+by source; the product never removes a file on your folders.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

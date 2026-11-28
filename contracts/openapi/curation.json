@@ -8236,6 +8236,144 @@
         "title": "ClassifyResult",
         "type": "object"
       },
+      "Cleanup": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cleanup``: the categories, in the order the page shows them.",
+        "examples": [
+          {
+            "categories": [
+              {
+                "bytes": 1830000000,
+                "bytes_freed": 1200000000,
+                "bytes_moved": 630000000,
+                "count": 412,
+                "count_capped": false,
+                "count_unknown": false,
+                "filter": {
+                  "quality": "low"
+                },
+                "kind": "blurry",
+                "sentence": "Emptying the trash frees 1.2 GB; 630 MB sit on your folders and only move.",
+                "title": "Blurry photos"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CleanupCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories"
+        ],
+        "title": "Cleanup",
+        "type": "object"
+      },
+      "CleanupCategory": {
+        "additionalProperties": false,
+        "description": "One category of ``GET {L}/cleanup``: how many, how many bytes, and what emptying the trash\nfrees apart from what quarantine only moves.",
+        "examples": [
+          {
+            "bytes": 1830000000,
+            "bytes_freed": 1200000000,
+            "bytes_moved": 630000000,
+            "count": 412,
+            "count_capped": false,
+            "count_unknown": false,
+            "filter": {
+              "quality": "low"
+            },
+            "kind": "blurry",
+            "sentence": "Emptying the trash frees 1.2 GB; 630 MB sit on your folders and only move.",
+            "title": "Blurry photos"
+          }
+        ],
+        "properties": {
+          "bytes": {
+            "description": "Bytes the category holds.",
+            "minimum": 0.0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "bytes_freed": {
+            "description": "Uploaded originals: emptying the trash frees them.",
+            "minimum": 0.0,
+            "title": "Bytes Freed",
+            "type": "integer"
+          },
+          "bytes_moved": {
+            "description": "Folder originals quarantine would move; they keep their disk space until the person deletes the quarantine folder. 0 with quarantine off.",
+            "minimum": 0.0,
+            "title": "Bytes Moved",
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "At least `count` (the count stops at the list cap).",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "count_unknown": {
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The filter that opens the list; null when the list has its own route (`duplicate_files`) or is on the videos page (`large_videos`)."
+          },
+          "kind": {
+            "enum": [
+              "duplicate_files",
+              "near_copies",
+              "utility",
+              "blurry",
+              "large_videos"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "Served: says what is freed and what is only moved.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "count",
+          "count_capped",
+          "count_unknown",
+          "bytes",
+          "bytes_freed",
+          "bytes_moved",
+          "sentence",
+          "filter"
+        ],
+        "title": "CleanupCategory",
+        "type": "object"
+      },
       "ClearFailedRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",
@@ -15156,6 +15294,120 @@
           "bytes"
         ],
         "title": "DryRunDirReport",
+        "type": "object"
+      },
+      "DuplicateFile": {
+        "additionalProperties": false,
+        "description": "A file on a watched folder that repeats a photo stored from another file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "path": "Trips/2019/IMG_0042 (copy).JPG",
+            "size_bytes": 4200000,
+            "source_name": "NAS photos"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "description": "The stored photo the file repeats.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, relative to its source folder.",
+            "title": "Path",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "The stored photo's size: the same bytes.",
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "source_name",
+          "path",
+          "size_bytes"
+        ],
+        "title": "DuplicateFile",
+        "type": "object"
+      },
+      "DuplicateFiles": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cleanup/duplicate_files``, paged by source, photo and file.",
+        "examples": [
+          {
+            "files": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "path": "Trips/2019/IMG_0042 (copy).JPG",
+                "size_bytes": 4200000,
+                "source_name": "NAS photos"
+              }
+            ],
+            "sentence": "These are files on your folders. The product never removes them.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "files",
+          "sentence"
+        ],
+        "title": "DuplicateFiles",
         "type": "object"
       },
       "EmbedOptions": {
@@ -84171,6 +84423,124 @@
         "tags": [
           "Curation",
           "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/cleanup": {
+      "get": {
+        "description": "The clean-up categories in the order the page shows them: files on the folders that repeat a\nphoto, near copies that are not the best of their stack, screenshots and documents, blurry photos\nand large videos. Each count stops at the list cap; a count that ran over its budget is\n`count_unknown`.",
+        "operationId": "get_cleanup_curation_projects__project__library_cleanup_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cleanup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cleanup",
+        "tags": [
+          "Curation",
+          "Library clean-up"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/cleanup/duplicate_files": {
+      "get": {
+        "description": "Files on the watched folders that repeat a photo stored from another file, by source, photo and\nfile. The product never removes them. 400 `cursor_refused` for a cursor this list did not serve.",
+        "operationId": "list_duplicate_files_curation_projects__project__library_cleanup_duplicate_files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Duplicate Files",
+        "tags": [
+          "Curation",
+          "Library clean-up"
         ]
       }
     },

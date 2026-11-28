@@ -19,8 +19,13 @@ https://www.postgresql.org/docs/18/sql-createfunction.html). The planner holds a
 leaky, so the top is never probed as ``photo_key = COALESCE(pick, auto top, representative)`` (that
 was a sequential scan of ``photo_state`` for each stacked photo): a ``CASE`` picks the branch, and
 each branch probes by a plain column (``photo_key = g.auto_top_key``). The tests are TRUE or FALSE,
-never NULL (``hidden`` and ``archived`` are ``NOT NULL``). The family serves no rule field: collapsing
-is a way to show a list, not something a smart album keeps.
+never NULL (``hidden`` and ``archived`` are ``NOT NULL``). Collapsing is a way to show a list, not
+something a smart album keeps, so ``collapse_stacks`` is no rule field.
+
+The rule field ``cleanup`` (the clean-up page's near-copy category, lane L-CU) is the other side of the same
+test: the photo is a member of a stack of reason ``near_copy`` whose top is in the default list and is not
+that top. A stack of reason ``edited_copy`` is never in it (an edit is never "not the best" of its
+original), and a stack whose top has left the default list has no best to keep, so none of its photos is.
 """
 
 from __future__ import annotations
@@ -28,6 +33,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.library_filter.objects import LibraryScope
+from src.domain.cleanup import MERGED_REASON
+from src.domain.library_rules_schema import RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
@@ -35,12 +42,24 @@ if TYPE_CHECKING:
     from src.domain.library_filter import LibraryFilterSpec
 
 FIELDS = frozenset({'collapse_stacks'})
-RULE_FIELDS = ()
+CLEANUP_FIELD = 'cleanup'
+RULE_FIELDS = (
+    RuleFieldSpecRow(
+        CLEANUP_FIELD, 'A near copy that is not the best of its stack', 'bool', ('is',)
+    ),
+)
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
-    """The test of a collapsed list: the photo is in no stack, or is the top of its stack. A scope with
-    no current run has no stack, so every photo passes."""
+    """The test of a collapsed list (the photo is in no stack, or is the top of its stack), or of the
+    rule field ``cleanup`` (the photo is a near copy that is not the best of its stack). A scope with no
+    current run has no stack: every photo is collapsed, and none is a near copy."""
+    if field == CLEANUP_FIELD and op == 'is':
+        if not isinstance(value, bool):
+            msg = f'{field}: give true or false'
+            raise ValueError(msg)
+        test = _spare(scope, b)
+        return test if value else f'NOT {test}'
     if field != 'collapse_stacks' or op != 'is' or value is not True:
         msg = f'{field}: the operator {op!r} is not served'
         raise ValueError(msg)
@@ -61,6 +80,38 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
         'AND CASE WHEN pick.top_key IS NOT NULL THEN (s.photo_key = pick.top_key OR NOT pick.shown) '
         f'WHEN g.auto_top_key IS NOT NULL THEN {_top_or_gone("g.auto_top_key")} '
         f'ELSE {_top_or_gone("g.representative_id")} END))'
+    )
+
+
+def _spare(scope: FilterScope, b: Binder) -> str:
+    """The photo is a member of a ``near_copy`` stack whose top (the person's pick, else the stored
+    automatic top, else the representative: the branches of the collapsed list) is in the default list
+    and is another photo. The probes are the collapsed list's, by the same indexes."""
+    run = scope.stack_run_id if isinstance(scope, LibraryScope) else None
+    if run is None:
+        return '(FALSE)'
+    bound = b.bind(run, cast='uuid')
+    reason = b.bind(MERGED_REASON)
+    return (
+        '(EXISTS (SELECT 1 FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '  # nosec B608  constant fragments; values are bound
+        'LEFT JOIN LATERAL (SELECT pm.member_id AS top_key, '
+        f'({_shown("ps")}) AS shown FROM near_dup_members pm '
+        'JOIN photo_state ps ON ps.photo_key = pm.member_id '
+        'WHERE pm.group_id = g.id AND ps.stack_pick_group = g.lineage_id '
+        'ORDER BY pm.member_id LIMIT 1) pick ON TRUE '
+        f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key "
+        f'AND g.reason = {reason} '
+        'AND CASE WHEN pick.top_key IS NOT NULL THEN (pick.shown AND s.photo_key <> pick.top_key) '
+        f'WHEN g.auto_top_key IS NOT NULL THEN {_other_top("g.auto_top_key")} '
+        f'ELSE {_other_top("g.representative_id")} END))'
+    )
+
+
+def _other_top(top: str) -> str:
+    """The top ``top`` (a column of the group) is in the default list and is not the photo."""
+    return (
+        f'(s.photo_key <> {top} AND EXISTS (SELECT 1 FROM photo_state ts '  # nosec B608  constant fragments
+        f'WHERE ts.photo_key = {top} AND {_shown("ts")}))'
     )
 
 

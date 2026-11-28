@@ -3303,6 +3303,23 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 `min_photos` 12, `per_year` 60) and `surfacing.year_in_review_from` and `_to` (`MM-DD`, `12-20` and `01-06`); a stored document
 without them loads with these defaults.
 
+## Clean-up page, chapter 9 (lane L-CU)
+
+`GET {L}/cleanup` answers `Cleanup`: one `CleanupCategory` per kind (`duplicate_files`, `near_copies`, `utility`, `blurry`,
+`large_videos`), each with the served `title` and `sentence`, `count` with `count_capped` and `count_unknown`, `bytes`,
+`bytes_freed` (keys under `store/`) and `bytes_moved` (keys under `source/`, only with the library setting `quarantine` on),
+and the `filter` that opens its list (null for `duplicate_files` and `large_videos`). The photo categories are counted by
+the one query builder over the timeline's defaults, so a count equals its list: `near_copies` is the rule field `cleanup`
+(a member of a stack of reason `near_copy` whose shown top is another photo), `utility` the rule field `utility` (an active
+utility meaning or `photo_state.utility_by_metadata`), `blurry` the filter `quality = low`; each lists with
+`collapse_stacks` false. Each read stops at 10,001 rows and runs inside 200 ms (`CATEGORY_BUDGET_MS`); one over it is
+`count_unknown`. Statements: `src/db/repos/library_cleanup.py`; plans: `tests/db/test_cleanup_plans.py`.
+
+`GET {L}/cleanup/duplicate_files` (`cursor`, `limit` 1 to 500) answers `DuplicateFiles`: the files of the project's
+folder sources whose `image_id` names a photo stored from another file, paged by `(source_id, image_id, file_key)` on
+`ix_ingest_source_files_image`, each joined to its photo by `uq_photos_image_id` (`p.image_id = CAST(f.image_id AS uuid)`).
+`size_bytes` is the stored photo's. 400 `cursor_refused` for a cursor this list did not serve.
+
 ## Library statistics, chapter 9 (lane L-OP)
 
 `GET {L}/statistics` answers `LibraryStatistics` from the one `library_statistics` row (primary key read; no counting in a
