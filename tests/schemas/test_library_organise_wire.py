@@ -319,7 +319,6 @@ def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> N
 
 SCOPE = FilterScope(project_id=uuid.uuid4())
 PENDING_TERMS = [
-    ({'folder': 'source/nas/Trips'}, 'folders'),
     (
         {
             'rule': json.dumps(

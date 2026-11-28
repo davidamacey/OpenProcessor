@@ -20035,6 +20035,175 @@
         "title": "FilterTarget",
         "type": "object"
       },
+      "FolderNode": {
+        "additionalProperties": false,
+        "description": "One child of a folder: a source folder, the uploads node, or a folder below.",
+        "examples": [
+          {
+            "count": 1240,
+            "count_capped": false,
+            "count_unknown": false,
+            "has_children": true,
+            "name": "2019",
+            "path": "source/nas/Trips/2019"
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Stored photos in the folder and below.",
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "At least `count` (the count stops at the list cap).",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "count_unknown": {
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
+          "has_children": {
+            "title": "Has Children",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Served: the source name, \"Uploads\" or the folder name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "Pass as `path` to open this folder, or as `folder` to a list.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "count",
+          "count_capped",
+          "count_unknown",
+          "has_children"
+        ],
+        "title": "FolderNode",
+        "type": "object"
+      },
+      "Folders": {
+        "additionalProperties": false,
+        "description": "``GET {L}/folders``: the children of one folder, paged by name. Videos are not counted.",
+        "examples": [
+          {
+            "count_in_timeline_capped": false,
+            "folders": [
+              {
+                "count": 1240,
+                "count_capped": false,
+                "count_unknown": false,
+                "has_children": true,
+                "name": "2019",
+                "path": "source/nas/Trips/2019"
+              }
+            ],
+            "path": "source/nas/Trips",
+            "sentence": "Counts are photos; videos in the same folders are on the videos page.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "count_in_timeline": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the timeline shows for this folder under the view rules; null at the top level.",
+            "title": "Count In Timeline"
+          },
+          "count_in_timeline_capped": {
+            "title": "Count In Timeline Capped",
+            "type": "boolean"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderNode"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "path": {
+            "description": "The folder listed; empty for the top level.",
+            "title": "Path",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "timeline_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why the timeline count and the folder count differ.",
+            "title": "Timeline Note"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "path",
+          "folders",
+          "sentence",
+          "count_in_timeline",
+          "count_in_timeline_capped",
+          "timeline_note"
+        ],
+        "title": "Folders",
+        "type": "object"
+      },
       "ForgetRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/forget``: needs the count the person saw unless a dry run.",
@@ -86294,6 +86463,81 @@
         "tags": [
           "Curation",
           "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/folders": {
+      "get": {
+        "description": "The folders directly under `path`, in byte order, with the photos each holds and whether it has\nfolders of its own. 404 for a path under no folder source and not the uploads.",
+        "operationId": "list_library_folders_curation_projects__project__library_folders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "The folder to list, as an earlier answer served it; empty for the top level.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The folder to list, as an earlier answer served it; empty for the top level.",
+              "maxLength": 4096,
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folders"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Folders",
+        "tags": [
+          "Curation",
+          "Library folders"
         ]
       }
     },
