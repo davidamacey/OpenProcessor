@@ -66,7 +66,7 @@ describe('OpenVocabList', () => {
       'skipped_gate',
       'failed',
     ]);
-    expect(list.list?.segmenter).toEqual({ configured: true, reachable: true });
+    expect(list.list?.segmenter).toMatchObject({ configured: true, reachable: true });
   });
 
   it('a failed schema read leaves the vocabulary unread and the list loaded', async () => {

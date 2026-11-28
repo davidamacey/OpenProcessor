@@ -15,6 +15,7 @@ afterEach(() => {
 
 const DETECTOR: IngestDetectorInfo = {
   model: 'widget_detector_v1',
+  display_name: 'widget_detector_v1',
   version: '2',
   input_size: 640,
   assigns_class: false,

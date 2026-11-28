@@ -19,6 +19,7 @@ function makeClass(id: number, name: string, validated: number): RegistryClass {
   return {
     id,
     name,
+    display_name: name,
     group: null,
     count: validated + 10,
     validated_count: validated,

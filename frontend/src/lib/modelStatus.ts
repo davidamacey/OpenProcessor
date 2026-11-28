@@ -1,7 +1,7 @@
 /**
- * How `/models` renders a model's served status. Every value comes from
- * `GET {API_PREFIX}/models/status`; nothing here decides whether a model
- * is optional or installed.
+ * How `/models` renders a model's served status. Every value, the status words included, comes
+ * from `GET {API_PREFIX}/models/status`; nothing here decides whether a model is optional or
+ * installed or what a status says.
  *
  * `not_installed` (OpenProcessor ba88751) is served only for an entry the
  * backend marks `optional` — today, a region profile's dedicated detector
@@ -21,26 +21,26 @@ export interface StatusPill {
 const NEUTRAL = 'bg-surface-3/40 text-fg-2 border-line-strong';
 
 export function modelStatusPill(
-  model: Pick<ModelInfo, 'status' | 'optional'>,
+  model: Pick<ModelInfo, 'status' | 'optional' | 'status_label'>,
 ): StatusPill {
   switch (model.status) {
     case 'ready':
       return {
-        label: 'ready',
+        label: model.status_label,
         className: 'bg-success/20 text-success-text border-success/40',
         title: null,
       };
     case 'not_ready':
       return {
-        label: 'not ready',
+        label: model.status_label,
         className: 'bg-warn/20 text-warn-text border-warn/40',
         title: null,
       };
     case 'not_configured':
-      return { label: 'not configured', className: NEUTRAL, title: null };
+      return { label: model.status_label, className: NEUTRAL, title: null };
     case 'not_installed':
       return {
-        label: model.optional ? 'optional · not installed' : 'not installed',
+        label: model.status_label,
         className: NEUTRAL,
         title: model.optional
           ? 'Optional model that is not installed; the pipeline runs without it.'
@@ -48,7 +48,7 @@ export function modelStatusPill(
       };
     default:
       return {
-        label: 'unavailable',
+        label: model.status_label,
         className: 'bg-danger/20 text-danger-text border-danger/40',
         title: null,
       };

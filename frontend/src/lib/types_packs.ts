@@ -28,6 +28,8 @@ export type PromptPackBody = Record<string, PackFieldValue>;
 /** One `GET /prompt_packs` `packs[]` row. */
 export interface PromptPackSummary {
   name: string;
+  /** The name to show; `name` is the id. */
+  display_name: string;
   source: ConfigSource;
   read_only: boolean;
   revision: number | null;

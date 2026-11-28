@@ -36,7 +36,7 @@
   });
 
   const columns = $derived<Column<CohortRow>[]>([
-    { id: 'class', label: 'Class', value: (r) => r.class_name },
+    { id: 'class', label: 'Class', value: (r) => r.display_name },
     // What is still detector-only comes first: it is what the user labels next.
     ...[...(ctl.summary?.cohorts ?? [])]
       .sort((a, b) => Number(b.id === UNDECIDED_ID) - Number(a.id === UNDECIDED_ID))
@@ -119,7 +119,7 @@
       >
         {#snippet cell(row, col)}
           {#if col.id === 'class'}
-            <span class="text-fg-1">{row.class_name}</span>
+            <span class="text-fg-1" title={row.class_name}>{row.display_name}</span>
             {#if row.kind === 'detector'}
               <span
                 class="ml-1 text-caption text-fg-3"
@@ -135,7 +135,7 @@
                 type="button"
                 class="link-cell"
                 onclick={() => void ctl.openPreview(row, column)}
-                aria-label="Preview {text} {column.label} for {row.class_name}"
+                aria-label="Preview {text} {column.label} for {row.display_name}"
                 >{text}</button
               >
             {:else}
@@ -164,7 +164,7 @@
 
 {#if picked}
   <Drawer
-    label="{picked.column.label}: {picked.row.class_name}"
+    label="{picked.column.label}: {picked.row.display_name}"
     side="right"
     widthClass="w-[40rem]"
     onclose={ctl.closePreview}

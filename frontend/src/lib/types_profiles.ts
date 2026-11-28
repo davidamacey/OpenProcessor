@@ -17,6 +17,7 @@ import type {
   ConfigValidateRequest,
 } from './types_config';
 import type { ReprocessRequest } from './types_import';
+import type { SegmenterAvailability } from './types_openVocab';
 
 /** A value of one profile field, JSON-typed (§7.3: tuples -> arrays,
  *  frozensets -> sorted arrays). */
@@ -33,6 +34,8 @@ export type RegionProfileBody = Record<string, ProfileFieldValue>;
 /** One `GET /region_profiles` `profiles[]` row (§7.3). */
 export interface RegionProfileSummary {
   name: string;
+  /** The name to show for the profile; `display_name` below is the label of its regions. */
+  profile_display_name: string;
   source: ConfigSource;
   read_only: boolean;
   revision: number | null;
@@ -43,6 +46,8 @@ export interface RegionProfileSummary {
   text_reader: string | null;
   reads_text: boolean;
   detector_model: string | null;
+  /** The name to show for the detector; empty without one. */
+  detector_display_name: string;
   segmenter_text_prompt: string | null;
   parent_classes: string[];
   max_regions_per_item: number | null;
@@ -82,6 +87,7 @@ export interface RegionProfileEffective {
 
 /** `GET /region_profiles/{name}` and `.../revisions/{rev}`. */
 export interface RegionProfileDoc extends ConfigDocBase<RegionProfileBody> {
+  profile_display_name: string;
   effective?: RegionProfileEffective | null;
 }
 
@@ -222,6 +228,7 @@ export interface VocabSegmenter {
 
 export interface VocabVlmEndpoint {
   name: string;
+  display_name: string;
   source: string;
   model: string | null;
   resolved_model: string | null;
@@ -240,6 +247,8 @@ export interface ModelChoice {
   label: string;
   scope: 'per_request' | 'per_run' | 'region_profile' | 'config_store' | 'deployment';
   current: string | null;
+  /** The name to show for `current`. */
+  current_label?: string | null;
   dims?: number | null;
   choices: Choice[];
   settable: boolean;
@@ -289,6 +298,8 @@ export interface ReprocessVocabulary {
 export interface ConfigVocabulary {
   detectors: VocabModel[];
   segmenters: VocabSegmenter[];
+  /** Whether a segmenter is set up and answering, in words with the next step. */
+  segmenter_status: SegmenterAvailability;
   vlm: {
     active: { name: string | null; revision?: number | null };
     endpoints: VocabVlmEndpoint[];

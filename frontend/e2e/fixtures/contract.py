@@ -213,6 +213,18 @@ def auto_label_job(status: str = 'idle', **over: Any) -> dict[str, Any]:
 def embedding_space(space_key: str = 'pe_core', **over: Any) -> dict[str, Any]:
     base = {'role': 'primary', 'status': 'ready', 'model_key': 'pe-core', 'model_version': '1'}
     base.update(over)
+    words = {
+        'primary': 'In use',
+        'optional': 'Extra',
+        'candidate': 'Being tried out',
+        'ready': 'Ready',
+        'building': 'Building',
+    }
+    base.setdefault('role_label', words.get(base['role'], base['role']))
+    base.setdefault('status_label', words.get(base['status'], base['status']))
+    base.setdefault('target_label', str(base.get('target', 'item')).capitalize())
+    base.setdefault('display_name', f'{space_key} (space)')
+    base.setdefault('encoder_name', f'{base["model_key"]}, version {base["model_version"]}')
     return fill('EmbeddingSpaceView', space_key=space_key, **base)
 
 

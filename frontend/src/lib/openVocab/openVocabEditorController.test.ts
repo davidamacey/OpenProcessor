@@ -17,6 +17,7 @@ import {
   listFixture,
   revisionsFixture,
   schemaFixture,
+  SEGMENTER_DOWN,
 } from './fixtures';
 import {
   createOpenVocabEditor,
@@ -71,12 +72,10 @@ describe('OpenVocabEditor', () => {
     const { ed } = setup({
       listOpenVocab: vi
         .fn()
-        .mockResolvedValue(
-          listFixture({ segmenter: { configured: true, reachable: false } }),
-        ),
+        .mockResolvedValue(listFixture({ segmenter: SEGMENTER_DOWN })),
     });
     await ed.load();
-    expect(ed.segmenter).toEqual({ configured: true, reachable: false });
+    expect(ed.segmenter).toEqual(SEGMENTER_DOWN);
   });
 
   it('a failed segmenter read leaves the fact unread and does not fail the load', async () => {

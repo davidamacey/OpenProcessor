@@ -58,8 +58,11 @@ MODELS = fill(
             modalities=['image', 'text'],
             native_dim=512,
             matryoshka_dims=[256],
+            display_name='MobileCLIP2 S2, version 1',
             licence='apple-amlr',
+            licence_label='Apple licence',
             available=True,
+            availability_label='Available',
         ),
         fill(
             'EmbeddingModelEntry',
@@ -68,9 +71,12 @@ MODELS = fill(
             modalities=['image', 'text'],
             native_dim=768,
             matryoshka_dims=[],
+            display_name='SigLIP2, version 1',
             licence='apache-2.0',
+            licence_label='Apache-2.0',
             available=False,
             unavailable_reason='no ready engine for this model',
+            availability_label='no ready engine for this model',
         ),
     ],
 )
@@ -155,7 +161,9 @@ def open_page(page: Any, app_url: str) -> None:
 
 
 def row(page: Any, space: str) -> Any:
-    return page.locator(f'[data-testid="space-row"][data-space="{space}"]')
+    return page.locator('tr').filter(
+        has=page.locator(f'[data-testid="space-row"][data-space="{space}"]')
+    )
 
 
 def test_lists_spaces_per_target_and_the_encoders(stub, page, app_url):
@@ -164,11 +172,11 @@ def test_lists_spaces_per_target_and_the_encoders(stub, page, app_url):
     expect(page.locator('[data-testid="space-table"]')).to_have_count(2)
     item = page.locator('[data-testid="space-table"][data-target="item"]')
     expect(item.get_by_test_id('space-row')).to_have_count(2)
-    expect(row(page, 'pe_core_v1_1024').get_by_test_id('space-role')).to_have_text('primary')
-    expect(row(page, 'mobileclip2_s2_v1_512').get_by_test_id('space-status')).to_have_text('ready')
+    expect(row(page, 'pe_core_v1_1024').get_by_test_id('space-role')).to_have_text('In use')
+    expect(row(page, 'mobileclip2_s2_v1_512').get_by_test_id('space-status')).to_have_text('Ready')
     expect(page.locator('[data-testid="space-table"][data-target="box"]')).to_have_count(1)
     unavailable = page.locator('[data-testid="model-row"][data-model="siglip2"]')
-    expect(unavailable).to_contain_text('no: no ready engine for this model')
+    expect(unavailable).to_contain_text('no ready engine for this model')
     expect(page.locator('[data-testid="model-row"][data-model="mobileclip2_s2"]')).to_contain_text(
         '256'
     )
@@ -227,7 +235,7 @@ def test_register_follows_the_served_run_to_its_end(stub, page, app_url):
         'completed', timeout=ACTION_TIMEOUT_MS
     )
     expect(new_row.get_by_test_id('run-counts')).to_contain_text('4000 of 4000 done')
-    expect(new_row.get_by_test_id('space-status')).to_have_text('ready')
+    expect(new_row.get_by_test_id('space-status')).to_have_text('Ready')
 
 
 def test_promote_refusals_are_served_and_force_waives_only_a_missing_evaluation(
@@ -427,7 +435,7 @@ def test_a_build_started_elsewhere_is_followed_from_the_list(stub, page, app_url
     expect(new_row.get_by_test_id('run-counts')).to_contain_text('1200 of 4000 done')
     expect(new_row.get_by_role('button', name='Cancel build')).to_be_visible()
     shot(page, 'embedding-build-elsewhere', widths=SHOT_WIDTHS)
-    expect(new_row.get_by_test_id('space-status')).to_have_text('ready', timeout=ACTION_TIMEOUT_MS)
+    expect(new_row.get_by_test_id('space-status')).to_have_text('Ready', timeout=ACTION_TIMEOUT_MS)
     expect(new_row.get_by_test_id('run-status')).to_have_text('completed')
     expect(new_row.get_by_role('button', name='Cancel build')).to_have_count(0)
     # a fresh visit shows the finished last run from the list alone, and follows nothing

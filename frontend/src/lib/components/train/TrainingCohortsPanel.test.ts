@@ -36,6 +36,7 @@ const SUMMARY: TrainingCohortSummary = {
     {
       class_id: 1,
       class_name: 'cog',
+      display_name: 'Cog',
       kind: 'class',
       counts: { validated: 9, detector_proposals: 1 },
       counts_unknown: [],
@@ -43,6 +44,7 @@ const SUMMARY: TrainingCohortSummary = {
     {
       class_id: 2,
       class_name: 'bolt',
+      display_name: 'Bolt',
       kind: 'class',
       counts: { validated: 0, detector_proposals: 0 },
       counts_unknown: [],
@@ -50,6 +52,7 @@ const SUMMARY: TrainingCohortSummary = {
     {
       class_id: null,
       class_name: 'tram',
+      display_name: 'Tram',
       kind: 'detector',
       counts: { validated: 0, detector_proposals: 3 },
       counts_unknown: [],
@@ -120,7 +123,7 @@ describe('TrainingCohortsPanel', () => {
   it('reads the matrix in one request, never one per class, and hides empty rows', async () => {
     const el = await render();
     expect(urls.filter((u) => u.includes('training_cohorts'))).toHaveLength(1);
-    expect(classes(el)).toEqual(['tram', 'cog']);
+    expect(classes(el)).toEqual(['Tram', 'Cog']);
     expect(el.querySelector('[data-testid="cohorts-hidden"]')!.textContent).toContain(
       '1 class with',
     );
@@ -131,7 +134,7 @@ describe('TrainingCohortsPanel', () => {
     const box = el.querySelector<HTMLInputElement>('[data-testid="cohorts-hide-empty"]')!;
     box.click();
     flushSync();
-    expect(classes(el)).toEqual(['tram', 'cog', 'bolt']);
+    expect(classes(el)).toEqual(['Tram', 'Cog', 'Bolt']);
   });
 
   it('the filter keeps the classes that match', async () => {
@@ -140,16 +143,16 @@ describe('TrainingCohortsPanel', () => {
     input.value = 'tra';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(classes(el)).toEqual(['tram']);
+    expect(classes(el)).toEqual(['Tram']);
   });
 
   it('a count opens the preview in a Drawer; a zero has no link', async () => {
     const el = await render();
     const buttons = [...el.querySelectorAll('tbody button')];
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Preview 3 Detector proposals not decided for tram',
-      'Preview 1 Detector proposals not decided for cog',
-      'Preview 9 Validated for cog',
+      'Preview 3 Detector proposals not decided for Tram',
+      'Preview 1 Detector proposals not decided for Cog',
+      'Preview 9 Validated for Cog',
     ]);
     (buttons.at(-1) as HTMLButtonElement).click();
     await vi.waitFor(() => {
@@ -163,7 +166,7 @@ describe('TrainingCohortsPanel', () => {
   it('a detector-only cell previews by the detector class name and the to_label queue, not a class', async () => {
     const el = await render();
     const btn = [...el.querySelectorAll('tbody button')].find((b) =>
-      b.getAttribute('aria-label')?.includes('for tram'),
+      b.getAttribute('aria-label')?.includes('for Tram'),
     ) as HTMLButtonElement;
     expect(btn).toBeDefined();
     btn.click();
@@ -179,6 +182,6 @@ describe('TrainingCohortsPanel', () => {
     const el = await render();
     const heads = [...el.querySelectorAll('thead th')].map((h) => h.textContent?.trim());
     expect(heads[1]).toContain('Detector proposals not decided');
-    expect(classes(el)).toEqual(['tram', 'cog']);
+    expect(classes(el)).toEqual(['Tram', 'Cog']);
   });
 });

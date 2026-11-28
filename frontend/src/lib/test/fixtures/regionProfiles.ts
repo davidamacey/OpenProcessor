@@ -275,6 +275,7 @@ export function profileDocFixture(
 ): RegionProfileDoc {
   return {
     name: 'widget_tag',
+    profile_display_name: 'Widget tag',
     source: 'stored',
     read_only: false,
     revision: 3,
@@ -303,6 +304,7 @@ export function profileListFixture(): RegionProfileList {
     profiles: [
       {
         name: 'env_tags',
+        profile_display_name: 'Env tags',
         source: 'env',
         read_only: true,
         revision: null,
@@ -313,6 +315,7 @@ export function profileListFixture(): RegionProfileList {
         text_reader: 'ocr',
         reads_text: true,
         detector_model: 'tag_detector_v1',
+        detector_display_name: 'Tag detector v1',
         segmenter_text_prompt: '',
         parent_classes: ['widget'],
         max_regions_per_item: 1,
@@ -321,6 +324,7 @@ export function profileListFixture(): RegionProfileList {
       },
       {
         name: 'widget_tag',
+        profile_display_name: 'Widget tag',
         source: 'stored',
         read_only: false,
         revision: 3,
@@ -331,6 +335,7 @@ export function profileListFixture(): RegionProfileList {
         text_reader: 'none',
         reads_text: false,
         detector_model: '',
+        detector_display_name: '',
         segmenter_text_prompt: 'tag',
         parent_classes: ['widget', 'gadget'],
         max_regions_per_item: 4,
@@ -492,6 +497,11 @@ export function vocabularyFixture(): ConfigVocabulary {
       }),
       model('item_detector_base'),
     ],
+    segmenter_status: {
+      configured: true,
+      reachable: true,
+      message: 'The segmenter is ready.',
+    },
     segmenters: [
       {
         name: 'segmenter_v1',
@@ -508,6 +518,7 @@ export function vocabularyFixture(): ConfigVocabulary {
       endpoints: [
         {
           name: 'env',
+          display_name: 'Built-in VLM',
           source: 'env',
           model: 'local-vlm',
           resolved_model: 'example/vision-model',

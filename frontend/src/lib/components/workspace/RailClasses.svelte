@@ -3,8 +3,6 @@
   import ClassPicker from '$components/ClassPicker.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Kbd from '$components/ui/Kbd.svelte';
-  import Popover from '$components/ui/Popover.svelte';
-  import { adequacyChipClass } from '$lib/adequacy';
   import { isAssignableClass } from '$lib/classVisibility';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
   import { classesStore } from '$stores/classes.svelte';
@@ -122,31 +120,6 @@
 <section class="relative flex min-h-0 flex-1 flex-col" aria-label="Classes">
   <div class="flex items-center gap-1 p-3 pb-1">
     <h2 class="text-meta font-semibold text-fg-2">Classes</h2>
-    {#if classesStore.thresholds.warn_below > 0}
-      <!-- The count chips use the served adequacy tiers; the legend says what each colour means. -->
-      <Popover label="What the count colours mean" panelClass="w-64 p-3">
-        {#snippet trigger({ attrs })}
-          <button
-            type="button"
-            class="btn-icon btn-ghost btn-sm"
-            aria-label="What the count colours mean"
-            title="What the count colours mean"
-            data-testid="class-count-legend-toggle"
-            {...attrs}
-          >
-            <Icon name="info" size={14} />
-          </button>
-        {/snippet}
-        <p class="text-meta text-fg-2" data-testid="class-count-legend">
-          Count colour: validated examples.
-          <span class="text-danger-text">Red</span> under {classesStore.thresholds
-            .block_below},
-          <span class="text-warn-text">amber</span> under {classesStore.thresholds
-            .warn_below},
-          <span class="text-success-text">green</span> from there.
-        </p>
-      </Popover>
-    {/if}
   </div>
 
   <!-- Drop hint is an ABSOLUTE overlay (pointer-events-none) so it can't
@@ -159,7 +132,7 @@
       class="pointer-events-none absolute inset-x-0 top-[60px] z-20 border-y border-accent/40 bg-accent-fill/90 px-3 py-1.5 text-center text-caption font-medium text-accent-text shadow-lg backdrop-blur"
     >
       {#if hoveredClass}
-        Drop on <span class="font-semibold text-white">{hoveredClass.name}</span>
+        Drop on <span class="font-semibold text-white">{hoveredClass.display_name}</span>
       {:else}
         Drag onto a class row to label
       {/if}
@@ -223,7 +196,9 @@
                     ? 'text-white'
                     : 'text-fg-2'}"
                   onclick={() => onselect(cls)}
-                  title={cls.group ? `${cls.group} / ${cls.name}` : cls.name}
+                  title={cls.group
+                    ? `${cls.group} / ${cls.display_name}`
+                    : cls.display_name}
                 >
                   <span class="flex grow items-center gap-1.5 truncate">
                     {#if cls.hotkey_letter}
@@ -232,16 +207,12 @@
                         class="text-caption text-accent-text"
                       />
                     {/if}
-                    <span class="truncate">{cls.name}</span>
+                    <span class="truncate">{cls.display_name}</span>
                   </span>
                   <span
-                    class="rounded-md border px-1.5 py-0.5 text-meta {adequacyChipClass(
-                      cls.adequacy,
-                    )} tabular-nums"
+                    class="rounded-md border border-line-strong bg-surface-2/40 px-1.5 py-0.5 text-meta text-fg-2 tabular-nums"
                     title="{cls.count.toLocaleString()} items carry this class.&#10;{cls.validated_count ??
-                      0} of {cls.count ??
-                      0} are human-validated.&#10;Chip color reflects the server's adequacy tier ({cls.adequacy ??
-                      'unknown'})."
+                      0} of {cls.count ?? 0} are checked by a person."
                   >
                     {cls.count.toLocaleString()}
                   </span>

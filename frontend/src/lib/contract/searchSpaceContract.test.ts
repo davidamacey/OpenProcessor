@@ -28,17 +28,24 @@ describe('embedding space contract', () => {
     expect(Object.keys(schemas.EmbeddingSpaceView!.properties ?? {}).sort()).toEqual(
       keys<keyof T.EmbeddingSpaceView>({
         space_key: true,
+        target_label: true,
+        display_name: true,
+        encoder_name: true,
         target: true,
         model_key: true,
         model_version: true,
         dim: true,
         role: true,
+        role_label: true,
         status: true,
+        status_label: true,
         ready_at: true,
         docs_with_vector: true,
         run_id: true,
         run_mode: true,
         run_status: true,
+        run_mode_label: true,
+        run_status_label: true,
       }),
     );
   });
@@ -58,12 +65,15 @@ describe('embedding space management wire', () => {
       keys<keyof T.EmbeddingModelEntry>({
         model_key: true,
         version: true,
+        display_name: true,
         modalities: true,
         native_dim: true,
         matryoshka_dims: true,
         licence: true,
+        licence_label: true,
         available: true,
         unavailable_reason: true,
+        availability_label: true,
       }),
     ],
     [

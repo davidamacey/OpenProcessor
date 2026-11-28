@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A class, detector, prompt pack, VLM endpoint, embedding space or encoder is shown by the display name the server serves, with its id behind the small info button; the workspace class list, the library search filters, the training cohorts, the export class table and the training-set rows no longer show `dining_table` or `yolov11_small_trt_end2end`.
+- Model cards, the encoder list and the embedding spaces show status words the server serves ("Not set up", "Ready", "Building") instead of ids, and a card that is not working says what to do next, with a link when the step is a page of the app.
+- The VLM endpoint list, the local-model list, the model-choices list and the embedding-space and encoder lists use the shared table: they scroll inside their own frame with a fade, numbers are right-aligned and a long source is cut with a tooltip. A read-only VLM endpoint shows its settings as words instead of disabled controls and never shows the key reference.
+- The workspace class list counts are neutral grey: a count is not an error.
+- The empty-export reason no longer reads as a double negative and is shown once; the export class table uses plain headers with a tooltip each.
 - The project switcher's button no longer repeats the kind chip beside the Library | Workspace switch from md up, so a long breadcrumb leaves room for the project name; the button's accessible name still says the kind ("Workspace default, switch project"), and the chip stays on a phone, where the switch is in the menu.
 - A long breadcrumb no longer squeezes the top bar's project switcher below the 24 px touch target: the switcher keeps at least 6rem and, past two crumbs, the earlier ones collapse into one "Earlier breadcrumb items" menu (an ellipsis button, `Menu` with `triggerIcon`) so the parent and the current page stay whole. The ellipsis button carries its name and a tooltip on the button itself, and a crumb cut short shows its whole name as a tooltip.
 - Every other fixed-height box that scrolls and holds nothing to tab to (JSON and prompt dumps, ingest and bake-off failure lists, the delete report, the shortcut confirm list) is a named, focusable `ScrollRegion`; a scan test keeps a bare scrolling `<pre>` out.

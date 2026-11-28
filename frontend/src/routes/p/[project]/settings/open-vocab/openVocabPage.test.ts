@@ -168,7 +168,17 @@ describe('/settings/open-vocab', () => {
 describe('segmenter fact', () => {
   it('is shown as served on the list and the editor, and never hides them', async () => {
     routes['GET /open_vocab'] = () =>
-      json(listFixture({ segmenter: { configured: true, reachable: false } }));
+      json(
+        listFixture({
+          segmenter: {
+            configured: true,
+            reachable: false,
+            message: 'The segmenter is set up but does not answer.',
+            next_step:
+              'Check that the segmenter service is running, then refresh this page.',
+          },
+        }),
+      );
     await mountPage(ListPage);
     expect(q('segmenter-notice')!.getAttribute('data-state')).toBe('unreachable');
     expect(all('open-vocab-row')).toHaveLength(1);

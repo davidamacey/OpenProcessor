@@ -15,6 +15,7 @@ const ROWS: ModelChoice[] = [
     label: 'VLM endpoint',
     scope: 'per_run',
     current: 'local_vlm',
+    current_label: 'Local VLM',
     dims: null,
     choices: [
       { id: 'local_vlm', label: 'Local VLM' },
@@ -60,9 +61,9 @@ function render(choices = ROWS) {
 }
 
 const row = (role: string) =>
-  target.querySelector<HTMLElement>(
-    `[data-testid="model-choice-row"][data-role="${role}"]`,
-  )!;
+  target
+    .querySelector<HTMLElement>(`[data-testid="model-choice-row"][data-role="${role}"]`)!
+    .closest<HTMLElement>('tr')!;
 
 afterEach(() => {
   if (instance) unmount(instance);
@@ -74,13 +75,14 @@ describe('ModelChoicesTable', () => {
   it('prints the served facts, scope through the served label (raw when unlabeled)', () => {
     render();
     expect(row('vlm').textContent).toContain('Chosen per run');
-    expect(row('vlm').textContent).toContain('local_vlm');
     expect(row('vlm').textContent).toContain('Local VLM');
-    expect(row('vlm').textContent).toContain('settable');
+    expect(row('vlm').textContent).not.toContain('local_vlm');
+    expect(row('vlm').textContent).toContain('You can change it.');
     expect(row('vlm').textContent).toContain('Settings → Models');
     expect(row('embedding').textContent).toContain('Deployment config');
     expect(row('embedding').textContent).toContain('512');
-    expect(row('embedding').textContent).toContain('not settable');
+    expect(row('embedding').textContent).toContain('Fixed for this installation.');
+    expect(row('embedding').textContent).not.toMatch(/settable/);
     expect(row('embedding').textContent).toContain('Changing it re-embeds every crop.');
     expect(row('region_ocr').textContent).toContain('mystery_scope');
     expect(row('region_ocr').textContent).toContain('—');
@@ -95,6 +97,12 @@ describe('ModelChoicesTable', () => {
       /\/settings\/region-profiles$/,
     );
     expect(row('embedding').querySelector('a')).toBeNull();
+  });
+
+  it('right-aligns the vector size, like every number column', () => {
+    render();
+    const cell = row('embedding').querySelectorAll('td')[3]!;
+    expect(cell.className).toContain('text-right');
   });
 
   it('says so when nothing is served', () => {

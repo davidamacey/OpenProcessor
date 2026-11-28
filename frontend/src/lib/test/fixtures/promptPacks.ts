@@ -192,6 +192,7 @@ export function listFixture(): PromptPackList {
     packs: [
       {
         name: 'generic_item_v1',
+        display_name: 'Generic item v1',
         source: 'builtin',
         read_only: true,
         revision: null,
@@ -203,6 +204,7 @@ export function listFixture(): PromptPackList {
       },
       {
         name: 'widget_tag',
+        display_name: 'Widget tag',
         source: 'stored',
         read_only: false,
         revision: 2,

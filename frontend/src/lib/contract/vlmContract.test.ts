@@ -84,6 +84,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointSummary',
     keys({
       name: true,
+      display_name: true,
       source: true,
       read_only: true,
       revision: true,
@@ -96,6 +97,7 @@ const CASES: [string, string[]][] = [
       sends_images_externally: true,
       warning: true,
       api_key_ref: true,
+      api_key_label: true,
       api_key_present: true,
       status: true,
       last_probe_at: true,
@@ -146,6 +148,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointDoc',
     keys({
       name: true,
+      display_name: true,
       source: true,
       read_only: true,
       revision: true,
@@ -157,6 +160,7 @@ const CASES: [string, string[]][] = [
       updated_by: true,
       cloned_from: true,
       validation: true,
+      api_key_label: true,
       api_key_present: true,
       locality: true,
       sends_images_externally: true,
@@ -342,6 +346,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointEntry',
     keys({
       name: true,
+      display_name: true,
       source: true,
       model: true,
       resolved_model: true,
@@ -360,6 +365,7 @@ const CASES: [string, string[]][] = [
       label: true,
       scope: true,
       current: true,
+      current_label: true,
       dims: true,
       choices: true,
       settable: true,

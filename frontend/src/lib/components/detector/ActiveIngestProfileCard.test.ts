@@ -26,6 +26,7 @@ const NONE: ActiveConfigResponse = {
 
 const DETECTOR: IngestDetectorInfo = {
   model: 'yolo11_small_trt',
+  display_name: 'yolo11_small_trt',
   version: '1',
   input_size: 640,
   assigns_class: false,

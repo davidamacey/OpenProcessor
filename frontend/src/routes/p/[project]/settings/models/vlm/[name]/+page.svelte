@@ -82,14 +82,14 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title={endpointName}>
+  <PageHeader title={ed.doc?.display_name ?? endpointName}>
     {#snippet meta()}
       {#if ed.doc}
         {@const d = ed.doc}
         <span class="text-body text-fg-2" data-testid="config-meta">
-          {d.source}{d.revision != null ? ` · revision ${d.revision}` : ''}{d.read_only
-            ? ' · read-only'
-            : ''}
+          {ed.list?.labels.source[d.source] ?? d.source}{d.revision != null
+            ? ` · revision ${d.revision}`
+            : ''}{d.read_only ? ' · read-only' : ''}
         </span>
         {#if activeHere}
           <span
@@ -194,6 +194,7 @@
             list={ed.list}
             catalog={ed.catalog}
             readonly={!ed.editable}
+            apiKeyLabel={shownDoc?.api_key_label}
             onchange={(field, value) => ed.setField(field, value)}
           />
         </section>

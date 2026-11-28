@@ -9,6 +9,11 @@ import { createEmbeddingSpaces } from './embeddingSpacesController.svelte';
 
 const space = (over: Partial<EmbeddingSpaceView> = {}): EmbeddingSpaceView => ({
   space_key: 'mobileclip2_s2_v1_512',
+  target_label: 'Item',
+  display_name: 'MobileCLIP2 S2, 512 numbers',
+  encoder_name: 'MobileCLIP2 S2, version 1',
+  role_label: 'Being tried out',
+  status_label: 'Building',
   target: 'item',
   model_key: 'mobileclip2_s2',
   model_version: 1,

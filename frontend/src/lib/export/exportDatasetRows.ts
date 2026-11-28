@@ -21,6 +21,8 @@ import type { StatsSummary } from '$lib/types_health';
 export interface ExportRow {
   class_id: number;
   class_name: string;
+  /** The name to show; `class_name` is the id. */
+  display_name: string;
   total: number;
   validated: number;
   aug_target: number;
@@ -34,6 +36,8 @@ export interface ExportRow {
   testDeficient: boolean;
   /** Served adequacy tier (`block`/`warn`/`ok`). */
   adequacy: string;
+  /** The words for the tier, served. */
+  adequacy_label: string;
 }
 
 export function buildExportRows(
@@ -50,6 +54,7 @@ export function buildExportRows(
     return {
       class_id: c.class_id,
       class_name: c.class_name,
+      display_name: c.display_name,
       total: c.count,
       validated: c.validated_count,
       aug_target: c.aug_target,
@@ -59,24 +64,9 @@ export function buildExportRows(
       trainableGap: c.trainable_gap,
       testDeficient: test?.deficient ?? false,
       adequacy: c.adequacy,
+      adequacy_label: c.adequacy_label,
     };
   });
-}
-
-/** The `sort` a header click asks the server for: the column again flips the served direction,
- *  another column asks for it bare (the server picks its default direction). */
-export function nextClassSort(field: string, applied: string | null): string {
-  const [appliedField, direction] = (applied ?? '').split(':');
-  if (appliedField !== field) return field;
-  return `${field}:${direction === 'asc' ? 'desc' : 'asc'}`;
-}
-
-/** Whether the server serves any order on `field` (`sort_options` ids are `<field>:<direction>`). */
-export function isServedSortField(
-  field: string,
-  options: ReadonlyArray<{ id: string }>,
-): boolean {
-  return options.some((o) => o.id.startsWith(`${field}:`));
 }
 
 /**

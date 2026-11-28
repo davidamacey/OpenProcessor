@@ -16,6 +16,8 @@ export interface IngestDetectorLabel {
 /** `IngestDetectorInfo`: the `detector` block of `GET /ingest/config`. */
 export interface IngestDetectorInfo {
   model: string;
+  /** The name to show; `model` is the id. */
+  display_name: string;
   version: string;
   input_size: number;
   assigns_class: boolean;

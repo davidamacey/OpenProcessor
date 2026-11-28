@@ -17,11 +17,14 @@ export interface StatsSummary {
   per_class: Array<{
     class_id: number;
     class_name: string;
+    display_name: string;
     count: number;
     validated_count: number;
     /** Server-computed adequacy tier (`block`/`warn`/`ok`) — see
      *  `RegistryClass.adequacy`. */
     adequacy: string;
+    /** Words for `adequacy`, served. */
+    adequacy_label: string;
     /** Server-computed YOLO augmentation target for this class. */
     aug_target: number;
     /** `aug_target - validated_count`, served directly. */

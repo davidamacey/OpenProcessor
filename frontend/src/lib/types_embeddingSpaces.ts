@@ -23,6 +23,16 @@ export type EmbeddingSpaceStatus = (typeof EMBEDDING_SPACE_STATUSES)[number];
 
 export interface EmbeddingSpaceView {
   space_key: string;
+  /** Words for `target`. */
+  target_label: string;
+  /** The space by its encoder and size; `space_key` is the id. */
+  display_name: string;
+  /** The encoder by name, with its version. */
+  encoder_name: string;
+  role_label: string;
+  status_label: string;
+  run_mode_label?: string | null;
+  run_status_label?: string | null;
   target: EmbeddingTarget;
   model_key: string;
   model_version: number;
@@ -74,8 +84,14 @@ export interface EmbeddingModelEntry {
   native_dim: number;
   matryoshka_dims: number[];
   licence: string;
+  /** The encoder by name, with its version. */
+  display_name: string;
+  /** The licence in words. */
+  licence_label: string;
   available: boolean;
   unavailable_reason?: string | null;
+  /** Whether it can back a space now, as a sentence. */
+  availability_label: string;
 }
 
 export interface EmbeddingModelListResponse {
