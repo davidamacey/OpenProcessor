@@ -220,6 +220,7 @@ def _build_reducer() -> Any:
         min_dist=VIZ_MIN_DIST,
         metric=VIZ_METRIC,
         random_state=VIZ_RANDOM_STATE,
+        compatibility_layout=True,
     )
 
 

@@ -59,6 +59,7 @@ def _build_cpu_reducer(n_items: int) -> Any:
         min_dist=UMAP_MIN_DIST,
         metric=UMAP_METRIC,
         random_state=UMAP_RANDOM_STATE,
+        compatibility_layout=True,
     )
 
 
