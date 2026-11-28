@@ -122,10 +122,25 @@ describe('TopNav', () => {
     const crumb = render('/p/default/images/img_1').querySelector(
       'nav[aria-label="Breadcrumb"]',
     )!;
-    expect(crumb.textContent!.replace(/\s+/g, ' ').trim()).toBe('Data Images street.jpg');
-    expect(crumb.querySelector('[aria-current="page"]')!.textContent).toContain(
-      'street.jpg',
+    // three crumbs: the earliest collapses into the overflow menu, the parent and the served
+    // name stay whole
+    expect(crumb.textContent!.replace(/\s+/g, ' ').trim()).toBe('Images street.jpg');
+    const overflow = crumb.querySelector(
+      '[data-testid="breadcrumb-overflow"]',
+    ) as HTMLButtonElement;
+    expect(overflow.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe(
+      'Earlier breadcrumb items',
     );
+    const current = crumb.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]!.textContent).toContain('street.jpg');
+    expect(crumb.lastElementChild).toBe(current[0]);
+    overflow.click();
+    flushSync();
+    const hidden = [
+      ...document.querySelectorAll('[data-testid="breadcrumb-overflow-item"]'),
+    ].map((i) => i.textContent!.trim());
+    expect(hidden).toEqual(['Data']);
   });
 
   it('the hamburger opens a drawer with every page, grouped, and Escape closes it', () => {
