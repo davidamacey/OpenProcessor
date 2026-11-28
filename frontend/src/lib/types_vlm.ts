@@ -56,6 +56,10 @@ export interface VlmEndpointLabels {
 /** One `GET /vlm/endpoints` row. */
 export interface VlmEndpointSummary {
   name: string;
+  /** The name to show; `name` is the id. */
+  display_name: string;
+  /** The key in words, never its reference. */
+  api_key_label: string;
   source: VlmEndpointSource;
   read_only: boolean;
   revision: number | null;
@@ -140,6 +144,8 @@ export interface VlmProbeResult {
  *  may be `null`. */
 export interface VlmEndpointDoc {
   name: string;
+  display_name: string;
+  api_key_label: string;
   source: VlmEndpointSource;
   read_only: boolean;
   revision: number | null;

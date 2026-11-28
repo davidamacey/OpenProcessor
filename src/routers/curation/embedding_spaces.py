@@ -15,6 +15,16 @@ from fastapi import Depends, Header, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.domain.display_names import (
+    RUN_MODE_LABELS,
+    RUN_STATUS_LABELS,
+    SPACE_ROLE_LABELS,
+    SPACE_STATUS_LABELS,
+    SPACE_TARGET_LABELS,
+    encoder_display_name,
+    label_of,
+    licence_label,
+)
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.routers.curation._common import router
 from src.routers.curation._embedding_space_models import (
@@ -78,17 +88,24 @@ def _view(
     row, model = found.space, found.model
     return EmbeddingSpaceView(
         space_key=row.space_key,
+        display_name=f'{encoder_display_name(model.model_key)}, {row.dim} numbers',
+        encoder_name=encoder_display_name(model.model_key, model.version),
         target=row.target,
+        target_label=SPACE_TARGET_LABELS[Target(row.target).value],
         model_key=model.model_key,
         model_version=model.version,
         dim=row.dim,
         role=row.role.value,
+        role_label=SPACE_ROLE_LABELS[row.role.value],
         status=row.status.value,
+        status_label=SPACE_STATUS_LABELS[row.status.value],
         ready_at=row.ready_at,
         docs_with_vector=docs,
         run_id=None if run is None else str(run.run_id),
         run_mode=None if run is None else run.mode,
         run_status=None if run is None else run.job_status,
+        run_mode_label=None if run is None else label_of(RUN_MODE_LABELS, run.mode),
+        run_status_label=None if run is None else label_of(RUN_STATUS_LABELS, run.job_status),
     )
 
 
@@ -102,12 +119,17 @@ async def list_embedding_models(session: DbSessionDep) -> EmbeddingModelListResp
             EmbeddingModelEntry(
                 model_key=e.model.model_key,
                 version=e.model.version,
+                display_name=encoder_display_name(e.model.model_key, e.model.version),
                 modalities=list(e.model.modalities),
                 native_dim=e.model.native_dim,
                 matryoshka_dims=list(e.model.matryoshka_dims),
                 licence=e.model.licence,
+                licence_label=licence_label(e.model.model_key, e.model.licence),
                 available=e.availability.available,
                 unavailable_reason=e.availability.reason,
+                availability_label='Available'
+                if e.availability.available
+                else (e.availability.reason or 'Not available'),
             )
             for e in await views.catalog_entries(session)
         ]

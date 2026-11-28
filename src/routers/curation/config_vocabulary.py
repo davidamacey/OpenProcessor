@@ -19,7 +19,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from src.domain.display_names import class_display_name, model_display_name
 from src.routers.curation._common import get_class_registry, router
+from src.routers.curation._open_vocab_models import SegmenterAvailability
+from src.routers.curation._segmenter_status import segmenter_status
 from src.services.curation.reprocess_vocabulary import (
     VocabEntry,
     filter_field_vocabulary,
@@ -73,6 +76,7 @@ class SegmenterEntry(BaseModel):
 
 class VlmEndpointEntry(BaseModel):
     name: str
+    display_name: str
     source: str
     model: str
     resolved_model: str | None = None
@@ -103,6 +107,7 @@ class ModelChoice(BaseModel):
     label: str
     scope: Literal['per_request', 'per_run', 'region_profile', 'config_store', 'deployment']
     current: str | None
+    current_label: str | None = Field(default=None, description='The name to show for `current`.')
     dims: int | None = None
     choices: list[VocabularyChoice]
     settable: bool
@@ -160,7 +165,7 @@ class VocabularyLabels(BaseModel):
             'per_run': 'Per run',
             'region_profile': 'In the region profile',
             'config_store': 'Saved setting (hot switch)',
-            'deployment': 'Deployment (restart)',
+            'deployment': 'This installation (needs a restart)',
         }
     )
 
@@ -175,6 +180,7 @@ class ReprocessVocabulary(BaseModel):
 class ConfigVocabularyResponse(BaseModel):
     detectors: list[DetectorEntry]
     segmenters: list[SegmenterEntry]
+    segmenter_status: SegmenterAvailability
     vlm: VlmBlock
     ocr: OcrBlock
     model_choices: list[ModelChoice] = Field(default_factory=list)
@@ -228,7 +234,7 @@ async def _build_detectors(*, include_other_projects: bool) -> list[DetectorEntr
     for name, state in state_by_name.items():
         raw[name] = {
             'name': name,
-            'choice': VocabularyChoice(id=name, label=name),
+            'choice': VocabularyChoice(id=name, label=model_display_name(name)),
             'source': 'triton',
             'state': state.get('state'),
             'ready': state.get('state') == 'READY',
@@ -239,7 +245,7 @@ async def _build_detectors(*, include_other_projects: bool) -> list[DetectorEntr
         state = state_by_name.get(name, {})
         raw[name] = {
             'name': name,
-            'choice': VocabularyChoice(id=name, label=f'{name} (promoted)'),
+            'choice': VocabularyChoice(id=name, label=f'{model_display_name(name)} (trained here)'),
             'source': 'promoted',
             'state': state.get('state'),
             'ready': state.get('state') == 'READY',
@@ -256,7 +262,8 @@ async def _build_detectors(*, include_other_projects: bool) -> list[DetectorEntr
             raw[name] = {
                 'name': name,
                 'choice': VocabularyChoice(
-                    id=name, label=f'{name} (shared by {shared.get("project")})'
+                    id=name,
+                    label=f'{model_display_name(name)} (shared by {shared.get("project")})',
                 ),
                 'source': 'promoted',
                 'state': state.get('state'),
@@ -287,7 +294,7 @@ async def _build_segmenter() -> list[SegmenterEntry]:
     return [
         SegmenterEntry(
             name=built['name'],
-            choice=VocabularyChoice(id=built['name'], label=built['name']),
+            choice=VocabularyChoice(id=built['name'], label=model_display_name(built['name'])),
             endpoint=built['endpoint'],
             status=built['status'],
             # No fixed server-side candidate cap exists in this codebase
@@ -332,6 +339,7 @@ async def _build_vlm() -> VlmBlock:
         entries.append(
             VlmEndpointEntry(
                 name=endpoint.name,
+                display_name=endpoint.display_name,
                 source=endpoint.source,
                 model=endpoint.body.model,
                 resolved_model=endpoint.model_id,
@@ -362,7 +370,7 @@ async def _build_ocr() -> OcrBlock:
         state = state_by_name.get(name, {})
         return OcrModelEntry(
             name=name,
-            choice=VocabularyChoice(id=name, label=name),
+            choice=VocabularyChoice(id=name, label=model_display_name(name)),
             source='triton',
             state=state.get('state'),
             ready=state.get('state') == 'READY',
@@ -413,7 +421,7 @@ async def _build_registry_classes() -> list[VocabularyRegistryClass]:
         VocabularyRegistryClass(
             class_id=c.class_id,
             class_name=c.class_name,
-            choice=VocabularyChoice(id=c.class_name, label=c.class_name),
+            choice=VocabularyChoice(id=c.class_name, label=class_display_name(c.class_name)),
         )
         for c in reg.classes
         if not c.deprecated
@@ -449,6 +457,7 @@ async def get_config_vocabulary(include_other_projects: bool = False) -> ConfigV
     return ConfigVocabularyResponse(
         detectors=detectors,
         segmenters=await _build_segmenter(),
+        segmenter_status=await segmenter_status(),
         vlm=await _build_vlm(),
         ocr=ocr,
         model_choices=_build_model_choices(detectors, ocr),

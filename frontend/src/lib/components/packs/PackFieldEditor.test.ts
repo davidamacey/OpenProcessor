@@ -70,10 +70,13 @@ describe('PackFieldEditor', () => {
       'box',
       'region_set_complete optional',
     ]);
-    expect(target.textContent).not.toContain('used by:');
+    // The steps a field is used by are written out, not a second info icon beside the label.
+    expect(
+      target.querySelector('[data-testid="pack-field-used-by"]')?.textContent,
+    ).toContain('Used by:');
     expect(
       target.querySelector('button[title="Show: Steps that use this field"]'),
-    ).not.toBeNull();
+    ).toBeNull();
   });
 
   it('marks an allowed-but-not-required placeholder as optional', () => {

@@ -84,6 +84,7 @@
 <div class="flex flex-col gap-4">
   <ConfigDocHeader
     name={packName}
+    title={ed.doc?.display_name}
     doc={ed.doc}
     listPath="/settings/prompt-packs"
     listLabel="All prompt packs"

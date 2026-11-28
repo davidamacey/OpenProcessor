@@ -15,6 +15,7 @@ afterEach(() => {
 
 const DETECTOR: IngestDetectorInfo = {
   model: 'widget_detector_v1',
+  display_name: 'Widget detector',
   version: '2',
   input_size: 640,
   assigns_class: false,
@@ -51,7 +52,7 @@ describe('IngestDetectorCard', () => {
   it('shows the served model, version, input size, class assignment and label count', () => {
     render({ detector: DETECTOR });
     const text = target.textContent!;
-    expect(text).toContain('widget_detector_v1');
+    expect(text).toContain('Widget detector');
     expect(text).toContain('640');
     expect(text).toContain('2 labels');
     expect(

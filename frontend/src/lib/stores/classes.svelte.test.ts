@@ -18,6 +18,7 @@ function cls(over: Partial<RegistryClass> & { id: number; name: string }): Regis
     kind: 'item',
     trainable: 0,
     trainable_gap: 0,
+    display_name: over.name,
     ...over,
   };
 }

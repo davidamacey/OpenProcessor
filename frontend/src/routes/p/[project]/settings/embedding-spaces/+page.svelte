@@ -81,6 +81,7 @@
         <EmbeddingSpacesTable
           state={st}
           target={t}
+          targetLabel={rows[0]!.target_label}
           spaces={rows}
           onaction={(action, space) => {
             st.clearRefusal();
@@ -126,7 +127,7 @@
     space={acting.space}
     ondone={(action, space) => {
       acting = null;
-      toastStore.success(`${DONE[action]}: ${space.space_key}`);
+      toastStore.success(`${DONE[action]}: ${space.display_name}`);
     }}
     oncancel={() => (acting = null)}
   />

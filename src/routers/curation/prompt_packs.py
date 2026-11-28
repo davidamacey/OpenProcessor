@@ -12,6 +12,7 @@ from typing import Any, Literal
 from fastapi import Response
 
 from src.core.wire_json import WireJSONResponse
+from src.domain.display_names import pack_display_name
 from src.routers.curation._api_error import (
     active_conflict_error,
     api_error,
@@ -158,6 +159,7 @@ _FIELD_USED_BY: dict[str, list[str]] = {
 def _to_doc(record: PackRecord, *, validation: Any = None) -> PromptPackDoc:
     return PromptPackDoc(
         name=record.name,
+        display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -176,6 +178,7 @@ def _to_doc(record: PackRecord, *, validation: Any = None) -> PromptPackDoc:
 def _to_summary(record: PackRecord) -> PromptPackSummary:
     return PromptPackSummary(
         name=record.name,
+        display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -301,7 +304,9 @@ async def list_prompt_packs() -> PromptPackList:
     names = all_known_names() - set(template_names())
     packs = [build_record(name) for name in sorted(names)]
     templates = [
-        PromptPackTemplateSummary(name=n, path=f'examples/prompt_packs/{n}.json')
+        PromptPackTemplateSummary(
+            name=n, path=f'examples/prompt_packs/{n}.json', display_name=pack_display_name(n)
+        )
         for n in sorted(template_names())
     ]
     active_name, active_revision = None, None

@@ -18,9 +18,8 @@
   import { toastStore } from '$stores/toast.svelte';
   import { isInstalled, modelStatusPill } from '$lib/modelStatus';
   import { resolve } from '$app/paths';
-  import { projectHref } from '$lib/projectPaths';
-  import { vlmAvailability, vlmStatusLabels } from '$lib/vlm/vlmAvailability.svelte';
-  import { vlmRowStatusPill } from '$lib/vlm/vlmStatusPill';
+  import { projectHref, type ProjectSubPath } from '$lib/projectPaths';
+  import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import type { StatusPill } from '$lib/modelStatus';
   import type { ModelInfo } from '$lib/types_models';
   import ModelSharingInfo from '$components/models/ModelSharingInfo.svelte';
@@ -69,13 +68,7 @@
     }
   }
 
-  /** A VLM row's status is the endpoint's own, named by the served
-   *  labels; every other row keeps the Triton pill. */
-  function pill(m: ModelInfo): StatusPill {
-    return m.kind === 'vlm'
-      ? vlmRowStatusPill(m, vlmStatusLabels.status)
-      : modelStatusPill(m);
-  }
+  const pill = (m: ModelInfo): StatusPill => modelStatusPill(m);
 
   onMount(() => {
     void vlmAvailability.init();
@@ -300,6 +293,19 @@
             </p>
           {/if}
 
+          {#if m.next_step}
+            <p class="mt-3 text-meta text-fg-2" data-testid="model-next-step">
+              {m.next_step}
+              {#if m.next_step_path}
+                <a
+                  class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                  href={resolve(projectHref(m.next_step_path as ProjectSubPath))}
+                  data-testid="model-next-step-link">Open Models and VLM</a
+                >
+              {/if}
+            </p>
+          {/if}
+
           {#if m.job_id}
             <p class="mt-3 truncate text-caption text-fg-3" title={m.job_id}>
               promoted from job <code>{m.job_id}</code>
@@ -309,7 +315,7 @@
           {#if m.kind === 'vlm' && vlmAvailability.available === true}
             <p class="mt-3 text-meta">
               <a
-                class="text-accent-text hover:underline"
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
                 href={resolve(projectHref('/settings/models'))}
                 data-testid="model-vlm-manage">Manage in Models and VLM settings</a
               >

@@ -23,6 +23,7 @@ function cls(
   return {
     id,
     name,
+    display_name: name,
     group: 'g',
     count: id * 10,
     validated_count: id,

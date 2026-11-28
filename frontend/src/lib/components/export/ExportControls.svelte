@@ -74,6 +74,9 @@
       />
       Collapse near-duplicates
     </label>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-3">
     <Button
       variant="primary"
       onclick={() => void run.runExport()}
@@ -93,45 +96,39 @@
 
     <span class="grow"></span>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-meta text-fg-2">Download files:</span>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
+    {#if hasMulticlassExport}
+      <div class="flex flex-wrap items-center gap-2" data-testid="export-downloads">
+        <span class="text-meta text-fg-2">Download the last export:</span>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
+          title="The list of classes and their numbers"
+        >
+          Class list
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
+          title="The dataset description the trainer reads"
+        >
+          Dataset description
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
+          title="What the export holds and how it was made"
+        >
+          Contents
+        </button>
+      </div>
+    {:else}
+      <span class="text-meta text-fg-3" data-testid="export-no-downloads"
+        >Nothing to download until a training set has been exported.</span
       >
-        class_registry.json
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        data.yaml
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        manifest.json
-      </button>
-      {#if !hasMulticlassExport}
-        <span class="text-caption text-fg-3">No frozen multi-class export yet</span>
-      {/if}
-    </div>
+    {/if}
   </div>
 
   {#if run.previewError && !run.blockingReasons.some( (r) => run.previewError?.includes(r) )}
@@ -148,7 +145,7 @@
         ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labelled`
         : ''}.
     </p>
-    {#if run.preview.warning && !run.blockingReasons.includes(run.preview.warning)}
+    {#if run.preview.warning && !run.blockingReasons.some( (r) => run.preview?.warning?.includes(r) )}
       <p class="mt-1 text-meta text-warn-text" data-testid="export-preview-warning">
         {run.preview.warning}
       </p>

@@ -104,9 +104,10 @@
       </label>
       {#if activeProfile}
         <span class="text-meta text-fg-3" data-testid="profile-summary">
-          {activeProfile.description}{activeProfile.description ? ' · ' : ''}ranked by
-          {metricLabel(activeProfile.rank_metric)} · op conf {activeProfile.op_conf} · op IoU
-          {activeProfile.op_iou} · {activeProfile.imgsz}px
+          {activeProfile.description}{activeProfile.description ? ' · ' : ''}Ranked by
+          {metricLabel(activeProfile.rank_metric)} · a detection counts at confidence {activeProfile.op_conf}
+          · boxes must overlap by {activeProfile.op_iou} · images resized to {activeProfile.imgsz}
+          px
           {#if activeProfile.class_filter.length}
             · classes: {activeProfile.class_filter.join(', ')}{/if}
         </span>

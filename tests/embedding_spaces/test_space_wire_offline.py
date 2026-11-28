@@ -98,6 +98,27 @@ def test_a_space_that_was_never_built_has_no_run(
     assert (primary['run_id'], primary['run_mode'], primary['run_status']) == (None, None, None)
 
 
+def test_the_list_serves_the_words_for_a_space_its_encoder_and_its_states(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _latest(monkeypatch, {CANDIDATE.id: LatestRun(RUN, 'build', 'running')})
+    listed = {s['space_key']: s for s in client.get(f'{SCOPED}/embedding/spaces').json()['spaces']}
+    primary, candidate = listed['mobileclip_v1'], listed['pe_core_v1']
+    assert primary['display_name'] == 'MobileCLIP2 S2, 512 numbers'
+    assert primary['encoder_name'] == 'MobileCLIP2 S2, version 1'
+    assert (primary['role_label'], primary['status_label']) == ('In use', 'Ready')
+    assert primary['target_label'] == 'Item'
+    assert (candidate['role_label'], candidate['status_label']) == (
+        'Being tried out',
+        'Building',
+    )
+    assert (candidate['run_mode_label'], candidate['run_status_label']) == (
+        'Full build',
+        'Running',
+    )
+    assert primary['run_status_label'] is None
+
+
 def _evaluations(found: views.SpaceEvaluations | None):
     async def space_evaluations(_s: Any, _p: Any, _target: Any, _key: str):
         return found

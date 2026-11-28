@@ -67,10 +67,11 @@ describe('/models optional + not_installed', () => {
         name: 'region_detector_v1',
         friendly_name: 'Region Detector',
         status: 'not_installed',
+        status_label: 'Optional, not installed',
         optional: true,
       },
     ]);
-    expect(pills()).toEqual(['optional · not installed']);
+    expect(pills()).toEqual(['Optional, not installed']);
     const pill = target.querySelector('[data-testid="model-status-pill"]')!;
     expect(pill.className).not.toMatch(/yellow|red/);
     expect(target.textContent).not.toMatch(/protected/i);
@@ -83,10 +84,11 @@ describe('/models optional + not_installed', () => {
         name: 'region_detector_v1',
         friendly_name: 'Region Detector',
         status: 'not_ready',
+        status_label: 'Not ready',
         optional: true,
       },
     ]);
-    expect(pills()).toEqual(['not ready']);
+    expect(pills()).toEqual(['Not ready']);
     expect(target.textContent).toMatch(/protected/i);
   });
 
@@ -97,9 +99,43 @@ describe('/models optional + not_installed', () => {
         name: 'encoder',
         friendly_name: 'Encoder',
         status: 'ready',
+        status_label: 'Ready',
         is_region_protected: false,
       },
     ]);
-    expect(pills()).toEqual(['ready']);
+    expect(pills()).toEqual(['Ready']);
+  });
+});
+
+describe('/models next step', () => {
+  it('a card that is not working shows the served next step and its link', async () => {
+    await render([
+      {
+        ...BASE,
+        name: 'seg',
+        friendly_name: 'Segmenter',
+        kind: 'vlm',
+        status: 'unreachable',
+        status_label: 'Unreachable',
+        next_step: 'Test the endpoint on Models and VLM, or switch to another one.',
+        next_step_path: '/settings/models',
+      },
+      {
+        ...BASE,
+        name: 'enc',
+        friendly_name: 'Encoder',
+        status: 'ready',
+        status_label: 'Ready',
+        is_region_protected: false,
+      },
+    ]);
+    const steps = [...target.querySelectorAll('[data-testid="model-next-step"]')];
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.textContent).toContain('Test the endpoint');
+    expect(
+      steps[0]!
+        .querySelector('[data-testid="model-next-step-link"]')!
+        .getAttribute('href'),
+    ).toMatch(/\/settings\/models$/);
   });
 });

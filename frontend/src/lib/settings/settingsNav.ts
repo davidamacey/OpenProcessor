@@ -133,7 +133,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: 'Keyboard shortcuts',
     path: '/settings/keyboard',
     group: 'personal',
-    scope: 'Project',
+    scope: 'Personal',
     keywords: 'keys hotkeys keymap bindings',
   },
 ];

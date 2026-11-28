@@ -118,6 +118,7 @@ BODY = {
 def doc(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'name': 'widget_tag',
+        'display_name': 'Widget tag',
         'source': 'stored',
         'read_only': False,
         'revision': 2,
@@ -167,6 +168,7 @@ LIST: dict[str, Any] = {
     'packs': [
         {
             'name': 'generic_item_v1',
+            'display_name': 'Generic item v1',
             'source': 'builtin',
             'read_only': True,
             'revision': None,
@@ -178,6 +180,7 @@ LIST: dict[str, Any] = {
         },
         {
             'name': 'widget_tag',
+            'display_name': 'Widget tag',
             'source': 'stored',
             'read_only': False,
             'revision': 2,
@@ -466,7 +469,9 @@ def test_rollback_from_the_list(stub, page, app_url):
         'widget_tag r1', timeout=ACTION_TIMEOUT_MS
     )
     expect(
-        page.locator('[data-name="widget_tag"]').get_by_test_id('pack-active-chip')
+        page.get_by_test_id('pack-row')
+        .filter(has_text='Widget tag')
+        .get_by_test_id('pack-active-chip')
     ).to_have_text('active r1')
     page.get_by_role('button', name='Roll back to generic_item_v1').click()
     dialog = page.get_by_role('dialog', name='Roll back the active pack')

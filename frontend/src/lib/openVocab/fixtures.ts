@@ -197,6 +197,7 @@ export function bodyFixture(over: Partial<OpenVocabBody> = {}): OpenVocabBody {
 export function docFixture(over: Partial<OpenVocabDoc> = {}): OpenVocabDoc {
   return {
     name: 'widgets',
+    display_name: 'Widgets',
     source: 'stored',
     read_only: false,
     revision: 3,
@@ -248,7 +249,7 @@ export function listFixture(over: Partial<OpenVocabList> = {}): OpenVocabList {
     active: { name: null, revision: null },
     config_revision: 7,
     stale: false,
-    segmenter: { configured: true, reachable: true },
+    segmenter: { configured: true, reachable: true, message: 'The segmenter is ready.' },
     ...over,
   };
 }
@@ -322,3 +323,10 @@ export function testResponseFixture(
     ...over,
   };
 }
+
+export const SEGMENTER_DOWN = {
+  configured: true,
+  reachable: false,
+  message: 'The segmenter is set up but does not answer.',
+  next_step: 'Check that the segmenter service is running, then refresh this page.',
+};

@@ -10,6 +10,7 @@ const kind = presetKindBySlug('near-dup-profiles')!;
 const doc = (revision: number, body: Record<string, unknown>): PresetDoc => ({
   kind: 'near_dup_profile',
   name: 'strict',
+  display_name: 'Strict',
   revision,
   description: 'stricter items',
   body,

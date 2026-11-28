@@ -12,6 +12,7 @@
    * and an entry reads "serving" when the server says so.
    */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { VlmCatalogEntry, VlmCatalogResponse } from '$lib/types_vlm';
   import { externalHref } from '$lib/mlflowLink';
 
@@ -33,8 +34,35 @@
   let cancelling = $state(false);
   let copied = $state(false);
 
-  const yn = (v: boolean | null): string => (v == null ? '—' : v ? 'yes' : 'no');
+  const yn = (v: boolean | null): string => (v == null ? '—' : v ? 'Yes' : 'No');
   const num = (v: number | null): string => (v == null ? '—' : String(v));
+
+  const columns: Column<VlmCatalogEntry>[] = [
+    { id: 'model', label: 'Model', value: (e) => e.choice.label },
+    { id: 'repo', label: 'Source', value: (e) => e.hf_repo, full: (e) => e.hf_repo },
+    { id: 'license', label: 'Licence', value: (e) => e.license },
+    { id: 'size', label: 'Size', value: (e) => e.params_b ?? 0, numeric: true },
+    { id: 'memory', label: 'Memory (GB)', value: (e) => e.vram_gb, numeric: true },
+    { id: 'disk', label: 'Disk (GB)', value: (e) => e.disk_gb ?? 0, numeric: true },
+    {
+      id: 'context',
+      label: 'Longest context',
+      value: (e) => e.context_max,
+      numeric: true,
+    },
+    {
+      id: 'running',
+      label: 'Context used',
+      value: (e) => e.max_model_len,
+      numeric: true,
+    },
+    { id: 'images', label: 'Max images', value: (e) => e.max_images, numeric: true },
+    { id: 'status', label: 'Status' },
+    { id: 'fits', label: 'Fits this GPU' },
+    { id: 'multi', label: 'Several boxes' },
+    { id: 'text', label: 'Reads text' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
   function openSwitch(e: VlmCatalogEntry): void {
     force = false;
@@ -117,87 +145,82 @@
       <p class="text-body text-danger-text" data-testid="local-vlm-error">{error}</p>
     {/if}
 
-    <div class="relative overflow-x-auto scroll-cue-x">
-      <table class="w-full text-left text-meta" data-testid="local-vlm-table">
-        <thead class="text-fg-3">
-          <tr>
-            <th class="py-1 pr-3 font-normal">Model</th>
-            <th class="py-1 pr-3 font-normal">Repo</th>
-            <th class="py-1 pr-3 font-normal">License</th>
-            <th class="py-1 pr-3 font-normal">Size</th>
-            <th class="py-1 pr-3 font-normal">Memory (GB)</th>
-            <th class="py-1 pr-3 font-normal">Context</th>
-            <th class="py-1 pr-3 font-normal">Max images</th>
-            <th class="py-1 pr-3 font-normal">Status</th>
-            <th class="py-1 pr-3 font-normal">Fits</th>
-            <th class="py-1 pr-3 font-normal">Multi-box</th>
-            <th class="py-1 pr-3 font-normal">Text reading</th>
-            <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each catalog.entries as e (e.id)}
-            <tr
-              class="border-t border-line align-top"
-              data-testid="local-vlm-row"
-              data-id={e.id}
+    <div data-testid="local-vlm-table">
+      <DataTable
+        {columns}
+        rows={catalog.entries}
+        rowKey={(e) => e.id}
+        label="Local models"
+        maxHeightClass="max-h-none"
+      >
+        {#snippet cell(e, col)}
+          {#if col.id === 'model'}
+            <span data-testid="local-vlm-row" data-id={e.id}>
+              <span class="text-fg-1">{e.choice.label}</span>
+              {#if e.serving}<span
+                  class="ml-1 rounded border border-success/40 bg-success/10 px-1 text-caption text-success-text"
+                  data-testid="local-vlm-serving">serving</span
+                >{/if}
+              {#if e.desired}<span
+                  class="ml-1 rounded border border-warn/40 bg-warn/10 px-1 text-caption text-warn-text"
+                  data-testid="local-vlm-desired">requested</span
+                >{/if}
+            </span>
+          {:else if col.id === 'repo'}
+            <code class="text-meta" title={e.hf_repo}>{e.hf_repo}</code>
+          {:else if col.id === 'license'}
+            <span class="text-meta">
+              {#if externalHref(e.license_url)}
+                <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
+                <a
+                  class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                  href={externalHref(e.license_url)}
+                  target="_blank"
+                  rel="noreferrer noopener">{e.license}</a
+                >
+                <!-- eslint-enable svelte/no-navigation-without-resolve -->
+              {:else}
+                {e.license}
+              {/if}{#if e.gated}<span class="ml-1 text-warn-text">gated</span>{/if}
+            </span>
+          {:else if col.id === 'size'}
+            <span class="text-meta"
+              >{e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
+                ? ` ${e.quantization}`
+                : ''}</span
             >
-              <td class="py-1.5 pr-3">
-                <span class="text-fg-1">{e.choice.label}</span>
-                {#if e.serving}<span
-                    class="ml-1 rounded border border-success/40 bg-success/10 px-1 text-caption text-success-text"
-                    data-testid="local-vlm-serving">serving</span
-                  >{/if}
-                {#if e.desired}<span
-                    class="ml-1 rounded border border-warn/40 bg-warn/10 px-1 text-caption text-warn-text"
-                    data-testid="local-vlm-desired">requested</span
-                  >{/if}
-              </td>
-              <td class="py-1.5 pr-3 break-all"><code>{e.hf_repo}</code></td>
-              <td class="py-1.5 pr-3">
-                {#if externalHref(e.license_url)}
-                  <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
-                  <a
-                    class="text-accent-text hover:underline"
-                    href={externalHref(e.license_url)}
-                    target="_blank"
-                    rel="noreferrer noopener">{e.license}</a
-                  >
-                  <!-- eslint-enable svelte/no-navigation-without-resolve -->
-                {:else}
-                  {e.license}
-                {/if}{#if e.gated}<span class="ml-1 text-warn-text">gated</span>{/if}
-              </td>
-              <td class="py-1.5 pr-3 tabular-nums"
-                >{e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
-                  ? ` ${e.quantization}`
-                  : ''}</td
+          {:else if col.id === 'memory'}
+            <span class="text-meta">{e.vram_gb}</span>
+          {:else if col.id === 'disk'}
+            <span class="text-meta">{num(e.disk_gb)}</span>
+          {:else if col.id === 'context'}
+            <span class="text-meta">{e.context_max}</span>
+          {:else if col.id === 'running'}
+            <span class="text-meta">{e.max_model_len}</span>
+          {:else if col.id === 'images'}
+            <span class="text-meta">{e.max_images}</span>
+          {:else if col.id === 'status'}
+            <span class="text-meta">{catalog.labels.status[e.status] ?? e.status}</span>
+          {:else if col.id === 'fits'}
+            <span class="text-meta">{yn(e.fits)}</span>
+          {:else if col.id === 'multi'}
+            <span class="text-meta">{yn(e.multi_box_verified)}</span>
+          {:else if col.id === 'text'}
+            <span class="text-meta">{yn(e.text_reading_verified)}</span>
+          {:else if col.id === 'actions'}
+            {#if !e.serving}
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={busy}
+                data-testid="local-vlm-switch"
+                aria-label="Switch to {e.choice.label}"
+                onclick={() => openSwitch(e)}>Switch</button
               >
-              <td class="py-1.5 pr-3 tabular-nums">{e.vram_gb} / {num(e.disk_gb)} disk</td
-              >
-              <td class="py-1.5 pr-3 tabular-nums">{e.context_max} / {e.max_model_len}</td
-              >
-              <td class="py-1.5 pr-3 tabular-nums">{e.max_images}</td>
-              <td class="py-1.5 pr-3">{catalog.labels.status[e.status] ?? e.status}</td>
-              <td class="py-1.5 pr-3">{yn(e.fits)}</td>
-              <td class="py-1.5 pr-3">{yn(e.multi_box_verified)}</td>
-              <td class="py-1.5 pr-3">{yn(e.text_reading_verified)}</td>
-              <td class="py-1.5">
-                {#if !e.serving}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    disabled={busy}
-                    data-testid="local-vlm-switch"
-                    aria-label="Switch to {e.choice.label}"
-                    onclick={() => openSwitch(e)}>Switch</button
-                  >
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+            {/if}
+          {/if}
+        {/snippet}
+      </DataTable>
     </div>
   {/if}
 </div>

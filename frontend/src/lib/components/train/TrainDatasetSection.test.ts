@@ -30,3 +30,15 @@ describe('TrainDatasetSection kind picker', () => {
     expect(radios[0]!.textContent).toContain('Multi-class');
   });
 });
+
+describe('TrainDatasetSection with nothing exported', () => {
+  it('says nothing about an export path: the empty state of the page carries that', () => {
+    const el = mountUi(TrainDatasetSection, {
+      dataset: { ...(dataset(MULTI_CLASS) as object), datasetMessage: null } as never,
+      exporter: {} as never,
+    });
+    expect(el.textContent).not.toContain('/export');
+    expect(el.textContent).not.toContain('Loading');
+    expect(el.textContent).not.toContain('No frozen export');
+  });
+});

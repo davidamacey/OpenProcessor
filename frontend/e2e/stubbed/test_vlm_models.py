@@ -52,6 +52,8 @@ LABELS = {
 def summary(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'name': 'local_vlm',
+        'display_name': 'Local VLM',
+        'api_key_label': 'No key',
         'source': 'stored',
         'read_only': False,
         'revision': 3,
@@ -79,6 +81,8 @@ def listing() -> dict[str, Any]:
             summary(),
             summary(
                 name='cloud_vlm',
+                display_name='Cloud VLM',
+                api_key_label='cloud_vlm_key',
                 revision=1,
                 etag='vlm:cloud_vlm:1',
                 description='A hosted model',
@@ -95,6 +99,7 @@ def listing() -> dict[str, Any]:
             ),
             summary(
                 name='env_default',
+                display_name='Built-in VLM',
                 source='env',
                 read_only=True,
                 revision=None,
@@ -224,6 +229,8 @@ BODY = {
 def doc(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'name': 'local_vlm',
+        'display_name': 'Local VLM',
+        'api_key_label': 'No key',
         'source': 'stored',
         'read_only': False,
         'revision': 3,
@@ -377,7 +384,9 @@ def serve_registry(stub: Any) -> dict[str, Any]:
 
 
 def row(page: Any, name: str) -> Any:
-    return page.locator(f'[data-testid="vlm-endpoint-row"][data-name="{name}"]')
+    return page.locator('tr').filter(
+        has=page.locator(f'[data-testid="vlm-endpoint-row"][data-name="{name}"]')
+    )
 
 
 def test_create_an_endpoint_validate_and_test_connection(stub, page, app_url):
@@ -582,7 +591,7 @@ def test_activate_an_external_endpoint_needs_the_acknowledgement(stub, page, app
     row(page, 'cloud_vlm').wait_for(timeout=ACTION_TIMEOUT_MS)
     # The served warning and the key reference (never a key) are on the row.
     expect(row(page, 'cloud_vlm').get_by_test_id('vlm-external-warning')).to_have_text(WARNING)
-    expect(row(page, 'cloud_vlm').get_by_test_id('vlm-key-ref')).to_contain_text('CLOUD_VLM_KEY')
+    expect(row(page, 'cloud_vlm').get_by_test_id('vlm-key-ref')).to_contain_text('cloud_vlm_key')
     expect(row(page, 'local_vlm').get_by_test_id('vlm-external-warning')).to_have_count(0)
 
     row(page, 'cloud_vlm').get_by_test_id('vlm-activate').click()
@@ -681,8 +690,10 @@ def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, 
     stub.on('POST', r'/vlm/local/select$', select)
 
     page.goto(f'{app_url}/p/default/settings/models')
-    switch = page.locator('[data-testid="local-vlm-row"][data-id="vision-30b"]').get_by_test_id(
-        'local-vlm-switch'
+    switch = (
+        page.locator('tr')
+        .filter(has=page.locator('[data-testid="local-vlm-row"][data-id="vision-30b"]'))
+        .get_by_test_id('local-vlm-switch')
     )
     switch.wait_for(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('local-vlm-restart')).to_have_count(0)
@@ -699,7 +710,9 @@ def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, 
     )
     expect(page.get_by_test_id('local-vlm-command')).to_have_text('docker compose up -d vlm')
     # Nothing says it switched: the row is requested, not serving.
-    target_row = page.locator('[data-testid="local-vlm-row"][data-id="vision-30b"]')
+    target_row = page.locator('tr').filter(
+        has=page.locator('[data-testid="local-vlm-row"][data-id="vision-30b"]')
+    )
     expect(target_row.get_by_test_id('local-vlm-desired')).to_be_visible()
     expect(target_row.get_by_test_id('local-vlm-serving')).to_have_count(0)
 

@@ -25,6 +25,7 @@ function model(over: Partial<ModelInfo>): ModelInfo {
     kind: 'triton',
     model_type: 't',
     status: 'ready',
+    status_label: 'Ready',
     version: null,
     inference_count: 0,
     exec_count: 0,

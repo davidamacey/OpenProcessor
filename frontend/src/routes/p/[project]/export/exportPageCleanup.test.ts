@@ -60,27 +60,28 @@ describe('export page: stale training-command panel removed', () => {
 });
 
 describe('export page: registry download buttons gated on the served dataset list (m15)', () => {
-  function buttonBlock(marker: string): string {
-    const idx = src.indexOf(marker);
-    expect(idx).toBeGreaterThan(-1);
-    const start = src.lastIndexOf('<button', idx);
-    const end = src.indexOf('</button>', idx);
-    return src.slice(start, end);
-  }
+  // The three downloads exist only while the served list holds a current export; with none, the
+  // page says so in words instead of drawing disabled buttons that look like the real ones.
+  const shown = src.slice(
+    src.indexOf('{#if hasMulticlassExport}'),
+    src.indexOf('{:else}', src.indexOf('{#if hasMulticlassExport}')),
+  );
 
-  it('class_registry.json button is disabled without a current multi-class export', () => {
-    const block = buttonBlock("getClassRegistryUrl(), 'class_registry.json'");
-    expect(block).toMatch(/disabled=\{!hasMulticlassExport\}/);
+  it.each([
+    ["getClassRegistryUrl(), 'class_registry.json'"],
+    ["getDataYamlUrl(), 'data.yaml'"],
+    ["getManifestUrl(), 'manifest.json'"],
+  ])('%s is offered only when a current multi-class export exists', (marker) => {
+    expect(shown).toContain(marker);
+    expect(src.indexOf(marker)).toBe(
+      src.indexOf(marker, src.indexOf('{#if hasMulticlassExport}')),
+    );
   });
 
-  it('data.yaml button is disabled without a current multi-class export', () => {
-    const block = buttonBlock("getDataYamlUrl(), 'data.yaml'");
-    expect(block).toMatch(/disabled=\{!hasMulticlassExport\}/);
-  });
-
-  it('manifest.json download button (registry row) is disabled without a current multi-class export', () => {
-    const block = buttonBlock("getManifestUrl(), 'manifest.json'");
-    expect(block).toMatch(/disabled=\{!hasMulticlassExport\}/);
+  it('says what is missing instead of showing disabled buttons', () => {
+    expect(src).toContain('Nothing to download until a training set has been exported.');
+    expect(src).not.toMatch(/disabled=\{!hasMulticlassExport\}/);
+    expect(src).not.toContain('(yolo)');
   });
 
   it('no longer gates any of the three on the shared export-job-status slot', () => {

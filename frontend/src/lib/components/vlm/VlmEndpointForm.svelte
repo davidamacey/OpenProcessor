@@ -34,6 +34,8 @@
     list: VlmEndpointList | null;
     catalog: VlmCatalogResponse | null;
     readonly?: boolean;
+    /** The API key in words (served `api_key_label`), shown in the read-only view. */
+    apiKeyLabel?: string;
     onchange: (field: string, value: ProfileFieldValue) => void;
   }
 
@@ -44,6 +46,7 @@
     list,
     catalog,
     readonly = false,
+    apiKeyLabel = 'No key',
     onchange,
   }: Props = $props();
 
@@ -55,6 +58,21 @@
 
   const providerDefaults = $derived(schema.provider_defaults[body.provider]);
 
+  /** A field's value as the person reads it, for the read-only view. */
+  function shownValue(
+    row: VlmEndpointSchema['fields'][number],
+    value: ProfileFieldValue | undefined,
+  ): string {
+    if (row.field === 'api_key_ref') return apiKeyLabel;
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (value == null || value === '') return row.empty_choice?.label ?? '—';
+    const picked =
+      row.enum?.find((o) => o.id === value) ??
+      vlmChoices(row, list, catalog)?.find((c) => c.id === value);
+    if (picked) return 'label' in picked ? picked.label : String(value);
+    return String(value);
+  }
+
   function keyPresent(): boolean | null {
     const ref = body.api_key_ref;
     if (ref == null) return null;
@@ -63,6 +81,13 @@
 </script>
 
 <div class="flex flex-col gap-4" data-testid="vlm-endpoint-form">
+  {#if readonly}
+    <p class="text-meta text-fg-2" data-testid="vlm-readonly-note">
+      These settings cannot be changed here. Clone the endpoint to get a copy you can
+      edit.
+    </p>
+  {/if}
+
   {#if advancedCount > 0}
     <label class="flex items-center gap-2 text-meta text-fg-2">
       <input type="checkbox" bind:checked={showAdvanced} data-testid="show-advanced" />
@@ -79,23 +104,35 @@
         <h2 class="text-body font-semibold text-fg-1">{g.label}</h2>
         {#each visible as f (f.field)}
           {@const row = schema.fields.find((r) => r.field === f.field)!}
-          <ProfileFieldEditor
-            field={vlmFieldAsProfileField(row)}
-            value={body[f.field as keyof VlmEndpointBody] as
-              ProfileFieldValue | undefined}
-            issues={issuesForField(report, f.field)}
-            choices={vlmChoices(row, list, catalog)}
-            applies={null}
-            {readonly}
-            onchange={(v) => onchange(f.field, v)}
-          />
+          {#if readonly}
+            <div class="flex flex-col gap-0.5" data-testid="vlm-readonly-field">
+              <dt class="text-meta text-fg-2">{row.label}</dt>
+              <dd class="text-body text-fg-1">
+                {shownValue(
+                  row,
+                  body[f.field as keyof VlmEndpointBody] as ProfileFieldValue | undefined,
+                )}
+              </dd>
+            </div>
+          {:else}
+            <ProfileFieldEditor
+              field={vlmFieldAsProfileField(row)}
+              value={body[f.field as keyof VlmEndpointBody] as
+                ProfileFieldValue | undefined}
+              issues={issuesForField(report, f.field)}
+              choices={vlmChoices(row, list, catalog)}
+              applies={null}
+              {readonly}
+              onchange={(v) => onchange(f.field, v)}
+            />
+          {/if}
           {#if f.field === 'provider' && providerDefaults}
             <p class="-mt-2 text-meta text-fg-3" data-testid="vlm-provider-defaults">
               Provider defaults: JSON mode {providerDefaults.json_mode}, temperature
               {providerDefaults.temperature ?? 'none (not sent)'}.
             </p>
           {/if}
-          {#if f.field === 'api_key_ref' && body.api_key_ref != null}
+          {#if f.field === 'api_key_ref' && body.api_key_ref != null && !readonly}
             <p class="-mt-2 text-meta text-fg-3" data-testid="vlm-key-present">
               {keyPresent() === true
                 ? 'The host has this secret.'

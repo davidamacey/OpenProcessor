@@ -13,12 +13,15 @@ from src.domain.embedding_spaces import Target
 class EmbeddingModelEntry(BaseModel):
     model_key: str
     version: int
+    display_name: str = Field(description='The encoder by name, with its version.')
     modalities: list[str]
     native_dim: int
     matryoshka_dims: list[int]
     licence: str
+    licence_label: str = Field(description='The licence in words, to show instead of `licence`.')
     available: bool
     unavailable_reason: str | None = None
+    availability_label: str = Field(description='Whether it can back a space now, as a sentence.')
 
 
 class EmbeddingModelListResponse(BaseModel):
@@ -27,12 +30,19 @@ class EmbeddingModelListResponse(BaseModel):
 
 class EmbeddingSpaceView(BaseModel):
     space_key: str
+    display_name: str = Field(
+        description='The space by its encoder and size; `space_key` is the id.'
+    )
+    encoder_name: str = Field(description='The encoder by name, with its version.')
     target: Target
+    target_label: str = Field(description='Words for `target`.')
     model_key: str
     model_version: int
     dim: int
     role: Literal['primary', 'optional', 'candidate']
+    role_label: str
     status: Literal['pending', 'building', 'ready', 'retiring', 'retired', 'failed']
+    status_label: str
     ready_at: dt.datetime | None
     docs_with_vector: int | None = Field(
         description='Documents holding a vector in this space; null when the index was not asked.'
@@ -49,6 +59,8 @@ class EmbeddingSpaceView(BaseModel):
         default=None,
         description="The run's job status (queued, running, succeeded, failed, cancelled ...).",
     )
+    run_mode_label: str | None = Field(default=None, description='Words for `run_mode`.')
+    run_status_label: str | None = Field(default=None, description='Words for `run_status`.')
 
 
 class EmbeddingEvaluationView(BaseModel):

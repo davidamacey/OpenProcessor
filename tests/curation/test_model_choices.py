@@ -6,6 +6,8 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
+from src.domain.display_names import model_display_name
+
 
 if TYPE_CHECKING:
     import pytest
@@ -56,6 +58,7 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
             'label',
             'scope',
             'current',
+            'current_label',
             'dims',
             'choices',
             'settable',
@@ -71,7 +74,7 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
             'per_run',
         }
         for choice in row['choices']:
-            assert choice == {'id': choice['id'], 'label': choice['id']}
+            assert choice == {'id': choice['id'], 'label': model_display_name(choice['id'])}
         if row['settable']:
             assert row['settable_via'], row['role']
         else:
@@ -118,7 +121,7 @@ def test_embeddings_are_fixed_and_carry_their_dimensions() -> None:
         assert rows[role]['settable'] is False
         assert isinstance(rows[role]['dims'], int)
         assert rows[role]['dims'] > 0
-        assert 're-index' in rows[role]['reason']
+        assert 'indexed' in rows[role]['reason']
     assert rows['item_embedding']['dims'] != rows['search_embedding']['dims']
     assert rows['face_models']['settable'] is False
 
@@ -158,6 +161,7 @@ def test_the_served_vocabulary_matches_the_builder(vlm_api) -> None:
             'label',
             'scope',
             'current',
+            'current_label',
             'dims',
             'choices',
             'settable',

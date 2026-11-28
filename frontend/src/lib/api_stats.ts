@@ -187,9 +187,11 @@ export async function getStats(
     per_class: cls.classes.map((c) => ({
       class_id: c.class_id,
       class_name: c.class_name,
+      display_name: c.display_name,
       count: c.count,
       validated_count: c.validated_count,
       adequacy: c.adequacy,
+      adequacy_label: c.adequacy_label,
       aug_target: c.aug_target,
       aug_gap: c.aug_gap,
       trainable: c.trainable,

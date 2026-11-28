@@ -47,6 +47,8 @@ export interface CohortRow {
   /** Null for a detector label the registry lacks. */
   class_id: number | null;
   class_name: string;
+  /** The name to show, served by the backend. */
+  display_name: string;
   /** `class`: an active registry class. `detector`: a label on items without a class. */
   kind: 'class' | 'detector';
   /** Items per cohort id; every cohort is present. */

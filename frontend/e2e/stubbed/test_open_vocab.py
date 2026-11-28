@@ -138,6 +138,7 @@ def png(width: int, height: int) -> bytes:
 def doc(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'name': 'widgets',
+        'display_name': 'Widgets',
         'source': 'stored',
         'read_only': False,
         'revision': 3,
@@ -204,7 +205,7 @@ LIST: dict[str, Any] = {
     'active': {'name': None, 'revision': None},
     'config_revision': 7,
     'stale': False,
-    'segmenter': {'configured': True, 'reachable': True},
+    'segmenter': {'configured': True, 'reachable': True, 'message': 'The segmenter is ready.'},
 }
 
 REVISIONS = {
@@ -313,7 +314,7 @@ def test_list_new_set_and_clone_a_template(stub, page, app_url):
     expect(link).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     link.click()
     expect(page.get_by_test_id('active-ref')).to_have_text('widgets r3', timeout=ACTION_TIMEOUT_MS)
-    row = page.locator('[data-name="widgets"]')
+    row = page.get_by_test_id('open-vocab-row').filter(has_text='Widgets')
     expect(row.get_by_test_id('open-vocab-active-chip')).to_have_text('active r3')
     expect(page.get_by_test_id('template-row')).to_have_count(1)
     shoot(page, page.locator('main, body').first, 'list')
@@ -337,12 +338,17 @@ def test_list_new_set_and_clone_a_template(stub, page, app_url):
 
 def test_segmenter_fact_is_shown_as_served_and_hides_nothing(stub, page, app_url):
     served = copy.deepcopy(LIST)
-    served['segmenter'] = {'configured': False, 'reachable': False}
+    served['segmenter'] = {
+        'configured': False,
+        'reachable': False,
+        'message': 'No segmenter is set up for this installation.',
+        'next_step': 'Ask whoever installed this to set up a segmenter.',
+    }
     serve_open_vocab(stub, served)
     page.goto(f'{app_url}/p/default/settings/open-vocab')
     notice = page.get_by_test_id('segmenter-notice')
     expect(notice).to_have_attribute('data-state', 'not_configured', timeout=ACTION_TIMEOUT_MS)
-    expect(notice).to_contain_text('No segmenter is configured')
+    expect(notice).to_contain_text('No segmenter is set up')
     expect(page.get_by_test_id('open-vocab-row')).to_have_count(1)
     open_editor(page, app_url)
     expect(page.get_by_test_id('segmenter-notice')).to_have_attribute(

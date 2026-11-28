@@ -90,6 +90,7 @@ class PromptPackBody(BaseModel):
 
 class PromptPackSummary(BaseModel):
     name: str
+    display_name: str = Field(description='The name to show; `name` is the id.')
     source: PackSourceWire
     read_only: bool
     revision: int | None
@@ -119,6 +120,7 @@ class PromptPackList(BaseModel):
 
 class PromptPackDoc(BaseModel):
     name: str
+    display_name: str = Field(description='The name to show; `name` is the id.')
     source: PackSourceWire
     read_only: bool
     revision: int | None

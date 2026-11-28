@@ -27,6 +27,7 @@
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { setCrumbName } from '$stores/crumbName.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import type { VlmEndpointDoc } from '$lib/types_vlm';
 
@@ -47,6 +48,10 @@
   });
 
   /** What the form shows: a revision being viewed, else the draft. */
+  $effect(() => {
+    if (ed.doc) setCrumbName(page.url.pathname, ed.doc.display_name);
+  });
+
   const shownDoc = $derived<VlmEndpointDoc | null>(ed.viewing ?? ed.doc);
   const shown = $derived(ed.viewing ? ed.viewing.body : ed.draftBody);
   const shownReport = $derived(ed.viewing ? ed.viewing.validation : ed.report);
@@ -82,14 +87,14 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title={endpointName}>
+  <PageHeader title={ed.doc?.display_name ?? endpointName}>
     {#snippet meta()}
       {#if ed.doc}
         {@const d = ed.doc}
         <span class="text-body text-fg-2" data-testid="config-meta">
-          {d.source}{d.revision != null ? ` · revision ${d.revision}` : ''}{d.read_only
-            ? ' · read-only'
-            : ''}
+          {ed.list?.labels.source[d.source] ?? d.source}{d.revision != null
+            ? ` · revision ${d.revision}`
+            : ''}{d.read_only ? ' · read-only' : ''}
         </span>
         {#if activeHere}
           <span
@@ -194,6 +199,7 @@
             list={ed.list}
             catalog={ed.catalog}
             readonly={!ed.editable}
+            apiKeyLabel={shownDoc?.api_key_label}
             onchange={(field, value) => ed.setField(field, value)}
           />
         </section>

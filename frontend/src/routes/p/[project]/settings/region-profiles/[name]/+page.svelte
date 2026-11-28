@@ -77,6 +77,7 @@
 <div class="flex flex-col gap-4">
   <ConfigDocHeader
     name={profileName}
+    title={ed.doc?.profile_display_name}
     doc={ed.doc}
     listPath="/settings/region-profiles"
     listLabel="All region profiles"
@@ -192,14 +193,23 @@
               >
                 <h2 class="text-body font-semibold text-fg-1">{g.label}</h2>
                 {#if g.id === 'segmenter' && ed.vocabulary}
-                  <SegmenterStatus segmenters={ed.vocabulary.segmenters} />
+                  <SegmenterStatus
+                    status={ed.vocabulary.segmenter_status}
+                    segmenters={ed.vocabulary.segmenters}
+                  />
                 {/if}
                 {#if g.id === 'segmenter'}
                   <div class="flex flex-col gap-2">
                     <button
                       type="button"
                       class="btn btn-sm self-start"
-                      disabled={ed.promptChecking}
+                      disabled={ed.promptChecking ||
+                        (ed.vocabulary != null &&
+                          !ed.vocabulary.segmenter_status.configured)}
+                      title={ed.vocabulary != null &&
+                      !ed.vocabulary.segmenter_status.configured
+                        ? ed.vocabulary.segmenter_status.next_step
+                        : undefined}
                       data-testid="check-segmenter-prompt"
                       onclick={() => void ed.checkSegmenterPrompt()}
                       >{ed.promptChecking

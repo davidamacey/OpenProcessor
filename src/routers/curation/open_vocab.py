@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import Query
 
 from src.core.wire_json import WireJSONResponse
+from src.domain.display_names import pack_display_name
 from src.routers.curation._api_error import (
     active_conflict_error,
     api_error,
@@ -37,9 +38,9 @@ from src.routers.curation._open_vocab_models import (
     OpenVocabSummary,
     OpenVocabTemplateSummary,
     OpenVocabValidateRequest,
-    SegmenterAvailability,
 )
 from src.routers.curation._open_vocab_schema import build_open_vocab_schema
+from src.routers.curation._segmenter_status import segmenter_status
 from src.schemas.curation.config_common import ActiveConfigResponse, ActiveRef, ValidationReport
 from src.services.config_store import ActiveConflictError, RevisionConflictError, get_config_store
 from src.services.config_store.activation_view import build_active_config_response
@@ -57,18 +58,19 @@ from src.services.config_store.open_vocab import (
 )
 from src.services.config_store.open_vocab_inputs import validation_inputs
 from src.services.config_store.open_vocab_validation import taken_message, validate_open_vocab
-from src.services.detection.segmenter_health import segmenter_availability
 
 
 def _to_doc(record: OpenVocabRecord, *, validation: Any = None) -> OpenVocabDoc:
+    body = OpenVocabBody(**record.body)
     return OpenVocabDoc(
         name=record.name,
+        display_name=body.display_name or pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
         description=record.description,
-        body=OpenVocabBody(**record.body),
+        body=body,
         created_at=record.created_at,
         updated_at=record.updated_at,
         cloned_from=record.cloned_from,
@@ -86,7 +88,7 @@ def _to_summary(record: OpenVocabRecord) -> OpenVocabSummary:
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
-        display_name=body.display_name,
+        display_name=body.display_name or pack_display_name(record.name),
         n_targets=len(body.targets),
         n_enabled_targets=sum(1 for t in body.targets if t.enabled),
         run_on_ingest=body.run_on_ingest,
@@ -178,14 +180,13 @@ async def list_open_vocab(
             )
     ref = store.current.active_open_vocab
     active_name, active_revision = ref if isinstance(ref, tuple) else (None, None)
-    configured, reachable = await segmenter_availability()
     return OpenVocabList(
         sets=[_to_summary(r) for r in records if r is not None],
         templates=template_rows,
         active=ActiveRef(name=active_name, revision=active_revision),
         config_revision=store.current.config_revision,
         stale=store.current.stale,
-        segmenter=SegmenterAvailability(configured=configured, reachable=reachable),
+        segmenter=await segmenter_status(),
     )
 
 

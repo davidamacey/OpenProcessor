@@ -92,7 +92,7 @@ async def vlm_strategies() -> list[dict[str, Any]]:
             {
                 'id': endpoint.name,
                 'axis': 'vlm',
-                'label': endpoint.name,
+                'label': endpoint.display_name,
                 'status': vlm_method_status(endpoint.status),
                 'default': endpoint.name == default_id,
                 'endpoint_status': endpoint.status,
@@ -107,7 +107,7 @@ async def vlm_strategies() -> list[dict[str, Any]]:
         {
             'id': 'off',
             'axis': 'vlm',
-            'label': 'off',
+            'label': 'Off',
             'status': 'stable',
             'default': default_id == 'off',
         }

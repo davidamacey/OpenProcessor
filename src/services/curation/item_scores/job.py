@@ -201,6 +201,7 @@ async def compute_coverage(session: AsyncSession, project_id: uuid.UUID) -> dict
     for scorer_id, meta in SCORER_METADATA.items():
         n = counts.get(scorer_id, 0)
         coverage[scorer_id] = {
+            'label': meta['label'],
             'field': meta['requires_field'],
             'n_scored': n,
             'total': total,

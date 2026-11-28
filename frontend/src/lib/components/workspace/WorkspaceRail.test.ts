@@ -57,8 +57,15 @@ beforeEach(() => {
   reviewTabsVocabularyStore.list = TABS;
   reviewTabsVocabularyStore.loaded = true;
   classesStore.classes = [
-    { id: 2, name: 'gadget', count: 7, deprecated: false },
-    { id: 1, name: 'widget', count: 4321, deprecated: false },
+    {
+      id: 2,
+      name: 'gadget_pro',
+      display_name: 'Gadget pro',
+      count: 7,
+      deprecated: false,
+      adequacy: 'block',
+    },
+    { id: 1, name: 'widget', display_name: 'Widget', count: 4321, deprecated: false },
   ] as RegistryClass[];
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -130,35 +137,18 @@ describe('WorkspaceRail', () => {
     const rows = [...target.querySelectorAll('section[aria-label="Classes"] li button')]
       .map((b) => b.textContent?.replace(/\s+/g, ' ').trim())
       .filter((t) => t && t !== 'All classes');
-    expect(rows).toEqual(['gadget 7', 'widget 4,321']);
+    expect(rows).toEqual(['Gadget pro 7', 'Widget 4,321']);
   });
 
-  it('says what the count colours mean, from the served thresholds', () => {
-    expect(target.querySelector('[data-testid="class-count-legend"]')).toBeNull();
-    classesStore.thresholds = {
-      ...classesStore.thresholds,
-      block_below: 10,
-      warn_below: 30,
-    };
-    flushSync();
-    // The legend sits behind an info button next to the heading, in a popover.
-    expect(target.querySelector('[data-testid="class-count-legend"]')).toBeNull();
-    const toggle = target.querySelector<HTMLElement>(
-      '[data-testid="class-count-legend-toggle"]',
-    )!;
-    // An icon-only button has a tooltip as well as its accessible name (UX rule 2.5).
-    expect(toggle.getAttribute('title')).toBe('What the count colours mean');
-    toggle.click();
-    flushSync();
-    const legend = target.querySelector('[data-testid="class-count-legend"]')!;
-    const text = legend.textContent!.replace(/\s+/g, ' ');
-    expect(text).toContain('under 10');
-    expect(text).toContain('under 30');
-    classesStore.thresholds = {
-      ...classesStore.thresholds,
-      block_below: 0,
-      warn_below: 0,
-    };
+  it('a class is named by its served display name and its count chip is neutral', () => {
+    const chips = [
+      ...target.querySelectorAll('section[aria-label="Classes"] li button span'),
+    ]
+      .filter((s) => /^[\d,]+$/.test(s.textContent?.trim() ?? ''))
+      .map((s) => s.className);
+    expect(chips.length).toBeGreaterThan(0);
+    for (const c of chips) expect(c).not.toMatch(/danger|warn|success/);
+    expect(target.querySelector('[data-testid="class-count-legend-toggle"]')).toBeNull();
   });
 
   it('no client sort', () => {

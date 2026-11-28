@@ -103,11 +103,13 @@
       >{field.label}</label
     >
     <CopyId what="Field name" value={field.field} />
-    {#if field.used_by.length > 0}
-      <CopyId what="Steps that use this field" value={field.used_by.join(', ')} />
-    {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
+  {#if field.used_by.length > 0}
+    <p class="text-meta text-fg-3" data-testid="pack-field-used-by">
+      Used by: {field.used_by.join(', ')}
+    </p>
+  {/if}
 
   {#if field.allowed_placeholders.length > 0 || field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
     <div class="flex flex-wrap items-center gap-1 text-caption">

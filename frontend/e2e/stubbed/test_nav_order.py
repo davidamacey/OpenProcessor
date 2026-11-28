@@ -27,13 +27,13 @@ def test_header_order_follows_the_loop_and_export_is_in_model(stub, page, app_ur
         'Data',
         'Workspace',
         'Data quality',
-        'Model',
+        'Training',
         'Settings',
     ]
     expect(nav.get_by_role('link', name='Workspace')).to_have_attribute(
         'href', '/p/default/workspace'
     )
-    nav.get_by_role('button', name='Model').click()
+    nav.get_by_role('button', name='Training').click()
     expect(nav.get_by_role('menuitem')).to_have_text(['Export', 'Train', 'Bake-off', 'Models'])
 
 

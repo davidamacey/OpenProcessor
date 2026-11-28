@@ -62,6 +62,7 @@ class CohortRow(BaseModel):
 
     class_id: int | None = Field(description='Null for a detector label the registry lacks.')
     class_name: str
+    display_name: str = Field(description='The name to show; `class_name` is the id.')
     kind: Literal['class', 'detector'] = Field(
         description='`class`: an active registry class. `detector`: a label the detector named '
         'on items without a class, for which the registry has no class.'

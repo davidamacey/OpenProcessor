@@ -57,6 +57,8 @@ export type OpenVocabBody = {
  *  resource's schema does not serve (it reads `undefined`; nothing shows it). */
 export interface OpenVocabDoc extends ConfigDocBase<OpenVocabBody> {
   source: 'stored' | 'template';
+  /** The name to show: the set's own display name, else its id spelt out. */
+  display_name: string;
 }
 
 export interface OpenVocabSummary {
@@ -88,6 +90,10 @@ export interface OpenVocabTemplateSummary {
 export interface SegmenterAvailability {
   configured: boolean;
   reachable: boolean;
+  /** What is the case, as a sentence. */
+  message: string;
+  /** What to do about it; null when the segmenter is ready. */
+  next_step?: string | null;
 }
 
 export interface OpenVocabList {

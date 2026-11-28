@@ -13,6 +13,7 @@ from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP
 class ClassEntry(BaseModel):
     class_id: int
     class_name: str
+    display_name: str = Field(description='The name to show; `class_name` is the id.')
     group: str = ''
     sample_count: int = 0
     validated_count: int = 0
