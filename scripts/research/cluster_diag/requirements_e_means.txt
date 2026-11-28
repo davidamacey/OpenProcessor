@@ -2,8 +2,8 @@
 # faiss-cpu 1.16.0 is the first release with faiss.contrib.e_means; the product's faiss-gpu-cu12
 # pin (1.14.1.post1) has none, and the package index lists no faiss-gpu-cu12 newer than that.
 faiss-cpu==1.16.0
-numpy==2.5.4
-pydantic==2.14.3
+numpy==2.5.5
+pydantic==2.14.4
 pydantic-settings==2.16.3
 scikit-learn==1.9.1
 scipy==1.18.1

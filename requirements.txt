@@ -1,14 +1,14 @@
 # Core Web Framework
-fastapi==0.162.0  # same pin as requirements-test.txt: the OpenAPI contract and the route warm-up are tested against it
-uvicorn[standard]==0.54.0
-python-multipart==0.0.33
+fastapi==0.165.0  # same pin as requirements-test.txt: the OpenAPI contract and the route warm-up are tested against it
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
 orjson==3.13.0  # 2-3x faster JSON encoding/decoding vs stdlib json
-pydantic==2.14.3  # same pin as requirements-test.txt: fastapi only floors it and the OpenAPI contract depends on the exact release
+pydantic==2.14.4  # same pin as requirements-test.txt: fastapi only floors it and the OpenAPI contract depends on the exact release
 pydantic-settings==2.16.3  # Pydantic v2 settings management
 
 # YOLO and Triton
-ultralytics==8.4.208  # exact, and the same release in every image (API, export, trainer): the export head changed inside 8.4.x (#447), so a range lets builds differ; keep requirements-test.txt, pyproject.toml and docker/trainer/Dockerfile (ULTRALYTICS_VERSION) on it (tests/test_requirements_contract.py)
-tritonclient[all]==2.74.0
+ultralytics==8.4.220  # exact, and the same release in every image (API, export, trainer): the export head changed inside 8.4.x (#447), so a range lets builds differ; keep requirements-test.txt, pyproject.toml and docker/trainer/Dockerfile (ULTRALYTICS_VERSION) on it (tests/test_requirements_contract.py)
+tritonclient[all]==2.75.0
 
 # ONNX runtime stack. The engine-build toolchain (TensorRT, ModelOpt, onnxsim, ...) is NOT here:
 # it ships only in the export image (requirements-export.txt).
@@ -20,23 +20,23 @@ torch==2.15.0
 torchvision==0.29.1
 
 # Image Processing
-opencv-python==5.0.0.93
+opencv-python==5.1.0.95
 # Pillow: overlays and contact sheets (src/services/labeling/)
 pillow==13.0.0
 
 # Scientific Computing
-numpy==2.5.4
+numpy==2.5.5
 scipy==1.18.1
 
 # HTTP Client
 requests==2.34.2
 aiohttp==3.14.5
-httpx==0.28.1
+httpx==0.29.0
 httpcore==1.0.9  # imported directly by src/services/labeling/vlm_pinning.py (pinned VLM transport)
 
 # src/services/curation/bulk_ingest/object_store.py (S3 and S3-compatible ingest sources)
-boto3==1.43.125
-botocore==1.43.125
+boto3==1.44.13
+botocore==1.44.13
 
 # Benchmarking and Visualization
 matplotlib==3.11.2
@@ -47,10 +47,10 @@ tqdm==4.70.1
 tabulate==0.10.0
 
 # Configuration
-pyyaml==6.0.3
+pyyaml==6.0.4
 
 # Structured Logging
-cachetools==7.3.0  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py)
+cachetools==8.0.3  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py)
 structlog==26.1.0  # Structured logging with context and JSON output
 tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HTTP calls)
 
@@ -58,19 +58,19 @@ tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HT
 prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
 # Text search
-transformers==5.22.2  # CLIP tokenizer for text-to-image search
+transformers==5.24.1  # CLIP tokenizer for text-to-image search
 rapidfuzz==3.14.6  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
 
 # MobileCLIP dependencies
 timm==1.0.31  # pytorch-image-models - required for MobileCLIP architecture
-huggingface_hub==2.4.0  # For downloading MobileCLIP checkpoints
+huggingface_hub==2.5.0  # For downloading MobileCLIP checkpoints
 ftfy==6.3.1  # Text cleaning for CLIP tokenizer (required by open_clip)
 # F-13(b) (fresh-start E2E findings 2026-09-25): >=2.24.0 resolved to
 # 2.32.0 in the built image, which has no MobileCLIP2 configs at all
 # ("Model config for MobileCLIP2-S2 not found") -- native MobileCLIP2-S2
 # support landed in 3.2.0. Floor bumped so a fresh build can't regress to
 # a pre-3.2 release; requires an image rebuild to take effect.
-open-clip-torch==4.2.1  # OpenCLIP; MobileCLIP2-S2 configs need >=3.2
+open-clip-torch==4.2.2  # OpenCLIP; MobileCLIP2-S2 configs need >=3.2
 
 # GPU clustering backend (src/services/curation/clustering/backend.py); it used to arrive only
 # through nvidia-modelopt, which the runtime image no longer installs. The cuda13x wheel: torch is
@@ -97,12 +97,12 @@ gpxpy==1.6.2  # Apache-2.0
 # numpy==2.1.2, wandb, lm-eval, ...) that conflict with open-clip-torch>=3.2
 # (timm>=1.0.17). core.vision_encoder only needs the packages below.
 einops==0.8.2
-regex==2026.9.29
+regex==2026.11.25
 
 # Curation Clustering (lazily imported -- ImportError only surfaces on first
 # call to a clustering endpoint if these are missing from the image)
 scikit-learn==1.9.1  # src/services/curation/clustering/orchestrator.py, methods/ahc.py, backend.py; scripts/curation/bakeoff/sample.py
-umap-learn==0.5.12  # src/services/curation/clustering/embedding_reduce.py, umap_state.py, backend.py; src/services/curation/embedding_viz.py
+umap-learn==0.6.0  # src/services/curation/clustering/embedding_reduce.py, umap_state.py, backend.py; src/services/curation/embedding_viz.py
 hdbscan==0.8.44  # src/services/curation/clustering/methods/hdbscan.py
 joblib==1.6.0  # src/services/curation/clustering/umap_state.py, embedding_viz.py
 
@@ -116,13 +116,13 @@ docker==7.2.0
 
 # Control plane (docs/design/v070_rebuild/01_package_pins.md section 4): PostgreSQL through
 # SQLAlchemy and Alembic, Celery on Valkey, the request id carried into every log line.
-SQLAlchemy[asyncio]==2.1.8
+SQLAlchemy[asyncio]==2.1.9
 alembic==1.20.1
-psycopg[c]==3.3.8  # built from source in the image (libpq-dev in the builder, libpq5 at run time)
+psycopg[c]==3.3.9  # built from source in the image (libpq-dev in the builder, libpq5 at run time)
 celery[redis]==5.7.0
 kombu==5.7.0
 billiard==4.3.2  # 4.3.0 acks a task interrupted by a cold shutdown instead of requeuing it
-redis==8.1.0  # inside kombu 5.7.0's redis<9,>=6.4.0; the client for the Valkey server
+redis==8.2.0  # inside kombu 5.7.0's redis<9,>=6.4.0; the client for the Valkey server
 asgi-correlation-id==5.0.1
 flower==2.2.0  # the monitoring-profile Flower service runs from the api image
 
@@ -155,4 +155,4 @@ caldav==3.7.0a0
 calendaring-config==0.5.0
 dnspython==2.9.2
 icalendar-searcher==1.3.0
-lxml==6.1.3
+lxml==6.2.0

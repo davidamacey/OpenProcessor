@@ -1,4 +1,4 @@
-{"starlette": "1.7.0", "cases": [
+{"starlette": "1.10.0", "cases": [
 {"answer": {"body": "app", "headers": {"vary": ["Origin"]}, "status": 200}, "app_sets_vary": false, "request": {"headers": {}, "method": "GET"}},
 {"answer": {"body": "app", "headers": {"access-control-allow-credentials": ["true"], "access-control-allow-origin": ["http://localhost"], "access-control-expose-headers": ["X-Request-ID, X-Process-Time"], "vary": ["Origin"]}, "status": 200}, "app_sets_vary": false, "request": {"headers": {"origin": "http://localhost"}, "method": "GET"}},
 {"answer": {"body": "app", "headers": {"access-control-allow-credentials": ["true"], "access-control-allow-origin": ["https://localhost"], "access-control-expose-headers": ["X-Request-ID, X-Process-Time"], "vary": ["Origin"]}, "status": 200}, "app_sets_vary": false, "request": {"headers": {"origin": "https://localhost"}, "method": "GET"}},
