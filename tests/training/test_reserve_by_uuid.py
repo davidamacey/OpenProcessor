@@ -77,3 +77,25 @@ def test_host_numbers_map_through_the_order() -> None:
     with pytest.raises(ValueError, match='not attached'):
         position_of((0, 2), 1)
     assert host_id_at((), 5) == 5
+
+
+def test_two_hosts_recording_one_card_at_one_index_give_one_card_to_reserve(world) -> None:
+    from sqlalchemy.orm import Session
+
+    from src.db.repos import gpu_devices
+
+    pg, project = world
+    for host in ('trainer-host-1', 'api-host'):
+        sql(
+            pg,
+            'INSERT INTO gpu_devices (gpu_uuid, host, nvml_index, name, compute_capability, '
+            'memory_total_mib, hw_jpeg_decoder, driver_version, cuda_version, seen_at) '
+            "VALUES (%s, %s, 0, 'RTX A6000', '8.6', 49140, false, '580', '13.0', "
+            "CASE WHEN %s = 'api-host' THEN now() ELSE now() - interval '1 hour' END)",
+            CARD_A,
+            host,
+            host,
+        )
+    with Session(pg.engine('app')) as session, sync_project_tx(session, project):
+        found = gpu_devices.at_positions(session, [0])
+    assert [(c.gpu_uuid, c.host) for c in found] == [(CARD_A, 'api-host')]

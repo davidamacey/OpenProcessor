@@ -166,7 +166,7 @@ class _DeviceScope:
 
 @dataclass(frozen=True)
 class GpuDevice:
-    """One ``gpu_devices`` row, keyed by the NVML UUID (CUDA numbers cards fastest first)."""
+    """One ``gpu_devices`` row, keyed by the NVML UUID and the host (CUDA numbers cards fastest first)."""
 
     gpu_uuid: str
     host: str
@@ -271,9 +271,8 @@ def start_inventory(device_uuid: str | None, nvml: Any = None) -> None:
 
     ``device_uuid``, when given, must be one of the visible cards. A container with no cards
     records nothing; cards without a registered writer is a wiring error and refuses to start.
-    The row's ``host`` and ``nvml_index`` are those of the last container that wrote it, and
-    containers share cards, so a reader that needs *its own* numbering takes it from
-    :func:`visible_devices`, not from the row.
+    The rows are keyed by card and host, so each container keeps its own numbering of a card it
+    shares with others.
     """
     global _inventory  # noqa: PLW0603 - the heartbeat refreshes what the start recorded
     devices = visible_devices(nvml)
