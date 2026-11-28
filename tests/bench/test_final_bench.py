@@ -852,3 +852,20 @@ def test_every_install_times_its_largest_bucket_whether_dated_or_not() -> None:
     assert ctx['rows'] == 2386
     assert (ctx['month'], ctx['month_count']) == ('undated', 2067)
     assert (ctx['taken_from'], ctx['taken_to']) == ('2007-07-01T00:00:00', '2007-08-30T00:00:00')
+
+
+def test_the_database_size_reads_the_role_and_database_from_the_container(monkeypatch) -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_kw: Any) -> Any:
+        calls.append(argv)
+        out = {'POSTGRES_USER': 'op_super\n', 'POSTGRES_DB': 'openprocessor\n'}.get(
+            argv[-1], '1234\n'
+        )
+        return type('R', (), {'stdout': out})()
+
+    monkeypatch.setattr(holds.subprocess, 'run', run)
+    assert holds.database_bytes('pg', None, None) == 1234
+    psql = calls[-1]
+    assert psql[psql.index('-U') + 1] == 'op_super'
+    assert psql[psql.index('-d') + 1] == 'openprocessor'
