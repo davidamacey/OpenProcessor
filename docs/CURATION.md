@@ -926,6 +926,11 @@ birth date" and never the date, nothing reads it for a title, a sidecar or a mod
 erases it. A birth date also gives the birthday memory without a calendar entry; where a person has both, the birth
 date wins.
 
+**Grouped filters.** Every list of the library takes a `rule` term next to the flat filter terms: a saved-rule document
+(`GET {L}/rules/schema` lists the fields) written as JSON, so the filter can say "all of", "any of" or "none of" these,
+with groups inside groups up to three levels and 50 conditions. The list keeps the photos that match the flat terms and the
+rule. A rule that breaks the limits or names a field the library does not serve is refused with the place of the fault.
+
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
 is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),

@@ -15,6 +15,7 @@ the keyset of the page (:mod:`src.db.queries.keyset`).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -42,7 +43,7 @@ from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
 from src.domain.library_filter import set_fields
-from src.domain.library_rules import is_forgotten
+from src.domain.library_rules import is_forgotten, validate_rule
 from src.domain.library_visibility import created_clauses
 
 
@@ -113,15 +114,15 @@ FAMILIES: dict[str, LibraryFamily] = {
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
-# through every family (one level: no rule field names a smart album)
-REGISTRY_FIELDS = frozenset({'smart_album'})
+# through every family (one level: no rule field names a smart album), and ``rule`` is a rule
+# the request carries as JSON
+REGISTRY_FIELDS = frozenset({'smart_album', 'rule'})
 
 # family -> the filter fields it will answer; the lane named beside each fills it and deletes its
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
 PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         'folders': ('folder',),  # L-FT
-        'rule_groups': ('rule',),  # L-SR
         'size': ('size_min_bytes', 'size_max_bytes'),  # L-SR
         'colour': ('colour',),  # L-COL
     }
@@ -288,6 +289,23 @@ def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     return joined if rule['match'] == 'any' else f'NOT {joined}'
 
 
+def filter_rule(text: str) -> dict[str, Any]:
+    """The rule a ``rule`` filter term holds: parsed and checked against the served fields with a smart
+    album's limits and refusals (depth, size, no meaning search).
+
+    Raises:
+        RuleError: the first fault of the rule, with its JSON path (a ``ValueError``).
+        ValueError: ``text`` is not a JSON object.
+    """
+    try:
+        rule: dict[str, Any] = json.loads(text)
+    except ValueError as exc:
+        msg = f'rule: not JSON ({exc})'
+        raise ValueError(msg) from exc
+    validate_rule(rule, rule_fields(), kind='smart_album')
+    return rule
+
+
 def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     """The project, the visibility list and the families' conjuncts of ``f`` over ``photo_state s``.
 
@@ -307,6 +325,8 @@ def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> lis
         parts.extend(family.clauses(f, scope, b))
     if f.smart_album is not None:
         parts.append(smart_album_clause(f.smart_album, scope, b))
+    if f.rule is not None:
+        parts.append(compile_rule(filter_rule(f.rule), scope, b))
     return parts
 
 
@@ -487,6 +507,7 @@ __all__ = [
     'facet_sql',
     'family_of_rule_field',
     'filter_conjuncts',
+    'filter_rule',
     'index_order',
     'known_fields',
     'page_sql',

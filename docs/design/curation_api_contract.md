@@ -2811,6 +2811,10 @@ the month summary when the filter is a visibility list only, else counted to 10,
 `library_rule/1` (`all`, `any`, `none`) evaluated in the default list; `LibraryFilter.smart_album`
 inlines its rule.
 
+`LibraryFilter.rule` is a `library_rule/1` as a JSON string, so every list can combine terms with all, any and none. It is
+parsed and checked as a smart album's rule is (3 levels of groups, 50 conditions, no meaning search) and ANDed with the
+flat terms inside the one builder; a fault answers `400` with the JSON path, a string that is not a rule `422`.
+
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `{L}/timeline/buckets` | `TimelineBucketsQuery` (`granularity`, `LibraryFilter`) | `TimelineBuckets` (newest first; `undated` last when it holds a photo; `revision` changes exactly when a count does) | `400` |
