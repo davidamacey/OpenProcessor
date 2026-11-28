@@ -364,7 +364,7 @@ describe('IngestBatchPanel', () => {
       .click();
     await vi.waitFor(() => {
       flushSync();
-      expect(target.querySelectorAll('ul.max-h-48 li').length).toBe(2);
+      expect(target.querySelectorAll('[aria-label="Failed images"] li').length).toBe(2);
     });
   });
 

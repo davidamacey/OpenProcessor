@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * One ingest source as the backend served it: location, triggers with their last
    * and next times, queue counts, the scan in progress, the last run, the objects
@@ -139,15 +140,17 @@
       summaryClass="text-danger-text"
     >
       {#snippet summary()}{errorCount} object{errorCount === 1 ? '' : 's'} with errors{/snippet}
-      <ul class="mt-1 max-h-40 overflow-y-auto">
-        {#each source.errors as e (e.key + e.etag)}
-          <li class="border-b border-line py-1 break-all">
-            <code>{e.key}</code>
-            <span class="text-fg-3"> [{e.state}, {e.attempts} tries]</span>
-            <span class="text-danger-text"> — {e.error}</span>
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Objects with errors" class="max-h-40"
+        ><ul class="mt-1">
+          {#each source.errors as e (e.key + e.etag)}
+            <li class="border-b border-line py-1 break-all">
+              <code>{e.key}</code>
+              <span class="text-fg-3"> [{e.state}, {e.attempts} tries]</span>
+              <span class="text-danger-text"> — {e.error}</span>
+            </li>
+          {/each}
+        </ul></ScrollRegion
+      >
     </Disclosure>
   {/if}
 

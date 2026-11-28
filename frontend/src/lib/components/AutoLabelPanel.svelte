@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /*
    * Auto-label control panel.
    *
@@ -362,12 +363,12 @@
               summaryClass="text-caption text-fg-3 hover:text-fg-2"
             >
               {#snippet summary()}Raw JSON{/snippet}
-              <pre
-                class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2">{JSON.stringify(
-                  job.result,
-                  null,
-                  2,
-                )}</pre>
+              <ScrollRegion
+                tag="pre"
+                label="Raw JSON result"
+                class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2"
+                >{JSON.stringify(job.result, null, 2)}</ScrollRegion
+              >
             </Disclosure>
           </Disclosure>
         {/if}

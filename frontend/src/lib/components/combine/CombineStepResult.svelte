@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * The served response of the last confirmed next step. Rendered
    * generically: a `status` string becomes the chip, every other scalar is
@@ -59,9 +60,9 @@
       summaryClass="text-fg-2"
     >
       {#snippet summary()}{combineLabel(k)}{/snippet}
-      <pre class="mt-1 overflow-x-auto text-fg-2">{typeof v === 'string'
-          ? v
-          : JSON.stringify(v, null, 2)}</pre>
+      <ScrollRegion tag="pre" label={combineLabel(k)} class="mt-1 text-fg-2"
+        >{typeof v === 'string' ? v : JSON.stringify(v, null, 2)}</ScrollRegion
+      >
     </Disclosure>
   {/each}
   {#if obj === null}

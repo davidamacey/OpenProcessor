@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * The tracked comparison job: served state, progress and every failed
    * piece; plus, for a job enqueued from this page, the enqueue-time class
@@ -84,11 +85,13 @@
       <p class="mb-1 font-medium">
         {status.failed.length} failed piece{status.failed.length === 1 ? '' : 's'}
       </p>
-      <ul class="max-h-40 space-y-0.5 overflow-auto" data-testid="run-failures">
-        {#each status.failed as f, i (i)}
-          <li>{failureWhere(f)} — {f.error}</li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Failed pieces" class="max-h-40"
+        ><ul class="space-y-0.5" data-testid="run-failures">
+          {#each status.failed as f, i (i)}
+            <li>{failureWhere(f)} — {f.error}</li>
+          {/each}
+        </ul></ScrollRegion
+      >
     </div>
   {/if}
 

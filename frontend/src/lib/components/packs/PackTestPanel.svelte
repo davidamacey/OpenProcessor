@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Test-on-crop for one pack (`POST /prompt_packs/test`). Absent unless the served schema marks a call
    * `testable`. Shows exactly what the server returns: the pack and VLM
@@ -145,25 +146,38 @@
         <Disclosure summaryClass="text-meta text-fg-2">
           {#snippet summary()}Prompt sent{/snippet}
           <p class="mt-1 text-caption text-fg-3">System</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Prompt system text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-system">{r.prompt.system ?? ''}</pre>
+            data-testid="test-prompt-system">{r.prompt.system ?? ''}</ScrollRegion
+          >
           <p class="mt-1 text-caption text-fg-3">User</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Prompt user text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-user">{r.prompt.user_text ?? ''}</pre>
+            data-testid="test-prompt-user">{r.prompt.user_text ?? ''}</ScrollRegion
+          >
         </Disclosure>
         <div>
           <p class="text-meta text-fg-3">Raw reply</p>
-          <pre
+          <ScrollRegion
+            tag="pre"
+            label="Raw reply"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-raw-reply">{r.raw_reply ?? ''}</pre>
+            data-testid="test-raw-reply">{r.raw_reply ?? ''}</ScrollRegion
+          >
         </div>
         {#if r.reasoning}
           <div>
             <p class="text-meta text-fg-3">Reasoning</p>
-            <pre
-              class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap">{r.reasoning}</pre>
+            <ScrollRegion
+              tag="pre"
+              label="Reasoning"
+              class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
+              >{r.reasoning}</ScrollRegion
+            >
           </div>
         {/if}
         {#each r.results as res, idx (res.crop_id + ':' + (res.box_id ?? '') + ':' + idx)}
@@ -186,21 +200,25 @@
                 {res.skipped}
               </p>
             {:else if res.parsed != null}
-              <pre
+              <ScrollRegion
+                tag="pre"
+                label="Parsed reply"
                 class="max-h-48 overflow-auto rounded bg-surface-1 p-2 text-caption"
-                data-testid="test-parsed">{JSON.stringify(res.parsed, null, 2)}</pre>
+                data-testid="test-parsed"
+                >{JSON.stringify(res.parsed, null, 2)}</ScrollRegion
+              >
             {/if}
             {#if res.preview}
               <p class="text-caption text-fg-3">The item as this reply would leave it</p>
               <TestPreviewItem preview={res.preview} />
               <Disclosure summaryClass="text-caption text-fg-2">
                 {#snippet summary()}preview_item{/snippet}
-                <pre
-                  class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption">{JSON.stringify(
-                    res.preview_item,
-                    null,
-                    2,
-                  )}</pre>
+                <ScrollRegion
+                  tag="pre"
+                  label="Preview item"
+                  class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption"
+                  >{JSON.stringify(res.preview_item, null, 2)}</ScrollRegion
+                >
               </Disclosure>
             {/if}
           </article>

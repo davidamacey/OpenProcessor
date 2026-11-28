@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Bulk ingest of a server folder or manifest as a background run: start it,
    * watch live progress and rates, cancel it, resume it. The run lives in the
@@ -374,15 +375,17 @@
                 ? ''
                 : 's'}
             </p>
-            <ul class="max-h-48 overflow-y-auto text-meta">
-              {#each controller.failures.items as f (f.path)}
-                <li class="border-b border-line py-1 break-all">
-                  <code>{f.path}</code>
-                  <span class="text-fg-3"> [{f.error_kind}]</span>
-                  <span class="text-danger-text"> — {f.error}</span>
-                </li>
-              {/each}
-            </ul>
+            <ScrollRegion label="Failed files" class="max-h-48"
+              ><ul class="text-meta">
+                {#each controller.failures.items as f (f.path)}
+                  <li class="border-b border-line py-1 break-all">
+                    <code>{f.path}</code>
+                    <span class="text-fg-3"> [{f.error_kind}]</span>
+                    <span class="text-danger-text"> — {f.error}</span>
+                  </li>
+                {/each}
+              </ul></ScrollRegion
+            >
             {#if controller.failures.total > FAILURES_PAGE_SIZE}
               <div class="flex gap-2 text-meta">
                 <button

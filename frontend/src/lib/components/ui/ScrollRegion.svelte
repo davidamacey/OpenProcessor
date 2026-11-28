@@ -14,14 +14,16 @@
   > {
     /** What the region lists, read out when it takes focus. */
     label: string;
+    /** `div` by default; `pre` for a text or JSON dump. A list goes inside a `div` region. */
+    tag?: 'div' | 'pre';
     class?: string;
     children: Snippet;
   }
-  let { label, class: className = '', children, ...rest }: Props = $props();
+  let { label, tag = 'div', class: className = '', children, ...rest }: Props = $props();
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div
+<svelte:element
+  this={tag}
   {...rest}
   class="relative overflow-auto {className}"
   role="region"
@@ -29,4 +31,4 @@
   aria-label={label}
 >
   {@render children()}
-</div>
+</svelte:element>

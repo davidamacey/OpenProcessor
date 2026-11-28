@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every other fixed-height box that scrolls and holds nothing to tab to (JSON and prompt dumps, ingest and bake-off failure lists, the delete report, the shortcut confirm list) is a named, focusable `ScrollRegion`; a scan test keeps a bare scrolling `<pre>` out.
 - The ingest policy's cost preview scrolls inside a box the keyboard could not reach (axe `scrollable-region-focusable`); it is a named, focusable region now (`ui/ScrollRegion.svelte`), and the axe page list has the page with a long preview.
 - A failed network call says "The server could not be reached. Check the connection and try again." instead of the browser's "Failed to fetch".
 - A long project name is cut short in the top bar instead of running under the breadcrumb.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Step 4 — the served preview, as served: the verdict, errors and
    * warnings, per-source counts, the target block, dedup counts and the
@@ -128,12 +129,12 @@
         summaryClass="text-fg-2"
       >
         {#snippet summary()}Conflict samples{/snippet}
-        <pre
-          class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2">{JSON.stringify(
-            dedup.conflict_samples,
-            null,
-            2,
-          )}</pre>
+        <ScrollRegion
+          tag="pre"
+          label="Conflict samples"
+          class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2"
+          >{JSON.stringify(dedup.conflict_samples, null, 2)}</ScrollRegion
+        >
       </Disclosure>
     {/if}
   </div>

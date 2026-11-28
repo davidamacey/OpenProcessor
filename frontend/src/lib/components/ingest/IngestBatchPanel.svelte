@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * Piece 11 (Ingest UI plan
@@ -165,34 +166,37 @@
     </div>
 
     {#if notEmbedded.length > 0}
-      <ul
-        class="max-h-32 overflow-y-auto text-meta"
-        data-testid="batch-not-embedded-list"
+      <ScrollRegion label="Images not embedded" class="max-h-32"
+        ><ul class="text-meta" data-testid="batch-not-embedded-list">
+          {#each notEmbedded as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              <span class="text-warn-text">
+                — embedded {r.n_embedded} / not embedded {r.n_not_embedded}{#if r.n_embed_failed > 0}
+                  ({r.n_embed_failed} encoder failed){/if}</span
+              >
+            </li>
+          {/each}
+        </ul></ScrollRegion
       >
-        {#each notEmbedded as r, i (i)}
-          <li class="border-b border-line py-1">
-            <code>{r.image_path}</code>
-            <span class="text-warn-text">
-              — embedded {r.n_embedded} / not embedded {r.n_not_embedded}{#if r.n_embed_failed > 0}
-                ({r.n_embed_failed} encoder failed){/if}</span
-            >
-          </li>
-        {/each}
-      </ul>
     {/if}
 
     {#if detectorFailures.length > 0}
       <!-- These images ingested with the boxes of the detectors that did not fail. -->
-      <ul class="max-h-32 overflow-y-auto text-meta" data-testid="batch-secondary-list">
-        {#each detectorFailures as r, i (i)}
-          <li class="border-b border-line py-1">
-            <code>{r.image_path}</code>
-            {#each r.detector_errors as e (e.detector)}
-              <span class="text-warn-text"> — detector {e.model} failed: {e.error}</span>
-            {/each}
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Detector failures" class="max-h-32"
+        ><ul class="text-meta" data-testid="batch-secondary-list">
+          {#each detectorFailures as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              {#each r.detector_errors as e (e.detector)}
+                <span class="text-warn-text">
+                  — detector {e.model} failed: {e.error}</span
+                >
+              {/each}
+            </li>
+          {/each}
+        </ul></ScrollRegion
+      >
     {/if}
 
     {#if errorKindCounts.length > 0}
@@ -216,19 +220,21 @@
           </button>
         {/each}
       </div>
-      <ul class="max-h-48 overflow-y-auto text-meta">
-        {#each visibleFailures as r, i (i)}
-          <li class="border-b border-line py-1">
-            <code>{r.image_path}</code>
-            {#if r.error_kind}
-              <span class="text-fg-3"> [{r.error_kind}]</span>
-            {/if}
-            {#if r.error}
-              <span class="text-danger-text"> — {r.error}</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Failed images" class="max-h-48"
+        ><ul class="text-meta">
+          {#each visibleFailures as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              {#if r.error_kind}
+                <span class="text-fg-3"> [{r.error_kind}]</span>
+              {/if}
+              {#if r.error}
+                <span class="text-danger-text"> — {r.error}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul></ScrollRegion
+      >
     {/if}
   {/if}
 </div>
