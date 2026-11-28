@@ -405,3 +405,10 @@ Index(
     ErasedOriginal.quarantined_at.desc(),
     postgresql_where=text('quarantine_key IS NOT NULL'),
 )
+# R1 (chapter 9, lane L-QR): the files whose move was refused, newest first
+Index(
+    'ix_erased_originals_refused',
+    ErasedOriginal.project_id,
+    ErasedOriginal.erased_at.desc(),
+    postgresql_where=text('source_key IS NOT NULL AND quarantine_key IS NULL'),
+)

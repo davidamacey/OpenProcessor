@@ -27,6 +27,11 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_erased_originals_quarantine ON erased_originals '
         '(project_id, quarantined_at DESC) WHERE quarantine_key IS NOT NULL'
     ),
+    # R1 (lane L-QR): the files whose move quarantine refused (a tombstone that names where the file stayed)
+    (
+        'CREATE INDEX ix_erased_originals_refused ON erased_originals '
+        '(project_id, erased_at DESC) WHERE source_key IS NOT NULL AND quarantine_key IS NULL'
+    ),
     # C1 (lane L-COL): the photos of a colour, project_id = :p AND colours && :wanted (btree_gin gives uuid)
     'CREATE INDEX ix_photo_signals_colours ON photo_signals USING gin (project_id, colours)',
     # F1 loose index scan of one level, F2 the counts of a page of child folders, F3 the folders of a small

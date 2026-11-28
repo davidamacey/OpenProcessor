@@ -37,7 +37,8 @@ check); ``uq_library_health_findings_target`` (H3 the idempotent upsert and the 
 resolved), both partial (https://www.postgresql.org/docs/18/indexes-partial.html);
 ``ix_person_details_pinned`` (PP1 pinned people first); ``ix_face_state_review`` (the review counts of the
 people screens, a partial index over the faces in review); ``ix_erased_originals_quarantine`` (Q1 the
-quarantine list); ``ix_photo_signals_colours`` (C1 photos of a colour: a GIN index over the project and the
+quarantine list); ``ix_erased_originals_refused`` (R1 the files whose quarantine move was refused);
+``ix_photo_signals_colours`` (C1 photos of a colour: a GIN index over the project and the
 colour array, the uuid operator class from ``btree_gin``, https://www.postgresql.org/docs/18/gin.html and
 https://www.postgresql.org/docs/18/btree-gin.html); ``ix_library_videos_size`` (CU3 large videos);
 ``ix_geo_points_point`` (PL1 the nearest landmark); ``ix_claims_face_confirmed`` (A3 the
