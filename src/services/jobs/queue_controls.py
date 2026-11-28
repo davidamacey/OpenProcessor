@@ -176,7 +176,7 @@ async def resume_queue(session: AsyncSession, project: uuid.UUID, queue: str) ->
 async def retry_job(session: AsyncSession, project: uuid.UUID, job_id: uuid.UUID) -> JobRefWire:
     """A failed job again, as a new job of the same kind and parameters; the old row keeps its history."""
     async with project_tx(session, project):
-        failed = await session.run_sync(lambda s: jobs_repo.get(s, job_id))
+        failed = await session.run_sync(lambda s: jobs_repo.get(s, job_id, project))
     if failed is None:
         raise rejection(404, 'not_found', 'This job is not in your library.')
     if failed.status != js.FAILED:

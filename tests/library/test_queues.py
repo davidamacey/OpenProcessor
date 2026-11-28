@@ -181,6 +181,50 @@ async def test_a_resume_of_a_queue_that_was_not_held_takes_back_nothing(
     assert hold_calls.cleared == []
 
 
+# --- a retry reads the job with its project --------------------------------------------------------------
+
+
+def test_a_job_read_for_a_project_carries_the_project_predicate() -> None:
+    from src.db.repos import jobs as jobs_repo
+
+    statements: list[str] = []
+
+    class Result:
+        def mappings(self) -> Result:
+            return self
+
+        def first(self) -> None:
+            return None
+
+    class Session:
+        def execute(self, statement):
+            statements.append(str(statement))
+            return Result()
+
+    assert jobs_repo.get(Session(), uuid.uuid4(), project_id=uuid.uuid4()) is None  # type: ignore[arg-type]
+    assert 'jobs.project_id = ' in statements[0]
+    jobs_repo.get(Session(), uuid.uuid4())  # type: ignore[arg-type]
+    assert (
+        'jobs.project_id' not in statements[1].split('WHERE')[1]
+    )  # the claim and the reaper read by id
+
+
+@pytest.mark.asyncio
+async def test_a_retry_names_the_project_it_reads_the_job_in(monkeypatch) -> None:
+    asked: dict = {}
+
+    def get(_s, job_id, project_id=None):
+        asked.update(job=job_id, project=project_id)
+
+    monkeypatch.setattr(service.jobs_repo, 'get', get)
+    monkeypatch.setattr(service, 'project_tx', _Tx)
+    project, job = uuid.uuid4(), uuid.uuid4()
+    with pytest.raises(RequestRejectedError) as refused:
+        await service.retry_job(_Session(), project, job)  # type: ignore[arg-type]
+    assert refused.value.status_code == 404
+    assert asked == {'job': job, 'project': project}
+
+
 # --- hold and resume on a database ------------------------------------------------------------
 
 db = pytest.mark.db
