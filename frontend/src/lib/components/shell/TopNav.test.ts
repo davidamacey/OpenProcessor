@@ -128,9 +128,14 @@ describe('TopNav', () => {
     const overflow = crumb.querySelector(
       '[data-testid="breadcrumb-overflow"]',
     ) as HTMLButtonElement;
-    expect(overflow.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe(
-      'Earlier breadcrumb items',
-    );
+    // an icon-only button: named on the button itself, with the same words as its tooltip
+    expect(overflow.getAttribute('aria-label')).toBe('Earlier breadcrumb items');
+    expect(overflow.getAttribute('title')).toBe('Earlier breadcrumb items');
+    // a crumb may truncate; its tooltip holds the whole name
+    const parent = crumb.querySelector(
+      'a:not([aria-current]), span:not([aria-current])',
+    )!;
+    expect(parent.getAttribute('title')).toBe(parent.textContent!.trim());
     const current = crumb.querySelectorAll('[aria-current="page"]');
     expect(current).toHaveLength(1);
     expect(current[0]!.textContent).toContain('street.jpg');
