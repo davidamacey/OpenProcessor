@@ -212,6 +212,36 @@ impl ExifToolPool {
         .await
     }
 
+    /// Write a copy of the file at `source` to `out` with the tag assignments `assignments` applied
+    /// (each `-<tag>=<value>`, `-<tag>=` to delete a tag, or `-<group>:all=` to delete a group):
+    /// ExifTool's `-o` writes the changed file to a new name and leaves the source untouched
+    /// (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>). ExifTool never overwrites an existing
+    /// output file, so `out` must not exist. The write is tried once, as for
+    /// [`ExifToolPool::write_new_xmp`].
+    ///
+    /// # Errors
+    ///
+    /// [`ExifToolError::InvalidPath`] or [`ExifToolError::InvalidArgument`] for what cannot be
+    /// sent, [`ExifToolError::NotCreated`] when ExifTool did not report the file created (a format
+    /// it cannot write, an existing `out`), else as [`ExifToolPool::read`].
+    pub async fn write_copy(
+        &self,
+        source: &Path,
+        out: &Path,
+        assignments: &[String],
+    ) -> Result<(), ExifToolError> {
+        let mut request = request_lines_write(out, assignments)?;
+        request.push(path_argument(source)?.to_vec());
+        self.run_with(
+            &request,
+            self.settings.read_timeout,
+            MAX_OUTPUT,
+            1,
+            parse_created,
+        )
+        .await
+    }
+
     /// Read `tags` of the file at `path` like [`ExifToolPool::read`], but within `bound` instead
     /// of `OP_EXIFTOOL_READ_TIMEOUT_S`, and with `-u` and `-b`: a tag ExifTool does not decode (for
     /// example the `hvcC` and `esds` boxes of a video track) is answered as `base64:<bytes>`, so
@@ -501,6 +531,27 @@ mod tests {
         }
         assert_eq!(
             request_lines_write(Path::new("-o.xmp"), &[]),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn a_copy_request_is_the_output_the_assignments_and_last_the_source() {
+        let mut lines =
+            request_lines_write(Path::new("/scratch/out.jpg"), &["-GPS:all=".to_owned()]).unwrap();
+        lines.push(path_argument(Path::new("/photos/a.jpg")).unwrap().to_vec());
+        let text: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            text,
+            [
+                &b"-o"[..],
+                b"/scratch/out.jpg",
+                b"-GPS:all=",
+                b"/photos/a.jpg"
+            ]
+        );
+        assert_eq!(
+            path_argument(Path::new("-a.jpg")),
             Err(ExifToolError::InvalidPath)
         );
     }

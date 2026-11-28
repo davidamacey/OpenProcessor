@@ -255,6 +255,11 @@ ErrorCode = Literal[
     # the library's face switch
     'faces_off',
     'faces_on',
+    # the library's zip export
+    'zip_too_large',
+    'zip_empty',
+    'zip_location_not_allowed',
+    'zip_expired',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

@@ -12,6 +12,8 @@
 //! (`XMP-xmp:Identifier`). The capture reader (`capture::sidecar_read`) does not merge such a file
 //! into the read values: it holds the person's edits, which another library imports as claims.
 
+pub mod location;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 

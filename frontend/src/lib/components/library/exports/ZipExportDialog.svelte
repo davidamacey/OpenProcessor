@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * Download the selected photos as a zip of their originals. The person chooses what the copies
-   * say about where the photos were taken (never more than the library's location policy
-   * allows) and whether each photo gets a sidecar file. Starting makes one zip per part of the
-   * selection; the dialog follows each to its download link. The library itself is not changed.
+   * Download the selected photos as one zip of their originals. The server serves the location
+   * choices (never more than the library's location policy allows, the others shown but off with
+   * the reason), the size of the zip before it starts and any refusal; the person chooses what the
+   * copies say about where the photos were taken and whether each photo gets a sidecar file. The
+   * library itself is not changed.
    */
   import { untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -11,11 +12,10 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { LibrarySelection } from '$contracts/ts/libraryWire';
+  import type { LibrarySelection, ZipEstimate } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { getLocationPolicy, postZipExport } from '$lib/api_libraryTidy';
+  import { getZipEstimate, postZipExport } from '$lib/api_libraryTidy';
   import ExportStatus from './ExportStatus.svelte';
-  import { allowedChoices, type ZipChoice } from './zipChoices';
 
   interface Props {
     /** The selection, as the grid holds it. */
@@ -24,52 +24,50 @@
   }
   let { parts, onclose }: Props = $props();
 
-  let policy = $state<'loading' | 'ready' | 'failed'>('loading');
-  let policyError = $state<unknown>(null);
-  let choices = $state.raw<ZipChoice[]>([]);
+  let estimate = $state.raw<ZipEstimate | null>(null);
+  let loadError = $state<unknown>(null);
   let location = $state('');
   let sidecars = $state(false);
   let starting = $state(false);
   let error = $state<string | null>(null);
-  let exportIds = $state.raw<string[]>([]);
+  let exportId = $state<string | null>(null);
   let attempt = $state(0);
 
   $effect(() => {
     void attempt;
     const ctrl = new AbortController();
-    untrack(() => (policy = 'loading'));
-    getLocationPolicy(ctrl.signal).then(
+    untrack(() => {
+      estimate = null;
+      loadError = null;
+    });
+    getZipEstimate(parts, ctrl.signal).then(
       (got) => {
-        choices = allowedChoices(got.location_policy);
-        location = choices[0]?.value ?? '';
-        policy = 'ready';
+        estimate = got;
+        location = got.choices.find((c) => c.allowed)?.value ?? '';
       },
       (e) => {
-        if (ctrl.signal.aborted) return;
-        policyError = e;
-        policy = 'failed';
+        if (!ctrl.signal.aborted) loadError = e;
       },
     );
     return () => ctrl.abort();
   });
 
-  const chosen = $derived(choices.find((c) => c.value === location));
+  const chosen = $derived(estimate?.choices.find((c) => c.value === location));
+  const canStart = $derived(
+    estimate !== null && estimate.refusal === null && location !== '',
+  );
 
   async function start(): Promise<void> {
-    if (starting || !location) return;
+    if (starting || !canStart) return;
     starting = true;
     error = null;
     try {
-      const ids: string[] = [];
-      for (const selection of parts) {
-        const job = await postZipExport({
-          selection,
-          location: location as ZipChoice['value'],
-          sidecars,
-        });
-        ids.push(job.id);
-      }
-      exportIds = ids;
+      const job = await postZipExport({
+        parts,
+        location: location as 'keep' | 'coarse' | 'drop',
+        sidecars,
+      });
+      exportId = job.id;
     } catch (e) {
       error = apiErrorText(e);
     } finally {
@@ -90,25 +88,21 @@
     changed.
   </p>
 
-  {#if exportIds.length > 0}
-    <div class="flex flex-col gap-3">
-      {#each exportIds as id (id)}
-        <ExportStatus exportId={id} />
-      {/each}
-    </div>
+  {#if exportId !== null}
+    <ExportStatus {exportId} />
     <div class="mt-4 flex justify-end">
       <Button class="touch:min-h-11" data-testid="zip-close" onclick={onclose}>
         Close
       </Button>
     </div>
-  {:else if policy === 'loading'}
-    <div data-testid="zip-loading"><Skeleton lines={3} /></div>
-  {:else if policy === 'failed'}
+  {:else if loadError}
     <ErrorState
-      title="The location policy did not load"
-      error={policyError}
+      title="The zip could not be sized"
+      error={loadError}
       onretry={() => attempt++}
     />
+  {:else if estimate === null}
+    <div data-testid="zip-loading"><Skeleton lines={3} /></div>
   {:else}
     <div class="flex flex-col gap-4">
       <div class="flex flex-col gap-1">
@@ -117,7 +111,12 @@
           showLabel
           orientation="vertical"
           value={location}
-          options={choices.map((c) => ({ value: c.value, label: c.label }))}
+          options={estimate.choices.map((c) => ({
+            value: c.value,
+            label: c.label,
+            disabled: !c.allowed,
+            title: c.reason ?? undefined,
+          }))}
           onchange={(v) => (location = v)}
         />
         {#if chosen}
@@ -139,6 +138,13 @@
           </span>
         </span>
       </label>
+      <p
+        class="text-body {estimate.refusal ? 'text-danger-text' : 'text-fg-1'}"
+        role={estimate.refusal ? 'alert' : undefined}
+        data-testid="zip-estimate"
+      >
+        {estimate.sentence}
+      </p>
     </div>
     {#if error}
       <p class="mt-3 text-body text-danger-text" role="alert" data-testid="zip-error">
@@ -159,6 +165,7 @@
         icon="download"
         class="touch:min-h-11"
         loading={starting}
+        disabled={!canStart}
         data-testid="zip-start"
         onclick={() => void start()}
       >

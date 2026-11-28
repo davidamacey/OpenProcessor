@@ -74,6 +74,7 @@ import src.routers.curation.library_culling
 import src.routers.curation.library_encoder
 import src.routers.curation.library_events
 import src.routers.curation.library_exclusions
+import src.routers.curation.library_exports
 import src.routers.curation.library_exposure
 import src.routers.curation.library_folders
 import src.routers.curation.library_meanings

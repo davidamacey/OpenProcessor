@@ -4,11 +4,11 @@ import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
 import ZipExportDialog from './ZipExportDialog.svelte';
 
-const getLocationPolicy = vi.fn();
+const getZipEstimate = vi.fn();
 const postZipExport = vi.fn();
 const getZipExport = vi.fn();
 vi.mock('$lib/api_libraryTidy', () => ({
-  getLocationPolicy: (...a: unknown[]) => getLocationPolicy(...a),
+  getZipEstimate: (...a: unknown[]) => getZipEstimate(...a),
   postZipExport: (...a: unknown[]) => postZipExport(...a),
   getZipExport: (...a: unknown[]) => getZipExport(...a),
 }));
@@ -20,7 +20,7 @@ const settle = async () => {
 const parts = [{ image_ids: ['a', 'b'], filter: null, buckets: null }];
 
 beforeEach(() => {
-  getLocationPolicy.mockReset();
+  getZipEstimate.mockReset();
   postZipExport.mockReset();
   getZipExport.mockReset();
   setScopedPrefix('/curation/projects/holiday');
@@ -28,7 +28,36 @@ beforeEach(() => {
 
 describe('ZipExportDialog', () => {
   it('starts with the first allowed choice and sends the chosen words once', async () => {
-    getLocationPolicy.mockResolvedValue({ location_policy: 'store_coarse', revision: 1 });
+    getZipEstimate.mockResolvedValue({
+      choices: [
+        {
+          value: 'keep',
+          label: 'Keep the place',
+          help: 'k',
+          allowed: false,
+          reason: 'No.',
+        },
+        {
+          value: 'coarse',
+          label: 'Blur the place',
+          help: 'c',
+          allowed: true,
+          reason: null,
+        },
+        {
+          value: 'drop',
+          label: 'Remove the place',
+          help: 'd',
+          allowed: true,
+          reason: null,
+        },
+      ],
+      n_photos: 2,
+      n_photos_capped: false,
+      size_bytes: 10,
+      refusal: null,
+      sentence: 'The zip will hold 2 photos.',
+    });
     let release: (v: unknown) => void = () => {};
     postZipExport.mockReturnValue(new Promise((r) => (release = r)));
     getZipExport.mockResolvedValue({
@@ -49,9 +78,11 @@ describe('ZipExportDialog', () => {
     await settle();
     const radios = [...document.body.querySelectorAll('[role=radio]')];
     expect(radios.map((r) => r.textContent!.trim())).toEqual([
+      'Keep the place',
       'Blur the place',
       'Remove the place',
     ]);
+    expect((radios[0] as HTMLButtonElement).disabled).toBe(true);
     document.body
       .querySelector<HTMLInputElement>('[data-testid="zip-sidecars"]')!
       .click();
@@ -63,7 +94,7 @@ describe('ZipExportDialog', () => {
     flushSync();
     expect(postZipExport).toHaveBeenCalledTimes(1);
     expect(postZipExport).toHaveBeenCalledWith({
-      selection: parts[0],
+      parts,
       location: 'coarse',
       sidecars: true,
     });
@@ -80,7 +111,36 @@ describe('ZipExportDialog', () => {
   });
 
   it('shows the served refusal and lets the person try again', async () => {
-    getLocationPolicy.mockResolvedValue({ location_policy: 'store', revision: 1 });
+    getZipEstimate.mockResolvedValue({
+      choices: [
+        {
+          value: 'keep',
+          label: 'Keep the place',
+          help: 'k',
+          allowed: false,
+          reason: 'No.',
+        },
+        {
+          value: 'coarse',
+          label: 'Blur the place',
+          help: 'c',
+          allowed: true,
+          reason: null,
+        },
+        {
+          value: 'drop',
+          label: 'Remove the place',
+          help: 'd',
+          allowed: true,
+          reason: null,
+        },
+      ],
+      n_photos: 2,
+      n_photos_capped: false,
+      size_bytes: 10,
+      refusal: null,
+      sentence: 'The zip will hold 2 photos.',
+    });
     postZipExport.mockRejectedValue(new Error('A zip holds at most 20,000 photos.'));
     mountUi(ZipExportDialog, { parts, onclose: vi.fn() });
     await settle();
@@ -93,5 +153,33 @@ describe('ZipExportDialog', () => {
       'A zip holds at most 20,000 photos.',
     );
     expect(start.disabled).toBe(false);
+  });
+
+  it('does not start while the server refuses the size', async () => {
+    getZipEstimate.mockResolvedValue({
+      choices: [
+        {
+          value: 'drop',
+          label: 'Remove the place',
+          help: 'd',
+          allowed: true,
+          reason: null,
+        },
+      ],
+      n_photos: 20001,
+      n_photos_capped: true,
+      size_bytes: 0,
+      refusal: 'That is more than 20,000 photos.',
+      sentence: 'That is more than 20,000 photos.',
+    });
+    mountUi(ZipExportDialog, { parts, onclose: vi.fn() });
+    await settle();
+    expect(
+      document.body.querySelector('[data-testid="zip-estimate"]')!.textContent,
+    ).toContain('more than 20,000 photos');
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-testid="zip-start"]')!
+        .disabled,
+    ).toBe(true);
   });
 });

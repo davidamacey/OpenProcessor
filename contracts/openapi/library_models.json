@@ -28276,6 +28276,173 @@
         "title": "Videos",
         "type": "object"
       },
+      "ZipChoice": {
+        "additionalProperties": false,
+        "description": "One location choice of a zip, with the words that go with it and whether the library's location\npolicy allows it (a refused choice is served with the reason, never left out of the list).",
+        "examples": [
+          {
+            "allowed": true,
+            "help": "Positions in the copies are rounded to about 1 km, and place names below the city are removed.",
+            "label": "Blur the place",
+            "reason": null,
+            "value": "coarse"
+          }
+        ],
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `allowed` is false.",
+            "title": "Reason"
+          },
+          "value": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help",
+          "allowed",
+          "reason"
+        ],
+        "title": "ZipChoice",
+        "type": "object"
+      },
+      "ZipEstimate": {
+        "additionalProperties": false,
+        "description": "What the zip dialog needs before it starts: the location choices under the library's policy, and the\nsize of the zips. Sizes are decimal bytes; ``refusal`` is a served sentence and the start is refused\nwhile it is set.",
+        "examples": [
+          {
+            "choices": [
+              {
+                "allowed": false,
+                "help": "Each copy says where its photo was taken.",
+                "label": "Keep the place",
+                "reason": "The library's location policy does not allow this choice.",
+                "value": "keep"
+              },
+              {
+                "allowed": true,
+                "help": "Positions in the copies are rounded to about 1 km, and place names below the city are removed.",
+                "label": "Blur the place",
+                "reason": null,
+                "value": "coarse"
+              }
+            ],
+            "n_photos": 120,
+            "n_photos_capped": false,
+            "refusal": null,
+            "sentence": "The zip will hold 120 photos, about 504 MB. It is kept for 72 hours.",
+            "size_bytes": 504000000
+          }
+        ],
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ZipChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "n_photos": {
+            "description": "Photos a zip can take, over all parts.",
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_photos_capped": {
+            "description": "True when the count stopped at the cap.",
+            "title": "N Photos Capped",
+            "type": "boolean"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "choices",
+          "n_photos",
+          "n_photos_capped",
+          "size_bytes",
+          "refusal",
+          "sentence"
+        ],
+        "title": "ZipEstimate",
+        "type": "object"
+      },
+      "ZipEstimateRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exports/zip/estimate``: the parts of the selection the dialog would start as one zip.",
+        "examples": [
+          {
+            "parts": [
+              {
+                "image_ids": [
+                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySelection"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "ZipEstimateRequest",
+        "type": "object"
+      },
       "ZipExport": {
         "additionalProperties": false,
         "description": "``GET {L}/exports/{export_id}``.",
@@ -28396,15 +28563,17 @@
       },
       "ZipExportRequest": {
         "additionalProperties": false,
-        "description": "``POST {L}/exports/zip``: a selection as one zip of its originals; answers a job reference.\n``location`` is never more than the library's location policy allows.",
+        "description": "``POST {L}/exports/zip``: the parts of a selection as one zip of their originals (a part is one\n``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference\nwhose id is the export id. ``location`` is never more than the library's location policy allows.",
         "examples": [
           {
             "location": "coarse",
-            "selection": {
-              "image_ids": [
-                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-              ]
-            },
+            "parts": [
+              {
+                "image_ids": [
+                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                ]
+              }
+            ],
             "sidecars": true
           }
         ],
@@ -28420,8 +28589,14 @@
             "title": "Location",
             "type": "string"
           },
-          "selection": {
-            "$ref": "#/components/schemas/LibrarySelection"
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySelection"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
           },
           "sidecars": {
             "default": false,
@@ -28431,7 +28606,7 @@
           }
         },
         "required": [
-          "selection"
+          "parts"
         ],
         "title": "ZipExportRequest",
         "type": "object"
