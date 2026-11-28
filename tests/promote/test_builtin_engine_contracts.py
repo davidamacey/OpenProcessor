@@ -152,7 +152,10 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
                 f' ({engine.size}); the seeded contract must be the configured size only'
             )
             assert not state.available, entry.model_key
-            assert 'differs' in (state.reason or ''), entry.model_key
+            assert state.reason == (
+                f'The installed engine for {entry.triton_image_model!r} was built for a different '
+                'image input than this model expects. Rebuild the engine to use it.'
+            ), entry.model_key
         else:
             assert wanted == engine, (
                 f'{entry.model_key}: catalog image contract {wanted} differs from the seeded '

@@ -110,7 +110,10 @@ def test_an_input_spec_that_differs_from_the_engine_contract_is_refused() -> Non
     engines['pe_image_encoder']['size'] = [224, 224]
     state = availability(_version(), engines)
     assert not state.available
-    assert 'differs' in (state.reason or '')
+    assert state.reason == (
+        "The installed engine for 'pe_image_encoder' was built for a different image input than "
+        'this model expects. Rebuild the engine to use it.'
+    )
 
 
 def test_the_two_shipped_models_are_available() -> None:
