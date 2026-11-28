@@ -1,6 +1,6 @@
 //! Generates the KServe v2 client (and, for the tests' in-process engine, the server) from the
 //! model server's protos in `../gpu_frame/proto`, the one copy both crates and this client read
-//! (Triton tag r26.10), with protox so the build needs no `protoc`
+//! (Triton tag r26.11), with protox so the build needs no `protoc`
 //! (https://docs.rs/protox/0.10.0/protox/fn.compile.html,
 //! https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html).
 //!
