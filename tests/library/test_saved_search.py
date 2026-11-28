@@ -237,3 +237,41 @@ async def test_typed_words_beside_a_saved_search_are_refused_and_a_rule_is_anded
     assert json.loads(both.rule or '') == _rule(
         'all', {'group': own}, {'group': _rule('all', FAVOURITE)}
     )
+
+
+# --- the stored rule is read by the repository, never by SQL in the service ---------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_stored_rule_of_a_saved_search_is_read_through_the_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.repos import library_smart_albums as albums
+
+    asked: list[tuple[Any, list[str]]] = []
+
+    async def stored_rules(_session: Any, project: Any, ids: Any) -> list[albums.StoredRule]:
+        asked.append((project, list(ids)))
+        return [albums.StoredRule(ALBUM, _rule('all', FAVOURITE), 'saved_search', 1)]
+
+    monkeypatch.setattr(albums, 'stored_rules', stored_rules)
+    got = await search._stored_rule(NO_SESSION, PROJECT, str(ALBUM))
+    assert got == _rule('all', FAVOURITE)
+    assert asked == [(PROJECT, [str(ALBUM)])]
+    assert await search._stored_rule(NO_SESSION, PROJECT, 'not-an-id') is None
+
+
+@pytest.mark.asyncio
+async def test_the_stored_rules_of_a_scope_are_read_through_the_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.repos import library_smart_albums as albums
+    from src.services.library import query
+
+    async def stored_rules(_session: Any, _project: Any, ids: Any) -> list[albums.StoredRule]:
+        return [albums.StoredRule(i, _rule('all', FAVOURITE), 'saved_search', 1) for i in ids]
+
+    monkeypatch.setattr(albums, 'stored_rules', stored_rules)
+    found, calendar = await query._stored_rules(NO_SESSION, PROJECT, [str(ALBUM), 'junk'])
+    assert found == {str(ALBUM): _rule('all', FAVOURITE), 'junk': None}
+    assert calendar == {}

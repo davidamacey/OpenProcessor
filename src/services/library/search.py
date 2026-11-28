@@ -30,17 +30,15 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import text as sql_text
-
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
-from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
 from src.db.repos import (
     entity_words,
     library_event_reads,
     library_memory_reads as eligible_reads,
     library_memory_views as memory_views,
     library_search_reads as reads,
+    library_smart_albums as smart_album_repo,
     meaning_reads,
     vector_search,
 )
@@ -298,12 +296,8 @@ async def _stored_rule(
         wanted = str(uuid.UUID(smart_album_id))
     except ValueError:
         return None
-    row = (
-        await session.execute(
-            sql_text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': [wanted]}
-        )
-    ).first()
-    return None if row is None else dict(row[1])
+    found = await smart_album_repo.stored_rules(session, project_id, [wanted])
+    return dict(found[0].rule) if found else None
 
 
 async def photo_present(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> bool:
