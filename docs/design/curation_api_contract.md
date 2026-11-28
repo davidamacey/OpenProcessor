@@ -3279,3 +3279,17 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 (`quiet_days` 7, `stale_days` 14, `anniversary_years` 1, 2, 5, 10), `rediscover` (`min_age_years` 2, `unseen_days` 365,
 `min_photos` 12, `per_year` 60) and `surfacing.year_in_review_from` and `_to` (`MM-DD`, `12-20` and `01-06`); a stored document
 without them loads with these defaults.
+
+## Library statistics, chapter 9 (lane L-OP)
+
+`GET {L}/statistics` answers `LibraryStatistics` from the one `library_statistics` row (primary key read; no counting in a
+request). `POST {L}/statistics/refresh` answers 202 with a `JobRefWire` of the `library_statistics` job (exclusive group
+`library_statistics`); while one runs it answers that running job's id. The job (`src/services/library/statistics.py`) is
+started nightly by `op.periodic.library_statistics` (hourly beat at minute 15, the library's local hour 4 or later, advisory
+class `LIBRARY_STATISTICS_NIGHTLY` = 91). `photos_by_year` leaves the no-date bucket out; `days` lists only days with photos added.
+
+`GET {L}/outbound` answers `Outbound`: one `OutboundEntry` per spec of `src/domain/outbound.py`, each with `state` and
+`state_label`, `scope` and `scope_label` (served words; the screen holds none), the sentence `sends` with its destination,
+the `setting` and `where_to_change`. States are read in `src/services/library/outbound.py` from the active VLM endpoint
+and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
+`OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.

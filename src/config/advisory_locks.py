@@ -59,3 +59,6 @@ LIBRARY_TODAY_PICK = 80
 # pg_advisory_xact_lock(81, hashtext(<project id>)): every write of one library's learned-ranking document (a fit and
 # the person's switch), so the second writer reads the first's result.
 LIBRARY_RANKING_FIT = 81
+# pg_try_advisory_xact_lock(91, <project lock_key>): the hourly tick that starts the nightly statistics job of one
+# library project (chapter 9; the job itself is one at a time by its exclusive group).
+LIBRARY_STATISTICS_NIGHTLY = 91

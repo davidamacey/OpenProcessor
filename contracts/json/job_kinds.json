@@ -20,6 +20,7 @@
     "LIBRARY_RANKING_FIT": 81,
     "LIBRARY_RENDER_SWEEP": 65,
     "LIBRARY_SOURCE_SCAN": 32,
+    "LIBRARY_STATISTICS_NIGHTLY": 91,
     "LIBRARY_TODAY_PICK": 80,
     "LIBRARY_TRASH_EXPIRE": 30,
     "MIGRATE": 2,
@@ -987,6 +988,24 @@
       "slice_s": null,
       "soft_limit_s": 1800,
       "task_name": "op.library_stack_rank.run"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_statistics",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 1200,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_statistics",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 900,
+      "task_name": "op.library_statistics.run"
     },
     {
       "auto_resume": true,

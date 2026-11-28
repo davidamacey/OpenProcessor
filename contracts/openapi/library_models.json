@@ -15825,9 +15825,11 @@
                 "entry_id": "map_tiles",
                 "label": "Map tiles",
                 "scope": "deployment",
+                "scope_label": "The whole server",
                 "sends": "The area of the map you look at, to the tile server.",
                 "setting": "OP_MAP_TILE_URL",
                 "state": "off",
+                "state_label": "Off",
                 "where_to_change": "Set in the server settings file."
               }
             ],
@@ -15862,9 +15864,11 @@
             "entry_id": "map_tiles",
             "label": "Map tiles",
             "scope": "deployment",
+            "scope_label": "The whole server",
             "sends": "The area of the map you look at, to the tile server.",
             "setting": "OP_MAP_TILE_URL",
             "state": "off",
+            "state_label": "Off",
             "where_to_change": "Set in the server settings file."
           }
         ],
@@ -15883,6 +15887,11 @@
               "deployment"
             ],
             "title": "Scope",
+            "type": "string"
+          },
+          "scope_label": {
+            "description": "Served: whether it is this library or the whole server.",
+            "title": "Scope Label",
             "type": "string"
           },
           "sends": {
@@ -15904,6 +15913,11 @@
             "title": "State",
             "type": "string"
           },
+          "state_label": {
+            "description": "Served: the state in words.",
+            "title": "State Label",
+            "type": "string"
+          },
           "where_to_change": {
             "title": "Where To Change",
             "type": "string"
@@ -15914,7 +15928,9 @@
           "label",
           "sends",
           "state",
+          "state_label",
           "scope",
+          "scope_label",
           "setting",
           "where_to_change"
         ],

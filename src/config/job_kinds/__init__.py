@@ -31,6 +31,7 @@ from src.config.job_kinds import (
     library_sidecar,
     library_source_scan,
     library_stack_rank,
+    library_statistics,
     library_video,
     near_dup,
     promote,
@@ -78,6 +79,7 @@ _MODULES = (
     library_memories,
     library_exclusion,
     library_meanings,
+    library_statistics,
 )
 
 

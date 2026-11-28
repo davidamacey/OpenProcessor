@@ -29512,6 +29512,118 @@
         "title": "LibrarySettingsPatch",
         "type": "object"
       },
+      "LibraryStatistics": {
+        "additionalProperties": false,
+        "description": "``GET {L}/statistics``: the last snapshot, with its time. Before the first one, every\nfigure is 0 and ``computed_at`` is null.",
+        "examples": [
+          {
+            "bytes_on_folders": 410000000000,
+            "bytes_uploaded": 120000000000,
+            "bytes_videos": 88000000000,
+            "computed_at": "2026-11-27T03:00:00Z",
+            "days": [
+              {
+                "day": "2026-11-27",
+                "photos": 42
+              }
+            ],
+            "n_live_photos": 900,
+            "n_photos": 48000,
+            "n_raw_pairs": 1200,
+            "n_videos": 310,
+            "photos_by_year": {
+              "2018": 9000,
+              "2019": 12000
+            },
+            "sentence": "Computed last night."
+          }
+        ],
+        "properties": {
+          "bytes_on_folders": {
+            "description": "Originals read from watched folders.",
+            "minimum": 0.0,
+            "title": "Bytes On Folders",
+            "type": "integer"
+          },
+          "bytes_uploaded": {
+            "description": "Originals stored by the product.",
+            "minimum": 0.0,
+            "title": "Bytes Uploaded",
+            "type": "integer"
+          },
+          "bytes_videos": {
+            "minimum": 0.0,
+            "title": "Bytes Videos",
+            "type": "integer"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "days": {
+            "description": "Photos added per day, up to 365 days.",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "n_live_photos": {
+            "minimum": 0.0,
+            "title": "N Live Photos",
+            "type": "integer"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_raw_pairs": {
+            "minimum": 0.0,
+            "title": "N Raw Pairs",
+            "type": "integer"
+          },
+          "n_videos": {
+            "minimum": 0.0,
+            "title": "N Videos",
+            "type": "integer"
+          },
+          "photos_by_year": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos per capture year.",
+            "title": "Photos By Year",
+            "type": "object"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "computed_at",
+          "n_photos",
+          "n_videos",
+          "n_live_photos",
+          "n_raw_pairs",
+          "bytes_uploaded",
+          "bytes_on_folders",
+          "bytes_videos",
+          "photos_by_year",
+          "days",
+          "sentence"
+        ],
+        "title": "LibraryStatistics",
+        "type": "object"
+      },
       "LibrarySummary": {
         "additionalProperties": false,
         "description": "``GET {L}``: counts and how far each signal has got.",
@@ -37328,6 +37440,128 @@
           "undone"
         ],
         "title": "OperationRow",
+        "type": "object"
+      },
+      "Outbound": {
+        "additionalProperties": false,
+        "description": "``GET {L}/outbound``.",
+        "examples": [
+          {
+            "entries": [
+              {
+                "entry_id": "map_tiles",
+                "label": "Map tiles",
+                "scope": "deployment",
+                "scope_label": "The whole server",
+                "sends": "The area of the map you look at, to the tile server.",
+                "setting": "OP_MAP_TILE_URL",
+                "state": "off",
+                "state_label": "Off",
+                "where_to_change": "Set in the server settings file."
+              }
+            ],
+            "sentence": "Nothing else leaves this host."
+          }
+        ],
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OutboundEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries",
+          "sentence"
+        ],
+        "title": "Outbound",
+        "type": "object"
+      },
+      "OutboundEntry": {
+        "additionalProperties": false,
+        "description": "One place the product can send data off this host.",
+        "examples": [
+          {
+            "entry_id": "map_tiles",
+            "label": "Map tiles",
+            "scope": "deployment",
+            "scope_label": "The whole server",
+            "sends": "The area of the map you look at, to the tile server.",
+            "setting": "OP_MAP_TILE_URL",
+            "state": "off",
+            "state_label": "Off",
+            "where_to_change": "Set in the server settings file."
+          }
+        ],
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "library",
+              "deployment"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "scope_label": {
+            "description": "Served: whether it is this library or the whole server.",
+            "title": "Scope Label",
+            "type": "string"
+          },
+          "sends": {
+            "description": "Served: what is sent.",
+            "title": "Sends",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The setting that turns it on.",
+            "title": "Setting",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off",
+              "not_configured"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "Served: the state in words.",
+            "title": "State Label",
+            "type": "string"
+          },
+          "where_to_change": {
+            "title": "Where To Change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "label",
+          "sends",
+          "state",
+          "state_label",
+          "scope",
+          "scope_label",
+          "setting",
+          "where_to_change"
+        ],
+        "title": "OutboundEntry",
         "type": "object"
       },
       "OverrideRow": {
@@ -56428,6 +56662,35 @@
           "preflight"
         ],
         "title": "StartTrainResponse",
+        "type": "object"
+      },
+      "StatisticsDay": {
+        "additionalProperties": false,
+        "description": "Photos added on one day.",
+        "examples": [
+          {
+            "day": "2026-11-27",
+            "photos": 42
+          }
+        ],
+        "properties": {
+          "day": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Day",
+            "type": "string"
+          },
+          "photos": {
+            "minimum": 0.0,
+            "title": "Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "photos"
+        ],
+        "title": "StatisticsDay",
         "type": "object"
       },
       "StrategyEntry": {
@@ -89570,6 +89833,50 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/outbound": {
+      "get": {
+        "description": "Every place the product can send data off this host with its state now (on, off or not set up), what is\nsent, the setting and where to change it. Derived from the real settings; nothing here is kept by hand.",
+        "operationId": "get_library_outbound_curation_projects__project__library_outbound_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outbound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Outbound",
+        "tags": [
+          "Curation",
+          "Library running"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people": {
       "get": {
         "description": "The people with at least one photo, most photos first (or by name, or most recently changed).\nA person whose faces were all moved away is not listed; its id still answers.",
@@ -96048,6 +96355,94 @@
         "tags": [
           "Curation",
           "Library stacks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/statistics": {
+      "get": {
+        "description": "The last snapshot with the time it was computed, or zeros and a null `computed_at` before the first.",
+        "operationId": "get_library_statistics_curation_projects__project__library_statistics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStatistics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Statistics",
+        "tags": [
+          "Curation",
+          "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/statistics/refresh": {
+      "post": {
+        "description": "Count the library again (a job). While one runs, the answer is that running job.",
+        "operationId": "refresh_library_statistics_curation_projects__project__library_statistics_refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Library Statistics",
+        "tags": [
+          "Curation",
+          "Library running"
         ]
       }
     },

@@ -211,7 +211,9 @@ class OutboundEntry(LibraryResponse):
         label='Map tiles',
         sends='The area of the map you look at, to the tile server.',
         state='off',
+        state_label='Off',
         scope='deployment',
+        scope_label='The whole server',
         setting='OP_MAP_TILE_URL',
         where_to_change='Set in the server settings file.',
     )
@@ -220,7 +222,9 @@ class OutboundEntry(LibraryResponse):
     label: str
     sends: str = Field(description='Served: what is sent.')
     state: OutboundState
+    state_label: str = Field(description='Served: the state in words.')
     scope: OutboundScope
+    scope_label: str = Field(description='Served: whether it is this library or the whole server.')
     setting: str = Field(description='The setting that turns it on.')
     where_to_change: str
 

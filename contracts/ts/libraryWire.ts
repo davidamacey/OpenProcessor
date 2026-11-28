@@ -1746,7 +1746,9 @@ export interface OutboundEntry {
   label: string;
   sends: string;
   state: string;
+  state_label: string;
   scope: string;
+  scope_label: string;
   setting: string;
   where_to_change: string;
 }

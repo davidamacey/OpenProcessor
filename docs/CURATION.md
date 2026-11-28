@@ -1631,6 +1631,27 @@ environment-variable prefixes are rejected at startup by
 
   Single-photo meanings pass on both encoders. Tuning these events for MobileCLIP is open work.
 
+## Library statistics
+
+`GET /curation/projects/{project}/library/statistics` serves the last snapshot of how big a library is: the shown photos,
+videos, live photos (photos with a motion file) and raw pairs, the bytes of the originals the product kept and of those read
+from watched folders (every stored photo, the trash included), the bytes of the videos, the photos per capture year (the
+timeline's own tallies, the no-date bucket left out) and the photos added per day of the last 365 days (days with none are
+left out). A job computes it nightly after local 04:00 and `POST /curation/projects/{project}/library/statistics/refresh`
+starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
+0 and `computed_at` is null.
+
+## What leaves this host
+
+`GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its
+state now (`on`, `off` or `not_configured`, with the words for the state and the scope): the picture-labelling model endpoint
+of the library (on only when its address is outside this host and your network), memory titles from a hosted model (the
+library setting `vlm_titles`; text only), Google, CalDAV and web-address calendars (on while an account is connected), the map
+tile server (`OP_MAP_TILE_URL`, fetched by your browser), a bucket for photo storage (`OP_STORAGE_URL`), the starter music
+download and model downloads (`HF_HUB_OFFLINE`). The list comes from one registry in `src/domain/outbound.py`; a test parses
+the source and fails for any module that builds an HTTP, S3, Google or CalDAV client and is not named there or in its short
+list of calls that stay inside the compose network. A destination that cannot be resolved counts as outside the host.
+
 ## Resource links
 
 `GET /curation/projects/{project}/settings` includes `resource_links`. See

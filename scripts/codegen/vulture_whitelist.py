@@ -231,8 +231,6 @@ _.Automations  # src/schemas/curation/library_tidy.py: wire model of a chapter 9
 _.AutomationPreview  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
 _.AutomationRuns  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
 _.HealthReport  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-HR (chapter 9); entry removed by that lane
-_.LibraryStatistics  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-OP (chapter 9); entry removed by that lane
-_.Outbound  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-OP (chapter 9); entry removed by that lane
 _.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-CT (chapter 9); entry removed by that lane
@@ -242,3 +240,5 @@ _.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chap
 _.RulePresets  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane
 _.SearchSaveRequest  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane
 _.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane
+_.named_modules  # src/domain/outbound.py: the registry's module list, read by tests/domain/test_outbound_registry.py (vulture scans without tests)
+_.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test looks for, read by tests/domain/test_outbound_registry.py
