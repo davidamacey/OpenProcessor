@@ -61,6 +61,7 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     time_zone: null,
     time_zone_options: [],
     faces_enabled: true,
+    faces_available: true,
     quarantine: false,
     quarantine_days: 30,
     face_regions_import: false,
