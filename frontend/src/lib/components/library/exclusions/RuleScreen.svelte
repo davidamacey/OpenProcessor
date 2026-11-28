@@ -22,6 +22,7 @@
     getExclusionCoverage,
     startExclusionSweep,
   } from '$lib/api_libraryExclusions';
+  import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import CoveragePanel from '$lib/components/library/exclusions/CoveragePanel.svelte';
   import {
     removeRule,
@@ -150,18 +151,25 @@
       )}"
     >
       {#snippet meta()}
+        {#if rule!.subject_kind === 'person'}
+          <FaceImage
+            url={rule!.cover_url}
+            size={96}
+            class="size-12 shrink-0 rounded-full"
+          />
+        {/if}
         <Chip tone={levelTone(rule!.level)}>{exclusionWords.level(rule!.level)}</Chip>
         {#if !rule!.enabled}<Chip icon="eye-off">Off</Chip>{/if}
       {/snippet}
       {#snippet actions()}
         <a
-          class="btn btn-ghost max-md:min-h-11"
+          class="btn btn-ghost touch:min-h-11"
           href={resolve(libraryHref('/library/exclusions') as '/')}
           data-testid="rule-back">All rules</a
         >
         {#if rule!.n_candidates > 0}
           <a
-            class="btn btn-primary max-md:min-h-11"
+            class="btn btn-primary touch:min-h-11"
             href={resolve(libraryHref(reviewPath) as '/')}
             data-testid="rule-review">Review {plural(rule!.n_candidates, 'photo')}</a
           >
@@ -186,9 +194,7 @@
             {exclusionWords.levelHelp(rule!.level)}
           </p>
         </div>
-        <label
-          class="flex min-h-6 items-center gap-2 text-body text-fg-1 max-md:min-h-11"
-        >
+        <label class="flex min-h-6 items-center gap-2 text-body text-fg-1 touch:min-h-11">
           <input
             type="checkbox"
             checked={rule.enabled}
