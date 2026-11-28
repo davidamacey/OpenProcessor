@@ -11,6 +11,7 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import Kbd from '$components/ui/Kbd.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -160,12 +161,12 @@
   >
     {#snippet actions()}
       <a
-        class="btn btn-ghost max-md:min-h-11"
+        class="btn touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
-        data-testid="review-back">Back to {who}</a
+        data-testid="review-back"><Icon name="arrow-left" size={16} />Back to {who}</a
       >
       {#if suggestions.status === 'loading'}
-        <div class="h-8 w-56 max-md:h-11" data-testid="review-toggle-skeleton">
+        <div class="h-8 w-56 touch:h-11" data-testid="review-toggle-skeleton">
           <Skeleton block />
         </div>
       {:else if suggestions.status === 'ready' && suggestions.items.length > 0}
@@ -191,7 +192,7 @@
         <Skeleton block class="aspect-square w-full max-w-md" />
         <div class="mt-4 flex flex-wrap gap-2" data-testid="review-acts-skeleton">
           {#each [0, 1, 2, 3] as i (i)}
-            <div class="h-8 w-28 max-md:h-11"><Skeleton block /></div>
+            <div class="h-8 w-28 touch:h-11"><Skeleton block /></div>
           {/each}
         </div>
       </div>
@@ -235,10 +236,10 @@
         <FaceImage
           url={current.thumbnail_url}
           size={640}
-          class="aspect-square w-full max-w-md rounded-card max-md:max-w-72"
+          class="aspect-square w-full max-w-xs rounded-card"
         />
         <a
-          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline max-md:min-h-11"
+          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline touch:min-h-11"
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
@@ -250,7 +251,7 @@
             variant={hasReference ? 'primary' : 'secondary'}
             icon="circle-check"
             loading={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-yes"
             onclick={() => void judgeCurrent('confirm')}
           >
@@ -263,7 +264,7 @@
           <Button
             icon="circle-x"
             disabled={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-no"
             onclick={() => void judgeCurrent('reject')}
           >
@@ -278,7 +279,7 @@
             icon="arrow-right"
             disabled={!queue.canNext}
             title={queue.canNext ? undefined : 'This is the last face'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-skip"
             onclick={() => queue.next()}
           >
@@ -290,7 +291,7 @@
             icon="arrow-left"
             disabled={!queue.canPrev}
             title={queue.canPrev ? undefined : 'This is the first face'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-prev"
             onclick={() => queue.prev()}>Previous face</Button
           >
