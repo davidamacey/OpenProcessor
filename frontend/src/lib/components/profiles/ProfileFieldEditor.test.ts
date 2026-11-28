@@ -109,6 +109,24 @@ describe('ProfileFieldEditor', () => {
     );
   });
 
+  it('shows no facts line for a field with no default and no range', () => {
+    render({
+      field: { ...field('max_regions_per_item'), default: null, min: null, max: null },
+      value: 4,
+    });
+    expect(q('[data-testid="field-facts"]')).toBeNull();
+  });
+
+  it('shows the range alone when there is no default', () => {
+    render({
+      field: { ...field('max_regions_per_item'), default: null },
+      value: 4,
+    });
+    const facts = q('[data-testid="field-facts"]')!.textContent!;
+    expect(facts).toContain('1 to 64');
+    expect(facts).not.toContain('default');
+  });
+
   it('int: a number input that emits numbers, and null when emptied', () => {
     const onchange = render({ field: field('max_regions_per_item'), value: 4 });
     const input = q<HTMLInputElement>('input[type="number"]')!;

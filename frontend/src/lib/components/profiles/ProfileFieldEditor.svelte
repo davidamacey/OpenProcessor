@@ -11,7 +11,12 @@
    * No client rule checks the value; HTML `min`/`max` only hint.
    */
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
-  import { numberFromInput, selectOptions, valueText } from '$lib/profiles/profileFields';
+  import {
+    isEmptyValue,
+    numberFromInput,
+    selectOptions,
+    valueText,
+  } from '$lib/profiles/profileFields';
   import type { ValidationIssue } from '$lib/types_config';
   import type {
     Choice,
@@ -89,6 +94,7 @@
     }
   }
 
+  const hasDefault = $derived(!isEmptyValue(field.default));
   const rangeText = $derived(
     field.min != null && field.max != null
       ? `${field.min} to ${field.max}`
@@ -125,10 +131,12 @@
     {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
-  <p class="text-caption text-fg-3" data-testid="field-facts">
-    default: <code>{valueText(field.default)}</code>
-    {#if rangeText}· {rangeText}{/if}
-  </p>
+  {#if hasDefault || rangeText}
+    <p class="text-caption text-fg-3" data-testid="field-facts">
+      {#if hasDefault}default: <code>{valueText(field.default)}</code>{/if}
+      {#if rangeText}{hasDefault ? '· ' : ''}{rangeText}{/if}
+    </p>
+  {/if}
   {#if applies === false}
     <p class="text-caption text-warn-text" data-testid="field-not-applied">
       Not used by the saved revision ({field.applies_when} is off).
