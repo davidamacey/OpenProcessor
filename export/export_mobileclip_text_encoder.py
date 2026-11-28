@@ -26,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from onnx_cache import reuse_or_build
 from torch import nn
 from trt_build_settings import max_batch, workspace_bytes
 
@@ -391,7 +392,14 @@ def main() -> None:
     model = load_mobileclip_model(model_name, checkpoint_path)
 
     # Export to ONNX
-    onnx_path, encoder = export_to_onnx(model, onnx_output)
+    encoder = MobileCLIPTextEncoder(model)
+    encoder.eval()
+    onnx_path = reuse_or_build(
+        Path(onnx_output),
+        lambda: export_to_onnx(model, onnx_output),
+        inputs=[Path(checkpoint_path)],
+        params=f'mobileclip text encoder {model_name} opset {ONNX_OPSET_VERSION} context {CONTEXT_LENGTH}',
+    )
 
     # Validate
     validate_onnx(encoder, onnx_path)

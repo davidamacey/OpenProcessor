@@ -268,12 +268,14 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
         network = create_explicit_network(builder)
         parser = trt.OnnxParser(network, trt_logger)
         from ocr_graph import add_argmax_outputs
-        from uint8_input import add_uint8_input
+        from uint8_input import add_uint8_input_reusing
 
-        u8 = add_uint8_input(
+        u8 = add_uint8_input_reusing(
             onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
         )
-        onnx_path = add_argmax_outputs(u8, Path(onnx_path).with_suffix('.u8.argmax.onnx'))
+        onnx_path = add_argmax_outputs(
+            u8, Path(onnx_path).with_suffix('.u8.argmax.onnx'), reuse=True
+        )
         with Path(onnx_path).open('rb') as f:
             if not parser.parse(f.read()):
                 for i in range(parser.num_errors):

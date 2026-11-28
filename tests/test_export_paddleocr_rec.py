@@ -111,9 +111,14 @@ def _install_fake_tensorrt(
     monkeypatch.delitem(sys.modules, 'trt_utils', raising=False)
     # Never make a real network call in a unit test.
     monkeypatch.setattr(rec_export, 'unload_models_for_memory', lambda: None)
+
     # The graph rewrites need a real ONNX file; the files here are stand-in bytes.
-    monkeypatch.setattr(uint8_input, 'add_uint8_input', lambda src, _dst, **_kw: src)
-    monkeypatch.setattr(ocr_graph, 'add_argmax_outputs', lambda src, _dst: src)
+    def copy_graph(src: Path, dst: Path, **_kw: object) -> Path:
+        Path(dst).write_bytes(Path(src).read_bytes())
+        return Path(dst)
+
+    monkeypatch.setattr(uint8_input, 'add_uint8_input', copy_graph)
+    monkeypatch.setattr(ocr_graph, 'add_argmax_outputs', copy_graph)
     return fake_builder, fake_parser
 
 
@@ -194,11 +199,15 @@ class TestConvertToTensorrtViaPythonApi:
 
         def add_uint8(src: Path, dst: Path, **kw: object) -> Path:
             steps.append('uint8')
-            assert kw == {'mean': rec_export.UINT8_MEAN, 'std': rec_export.UINT8_STD}
+            assert kw == {
+                'mean': rec_export.UINT8_MEAN,
+                'std': rec_export.UINT8_STD,
+                'input_name': None,
+            }
             dst.write_bytes(b'uint8-graph')
             return dst
 
-        def add_argmax(src: Path, dst: Path) -> Path:
+        def add_argmax(src: Path, dst: Path, **_kw: object) -> Path:
             steps.append('argmax')
             assert src.read_bytes() == b'uint8-graph'
             dst.write_bytes(b'argmax-graph')

@@ -96,6 +96,8 @@ import logging
 import sys
 from pathlib import Path
 
+from download_pe_weights import resolve_checkpoint
+from onnx_cache import reuse_or_build
 from pe_image_constants import (
     CROP_TRITON_MODEL_NAME,
     DEFAULT_MAX_BATCH,
@@ -302,6 +304,22 @@ def config_from_args(args: argparse.Namespace) -> PETritonConfig:
     )
 
 
+def _export_with_perception_models(args: argparse.Namespace, onnx_path: Path) -> None:
+    export_via_perception_models(
+        onnx_path,
+        variant=args.variant,
+        opset=args.opset,
+        image_size=args.image_size,
+        perception_models_path=args.perception_models_path,
+        checkpoint_path=args.checkpoint_path,
+        verify_checkpoint=args.verify_checkpoint,
+    )
+    # Same function, contiguous rotary halves: the engine is faster (export/pe_rope_layout.py).
+    from pe_rope_layout import Geometry, apply_if_supported
+
+    apply_if_supported(onnx_path, Geometry.for_input(args.image_size))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point. Returns a process exit code."""
     args = build_parser().parse_args(argv)
@@ -332,19 +350,16 @@ def main(argv: list[str] | None = None) -> int:
             library_name=args.library,
         )
     else:
-        onnx_path = export_via_perception_models(
+        onnx_path = reuse_or_build(
             onnx_path,
-            variant=args.variant,
-            opset=args.opset,
-            image_size=args.image_size,
-            perception_models_path=args.perception_models_path,
-            checkpoint_path=args.checkpoint_path,
-            verify_checkpoint=args.verify_checkpoint,
+            lambda: _export_with_perception_models(args, onnx_path),
+            inputs=[
+                resolve_checkpoint(
+                    args.variant, args.checkpoint_path, verify=args.verify_checkpoint
+                )
+            ],
+            params=f'perception_models {args.variant} opset {args.opset} size {args.image_size}',
         )
-        # Same function, contiguous rotary halves: the engine is faster (export/pe_rope_layout.py).
-        from pe_rope_layout import Geometry, apply_if_supported
-
-        apply_if_supported(onnx_path, Geometry.for_input(args.image_size))
 
     problems: list[str] = []
     if not args.skip_validate:

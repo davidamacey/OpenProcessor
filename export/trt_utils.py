@@ -186,7 +186,9 @@ def _multiplier_depthwise_convs(model: ModelProto) -> list[str]:
     return names
 
 
-def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None) -> Path:
+def bake_fp16_onnx(
+    onnx_path: str | Path, output_path: str | Path | None = None, *, reuse: bool = False
+) -> Path:
     """Bake FP16 mixed precision into an ONNX for TRT >= 11 typed builds.
 
     TensorRT 11 removed the FP16 builder flag; reduced precision must live
@@ -205,12 +207,31 @@ def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None)
 
     On older TRT (classic FP16 flag still present) this is a no-op and
     returns the input path — :func:`enable_fp16` handles precision there.
+
+    With ``reuse`` an output already written from the same input by the same recipe is returned
+    untouched (``onnx_cache``): the build scripts set it for the files they keep in the shared
+    model cache.
     """
     import tensorrt as trt
 
     if getattr(trt.BuilderFlag, 'FP16', None) is not None:
         return Path(onnx_path)
 
+    out = Path(output_path) if output_path else Path(onnx_path).with_suffix('.fp16.onnx')
+    if reuse:
+        from onnx_cache import reuse_or_build
+
+        return reuse_or_build(
+            out,
+            lambda: _write_fp16_onnx(onnx_path, out),
+            inputs=[Path(onnx_path)],
+            params='bake_fp16_onnx',
+        )
+    _write_fp16_onnx(onnx_path, out)
+    return out
+
+
+def _write_fp16_onnx(onnx_path: str | Path, out: Path) -> None:
     import onnx
     from onnxconverter_common import float16
 
@@ -232,9 +253,7 @@ def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None)
         node_block_list=_multiplier_depthwise_convs(model),
     )
     _reconcile_float_types(fp16_model, fp32_ops)
-    out = Path(output_path) if output_path else Path(onnx_path).with_suffix('.fp16.onnx')
     onnx.save(fp16_model, str(out))
-    return out
 
 
 def bake_fp16_onnx_or_fallback(
