@@ -158,7 +158,10 @@ def app_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Any:
 
     port = _free_port()
     proc = subprocess.Popen(
-        ['npx', 'vite', 'preview', '--port', str(port), '--strictPort'],
+        # Every xdist worker serves the build on its own port; Vite's command lock (`cacheDir/lock`)
+        # refuses a second `preview` of one project root, so each worker opts out of it
+        # (https://vite.dev/guide/cli: `--bypass-lock`).
+        ['npx', 'vite', 'preview', '--port', str(port), '--strictPort', '--bypass-lock'],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
