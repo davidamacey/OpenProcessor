@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A read-only VLM endpoint lists its settings as a description list, so screen readers pair each label with its value (axe dlitem).
 - The VLM endpoint row buttons (Activate here, Test connection) name the endpoint after their visible words, so speech input and screen readers agree (axe label-content-name-mismatch).
 
 - A preset's editor names its last breadcrumb by the preset's name in words ("Strict"), as its title does, instead of the id in the address.

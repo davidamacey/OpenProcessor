@@ -96,4 +96,11 @@ describe('VlmEndpointForm read-only view', () => {
       target.querySelector('[data-testid="vlm-readonly-note"]')!.textContent,
     ).toContain('Clone the endpoint');
   });
+
+  it('puts every read-only term and value inside a description list (axe dlitem)', () => {
+    renderReadonly(bodyFixture({}));
+    const terms = target.querySelectorAll('dt, dd');
+    expect(terms.length).toBeGreaterThan(0);
+    for (const el of terms) expect(el.closest('dl')).not.toBeNull();
+  });
 });
