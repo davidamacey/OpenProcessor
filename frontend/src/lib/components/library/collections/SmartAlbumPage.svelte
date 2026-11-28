@@ -10,18 +10,24 @@
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import type { SmartAlbum } from '$contracts/ts/libraryWire';
+  import type { RuleFieldSpec, SmartAlbum } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { deleteSmartAlbum, getSmartAlbum } from '$lib/api_libraryCollections';
+  import {
+    deleteSmartAlbum,
+    getRuleSchema,
+    getSmartAlbum,
+  } from '$lib/api_libraryCollections';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import { ruleSummary } from './ruleSummary';
   import SmartAlbumEditor from './SmartAlbumEditor.svelte';
 
   let { smartAlbumId }: { smartAlbumId: string } = $props();
@@ -35,6 +41,8 @@
   let album = $state<SmartAlbum | null>(null);
   let deleting = $state(false);
   let busy = $state(false);
+  /** The schema's field labels, which put the rule into words; without them the codes show. */
+  let fields = $state<RuleFieldSpec[]>([]);
 
   async function load(signal?: AbortSignal): Promise<void> {
     if (isNew) {
@@ -55,6 +63,13 @@
   $effect(() => {
     const ctrl = new AbortController();
     void load(ctrl.signal);
+    if (!isNew) {
+      getRuleSchema(ctrl.signal).then(
+        (schema) => (fields = schema.fields),
+        // The words are a help: without the labels the rule shows by its field codes.
+        () => undefined,
+      );
+    }
     return () => ctrl.abort();
   });
 
@@ -117,11 +132,14 @@
   {@const current = album}
   <LibraryPhotoList
     title={current.title}
-    help={current.kind === 'saved_search' ? 'Saved search' : 'Smart album'}
+    help={`${current.kind === 'saved_search' ? 'Saved search' : 'Smart album'}. ${ruleSummary(current.rule, fields)}`}
     filter={{ ...NO_FILTER, smart_album: current.smart_album_id }}
     failedTitle="The photos of this smart album did not load"
   >
     {#snippet actions()}
+      <a class="btn" href={resolve(listHref as '/')} data-testid="all-smart-albums"
+        ><Icon name="arrow-left" size={16} />All smart albums</a
+      >
       <a
         class="btn"
         href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
@@ -137,15 +155,11 @@
       <EmptyState
         icon="smart-album"
         title="No photo matches this rule"
-        description="The album fills itself as photos that match arrive. You can change the rule at any time."
-      >
-        {#snippet action()}
-          <a
-            class="btn btn-primary"
-            href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}>Edit rule</a
-          >
-        {/snippet}
-      </EmptyState>
+        description="{ruleSummary(
+          current.rule,
+          fields,
+        )}. The album fills itself as photos that match arrive. Use Edit rule above to change what it matches."
+      />
     {/snippet}
   </LibraryPhotoList>
   {#if deleting}

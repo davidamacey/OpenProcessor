@@ -97,9 +97,7 @@
             `/library/smart-albums/${encodeURIComponent(a.smart_album_id)}`,
           )}
           title={a.title}
-          detail="{count(a)} · {a.kind === 'saved_search'
-            ? 'Saved search'
-            : 'Smart album'}"
+          detail={a.kind === 'saved_search' ? `${count(a)} · Saved search` : count(a)}
           coverUrl={a.cover_url}
           icon="smart-album"
           testid="smart-album-card"

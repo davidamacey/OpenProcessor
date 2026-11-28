@@ -37,7 +37,7 @@
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
-      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of photos that are the same picture.`
+      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of photos that are the same picture. Open a group to choose which one to keep.`
       : undefined}
   >
     {#snippet actions()}
@@ -50,7 +50,7 @@
         >
       {:else if !ctl.groupsLoaded && !ctl.groupsError}
         <span
-          class="h-8 w-44 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-44 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>
@@ -101,6 +101,7 @@
             type="button"
             class="group flex w-full flex-col gap-2 text-left"
             aria-label="Open a group of {plural(g.size, 'photo')}"
+            title="Open the group to choose which photo to keep"
             data-testid="duplicate-group"
             onclick={() => (open = g)}
           >

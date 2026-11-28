@@ -190,6 +190,22 @@ def test_a_smart_album_shows_its_photos_and_its_rule_is_edited_in_place(stub, pa
     assert (method, path, body['title']) == ('PUT', 's-summer', 'Summer 2019')
 
 
+def test_a_smart_album_says_what_its_rule_matches_and_links_back(stub, page, app_url):
+    serve_collections(stub)
+    _open(page, app_url, f'{LIST}/s-summer', 'photo-tile')
+    expect(page.get_by_test_id('timeline')).to_contain_text('Matches all of: Favourite is yes')
+    page.get_by_test_id('all-smart-albums').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Smart albums')
+
+
+def test_an_empty_smart_album_shows_its_rule_and_one_edit_act(stub, page, app_url):
+    c = serve_collections(stub)
+    c.smart_albums[0]['count'] = 0
+    _open(page, app_url, f'{LIST}/s-summer', 'empty-state')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('Matches all of: Favourite is yes')
+    expect(page.get_by_role('link', name='Edit rule')).to_have_count(1)
+
+
 def test_cancel_leaves_the_rule_unsaved(stub, page, app_url):
     c = serve_collections(stub)
     editor = _editor(page, app_url)
