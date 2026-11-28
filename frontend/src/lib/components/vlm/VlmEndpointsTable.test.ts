@@ -71,6 +71,18 @@ describe('VlmEndpointsTable', () => {
     expect(target.textContent).not.toContain('External policy');
   });
 
+  it('names each row act starting with its visible words (WCAG 2.5.3 label in name)', () => {
+    render();
+    for (const id of ['vlm-activate', 'vlm-probe-btn']) {
+      const button = row('local_vlm').querySelector<HTMLButtonElement>(
+        `[data-testid="${id}"]`,
+      )!;
+      const visible = button.textContent!.trim();
+      expect(button.getAttribute('aria-label')!.startsWith(visible)).toBe(true);
+      expect(button.getAttribute('aria-label')).toContain('Local VLM');
+    }
+  });
+
   it('lists the endpoints in served order', () => {
     render();
     const names = [...target.querySelectorAll('[data-testid="vlm-endpoint-row"]')].map(
