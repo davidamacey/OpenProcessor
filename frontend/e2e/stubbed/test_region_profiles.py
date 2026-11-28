@@ -127,10 +127,9 @@ VOCABULARY: dict[str, Any] = {
     ],
     'segmenters': [],
     'segmenter_status': {
-        'configured': False,
-        'reachable': False,
-        'message': 'No segmenter is set up for this installation.',
-        'next_step': 'Ask whoever installed this to set up a segmenter.',
+        'configured': True,
+        'reachable': True,
+        'message': 'The segmenter is ready.',
     },
     'vlm': {'active': {'name': 'env', 'revision': None}, 'endpoints': []},
     'ocr': {

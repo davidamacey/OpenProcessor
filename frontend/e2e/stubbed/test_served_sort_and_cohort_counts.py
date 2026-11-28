@@ -113,7 +113,7 @@ def test_export_header_click_sorts_the_loaded_rows(stub, page, app_url):
     # The server orders the first read; a header click then sorts what is on the page.
     assert sorts == ['trainable_gap']
     assert first_class(page).startswith('Fiat')
-    page.get_by_role('button', name='Class').click()
+    page.get_by_role('button', name='Class', exact=True).click()
     expect(page.locator('th[aria-sort="ascending"]')).to_contain_text('Class')
     assert first_class(page).startswith('Audi')
     page.get_by_role('button', name='Test photos').click()
@@ -191,7 +191,7 @@ def test_train_cohorts_are_one_served_matrix(stub, page, app_url):
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(f'{app_url}/p/default/train')
         table = page.get_by_test_id('training-cohorts')
-        expect(table.get_by_role('button', name='Preview 120 Validated for ducati')).to_be_visible(
+        expect(table.get_by_role('button', name='Preview 120 Validated for Ducati')).to_be_visible(
             timeout=ACTION_TIMEOUT_MS
         )
         # Empty classes are hidden by default; the detector-only label is a row of its own.
@@ -200,6 +200,6 @@ def test_train_cohorts_are_one_served_matrix(stub, page, app_url):
         table.scroll_into_view_if_needed()
     save_screens(page, 'workflow_ux-e', 'train-cohorts', desktop=1600)
     assert len(reads) == 2
-    page.get_by_role('button', name='Preview 120 Validated for ducati').click()
+    page.get_by_role('button', name='Preview 120 Validated for Ducati').click()
     expect(page.get_by_test_id('cohort-preview')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     save_screens(page, 'workflow_ux-e', 'train-cohort-drawer', desktop=1600)

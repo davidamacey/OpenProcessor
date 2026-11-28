@@ -89,10 +89,10 @@ def _with_class_words(node: Any) -> Any:
         return node
     out = {k: _with_class_words(v) for k, v in node.items()}
     name = out.get('class_name')
-    if isinstance(name, str) and 'class_id' in out and 'display_name' not in out:
+    if isinstance(name, str) and 'class_id' in out and not out.get('display_name'):
         out['display_name'] = name.replace('_', ' ').capitalize()
     adequacy = out.get('adequacy')
-    if adequacy in ADEQUACY_WORDS and 'aug_target' in out and 'adequacy_label' not in out:
+    if adequacy in ADEQUACY_WORDS and 'aug_target' in out and not out.get('adequacy_label'):
         out['adequacy_label'] = ADEQUACY_WORDS[adequacy]
     return out
 

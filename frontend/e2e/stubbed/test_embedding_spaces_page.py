@@ -175,11 +175,15 @@ def test_lists_spaces_per_target_and_the_encoders(stub, page, app_url):
     expect(row(page, 'pe_core_v1_1024').get_by_test_id('space-role')).to_have_text('In use')
     expect(row(page, 'mobileclip2_s2_v1_512').get_by_test_id('space-status')).to_have_text('Ready')
     expect(page.locator('[data-testid="space-table"][data-target="box"]')).to_have_count(1)
-    unavailable = page.locator('[data-testid="model-row"][data-model="siglip2"]')
-    expect(unavailable).to_contain_text('no ready engine for this model')
-    expect(page.locator('[data-testid="model-row"][data-model="mobileclip2_s2"]')).to_contain_text(
-        '256'
+    unavailable = page.locator('tr').filter(
+        has=page.locator('[data-testid="model-row"][data-model="siglip2"]')
     )
+    expect(unavailable).to_contain_text('no ready engine for this model')
+    expect(
+        page.locator('tr').filter(
+            has=page.locator('[data-testid="model-row"][data-model="mobileclip2_s2"]')
+        )
+    ).to_contain_text('256')
     shot(page, 'embedding-spaces', widths=SHOT_WIDTHS)
 
 
