@@ -90,7 +90,7 @@
       size="sm"
       icon="refresh-cw"
       onclick={() => void ctl.load()}
-      loading={ctl.loading}>Refresh</Button
+      loading={ctl.loading}>Refresh counts</Button
     >
   </header>
 
