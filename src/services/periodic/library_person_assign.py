@@ -19,7 +19,8 @@ from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import person_faces
 from src.db.session import async_session_factory, project_tx
-from src.services.library.people import chain
+from src.services.library import settings
+from src.services.library.people import chain, face_switch
 from src.services.periodic.runner import (
     PeriodicTickError,
     TickProject,
@@ -35,8 +36,11 @@ TASK = 'op.periodic.library_person_assign'
 
 
 async def has_pending(project: TickProject) -> bool:
-    """Whether a photo of the project waits for its faces to be placed (one probe)."""
+    """Whether a photo of the project waits for its faces to be placed (one probe); never while face
+    recognition is off for the library: its photos get no faces, so none is placed."""
     async with async_session_factory()() as session, project_tx(session, project.id):
+        if not face_switch.faces_on(await settings.read_values(session, project.id)):
+            return False
         return bool(await person_faces.pending_photos(session, project.id, after=0, limit=1))
 
 

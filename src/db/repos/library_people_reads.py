@@ -131,6 +131,14 @@ _FACES_UNASSIGNED = text(
     'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
     'LIMIT :cap) AS bounded'
 ).bindparams(_STATES)
+# The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the project's
+# photos, each probed on ix_faces_photo_key): the numbers a purge of every face confirms. Exact, not capped:
+# the person types the count back.
+_FACES_HELD = text(
+    'SELECT (SELECT count(*) FROM faces WHERE project_id = :p) AS faces, '
+    '(SELECT count(*) FROM photos ph WHERE ph.project_id = :p AND EXISTS ('
+    'SELECT 1 FROM faces f WHERE f.photo_key = ph.photo_key)) AS photos'
+)
 _LAST_RUN = text(
     """SELECT max(finished_at) FROM (
   (SELECT finished_at FROM jobs WHERE project_id = :p AND kind = :group_kind AND status = 'completed'
@@ -158,6 +166,12 @@ class PersonRow:
     revision: int
     state: str
     cover_face_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class FacesHeld:
+    faces: int
+    photos: int
 
 
 @dataclass(frozen=True)
@@ -507,6 +521,12 @@ async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total
     says more); see :func:`unassigned_faces` for the second."""
     total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': TOTAL_CAP + 1})).scalar_one()
     return Total.of_count(int(total), TOTAL_CAP), await unassigned_faces(session, project)
+
+
+async def faces_held(session: AsyncSession, project: uuid.UUID) -> FacesHeld:
+    """How many faces the library holds and how many photos hold them (see ``_FACES_HELD``)."""
+    row = (await session.execute(_FACES_HELD, {'p': project})).one()
+    return FacesHeld(int(row.faces), int(row.photos))
 
 
 def review_faces_statement(view: PeopleView = NO_VIEW) -> Any:

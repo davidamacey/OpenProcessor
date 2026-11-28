@@ -10,6 +10,9 @@ the faces of someone new never form a person. A full run starts
   refused, photos that came by another path, a run that failed), and when
   :data:`REGROUP_UNHELD_FACES` faces newer than the last full run's read are held by no person.
 
+A full run never starts while face recognition is off for the library
+(:mod:`~src.services.library.people.face_switch`).
+
 The job shares the exclusive group ``library_people`` with the assignment, so a start while one is
 live answers ``job_busy``; that is not an error and the next tick asks again. A run that fails is
 asked for again once an hour (the key carries the hour), not every tick. The run keeps every human
@@ -25,6 +28,8 @@ from typing import TYPE_CHECKING, Final, Literal
 from src.config.project_context import current_project
 from src.db.repos import person_faces
 from src.db.session import async_session_factory, project_tx
+from src.services.library import settings
+from src.services.library.people import face_switch
 from src.services.library.people.grouping import GROUP_KIND
 from src.services.periodic.runner import start_job_or_busy
 
@@ -54,10 +59,15 @@ class GroupingState:
     faces: bool
     last_full_run_mark: int | None
     unheld_since: int
+    faces_on: bool = True
+    """Face recognition is on for the library (:func:`~src.services.library.people.face_switch.faces_on`):
+    off, no full run starts, whatever the faces say."""
 
 
 def reason(state: GroupingState) -> Reason | None:
     """Why a full run should start, or ``None``."""
+    if not state.faces_on:
+        return None
     if state.last_full_run_mark is None:
         return 'first' if state.faces else None
     return 'grown' if state.unheld_since >= REGROUP_UNHELD_FACES else None
@@ -66,6 +76,8 @@ def reason(state: GroupingState) -> Reason | None:
 async def read_state(project_id: uuid.UUID, *, count_growth: bool) -> GroupingState:
     """Read the state in one short transaction; the growth count only when asked for."""
     async with async_session_factory()() as session, project_tx(session, project_id):
+        if not face_switch.faces_on(await settings.read_values(session, project_id)):
+            return GroupingState(False, None, 0, faces_on=False)
         mark = await person_faces.last_full_run_mark(session, project_id, GROUP_KIND)
         if mark is None:
             has = await person_faces.count_faces(session, project_id, cap=1) > 0

@@ -10630,7 +10630,9 @@
               "render_not_ready",
               "render_stale",
               "rules_unreadable",
-              "storage_unavailable"
+              "storage_unavailable",
+              "faces_off",
+              "faces_on"
             ],
             "title": "Error",
             "type": "string"
@@ -89679,6 +89681,60 @@
           }
         },
         "summary": "Merge People",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/purge": {
+      "post": {
+        "description": "Remove every face and person face recognition found in this library: the \"Remove faces found so\nfar\" of a library whose face recognition is off. A dry run serves the face count (`n_faces`) the\nperson confirms by sending it back as `confirm_count`; without `dry_run` the answer carries the\n`job_id` of the erasure job (subject `faces_all`, this library only). 409 `faces_on` while face\nrecognition is on, 409 `confirm_mismatch` when the faces are not the number confirmed.",
+        "operationId": "purge_faces_curation_projects__project__library_people_purge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Purge Faces",
         "tags": [
           "Curation",
           "Library people"

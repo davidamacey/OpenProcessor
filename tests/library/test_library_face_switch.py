@@ -1,0 +1,310 @@
+"""Face recognition per library: the switch, what it turns off, and the purge of what it found.
+
+Offline: the two switches meet in one function; the people routes answer ``faces_off`` while it is off
+(and only the routes that need recognition); a full grouping run and the assignment never start for a
+library whose switch is off; the purge is refused while on, with a wrong count, and starts one job of
+subject ``faces_all`` for this project only. The ``db`` cases (pending the wave run) read the real
+settings row and run the erasure of one library beside another.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from _route_helpers import api_routes
+
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import library_people_reads as reads
+from src.domain import people_words as words
+from src.main import app
+from src.schemas.curation.library_people import ForgetRequest
+from src.services.library import settings
+from src.services.library.people import chain, face_purge, face_switch
+from src.services.periodic import library_person_assign as assign_tick
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+PROJECT = uuid.UUID(int=11)
+BASE = '/curation/projects/{project}/library/people'
+OFF = settings.LibraryValues(faces_enabled=False)
+ON = settings.LibraryValues()
+
+
+@asynccontextmanager
+async def _no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+    yield
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def _session_factory() -> Any:
+    return lambda: _Session()
+
+
+def _values(monkeypatch: pytest.MonkeyPatch, module: Any, values: settings.LibraryValues) -> None:
+    async def read(_session: Any, _project: Any) -> settings.LibraryValues:
+        return values
+
+    monkeypatch.setattr(module, 'project_tx', _no_tx)
+    monkeypatch.setattr(module, 'async_session_factory', _session_factory)
+    monkeypatch.setattr(settings, 'read_values', read)
+
+
+# --- the two switches meet in one function ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('deployment', 'library', 'expected'),
+    [('true', True, True), ('true', False, False), ('false', True, False), ('false', False, False)],
+)
+def test_the_deployment_switch_off_wins_over_a_library_that_is_on(
+    monkeypatch: pytest.MonkeyPatch, deployment: str, library: bool, expected: bool
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', deployment)
+    assert face_switch.faces_on(settings.LibraryValues(faces_enabled=library)) is expected
+
+
+def test_the_sentence_says_which_switch_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    assert face_switch.off_sentence(ON) is None
+    assert face_switch.off_sentence(OFF) == words.FACES_OFF_LIBRARY
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    assert face_switch.off_sentence(ON) == words.FACES_OFF_DEPLOYMENT
+
+
+@pytest.mark.asyncio
+async def test_the_guard_answers_409_faces_off_with_the_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, face_switch, OFF)
+    with pytest.raises(RequestRejectedError) as raised:
+        await face_switch.require_faces_on(object(), PROJECT)  # type: ignore[arg-type]
+    assert raised.value.status_code == 409
+    assert raised.value.detail['error'] == 'faces_off'
+    assert raised.value.detail['message'] == words.FACES_OFF_LIBRARY
+    _values(monkeypatch, face_switch, ON)
+    await face_switch.require_faces_on(object(), PROJECT)  # type: ignore[arg-type]
+
+
+def _guarded(path: str, method: str) -> bool:
+    (route,) = [
+        r
+        for r in api_routes(app)
+        if r.path == path and method in (r.original_route.methods or set())
+    ]
+    return any(d.call.__name__ == '_require_faces_on' for d in route.dependant.dependencies)
+
+
+@pytest.mark.parametrize(
+    ('path', 'method', 'guarded'),
+    [
+        (BASE, 'GET', True),
+        (f'{BASE}/review_counts', 'GET', True),
+        (f'{BASE}/{{person_id}}', 'GET', True),
+        (f'{BASE}/{{person_id}}', 'PATCH', True),
+        (f'{BASE}/merge', 'POST', True),
+        (f'{BASE}/{{person_id}}/faces/confirm', 'POST', True),
+        (f'{BASE}/grouping/runs', 'POST', True),
+        (f'{BASE}/grouping/status', 'GET', False),
+        (f'{BASE}/{{person_id}}/forget', 'POST', False),
+        (f'{BASE}/purge', 'POST', False),
+    ],
+)
+def test_the_routes_that_need_recognition_answer_faces_off_and_the_rest_do_not(
+    path: str, method: str, guarded: bool
+) -> None:
+    assert _guarded(path, method) is guarded
+
+
+# --- nothing starts for a library whose switch is off ---------------------------------------------
+
+
+def test_a_full_run_never_starts_while_the_switch_is_off() -> None:
+    off = chain.GroupingState(faces=True, last_full_run_mark=None, unheld_since=0, faces_on=False)
+    assert chain.reason(off) is None
+    grown = chain.GroupingState(True, 5, chain.REGROUP_UNHELD_FACES, faces_on=False)
+    assert chain.reason(grown) is None
+    assert chain.reason(chain.GroupingState(True, None, 0)) == 'first'
+
+
+@pytest.mark.asyncio
+async def test_the_state_of_a_library_that_is_off_reads_no_faces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, chain, OFF)
+
+    async def never(*_a: Any, **_k: Any) -> None:
+        raise AssertionError('the faces of a library that is off are not read')
+
+    monkeypatch.setattr(chain.person_faces, 'last_full_run_mark', never)
+    state = await chain.read_state(PROJECT, count_growth=True)
+    assert state.faces_on is False
+    assert chain.reason(state) is None
+
+
+@pytest.mark.asyncio
+async def test_no_photo_waits_for_faces_in_a_library_that_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, assign_tick, OFF)
+
+    async def pending(*_a: Any, **_k: Any) -> list[int]:
+        return [1]
+
+    monkeypatch.setattr(assign_tick.person_faces, 'pending_photos', pending)
+    project = SimpleNamespace(id=PROJECT)
+    assert await assign_tick.has_pending(project) is False  # type: ignore[arg-type]
+    _values(monkeypatch, assign_tick, ON)
+    assert await assign_tick.has_pending(project) is True  # type: ignore[arg-type]
+
+
+# --- the purge ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    started: list[tuple[Any, ...]] = []
+
+    async def start(_session: Any, kind: str, project: Any, **kwargs: Any) -> Any:
+        started.append((kind, project, kwargs))
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=77)))
+
+    async def held(_session: Any, _project: Any) -> reads.FacesHeld:
+        return reads.FacesHeld(faces=40, photos=31)
+
+    monkeypatch.setattr(face_purge, 'start_job', start)
+    monkeypatch.setattr(reads, 'faces_held', held)
+    return started
+
+
+async def _purge(
+    values: settings.LibraryValues, monkeypatch: pytest.MonkeyPatch, **body: Any
+) -> Any:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, face_purge, values)
+    return await face_purge.purge_faces(PROJECT, ForgetRequest(**body))
+
+
+@pytest.mark.asyncio
+async def test_a_purge_is_refused_while_face_recognition_is_on(
+    monkeypatch: pytest.MonkeyPatch, jobs: list[tuple[Any, ...]]
+) -> None:
+    for body in ({'dry_run': True}, {'confirm_count': 40}):
+        with pytest.raises(RequestRejectedError) as raised:
+            await _purge(ON, monkeypatch, **body)
+        assert (raised.value.status_code, raised.value.detail['error']) == (409, 'faces_on')
+        assert raised.value.detail['message'] == words.PURGE_WHILE_ON
+    assert jobs == []
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_serves_the_count_and_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch, jobs: list[tuple[Any, ...]]
+) -> None:
+    got = await _purge(OFF, monkeypatch, dry_run=True)
+    assert (got.dry_run, got.n_faces, got.n_photos, got.job_id) == (True, 40, 31, None)
+    assert jobs == []
+
+
+@pytest.mark.asyncio
+async def test_a_purge_with_the_wrong_count_is_409_and_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch, jobs: list[tuple[Any, ...]]
+) -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        await _purge(OFF, monkeypatch, confirm_count=39)
+    assert (raised.value.status_code, raised.value.detail['error']) == (409, 'confirm_mismatch')
+    assert raised.value.detail['message'] == words.purge_count_changed(40, 39)
+    assert jobs == []
+
+
+@pytest.mark.asyncio
+async def test_a_confirmed_purge_starts_one_faces_all_job_for_this_project(
+    monkeypatch: pytest.MonkeyPatch, jobs: list[tuple[Any, ...]]
+) -> None:
+    got = await _purge(OFF, monkeypatch, confirm_count=40)
+    assert got.job_id == str(uuid.UUID(int=77))
+    assert jobs == [
+        ('library_erasure', PROJECT, {'params': {'subject': 'faces_all'}, 'requested_by': 'api'})
+    ]
+
+
+# --- one library beside another (pending the wave run) -----------------------------------------------
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'erasure'))
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_purge_removes_the_faces_of_this_library_only(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_erasure_person import TIMEOUT_S, _job, _rows, _world
+
+    from src.services.erasure import purges
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    mine = _world(pg, 'switch-mine')
+    other = _world(pg, 'switch-other')
+
+    def count(project: uuid.UUID) -> tuple[int, int]:
+        ((faces, people),) = _rows(
+            pg,
+            'SELECT (SELECT count(*) FROM faces WHERE project_id = %s), '
+            "(SELECT count(*) FROM entity_state WHERE project_id = %s AND kind = 'person')",
+            project,
+            project,
+        )
+        return faces, people
+
+    def run(call: Any) -> Any:
+        async def bounded() -> Any:
+            async with asyncio.timeout(TIMEOUT_S):
+                return await call
+
+        return asyncio.run(bounded())
+
+    started: list[Any] = []
+
+    async def start(_session: Any, _kind: str, project: Any, **_kw: Any) -> Any:
+        started.append(project)
+        return SimpleNamespace(job=SimpleNamespace(id=_job(pg, project)))
+
+    monkeypatch.setattr(face_purge, 'start_job', start)
+    with pytest.raises(RequestRejectedError) as on:
+        run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
+    assert on.value.detail['error'] == 'faces_on'
+
+    _rows(
+        pg,
+        'INSERT INTO project_settings (project_id, updated_by, library) VALUES (%s, %s, %s::jsonb) '
+        'ON CONFLICT (project_id) DO UPDATE SET library = EXCLUDED.library',
+        mine.project,
+        'test',
+        '{"faces_enabled": false}',
+    )
+    before, others = count(mine.project), count(other.project)
+    dry = run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
+    assert dry.n_faces == before[0] > 0
+    done = run(face_purge.purge_faces(mine.project, ForgetRequest(confirm_count=dry.n_faces)))
+    assert started == [mine.project]
+    run(purges.erase_all_faces(uuid.UUID(done.job_id), mine.project))
+    assert count(mine.project) == (0, 0)
+    assert count(other.project) == others

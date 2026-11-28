@@ -1325,6 +1325,22 @@ the listed people, the sum of their `suggested_count`) and `unassigned_faces` (t
 serves), and `review_person_id`, the first person of the people list with faces in the review band (where the banner link opens; `null` when none). Each count equals the total of the list it opens and stops at the same cap (`*_capped`); a count that ran
 over its time budget says `*_unknown` and is never zero.
 
+## Face recognition per library
+
+The library setting `faces_enabled` (default on) turns face detection and recognition off for one library;
+it is effective only while the deployment's `OP_FACES_ENABLED` is on, and the deployment's switch off wins.
+While it is off the library's ingest stores each photo with no face branch (the face ledger rows are
+`skipped`), no grouping or assignment job starts for it, and the people routes answer `409 faces_off` with a
+served sentence that says which switch is off (the grouping status, the forget of a person and a face crop
+keep answering). Nothing already found is removed by the switch alone.
+
+`POST .../library/people/purge` removes what recognition found, for this library only (another library's faces
+stay). It takes the body of the person forget (`dry_run`, `confirm_count`) and answers its shape
+(`ForgetResponse`): a dry run serves `n_faces` and `n_photos`; with `confirm_count` equal to `n_faces` it starts
+one `library_erasure` job of subject `faces_all` and answers its `job_id`; the runner writes the counts-only
+audit row. It is refused with `409 faces_on` while recognition is on, and with `409 confirm_mismatch` when the
+count is not the number of faces now.
+
 ## Events and trips
 
 The library groups its photos into events (a birthday afternoon, a hike) and trips (several days away from

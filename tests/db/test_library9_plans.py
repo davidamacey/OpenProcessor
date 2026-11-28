@@ -165,3 +165,11 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
     assert 'ix_entity_state_list' in plan, plan
     assert 'ix_face_state_person_entity_key' in plan, plan
     assert 'Seq Scan on entity_state' not in plan, plan
+
+
+def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_planner) -> None:
+    conn, params = people_planner
+    plan = explain(conn, _psycopg(reads._FACES_HELD), params, project=params['p'])
+    assert 'uq_faces_face_id' in plan, plan
+    assert 'ix_faces_photo_key' in plan, plan
+    assert 'Seq Scan on faces' not in plan, plan
