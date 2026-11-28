@@ -24,7 +24,7 @@ from src.schemas.curation.library_trash import TrashEmptyResponse, TrashPage, Tr
 from src.services.erasure.kept import kept_preview
 from src.services.erasure.runner import TRASH, TrashedBefore
 from src.services.jobs.service import start_job
-from src.services.library import query
+from src.services.library import quarantine, query
 from src.services.library.tiles import tiles_for
 
 
@@ -109,6 +109,7 @@ async def empty_trash(
         watermark = await database_now(session)
         counts = await trash_counts(session, project, watermark)
         media = await media_counts(session, project, watermark)
+        n_quarantine = await quarantine.to_move(session, project, watermark)
     total = counts.n_photos + media.n_videos + media.n_tracks
     if not dry_run and confirm_count != total:
         raise TrashChangedError(counts.n_photos, media.n_videos, media.n_tracks)
@@ -132,6 +133,7 @@ async def empty_trash(
         n_videos=media.n_videos,
         n_tracks=media.n_tracks,
         n_track_points=media.n_track_points,
+        n_quarantine=n_quarantine,
         kept_for_models=kept,
         job_id=job_id,
     )

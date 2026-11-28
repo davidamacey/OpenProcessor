@@ -43,6 +43,7 @@ LIBRARY_OPERATION_KINDS = (
     'memory_photos_add',
     'entity_note',
     'smart_album_take_out',
+    'quarantine_restore',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -52,6 +53,12 @@ SMART_ALBUM_TAKE_OUT = 'smart_album_take_out'
 undone by putting the overrides back as they were, never by a claim walk (an override is not a claim). ``params``
 hold ``smart_album`` (its wire id), ``n_photos``, ``added`` (the photo keys that were added by hand before) and
 ``cleared`` (the photo keys that had no override before)."""
+
+QUARANTINE_RESTORE = 'quarantine_restore'
+"""Files put back from quarantine (``POST {L}/quarantine/restore``): moved back to their folder, their
+tombstone cleared and the photos queued for ingest again. ``params`` hold ``n_photos`` (the files put
+back). It is a record, not an undoable act: the undo answers 0 and changes nothing (to take the photos
+out again, trash them)."""
 
 MEMORY_TIMELINE_EDIT = 'memory_timeline_edit'
 """A person's edit of a memory's slideshow timeline (``PUT {L}/memories/{memory_id}/timeline``): one
@@ -217,6 +224,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'memory_photos_add': _fixed('Added {photos} to a memory'),
     'entity_note': _entity_note,
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
+    QUARANTINE_RESTORE: _fixed('Put {photos} back from quarantine'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

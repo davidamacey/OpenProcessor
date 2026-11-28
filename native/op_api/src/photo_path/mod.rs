@@ -10,6 +10,7 @@ pub mod items;
 pub mod keep;
 pub mod land;
 pub mod originals_present;
+pub mod quarantine;
 pub mod raw_preview;
 pub mod sidecar;
 pub mod tracks;
@@ -29,6 +30,7 @@ pub fn router(state: &AppState) -> Router {
         .merge(keep::route())
         .merge(land::route())
         .merge(originals_present::route())
+        .merge(quarantine::routes())
         .merge(raw_preview::routes())
         .merge(sidecar::routes())
         .merge(tracks::routes())

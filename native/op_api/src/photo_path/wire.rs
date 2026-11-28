@@ -27,6 +27,11 @@ pub enum ErrorKind {
     NotARaw,
     /// `raw_preview`: the RAW carries no JPEG picture (or one that is not a JPEG of its stated size).
     NoEmbeddedJpeg,
+    /// `quarantine_files`: the mount or the folder cannot be written (a read-only file system or a
+    /// refused permission).
+    ReadOnly,
+    /// `quarantine_files`: the rename would cross a mount (`EXDEV`); a move is never a copy and a delete.
+    CrossDevice,
     /// Any other failure; the detail is the cause's text, never a credential.
     Failed,
 }
@@ -119,6 +124,8 @@ mod tests {
             (ErrorKind::Conflict, "conflict"),
             (ErrorKind::NotARaw, "not_a_raw"),
             (ErrorKind::NoEmbeddedJpeg, "no_embedded_jpeg"),
+            (ErrorKind::ReadOnly, "read_only"),
+            (ErrorKind::CrossDevice, "cross_device"),
             (ErrorKind::Failed, "failed"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), code);

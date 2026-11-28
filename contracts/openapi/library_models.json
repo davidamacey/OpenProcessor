@@ -26959,6 +26959,7 @@
             "n_faces": 9,
             "n_items": 20,
             "n_photos": 12,
+            "n_quarantine": 3,
             "n_track_points": 2400,
             "n_tracks": 2,
             "n_videos": 1
@@ -26996,6 +26997,12 @@
             "title": "N Photos",
             "type": "integer"
           },
+          "n_quarantine": {
+            "default": 0,
+            "description": "Folder originals emptying the trash moves into quarantine instead of leaving them where they are (they are never deleted); 0 with the library setting `quarantine` off.",
+            "title": "N Quarantine",
+            "type": "integer"
+          },
           "n_track_points": {
             "default": 0,
             "title": "N Track Points",
@@ -27020,6 +27027,7 @@
           "n_videos",
           "n_tracks",
           "n_track_points",
+          "n_quarantine",
           "kept_for_models",
           "job_id"
         ],

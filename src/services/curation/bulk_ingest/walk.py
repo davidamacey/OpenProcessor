@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.domain.storage_keys import QUARANTINE_DIR
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 
 
@@ -99,6 +100,8 @@ class _Walk:
             if self._stats is not None:
                 self._stats.add_symlink(Path(entry.path))
         elif entry.is_dir(follow_symlinks=False):
+            if entry.name == QUARANTINE_DIR:
+                return
             with self._pending_lock:
                 self._pending += 1
             self._executor.submit(self._scan, Path(entry.path))

@@ -12,7 +12,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
-from src.services.library import settings
+from src.services.library import quarantine, settings
 from src.services.library.scope import require_library
 
 
@@ -33,5 +33,8 @@ async def patch_library_settings(
 ) -> LibrarySettings:
     """Change the settings named in the body. 422 for a language the build does not ship, a place that
     is not a `place` filter value or a null for a setting that has none; 409 `revision_conflict` when
-    `expected_revision` is behind."""
+    `expected_revision` is behind. Turning `quarantine` on is refused with 422 `read_only` while a folder
+    source of the library is read-only for the server (the quarantine overlay opens a folder)."""
+    if body.quarantine:
+        await quarantine.require_writable(session, current_project_id())
     return await settings.patch_settings(session, current_project_id(), body)
