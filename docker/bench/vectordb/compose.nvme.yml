@@ -1,0 +1,11 @@
+# Overlay for the two Postgres arms of scripts/bench/final/vector_bench.py: the data folders are
+# bind mounts below $VECDB_DATA_DIR (NVMe) instead of Docker named volumes on the root disk.
+#   docker compose -p vecdb -f docker/bench/vectordb/compose.yml -f docker/bench/vectordb/compose.nvme.yml ...
+# The bench script creates the folders (owned by uid 999, the postgres user) and empties them.
+volumes:
+  pg_data:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${VECDB_DATA_DIR:?set VECDB_DATA_DIR}/pgvector"}
+  vchord_data:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${VECDB_DATA_DIR:?set VECDB_DATA_DIR}/vchord"}
