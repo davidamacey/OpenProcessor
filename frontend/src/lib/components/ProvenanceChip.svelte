@@ -88,11 +88,11 @@
     : ''}"
   title={version ? `${parsed.detector ?? ''} v${version}` : (parsed.detector ?? '')}
 >
-  <span class="max-w-[140px] min-w-0 truncate"
+  <span class="max-w-[140px] min-w-0 truncate" title={parsed.detector ?? ''}
     >{regionVocabularyStore.labelFor(parsed.detector)}</span
   >
   {#if parsed.tag}
-    <span class="max-w-[140px] min-w-0 shrink truncate text-caption">
+    <span class="max-w-[140px] min-w-0 shrink truncate text-caption" title={parsed.tag}>
       {parsed.tag}
     </span>
   {/if}

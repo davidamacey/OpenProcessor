@@ -66,6 +66,7 @@
   <div class="flex gap-1">
     <input
       class="input w-48 text-meta"
+      aria-label="Another class name"
       placeholder="Another class name"
       bind:value={extra}
       onkeydown={(e) => {

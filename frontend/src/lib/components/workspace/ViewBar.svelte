@@ -24,7 +24,7 @@
 </script>
 
 <div
-  class="flex items-center gap-2 border-b border-line px-4 py-1.5"
+  class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-1.5"
   data-testid="view-bar"
 >
   <button
@@ -84,7 +84,7 @@
   <VlmMenu {ws} />
   <button
     type="button"
-    class="btn btn-ghost touch:min-w-11 touch:justify-center"
+    class="btn btn-ghost"
     aria-label="Details"
     aria-expanded={ws.detailsOpen}
     title="Details ({keymapStore.glyph('workspace.toggle_details')})"

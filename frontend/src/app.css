@@ -574,15 +574,19 @@ button {
     .input-sm {
       min-height: 2.75rem;
     }
+    /* A button is at least as wide as it is high: a one-word button ("Up", "Add", "?") and a
+       button whose only visible part is its icon (the label is sr-only, a `w-8` "More actions"
+       button was 32px wide) both reach the finger target. */
+    .btn,
+    .btn-sm {
+      min-width: 2.75rem;
+    }
     .btn-icon,
     .btn-sm.btn-icon {
       width: 2.75rem;
     }
-    /* A button whose only element is its icon is as wide as it is high, whatever width class a
-       page gave it (a `w-8` "More actions" button was 32px wide). */
     .btn:has(> svg:only-child),
     .btn-sm:has(> svg:only-child) {
-      min-width: 2.75rem;
       justify-content: center;
     }
     button.chip,
