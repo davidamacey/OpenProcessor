@@ -629,6 +629,36 @@ const FRONT_ROUTES = new Set<string>(
     .map((route) => `${route.method} ${route.path.slice(SCOPE_PREFIX.length)}`),
 );
 
+/** Routes the frontend already calls whose backend lane has not merged yet, like the backend's
+ *  PENDING filter families. A call is excused only when its `METHOD path` (as the scanner resolves
+ *  it) is listed. A listed route that now exists in the OpenAPI snapshot fails: the backend lane
+ *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
+const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
+  { route: 'GET /library/health_report*', lane: 'L-HR', chapter: 9 },
+  { route: 'POST /library/health_report/run', lane: 'L-HR', chapter: 9 },
+  { route: 'POST /library/health_report/*/dismiss', lane: 'L-HR', chapter: 9 },
+  { route: 'GET /library/cleanup', lane: 'L-CU', chapter: 9 },
+  { route: 'GET /library/cleanup/duplicate_files', lane: 'L-CU', chapter: 9 },
+  { route: 'POST /library/cleanup/merge', lane: 'L-CU', chapter: 9 },
+  { route: 'GET /library/quarantine', lane: 'L-QR', chapter: 9 },
+  { route: 'POST /library/quarantine/restore', lane: 'L-QR', chapter: 9 },
+  { route: 'POST /library/exports/zip', lane: 'L-ZX', chapter: 9 },
+  { route: 'GET /library/exports/*', lane: 'L-ZX', chapter: 9 },
+  { route: 'GET /library/storage_tree', lane: 'L-ST', chapter: 9 },
+  { route: 'POST /library/storage_tree/build', lane: 'L-ST', chapter: 9 },
+  { route: 'GET /library/imports', lane: 'L-IM', chapter: 9 },
+  { route: 'GET /library/automations', lane: 'L-RU', chapter: 9 },
+  { route: 'PUT /library/automations/*', lane: 'L-RU', chapter: 9 },
+  { route: 'DELETE /library/automations/*', lane: 'L-RU', chapter: 9 },
+  { route: 'POST /library/automations/*/preview', lane: 'L-RU', chapter: 9 },
+  { route: 'GET /library/automations/*/runs', lane: 'L-RU', chapter: 9 },
+  { route: 'POST /library/photos/*/faces', lane: 'L-FR/L-DF', chapter: 9 },
+  { route: 'GET /library/photos/*/text', lane: 'L-MP', chapter: 9 },
+  { route: 'GET /library/colours', lane: 'L-COL', chapter: 9 },
+];
+const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
+const pendingSeen = new Set<string>();
+
 function describeCalls(
   file: string,
   calls: ResolvedCall[],
@@ -646,6 +676,17 @@ function describeCalls(
           expect(
             findOperation(call.path, call.method, scope),
             `${label} is in FRONT_ROUTES but the OpenAPI contract still holds it`,
+          ).toBeNull();
+        });
+        continue;
+      }
+      const pending = scope === 'scoped' ? PENDING.get(label) : undefined;
+      if (pending) {
+        pendingSeen.add(label);
+        it(`${label} is pending its backend lane (${pending.lane}, chapter ${pending.chapter})`, () => {
+          expect(
+            findOperation(call.path, call.method, scope),
+            `${label} now exists in the OpenAPI contract: remove it from the pending list`,
           ).toBeNull();
         });
         continue;
@@ -696,6 +737,12 @@ describe('endpoint catalog: every GLOBAL call resolves to a real OpenAPI operati
   for (const file of GLOBAL_SCANNED_FILES) {
     describeCalls(file, resolveCalls(file, '${globalApi()}'), 'global');
   }
+});
+
+describe('endpoint catalog: the pending-route list', () => {
+  it('holds only routes some scanned file calls', () => {
+    expect([...PENDING.keys()].filter((r) => !pendingSeen.has(r))).toEqual([]);
+  });
 });
 
 describe('findOperation matching', () => {
