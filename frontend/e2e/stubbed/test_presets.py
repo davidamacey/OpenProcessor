@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -678,3 +679,49 @@ def test_a_cluster_profile_on_the_axis_of_another_target_is_a_served_422(stub, p
     # nothing was activated: the dialog stays, the chip is absent
     expect(page.get_by_test_id('preset-active-chip')).to_have_count(0)
     shot(page, 'activate-axis-mismatch', widths=SHOT_WIDTHS)
+
+
+def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url):
+    """The top bar's breadcrumb is cut short before the project switcher is squeezed below
+    the 24 px target size (WCAG 2.5.8)."""
+    slug, coll, kind, scope = KINDS[3]
+    serve_kind(stub, slug, coll, kind, scope, {'active': {}})
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    open_editor(page, app_url, slug)
+    expect(page.get_by_test_id('breadcrumb')).to_contain_text('Near-duplicate profiles')
+
+    trigger = page.get_by_test_id('project-switcher-trigger').bounding_box()
+    assert trigger is not None
+    assert trigger['width'] >= 24, trigger
+    assert trigger['height'] >= 24, trigger
+
+    # the project name keeps its first 8 characters (the whole name when shorter)
+    name_room = page.get_by_test_id('project-switcher-current').evaluate(
+        """e => {
+            const text = e.firstChild;
+            const range = document.createRange();
+            range.setStart(text, 0);
+            range.setEnd(text, Math.min(8, text.length));
+            return [e.clientWidth, Math.ceil(range.getBoundingClientRect().width)];
+        }"""
+    )
+    assert name_room[0] >= name_room[1], (
+        f'project name cut: room {name_room[0]}, needs {name_room[1]}'
+    )
+
+    crumbs = page.get_by_test_id('breadcrumb')
+    expect(crumbs).to_contain_text('Near-duplicate profiles')
+    expect(crumbs.locator('[aria-current="page"]')).to_have_text('strict')
+    current = crumbs.locator('[aria-current="page"]').bounding_box()
+    assert current is not None and current['width'] >= 24
+    shown = crumbs.locator('[aria-current="page"]').evaluate('e => e.scrollWidth <= e.clientWidth')
+    assert shown, 'the current page is cut short'
+    overflow = page.get_by_test_id('breadcrumb-overflow')
+    expect(crumbs.get_by_role('button', name='Earlier breadcrumb items')).to_have_count(1)
+    overflow.click()
+    items = page.get_by_test_id('breadcrumb-overflow-item')
+    expect(items.first).to_be_visible()
+    expect(items).to_have_text(['Settings', 'Presets'])
+    expect(items.first).to_have_attribute('href', re.compile(r'/settings$'))
+    page.keyboard.press('Escape')
+    shot(page, 'top-bar-long-breadcrumb', widths=(1440,))

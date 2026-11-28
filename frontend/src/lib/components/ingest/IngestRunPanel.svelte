@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Source tag / identifier prefix / skip-lookup controls, Start/Pause/
    * Resume/Cancel, a progress bar, totals chips, and paged per-file
@@ -323,29 +324,33 @@
           </button>
         </div>
       {/if}
-      <ul class="max-h-64 overflow-y-auto text-meta">
-        {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
-          <li class="border-b border-line py-1">
-            <code>{r.identifier}</code>
-            {#if r.error_kind}
-              <span class="text-fg-3"> [{r.error_kind}]</span>
-            {/if}
-            {#if r.error}
-              <span class="text-danger-text"> — {r.error}</span>
-            {/if}
-            {#if r.n_embedded != null || r.n_not_embedded}
-              <span class="text-fg-3">
-                — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
-                  0}{#if r.n_embed_failed}
-                  ({r.n_embed_failed} encoder failed){/if}</span
-              >
-            {/if}
-            {#each r.detector_errors ?? [] as e (e.detector)}
-              <span class="text-warn-text"> — detector {e.model} failed: {e.error}</span>
-            {/each}
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Ingest results" class="max-h-64"
+        ><ul class="text-meta">
+          {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
+            <li class="border-b border-line py-1">
+              <code>{r.identifier}</code>
+              {#if r.error_kind}
+                <span class="text-fg-3"> [{r.error_kind}]</span>
+              {/if}
+              {#if r.error}
+                <span class="text-danger-text"> — {r.error}</span>
+              {/if}
+              {#if r.n_embedded != null || r.n_not_embedded}
+                <span class="text-fg-3">
+                  — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
+                    0}{#if r.n_embed_failed}
+                    ({r.n_embed_failed} encoder failed){/if}</span
+                >
+              {/if}
+              {#each r.detector_errors ?? [] as e (e.detector)}
+                <span class="text-warn-text">
+                  — detector {e.model} failed: {e.error}</span
+                >
+              {/each}
+            </li>
+          {/each}
+        </ul></ScrollRegion
+      >
       {#if (activeTab === 'failed' && errorKindFilter !== null ? run.results.countOfErrorKind(errorKindFilter) : run.results.countOf(activeTab)) > PAGE_SIZE}
         <div class="flex justify-between text-meta">
           <button

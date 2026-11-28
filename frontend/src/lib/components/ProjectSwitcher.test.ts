@@ -320,6 +320,11 @@ describe('ProjectSwitcher', () => {
       render();
       const chip = target.querySelector('[data-testid="project-switcher-kind"]')!;
       expect(chip.textContent!.trim()).toBe('Library');
+      expect(
+        target
+          .querySelector('[data-testid="project-switcher-trigger"]')!
+          .getAttribute('aria-label'),
+      ).toMatch(/^Library /);
       unmount(instance!);
       instance = null;
       target.remove();

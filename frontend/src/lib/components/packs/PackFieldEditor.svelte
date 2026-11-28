@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * One prompt-pack field, rendered from its served schema row (§3.4):
    * label, help, placeholder and reply-key chips, the pipeline steps that
@@ -250,8 +251,12 @@
         This field is a kind this version cannot edit (“{field.kind}”). It is shown as it
         is and saved unchanged.
       </p>
-      <pre
-        class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2">{unknownText}</pre>
+      <ScrollRegion
+        tag="pre"
+        label="Field value as stored"
+        class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2"
+        >{unknownText}</ScrollRegion
+      >
     </div>
   {/if}
 

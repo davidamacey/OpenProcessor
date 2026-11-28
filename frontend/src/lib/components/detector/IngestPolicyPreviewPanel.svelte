@@ -4,6 +4,7 @@
   ingests. Every number is the served one.
 -->
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import type { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
 
   let { editor }: { editor: IngestPolicyEditor } = $props();
@@ -51,7 +52,11 @@
       </p>
     {/if}
     {#if p.by_class.length > 0}
-      <div class="max-h-80 overflow-y-auto" data-testid="policy-preview-classes">
+      <ScrollRegion
+        label="Would embed, by class"
+        class="max-h-80"
+        data-testid="policy-preview-classes"
+      >
         <table class="w-full text-left text-meta">
           <thead class="sticky top-0 bg-surface-1 text-fg-3">
             <tr>
@@ -74,7 +79,7 @@
             {/each}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     {/if}
   {:else if editor.previewing}
     <p class="text-meta text-fg-3">Estimating...</p>

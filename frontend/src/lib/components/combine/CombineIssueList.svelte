@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Served combine issues (`CombineIssue`): severity, the served message,
    * the project it concerns, the code (humanized only as a title; the id
@@ -41,12 +42,12 @@
         {#if i.detail && Object.keys(i.detail).length > 0}
           <Disclosure class="mt-1" summaryClass="text-caption opacity-80">
             {#snippet summary()}detail{/snippet}
-            <pre
-              class="mt-1 max-h-40 overflow-auto rounded bg-surface-0/60 p-1 text-caption text-fg-2">{JSON.stringify(
-                i.detail,
-                null,
-                2,
-              )}</pre>
+            <ScrollRegion
+              tag="pre"
+              label="Issue detail"
+              class="mt-1 max-h-40 overflow-auto rounded bg-surface-0/60 p-1 text-caption text-fg-2"
+              >{JSON.stringify(i.detail, null, 2)}</ScrollRegion
+            >
           </Disclosure>
         {/if}
       </li>

@@ -64,6 +64,11 @@
     ),
   );
 
+  // Past two crumbs the earlier ones collapse into one overflow menu, so the parent and the
+  // current page stay whole (WAI-ARIA APG breadcrumb; the usual collapsed-breadcrumb pattern).
+  const hiddenCrumbs = $derived(crumbs.length > 2 ? crumbs.slice(0, -2) : []);
+  const shownCrumbs = $derived(crumbs.length > 2 ? crumbs.slice(-2) : crumbs);
+
   const ITEM =
     'relative inline-flex h-12 items-center gap-1 px-1.5 text-control whitespace-nowrap lg:px-2 xl:px-3 hover:text-fg-1 after:absolute after:inset-x-1.5 lg:after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full';
   const itemClass = (active: boolean): string =>
@@ -115,27 +120,47 @@
 
   {#if crumbs.length}
     <nav
-      class="hidden shrink-0 items-center gap-1 text-control whitespace-nowrap lg:flex"
+      class="hidden min-w-0 shrink items-center gap-1 text-control whitespace-nowrap lg:flex"
       aria-label="Breadcrumb"
       data-testid="breadcrumb"
     >
-      {#each crumbs as crumb, i (i)}
-        {#if i > 0}<Icon name="chevron-right" size={14} class="text-fg-3" />{/if}
+      {#if hiddenCrumbs.length}
+        <Menu
+          label="Earlier breadcrumb items"
+          triggerIcon="ellipsis"
+          triggerClass="btn-sm btn-ghost min-h-6 min-w-6 shrink-0 justify-center px-1.5"
+          triggerTestid="breadcrumb-overflow"
+          items={hiddenCrumbs.map((c, k) => ({
+            id: String(k),
+            label: c.label,
+            href: c.href,
+            disabled: !c.href,
+            testid: 'breadcrumb-overflow-item',
+          }))}
+        />
+      {/if}
+      {#each shownCrumbs as crumb, k (k)}
+        {#if k > 0 || hiddenCrumbs.length}<Icon
+            name="chevron-right"
+            size={14}
+            class="shrink-0 text-fg-3"
+          />{/if}
         {#if crumb.href}
           <a
             href={resolve(crumb.href as '/')}
-            class="shrink-0 rounded-chip px-1.5 py-0.5 hover:bg-surface-2 hover:text-fg-1 {i ===
-            crumbs.length - 1
-              ? 'text-fg-1'
+            class="min-w-6 truncate rounded-chip px-1.5 py-0.5 hover:bg-surface-2 hover:text-fg-1 {k ===
+            shownCrumbs.length - 1
+              ? 'shrink-0 text-fg-1'
               : 'text-fg-2'}"
-            aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{crumb.label}</a
+            aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
+            >{crumb.label}</a
           >
         {:else}
           <span
-            class="max-w-48 truncate px-1.5 {i === crumbs.length - 1
-              ? 'text-fg-1'
+            class="max-w-48 min-w-6 truncate px-1.5 {k === shownCrumbs.length - 1
+              ? 'shrink-0 text-fg-1'
               : 'text-fg-3'}"
-            aria-current={i === crumbs.length - 1 ? 'page' : undefined}
+            aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
             >{crumb.label}</span
           >
         {/if}

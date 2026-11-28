@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Test-on-crop for one region profile (`POST /region_profiles/test`).
    * Runs the profile's legs over one stored crop and
@@ -161,12 +162,12 @@
         </div>
         <Disclosure class="mt-1" summaryClass="text-caption text-fg-2">
           {#snippet summary()}preview_item{/snippet}
-          <pre
-            class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption">{JSON.stringify(
-              r.preview_item,
-              null,
-              2,
-            )}</pre>
+          <ScrollRegion
+            tag="pre"
+            label="Preview item"
+            class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption"
+            >{JSON.stringify(r.preview_item, null, 2)}</ScrollRegion
+          >
         </Disclosure>
       </div>
 
@@ -199,25 +200,38 @@
           <Disclosure summaryClass="text-meta text-fg-2">
             {#snippet summary()}Prompt sent{/snippet}
             <p class="mt-1 text-caption text-fg-3">System</p>
-            <pre
+            <ScrollRegion
+              tag="pre"
+              label="Prompt system text"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-prompt-system">{v.prompt.system ?? ''}</pre>
+              data-testid="test-prompt-system">{v.prompt.system ?? ''}</ScrollRegion
+            >
             <p class="mt-1 text-caption text-fg-3">User</p>
-            <pre
+            <ScrollRegion
+              tag="pre"
+              label="Prompt user text"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-prompt-user">{v.prompt.user_text ?? ''}</pre>
+              data-testid="test-prompt-user">{v.prompt.user_text ?? ''}</ScrollRegion
+            >
           </Disclosure>
           <div>
             <p class="text-meta text-fg-3">Raw reply</p>
-            <pre
+            <ScrollRegion
+              tag="pre"
+              label="Raw reply"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-raw-reply">{v.raw_reply ?? ''}</pre>
+              data-testid="test-raw-reply">{v.raw_reply ?? ''}</ScrollRegion
+            >
           </div>
           {#if v.reasoning}
             <div>
               <p class="text-meta text-fg-3">Reasoning</p>
-              <pre
-                class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap">{v.reasoning}</pre>
+              <ScrollRegion
+                tag="pre"
+                label="Reasoning"
+                class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
+                >{v.reasoning}</ScrollRegion
+              >
             </div>
           {/if}
         </div>

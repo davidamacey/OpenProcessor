@@ -26,6 +26,8 @@
     align?: 'start' | 'end';
     triggerClass?: string;
     triggerTestid?: string;
+    /** An icon instead of the visible label (the label stays the button's accessible name). */
+    triggerIcon?: IconName;
     /** The button is off; `disabledReason` is its tooltip, saying why. */
     disabled?: boolean;
     disabledReason?: string;
@@ -37,6 +39,7 @@
     align = 'start',
     triggerClass = 'btn-sm btn-ghost',
     triggerTestid,
+    triggerIcon,
     disabled = false,
     disabledReason,
   }: Props = $props();
@@ -87,8 +90,12 @@
       title={disabled ? disabledReason : undefined}
       {...attrs}
     >
-      {label}
-      <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
+      {#if triggerIcon}
+        <Icon name={triggerIcon} size={14} {label} />
+      {:else}
+        {label}
+        <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
+      {/if}
     </button>
   {/snippet}
   <div
