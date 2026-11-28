@@ -1404,7 +1404,9 @@ it is effective only while the deployment's `OP_FACES_ENABLED` is on, and the de
 While it is off the library's ingest stores each photo with no face branch (the face ledger rows are
 `skipped`), no grouping or assignment job starts for it, and the people routes answer `409 faces_off` with a
 served sentence that says which switch is off (the grouping status, the forget of a person and a face crop
-keep answering). Nothing already found is removed by the switch alone.
+keep answering). `GET {L}/settings` serves `faces_available` (read only: whether the deployment runs face
+recognition at all), so the people screens can say why faces are off before any call. Nothing already found is
+removed by the switch alone.
 
 `POST .../library/people/purge` removes what recognition found, for this library only (another library's faces
 stay). It takes the body of the person forget (`dry_run`, `confirm_count`) and answers its shape

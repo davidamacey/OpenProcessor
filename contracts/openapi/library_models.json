@@ -11573,6 +11573,7 @@
             "calendar_store_descriptions": false,
             "face_regions_export": false,
             "face_regions_import": false,
+            "faces_available": true,
             "faces_enabled": true,
             "health_check_minutes": 60,
             "health_check_share": 0.05,
@@ -11621,6 +11622,12 @@
             "default": false,
             "description": "Read named face regions from files at ingest.",
             "title": "Face Regions Import",
+            "type": "boolean"
+          },
+          "faces_available": {
+            "default": true,
+            "description": "Whether the deployment runs face recognition at all (`OP_FACES_ENABLED`); read only. While false, `faces_enabled` has no effect and the people screens say so.",
+            "title": "Faces Available",
             "type": "boolean"
           },
           "faces_enabled": {
@@ -11784,6 +11791,7 @@
           "time_zone",
           "time_zone_options",
           "faces_enabled",
+          "faces_available",
           "quarantine",
           "quarantine_days",
           "face_regions_import",

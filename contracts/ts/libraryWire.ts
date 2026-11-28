@@ -1307,6 +1307,7 @@ export interface LibrarySettings {
   time_zone: string | null;
   time_zone_options: string[];
   faces_enabled: boolean;
+  faces_available: boolean;
   quarantine: boolean;
   quarantine_days: number;
   face_regions_import: boolean;

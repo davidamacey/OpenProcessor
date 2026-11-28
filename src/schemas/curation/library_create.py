@@ -235,6 +235,7 @@ class LibrarySettings(LibraryResponse):
         time_zone='Europe/Lisbon',
         time_zone_options=['Europe/Lisbon', 'UTC'],
         faces_enabled=True,
+        faces_available=True,
         quarantine=False,
         quarantine_days=30,
         face_regions_import=False,
@@ -271,6 +272,11 @@ class LibrarySettings(LibraryResponse):
         default=True,
         description='Face detection and recognition for this library; effective only while the '
         'deployment switch is on.',
+    )
+    faces_available: bool = Field(
+        default=True,
+        description='Whether the deployment runs face recognition at all (`OP_FACES_ENABLED`); read only. '
+        'While false, `faces_enabled` has no effect and the people screens say so.',
     )
     quarantine: bool = Field(
         default=False,

@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
+from src.config.faces import faces_enabled
 from src.db.repos import (
     library_calendar as calendar_repo,
     library_events as events_repo,
@@ -233,6 +234,7 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         time_zone=values.time_zone,
         time_zone_options=time_zone_options(),
         faces_enabled=values.faces_enabled,
+        faces_available=faces_enabled(),
         quarantine=values.quarantine,
         quarantine_days=values.quarantine_days,
         face_regions_import=values.face_regions_import,
