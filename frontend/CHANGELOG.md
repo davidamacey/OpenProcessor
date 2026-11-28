@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bake-off: the list of previous runs stacks above the selected run's results below 768 px instead of squeezing both side by side.
 - Classes has a one-line description; the Privacy tab of Text on objects titles its section for what it sets and lists its two state lines as a labelled list.
 - Every button is at least 44 px wide on a touch screen (a one-word button such as Up, Add or Edit was 24-40 px); the Workspace view bar wraps on a phone when the AI labeling chip shows a loop status instead of scrolling the page sideways; a prompt pack's map rows wrap; cut provenance words have a tooltip.
 - Train: the page's Refresh and the cohorts' Refresh both carry the refresh icon and say what they refresh ("Refresh page", "Refresh counts"); Past runs shows its "0 / 0" count only when there are runs.
