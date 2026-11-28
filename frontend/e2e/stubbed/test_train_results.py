@@ -125,7 +125,7 @@ def test_finished_run_results_render(stub, page, app_url):
     label = page.get_by_test_id('run-label').first
     label.wait_for(timeout=ACTION_TIMEOUT_MS)
     # The start time is the label; the run id is the tooltip, with a copy button.
-    assert '2026-09-24' in label.inner_text() and JOB_ID not in label.inner_text()
+    assert 'Sep 24, 2026' in label.inner_text() and JOB_ID not in label.inner_text()
     assert label.get_attribute('title') == JOB_ID
     assert JOB_ID in (page.get_by_test_id('run-copy-id').first.get_attribute('title') or '')
 
