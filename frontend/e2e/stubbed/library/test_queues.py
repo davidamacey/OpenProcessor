@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
-from running_stub import hold_reads, serve_running
+from running_stub import COUNT_LABELS, hold_reads, serve_running
 from stub_data import LIBRARY_URL
 
 
@@ -32,6 +32,9 @@ def test_one_row_per_served_queue_and_the_served_sentence(stub, page, app_url, v
         page.get_by_text('A pause holds the queue for every library on this server.')
     ).to_be_visible()
     expect(page.get_by_test_id('queue-row').first).to_contain_text('Library work')
+    first = data.queues[0]['counts']
+    for key, word in COUNT_LABELS.items():
+        expect(page.get_by_test_id('queue-row').first).to_contain_text(f'{word} {first[key]}')
     expect(page.get_by_test_id('failed-job')).to_have_count(len(data.failed))
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     stub.assert_fail_closed()

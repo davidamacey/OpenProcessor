@@ -17,7 +17,9 @@ const entry = (id: string, state: string, over: Record<string, unknown> = {}) =>
   label: `Label ${id}`,
   sends: `Sends ${id}.`,
   state,
+  state_label: `State of ${state}`,
   scope: 'deployment',
+  scope_label: 'Everywhere served',
   setting: 'OP_X',
   where_to_change: `Change ${id} in the file.`,
   ...over,
@@ -40,6 +42,22 @@ describe('OutboundList', () => {
     expect(el.textContent).toContain('Sends a.');
     expect(el.textContent).toContain('Change b in the file.');
     expect(el.textContent).toContain('Nothing else leaves this host.');
+  });
+
+  it('writes the state and the scope with the words the server serves', async () => {
+    getOutbound.mockResolvedValue({
+      entries: [entry('a', 'on'), entry('c', 'not_configured')],
+      sentence: 'Nothing else leaves this host.',
+    });
+    const el = mountUi(OutboundList);
+    await settle();
+    const rows = [...el.querySelectorAll('[data-testid="outbound-entry"]')].map(
+      (r) => r.textContent!,
+    );
+    expect(rows[0]).toContain('State of on');
+    expect(rows[1]).toContain('State of not_configured');
+    expect(rows[0]).toContain('Everywhere served');
+    expect(rows[0]).not.toContain('This whole server');
   });
 
   it('shows the served failure', async () => {

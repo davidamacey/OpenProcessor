@@ -34,15 +34,6 @@
     off: 'success',
     not_configured: 'neutral',
   };
-  const WORD: Record<string, string> = {
-    on: 'On',
-    off: 'Off',
-    not_configured: 'Not set up',
-  };
-  const SCOPE: Record<string, string> = {
-    library: 'This library',
-    deployment: 'This whole server',
-  };
 
   onMount(() => {
     void load();
@@ -80,8 +71,8 @@
         <li class="flex flex-col gap-1 p-4" data-testid="outbound-entry">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="text-title font-semibold text-fg-1">{e.label}</h2>
-            <Badge tone={TONE[e.state] ?? 'neutral'}>{WORD[e.state] ?? e.state}</Badge>
-            <span class="text-meta text-fg-3">{SCOPE[e.scope] ?? e.scope}</span>
+            <Badge tone={TONE[e.state] ?? 'neutral'}>{e.state_label}</Badge>
+            <span class="text-meta text-fg-3">{e.scope_label}</span>
           </div>
           <p class="text-body text-fg-2">{e.sends}</p>
           <p class="text-meta text-fg-3">{e.where_to_change}</p>

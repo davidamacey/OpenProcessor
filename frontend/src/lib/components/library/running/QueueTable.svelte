@@ -38,13 +38,6 @@
   import { toastStore } from '$stores/toast.svelte';
   import StageRunDialog from './StageRunDialog.svelte';
 
-  const STATE_WORD: Record<string, string> = {
-    queued: 'Waiting',
-    running: 'Running',
-    paused: 'Paused',
-    failed: 'Failed',
-  };
-
   let queues = $state<Queues | null>(null);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -198,7 +191,7 @@
               <span class="flex flex-wrap gap-x-4 gap-y-1 text-body tabular-nums">
                 {#each Object.entries(q.counts) as [name, n] (name)}
                   <span class="text-fg-2">
-                    {STATE_WORD[name] ?? name}
+                    {queues?.count_labels[name] ?? name}
                     {formatCount(n)}
                   </span>
                 {/each}

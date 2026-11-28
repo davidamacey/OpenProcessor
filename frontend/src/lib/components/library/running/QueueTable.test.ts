@@ -49,6 +49,12 @@ const queues = (over: Record<string, unknown> = {}) => ({
       n_all: 48000,
     },
   ],
+  count_labels: {
+    queued: 'Lined up',
+    running: 'In progress',
+    paused: 'On hold',
+    failed: 'Gave up',
+  },
   sentence: 'Pausing a queue holds it for every library on this server.',
   ...over,
 });
@@ -77,6 +83,17 @@ describe('QueueTable', () => {
     expect(el.querySelectorAll('[data-testid="queue-row"]').length).toBe(2);
     expect(el.textContent).toContain('Pausing a queue holds it for every library');
     expect(el.textContent).toContain('Library work');
+  });
+
+  it('writes each count with the word the server serves for its key', async () => {
+    const el = mountUi(QueueTable);
+    await settle();
+    const first = el.querySelector('[data-testid="queue-row"]')!.textContent!;
+    expect(first).toMatch(/Lined up\s*3/);
+    expect(first).toMatch(/In progress\s*1/);
+    expect(first).toMatch(/Gave up\s*2/);
+    expect(first).not.toContain('Waiting');
+    expect(first).not.toContain('Failed');
   });
 
   it('pauses a queue and Undo resumes it', async () => {
