@@ -79,7 +79,7 @@ describe('the Exclude entries', () => {
 describe('the excluded banner and the info panel section', () => {
   const rules = [
     { rule_id: 'r1', level: 'hide', reason_label: 'Ana' },
-    { rule_id: 'r2', level: 'block', reason_label: 'Dated 1 to 30 June' },
+    { rule_id: 'r2', level: 'block', reason_label: 'Dated June 1 to June 30' },
   ];
 
   it('draw nothing for a photo no rule covers', () => {
@@ -94,7 +94,7 @@ describe('the excluded banner and the info panel section', () => {
       '/p/holiday/library/exclusions/r1',
     );
     const many = mountUi(ExcludedBanner, { photo: photo(rules) });
-    expect(many.textContent).toContain('Ana (hide); Dated 1 to 30 June (block)');
+    expect(many.textContent).toContain('Ana (hide); Dated June 1 to June 30 (block)');
     expect(many.querySelector('a')?.getAttribute('href')).toBe(
       '/p/holiday/library/exclusions',
     );
@@ -103,7 +103,7 @@ describe('the excluded banner and the info panel section', () => {
   it('list each rule with its served level word in the info panel', async () => {
     const section = mountUi(ExcludedInfo, { photo: photo(rules) });
     const links = [...section.querySelectorAll('li a')].map((a) => a.textContent);
-    expect(links).toEqual(['Ana', 'Dated 1 to 30 June']);
+    expect(links).toEqual(['Ana', 'Dated June 1 to June 30']);
     await vi.waitFor(() => expect(section.textContent).toContain('Barred'));
   });
 });

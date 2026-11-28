@@ -20,7 +20,6 @@ cascade then removes its row) or waits and finds the rule gone.
 
 from __future__ import annotations
 
-import calendar
 import datetime as dt
 import json
 import uuid
@@ -59,6 +58,7 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.records import lock_label_operation_status, save_label_operation
 from src.db.session import project_tx
+from src.domain.date_words import annual_words, day_words
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
@@ -84,7 +84,6 @@ from src.services.library.exclusion_holiday import holiday_subject
 from src.services.library.exclusion_identity import identity_note
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
 from src.services.library.people.listing import face_thumbnail_url
-from src.services.library.timeline import bucket_label
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
 
@@ -198,13 +197,13 @@ def _served(
 
 
 def _day(value: str) -> str:
-    return bucket_label(value[:10])
+    return day_words(dt.date.fromisoformat(value[:10]))
 
 
 def _annual_label(stored: Mapping[str, Any]) -> str:
     if stored.get('holiday') is not None:
         return str(stored['holiday'])
-    words = f'{stored["day"]} {calendar.month_name[int(stored["month"])]} every year'
+    words = f'{annual_words(int(stored["month"]), int(stored["day"]))} every year'
     span = int(stored.get('span_days', 0))
     return f'{words} and the {span} days after' if span else words
 

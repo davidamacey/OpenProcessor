@@ -21,7 +21,7 @@ const photo = {
   favourite: false,
   pick: 'none',
   badges: [],
-  alt: 'Photo of 1 June 2024',
+  alt: 'Photo of June 1, 2024',
 };
 const tileProps = {
   photo,

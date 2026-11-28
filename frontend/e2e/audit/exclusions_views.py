@@ -65,7 +65,7 @@ def build() -> list[Any]:
 
     covered = [
         {'rule_id': 'rule-001', 'level': 'hide', 'reason_label': 'Ana'},
-        {'rule_id': 'rule-003', 'level': 'block', 'reason_label': '1 June 2019 to 30 June 2019'},
+        {'rule_id': 'rule-003', 'level': 'block', 'reason_label': 'June 1, 2019 to June 30, 2019'},
     ]
     return [
         View(
