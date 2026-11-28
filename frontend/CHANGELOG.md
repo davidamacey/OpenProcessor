@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The library sidebar counts the photos the grid shows (near-copies in a stack count once), and a Favourites or Albums entry with nothing in it shows no "0" badge.
 - The project switcher's button no longer repeats the kind chip beside the Library | Workspace switch from md up, so a long breadcrumb leaves room for the project name; the button's accessible name still says the kind ("Workspace default, switch project"), and the chip stays on a phone, where the switch is in the menu.
 - A long breadcrumb no longer squeezes the top bar's project switcher below the 24 px touch target: the switcher keeps at least 6rem and, past two crumbs, the earlier ones collapse into one "Earlier breadcrumb items" menu (an ellipsis button, `Menu` with `triggerIcon`) so the parent and the current page stay whole. The ellipsis button carries its name and a tooltip on the button itself, and a crumb cut short shows its whole name as a tooltip.
 - Every other fixed-height box that scrolls and holds nothing to tab to (JSON and prompt dumps, ingest and bake-off failure lists, the delete report, the shortcut confirm list) is a named, focusable `ScrollRegion`; a scan test keeps a bare scrolling `<pre>` out.
