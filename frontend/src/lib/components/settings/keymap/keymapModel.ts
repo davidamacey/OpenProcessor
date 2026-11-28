@@ -44,3 +44,33 @@ export function groupLabel(groupId: string): string {
   const words = groupId.replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/**
+ * The one help line of a group: the served description of its members, when they all say the
+ * same thing. Members that differ show their own line on their own row instead.
+ */
+export function groupHelp(groupId: string): string {
+  const lines = new Set(groupMembers(groupId).map((a) => a.description));
+  const [only] = [...lines];
+  return lines.size === 1 && only ? only : '';
+}
+
+/** The groups the search leaves, in served order (`matches` is the card's term filter). */
+export function visibleGroups(matches: (...texts: string[]) => boolean): string[] {
+  return namedGroups().filter((g) =>
+    matches(
+      groupLabel(g),
+      ...groupMembers(g).flatMap((a) => [a.label, contextLabel(a.context)]),
+    ),
+  );
+}
+
+/** The contexts that still have a row after the search, with those rows. */
+export function visibleContexts(matches: (...texts: string[]) => boolean) {
+  return keymapStore.document.contexts
+    .map((ctx) => ({
+      ctx,
+      rows: contextRowActions(ctx.id).filter((a) => matches(a.label, a.id, ctx.label)),
+    }))
+    .filter((c) => c.rows.length > 0);
+}

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Settings, Keyboard: a group heading names the act and where it applies (no longer repeated by its one row), a group on one page has no per-page list, the key chips of every table share one left edge, and a jump list links to each section.
 - A box that scrolls on its own (`ScrollRegion`, the `DataTable` frame) fades the edge that has more beyond it (`.scroll-cue-y`), and the readiness coverage table says how many classes it lists.
 - The class registry is a `DataTable`: at 430 px each class is one block (Validated, Items and the row menu all reachable, no sideways scroll); a zero Validated count is a neutral chip, not red; each row's menu is named for its class ("More actions for apple").
 - The info button of an id (`CopyId`) is named by the id it shows ("Show Model id: yolo…"), so a column of them reads as different buttons to a screen reader; its tooltip is unchanged.
