@@ -694,3 +694,84 @@ def test_st1_the_export_choice_probes_the_keywords_claims_and_edges_by_index(pla
         assert index in plan, f'{index} is not used:\n{plan}'
     for table in ('claims', 'membership_state', 'entity_state'):
         assert f'Seq Scan on {table}' not in plan, plan
+
+
+TREE_LINKS = 10_000
+
+
+@seeded('storage_tree_links')
+def _tree_links(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The links of a library's uploaded photos; the neighbour holds nine times as many, on other photo keys."""
+    n = TREE_LINKS if base == 0 else 9 * TREE_LINKS
+    conn.execute(
+        'INSERT INTO storage_tree_links (photo_key, project_id, link_path, template_rev) '
+        "SELECT %(base)s + g * 2, %(p)s, 'y/' || %(base)s || '/' || g || '.jpg', mod(g, 5) FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': n},
+    )
+
+
+def test_t1_the_holders_of_a_list_of_paths_use_the_unique_path_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    paths = [f'y/0/{g}.jpg' for g in range(1, 200)]
+    plan = explain(
+        conn,
+        _named(links.HOLDERS_SQL).replace('ANY(%(paths)s)', 'ANY(%(paths)s::text[])'),
+        {**params, 'paths': paths},
+        project=params['p'],
+    )
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_stale_links_walk_the_unique_path_index_in_path_order(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.STALE_SQL),
+        {**params, 'rev': 1, 'after': '', 'n': 500},
+        project=params['p'],
+    )
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_links_count_reads_the_project_through_the_unique_path_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(conn, _named(links.LINKS_COUNT_SQL), {**params, 'rev': 1}, project=params['p'])
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_uploads_count_is_a_range_count_of_the_collated_storage_key_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.UPLOADS_COUNT_SQL),
+        {**params, 'low': links.UPLOADED_FROM, 'high': links.UPLOADED_BELOW},
+        project=params['p'],
+    )
+    assert 'ix_photos_storage_key_c' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_t1_the_next_uploaded_photos_walk_the_project_photo_index_and_probe_by_key(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.FACTS_SQL),
+        {**params, 'after': 0, 'n': 500, 'album': False, 'uploads': 'store/%'},
+        project=params['p'],
+    )
+    assert 'ix_photos_project_photo' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan

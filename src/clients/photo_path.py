@@ -73,6 +73,8 @@ LAND_READ_TIMEOUT_SECONDS = 600.0
 #: A RAW is hashed and read twice by ExifTool, so ``raw_preview`` takes fewer keys per call than
 #: ``MAX_ITEMS`` and waits as long as a fetch of objects.
 RAW_PREVIEW_BATCH = 64
+#: Links made or removed per call of ``link_originals`` (the front takes up to ``MAX_ITEMS``).
+LINK_BATCH = 500
 #: The `tracks` call reads one video; the front bounds the read by the base plus the per-gigabyte
 #: part times the size (``OP_EXIFTOOL_TRACKS_TIMEOUT_*``, at most four hours), and this client
 #: waits that long plus a margin.
@@ -97,6 +99,16 @@ class UnservablePathError(ValueError):
 
 class PhotoPathCallError(RuntimeError):
     """The front answered a call in a way this client cannot use (a refused or malformed call)."""
+
+
+class PhotoPathRefusedError(PhotoPathCallError):
+    """The front refused a call as a whole with a 409 and a code (``store_not_local``,
+    ``store_not_one_mount``): the store cannot do what the call asks, whatever is retried."""
+
+    def __init__(self, call: str, code: str, message: str) -> None:
+        super().__init__(f'photo-path {call} refused ({code}): {message}')
+        self.code = code
+        self.message = message
 
 
 class PhotoPathUnavailableError(RuntimeError):
@@ -525,6 +537,11 @@ class PhotoPathClient:
             raise PhotoPathUnavailableError(
                 f'photo-path {call}: {type(exc).__name__} {exc}'
             ) from exc
+        if response.status_code == httpx.codes.CONFLICT:
+            detail = response.json().get('detail', {})
+            raise PhotoPathRefusedError(
+                call, str(detail.get('error', 'conflict')), str(detail.get('message', ''))
+            )
         if response.status_code != httpx.codes.OK:
             raise PhotoPathCallError(
                 f'photo-path {call} answered {response.status_code}: {response.text[:200]}'
@@ -654,6 +671,39 @@ class PhotoPathClient:
             'originals_present', {'project_key': project_key}, 'keys', [rust_key(k) for k in keys]
         )
         return [_error_of(e, k) or bool(e['present']) for e, k in zip(entries, keys, strict=True)]
+
+    async def link_originals(
+        self, project_key: int, slug: str, links: Sequence[tuple[str, str]]
+    ) -> list[bool | PhotoPathError]:
+        """Hard-link kept originals into the project's readable tree: ``links`` are
+        ``(original key, path under the tree)``. ``True`` for a link made, ``False`` for one already
+        there with the original's inode; a path with another file at it is a :class:`PhotoPathError`
+        (``conflict``), never overwritten. Raises :class:`PhotoPathRefusedError` when the store is a
+        bucket or the tree is on another file system than the originals."""
+        entries = await self._results(
+            'link_originals',
+            {'project_key': project_key, 'slug': slug},
+            'links',
+            [{'key': rust_key(key), 'path': path} for key, path in links],
+            batch_size=LINK_BATCH,
+        )
+        return [
+            _error_of(e, k) or bool(e['linked']) for e, (k, _) in zip(entries, links, strict=True)
+        ]
+
+    async def remove_links(
+        self, project_key: int, slug: str, paths: Sequence[str]
+    ) -> list[bool | PhotoPathError]:
+        """Delete link files of the project's readable tree, and the folders they leave empty; ``False``
+        for a path with nothing at it. Only a regular file is removed, never an original."""
+        entries = await self._results(
+            'link_originals',
+            {'project_key': project_key, 'slug': slug},
+            'remove',
+            list(paths),
+            batch_size=LINK_BATCH,
+        )
+        return [_error_of(e, p) or bool(e['removed']) for e, p in zip(entries, paths, strict=True)]
 
     async def forget_originals(self, project_key: int, keys: Sequence[str] | None = None) -> int:
         """Remove kept originals; ``None`` removes every original of the project. Returns the count."""

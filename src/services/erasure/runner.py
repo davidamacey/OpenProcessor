@@ -40,7 +40,13 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.job_kinds import KINDS
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import erased_originals, erasure as repo, erasure_text, privacy_purges
+from src.db.repos import (
+    erased_originals,
+    erasure as repo,
+    erasure_text,
+    privacy_purges,
+    storage_tree_links,
+)
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
 from src.db.repos.items import item_keys_of_photos, lock_items
@@ -180,6 +186,7 @@ async def _erase_rows(
             ),
         )
     await lock_items(session, await item_keys_of_photos(session, keys))
+    links = files.link_entries(await storage_tree_links.paths_of(session, keys))
     rows = await repo.chunk_rows(session, project.id, keys)
     spaces = await repo.vector_spaces(session, project.id)
     await repo.delete_vectors(
@@ -200,7 +207,7 @@ async def _erase_rows(
         project_slug=project.slug,
         photo_sha256s=rows.photo_sha256s,
     )
-    return rows, entries
+    return rows, [*links, *entries]
 
 
 async def _photo_chunk(
