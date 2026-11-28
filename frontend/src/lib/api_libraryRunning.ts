@@ -15,16 +15,8 @@ import type {
 } from '$contracts/ts/libraryWire';
 import type { JobPage } from '$lib/types_jobs';
 
-const JSON_HEADERS = { 'content-type': 'application/json' };
-
 /** Findings per page of the health report and failed jobs per page of the jobs page. */
 export const RUNNING_PAGE_LIMIT = 50;
-
-function post(path: string, body?: unknown): RequestInit & { method: 'POST' } {
-  return body === undefined
-    ? { method: 'POST' }
-    : { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) };
-}
 
 /** `GET {L}/health_report`: the open findings, or (`closed`) the dismissed and resolved ones. */
 export function getHealthReport(
@@ -41,7 +33,9 @@ export function getHealthReport(
 
 /** `POST {L}/health_report/run`: starts the check now; answers its job. */
 export function runHealthCheck(): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(`${scoped()}/library/health_report/run`, post(''));
+  return apiFetch<JobRefWire>(`${scoped()}/library/health_report/run`, {
+    method: 'POST',
+  });
 }
 
 /** `POST {L}/health_report/{finding_id}/dismiss`: hides a finding, or (`dismissed: false`) shows
@@ -52,7 +46,7 @@ export function setFindingDismissed(
 ): Promise<HealthReport> {
   return apiFetch<HealthReport>(
     `${scoped()}/library/health_report/${encodeURIComponent(findingId)}/dismiss`,
-    post('', { dismissed }),
+    { method: 'POST', body: JSON.stringify({ dismissed }) },
   );
 }
 
@@ -63,10 +57,10 @@ export function getQueues(signal?: AbortSignal): Promise<Queues> {
 
 /** `POST {L}/queues/{queue}/pause` and `/resume`: hold or release a queue for every library. */
 export function setQueuePaused(queue: string, paused: boolean): Promise<Queues> {
-  return apiFetch<Queues>(
-    `${scoped()}/library/queues/${encodeURIComponent(queue)}/${paused ? 'pause' : 'resume'}`,
-    post(''),
-  );
+  const name = encodeURIComponent(queue);
+  return paused
+    ? apiFetch<Queues>(`${scoped()}/library/queues/${name}/pause`, { method: 'POST' })
+    : apiFetch<Queues>(`${scoped()}/library/queues/${name}/resume`, { method: 'POST' });
 }
 
 /** `POST {L}/queues/{queue}/clear_failed`: removes this library's failed jobs of the queue,
@@ -74,7 +68,7 @@ export function setQueuePaused(queue: string, paused: boolean): Promise<Queues> 
 export function clearFailedJobs(queue: string, confirmCount: number): Promise<Queues> {
   return apiFetch<Queues>(
     `${scoped()}/library/queues/${encodeURIComponent(queue)}/clear_failed`,
-    post('', { confirm_count: confirmCount }),
+    { method: 'POST', body: JSON.stringify({ confirm_count: confirmCount }) },
   );
 }
 
@@ -92,17 +86,16 @@ export function getFailedJobs(
 
 /** `POST /jobs/{job_id}/retry`: a failed job again, as a new job. */
 export function retryJob(jobId: string): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(
-    `${scoped()}/jobs/${encodeURIComponent(jobId)}/retry`,
-    post(''),
-  );
+  return apiFetch<JobRefWire>(`${scoped()}/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST',
+  });
 }
 
 /** `POST {L}/stages/{stage}/run`: a stage again for the photos that miss it, or for all. */
 export function runStage(stage: string, body: StageRunRequest): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(
     `${scoped()}/library/stages/${encodeURIComponent(stage)}/run`,
-    post('', body),
+    { method: 'POST', body: JSON.stringify(body) },
   );
 }
 
@@ -113,7 +106,9 @@ export function getStatistics(signal?: AbortSignal): Promise<LibraryStatistics> 
 
 /** `POST {L}/statistics/refresh`: computes the snapshot again; answers its job. */
 export function refreshStatistics(): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(`${scoped()}/library/statistics/refresh`, post(''));
+  return apiFetch<JobRefWire>(`${scoped()}/library/statistics/refresh`, {
+    method: 'POST',
+  });
 }
 
 /** `GET {L}/outbound`: every place the product can send data off this host, and its state. */
