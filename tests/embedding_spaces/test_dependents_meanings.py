@@ -24,7 +24,11 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def start_job(_s: Any, kind: str, *_a: Any, **_k: Any) -> None:
         calls.append(kind)
 
+    async def reseed(_s: Any, _project: Any, _primary: Any) -> None:
+        calls.append('reseed_near_dup_cut')
+
     monkeypatch.setattr(dependents, 'start_job', start_job)
+    monkeypatch.setattr(dependents, '_reseed_near_dup_cut', reseed)
     return calls
 
 
@@ -45,6 +49,7 @@ async def test_a_frame_flip_queues_the_meanings_build(
     )
     assert queued == ['near_dup_score', 'library_meanings_build']
     assert seen == [(project, None)]
+    assert started == ['reseed_near_dup_cut', 'near_dup_score']
 
 
 @pytest.mark.asyncio
@@ -88,3 +93,4 @@ async def test_an_item_flip_does_not_touch_meanings(
     await dependents.queue_dependents(
         cast('Any', None), uuid.uuid4(), _primary(Target.ITEM), requested_by='t'
     )
+    assert 'reseed_near_dup_cut' not in started
