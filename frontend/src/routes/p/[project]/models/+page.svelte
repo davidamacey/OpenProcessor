@@ -189,46 +189,46 @@
         <li class="rounded-md border border-line bg-surface-1 p-4">
           <div class="mb-2 flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2
-                  class="min-w-0 break-words text-title font-semibold text-white"
-                  title={m.friendly_name}
-                >
-                  {m.friendly_name}
-                </h2>
-                <span
-                  class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {pill(
-                    m,
-                  ).className}"
-                  title={pill(m).title}
-                  data-testid="model-status-pill"
-                >
-                  {pill(m).label}
-                </span>
-                <CopyId
-                  what="Model id"
-                  value="{m.name}{m.version ? ` (v${m.version})` : ''}"
-                />
-              </div>
-            </div>
-            <span
-              class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
-              title="Service kind"
-            >
-              {m.kind}
-            </span>
-            {#if m.kind === 'vlm' && m.active}
-              <!-- Served: this registered endpoint is the project's active one. -->
-              <span
-                class="rounded border border-success-line bg-success-soft px-2 py-0.5 text-caption text-success-text"
-                data-testid="model-vlm-active"
-                title={m.active_in?.length
-                  ? `Active in ${m.active_in.join(', ')}`
-                  : 'Active'}
+              <h2
+                class="min-w-0 break-words text-title font-semibold text-white"
+                title={m.friendly_name}
               >
-                active
+                {m.friendly_name}
+              </h2>
+              <CopyId
+                what="Model id"
+                value="{m.name}{m.version ? ` (v${m.version})` : ''}"
+              />
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <span
+                class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {pill(
+                  m,
+                ).className}"
+                title={pill(m).title}
+                data-testid="model-status-pill"
+              >
+                {pill(m).label}
               </span>
-            {/if}
+              <span
+                class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
+                title="Service kind"
+              >
+                {m.kind}
+              </span>
+              {#if m.kind === 'vlm' && m.active}
+                <!-- Served: this registered endpoint is the project's active one. -->
+                <span
+                  class="rounded border border-success-line bg-success-soft px-2 py-0.5 text-caption text-success-text"
+                  data-testid="model-vlm-active"
+                  title={m.active_in?.length
+                    ? `Active in ${m.active_in.join(', ')}`
+                    : 'Active'}
+                >
+                  active
+                </span>
+              {/if}
+            </div>
           </div>
 
           <p class="mb-3 text-body text-fg-2">{m.role}</p>
@@ -298,7 +298,7 @@
               {m.next_step}
               {#if m.next_step_path}
                 <a
-                  class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                  class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                   href={resolve(projectHref(m.next_step_path as ProjectSubPath))}
                   data-testid="model-next-step-link">Open Models and VLM</a
                 >
@@ -315,7 +315,7 @@
           {#if m.kind === 'vlm' && vlmAvailability.available === true}
             <p class="mt-3 text-meta">
               <a
-                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                 href={resolve(projectHref('/settings/models'))}
                 data-testid="model-vlm-manage">Manage in Models and VLM settings</a
               >

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The model cards keep the status, kind and active chips together on the right of the card's title instead of wrapping under it on a phone; the links in a card are 44 px tall on a touch screen.
 - The dashboard's Class balance legend shows a colour swatch beside each number range ("500 or more", "20 to 499", "under 20") instead of colour words, and is left out when the card has no bars; the Clusters card no longer stretches to the height of the Data quality card beside it.
 - Keyboard settings names the arrow keys ("Left arrow", "Shift+Up arrow") in the key chips and in the names of their buttons instead of printing a glyph, and its search box has a visible label.
 - A config field with no default no longer prints a "default: —" line under it (the region profile, open-vocab and VLM endpoint forms); a range alone still shows.
