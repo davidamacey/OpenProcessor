@@ -75,6 +75,7 @@ on what it was measured, and every result that matters has a reproduce command.
 |---|---|
 | [OpenProcessor_Spatial_Memory_Photogrammetry_Research_README.md](OpenProcessor_Spatial_Memory_Photogrammetry_Research_README.md) | Discovering same-place photo groups, photogrammetry and a dated spatial timeline (issue #348, no milestone; the plan is `docs/design/v070_rebuild/09f_research_spatial_attributes.md`). Not implemented. |
 | [import_takeout_immich.md](import_takeout_immich.md) | Chapter 9 note RN9c: which fields a Google Photos Takeout export and an Immich v3.4.2 library carry (time, zone, albums, favourite, archived, description, location, people), the JSON-to-photo matching rules, the Immich API calls in order, and what an import leaves out. |
+| [decoders_and_linear_light.md](decoders_and_linear_light.md) | Chapter 9 note RN9b: the decoder, version, licence and system library for AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG and Insta360 `.insp` in the Rust engine; resampling stored renditions in linear light (method, CPU twin, measured error against a float64 reference). |
 
 ## Related material elsewhere
 
