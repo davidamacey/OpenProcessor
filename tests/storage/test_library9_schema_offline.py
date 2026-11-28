@@ -301,6 +301,16 @@ def test_the_foreign_keys_of_the_new_tables_cascade_or_set_null_as_planned() -> 
         )
 
 
+def test_the_upgrade_seeds_the_pin_claim_kind_and_the_downgrade_removes_it() -> None:
+    sql = upgrade_sql()
+    insert = sql[sql.index('INSERT INTO claim_kinds') :].split(';')[0]
+    for kind in plan.CLAIM_KINDS:
+        assert f"'{kind}', 'entity', 'entity', false, false" in insert
+    row = re.search(r'DELETE FROM claim_kinds WHERE kind IN \(([^)]*)\);', downgrade_sql())
+    assert row
+    assert tuple(re.findall(r"'([^']*)'", row.group(1))) == plan.CLAIM_KINDS
+
+
 def test_the_downgrade_undoes_every_change_and_restores_the_old_lists_not_valid() -> None:
     sql = downgrade_sql()
     assert re.findall(r'^DROP TABLE (\w+);', sql, flags=re.M) == list(reversed(plan.CREATION_ORDER))
