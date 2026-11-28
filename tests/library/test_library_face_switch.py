@@ -566,3 +566,71 @@ async def test_the_dataset_import_of_a_workspace_is_unchanged(
         service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
     assert getattr(service, 'recipe', None) is None
     assert seen == []
+
+
+# --- the people stage and the assignment job obey the switch ---------------------------------------------
+
+
+def _stage_session() -> Any:
+    async def run_sync(_fn: Any) -> bool:
+        return False  # the stage's queue is not held
+
+    return SimpleNamespace(run_sync=run_sync)
+
+
+@pytest.mark.asyncio
+async def test_run_for_missing_on_the_people_stage_is_refused_while_faces_are_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.schemas.curation.library_running import StageRunRequest
+    from src.services.library import stage_runs
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, face_switch, OFF)
+    monkeypatch.setattr(stage_runs, 'project_tx', _no_tx)
+    started: list[str] = []
+
+    async def start(_session: Any, kind: str, *_a: Any, **_k: Any) -> Any:
+        started.append(kind)
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=5)))
+
+    monkeypatch.setattr(stage_runs, 'start_job', start)
+    with pytest.raises(RequestRejectedError) as refused:
+        await stage_runs.run_stage(
+            _stage_session(), PROJECT, 'people', StageRunRequest(scope='missing')
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail['error'] == 'faces_off'
+    assert refused.value.detail['message'] == words.FACES_OFF_LIBRARY
+    assert started == []  # nothing was started
+    # another stage does not read the face switch
+    await stage_runs.run_stage(
+        _stage_session(), PROJECT, 'places', StageRunRequest(scope='missing')
+    )
+    assert started == ['library_places']
+
+
+@pytest.mark.asyncio
+async def test_the_assign_job_of_a_library_that_is_off_places_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.face_identity import assignment
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+
+    @asynccontextmanager
+    async def bound(_ctx: Any) -> AsyncIterator[uuid.UUID]:
+        yield PROJECT
+
+    async def read(_project: Any) -> settings.LibraryValues:
+        return OFF
+
+    async def never(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('the pending photos of a library that is off are not read')
+
+    monkeypatch.setattr(assignment, 'bound_job_project', bound)
+    monkeypatch.setattr(face_switch, 'library_values', read)
+    monkeypatch.setattr(assignment.repo, 'pending_photos', never)
+    ctx = SimpleNamespace(cancelled=lambda: False, session=never)
+    totals = await assignment.run_assign_job(ctx)  # type: ignore[arg-type]
+    assert totals == {'photos': 0, 'faces': 0, 'accepted': 0, 'questioned': 0, 'skipped': 0}
