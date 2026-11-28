@@ -55243,6 +55243,7 @@
             ],
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
+            "title": "GPS track",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
@@ -55317,6 +55318,11 @@
             "title": "Start Utc",
             "type": "string"
           },
+          "title": {
+            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "title": "Title",
+            "type": "string"
+          },
           "track_id": {
             "title": "Track Id",
             "type": "string"
@@ -55336,6 +55342,7 @@
         },
         "required": [
           "track_id",
+          "title",
           "source_kind",
           "device",
           "file_name",
@@ -55368,6 +55375,7 @@
             "n_points": 2400,
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
+            "title": "GPS track",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
@@ -55414,6 +55422,11 @@
             "title": "Start Utc",
             "type": "string"
           },
+          "title": {
+            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "title": "Title",
+            "type": "string"
+          },
           "track_id": {
             "title": "Track Id",
             "type": "string"
@@ -55433,6 +55446,7 @@
         },
         "required": [
           "track_id",
+          "title",
           "source_kind",
           "device",
           "file_name",
@@ -55631,6 +55645,7 @@
                 "n_points": 2400,
                 "source_kind": "gpx",
                 "start_utc": "2019-06-14T08:00:00Z",
+                "title": "GPS track",
                 "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
               }
             ]
