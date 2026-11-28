@@ -13,8 +13,9 @@ from pydantic import ValidationError
 from src.db.queries.library_filter import FAMILIES, PENDING, LibraryScope, filter_rule, known_fields
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_DEPTH, RuleError
-from src.schemas.curation.library_organise import LibraryFilter
+from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
 from src.services.library import query, timeline
+from src.services.library.annotations import selection_scope
 
 
 SCOPE = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
@@ -108,6 +109,31 @@ async def test_the_scope_of_a_list_resolves_what_its_rule_names(
     assert list(seen['rules']) == [json.loads(rule)]
     seen.clear()
     await timeline.scope_for(None, uuid.uuid4(), LibraryFilterSpec())  # type: ignore[arg-type]
+    assert list(seen['rules']) == []
+
+
+@pytest.mark.asyncio
+async def test_the_scope_of_a_bulk_selection_resolves_what_its_rule_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake(_session: Any, _project: Any, **kw: Any) -> Any:
+        seen.update(kw)
+        return SENTINEL
+
+    monkeypatch.setattr(query, 'library_scope', fake)
+    rule = _rule(
+        'any',
+        {'field': 'class_name', 'op': 'contains_any', 'value': ['car']},
+        {'field': 'person', 'op': 'contains_any', 'value': [str(uuid.uuid4())]},
+    )
+    selection = LibrarySelection(filter=LibraryFilter(rule=rule))
+    scope = await selection_scope(None, uuid.uuid4(), selection)  # type: ignore[arg-type]
+    assert scope is SENTINEL
+    assert list(seen['rules']) == [json.loads(rule)]
+    seen.clear()
+    await selection_scope(None, uuid.uuid4(), LibrarySelection(image_ids=['a']))  # type: ignore[arg-type]
     assert list(seen['rules']) == []
 
 
