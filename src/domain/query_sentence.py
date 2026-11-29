@@ -392,14 +392,11 @@ def _assemble(
     for chain in _chains(words, _fold_seconds(words, found, ctx), ctx):
         neg = _negator(words, chain, ctx)
         shapes, consumed = _shape(chain, negated=neg is not None)
-        if consumed:
-            for a, b in itertools.pairwise(chain):
-                if b.start - a.end == 1:
-                    used[a.end] = True
-            if neg is not None:
-                used[neg] = True
-        for shape, parts in shapes:
-            lo = neg if neg is not None and shape == 'rule_none' else parts[0].start
+        for k, (shape, parts) in enumerate(shapes):
+            joined = consumed and shape == 'one' and k > 0  # the second of ``Italy or France``
+            lo = parts[0].start - 1 if joined else parts[0].start
+            if neg is not None and shape == 'rule_none':
+                lo = neg
             while lo > 0 and words[lo - 1] in ctx.words.little and not claimed[lo - 1]:
                 lo -= 1
             hi = parts[-1].end
@@ -420,6 +417,14 @@ def _assemble(
                     used[p.start : p.end] = [True] * (p.end - p.start)
             for lo2, hi2 in extra:
                 used[lo2:hi2] = [True] * (hi2 - lo2)
+            if joined:
+                used[parts[0].start - 1] = True
+            elif consumed and shape != 'one':
+                for a, b in itertools.pairwise(parts):
+                    if b.start - a.end == 1:
+                        used[a.end] = True
+                if neg is not None:
+                    used[neg] = True
     left = [t for i, t in first_of_word(tokens) if not used[i] and words[i] not in ctx.words.little]
     return Parsed(tuple(chips), tuple(t.typed for t in left))
 

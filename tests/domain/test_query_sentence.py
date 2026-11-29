@@ -362,7 +362,18 @@ def test_a_removed_rule_chip_puts_all_its_words_back():
     chip_id = parsed('cats or dogs').chips[0].chip_id
     r = parsed('cats or dogs', drop=[chip_id])
     assert r.chips == ()
-    assert r.words == ('cats', 'dogs')
+    assert r.words == ('cats', 'or', 'dogs')  # the connector is a word too, never lost
+
+
+def test_a_removed_not_or_or_chip_keeps_its_connecting_word():
+    rule = parsed('not pizza').chips[0].chip_id
+    assert parsed('not pizza', drop=[rule]).words == ('not', 'pizza')
+    anyone = parsed('Anna or Ben').chips[0].chip_id
+    assert parsed('Anna or Ben', drop=[anyone]).words == ('Anna', 'or', 'Ben')
+    r = parsed('Italy or France', drop=['place:country:IT'])
+    assert shape(r) == [('place', 'place:country:FR')]
+    assert r.chips[0].typed == 'or France'
+    assert r.words == ('Italy',)
 
 
 # ------------------------------------------------------------------ albums, dates twice, plurals
@@ -508,6 +519,18 @@ def test_dateparser_time_of_day_and_the_future_are_refused(real_dates):
 # ------------------------------------------------------------------ the property
 
 
+def _accounted(text: str, r: qs.Parsed) -> None:
+    """Every word of ``text`` but the little ones is in a chip's typed words or in the leftover words,
+    ``or``, ``not`` and ``without`` included."""
+    bag = [t.word for chip in r.chips for t in qs.split(chip.typed)]
+    bag += [t.word for t in qs.split(' '.join(r.words))]
+    for token in qs.split(text):
+        if token.word in WORDS.little:
+            continue
+        assert token.word in bag, (text, token.word, r)
+        bag.remove(token.word)
+
+
 def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
     pool = [
         *WORDS.little,
@@ -521,13 +544,6 @@ def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
         words = [rng.choice(pool) for _ in range(rng.randint(1, 14))]
         text = ' '.join(words)
         r = parsed(text)
-        taken: list[str] = []
+        _accounted(text, r)
         for chip in r.chips:
-            taken += [t.word for t in qs.split(chip.typed)]
-        accounted = [*taken, *(t.word for t in qs.split(' '.join(r.words)))]
-        bag = list(accounted)
-        for token in qs.split(text):
-            if token.word in WORDS.little or token.word in WORDS.any_words | WORDS.none_words:
-                continue
-            assert token.word in bag, (text, token.word, r)
-            bag.remove(token.word)
+            _accounted(text, parsed(text, drop=[chip.chip_id]))
