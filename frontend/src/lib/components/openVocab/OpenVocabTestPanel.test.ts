@@ -82,6 +82,15 @@ async function runOnCrop(): Promise<void> {
 }
 
 describe('OpenVocabTestPanel', () => {
+  it('lists the targets to test by number and words, not as #0', () => {
+    render();
+    const options = [...(q('ov-test-target') as HTMLSelectElement).options].map((o) =>
+      o.textContent?.trim(),
+    );
+    expect(options[0]).toMatch(/^Target 1: /);
+    expect(options.join(' ')).not.toContain('#0');
+  });
+
   it('cannot run without a crop id', () => {
     render();
     expect((q('ov-test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBe(

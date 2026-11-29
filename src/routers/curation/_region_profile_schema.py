@@ -118,7 +118,7 @@ _HELP: dict[str, str] = {
     ),
     'text_vote_window_s': 'Seconds between two photos of one object, for the capture_window basis.',
     'text_vote_min_frames': 'Photos with a reading a group needs before it votes.',
-    'region_class_name': 'Registry class the region boxes are exported as.',
+    'region_class_name': 'The class the region boxes are exported as.',
 }
 
 
