@@ -3,7 +3,7 @@
  * name and the served caveat word for word; a failed or unavailable look-up shows the served
  * sentence; it can be asked again and never offers to save.
  */
-import { flushSync } from 'svelte';
+import { flushSync, mount as mountSvelte, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LookUpAnswer } from '$contracts/ts/libraryWire';
 import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
@@ -88,6 +88,51 @@ describe('LookUpPanel', () => {
     await settle();
     expect(document.body.textContent).toContain('The model is not on this host.');
     expect(api.getLookUp).not.toHaveBeenCalled();
+  });
+
+  it('ends in an error with a retry when the job is still running after the bounded poll', async () => {
+    api.getLookUp.mockResolvedValue(answer({ state: 'running', answer: null }));
+    mount();
+    await settle(200_000);
+    expect(document.querySelector('[data-testid=lookup-busy]')).toBeNull();
+    expect(document.body.textContent).toContain('The look-up did not finish');
+    const reads = api.getLookUp.mock.calls.length;
+    expect(reads).toBeLessThanOrEqual(180);
+    api.getLookUp.mockResolvedValueOnce(answer());
+    [...document.querySelectorAll('button')]
+      .find((b) => /retry/i.test(b.textContent ?? ''))!
+      .click();
+    await settle();
+    expect(api.startLookUp).toHaveBeenCalledTimes(2);
+    expect(text('lookup-answer')).toContain('red-billed gull');
+  });
+
+  it('says the look-up did not finish, not that it did not start, when a read fails', async () => {
+    api.getLookUp.mockRejectedValueOnce(new Error('The server is busy.'));
+    mount();
+    await settle();
+    expect(document.body.textContent).toContain('The look-up did not finish');
+    expect(document.body.textContent).not.toContain('did not start');
+    expect(document.body.textContent).toContain('The server is busy.');
+  });
+
+  it('stops reading when the panel closes', async () => {
+    api.getLookUp.mockResolvedValue(answer({ state: 'running', answer: null }));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const view = mountSvelte(LookUpPanel, {
+      target,
+      props: { imageId: 'p1', onclose: vi.fn() },
+    });
+    flushSync();
+    await settle(2500);
+    const reads = api.getLookUp.mock.calls.length;
+    const signal = api.getLookUp.mock.calls[0][2] as AbortSignal;
+    await unmount(view);
+    target.remove();
+    await settle(10_000);
+    expect(signal.aborted).toBe(true);
+    expect(api.getLookUp.mock.calls.length).toBe(reads);
   });
 
   it('never offers to save the answer', async () => {
