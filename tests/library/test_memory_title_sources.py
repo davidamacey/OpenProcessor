@@ -35,7 +35,7 @@ def candidate(kind: str = 'event', **facts: Any) -> Candidate:
         DAY,
         DAY + dt.timedelta(days=2),
         30,
-        {'month': 5, 'year': 2024, 'days': 3, **facts},
+        {'day': 3, 'month': 5, 'year': 2024, 'days': 3, **facts},
     )
 
 
@@ -168,7 +168,7 @@ def test_off_is_the_default_and_never_calls_a_model(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(titles, 'active_labeler', must_not_be_asked)
     c = candidate('event')
-    assert title_of(c, facts_of(c)) == ('May 2024', 'template')
+    assert title_of(c, facts_of(c)) == ('May 3, 2024', 'template')
     # even with a sheet in hand, only the setting allows the call
     t = facts_of(c, hosted=True)
     off = TitleFacts(t.facts, t.variant, t.event_kind, t.templates, t.language, 'off', t.sheet)
@@ -180,7 +180,7 @@ def test_hosted_without_a_sheet_or_without_an_endpoint_gives_the_table(
 ) -> None:
     c = candidate('event')
     with_labeler(monkeypatch, None)
-    assert title_of(c, facts_of(c, hosted=True)) == ('May 2024', 'template')
+    assert title_of(c, facts_of(c, hosted=True)) == ('May 3, 2024', 'template')
     labeler = Labeler(GOOD)
     with_labeler(monkeypatch, labeler)
     t = facts_of(c, hosted=True)
@@ -213,7 +213,7 @@ def test_a_failed_schema_check_or_a_failed_call_gives_the_table_after_one_retry(
     labeler = Labeler(bad, bad)
     with_labeler(monkeypatch, labeler)
     c = candidate('event')
-    assert title_of(c, facts_of(c, hosted=True)) == ('May 2024', 'template')
+    assert title_of(c, facts_of(c, hosted=True)) == ('May 3, 2024', 'template')
     assert len(labeler.calls) == 2
 
 

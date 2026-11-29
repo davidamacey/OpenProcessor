@@ -83,8 +83,10 @@ def midnight(day: dt.date) -> dt.datetime:
 
 
 def span_facts(start: dt.date, end: dt.date, place: str | None = None) -> dict[str, Any]:
-    """The facts every title can use: the month and year of the start, the days of the span, the place."""
+    """The facts every title can use: the day, month and year of the start, the days of the span, the
+    place. The day tells apart two events of one month that have no place."""
     out: dict[str, Any] = {
+        'day': start.day,
         'month': start.month,
         'year': start.year,
         'days': (end - start).days + 1,

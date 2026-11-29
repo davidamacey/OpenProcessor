@@ -23,7 +23,7 @@ import { runAct } from '$lib/library/libraryActs';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import { toastStore } from '$stores/toast.svelte';
 
-const NO_COUNTS: CullingCounts = { pick: 0, reject: 0, none: 0 };
+const NO_COUNTS: CullingCounts = { pick: 0, reject: 0, none: 0, capped: false };
 
 export class CullingStore {
   status = $state<'loading' | 'ready' | 'failed'>('loading');

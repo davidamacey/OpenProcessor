@@ -141,13 +141,14 @@
         <Icon name="arrow-left" size={16} />All smart albums
       </a>
       <a
-        class="btn"
+        class="btn btn-primary"
         href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
         data-testid="edit-rule"
       >
-        Edit rule
+        <Icon name="pencil" size={16} />Edit rule
       </a>
       <Button
+        variant="danger"
         icon="trash"
         onclick={() => (deleting = true)}
         data-testid="delete-smart-album"

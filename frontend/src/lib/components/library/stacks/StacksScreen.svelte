@@ -58,13 +58,18 @@
   <StacksTabs current="stacks" />
 
   {#if list.status === 'loading'}
-    <div class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="stacks-loading">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <div class="flex flex-col gap-2">
-          <Skeleton block class="aspect-square w-full" />
-          <Skeleton lines={2} class="w-24" />
-        </div>
-      {/each}
+    <div class="@container">
+      <div
+        class="grid grid-cols-2 gap-4 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5"
+        data-testid="stacks-loading"
+      >
+        {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
+          <div class="flex flex-col gap-2">
+            <Skeleton block class="aspect-square w-full" />
+            <Skeleton lines={2} class="w-24" />
+          </div>
+        {/each}
+      </div>
     </div>
   {:else if list.status === 'failed'}
     <ErrorState
@@ -87,35 +92,40 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <ul class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="stack-cards">
-      {#each list.items as s (s.group_id)}
-        <li>
-          <a
-            href={resolve(
-              libraryHref(`/library/stacks/${encodeURIComponent(s.group_id)}`) as '/',
-            )}
-            class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
-            data-testid="stack-card"
-          >
-            <span class="block overflow-hidden rounded-card bg-surface-2">
-              <img
-                src={resolveApiUrl(s.top.thumbnail_url)}
-                alt={s.top.alt}
-                loading="lazy"
-                class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
-              />
-            </span>
-            <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
-              <Icon name="layers-2" size={14} />
-              {plural(s.size, 'photo')}
-            </span>
-            {#if s.top_source === 'human'}
-              <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>
-            {/if}
-          </a>
-        </li>
-      {/each}
-    </ul>
+    <div class="@container">
+      <ul
+        class="grid grid-cols-2 gap-4 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5"
+        data-testid="stack-cards"
+      >
+        {#each list.items as s (s.group_id)}
+          <li>
+            <a
+              href={resolve(
+                libraryHref(`/library/stacks/${encodeURIComponent(s.group_id)}`) as '/',
+              )}
+              class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
+              data-testid="stack-card"
+            >
+              <span class="block overflow-hidden rounded-card bg-surface-2">
+                <img
+                  src={resolveApiUrl(s.top.thumbnail_url)}
+                  alt={s.top.alt}
+                  loading="lazy"
+                  class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
+                />
+              </span>
+              <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
+                <Icon name="layers-2" size={14} />
+                {plural(s.size, 'photo')}
+              </span>
+              {#if s.top_source === 'human'}
+                <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>
+              {/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </div>
     {#if list.nextCursor}
       <div class="mt-4 flex justify-center">
         <Button

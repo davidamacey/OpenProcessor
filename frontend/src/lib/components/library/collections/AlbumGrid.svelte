@@ -22,10 +22,14 @@
   let error = $state<unknown>(null);
   let albums = $state.raw<Album[]>([]);
   let creating = $state(false);
-  // Favourites always exists, so "no albums of your own" is when it is the only card. The
-  // empty state then offers the one primary act; the header offers it otherwise.
-  const empty = $derived(
-    status === 'ready' && albums.every((a) => a.kind === 'favourites'),
+  // Favourites is served as an album, so a library with none of its own still has one card. The
+  // empty state (and its one primary act) is only for a list with no card at all; otherwise the
+  // header offers New album and a line under the cards says Favourites is all there is so far.
+  const noAlbums = $derived(status === 'ready' && albums.length === 0);
+  const onlyFavourites = $derived(
+    status === 'ready' &&
+      albums.length > 0 &&
+      albums.every((a) => a.kind === 'favourites'),
   );
 
   async function load(signal?: AbortSignal): Promise<void> {
@@ -72,7 +76,7 @@
     description="Collections you make by hand. Photos stay in the library when they leave an album."
   >
     {#snippet actions()}
-      {#if !empty}
+      {#if !noAlbums}
         <Button
           variant="primary"
           icon="plus"
@@ -104,20 +108,23 @@
         {/each}
       </CollectionGrid>
     {/if}
-    {#if empty}
-      <div class={albums.length > 0 ? 'mt-6' : ''}>
-        <EmptyState
-          icon="album"
-          title={albums.length > 0 ? 'You have not made an album yet' : 'No albums yet'}
-          description="Make an album to gather photos from different days in one place."
-        >
-          {#snippet action()}
-            <Button variant="primary" icon="plus" onclick={() => (creating = true)}>
-              New album
-            </Button>
-          {/snippet}
-        </EmptyState>
-      </div>
+    {#if onlyFavourites}
+      <p class="mt-6 text-body text-fg-2" data-testid="albums-only-favourites">
+        Favourites is your only album so far. Make an album to gather photos from
+        different days in one place.
+      </p>
+    {:else if noAlbums}
+      <EmptyState
+        icon="album"
+        title="No albums yet"
+        description="Make an album to gather photos from different days in one place."
+      >
+        {#snippet action()}
+          <Button variant="primary" icon="plus" onclick={() => (creating = true)}>
+            New album
+          </Button>
+        {/snippet}
+      </EmptyState>
     {/if}
   {/if}
 </PageShell>

@@ -308,6 +308,12 @@ def _subtitle(c: Candidate, days: int, templates: Mapping[str, object]) -> str |
     return plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None
 
 
+def made_reasons(c: Candidate, templates: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """Why a memory was made, as sentences. The photo count is not here: the answer states the one count
+    of the photos the memory holds now, so a second, build-time count cannot disagree with it."""
+    return (('Why', why_line(c.kind, templates)),)
+
+
 async def finish(
     d: Draft, *, loaded: LoadedSet | None, templates: Mapping[str, object], language: str
 ) -> MemoryPlan:
@@ -339,10 +345,7 @@ async def finish(
             templates=templates,
             language=language,
         ),
-        reasons=(
-            ('Why', why_line(c.kind, templates)),
-            ('Photos considered', str(c.n_eligible)),
-        ),
+        reasons=made_reasons(c, templates),
     )
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -54,6 +55,16 @@ PUT = CullingProfilePut(
     weights=DEFAULTS.weights.model_dump(),
     expected_revision=0,
 )
+
+
+# --- the counts of a page ------------------------------------------------------------------------
+
+
+def test_a_full_page_of_rejects_is_counted_as_at_least_that_many_when_more_follow() -> None:
+    page = [SimpleNamespace(suggest='reject') for _ in range(100)]
+    counts = culling.page_counts(page, more=True)  # type: ignore[arg-type]
+    assert (counts.pick, counts.reject, counts.capped) == (0, 100, True)
+    assert culling.page_counts(page[:3], more=False).capped is False  # type: ignore[arg-type]
 
 
 # --- the act that applies a suggestion -----------------------------------------------------------

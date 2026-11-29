@@ -132,7 +132,7 @@
   }
 </script>
 
-<PageShell data-testid="people-screen">
+<PageShell width="full" data-testid="people-screen">
   <PageHeader
     title="People"
     description={list.status === 'ready' && list.total > 0

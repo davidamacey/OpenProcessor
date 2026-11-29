@@ -401,8 +401,9 @@ def _change(
 
 TRACK = {
     'track_id': 'trk-1',
-    'title': 'GPS track',
+    'title': 'GPS track of December 25, 2024',
     'source_kind': 'gpx',
+    'source_label': 'GPX file',
     'device': 'Garmin Edge 530',
     'file_name': 'lisbon_walk.gpx',
     'start_utc': '2024-12-25T09:00:00Z',

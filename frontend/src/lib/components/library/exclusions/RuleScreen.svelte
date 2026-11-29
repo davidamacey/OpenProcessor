@@ -207,7 +207,7 @@
             onchange={(e) =>
               void change((r) => setRuleEnabled(r, e.currentTarget.checked))}
           />
-          The rule is on
+          Leave these photos out
         </label>
         <form
           class="flex flex-col gap-2"

@@ -124,6 +124,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A photo with no text read yet says where the progress is shown (Ingest). The memory preview has a "Play preview" button over its first frame. The person page has its "All people" link above the title and the review page's back link is a button.
 - Duplicates says what opening a group does.
 - On a screen wider than 1920 px the photo grids (Photos, a person, a thing, Search and every list built on them) stay inside the same capped column as their title instead of running to the screen's edge.
+- Library screens switch layout on the width of their pane, not of the window (Tailwind container queries): beside the 224 px sidebar a 768 px window leaves a 544 px pane, so a GPS track's map no longer shrinks to a 160 px column (the side panel goes under it), Stacks and Duplicates show three or four tiles instead of five 86 px squares, and Search keeps its facets in the Filters drawer until the pane is wide enough for a facet column.
+- The memory's start button is named by the words it shows ("Play preview"), as WCAG 2.5.3 (Label in Name) asks.
+- The photo viewer's information column sits beside the photo from 1024 px and opens as a drawer below that, so a tablet window is not half a photo.
+- Albums with only Favourites says so in a line under the cards and offers New album in the header, instead of an empty state that said "You have not made an album yet" under a card. The smart album page has Edit rule as its one primary (with an icon) and Delete in the danger style. The exclusions switch reads "Leave these photos out" on the list and on the rule page.
+- Library screens share one left edge inside the pane: a narrow page (a form, the exclusions list, settings) and a wide one (a photo grid) both start at the pane's left edge, so the title no longer jumps between neighbouring screens on a wide window; People uses the wide width for its grid.
+- On a phone the pinned header of a photo list is the count alone; the help sentence under it took three lines of a 640 px window.
+- The library's not-found page marks no sidebar entry current (every address under `/library/` belongs to Photos by prefix, so it highlighted Photos).
+- Search facets show the first five values of each field with "Show N more" (and "The 12 most common of 36" when the server cut the list), so the facet column is no longer 2,300 px tall; the search box placeholder fits a 360 px phone.
+- A track's chip says "GPX file" or "Video" as the server words it (the page no longer maps the source itself), the device chip is explained by a tooltip, and the title carries the track's day.
+- Culling counts a page with more behind it as at least that many ("100+ suggested rejects"), its first button says "Mark the suggestions" (it counts before it marks, as its tooltip says), and a card's reasons are separated; the suggestion grid follows the pane's width.
 
 ### Changed
 
