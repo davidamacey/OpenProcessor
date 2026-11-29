@@ -7,6 +7,7 @@ Each test is measured in a real browser at the widths the audit saw the fault.""
 from __future__ import annotations
 
 import pytest
+from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from test_ingest_policy import _stub_policy
@@ -129,3 +130,17 @@ def test_checkbox_rows_and_disclosures_are_finger_sized_on_a_phone(stub, page, a
         FINGER_PX,
     )
     assert small == []
+
+
+@at(1440)
+def test_the_chosen_object_row_says_it_is_pressed_inside_a_named_group(stub, page, app_url, width):
+    # the press audit pressed a row that the overlay box press had already selected and found
+    # "nothing visible"; the rows are one choice in a group, and the chosen one is pressed
+    Editor(stub).open(page, app_url)
+    group = page.get_by_role('group', name='Choose the object to edit')
+    rows = group.locator('[data-testid=object-list] li > button')
+    expect(rows.first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    rows.first.click()
+    expect(rows.first).to_have_attribute('aria-pressed', 'true')
+    pressed = group.locator('[data-testid=object-list] li > button[aria-pressed=true]')
+    expect(pressed).to_have_count(1)

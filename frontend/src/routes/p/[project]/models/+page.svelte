@@ -339,7 +339,7 @@
             <div class="mt-3 flex justify-end border-t border-line pt-3">
               <button
                 type="button"
-                class="rounded border px-2 py-1 text-meta transition {unloadButtonState(
+                class="rounded border px-2 py-1 text-meta transition touch:min-h-11 touch:min-w-11 {unloadButtonState(
                   m,
                 ) === 'force-required'
                   ? 'border-danger-line bg-danger-soft text-danger-text hover:bg-danger-soft'

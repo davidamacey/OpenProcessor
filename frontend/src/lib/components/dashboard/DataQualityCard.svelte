@@ -98,7 +98,7 @@
       data-testid="dq-open-duplicates"
       href={resolve(projectHref('/workspace?view=gallery&near_dup=collapsed'))}
     >
-      Open duplicates in the Gallery
+      Open duplicates in the Workspace
     </a>
   </div>
 </Card>
