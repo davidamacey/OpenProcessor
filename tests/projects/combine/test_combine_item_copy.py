@@ -172,7 +172,7 @@ def _capture(**extra: object) -> dict[str, object]:
         'heading_deg': 90.0, 'location_precision': 'exact', 'burst_id': None,
         'camera_serial': 'SN-0042', 'software': 'Editor 2', 'title': 'A title',
         'caption': 'Two\nlines', 'keywords_read': ['cat', 'dog'], 'gps_speed_mps': 3.5,
-        'gps_direction_ref': 'M', 'gps_datum': 'WGS-84', **extra,
+        'gps_direction_ref': 'M', 'gps_datum': 'WGS-84', 'projection': None, **extra,
     }  # fmt: skip
 
 
@@ -202,6 +202,12 @@ def test_a_stored_row_with_every_version_two_field_is_rebuilt_with_every_field()
     ) * 3
     assert dropped['camera_serial'] == 'SN-0042'
     assert dropped['keywords_read'] == ['cat', 'dog']
+
+
+def test_a_360_photos_projection_is_copied_with_its_capture_row() -> None:
+    kept = capture_of(_capture(projection='equirectangular'), 'drop', photo_key=44)
+    assert kept['projection'] == 'equirectangular'
+    assert capture_of(_capture(), 'store', photo_key=44)['projection'] is None
 
 
 def test_a_capture_row_without_a_position_has_none() -> None:

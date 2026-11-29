@@ -35,7 +35,10 @@ from src.domain.quicktime_time_rules import rule_for
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-PARSER_VERSION: Final = 'capture@3'
+PARSER_VERSION: Final = 'capture@4'
+
+#: The GPano tag of a 360 photo (https://exiftool.org/TagNames/XMP.html#GPano).
+PROJECTION_TAG: Final = 'XMP-GPano:ProjectionType'
 
 #: The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 #: specification calls BodySerialNumber; ExifTool names it ``SerialNumber``), then the maker-note
@@ -149,6 +152,7 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     XMP_HIERARCHY_TAG,
     *_CONTAINER_TAGS,
     *REGION_FLAG_TAGS,
+    PROJECTION_TAG,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
@@ -261,6 +265,16 @@ class CaptureMetadata:
     face_regions: Sequence[dict[str, Any]] = ()
     """The named face regions the file (or its sidecar) carried, as it states them against the
     stored image, before the EXIF orientation (:mod:`src.domain.capture_regions`)."""
+    projection: Literal['equirectangular'] | None = None
+    """``equirectangular`` when the file says it is a 360 photo (Google's GPano XMP ``ProjectionType``),
+    else ``None``."""
+
+
+def _projection(value: Any) -> Literal['equirectangular'] | None:
+    """The one projection the viewer shows; any other value (``cylindrical``, ``cubemap``) is not served."""
+    return (
+        'equirectangular' if isinstance(value, str) and value.strip() == 'equirectangular' else None
+    )
 
 
 _READABLE_SERIAL: Final = re.compile(r'[A-Za-z0-9._-]+')
@@ -736,6 +750,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         caption=_first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
         keywords_read=_keywords(wanted),
         face_regions=parse_regions(tags),
+        projection=_projection(tags.get(PROJECTION_TAG)),
     )
 
 
@@ -744,6 +759,7 @@ __all__ = [
     'FILE_ERROR_KEY',
     'OFFSET_SOURCE_LABELS',
     'PARSER_VERSION',
+    'PROJECTION_TAG',
     'SERIAL_TAGS',
     'SIDECAR_TAGS',
     'TIME_SOURCE_LABELS',
