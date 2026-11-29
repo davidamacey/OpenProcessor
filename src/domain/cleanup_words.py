@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from src.domain.cleanup import SkipReason
 
@@ -102,6 +102,22 @@ def merge_sentence(
     if n_skipped:
         head += f' {floor}{_stacks(n_skipped)} left as they are.'
     return head
+
+
+def undo_changed_sentence(names: Sequence[str], *, more: bool) -> str:
+    """The sentence of an undo of the merge when people changed stacks after it: what the merge wrote is
+    taken back, what they wrote since stays, and the stacks are named by a photo (``more``: the list is
+    cut)."""
+    listed = ', '.join(names) + (' and more' if more else '')
+    if len(names) == 1 and not more:
+        return (
+            'Everything the merge wrote is taken back. The stack of '
+            f'{listed} was changed after the merge; your later changes to it stay.'
+        )
+    return (
+        'Everything the merge wrote is taken back. These stacks were changed after the merge; '
+        f'your later changes to them stay: the stacks of {listed}.'
+    )
 
 
 def job_sentence() -> str:

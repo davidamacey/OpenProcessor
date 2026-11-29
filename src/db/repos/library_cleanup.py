@@ -33,6 +33,7 @@ from sqlalchemy import text
 
 from src.db.queries.totals import rows_in_budget
 from src.db.repos.library_statistics import FOLDER_PREFIX, UPLOADED_PREFIX
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -325,12 +326,36 @@ async def member_collections(
     return {k: frozenset(v) for k, v in out.items()}
 
 
+_CHANGED_AFTER = text(
+    'SELECT p.source_identifier, p.image_id FROM photos p WHERE p.project_id = :project '
+    "AND p.photo_key IN (SELECT c.photo_key FROM claims c WHERE c.op_id = :op AND c.kind <> 'withdraw' "
+    'AND c.photo_key IS NOT NULL) '
+    "AND EXISTS (SELECT 1 FROM claims l WHERE l.photo_key = p.photo_key AND l.actor_kind = 'human' "
+    "AND l.kind <> 'withdraw' AND l.op_id IS DISTINCT FROM :op "
+    'AND l.claim_id > (SELECT max(m.claim_id) FROM claims m WHERE m.op_id = :op '
+    'AND m.photo_key = p.photo_key) '
+    'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = l.claim_id)) '
+    'ORDER BY p.photo_key LIMIT :n'
+)
+
+
+async def changed_after(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, limit: int
+) -> list[str]:
+    """The names (file name, else the wire id) of up to ``limit`` photos the operation wrote about and a
+    person has written about since, by photo key: a live human claim of another operation newer than the
+    operation's last claim on the photo."""
+    rows = await session.execute(_CHANGED_AFTER, {'project': project, 'op': op_id, 'n': limit})
+    return [r.source_identifier or to_wire(r.image_id) for r in rows]
+
+
 __all__ = [
     'DuplicateRow',
     'Marks',
     'MergeGroup',
     'Totals',
     'category_totals',
+    'changed_after',
     'duplicate_files_page',
     'duplicate_files_totals',
     'groups_of_lineages',

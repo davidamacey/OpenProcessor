@@ -50,7 +50,12 @@ from src.domain import cleanup as rules, edited_copies as edit_rule
 from src.domain.claim_builders_entity import member_added
 from src.domain.claim_builders_library_meta import place_corrected, text_set
 from src.domain.claim_builders_library_photo import favourite_set, trashed
-from src.domain.cleanup_words import SKIP_LABELS, job_sentence, merge_sentence
+from src.domain.cleanup_words import (
+    SKIP_LABELS,
+    job_sentence,
+    merge_sentence,
+    undo_changed_sentence,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_tidy import (
@@ -518,6 +523,20 @@ async def run_merge_job(ctx: JobContext) -> dict[str, Any]:
     return {**tally.to_json(), 'complete': done}
 
 
+UNDO_NAMED = 5
+"""Stacks the undo's sentence names; a longer list ends "and more"."""
+
+
+async def changed_after_sentence(project: uuid.UUID, op_id: uuid.UUID) -> str | None:
+    """What the undo says when a person changed a merged stack after the merge, naming it; ``None`` when
+    no one did. The undo withdraws only the merge's own claims, so those later changes stay."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        names = await repo.changed_after(session, project, op_id, UNDO_NAMED + 1)
+    if not names:
+        return None
+    return undo_changed_sentence(names[:UNDO_NAMED], more=len(names) > UNDO_NAMED)
+
+
 def abandoned(row: LabelOperationRow, now: dt.datetime) -> bool:
     """A request's merge whose worker died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
     return (
@@ -545,6 +564,7 @@ __all__ = [
     'JOB_KIND',
     'MERGE_KIND',
     'abandoned',
+    'changed_after_sentence',
     'close_abandoned',
     'merge',
     'run_merge_job',

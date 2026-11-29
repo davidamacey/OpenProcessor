@@ -12,6 +12,7 @@ count (``ix_ingest_source_files_image`` and ``uq_photos_image_id``).
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import _library_query_seed as seed
@@ -214,6 +215,7 @@ async def test_every_merge_read_names_its_index(library) -> None:
             await repo.member_marks(session, project, keys)
             await repo.member_collections(session, project, keys)
             await repo.lock_group(session, project, groups[0].group_id)
+            await repo.changed_after(session, project, uuid.uuid4(), 6)
         finally:
             event.remove(Engine, 'before_cursor_execute', capture)
     expected = (
@@ -223,6 +225,7 @@ async def test_every_merge_read_names_its_index(library) -> None:
         ('marks of members', 'pk_photo_state|ix_photo_state_added'),
         ('albums and keywords of members', 'ix_membership_state_subject'),
         ('lock of a group', 'pk_near_dup_groups'),
+        ('stacks changed after the merge', 'uq_claims_op_subject|ix_claims_photo'),
     )
     assert len(captured) == len(expected)
     problems: list[str] = []
