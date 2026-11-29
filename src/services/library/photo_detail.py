@@ -259,6 +259,7 @@ async def read_photo_detail(
         session, project, photo_key, None if local is None else local.date()
     )
     prefix = project_api_base()
+    ocr = await reads.photo_text(session, project, photo_key)
     file_name = stored_file_name(base['source_identifier'], base['storage_key'])
     return PhotoDetail(
         image_id=image_id,
@@ -276,7 +277,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=PhotoText(
-            ocr=await reads.photo_text(session, project, photo_key),
+            ocr=ocr,
             available=await reads.text_read(session, photo_key),
         ),
         title=base['title'],
@@ -303,6 +304,7 @@ async def read_photo_detail(
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,
         excluded_by=await reasons_for_photo(session, project, photo_key),
+        has_text_lines=bool(ocr.strip()),
     )
 
 

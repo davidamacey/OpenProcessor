@@ -241,3 +241,27 @@ def test_a_plate_line_is_hidden_only_while_text_on_objects_is_off(pg_env: Any) -
     assert asyncio.run(_lines(project, photo, hide=False)) == ['OPEN', 'AB12 CDE', '555 0100']
     assert asyncio.run(_lines(project, photo, hide=True)) == ['OPEN', '555 0100']
     assert asyncio.run(_lines(project, photo, hide=False, cap=2)) == ['OPEN', 'AB12 CDE']
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_detail_says_whether_the_photo_has_text_lines(pg_env: Any) -> None:
+    import asyncio
+
+    import psycopg
+
+    from src.db.session import async_session_factory, project_tx
+    from src.services.library.photo_detail import read_photo_detail
+
+    project, photo = _db_world(pg_env)
+
+    async def has_lines() -> bool:
+        async with async_session_factory()() as session, project_tx(session, project):
+            detail = await read_photo_detail(session, project, 'store', photo)
+        assert detail is not None
+        return detail.has_text_lines
+
+    assert asyncio.run(has_lines()) is True
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM text_lines WHERE photo_key = %s', (photo,))
+    assert asyncio.run(has_lines()) is False
