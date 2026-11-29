@@ -29,8 +29,8 @@ READINESS: dict[str, Any] = {
             'count': 2,
             'link': {'section': 'export', 'query': None},
             'classes': [
-                {'class_name': 'bottle', 'count': 0},
-                {'class_name': 'book', 'count': 0},
+                {'class_name': 'bottle', 'display_name': 'Bottle', 'count': 0},
+                {'class_name': 'book', 'display_name': 'Book', 'count': 0},
             ],
         },
         {
@@ -40,7 +40,7 @@ READINESS: dict[str, Any] = {
             'message': '4 classes have under 500 checked examples.',
             'count': 4,
             'link': {'section': 'workspace', 'query': 'view=clusters'},
-            'classes': [{'class_name': 'car', 'count': 74}],
+            'classes': [{'class_name': 'car', 'display_name': 'Car', 'count': 74}],
         },
         {
             'id': 'machine_unchecked',
@@ -71,9 +71,17 @@ READINESS: dict[str, Any] = {
         },
     ],
     'coverage': [
-        {'class_name': 'car', 'validated': 74, 'machine_only': 10, 'detector_only': 412, 'test': 3},
+        {
+            'class_name': 'car',
+            'display_name': 'Car',
+            'validated': 74,
+            'machine_only': 10,
+            'detector_only': 412,
+            'test': 3,
+        },
         {
             'class_name': 'person',
+            'display_name': 'Person',
             'validated': 300,
             'machine_only': 0,
             'detector_only': 380,

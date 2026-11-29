@@ -31,7 +31,7 @@
       >
         <option value={null}>— pick source —</option>
         {#each allClasses.filter((c) => !c.deprecated) as c (c.id)}
-          <option value={c.id}>{c.name} ({c.validated_count ?? 0})</option>
+          <option value={c.id}>{c.display_name} ({c.validated_count ?? 0})</option>
         {/each}
       </select>
     </label>
@@ -44,7 +44,7 @@
       >
         <option value={null}>— pick target —</option>
         {#each allClasses.filter((c) => !c.deprecated && c.id !== m.mergeSourceId) as c (c.id)}
-          <option value={c.id}>{c.name} ({c.validated_count ?? 0})</option>
+          <option value={c.id}>{c.display_name} ({c.validated_count ?? 0})</option>
         {/each}
       </select>
     </label>
@@ -65,7 +65,8 @@
             : 'border-warn/40 bg-warn/10 text-warn-text'}"
         >
           Will relabel <strong>{m.mergePreview.would_relabel}</strong> crops from
-          <strong>{m.mergeSource.name}</strong> to <strong>{m.mergeTarget.name}</strong>
+          <strong>{m.mergeSource.display_name}</strong> to
+          <strong>{m.mergeTarget.display_name}</strong>
           {#if m.mergePreview.validations_carried_over > 0}
             <!-- 51b05d7: a merge keeps human validations. -->
             &middot; <strong>{m.mergePreview.validations_carried_over}</strong> human

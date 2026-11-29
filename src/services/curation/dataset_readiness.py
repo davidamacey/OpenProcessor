@@ -120,10 +120,14 @@ def _severity(value: str) -> ReadinessSeverity:
     return 'ok' if value == 'ok' else 'block' if value == 'block' else 'warn'
 
 
-def _from_preflight(check: PreflightCheck, check_id: str, link: ReadinessLink) -> ReadinessCheck:
+def _from_preflight(
+    check: PreflightCheck, check_id: str, link: ReadinessLink, f: ReadinessFacts
+) -> ReadinessCheck:
+    by_id = {i: name for name, i in f.class_ids.items()}
     rows = [
         ReadinessClassRow(
-            class_name=str(r['name']), count=int(r.get('validated', r.get('test_crops', 0)))
+            class_name=by_id[int(r['class_id'])],
+            count=int(r.get('validated', r.get('test_crops', 0))),
         )
         for r in (check.detail or {}).get('classes', [])
     ]
@@ -141,7 +145,7 @@ def _from_preflight(check: PreflightCheck, check_id: str, link: ReadinessLink) -
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
     ids = [f.class_ids[c.class_name] for c in f.coverage]
     check = class_balance_check(ids, f.exportable, names)
-    return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'))
+    return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'), f)
 
 
 def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
@@ -157,7 +161,7 @@ def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
         )
     ids = [f.class_ids[c.class_name] for c in f.coverage]
     test = {f.class_ids[c.class_name]: c.test for c in f.coverage}
-    return _from_preflight(test_holdout_check(ids, test, names), 'test_holdout', _link('export'))
+    return _from_preflight(test_holdout_check(ids, test, names), 'test_holdout', _link('export'), f)
 
 
 def _machine_labels(f: ReadinessFacts) -> ReadinessCheck:
@@ -170,7 +174,7 @@ def _machine_labels(f: ReadinessFacts) -> ReadinessCheck:
         key=lambda r: (-r.count, r.class_name),
     )
     total = sum(r.count for r in rows)
-    top = ', '.join(f'{r.class_name} {r.count:,}' for r in rows[:3])
+    top = ', '.join(f'{r.display_name} {r.count:,}' for r in rows[:3])
     return ReadinessCheck(
         id='machine_labels',
         label='Machine labels not checked',

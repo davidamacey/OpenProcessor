@@ -61,7 +61,7 @@
         {#if check.classes.length > 0}
           <p class="mt-0.5 text-meta text-fg-3 tabular-nums">
             {check.classes
-              .map((c) => `${c.class_name} ${c.count.toLocaleString()}`)
+              .map((c) => `${c.display_name} ${c.count.toLocaleString()}`)
               .join(' · ')}
           </p>
         {/if}

@@ -143,6 +143,11 @@ def test_preview_counts_over_stored_items_and_writes_nothing(
     assert (body['would_embed'], body['would_not_embed']) == (1, 3)  # only the first car: above 0.5
     by = {c['name']: (c['would_embed'], c['would_not_embed']) for c in body['by_class']}
     assert by == {'car': (1, 1), 'person': (0, 1), 'traffic light': (0, 1)}
+    assert {c['name']: c['display_name'] for c in body['by_class']} == {
+        'car': 'Car',
+        'person': 'Person',
+        'traffic light': 'Traffic light',
+    }
     assert body['estimated_vector_mb'] == pytest.approx(1 * 1024 * 4 / 1e6, abs=0.01)
     assert current().policies == stored_policies
 

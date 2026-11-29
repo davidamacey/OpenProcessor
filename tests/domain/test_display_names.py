@@ -34,6 +34,12 @@ def test_humanize_id(identifier: str, words: str) -> None:
 
 def test_a_class_keeps_its_id_and_gets_words() -> None:
     assert class_display_name('potted_plant') == 'Potted plant'
+    assert class_display_name('tv') == 'TV'
+
+
+@pytest.mark.parametrize('typed', ['Toyota Corolla', 'iPhone 15'])
+def test_a_class_a_person_named_with_capitals_is_shown_as_typed(typed: str) -> None:
+    assert class_display_name(typed) == typed
 
 
 def test_shipped_models_have_their_own_names_and_others_are_spelt_out() -> None:

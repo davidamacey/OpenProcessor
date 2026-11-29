@@ -127,7 +127,8 @@
               disabled={p.proposalBusyTerm === term.label}
               onclick={() => void p.mapFlaggedTermToClass(term)}
             >
-              Map to {classesStore.byId(row.fixedMapClassId)?.name ?? row.fixedMapClassId}
+              Map to {classesStore.byId(row.fixedMapClassId)?.display_name ??
+                row.fixedMapClassId}
             </button>
           {/if}
           {#if row.canPickMapTarget}
@@ -147,7 +148,7 @@
               >
                 <option value="">map to existing…</option>
                 {#each allClasses.filter((c) => !c.deprecated) as cls (cls.id)}
-                  <option value={cls.id}>{cls.name}</option>
+                  <option value={cls.id}>{cls.display_name}</option>
                 {/each}
               </select>
               <button

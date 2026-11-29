@@ -117,6 +117,7 @@ const CASES: [string, string[]][] = [
     'PolicyPreviewClass',
     keys<keyof T.PolicyPreviewClass>({
       name: true,
+      display_name: true,
       would_embed: true,
       would_not_embed: true,
     }),

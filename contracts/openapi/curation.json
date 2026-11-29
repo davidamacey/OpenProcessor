@@ -7092,6 +7092,12 @@
             "title": "Detector Only",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "machine_only": {
             "description": "A machine set the class (VLM, classifier), unchecked.",
             "title": "Machine Only",
@@ -7113,7 +7119,8 @@
           "validated",
           "machine_only",
           "detector_only",
-          "test"
+          "test",
+          "display_name"
         ],
         "title": "ClassCoverage",
         "type": "object"
@@ -38102,6 +38109,12 @@
       },
       "PolicyPreviewClass": {
         "properties": {
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "name": {
             "description": "The class NAME as stored / as the detector labels it.",
             "title": "Name",
@@ -38119,7 +38132,8 @@
         "required": [
           "name",
           "would_embed",
-          "would_not_embed"
+          "would_not_embed",
+          "display_name"
         ],
         "title": "PolicyPreviewClass",
         "type": "object"
@@ -41304,6 +41318,12 @@
             "title": "Count",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "precision": {
             "anyOf": [
               {
@@ -41319,7 +41339,8 @@
         },
         "required": [
           "class_name",
-          "count"
+          "count",
+          "display_name"
         ],
         "title": "ReadinessClassRow",
         "type": "object"

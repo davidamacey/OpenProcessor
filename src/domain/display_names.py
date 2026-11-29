@@ -112,8 +112,10 @@ def humanize_id(identifier: str) -> str:
 
 
 def class_display_name(class_name: str) -> str:
-    """The name a class is shown by; the class itself stays its `class_name`."""
-    return humanize_id(class_name)
+    """The name a class is shown by; the class itself stays its `class_name`. A name with a capital
+    letter was typed by a person ("Toyota Corolla") and is shown as typed; a lower-case id
+    (`dining_table`) is spelt out."""
+    return class_name if class_name != class_name.lower() else humanize_id(class_name)
 
 
 def model_display_name(model_id: str) -> str:

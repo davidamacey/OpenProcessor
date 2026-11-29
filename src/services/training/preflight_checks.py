@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from src.config import get_curation_config
 from src.config.env import env_str
+from src.domain.display_names import class_display_name
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
@@ -141,8 +142,9 @@ def augmentation_preset_error(augmentation: AugmentationSpec | None) -> str | No
 
 
 def _class_name(registry: Any, class_id: int) -> str:
+    """The name a message says for a class: its display name, never the id it is stored by."""
     entry = registry.get(class_id)
-    return entry.class_name if entry else f'class_{class_id}'
+    return class_display_name(entry.class_name) if entry else f'class_{class_id}'
 
 
 def class_balance_check(
