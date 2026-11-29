@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A table that scrolls up and down says how many of its rows are in view ("11 of 41 rows in view, scroll for the rest", then "All 41 rows"); the coverage table no longer carries its own "scroll for the rest" sentence.
 - The VLM state on the models settings page is the one served sentence (`VlmHealth.summary`), not fragments the page joined.
 - A VLM endpoint's editor says "Active in projects: Alpha, Beta" instead of one bare slug chip per project; the preset list heading names the kind ("All serving profiles") instead of "Documents"; the class picker tooltip no longer cites `trainable_gap`; the dataset import report says "Unlabelled".
 - The models page names what kind of service a card is in words (`kind_label`: "Model server") instead of `triton`, its status pill keeps the served capitalisation ("Not set up"), and its counters read "Requests served" and "Batches run".

@@ -134,3 +134,37 @@ def test_the_near_duplicates_route_is_the_404(stub, page, app_url):
     expect(page.get_by_role('heading', name='Page not found')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
+
+
+def test_a_coverage_table_that_scrolls_says_how_many_rows_are_in_view(stub, page, app_url):
+    many = {
+        **READINESS,
+        'coverage': [
+            {
+                'class_name': f'class_{i:02d}',
+                'display_name': f'Class {i:02d}',
+                'validated': i,
+                'machine_only': 0,
+                'detector_only': 0,
+                'test': 0,
+            }
+            for i in range(60)
+        ],
+    }
+    _serve(stub, many)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/p/default/quality/ready')
+    total = page.get_by_test_id('data-table-total')
+    expect(total).to_contain_text(' of 60 rows in view', timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('data-table').evaluate('el => { el.scrollTop = el.scrollHeight }')
+    expect(total).to_have_text('All 60 rows')
+
+
+def test_a_coverage_table_that_fits_prints_no_row_total(stub, page, app_url):
+    _serve(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/p/default/quality/ready')
+    expect(page.get_by_test_id('readiness-coverage').get_by_role('row')).to_have_count(
+        3, timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('data-table-total')).to_have_count(0)
