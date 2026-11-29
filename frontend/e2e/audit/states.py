@@ -1480,6 +1480,7 @@ def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
         page.wait_for_timeout(SETTLE_MS)
     if state.reveal is not None:
         state.reveal(page)
-    if state.name != 'loading':
+    # A state that holds a read forever (`loading`, `banner-loading`, `text-loading`) never goes idle.
+    if not state.name.endswith('loading'):
         page.wait_for_load_state('networkidle', timeout=STEP_TIMEOUT_MS)
     return stub

@@ -12,6 +12,9 @@ from collections.abc import Callable
 from typing import Any
 
 
+MD_WIDTH = 768  # Tailwind md: below it the viewer's toolbar buttons move into the More menu
+
+
 def build() -> list[Any]:
     states = importlib.import_module('states')
     State, View, load = states.State, states.View, states.load
@@ -75,15 +78,27 @@ def build() -> list[Any]:
     def person_menu(page: Any) -> None:
         press('person-menu', '[data-testid=person-menu-pin]')(page)
 
-    def text_on(page: Any) -> None:
-        press(
-            'viewer-text',
-            '[data-testid=text-layer], [data-testid=text-empty], '
-            '[data-testid=text-failed], [data-testid=text-loading]',
-        )(page)
+    def toolbar_act(page: Any, test_id: str, menu_item: str) -> None:
+        """The toolbar button, or on a phone (below md) the item of the More menu that holds it."""
+        if page.viewport_size['width'] < MD_WIDTH:
+            page.get_by_test_id('viewer-more').click()
+            page.get_by_role('menuitem', name=menu_item).click()
+        else:
+            page.get_by_test_id(test_id).click()
+
+    def text_on(shows: str = 'text-layer') -> Callable[[Any], None]:
+        def run(page: Any) -> None:
+            toolbar_act(page, 'viewer-text', 'Select text')
+            page.locator(f'[data-testid={shows}]').first.wait_for(state='visible', timeout=timeout)
+
+        return run
+
+    def start_drawing(page: Any) -> None:
+        toolbar_act(page, 'viewer-draw-face', 'Add a face')
+        page.locator('[data-testid=draw-face]').first.wait_for(state='visible', timeout=timeout)
 
     def draw_dialog(page: Any) -> None:
-        page.get_by_test_id('viewer-draw-face').click()
+        toolbar_act(page, 'viewer-draw-face', 'Add a face')
         page.get_by_test_id('draw-confirm').click()
         page.get_by_role('dialog', name='Who is this?').wait_for(state='visible', timeout=timeout)
 
@@ -97,6 +112,8 @@ def build() -> list[Any]:
         press('faces-off-purge', '[data-testid=purge-counts]')(page)
 
     off = '[data-testid=faces-off-acts]'
+    # The photo is loaded when its More menu can be opened (the text and face buttons are in it on a phone).
+    loaded = '[data-testid=viewer-more]:not([disabled]):not([aria-disabled=true])'
     banner = '[data-testid=review-banner]'
     tile = '[data-testid=person-tile]'
     people_states = (
@@ -126,9 +143,11 @@ def build() -> list[Any]:
         ),
         State('empty', serve(no_people=True), '[data-testid=empty-state]'),
         State('banner-link', serve(review={'review_person_id': 'person-000'}), banner),
-        State('faces-off', serve(faces_off='library'), off),
-        State('faces-off-server', serve(faces_off='server'), off),
-        State('faces-off-purge', serve(faces_off='library'), off, purge_dialog),
+        State('faces-off', serve(faces_off='library'), off, expects_failures=True),
+        State('faces-off-server', serve(faces_off='server'), off, expects_failures=True),
+        State(
+            'faces-off-purge', serve(faces_off='library'), off, purge_dialog, expects_failures=True
+        ),
         State(
             'faces-off-settings-unread',
             also(serve(faces_off='library'), hold(r'/library/settings$', fail=True)),
@@ -143,19 +162,19 @@ def build() -> list[Any]:
     )
     full_text = serve()
     text_states = (
-        State('photo', full_text, '[data-testid=viewer-text]'),
-        State('text-on', full_text, '[data-testid=viewer-text]', text_on),
+        State('photo', full_text, loaded),
+        State('text-on', full_text, loaded, text_on()),
         State(
             'text-loading',
             also(serve(), hold(r'/library/photos/[^/]+/text$', fail=False)),
-            '[data-testid=viewer-text]',
-            text_on,
+            loaded,
+            text_on('text-loading'),
         ),
         State(
             'text-failed',
             also(serve(), hold(r'/library/photos/[^/]+/text$', fail=True)),
-            '[data-testid=viewer-text]',
-            text_on,
+            loaded,
+            text_on('text-failed'),
             expects_failures=True,
         ),
         State(
@@ -166,22 +185,15 @@ def build() -> list[Any]:
                     'GET', r'/library/photos/[^/]+/text$', {'image_id': 'x', 'lines': []}
                 ),
             ),
-            '[data-testid=viewer-text]',
-            text_on,
+            loaded,
+            text_on('text-empty'),
         ),
     )
     draw_states = (
-        State(
-            'drawing',
-            serve(),
-            '[data-testid=viewer-draw-face]',
-            press('viewer-draw-face', '[data-testid=draw-face]'),
-        ),
-        State('who-is-this', serve(), '[data-testid=viewer-draw-face]', draw_dialog),
-        State(
-            'no-match-data', serve(no_vector=True), '[data-testid=viewer-draw-face]', draw_dialog
-        ),
-        State('refused', serve(refuse=True), '[data-testid=viewer-draw-face]', draw_chosen),
+        State('drawing', serve(), loaded, start_drawing),
+        State('who-is-this', serve(), loaded, draw_dialog),
+        State('no-match-data', serve(no_vector=True), loaded, draw_dialog),
+        State('refused', serve(refuse=True), loaded, draw_chosen, expects_failures=True),
     )
 
     def settings(stub: Any) -> None:
