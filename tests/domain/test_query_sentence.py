@@ -104,6 +104,13 @@ def vocabulary(**over: Any) -> qs.Vocabulary:
     return qs.Vocabulary(**(base | over))
 
 
+def album_vocabulary() -> qs.Vocabulary:
+    wedding = read('album', 'a-wed', 'Wedding', 4, album='a-wed')
+    return vocabulary(
+        names={**vocabulary().names, 'album': names('album', ('wedding', wedding))},
+    )
+
+
 def parsed(text: str, vocab: qs.Vocabulary | None = None, ctx: qs.Context = CTX, **kw: Any):
     return qs.parse(text, vocab or vocabulary(), ctx, **kw)
 
@@ -307,12 +314,38 @@ def test_not_and_without_make_a_none_rule():
 
 
 def test_or_over_a_part_no_rule_can_hold_is_not_built_and_the_words_stay():
-    r = parsed('dogs or Summer in Rome')  # an album has no rule field
-    assert [c.kind for c in r.chips] == ['class', 'album']
-    assert r.words == ('or',)
+    # an album has no rule field and a meaning is refused in a rule (a smart album's rules hold none)
+    r = parsed('dogs or Summer in Rome')
+    assert r.chips == ()
+    assert r.words == ('dogs', 'or', 'Summer', 'Rome')
     r = parsed('not Summer in Rome')
-    assert [c.kind for c in r.chips] == ['album']
-    assert r.words == ('not',)
+    assert r.chips == ()
+    assert r.words == ('not', 'Summer', 'Rome')
+
+
+def test_a_not_before_an_album_or_a_meaning_never_becomes_a_positive_chip():
+    r = parsed('Anna not in the Wedding album', album_vocabulary())
+    assert shape(r) == [('person', 'person:p-anna')]
+    assert r.words == ('not', 'Wedding', 'album')
+    r = parsed('not at the beach day')  # a meaning
+    assert r.chips == ()
+    assert r.words == ('not', 'beach', 'day')
+    r = parsed('wedding or pizza', album_vocabulary())  # an album or a keyword
+    assert r.chips == ()
+    assert r.words == ('wedding', 'or', 'pizza')
+
+
+def test_a_part_a_not_precedes_is_never_a_flat_chip():
+    cases = {
+        'Anna not in the Wedding album': 'album:a-wed',
+        'not pizza': 'keyword:pizza',
+        'not Italy': 'place:country:IT',
+        'Italy without Anna': 'person:p-anna',
+        'Anna without my Fuji': 'camera-make:fujifilm',
+    }
+    for text, negated in cases.items():
+        flat = [c.chip_id for c in parsed(text, album_vocabulary()).chips if c.kind != 'rule']
+        assert negated not in flat, text
 
 
 def test_every_rule_this_builds_is_one_the_rule_validator_takes():
@@ -322,7 +355,7 @@ def test_every_rule_this_builds_is_one_the_rule_validator_takes():
     for text in ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji'):
         for chip in parsed(text).chips:
             if chip.rule is not None:
-                validate_rule(chip.rule, rule_fields(), kind='saved_search')
+                validate_rule(chip.rule, rule_fields(), kind='smart_album')
 
 
 def test_a_removed_rule_chip_puts_all_its_words_back():

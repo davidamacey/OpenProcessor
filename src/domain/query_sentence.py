@@ -706,7 +706,8 @@ _RULE_FIELD = {
 
 def rule_of(match: str, parts: Sequence[Reading]) -> dict[str, Any] | None:
     """A ``library_rule/1`` that holds ``parts`` (any of them, or none of them), the values of one
-    field together; ``None`` when a part has no rule field (an album, a meaning)."""
+    field together; ``None`` when a part has no rule field: an album has none, and a meaning is
+    refused in a filter's rule (``filter_rule`` checks it as a smart album's rule)."""
     merged: dict[str, dict[str, Any]] = {}
     for part in parts:
         for name, value in part.terms.items():
@@ -807,15 +808,15 @@ def _negator(words: Sequence[str], chain: Sequence[Found], ctx: Context) -> int 
 
 def _shape(chain: Sequence[Found], *, negated: bool) -> tuple[list[tuple[str, list[Found]]], bool]:
     """The chips of a chain as (shape, parts), and whether the chain's ``or`` and ``not`` words are
-    taken. A chain no rule can hold (an album, a meaning inside an ``or`` or after ``not``) stays as
-    single chips and its little connecting words stay words."""
+    taken. A chain no rule can hold (an album, a meaning inside an ``or`` or after ``not``) gives no
+    chip at all: a flat chip would search the opposite of the sentence, so its words stay words."""
     readings = [f.reading for f in chain]
     kinds = {f.reading.chip_kind for f in chain}
     singles = [('one', [f]) for f in chain]
     if negated:
         if rule_of('none', readings):
             return [('rule_none', list(chain))], True
-        return singles, False
+        return [], False
     if len(chain) == 1:
         return singles, False
     if kinds == {'person'}:
@@ -824,7 +825,7 @@ def _shape(chain: Sequence[Found], *, negated: bool) -> tuple[list[tuple[str, li
         return singles, True
     if rule_of('any', readings):
         return [('rule_any', list(chain))], True
-    return singles, False
+    return [], False
 
 
 def _assemble(
