@@ -79,13 +79,18 @@ def _photos(n: int) -> str:
     return f'{n:,} photo' if n == 1 else f'{n:,} photos'
 
 
-def merge_sentence(*, dry_run: bool, n_stacks: int, n_trashed: int, n_skipped: int) -> str:
-    """The answer's sentence: what the merge would do (a dry run) or did."""
-    if n_stacks == 0:
+def merge_sentence(
+    *, dry_run: bool, n_stacks: int, n_trashed: int, n_skipped: int, at_least: bool = False
+) -> str:
+    """The answer's sentence: what the merge would do (a dry run) or did. ``at_least``: a dry run that
+    stopped at its cap, so every number is a floor."""
+    floor = 'At least ' if at_least else ''
+    if n_stacks == 0 and not at_least:
         head = 'There is nothing to merge.'
     elif dry_run:
         head = (
-            f'{_stacks(n_stacks)} keep their best photo; {_photos(n_trashed)} go to the trash. '
+            f'{floor}{_stacks(n_stacks)} keep their best photo; {floor.lower()}{_photos(n_trashed)} '
+            'go to the trash. '
             'The best photo of each stack takes the albums, keywords (also those read from the '
             'files), favourite, captions and place of the others, and one Undo takes it all back.'
         )
@@ -95,7 +100,7 @@ def merge_sentence(*, dry_run: bool, n_stacks: int, n_trashed: int, n_skipped: i
             'Undo takes it all back.'
         )
     if n_skipped:
-        head += f' {_stacks(n_skipped)} left as they are.'
+        head += f' {floor}{_stacks(n_skipped)} left as they are.'
     return head
 
 

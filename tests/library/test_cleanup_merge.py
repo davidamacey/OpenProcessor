@@ -129,6 +129,55 @@ def test_a_stack_holding_an_edit_and_its_original_is_skipped_whatever_its_reason
     assert merge._groups_with_edits([group, other], pairs) == {group.group_id}
 
 
+@pytest.mark.asyncio
+async def test_a_dry_run_over_all_stacks_stops_at_its_cap_and_says_at_least(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+
+    seen: list[Any] = []
+
+    async def pages(project: Any, lists: Any, params: Any, after: Any) -> Any:
+        for n in range(merge.DRY_RUN_PAGES + 3):
+            seen.append(n)
+            yield [], n
+
+    async def plans(session: Any, project: Any, lists: Any, groups: Any) -> list[Any]:
+        return [_plan(_m(1), _m(2))]
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def tx(session: Any, project: Any) -> Any:
+        yield
+
+    async def lists(session: Any, project: Any) -> Any:
+        return None
+
+    monkeypatch.setattr(merge, '_pages', pages)
+    monkeypatch.setattr(merge, '_plans', plans)
+    monkeypatch.setattr(merge, '_lists', lists)
+    monkeypatch.setattr(merge, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(merge, 'project_tx', tx)
+    answer = await merge.merge(
+        uuid.uuid4(), CleanupMergeRequest(all_near_copies=True, dry_run=True)
+    )
+    assert answer.capped is True
+    assert answer.n_stacks == merge.DRY_RUN_PAGES
+    assert len(seen) == merge.DRY_RUN_PAGES + 1
+    assert answer.sentence.startswith(f'At least {merge.DRY_RUN_PAGES} stacks keep')
+
+
+def test_an_uncapped_answer_says_its_counts_as_they_are() -> None:
+    answer = merge._Tally().result(dry_run=True, op_id=None, job_id=None)
+    assert answer.capped is False
+
+
 class _Ctx:
     """The parts of a job context ``run_merge_job`` reads."""
 

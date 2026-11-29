@@ -186,6 +186,10 @@ class CleanupMergeResult(LibraryOpResponse):
     n_stacks: int = Field(ge=0)
     n_trashed: int = Field(ge=0)
     n_skipped: int = Field(ge=0)
+    capped: bool = Field(
+        default=False,
+        description='A dry run over every stack stopped at its cap: the counts are "at least".',
+    )
     skipped: list[CleanupSkippedStack] = Field(
         max_length=MAX_SKIPPED_LISTED,
         description=f'The first {MAX_SKIPPED_LISTED} stacks left whole; `n_skipped` counts all.',

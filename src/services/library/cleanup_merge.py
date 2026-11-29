@@ -89,6 +89,9 @@ INLINE_MAX_STACKS = 200
 """Stacks merged inside the request; more run as the job."""
 PAGE = 200
 """Stacks read and planned together (one read of each kind per page)."""
+DRY_RUN_PAGES = 5
+"""Pages a dry run over every stack plans inside the request (1,000 stacks); past that it answers
+``capped`` and its counts are "at least" (the capped-count rule of ``domain.list_totals``)."""
 INLINE_DEADLINE_S = 300.0
 """The request's merge takes no further stack after this long; the rest is the person's next merge."""
 ABANDONED_AFTER = dt.timedelta(seconds=INLINE_DEADLINE_S + 60)
@@ -238,7 +241,9 @@ class _Tally:
             list(data['skipped']),
         )
 
-    def result(self, *, dry_run: bool, op_id: str | None, job_id: str | None) -> CleanupMergeResult:
+    def result(
+        self, *, dry_run: bool, op_id: str | None, job_id: str | None, capped: bool = False
+    ) -> CleanupMergeResult:
         return CleanupMergeResult(
             dry_run=dry_run,
             n_photos=self.n_photos,
@@ -248,6 +253,7 @@ class _Tally:
             n_stacks=self.n_stacks,
             n_trashed=self.n_trashed,
             n_skipped=self.n_skipped,
+            capped=capped,
             skipped=[
                 CleanupSkippedStack(
                     stack_id=s['stack_id'],
@@ -261,6 +267,7 @@ class _Tally:
                 n_stacks=self.n_stacks,
                 n_trashed=self.n_trashed,
                 n_skipped=self.n_skipped,
+                at_least=capped,
             ),
         )
 
@@ -353,10 +360,16 @@ async def _walk(
     after: Any = None,
     ctx: JobContext | None = None,
     deadline: float | None = None,
+    max_pages: int | None = None,
 ) -> bool:
     """Plan (and with ``op``, write) every asked stack from ``after``; ``False`` when a job was
-    cancelled, or the ``deadline`` (``time.monotonic``) passed, before the end."""
+    cancelled, the ``deadline`` (``time.monotonic``) passed, or a page past ``max_pages`` exists,
+    before the end."""
+    pages = 0
     async for groups, nxt in _pages(project, lists, params, after):
+        if max_pages is not None and pages >= max_pages:
+            return False
+        pages += 1
         async with async_session_factory()() as session, project_tx(session, project):
             plans = await _plans(session, project, lists, groups)
         for planned in plans:
@@ -417,8 +430,8 @@ async def merge(project: uuid.UUID, body: CleanupMergeRequest) -> CleanupMergeRe
         lists = await _lists(session, project)
     tally = _Tally()
     if body.dry_run:
-        await _walk(project, lists, params, tally, op=None)
-        return tally.result(dry_run=True, op_id=None, job_id=None)
+        done = await _walk(project, lists, params, tally, op=None, max_pages=DRY_RUN_PAGES)
+        return tally.result(dry_run=True, op_id=None, job_id=None, capped=not done)
     if await _too_many(project, lists, params):
         return await _start_job(project, params)
     async with async_session_factory()() as session, project_tx(session, project):
