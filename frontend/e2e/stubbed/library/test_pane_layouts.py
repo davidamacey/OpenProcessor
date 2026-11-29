@@ -8,7 +8,9 @@ tailwindcss.com/docs/responsive-design#container-queries)."""
 
 from __future__ import annotations
 
-from collections_stub import serve_duplicates
+import re
+
+from collections_stub import serve_collections, serve_duplicates
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stacks_stub import serve_stacks
@@ -86,3 +88,16 @@ def test_search_shows_its_facet_column_when_the_pane_is_wide(stub, page, app_url
     _open(page, app_url, f'{LIBRARY_URL}/search?q=beach', 'search-screen', DESKTOP)
     expect(page.get_by_role('complementary', name='Facets')).to_be_visible()
     expect(page.get_by_test_id('open-facets')).to_be_hidden()
+
+
+def test_on_a_phone_the_pinned_list_header_is_the_count_without_its_help_sentence(
+    stub, page, app_url
+):
+    # The header stays pinned above the photos; its sentence took three lines of a 740 px window.
+    serve_collections(stub)
+    _open(page, app_url, f'{LIBRARY_URL}/recent', 'photo-tile', {'width': 360, 'height': 740})
+    expect(page.get_by_role('heading', level=1)).to_have_text('Recently added')
+    expect(page.get_by_text('1,204 photos', exact=True)).to_be_visible()
+    expect(page.get_by_text(re.compile('Grouped by'))).to_have_count(0)
+    _open(page, app_url, f'{LIBRARY_URL}/recent', 'photo-tile', DESKTOP)
+    expect(page.get_by_text(re.compile('Grouped by'))).to_be_visible()

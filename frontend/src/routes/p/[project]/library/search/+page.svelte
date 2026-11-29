@@ -194,7 +194,7 @@
 <!-- The facet column and the Filters button follow the pane's width (a container query): beside
      the library sidebar a tablet pane is too narrow to hold the results and a facet column. -->
 <div
-  class="@container mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  class="@container flex h-full min-h-0 w-full max-w-page-wide flex-col"
   data-testid="search-screen"
 >
   <PageShell width="full" class="relative pb-0">

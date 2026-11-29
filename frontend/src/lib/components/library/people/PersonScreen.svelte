@@ -88,7 +88,7 @@
 </script>
 
 <div
-  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  class="flex h-full min-h-0 w-full max-w-page-wide flex-col"
   data-testid="person-screen"
 >
   <PageShell width="full" class="pb-0">
