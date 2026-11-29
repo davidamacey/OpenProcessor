@@ -89,6 +89,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_tidy',
     'src.schemas.curation.library_running',
     'src.schemas.curation.library_points',
+    'src.schemas.curation.library_understand',
 )
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')

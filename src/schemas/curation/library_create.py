@@ -64,6 +64,7 @@ RenderStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
 RenderEncoder = Literal['hardware', 'cpu']
 Transition = Literal['cut', 'dissolve']
 VlmTitles = Literal['off', 'hosted_text_only']
+QuestionsSetting = Literal['off', 'local', 'hosted_text_only']
 MeaningKind = Literal['theme', 'event_kind', 'utility', 'setting']
 MeaningsState = Literal['on', 'off']
 RebuildScope = Literal['incremental', 'full']
@@ -229,6 +230,8 @@ class LibrarySettings(LibraryResponse):
         holiday_subdivision=None,
         memories_enabled=True,
         vlm_titles='off',
+        questions='off',
+        lookup_available=False,
         calendar_store_descriptions=False,
         hide_low_quality=False,
         body_link=False,
@@ -259,6 +262,17 @@ class LibrarySettings(LibraryResponse):
     holiday_subdivision: str | None
     memories_enabled: bool
     vlm_titles: VlmTitles
+    questions: QuestionsSetting = Field(
+        default='off',
+        description='Whether a typed question may be put to the model: `off`; `local` (a model on this '
+        'host only); `hosted_text_only` (text only, with names and places replaced, to the active model '
+        'wherever it is). Words the parser did not recognise are sent as typed.',
+    )
+    lookup_available: bool = Field(
+        default=False,
+        description='Whether the active vision model runs on this host, so "What is this?" may send it a '
+        'picture; read only.',
+    )
     calendar_store_descriptions: bool
     hide_low_quality: bool
     body_link: bool
@@ -318,6 +332,7 @@ class LibrarySettingsPatch(LibraryWire):
     holiday_subdivision: str | None = Field(default=None, max_length=16)
     memories_enabled: bool | None = None
     vlm_titles: VlmTitles | None = None
+    questions: QuestionsSetting | None = None
     calendar_store_descriptions: bool | None = None
     hide_low_quality: bool | None = None
     body_link: bool | None = None

@@ -31051,9 +31051,11 @@
             "language_options": [
               "en"
             ],
+            "lookup_available": false,
             "memories_enabled": true,
             "quarantine": false,
             "quarantine_days": 30,
+            "questions": "off",
             "revision": 3,
             "storage_tree": false,
             "storage_tree_template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
@@ -31174,6 +31176,12 @@
             "title": "Language Options",
             "type": "array"
           },
+          "lookup_available": {
+            "default": false,
+            "description": "Whether the active vision model runs on this host, so \"What is this?\" may send it a picture; read only.",
+            "title": "Lookup Available",
+            "type": "boolean"
+          },
           "memories_enabled": {
             "title": "Memories Enabled",
             "type": "boolean"
@@ -31190,6 +31198,17 @@
             "minimum": 1.0,
             "title": "Quarantine Days",
             "type": "integer"
+          },
+          "questions": {
+            "default": "off",
+            "description": "Whether a typed question may be put to the model: `off`; `local` (a model on this host only); `hosted_text_only` (text only, with names and places replaced, to the active model wherever it is). Words the parser did not recognise are sent as typed.",
+            "enum": [
+              "off",
+              "local",
+              "hosted_text_only"
+            ],
+            "title": "Questions",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -31246,6 +31265,8 @@
           "holiday_subdivision",
           "memories_enabled",
           "vlm_titles",
+          "questions",
+          "lookup_available",
           "calendar_store_descriptions",
           "hide_low_quality",
           "body_link",
@@ -31455,6 +31476,22 @@
               }
             ],
             "title": "Quarantine Days"
+          },
+          "questions": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "local",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questions"
           },
           "storage_tree": {
             "anyOf": [
