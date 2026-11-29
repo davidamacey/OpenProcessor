@@ -30,6 +30,8 @@ def build() -> list[Any]:
             for pinned in kw.get('pinned', ()):
                 served.pinned.append(served.people.person(pinned).id)
             served.review.update(kw.get('review', {}))
+            if kw.get('faces_off'):
+                served.turn_faces_off(server=kw['faces_off'] == 'server')
             if kw.get('no_people'):
                 served.people.people.clear()
             if 'text' in kw:
@@ -91,6 +93,10 @@ def build() -> list[Any]:
         page.get_by_test_id('draw-save').click()
         page.get_by_test_id('draw-error').wait_for(state='visible', timeout=timeout)
 
+    def purge_dialog(page: Any) -> None:
+        press('faces-off-purge', '[data-testid=purge-counts]')(page)
+
+    off = '[data-testid=faces-off-acts]'
     banner = '[data-testid=review-banner]'
     tile = '[data-testid=person-tile]'
     people_states = (
@@ -119,6 +125,16 @@ def build() -> list[Any]:
             expects_failures=True,
         ),
         State('empty', serve(no_people=True), '[data-testid=empty-state]'),
+        State('banner-link', serve(review={'review_person_id': 'person-000'}), banner),
+        State('faces-off', serve(faces_off='library'), off),
+        State('faces-off-server', serve(faces_off='server'), off),
+        State('faces-off-purge', serve(faces_off='library'), off, purge_dialog),
+        State(
+            'faces-off-settings-unread',
+            also(serve(faces_off='library'), hold(r'/library/settings$', fail=True)),
+            '[data-testid=faces-off-unread]',
+            expects_failures=True,
+        ),
     )
     ana = f'{url}/people/person-000'
     person_states = (
@@ -172,6 +188,10 @@ def build() -> list[Any]:
         cal.serve_calendar(stub)
         data.serve_ranking(stub, 'off')
 
+    def settings_faces_off(stub: Any) -> None:
+        cal.serve_calendar(stub).settings['faces_enabled'] = False
+        data.serve_ranking(stub, 'off')
+
     people_sections = '[data-testid=setting-faces-enabled]'
     return [
         View('library-people-pinned', f'{url}/people', people_states),
@@ -181,6 +201,9 @@ def build() -> list[Any]:
         View(
             'library-settings-people',
             f'{url}/settings',
-            (State('full', settings, people_sections),),
+            (
+                State('full', settings, people_sections),
+                State('faces-off', settings_faces_off, '[data-testid=setting-faces-purge]'),
+            ),
         ),
     ]
