@@ -25,6 +25,7 @@ from src.schemas.curation.library_organise import (
     MAX_SELECTION_IDS,
     CountedPage,
     LibraryFilter,
+    LibraryOpResponse,
     LibraryResponse,
     LibrarySelection,
     LibraryWire,
@@ -37,6 +38,8 @@ from src.schemas.curation.library_rules import LibraryRule
 
 
 CleanupKind = Literal['duplicate_files', 'near_copies', 'utility', 'blurry', 'large_videos']
+CleanupSkipReason = Literal['locked', 'model_used', 'in_holdout', 'person_pick']
+MAX_SKIPPED_LISTED = 100
 ZipLocation = Literal['keep', 'coarse', 'drop']
 ImportSource = Literal['takeout', 'immich']
 ImportSubject = Literal['photo', 'album', 'person']
@@ -145,6 +148,48 @@ class CleanupMergeRequest(LibraryWire):
         if (self.stack_ids is None) == (not self.all_near_copies):
             raise ValueError('give stack_ids or all_near_copies, not both and not neither')
         return self
+
+
+class CleanupSkippedStack(LibraryResponse):
+    """A stack the merge leaves whole, and why."""
+
+    model_config = example(
+        stack_id=STACK_ID,
+        reason='person_pick',
+        reason_label='You marked a photo of this stack as a pick, so it is not merged.',
+    )
+
+    stack_id: str
+    reason: CleanupSkipReason
+    reason_label: str = Field(description='Served: why the stack is left as it is.')
+
+
+class CleanupMergeResult(LibraryOpResponse):
+    """The answer of ``POST {L}/cleanup/merge``: the stacks merged (or that a dry run would merge), the
+    photos that go to the trash, the stacks left whole with their reason, and the served sentence.
+    ``n_photos`` counts every photo changed (keepers and trashed); ``changes`` counts them by field."""
+
+    model_config = example(
+        dry_run=True,
+        n_photos=7,
+        changes={'trashed': 5, 'collections': 2},
+        op_id=None,
+        job_id=None,
+        n_stacks=2,
+        n_trashed=5,
+        n_skipped=1,
+        skipped=[sample(CleanupSkippedStack)],
+        sentence='2 stacks keep their best photo; 5 photos go to the trash.',
+    )
+
+    n_stacks: int = Field(ge=0)
+    n_trashed: int = Field(ge=0)
+    n_skipped: int = Field(ge=0)
+    skipped: list[CleanupSkippedStack] = Field(
+        max_length=MAX_SKIPPED_LISTED,
+        description=f'The first {MAX_SKIPPED_LISTED} stacks left whole; `n_skipped` counts all.',
+    )
+    sentence: str
 
 
 # --- quarantine -------------------------------------------------------------------------

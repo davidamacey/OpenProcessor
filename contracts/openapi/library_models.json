@@ -3338,6 +3338,156 @@
         "title": "CleanupMergeRequest",
         "type": "object"
       },
+      "CleanupMergeResult": {
+        "additionalProperties": false,
+        "description": "The answer of ``POST {L}/cleanup/merge``: the stacks merged (or that a dry run would merge), the\nphotos that go to the trash, the stacks left whole with their reason, and the served sentence.\n``n_photos`` counts every photo changed (keepers and trashed); ``changes`` counts them by field.",
+        "examples": [
+          {
+            "changes": {
+              "collections": 2,
+              "trashed": 5
+            },
+            "dry_run": true,
+            "job_id": null,
+            "n_photos": 7,
+            "n_skipped": 1,
+            "n_stacks": 2,
+            "n_trashed": 5,
+            "op_id": null,
+            "sentence": "2 stacks keep their best photo; 5 photos go to the trash.",
+            "skipped": [
+              {
+                "reason": "person_pick",
+                "reason_label": "You marked a photo of this stack as a pick, so it is not merged.",
+                "stack_id": "1c3e5a7b-9d0f-4a24-8b6c-2d4f6a8c0e67"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "changes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos changed, by field.",
+            "title": "Changes",
+            "type": "object"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that finishes a large act; null when inline.",
+            "title": "Job Id"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_skipped": {
+            "minimum": 0,
+            "title": "N Skipped",
+            "type": "integer"
+          },
+          "n_stacks": {
+            "minimum": 0,
+            "title": "N Stacks",
+            "type": "integer"
+          },
+          "n_trashed": {
+            "minimum": 0,
+            "title": "N Trashed",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "The first 100 stacks left whole; `n_skipped` counts all.",
+            "items": {
+              "$ref": "#/components/schemas/CleanupSkippedStack"
+            },
+            "maxItems": 100,
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_photos",
+          "changes",
+          "op_id",
+          "job_id",
+          "n_stacks",
+          "n_trashed",
+          "n_skipped",
+          "skipped",
+          "sentence"
+        ],
+        "title": "CleanupMergeResult",
+        "type": "object"
+      },
+      "CleanupSkippedStack": {
+        "additionalProperties": false,
+        "description": "A stack the merge leaves whole, and why.",
+        "examples": [
+          {
+            "reason": "person_pick",
+            "reason_label": "You marked a photo of this stack as a pick, so it is not merged.",
+            "stack_id": "1c3e5a7b-9d0f-4a24-8b6c-2d4f6a8c0e67"
+          }
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "locked",
+              "model_used",
+              "in_holdout",
+              "person_pick"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "description": "Served: why the stack is left as it is.",
+            "title": "Reason Label",
+            "type": "string"
+          },
+          "stack_id": {
+            "title": "Stack Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stack_id",
+          "reason",
+          "reason_label"
+        ],
+        "title": "CleanupSkippedStack",
+        "type": "object"
+      },
       "ClearFailedRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",

@@ -2,8 +2,9 @@
 
 ``GET {L}/cleanup`` serves the five categories (count, bytes, what emptying the trash frees and what
 quarantine only moves, the served sentence and the filter that opens each list);
-``GET {L}/cleanup/duplicate_files`` pages the files on the watched folders that repeat a stored photo.
-Thin adapters over :mod:`src.services.library.cleanup`; every route needs a library project (409
+``GET {L}/cleanup/duplicate_files`` pages the files on the watched folders that repeat a stored photo;
+``POST {L}/cleanup/merge`` keeps the best of each stack of near copies and merges the rest into it.
+Thin adapters over :mod:`src.services.library.cleanup` and :mod:`src.services.library.cleanup_merge`; every route needs a library project (409
 ``project_not_library``).
 """
 
@@ -18,9 +19,14 @@ from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
-from src.schemas.curation.library_tidy import Cleanup, DuplicateFiles
+from src.schemas.curation.library_tidy import (
+    Cleanup,
+    CleanupMergeRequest,
+    CleanupMergeResult,
+    DuplicateFiles,
+)
 from src.services.curation.list_cursor import CursorError
-from src.services.library import cleanup
+from src.services.library import cleanup, cleanup_merge
 from src.services.library.scope import require_library
 
 
@@ -58,3 +64,15 @@ async def list_duplicate_files(
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
+
+
+@router.post(
+    '/library/cleanup/merge', response_model=CleanupMergeResult, tags=[TAG], dependencies=LIBRARY
+)
+async def merge_near_copies(body: CleanupMergeRequest) -> CleanupMergeResult:
+    """Keep the best photo of each named stack of near copies (or of all of them): it takes the others'
+    albums, keywords, favourite, captions and agreed place, and they go to the trash, as one operation
+    (`op_id` undoes it). A stack a trained model used, in the test holdout, holding a pick on another
+    photo or held by another change is left whole and listed with its reason. `dry_run` changes
+    nothing; more than 200 stacks run as a job (`job_id`; 409 `job_busy` while one runs)."""
+    return await cleanup_merge.merge(current_project_id(), body)

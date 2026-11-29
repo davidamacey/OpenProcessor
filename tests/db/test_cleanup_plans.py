@@ -184,3 +184,46 @@ async def test_every_cleanup_read_names_its_index_and_scans_no_large_table(libra
         problems += _check(conn, project, name, 'ix_ingest_source_files_image', statement, params)
         problems += _check(conn, project, name, 'uq_photos_image_id', statement, params)
     assert not problems, '\n'.join(problems)
+
+
+async def test_every_merge_read_names_its_index(library) -> None:
+    from src.db.repos import library_cleanup as repo
+    from src.db.session import project_tx
+    from src.services.library import cleanup_merge
+
+    conn, project = library
+    captured: list[tuple[str, Any]] = []
+
+    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _ctx: Any, _m: Any) -> None:
+        if statement.lstrip().upper().startswith('SELECT') and 'set_config' not in statement:
+            captured.append((statement, parameters))
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        lists = await cleanup_merge._lists(session, project)
+        assert lists.run is not None
+        event.listen(Engine, 'before_cursor_execute', capture)
+        try:
+            rows = await repo.near_copy_groups(
+                session, lists.run, lists.spares.where, lists.spares.params, None, 200
+            )
+            groups = await repo.groups_of_lineages(session, lists.run, [r[1] for r in rows])
+            keys = sorted({k for g in groups for k in g.members})
+            await repo.keys_kept(session, keys, lists.spares.where, lists.spares.params)
+            await repo.member_marks(session, project, keys)
+            await repo.member_collections(session, project, keys)
+            await repo.lock_group(session, groups[0].group_id)
+        finally:
+            event.remove(Engine, 'before_cursor_execute', capture)
+    expected = (
+        ('near-copy groups', 'ix_near_dup_groups_run'),
+        ('groups of lineages', 'ix_near_dup_groups_lineage'),
+        ('spares among keys', 'pk_photo_state|ix_photo_state_added'),
+        ('marks of members', 'pk_photo_state|ix_photo_state_added'),
+        ('albums and keywords of members', 'ix_membership_state_subject'),
+        ('lock of a group', 'pk_near_dup_groups'),
+    )
+    assert len(captured) == len(expected)
+    problems: list[str] = []
+    for (name, index), (statement, params) in zip(expected, captured, strict=True):
+        problems += _check(conn, project, name, index, statement, params)
+    assert not problems, '\n'.join(problems)

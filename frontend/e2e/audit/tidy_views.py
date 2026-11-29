@@ -82,6 +82,11 @@ def build() -> list[Any]:
                     'changes': {},
                     'op_id': None,
                     'job_id': None,
+                    'n_stacks': 41,
+                    'n_trashed': 82,
+                    'n_skipped': 0,
+                    'skipped': [],
+                    'sentence': 'Would keep the best of 41 stacks; 82 photos go to the trash.',
                 }
             return (409, {'detail': stub_mod.SENTENCE_MERGE_REFUSED})
 

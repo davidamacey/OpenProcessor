@@ -49,6 +49,7 @@ TASK_FAMILIES = (
     'library_calendar',
     'library_render',
     'library_stack_rank',
+    'library_cleanup',
     'library_memories',
     'library_exclusion',
     'library_meanings',

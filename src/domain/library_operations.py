@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.cleanup_words import operation_sentence
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -43,6 +45,7 @@ LIBRARY_OPERATION_KINDS = (
     'memory_photos_add',
     'entity_note',
     'smart_album_take_out',
+    'cleanup_merge',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -188,6 +191,11 @@ def _media(template: str) -> Sentence:
     return sentence
 
 
+def _cleanup_merge(params: Mapping[str, Any]) -> str:
+    """Keep the best, merge the rest: the stacks merged and the photos trashed (``cleanup_words``)."""
+    return operation_sentence(int(params.get('n_stacks', 0)), int(params.get('n_trashed', 0)))
+
+
 OPERATION_SENTENCES: dict[str, Sentence] = {
     'capture_edit': _fixed('Corrected the date of {photos}'),
     'location_edit': _fixed('Changed the place of {photos}'),
@@ -217,6 +225,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'memory_photos_add': _fixed('Added {photos} to a memory'),
     'entity_note': _entity_note,
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
+    'cleanup_merge': _cleanup_merge,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

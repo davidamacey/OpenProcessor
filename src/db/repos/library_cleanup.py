@@ -36,6 +36,7 @@ from src.db.repos.library_statistics import FOLDER_PREFIX, UPLOADED_PREFIX
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -180,11 +181,148 @@ async def duplicate_files_totals(
     return _totals(await rows_in_budget(session, statement, bound, budget_ms))
 
 
+# --- the merge's reads ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MergeGroup:
+    group_id: uuid.UUID
+    lineage_id: uuid.UUID
+    reason: str
+    has_holdout: bool
+    members: tuple[int, ...]
+
+
+async def near_copy_groups(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    after: tuple[int, uuid.UUID] | None,
+    limit: int,
+) -> list[tuple[int, uuid.UUID]]:
+    """``(member_count, lineage_id)`` of up to ``limit`` groups of the run, largest first after ``after``,
+    that hold a photo ``where`` keeps (the near-copy category's conjuncts)."""
+    keyset = ''
+    bound: dict[str, Any] = {**params, 'cu_run': run_id, 'cu_lim': limit}
+    if after is not None:
+        keyset = (
+            'AND (g.member_count < :cu_mc OR (g.member_count = :cu_mc AND g.lineage_id > :cu_lid)) '
+        )
+        bound |= {'cu_mc': after[0], 'cu_lid': after[1]}
+    sql = (
+        'SELECT g.member_count, g.lineage_id FROM near_dup_groups g '  # nosec B608  constant fragments; values are bound
+        f"WHERE g.run_id = :cu_run AND g.purpose = 'dedup' {keyset}"
+        'AND EXISTS (SELECT 1 FROM near_dup_members nm JOIN photo_state s ON s.photo_key = nm.member_id '
+        f'WHERE nm.group_id = g.id AND {" AND ".join(where)}) '
+        'ORDER BY g.member_count DESC, g.lineage_id LIMIT :cu_lim'
+    )
+    return [(int(r[0]), r[1]) for r in await session.execute(text(sql), bound)]
+
+
+_GROUPS = text(
+    'SELECT g.id, g.lineage_id, g.reason, g.has_holdout, '
+    'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
+    'FROM near_dup_groups g JOIN near_dup_members nm ON nm.group_id = g.id '
+    "WHERE g.run_id = :run AND g.purpose = 'dedup' AND g.lineage_id = ANY(:lineages) "
+    'GROUP BY g.id, g.lineage_id, g.reason, g.has_holdout ORDER BY g.lineage_id'
+)
+
+
+async def groups_of_lineages(
+    session: AsyncSession, run_id: uuid.UUID, lineages: Sequence[uuid.UUID]
+) -> list[MergeGroup]:
+    """The run's groups with these lineage ids (the stacks' wire ids), each with its members."""
+    if not lineages:
+        return []
+    found = await session.execute(_GROUPS, {'run': run_id, 'lineages': list(lineages)})
+    return [MergeGroup(r[0], r[1], r[2], bool(r[3]), tuple(int(k) for k in r[4])) for r in found]
+
+
+_LOCK = text('SELECT id FROM near_dup_groups WHERE id = :g FOR UPDATE SKIP LOCKED')
+
+
+async def lock_group(session: AsyncSession, group_id: uuid.UUID) -> bool:
+    """Take the group's row for this transaction; ``False`` when another transaction holds it (or the
+    group is gone): the stack is ``locked``
+    (https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)."""
+    return (await session.execute(_LOCK, {'g': group_id})).first() is not None
+
+
+async def keys_kept(
+    session: AsyncSession, keys: Sequence[int], where: Sequence[str], params: Mapping[str, Any]
+) -> set[int]:
+    """The photos among ``keys`` that ``where`` (a list's conjuncts over ``photo_state s``) keeps."""
+    if not keys:
+        return set()
+    sql = f'SELECT s.photo_key FROM photo_state s WHERE s.photo_key = ANY(:cu_keys) AND {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
+    found = await session.execute(text(sql), {**params, 'cu_keys': list(keys)})
+    return {int(r[0]) for r in found}
+
+
+@dataclass(frozen=True)
+class Marks:
+    photo_key: int
+    image_id: uuid.UUID
+    taken: dt.datetime | None
+    favourite: bool
+    caption: str | None
+    lat: float | None
+    lon: float | None
+    pick: str
+
+
+_MARKS = text(
+    'SELECT s.photo_key, p.image_id, s.taken_local, s.favourite, s.caption, s.lat, s.lon, s.pick '
+    'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'WHERE s.project_id = :project AND s.photo_key = ANY(:keys)'
+)
+
+
+async def member_marks(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, Marks]:
+    """What the merge reads of each photo: its wire id, capture time, favourite, caption, place, pick."""
+    if not keys:
+        return {}
+    found = await session.execute(_MARKS, {'project': project, 'keys': list(keys)})
+    return {int(r[0]): Marks(int(r[0]), *r[1:]) for r in found}
+
+
+_COLLECTIONS = text(
+    'SELECT m.subject_key, m.entity_key FROM membership_state m '
+    'JOIN entity_state es ON es.entity_key = m.entity_key '
+    "WHERE m.project_id = :project AND m.subject_kind = 'photo' AND m.subject_key = ANY(:keys) "
+    "AND es.kind IN ('keyword', 'album') AND es.merged_into IS NULL AND es.state = 'active'"
+)
+
+
+async def member_collections(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, frozenset[int]]:
+    """The albums and keywords of each photo (a person's edges and those read from its file)."""
+    if not keys:
+        return {}
+    found = await session.execute(_COLLECTIONS, {'project': project, 'keys': list(keys)})
+    out: dict[int, set[int]] = {}
+    for photo, entity in found:
+        out.setdefault(int(photo), set()).add(int(entity))
+    return {k: frozenset(v) for k, v in out.items()}
+
+
 __all__ = [
     'DuplicateRow',
+    'Marks',
+    'MergeGroup',
     'Totals',
     'category_totals',
     'duplicate_files_page',
     'duplicate_files_totals',
+    'groups_of_lineages',
+    'keys_kept',
     'large_video_totals',
+    'lock_group',
+    'member_collections',
+    'member_marks',
+    'near_copy_groups',
 ]

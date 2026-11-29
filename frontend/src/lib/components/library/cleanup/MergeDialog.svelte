@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * "Keep the best" for every stack of near copies: first a served dry run says how many photos
-   * the merge touches, then one press runs it as one operation the person can undo. A refusal
-   * is shown in the server's words and the dialog stays open.
+   * "Keep the best" for every stack of near copies: first a served dry run says what the merge
+   * would do (its sentence) and lists the stacks it leaves whole with their reason, then one press
+   * runs it as one operation the person can undo. A refusal is shown in the server's words and
+   * the dialog stays open.
    */
   import { untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -11,7 +12,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { undoLibraryOperation } from '$lib/api_library';
   import { postCleanupMerge } from '$lib/api_libraryTidy';
-  import { plural } from '$lib/format/plural';
+  import type { CleanupMergeResult } from '$contracts/ts/libraryWire';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -24,7 +25,7 @@
   const UNDO_TTL_MS = 8000;
   const request = { stack_ids: null, all_near_copies: true } as const;
   let counted = $state<'loading' | 'ready' | 'failed'>('loading');
-  let photos = $state(0);
+  let preview = $state<CleanupMergeResult | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
@@ -32,7 +33,7 @@
     untrack(() => {
       postCleanupMerge({ ...request, dry_run: true }).then(
         (res) => {
-          photos = res.n_photos;
+          preview = res;
           counted = 'ready';
         },
         (e) => {
@@ -49,10 +50,9 @@
     error = null;
     try {
       const res = await postCleanupMerge({ ...request, dry_run: false });
-      const said = `${plural(res.n_photos, 'photo')} merged`;
       toastStore.push({
         kind: 'success',
-        text: said,
+        text: res.sentence,
         ttl_ms: UNDO_TTL_MS,
         ...(res.op_id
           ? { action: { label: 'Undo', run: () => void undo(res.op_id as string) } }
@@ -92,10 +92,17 @@
   <div class="rounded-card border border-line bg-surface-1 p-3" aria-live="polite">
     {#if counted === 'loading'}
       <div data-testid="merge-loading"><Skeleton lines={2} /></div>
-    {:else if counted === 'ready'}
+    {:else if counted === 'ready' && preview}
       <p class="text-body tabular-nums text-fg-1" data-testid="merge-count">
-        {plural(photos, 'photo')} in these stacks would change.
+        {preview.sentence}
       </p>
+      {#if preview.skipped.length > 0}
+        <ul class="mt-2 space-y-1 text-meta text-fg-2" data-testid="merge-skipped">
+          {#each preview.skipped as stack (stack.stack_id)}
+            <li>{stack.reason_label}</li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
   </div>
   {#if error}
@@ -117,9 +124,9 @@
       icon="merge"
       class="touch:min-h-11"
       loading={busy}
-      disabled={counted !== 'ready' || photos === 0}
-      disabledReason={counted === 'ready' && photos === 0
-        ? 'There is nothing to merge'
+      disabled={counted !== 'ready' || !preview?.n_stacks}
+      disabledReason={counted === 'ready' && !preview?.n_stacks
+        ? preview?.sentence
         : undefined}
       data-testid="merge-confirm"
       onclick={() => void merge()}

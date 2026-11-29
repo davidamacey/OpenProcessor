@@ -98,6 +98,14 @@ def merge_sentence(*, dry_run: bool, n_stacks: int, n_trashed: int, n_skipped: i
     return head
 
 
+def job_sentence() -> str:
+    """The answer's sentence when the merge runs as a job."""
+    return (
+        'The merge runs in the background, one stack at a time; the operations list shows it, '
+        'and one Undo takes it all back when it ends.'
+    )
+
+
 def operation_sentence(n_stacks: int, n_trashed: int) -> str:
     """The operations list's line of a merge."""
     return f'Kept the best of {_stacks(n_stacks)}, {_photos(n_trashed)} to the trash'
@@ -107,6 +115,7 @@ __all__ = [
     'CATEGORY_TITLES',
     'DUPLICATE_FILES_SENTENCE',
     'SKIP_LABELS',
+    'job_sentence',
     'merge_sentence',
     'operation_sentence',
     'size_words',

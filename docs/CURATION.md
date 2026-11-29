@@ -1733,6 +1733,12 @@ list. A photo category's count is the count of the list its filter opens. A stac
 near copy. `GET /curation/projects/{project}/library/cleanup/duplicate_files` lists the files that repeat a stored photo,
 by source; the product never removes a file on your folders.
 
+`POST /curation/projects/{project}/library/cleanup/merge` keeps the best photo of each stack of near copies: it takes the
+others' albums, keywords (also those read from the files), favourite, captions and agreed place, and the others go to the
+trash, as one operation one Undo takes back. A dry run says what it would do. A stack is left whole, with its reason, when
+a trained model used one of its photos, when one is in the test holdout, when you marked another photo of it as a pick,
+or when another change holds it.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

@@ -364,7 +364,21 @@ def serve_tidy(
         body = request.post_data_json
         d.merges.append(body)
         n_stacks = len(body['stack_ids'] or []) or 41
-        return op(body['dry_run'], n_stacks * 3, stacks=n_stacks)
+        done = 'Kept the best of' if not body['dry_run'] else 'Would keep the best of'
+        return {
+            **op(body['dry_run'], n_stacks * 3, trashed=n_stacks * 2),
+            'n_stacks': n_stacks,
+            'n_trashed': n_stacks * 2,
+            'n_skipped': 1,
+            'skipped': [
+                {
+                    'stack_id': 'stack-held',
+                    'reason': 'model_used',
+                    'reason_label': 'A trained model used a photo of this stack, so none of it goes to the trash.',
+                }
+            ],
+            'sentence': f'{done} {n_stacks} stacks; {n_stacks * 2} photos go to the trash.',
+        }
 
     stub.on('POST', r'/library/cleanup/merge$', merge)
 

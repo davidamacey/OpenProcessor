@@ -53,6 +53,7 @@ TASK_MODULES = (
     'src.tasks.library_calendar',
     'src.tasks.library_render',
     'src.tasks.library_stack_rank',
+    'src.tasks.library_cleanup',
     'src.tasks.library_memories',
     'src.tasks.library_exclusion',
     'src.tasks.library_meanings',

@@ -76,10 +76,15 @@ def test_keep_the_best_counts_first_then_merges_once_and_can_be_undone(stub, pag
     _open(page, app_url)
     _card(page, 'near_copies').get_by_test_id('category-merge').click()
     dialog = page.get_by_test_id('merge-dialog')
-    expect(dialog.get_by_test_id('merge-count')).to_contain_text('123 photos')
+    expect(dialog.get_by_test_id('merge-count')).to_have_text(
+        'Would keep the best of 41 stacks; 82 photos go to the trash.'
+    )
+    expect(dialog.get_by_test_id('merge-skipped')).to_contain_text('A trained model used a photo')
     assert data.merges == [{'stack_ids': None, 'all_near_copies': True, 'dry_run': True}]
     dialog.get_by_test_id('merge-confirm').click()
-    expect(page.get_by_text('123 photos merged')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(
+        page.get_by_text('Kept the best of 41 stacks; 82 photos go to the trash.')
+    ).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert [m['dry_run'] for m in data.merges] == [True, False]
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('Merge undone')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
