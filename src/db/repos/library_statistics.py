@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
-from src.config.storage import SOURCE_ROOT_NAME
 from src.db.queries.library_filter import summary_buckets_sql
 from src.domain.library_day import UTC_NAME
 from src.domain.library_visibility import SHOWN
@@ -37,8 +36,9 @@ HEATMAP_DAYS = 365
 """How many days back the photos-added-per-day read goes."""
 UPLOADED_PREFIX = f'{STORE_ROOT}/'
 """A key under the store root is an original the product kept (an upload)."""
-FOLDER_PREFIX = f'{SOURCE_ROOT_NAME}/'
-"""A key under a watched folder's root is an original read where it lies."""
+FOLDER_PREFIX = 'source/'
+"""A key under a watched folder's root is an original read where it lies: ``source/<root name>/<path>``
+(``photo_path.file_key``), for ``source_root`` and every alias alike."""
 
 PHOTO_BYTES_SQL = text(
     'SELECT COALESCE(sum(size_bytes) FILTER (WHERE storage_key LIKE :uploaded), 0)::bigint AS uploaded, '

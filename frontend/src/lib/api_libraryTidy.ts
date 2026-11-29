@@ -13,6 +13,7 @@ import type {
   Automations,
   Cleanup,
   CleanupMergeRequest,
+  CleanupMergeResult,
   DuplicateFiles,
   Imports,
   JobRefWire,
@@ -45,8 +46,8 @@ export function getDuplicateFiles(
 }
 
 /** `POST {L}/cleanup/merge`: keep the best of each stack of near copies; `dry_run` counts only. */
-export function postCleanupMerge(body: CleanupMergeRequest): Promise<LibraryOpResponse> {
-  return apiFetch<LibraryOpResponse>(`${scoped()}/library/cleanup/merge`, {
+export function postCleanupMerge(body: CleanupMergeRequest): Promise<CleanupMergeResult> {
+  return apiFetch<CleanupMergeResult>(`${scoped()}/library/cleanup/merge`, {
     method: 'POST',
     body: JSON.stringify(body),
   });

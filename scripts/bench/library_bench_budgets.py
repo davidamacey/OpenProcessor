@@ -173,6 +173,17 @@ BUDGETS: Final = (
         "WHERE d.project_id = :p AND d.stage = 'ready' AND es.state <> 'dismissed' "
         'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT 500',
     ),
+    Budget(
+        'cleanup', '{L}/cleanup (near copies not the best of their stack: count and bytes, capped at 10,001)', 200, 500,
+        'SELECT count(*) AS n, COALESCE(sum(p.size_bytes), 0)::bigint AS bytes FROM ('
+        'SELECT s.photo_key FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '
+        "AND g.reason = 'near_copy' JOIN photo_state s ON s.photo_key = nm.member_id "
+        "WHERE nm.purpose = 'dedup' AND nm.run_id = (SELECT r.id FROM near_dup_runs r WHERE r.project_id = :p "
+        "AND r.level = 'image' AND r.status = 'current' LIMIT 1) AND s.project_id = :p "
+        'AND s.photo_key <> COALESCE(g.auto_top_key, g.representative_id) '
+        'AND NOT s.hidden AND NOT s.archived AND s.trashed_at IS NULL LIMIT 10001) t '
+        'JOIN photos p ON p.photo_key = t.photo_key',
+    ),
 )  # fmt: skip
 
 # one probe: the statement that finds the value, and the names it gives (None rows mean "not there")

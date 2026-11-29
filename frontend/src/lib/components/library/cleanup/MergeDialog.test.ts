@@ -24,6 +24,17 @@ const reply = (over: Record<string, unknown> = {}) => ({
   changes: {},
   op_id: null,
   job_id: null,
+  n_stacks: 41,
+  n_trashed: 82,
+  n_skipped: 1,
+  skipped: [
+    {
+      stack_id: 'stack-1',
+      reason: 'model_used',
+      reason_label: 'A trained model used a photo of this stack.',
+    },
+  ],
+  sentence: '41 stacks keep their best photo; 82 photos go to the trash.',
   ...over,
 });
 
@@ -46,7 +57,33 @@ describe('MergeDialog', () => {
     });
     expect(
       document.body.querySelector('[data-testid="merge-count"]')!.textContent,
-    ).toContain('123');
+    ).toContain('41 stacks keep their best photo; 82 photos go to the trash.');
+    const skipped = document.body.querySelectorAll('[data-testid="merge-skipped"] li');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]!.textContent).toContain(
+      'A trained model used a photo of this stack.',
+    );
+    el.remove();
+  });
+
+  it('cannot merge when the dry run finds no stack', async () => {
+    postCleanupMerge.mockResolvedValue(
+      reply({
+        n_stacks: 0,
+        n_skipped: 0,
+        skipped: [],
+        sentence: 'There is nothing to merge.',
+      }),
+    );
+    const el = mountUi(MergeDialog, { onclose: vi.fn(), ondone: vi.fn() });
+    await settle();
+    const confirm = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="merge-confirm"]',
+    )!;
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
+    confirm.click();
+    await settle();
+    expect(postCleanupMerge).toHaveBeenCalledTimes(1);
     el.remove();
   });
 
@@ -64,7 +101,9 @@ describe('MergeDialog', () => {
     confirm.click();
     flushSync();
     expect(postCleanupMerge).toHaveBeenCalledTimes(2);
-    finish(reply({ dry_run: false, op_id: 'op-9' }));
+    finish(
+      reply({ dry_run: false, op_id: 'op-9', sentence: 'Kept the best of 41 stacks.' }),
+    );
     await settle();
     expect(postCleanupMerge).toHaveBeenLastCalledWith({
       stack_ids: null,
@@ -73,7 +112,7 @@ describe('MergeDialog', () => {
     });
     expect(ondone).toHaveBeenCalledOnce();
     const toast = toastStore.toasts[0]!;
-    expect(toast.text).toContain('123');
+    expect(toast.text).toBe('Kept the best of 41 stacks.');
     toast.action!.run();
     await settle();
     expect(undoLibraryOperation).toHaveBeenCalledWith('op-9');

@@ -399,6 +399,25 @@ export interface CleanupMergeRequest {
   dry_run: boolean;
 }
 
+export interface CleanupMergeResult {
+  dry_run: boolean;
+  n_photos: number;
+  changes: Record<string, number>;
+  op_id: string | null;
+  job_id: string | null;
+  n_stacks: number;
+  n_trashed: number;
+  n_skipped: number;
+  skipped: CleanupSkippedStack[];
+  sentence: string;
+}
+
+export interface CleanupSkippedStack {
+  stack_id: string;
+  reason: string;
+  reason_label: string;
+}
+
 export interface ClearFailedRequest {
   confirm_count: number;
 }

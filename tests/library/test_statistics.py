@@ -10,9 +10,11 @@ from typing import Any
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
 
+from src.config.storage import SOURCE_ROOT_NAME
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_statistics as repo
 from src.db.repos.photo_state import store_photo_states
+from src.domain.storage_keys import make_key
 from src.domain.tallies import UNDATED_BUCKET
 from src.services.library import statistics
 from src.services.rejections import rejection
@@ -149,6 +151,14 @@ async def test_the_days_are_the_librarys_days_not_the_servers(
     assert seen['zone'] == 'America/Los_Angeles'
 
 
+def test_a_folder_original_key_is_counted_as_on_the_folders_and_an_upload_is_not() -> None:
+    folder = make_key('source', SOURCE_ROOT_NAME, 'trips', 'c.jpg')
+    alias = make_key('source', 'nas', 'e.jpg')
+    assert folder.startswith(repo.FOLDER_PREFIX)
+    assert alias.startswith(repo.FOLDER_PREFIX)
+    assert not 'store/projects/1/originals/ab/x'.startswith(repo.FOLDER_PREFIX)
+
+
 def test_the_day_statement_takes_the_zone_as_a_value() -> None:
     sql = repo.ADDED_DAYS_SQL.text
     assert 'AT TIME ZONE :zone' in sql
@@ -169,7 +179,7 @@ def test_the_job_counts_equal_the_counts_written_here(w: PeopleWorld) -> None:
     for key, (storage, size) in zip(
         keys,
         [('store/projects/1/originals/a', 100), ('store/projects/1/originals/b', 200),
-         ('source_root/trips/c.jpg', 400), ('source_root/trips/d.jpg', 800), ('source_root/e.jpg', 1600)],
+         ('source/source_root/trips/c.jpg', 400), ('source/source_root/trips/d.jpg', 800), ('source/nas/e.jpg', 1600)],
         strict=True,
     ):  # fmt: skip
         w.sql(

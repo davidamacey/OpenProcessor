@@ -1,0 +1,123 @@
+"""The served words of the clean-up page and its merge: category titles, the free-space sentences,
+the skip reasons and the merge sentence (UX rule 3.9: the screen renders these, it decides none).
+
+Sizes are decimal (SI, 1 kB = 1,000 bytes), the one convention of chapter 9 (``INTERFACE.md`` section
+12, the note after lane F9b).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.domain.cleanup import SkipReason
+
+
+CATEGORY_TITLES: Final[Mapping[str, str]] = {
+    'duplicate_files': 'Files that repeat a photo',
+    'near_copies': 'Near copies',
+    'utility': 'Screenshots, receipts and documents',
+    'blurry': 'Blurry photos',
+    'large_videos': 'Large videos',
+}
+"""One title per ``CleanupKind``, in the order the page shows the categories."""
+
+SKIP_LABELS: Final[Mapping[SkipReason, str]] = {
+    'locked': 'Another change to this stack is running; try again when it ends.',
+    'model_used': 'A trained model used a photo of this stack, so none of it goes to the trash.',
+    'in_holdout': 'A photo of this stack is in the test holdout, so it stays as it is.',
+    'person_pick': 'You marked a photo of this stack as a pick, so it is not merged.',
+}
+
+DUPLICATE_FILES_SENTENCE = (
+    'These are files on your folders that repeat a photo the library already holds. '
+    'The product never removes them; delete them yourself if you do not need them.'
+)
+
+_UNITS = ('bytes', 'kB', 'MB', 'GB', 'TB', 'PB')
+
+
+def size_words(n: int) -> str:
+    """A size in decimal units: ``950 bytes``, ``1.2 GB``."""
+    if n < 1000:
+        return f'{n} byte' if n == 1 else f'{n} bytes'
+    value = float(n)
+    unit = 0
+    while value >= 1000 and unit < len(_UNITS) - 1:
+        value /= 1000
+        unit += 1
+    return f'{value:.1f} {_UNITS[unit]}'
+
+
+def space_sentence(*, freed: int, moved: int, folders: int, quarantine: bool) -> str:
+    """What emptying the trash does to the category's bytes. ``folders`` is the bytes of folder
+    originals; with quarantine on they are ``moved`` (still on the same disk), with it off they stay
+    where they are and are neither freed nor moved."""
+    parts = [f'Emptying the trash frees {size_words(freed)}.']
+    if quarantine and moved:
+        parts.append(
+            f'{size_words(moved)} of originals on your folders only move to the quarantine folder; '
+            'they keep their space until you delete that folder.'
+        )
+    elif folders:
+        parts.append(
+            f'{size_words(folders)} of originals on your folders stay where they are: the trash '
+            'never deletes a file on your folders (quarantine is off).'
+        )
+    return ' '.join(parts)
+
+
+def _stacks(n: int) -> str:
+    return f'{n:,} stack' if n == 1 else f'{n:,} stacks'
+
+
+def _photos(n: int) -> str:
+    return f'{n:,} photo' if n == 1 else f'{n:,} photos'
+
+
+def merge_sentence(*, dry_run: bool, n_stacks: int, n_trashed: int, n_skipped: int) -> str:
+    """The answer's sentence: what the merge would do (a dry run) or did."""
+    if n_stacks == 0:
+        head = 'There is nothing to merge.'
+    elif dry_run:
+        head = (
+            f'{_stacks(n_stacks)} keep their best photo; {_photos(n_trashed)} go to the trash. '
+            'The best photo of each stack takes the albums, keywords (also those read from the '
+            'files), favourite, captions and place of the others, and one Undo takes it all back.'
+        )
+    else:
+        head = (
+            f'Kept the best of {_stacks(n_stacks)} and moved {_photos(n_trashed)} to the trash. '
+            'Undo takes it all back.'
+        )
+    if n_skipped:
+        head += f' {_stacks(n_skipped)} left as they are.'
+    return head
+
+
+def job_sentence() -> str:
+    """The answer's sentence when the merge runs as a job."""
+    return (
+        'The merge runs in the background, one stack at a time; the operations list shows it, '
+        'and one Undo takes it all back when it ends.'
+    )
+
+
+def operation_sentence(n_stacks: int, n_trashed: int) -> str:
+    """The operations list's line of a merge."""
+    return f'Kept the best of {_stacks(n_stacks)}, {_photos(n_trashed)} to the trash'
+
+
+__all__ = [
+    'CATEGORY_TITLES',
+    'DUPLICATE_FILES_SENTENCE',
+    'SKIP_LABELS',
+    'job_sentence',
+    'merge_sentence',
+    'operation_sentence',
+    'size_words',
+    'space_sentence',
+]

@@ -1817,6 +1817,24 @@ from the library's local 02:00 (after the source scan has read the folders). A s
 answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
 true}` hides a finding, or with `false` shows it again; either answers the open list.
 
+## Clean up
+
+`GET /curation/projects/{project}/library/cleanup` shows what takes space and what you may not need, in five categories:
+files on your folders that repeat a photo the library holds, near copies that are not the best of their stack, screenshots,
+receipts and documents (by what the picture is or by what its file says), blurry photos, and videos over 500 MB. Each
+category gives a count (stopped at 10,000, like a list), the bytes it holds, what emptying the trash frees (originals the
+product kept) and what quarantine only moves (originals on your folders, when the library's `quarantine` setting is on;
+they keep their space until you delete the quarantine folder), a sentence that says both, and the filter that opens its
+list. A photo category's count is the count of the list its filter opens. A stack of an edit and its original is never a
+near copy. `GET /curation/projects/{project}/library/cleanup/duplicate_files` lists the files that repeat a stored photo,
+by source; the product never removes a file on your folders.
+
+`POST /curation/projects/{project}/library/cleanup/merge` keeps the best photo of each stack of near copies: it takes the
+others' albums, keywords (also those read from the files), favourite, captions and agreed place, and the others go to the
+trash, as one operation one Undo takes back. A dry run says what it would do. A stack is left whole, with its reason, when
+a trained model used one of its photos, when one is in the test holdout, when you marked another photo of it as a pick,
+or when another change holds it.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

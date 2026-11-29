@@ -66,9 +66,10 @@ def test_has_keyword_probes_the_subject_index_for_a_keyword_membership() -> None
     assert _compiled('has_keyword', False) == f'(NOT {held[1:-1]})'
 
 
-def test_utility_is_the_utility_meaning_probe_the_created_output_rule_negates() -> None:
-    assert _compiled('utility', True) == f'({UTILITY_MEMBER_SQL})'
-    assert _compiled('utility', False) == f'(NOT {UTILITY_MEMBER_SQL})'
+def test_utility_is_the_meaning_probe_or_the_metadata_flag() -> None:
+    held = f'({UTILITY_MEMBER_SQL} OR s.utility_by_metadata)'
+    assert _compiled('utility', True) == f'({held})'
+    assert _compiled('utility', False) == f'(NOT {held})'
     assert UTILITY_SQL.startswith(f'NOT {UTILITY_MEMBER_SQL} AND ')
 
 
