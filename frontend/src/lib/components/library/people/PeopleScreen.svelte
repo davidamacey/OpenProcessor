@@ -73,6 +73,11 @@
 
   const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  // The counts are read once the list has been, never beside a list the server refused.
+  let listed = $state(false);
+  $effect(() => {
+    if (list.status === 'ready') listed = true;
+  });
   // Face recognition is off: only the served sentence and its next steps are shown.
   const facesOff = $derived(
     list.status === 'failed' && facesOffMessage(list.error) !== null,
@@ -197,10 +202,13 @@
 
   {#if !noPeopleYet && !facesOff}
     <GroupingStatusLine onstarted={reload} />
-    <ReviewCountsBanner
-      version={changes}
-      onshowunnamed={() => (filter = { ...filter, named: false })}
-    />
+    <!-- Read once the list is: while recognition is off the list says so and the counts would be refused too. -->
+    {#if listed}
+      <ReviewCountsBanner
+        version={changes}
+        onshowunnamed={() => (filter = { ...filter, named: false })}
+      />
+    {/if}
   {/if}
   {#if !facesOff && (list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter))}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />

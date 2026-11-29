@@ -40,6 +40,8 @@ def test_the_people_screen_says_why_and_offers_the_settings_and_the_purge(stub, 
     expect(page.get_by_test_id('faces-off-purge')).to_be_visible()
     for hidden in ('grouping-status', 'review-banner', 'people-select'):
         expect(page.get_by_test_id(hidden)).to_have_count(0)
+    # The counts are never asked for beside a list the server refused.
+    assert not [p for m, p, _ in stub.calls if p.endswith('/people/review_counts')]
     stub.assert_fail_closed()
 
 
