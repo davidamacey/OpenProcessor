@@ -169,3 +169,22 @@ fn a_photoshop_file_beyond_8_bit_rgb_or_grey_is_refused_by_the_decoder_fault() {
         assert_eq!(decoded(&named(name)).map(|f| f.0), Err("decoder"), "{name}");
     }
 }
+
+#[test]
+fn a_jpeg_xl_file_cut_anywhere_after_its_header_is_a_decoder_fault_not_a_picture() {
+    let whole = named("jxl_traffic");
+    assert!(decoded(&whole).is_ok());
+    let mut wrongly_decoded = Vec::new();
+    for tenths in 1..=9usize {
+        for back in [0usize, 1, 7] {
+            let at = (whole.len() * tenths / 10).saturating_sub(back);
+            if at < 64 || at >= whole.len() {
+                continue;
+            }
+            if let Ok(frame) = decoded(&whole[..at]) {
+                wrongly_decoded.push(format!("{at} of {}: {}x{}", whole.len(), frame.0, frame.1));
+            }
+        }
+    }
+    assert!(wrongly_decoded.is_empty(), "{}", wrongly_decoded.join("\n"));
+}
