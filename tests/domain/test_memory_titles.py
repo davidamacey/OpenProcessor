@@ -28,7 +28,14 @@ from src.services.library.settings import TITLE_LANGUAGES
 
 
 EN = load_templates('en')
-ALWAYS: dict[str, Any] = {'month': 5, 'year': 2024, 'n': 5, 'days': 9, 'words': 'Our hikes'}
+ALWAYS: dict[str, Any] = {
+    'day': 6,
+    'month': 5,
+    'year': 2024,
+    'n': 5,
+    'days': 9,
+    'words': 'Our hikes',
+}
 
 # The 17 example rows of the plan: (kind, event kind, variant, facts, the title it fills to).
 EXAMPLES: list[tuple[str, str | None, str, dict[str, Any], str]] = [
@@ -47,6 +54,7 @@ EXAMPLES: list[tuple[str, str | None, str, dict[str, Any], str]] = [
     ('event', 'concert', 'place', {'place': 'Leeds'}, 'Live sound in Leeds'),
     ('birthday', None, 'person', {'person': 'Kai'}, 'Candles for Kai'),
     ('event', None, 'place', {'place': 'Porto', 'month': 5, 'year': 2024}, 'Porto, May 2024'),
+    ('event', None, 'plain', {'day': 6, 'month': 4, 'year': 2021}, 'April 6, 2021'),
     ('event', None, 'two_places', {'place_a': 'Kyoto', 'place_b': 'Nara'}, 'Kyoto and Nara'),
     ('trip', None, 'route', {'place_a': 'Lyon', 'place_b': 'Nice'}, 'From Lyon to Nice'),
     ('trip', None, 'region', {'days': 9, 'region': 'Sicily'}, '9 days around Sicily'),
@@ -79,7 +87,7 @@ def test_the_month_row_of_a_period_names_the_month() -> None:
 def test_a_missing_placeholder_falls_to_the_plain_row_never_to_an_empty_title() -> None:
     assert fill_title('event', 'hiking', 'place', ALWAYS, EN, 'en') == 'Up the trail'
     assert fill_title('event', 'dinner', 'person', ALWAYS, EN, 'en') == 'Around the table'
-    assert fill_title('event', 'unknown_kind', 'place', ALWAYS, EN, 'en') == 'May 2024'
+    assert fill_title('event', 'unknown_kind', 'place', ALWAYS, EN, 'en') == 'May 6, 2024'
     assert (
         fill_title('trip', None, 'region', {'month': 5, 'year': 2024}, EN, 'en') == 'Trip, May 2024'
     )

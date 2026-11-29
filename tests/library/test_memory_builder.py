@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_reads as reads, library_memory_writes as writes
 from src.domain.memory_selection import Pick, Reason, Selection, Shot
-from src.domain.memory_titles import load_templates
+from src.domain.memory_titles import fill_title, load_templates
 from src.services.library.memories import builder, detail, shots, store, title_sources
-from src.services.library.memories.candidate_types import on_this_day_window
+from src.services.library.memories.candidate_types import on_this_day_window, span_facts
 from src.services.library.memories.candidates import Candidate
 
 
@@ -38,7 +38,7 @@ def pick(s: Shot, chapter: int, position: int = 0, role: str = 'member') -> Pick
 
 
 def candidate(kind: str = 'trip', **facts: Any) -> Candidate:
-    base = {'month': 6, 'year': 2019, 'days': 5} | facts
+    base = {'day': 10, 'month': 6, 'year': 2019, 'days': 5} | facts
     return Candidate(
         kind,
         f'{kind}:7',
@@ -183,3 +183,11 @@ def test_a_memory_is_made_with_a_sentence_of_why_and_no_count_of_its_own() -> No
     reasons = builder.made_reasons(candidate('on_this_day'), TEMPLATES)
     assert [label for label, _ in reasons] == ['Why']
     assert reasons[0][1].startswith('Made from photos taken around this date')
+
+
+def test_the_facts_of_a_span_name_the_day_it_starts_so_two_events_of_a_month_differ() -> None:
+    first = span_facts(dt.date(2021, 4, 6), dt.date(2021, 4, 8))
+    second = span_facts(dt.date(2021, 4, 21), dt.date(2021, 4, 21))
+    assert (first['day'], first['month'], first['year'], first['days']) == (6, 4, 2021, 3)
+    assert fill_title('event', None, 'plain', first, TEMPLATES, 'en') == 'April 6, 2021'
+    assert fill_title('event', None, 'plain', second, TEMPLATES, 'en') == 'April 21, 2021'
