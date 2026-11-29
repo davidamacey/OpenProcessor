@@ -82,6 +82,18 @@ describe('ObjectList', () => {
     expect(target.textContent).not.toContain('Change class');
   });
 
+  it('the rows are one choice in a group: the chosen one is pressed, the others are not', () => {
+    render(
+      [row({ cropId: 'a', name: 'widget 1' }), row({ cropId: 'b', name: 'widget 2' })],
+      'b',
+    );
+    const group = target.querySelector('[role="group"]')!;
+    const pressed = [...group.querySelectorAll('li[data-crop-id] > button')].map((b) =>
+      b.getAttribute('aria-pressed'),
+    );
+    expect(pressed).toEqual(['false', 'true']);
+  });
+
   it('the selected row offers change class and delete', () => {
     const c = render([row()], 'c1');
     const buttons = [...target.querySelectorAll('li button')] as HTMLElement[];
