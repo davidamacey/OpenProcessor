@@ -40,6 +40,7 @@ HEADERS = {'User-Agent': 'dataset-fetcher/1.0 (public-data evaluation kit)'}
 BUDGET_BYTES = 5 * 10**9
 REQUEST_DELAY_S = 2.0
 RETRIES = 5
+MAX_REDIRECTS = 5
 BACKOFF_S = 15.0  # the first wait after a 429 that names none; it doubles
 RETRY_AFTER_CAP_S = 120.0
 TIMEOUT_S = 120.0
@@ -77,6 +78,10 @@ TEXT_PHOTO_URL = OI_PHOTO_URL
 TEXT_SUBSET = 'train'  # TextOCR names its photos 'train/<id>.jpg'
 
 
+class RedirectError(RuntimeError):
+    """A reply redirected more than ``MAX_REDIRECTS`` times."""
+
+
 class BudgetError(RuntimeError):
     """A download would take the fetch past its byte budget."""
 
@@ -108,14 +113,27 @@ class Fetcher:
         )
         self.spent = 0
 
+    def _send(self, request: httpx.Request) -> httpx.Response:
+        """One streamed GET, following at most ``MAX_REDIRECTS`` redirects one by one (the client itself
+        never follows one: ``Response.next_request``, https://www.python-httpx.org/api/#response)."""
+        reply = self.client.send(request, stream=True)
+        for _ in range(MAX_REDIRECTS):
+            if reply.next_request is None:
+                return reply
+            following = reply.next_request
+            reply.close()
+            reply = self.client.send(following, stream=True)
+        if reply.next_request is not None:
+            reply.close()
+            raise RedirectError(f'{request.url} redirected more than {MAX_REDIRECTS} times')
+        return reply
+
     def _open(self, url: str, params: Mapping[str, str] | None) -> httpx.Response:
         """A streamed GET that waits ``delay`` first and retries a 429 or 503 after the wait it names."""
         for attempt in range(RETRIES):
             if self.delay:
                 self.sleep(self.delay)
-            reply = self.client.send(
-                self.client.build_request('GET', url, params=params), stream=True
-            )
+            reply = self._send(self.client.build_request('GET', url, params=params))
             if reply.status_code in (429, 503) and attempt + 1 < RETRIES:
                 wait = float(reply.headers.get('Retry-After') or BACKOFF_S * 2**attempt)
                 reply.close()
@@ -162,7 +180,7 @@ class Fetcher:
 
 
 def make_client() -> httpx.Client:
-    return httpx.Client(headers=HEADERS, timeout=TIMEOUT_S, follow_redirects=True)
+    return httpx.Client(headers=HEADERS, timeout=TIMEOUT_S, follow_redirects=False)
 
 
 def row_source(source: Source, got: Downloaded) -> dict[str, Any]:

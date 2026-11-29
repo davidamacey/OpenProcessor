@@ -114,6 +114,25 @@ def test_a_rate_limited_reply_is_retried_after_the_wait_it_names(tmp_path: Path)
     assert len(calls) == 2
 
 
+def test_a_redirect_is_followed_a_bounded_number_of_times(tmp_path: Path) -> None:
+    def hop(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={'Location': 'https://cdn.x.org/real.bin'})
+
+    client, seen = serve({'https://x.org/': hop, 'https://cdn.x.org/': b'payload'})
+    assert (
+        fetcher(tmp_path, client).download('https://x.org/a', 'a').path.read_bytes() == b'payload'
+    )
+    assert [str(r.url) for r in seen] == ['https://x.org/a', 'https://cdn.x.org/real.bin']
+
+    def loop(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={'Location': 'https://x.org/again'})
+
+    looping, hits = serve({'https://x.org/': loop})
+    with pytest.raises(fetch.RedirectError):
+        fetcher(tmp_path, looping).download('https://x.org/a', 'b')
+    assert len(hits) == fetch.MAX_REDIRECTS + 1
+
+
 # ------------------------------------------------------------------ Open Images faces
 
 
