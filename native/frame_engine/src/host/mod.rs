@@ -41,6 +41,7 @@ const EXIF_TAG: &[u8] = b"Exif\0\0";
 const XMP_TAG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 
 /// A decoded frame before orientation: interleaved RGB.
+#[derive(Debug)]
 struct Pixels {
     rgb: Vec<u8>,
     width: u32,
