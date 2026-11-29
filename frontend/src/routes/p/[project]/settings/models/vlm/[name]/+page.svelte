@@ -87,7 +87,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title={ed.doc?.display_name ?? endpointName}>
+  <PageHeader
+    title={ed.doc?.display_name ?? endpointName}
+    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
+  >
     {#snippet meta()}
       {#if ed.doc}
         {@const d = ed.doc}
@@ -119,9 +122,6 @@
           </span>
         {/if}
       {/if}
-    {/snippet}
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
     {/snippet}
   </PageHeader>
 

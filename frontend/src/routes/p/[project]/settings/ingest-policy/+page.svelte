@@ -9,7 +9,6 @@
    * ingests.
    */
   import { onMount } from 'svelte';
-  import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import ActiveIngestProfileCard from '$lib/components/detector/ActiveIngestProfileCard.svelte';
   import IngestProfilePicker from '$lib/components/detector/IngestProfilePicker.svelte';
@@ -57,11 +56,8 @@
   <PageHeader
     title="Ingest policy"
     description="Which detections an ingest keeps, and which of those get a vector. The policy changes only future ingests; embed detections already stored from the dashboard."
-  >
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
 
   {#if editor.loadError}
     <p class="text-body text-danger-text" data-testid="policy-load-error">

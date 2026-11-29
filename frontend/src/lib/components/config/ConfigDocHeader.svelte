@@ -3,7 +3,6 @@
   /** The title row of a config editor page: the name, what is served about the document,
    *  and the way back to the list. */
   import { page } from '$app/state';
-  import { resolve } from '$app/paths';
   import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { setCrumbName } from '$stores/crumbName.svelte';
@@ -28,7 +27,10 @@
   });
 </script>
 
-<PageHeader title={title ?? name}>
+<PageHeader
+  title={title ?? name}
+  back={{ label: listLabel, href: projectHref(listPath) }}
+>
   {#snippet meta()}
     {#if d}
       <span class="text-body text-fg-2" data-testid="config-meta">
@@ -52,8 +54,5 @@
         <span class="text-meta text-fg-3">cloned from <code>{d.cloned_from}</code></span>
       {/if}
     {/if}
-  {/snippet}
-  {#snippet actions()}
-    <a class="link-meta" href={resolve(projectHref(listPath))}>{listLabel}</a>
   {/snippet}
 </PageHeader>

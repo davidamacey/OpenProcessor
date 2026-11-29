@@ -65,11 +65,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Open-vocabulary sets">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="Open-vocabulary sets"
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
   <p class="text-body text-fg-2">
     An open-vocabulary set lists things to find by describing them in words: each target
     has a prompt, and optionally the class its hits are stored as. One set is active per

@@ -52,11 +52,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Region profiles">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="Region profiles"
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
   <p class="text-body text-fg-2">
     A region profile says which part of an item to find (and whether to read text on it):
     which item classes to search, the detector and segmenter that propose boxes, and how

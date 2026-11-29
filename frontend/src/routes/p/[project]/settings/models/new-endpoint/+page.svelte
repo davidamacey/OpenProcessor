@@ -50,11 +50,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="New VLM endpoint">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="New VLM endpoint"
+    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
+  />
 
   <ConfigGate
     store={vlmAvailability}

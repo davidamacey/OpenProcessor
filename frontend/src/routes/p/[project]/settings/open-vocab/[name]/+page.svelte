@@ -117,7 +117,7 @@
     title={ed.doc?.display_name}
     doc={ed.doc}
     listPath="/settings/open-vocab"
-    listLabel="All open-vocabulary sets"
+    listLabel="Open-vocabulary sets"
     lineage
   />
 

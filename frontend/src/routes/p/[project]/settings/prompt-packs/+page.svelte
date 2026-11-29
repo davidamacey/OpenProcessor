@@ -45,11 +45,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Prompt packs">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="Prompt packs"
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
   <p class="text-body text-fg-2">
     A prompt pack holds the instructions the VLM gets for classifying items and checking
     regions. Open a pack to edit it, test it on a crop and make it the active one.
