@@ -8,10 +8,12 @@ import RuleList from './RuleList.svelte';
 const listAutomations = vi.fn();
 const putAutomation = vi.fn();
 const deleteAutomation = vi.fn();
+const runAutomation = vi.fn();
 vi.mock('$lib/api_libraryTidy', () => ({
   listAutomations: (...a: unknown[]) => listAutomations(...a),
   putAutomation: (...a: unknown[]) => putAutomation(...a),
   deleteAutomation: (...a: unknown[]) => deleteAutomation(...a),
+  runAutomation: (...a: unknown[]) => runAutomation(...a),
   listAutomationRuns: vi.fn(),
   previewAutomation: vi.fn(),
 }));
@@ -54,6 +56,7 @@ beforeEach(() => {
   listAutomations.mockReset();
   putAutomation.mockReset();
   deleteAutomation.mockReset();
+  runAutomation.mockReset();
   toastStore.toasts = [];
   setScopedPrefix('/curation/projects/holiday');
 });
@@ -108,5 +111,53 @@ describe('RuleList', () => {
     await settle();
     expect(el.querySelectorAll('[data-testid="rule-new"]')).toHaveLength(1);
     expect(el.querySelector('[data-testid="empty-state"]')).not.toBeNull();
+  });
+
+  describe('Run now', () => {
+    const runButton = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>('[data-testid="rule-run"]')!;
+
+    it('starts the run, says it started in the served words and stays off while it runs', async () => {
+      listAutomations.mockResolvedValue(page([rule(true)]));
+      let done!: (v: unknown) => void;
+      runAutomation.mockReturnValue(new Promise((r) => (done = r)));
+      const el = mountUi(RuleList, {});
+      await settle();
+      runButton(el).click();
+      runButton(el).click();
+      flushSync();
+      expect(runAutomation).toHaveBeenCalledTimes(1);
+      expect(runAutomation).toHaveBeenCalledWith('r1');
+      expect(runButton(el).disabled).toBe(true);
+      done({
+        kind: 'library_automation_run',
+        kind_label: 'Run the rule',
+        id: 'job-1',
+        label: 'Receipts',
+        started_at: null,
+      });
+      await settle();
+      expect(toastStore.toasts[0]!.text).toBe('Run the rule started');
+      expect(runButton(el).disabled).toBe(false);
+    });
+
+    it.each([
+      ['job_busy', 'A run of the rules is going on.'],
+      ['validation_failed', 'This rule is off; turn it on before you run it.'],
+      ['not_found', 'The library holds no such rule.'],
+    ])('shows the served sentence for %s', async (error, message) => {
+      listAutomations.mockResolvedValue(page([rule(false)]));
+      const { ApiError } = await import('$lib/api_errors');
+      runAutomation.mockRejectedValue(
+        new ApiError(409, 'u', { detail: { error, message } }),
+      );
+      const el = mountUi(RuleList, {});
+      await settle();
+      runButton(el).click();
+      await settle();
+      expect(toastStore.toasts[0]!.kind).toBe('error');
+      expect(toastStore.toasts[0]!.text).toBe(message);
+      expect(runButton(el).disabled).toBe(false);
+    });
   });
 });
