@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Closing the birth date dialog returns focus to its "Add birth date" button; stopping a face drawing (Cancel, or closing "Who is this?") returns focus to "Add a face" (the More menu on a phone). The "Who is this?" list of people no longer squeezes its rows when it scrolls, and the People screen asks for the review counts only after its list has loaded, so a refused list shows no failed request.
 - The create-project dialog that the library switch opens on the Projects screen (`?create=`) returns focus to that screen's "New project" button when it closes, instead of dropping it on the page.
 - Sizes are counted in thousands everywhere (1 MB is 1,000,000 bytes): every size a screen writes (`formatBytes`: clean-up cards, zip status, file facts, statistics, the combine and bulk previews, the project delete list, memory renders, the file-size chip) and the file-size filter box now agree with the sizes the server writes in its sentences, where a 3 GB card used to read 2.8 GB. A size that rounds to 1000.0 of a unit reads as 1.0 of the next.
 - On a phone the project menu spans the top bar (it made the page 408 px wide at 360 px); the detector label of a region's provenance and the cluster badge carry their full words as a tooltip when cut.

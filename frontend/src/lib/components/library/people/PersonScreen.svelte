@@ -60,13 +60,16 @@
   const UNDO_TTL_MS = 8000;
 
   /** A dialog opened from the menu closes onto the menu button: the menu item that opened it is
-   *  gone, so the dialog has nothing of its own to return the focus to. */
+   *  gone, so the dialog has nothing of its own to return the focus to. The birth date dialog is
+   *  opened by a button that stays, which takes the focus back. */
   async function closeDialog(): Promise<void> {
+    const fromButton = editingBirth;
     renaming = false;
     editingBirth = false;
     forgetting = false;
     await tick();
-    document.querySelector<HTMLElement>('[data-testid="person-menu"]')?.focus();
+    const back = fromButton ? 'person-birth' : 'person-menu';
+    document.querySelector<HTMLElement>(`[data-testid="${back}"]`)?.focus();
   }
 
   async function rename(name: string): Promise<boolean> {
