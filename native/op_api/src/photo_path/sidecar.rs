@@ -15,7 +15,7 @@
 //! original is read, never written; the copy is kept in the store for the caller to read and remove.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -26,11 +26,12 @@ use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
 use op_media::sidecar::{SidecarError, TagValues, check_tags, make_xmp};
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::errors::ApiError;
 use crate::photo_path::fingerprint::file_of;
-use crate::photo_path::items::{Call, MAX_ITEMS, PoolReads, on_blocking, pool_failure, run_items};
+use crate::photo_path::items::{
+    Call, MAX_ITEMS, PoolReads, on_blocking, pool_failure, remove_scratch, run_items, scratch_dir,
+};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::state::AppState;
 
@@ -404,29 +405,6 @@ async fn copy_one(
         destination: destination.to_string(),
         size,
     })
-}
-
-/// An empty folder for one item's files, under the host's temporary folder.
-async fn scratch_dir() -> Result<PathBuf, ItemError> {
-    let dir = std::env::temp_dir().join(format!("op-sidecar-{}", Uuid::new_v4()));
-    let made = dir.clone();
-    on_blocking(move || std::fs::create_dir(&made))
-        .await?
-        .map_err(|e| ItemError::new(ErrorKind::Failed, format!("no scratch folder: {e}")))?;
-    Ok(dir)
-}
-
-async fn remove_scratch(dir: PathBuf) {
-    let gone = on_blocking(move || remove_all(&dir)).await;
-    if let Err(error) = gone {
-        tracing::warn!(detail = %error.detail, "sidecar scratch folder was not removed");
-    }
-}
-
-fn remove_all(dir: &Path) {
-    if let Err(error) = std::fs::remove_dir_all(dir) {
-        tracing::warn!(%error, "sidecar scratch folder was not removed");
-    }
 }
 
 #[cfg(test)]

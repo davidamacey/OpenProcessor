@@ -3445,7 +3445,10 @@ own trailer and HEIC motion photos are not taken out (`format_not_supported`).
 
 Ledger rows of kind `motion_photo`: `done` with no reason (a clip kept), `done` with reason `not_motion` (the file says nothing about
 a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`, `outside_file`, `empty`, `too_large`, `no_ftyp`,
-`image_end`); `failed` for a file the front could not read (the next run asks again) and for a code this build does not know.
+`image_end`, `location_remains`); `failed` for a file the front could not read (the next run asks again) and for a code this build does not know.
+
+A kept clip never carries the camera's position: the front rewrites it with ExifTool (`-Location:all=`, read back) before it keeps
+it, and a clip whose place cannot be removed is not kept (`location_remains`).
 
 `PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
 other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file

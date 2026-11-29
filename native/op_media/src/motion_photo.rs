@@ -27,6 +27,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
+use crate::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
 
 /// The tags a read of a motion photo asks ExifTool for.
 pub const MOTION_TAGS: [&str; 4] = [
@@ -362,6 +363,37 @@ pub async fn take_clip(
         .await
         .map(Taken::Clip)
         .map_err(TakeError::Io)
+}
+
+/// The clip with every place tag removed, or `None` when ExifTool cannot remove them all (a format
+/// it does not write, or a place left after the rewrite). A phone writes the position it was at
+/// into the clip's own atoms (`UserData:GPSCoordinates`, the `\u{a9}xyz` atom; `Keys:GPSCoordinates`
+/// on an iPhone), and the clip is a copy this product keeps and serves, so it must not carry what
+/// the library's location policy may drop from the photo
+/// (<https://exiftool.org/TagNames/QuickTime.html>). The rewrite is
+/// [`rewrite_copy`] with `drop`: ExifTool's `-o` copy, read
+/// back for any `Location` tag. `scratch` is an empty folder the caller removes.
+///
+/// # Errors
+///
+/// [`TakeError`] when the pool or a file fails.
+pub async fn without_location(
+    pool: &ExifToolPool,
+    scratch: &Path,
+    clip: &[u8],
+) -> Result<Option<Vec<u8>>, TakeError> {
+    let (source, out) = (scratch.join("clip.mp4"), scratch.join("kept.mp4"));
+    tokio::fs::write(&source, clip)
+        .await
+        .map_err(TakeError::Io)?;
+    match rewrite_copy(pool, &source, &out, LocationChoice::Drop).await {
+        Ok(()) => tokio::fs::read(&out).await.map(Some).map_err(TakeError::Io),
+        Err(
+            LocationError::LocationRemains(_) | LocationError::ExifTool(ExifToolError::NotCreated),
+        ) => Ok(None),
+        Err(LocationError::ExifTool(e)) => Err(TakeError::ExifTool(e)),
+        Err(LocationError::BadPosition) => Ok(None),
+    }
 }
 
 #[cfg(test)]
