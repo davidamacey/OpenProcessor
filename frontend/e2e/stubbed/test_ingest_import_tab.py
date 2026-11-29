@@ -75,3 +75,19 @@ def test_the_old_dataset_routes_are_the_404(stub, page, app_url):
         expect(page.get_by_text('Page not found', exact=False)).to_be_visible(
             timeout=ACTION_TIMEOUT_MS
         )
+
+
+def test_on_a_phone_the_ingest_tabs_are_a_select_that_reaches_every_tab(stub, page, app_url):
+    _serve(stub)
+    page.set_viewport_size({'width': 360, 'height': 800})
+    page.goto(f'{app_url}/p/default/ingest')
+    select = page.get_by_test_id('tabs-select')
+    expect(select).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(select).to_have_value('upload')
+    options = select.locator('option').all_inner_texts()
+    assert 'Import dataset' in [o.strip() for o in options]
+    # no tab is drawn cut mid-word beside it
+    expect(page.locator('[data-tab="import"]')).not_to_be_visible()
+    select.select_option('import')
+    expect(page).to_have_url(f'{app_url}/p/default/ingest?tab=import')
+    expect(page.get_by_test_id('tabs-select')).to_have_value('import')

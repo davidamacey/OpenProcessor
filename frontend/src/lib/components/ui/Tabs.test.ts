@@ -101,3 +101,76 @@ describe('Tabs focus ring', () => {
     for (const tab of tabs) expect(tab.className).toContain('[--focus-offset:-2px]');
   });
 });
+
+// jsdom does not reflect the `inert` property as an attribute; a browser does.
+const isInert = (el: Element): boolean => {
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    if ((n as HTMLElement).inert === true || n.hasAttribute('inert')) return true;
+  }
+  return false;
+};
+
+describe('Tabs under 768px that do not fit', () => {
+  const widths = { clientWidth: 100, scrollWidth: 300 };
+  function fake(narrow: boolean): () => void {
+    for (const name of ['clientWidth', 'scrollWidth'] as const) {
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get: () => widths[name],
+      });
+    }
+    const before = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: narrow,
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    return () => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+      window.matchMedia = before;
+    };
+  }
+
+  it('become a select that picks a tab, and the strip is inert but still there', () => {
+    const restore = fake(true);
+    try {
+      const onselect = vi.fn();
+      const el = mountUi(Tabs, {
+        items: inPage,
+        value: 'a',
+        label: 'Sections',
+        onselect,
+      });
+      flushSync();
+      const select = el.querySelector<HTMLSelectElement>('[data-testid="tabs-select"]')!;
+      expect(select.getAttribute('aria-label')).toBe('Sections');
+      expect(select.value).toBe('a');
+      expect([...select.options].map((o) => o.textContent!.trim())).toEqual([
+        'One',
+        'Two',
+        'Three',
+      ]);
+      expect(select.options[2]!.disabled).toBe(true);
+      expect(isInert(el.querySelector('[role="tablist"]')!)).toBe(true);
+      select.value = 'b';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(onselect).toHaveBeenCalledWith('b');
+    } finally {
+      restore();
+    }
+  });
+
+  it('stay a strip on a wide screen however far they overflow', () => {
+    const restore = fake(false);
+    try {
+      const el = mountUi(Tabs, { items: inPage, value: 'a', label: 'Sections' });
+      flushSync();
+      expect(el.querySelector('[data-testid="tabs-select"]')).toBeNull();
+      expect(isInert(el.querySelector('[role="tablist"]')!)).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+});
