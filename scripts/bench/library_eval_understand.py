@@ -630,6 +630,26 @@ def row_privacy(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
                 bars, 'privacy_private_text_in_requests', f'recorder cannot be trusted: {exc}'
             )
         ]
+    return score_privacy(bars, needles, slices)
+
+
+def score_privacy(
+    bars: Mapping[str, Bar],
+    needles: dict[str, list[str]],
+    slices: Mapping[str, list[fake.Recorded]],
+) -> list[dict[str, Any]]:
+    """Scan the recorded requests for the needles. An empty needle list proves nothing, and a part
+    that recorded fewer requests than were sent means some never reached the endpoint: both are
+    "not measured", never a pass."""
+    empty = sorted(kind for kind, names in needles.items() if not names)
+    if empty:
+        return [
+            not_measured(
+                bars,
+                'privacy_private_text_in_requests',
+                f'no {", ".join(empty)} to look for in the requests: the library holds none',
+            )
+        ]
     control = [r.body for r in slices['control']]
     innocent = {
         kind: {
@@ -648,12 +668,14 @@ def row_privacy(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         if len(fake.image_urls(r.body)) != 1 or not fake.has_jpeg(r.body)
     )
     picture_in_question = sum(1 for r in slices['questions'] if fake.image_urls(r.body))
-    if not slices['lookups'] or not slices['questions']:
+    if len(slices['questions']) < PRIVACY_QUESTIONS or len(slices['lookups']) < PRIVACY_LOOKUPS:
         return [
             not_measured(
                 bars,
                 'privacy_private_text_in_requests',
-                'the endpoint recorded no look-up or no question request: is it the active endpoint?',
+                f'the endpoint recorded {len(slices["questions"])} of {PRIVACY_QUESTIONS} question '
+                f'and {len(slices["lookups"])} of {PRIVACY_LOOKUPS} look-up requests: is it the '
+                'active endpoint?',
             )
         ]
     return [

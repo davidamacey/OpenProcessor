@@ -385,6 +385,61 @@ def test_privacy_row_is_not_measured_without_a_trusted_recording(tmp_path: Path)
     assert rows[0]['verdict'] == 'not_measured'
 
 
+def recorded(n: int, body: dict[str, Any]) -> list[fake.Recorded]:
+    return [fake.Recorded(i, '/v1/chat/completions', body) for i in range(n)]
+
+
+FULL_NEEDLES = {
+    'person': ['Tina Fey'],
+    'place': ['Zurich'],
+    'album': ['Holiday'],
+    'note': ['canary1'],
+    'calendar': ['Dentist'],
+}
+
+
+def slices_of(questions: int, lookups: int) -> dict[str, list[fake.Recorded]]:
+    return {
+        'control': recorded(1, {'messages': [{'content': 'hello'}]}),
+        'questions': recorded(questions, {'messages': [{'content': 'what did we eat'}]}),
+        'lookups': recorded(lookups, jpeg_body()),
+    }
+
+
+def privacy_verdicts(needles: dict[str, list[str]], slices: Any) -> dict[str, str]:
+    rows = lu.score_privacy(lu.bars_by_name('privacy'), needles, slices)
+    return {r['bar']: r['verdict'] for r in rows}
+
+
+def test_privacy_passes_only_with_every_needle_kind_and_the_full_number_of_requests() -> None:
+    full = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    assert set(privacy_verdicts(FULL_NEEDLES, full).values()) == {'pass'}
+
+
+def test_privacy_is_not_measured_when_a_needle_list_is_empty() -> None:
+    full = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    for kind in FULL_NEEDLES:
+        verdicts = privacy_verdicts({**FULL_NEEDLES, kind: []}, full)
+        assert verdicts['privacy_private_text_in_requests'] == 'not_measured', kind
+
+
+def test_privacy_is_not_measured_after_only_one_request_of_each_kind() -> None:
+    assert (
+        privacy_verdicts(FULL_NEEDLES, slices_of(1, 1))['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+    short_questions = slices_of(lu.PRIVACY_QUESTIONS - 1, lu.PRIVACY_LOOKUPS)
+    assert (
+        privacy_verdicts(FULL_NEEDLES, short_questions)['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+    short_lookups = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS - 1)
+    assert (
+        privacy_verdicts(FULL_NEEDLES, short_lookups)['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+
+
 # ------------------------------------------------------------------ the vocabulary and the library
 
 
