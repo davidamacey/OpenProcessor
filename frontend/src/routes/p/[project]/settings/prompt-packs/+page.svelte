@@ -146,12 +146,12 @@
             Starting points. Clone one to get a pack you can edit.
           </p>
           <ul class="space-y-1 text-body" data-testid="templates">
-            {#each l.templates as t, i (t.name + t.path)}
+            {#each l.templates as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
                 <span class="font-medium text-fg-1">{t.display_name ?? t.name}</span>
                 <button
                   type="button"
-                  class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
+                  class="btn btn-sm"
                   aria-label="Clone the template {t.display_name ?? t.name}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
                 >

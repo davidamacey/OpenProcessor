@@ -28,7 +28,7 @@
   data-testid="view-bar"
 >
   <span
-    class="text-title font-semibold text-fg-1 max-md:basis-full"
+    class="text-title font-semibold text-fg-1 max-md:hidden"
     data-testid="view-bar-title"
   >
     Workspace

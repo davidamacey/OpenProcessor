@@ -87,7 +87,7 @@
           <label class="flex flex-col gap-1 text-meta text-fg-2">
             Description
             <input
-              class="input input-sm text-body"
+              class="input input-sm max-w-md text-body"
               value={creator.description}
               oninput={(e) =>
                 creator.setDescription((e.currentTarget as HTMLInputElement).value)}

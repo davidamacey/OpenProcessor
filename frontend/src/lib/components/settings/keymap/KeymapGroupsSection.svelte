@@ -31,13 +31,13 @@
           : `${members.length} pages`}
       </span>{/snippet}
     {#if help}<p class="px-3 pb-2 text-meta text-fg-3">{help}</p>{/if}
-    <table class="w-full table-fixed text-meta">
-      <tbody>
-        <tr class="border-t border-line">
-          <td class="px-3 py-1.5 text-fg-2 w-1/2">
+    <table class="w-full max-w-4xl table-fixed text-meta max-md:block">
+      <tbody class="max-md:block">
+        <tr class="border-t border-line max-md:block">
+          <td class="w-2/5 px-3 py-1.5 text-fg-2 max-md:block max-md:w-auto max-md:pb-0">
             {members.length === 1 ? contextLabel(members[0]!.context) : 'Every page'}
           </td>
-          <td class="px-3 py-1.5">
+          <td class="px-3 py-1.5 max-md:block">
             <KeyChips
               {ctl}
               keys={canonical}
@@ -56,14 +56,19 @@
         summaryClass="px-3 py-1.5 text-meta text-fg-3"
       >
         {#snippet summary()}Customize per page{/snippet}
-        <table class="w-full table-fixed text-meta">
-          <tbody>
+        <table class="w-full max-w-4xl table-fixed text-meta max-md:block">
+          <tbody class="max-md:block">
             {#each members as action (action.id)}
               {@const field = `overrides.${action.id}`}
               {@const fieldIssues = ctl.issuesForField(field)}
               {@const detached = ctl.memberDetached(action.id)}
-              <tr class="border-t border-line" data-testid={`member-${action.id}`}>
-                <td class="px-3 py-1.5 text-fg-2 w-1/2">
+              <tr
+                class="border-t border-line max-md:block"
+                data-testid={`member-${action.id}`}
+              >
+                <td
+                  class="w-2/5 px-3 py-1.5 text-fg-2 max-md:block max-md:w-auto max-md:pb-0"
+                >
                   {contextLabel(action.context)}
                   {#if detached}
                     <span
@@ -83,7 +88,7 @@
                     <div class="text-warn-text">{fieldIssues.warnings.join('; ')}</div>
                   {/if}
                 </td>
-                <td class="px-3 py-1.5">
+                <td class="px-3 py-1.5 max-md:block">
                   <KeyChips
                     {ctl}
                     keys={ctl.keysOf(action.id)}

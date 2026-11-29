@@ -31,14 +31,11 @@
     aria-label="Jump to a section of the shortcuts"
     data-testid="keymap-jump"
   >
-    <ul class="flex flex-wrap gap-x-3 gap-y-1 text-meta">
+    <ul class="flex flex-wrap gap-1 text-meta">
       {#each links as link (link.href)}
         <li>
           <!-- eslint-disable svelte/no-navigation-without-resolve -- a same-page anchor, not a route -->
-          <a
-            class="inline-flex min-h-6 items-center text-accent-text hover:underline"
-            href={link.href}
-          >
+          <a class="chip chip-accent" href={link.href}>
             {link.label}
           </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->

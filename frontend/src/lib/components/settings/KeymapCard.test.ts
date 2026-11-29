@@ -476,7 +476,7 @@ describe('KeymapCard', () => {
     expect(tables.length).toBeGreaterThan(3);
     for (const t of tables) {
       expect(t.className).toContain('table-fixed');
-      expect(t.querySelector('tr td:first-child')!.className).toContain('w-1/2');
+      expect(t.querySelector('tr td:first-child')!.className).toContain('w-2/5');
     }
   });
 
