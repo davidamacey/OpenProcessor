@@ -13,16 +13,19 @@ starts the job, or refuses with 409 while one runs (anywhere in the deployment).
 from __future__ import annotations
 
 import asyncio
+import functools
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from scripts.datasets._common import FetchError
 from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_points as repo
 from src.db.session import deployment_tx
 from src.domain import points_of_interest as poi
 from src.domain.export_words import size_words
+from src.domain.job_failure import JobFailedError
 from src.schemas.curation.library_points import (
     PointsInstall,
     PointsInstallRequest,
@@ -55,13 +58,23 @@ async def run_points_job(ctx: JobContext) -> dict[str, Any]:
         argv += ['--countries', ','.join(countries)]
     with tempfile.TemporaryDirectory(prefix='points-') as scratch:
         out = Path(scratch) / 'data'
+        expected: dict[str, int | None] = {'bytes': None}
+
+        def told(length: int | None) -> None:
+            expected['bytes'] = length
+
         fetching = asyncio.get_running_loop().run_in_executor(
-            None, fetch_points.main, ['--out', str(out), *argv]
+            None,
+            functools.partial(fetch_points.main, ['--out', str(out), *argv], on_length=told),
         )
         while not fetching.done():
             await asyncio.wait({fetching}, timeout=POLL_S)
-            await ctx.progress(_bytes_in(out) if out.is_dir() else 0, None, 'download')
-        await fetching
+            await ctx.progress(_bytes_in(out) if out.is_dir() else 0, expected['bytes'], 'download')
+        try:
+            await fetching
+        except FetchError as exc:
+            # nothing was loaded: the old set stays; the sentence is the job's error
+            raise JobFailedError('points_download_refused', str(exc)) from exc
         if ctx.cancelled():
             return {'cancelled': True}
 

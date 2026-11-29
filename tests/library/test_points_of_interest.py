@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hashlib
+import io
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from library import test_places_job as places_world
 
-from scripts.datasets._common import FetchError
+from scripts.datasets import _common as common
+from scripts.datasets._common import FetchError, MissingUpstreamError
 from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
@@ -29,6 +32,7 @@ from src.db.repos import (
 )
 from src.db.repos.analysers import geocoder_analyser
 from src.domain import points_of_interest as poi
+from src.domain.job_failure import JobFailedError
 from src.domain.place_keys import parse_place_key, parse_point_key, point_key
 from src.schemas.curation.library_organise import PlacesQuery
 from src.schemas.curation.library_points import PointsInstallRequest
@@ -276,6 +280,108 @@ def test_the_fetch_refuses_a_data_file_that_is_not_the_manifests(
     monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
     with pytest.raises(FetchError, match='SHA-256'):
         fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+
+
+def _gone(url: str, dest: Path, **_kw: object) -> Path:
+    raise MissingUpstreamError(f'{url}: HTTP 404, the server no longer has it')
+
+
+def test_an_unpublished_release_fails_closed_with_a_served_sentence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(fetch_points, 'download', _gone)
+    out = tmp_path / 'p'
+    with pytest.raises(FetchError) as raised:
+        fetch_points.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
+    assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
+    assert not any(out.glob('*.gz'))
+    assert not (out / 'manifest.json').exists()
+
+
+def test_a_data_file_that_is_gone_after_its_manifest_fails_closed_too(
+    served: Downloads, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def gone_data(url: str, dest: Path, **kw: object) -> Path:
+        if url.endswith('.csv.gz'):
+            return _gone(url, dest)
+        return served(url, dest, **kw)
+
+    monkeypatch.setattr(fetch_points, 'download', gone_data)
+    out = tmp_path / 'p'
+    with pytest.raises(FetchError, match='not published'):
+        fetch_points.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
+    assert not (out / 'manifest.json').exists()
+
+
+def test_a_notice_that_does_not_match_its_checksum_is_refused_with_a_served_sentence(
+    served: Downloads, tmp_path: Path
+) -> None:
+    served.files['NOTICE.txt'] = b'tampered notice'
+    with pytest.raises(FetchError) as raised:
+        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+    assert str(raised.value) == poi.CHECKSUM_REFUSED
+
+
+def test_a_data_file_that_does_not_match_its_checksum_says_the_served_sentence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    served = Downloads(gzip.compress(b'x' * 50))
+    served.files['points-2026-11-18.0.csv.gz'] = b'y' * 5000
+    monkeypatch.setattr(fetch_points, 'download', served)
+    monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
+    with pytest.raises(FetchError) as raised:
+        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+    assert str(raised.value) == poi.CHECKSUM_REFUSED
+
+
+def test_the_fetch_reports_the_size_of_the_data_file_only(
+    served: Downloads, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sizes: list[tuple[str, int | None]] = []
+
+    def sized(url: str, dest: Path, **kw: Any) -> Path:
+        got = served(url, dest)
+        if kw.get('on_length'):
+            kw['on_length'](len(got.read_bytes()))
+            sizes.append((url.rsplit('/', 1)[1], len(got.read_bytes())))
+        return got
+
+    monkeypatch.setattr(fetch_points, 'download', sized)
+    told: list[int | None] = []
+    fetch_points.main(
+        ['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'],
+        on_length=told.append,
+    )
+    assert [name for name, _ in sizes] == ['points-2026-11-18.0.csv.gz']
+    assert told == [sizes[0][1]]
+
+
+class _Response:
+    def __init__(self, body: bytes, headers: dict[str, str]) -> None:
+        self._body = io.BytesIO(body)
+        self.headers = headers
+
+    def read(self, n: int = -1) -> bytes:
+        return self._body.read(n)
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *_a: object) -> None:
+        return None
+
+
+@pytest.mark.parametrize(('headers', 'told'), [({'Content-Length': '11'}, 11), ({}, None)])
+def test_download_tells_the_content_length_the_server_sent_or_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, headers: dict[str, str], told: int | None
+) -> None:
+    monkeypatch.setattr(
+        common.urllib.request, 'urlopen', lambda *_a, **_k: _Response(b'hello world', headers)
+    )
+    seen: list[int | None] = []
+    common.download('https://example.org/f', tmp_path / 'f', on_length=seen.append)
+    assert seen == [told]
+    assert (tmp_path / 'f').read_bytes() == b'hello world'
 
 
 # --- the place job and the loader against PostgreSQL (``db``: pending the wave run) -----------------------
@@ -602,8 +708,11 @@ class FakeJob:
 def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     asked: list[list[str]] = []
 
-    def fetch(argv: list[str]) -> int:
+    def fetch(argv: list[str], *, on_length: Any = None) -> int:
         asked.append(argv)
+        if on_length is not None:
+            on_length(10_000_000)
+        time.sleep(0.05)
         out = Path(argv[argv.index('--out') + 1])
         out.mkdir()
         (out / 'points.csv.gz').write_bytes(b'x' * 10)
@@ -628,6 +737,36 @@ def test_the_install_job_downloads_loads_and_serves_each_phase(fetched: list[lis
     assert phases[0] == 'download'
     assert phases[-2:] == ['verify', 'load']
     assert set(phases) <= set(poi.PHASE_LABELS)
+
+
+def test_the_download_progress_total_is_the_content_length_the_server_sent(
+    fetched: list[list[str]],
+) -> None:
+    job = FakeJob({})
+    asyncio.run(points_job.run_points_job(job))  # type: ignore[arg-type]
+    downloads = [(done, total) for phase, done, total in job.seen if phase == 'download']
+    assert downloads
+    assert all(total == 10_000_000 for _done, total in downloads)
+
+
+def test_a_refused_download_fails_the_job_with_the_sentence_and_loads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[Path] = []
+
+    def refused(argv: list[str], *, on_length: Any = None) -> int:
+        raise FetchError(poi.NOT_PUBLISHED.format(release='2026-11-18.0'))
+
+    async def load(directory: Path, progress: Any) -> dict[str, Any]:
+        loaded.append(directory)
+        return {}
+
+    monkeypatch.setattr(points_job.fetch_points, 'main', refused)
+    monkeypatch.setattr(points_job.points_load, 'load', load)
+    with pytest.raises(JobFailedError) as raised:
+        asyncio.run(points_job.run_points_job(FakeJob({})))  # type: ignore[arg-type]
+    assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
+    assert loaded == []
 
 
 def test_a_cancelled_install_loads_nothing(fetched: list[list[str]]) -> None:

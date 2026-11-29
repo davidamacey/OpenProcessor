@@ -835,7 +835,7 @@ the network), keeps the landmark classes and the confidence floor of `src/domain
 `points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
 Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
 carries a licence outside the three permissive ones. Publishing the three files as the assets of the GitHub release
-`points-<release>` is the owner's decision; until it is done, an install answers that the file is not published.
+`points-<release>` is the owner's decision; until it is done, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
 
 The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
 `drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`

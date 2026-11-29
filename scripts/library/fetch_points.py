@@ -25,14 +25,25 @@ import datetime as dt
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.datasets._common import FetchError, download, sha256_file, write_json
+from scripts.datasets._common import (
+    FetchError,
+    MissingUpstreamError,
+    download,
+    sha256_file,
+    write_json,
+)
 from src.domain import points_of_interest as poi
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 RELEASE = '2026-11-18.0'
@@ -53,14 +64,23 @@ def _countries(text: str | None) -> tuple[str, ...] | None:
 
 
 def _remote_manifest(base: str, release: str, out: Path) -> poi.Manifest:
-    path = download(f'{base}points-{release}.manifest.json', out / 'remote-manifest.json')
+    try:
+        path = download(f'{base}points-{release}.manifest.json', out / 'remote-manifest.json')
+    except MissingUpstreamError:
+        raise FetchError(poi.NOT_PUBLISHED.format(release=release)) from None
     try:
         return poi.parse_manifest(json.loads(path.read_text(encoding='utf-8')))
     except (ValueError, poi.PointsDataError) as exc:
         raise FetchError(f'the published manifest of {release} is refused: {exc}') from exc
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None, *, on_length: Callable[[int | None], None] | None = None
+) -> int:
+    """Fetch and check the files; ``on_length`` is told the data file's ``Content-Length`` (``None``: not sent).
+
+    Every refusal is a :class:`FetchError` whose text is a sentence the person is shown; nothing is loaded.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--out', type=Path, required=True, help='a new or empty directory')
     parser.add_argument('--release', default=RELEASE)
@@ -82,14 +102,17 @@ def main(argv: list[str] | None = None) -> int:
     files: dict[str, dict[str, object]] = {}
     for name in (remote.data_file, remote.notice_file):
         expected = remote.files[name].get('sha256')
-        path = download(
-            base + name, out / name, expected_sha256=expected if isinstance(expected, str) else None
-        )
+        try:
+            path = download(
+                base + name, out / name, on_length=on_length if name == remote.data_file else None
+            )
+        except MissingUpstreamError:
+            raise FetchError(poi.NOT_PUBLISHED.format(release=args.release)) from None
         if path.stat().st_size < MIN_DATA_BYTES and name == remote.data_file:
             raise FetchError(f'{name} is {path.stat().st_size} bytes, shorter than a real file')
         digest = sha256_file(path)
-        if name == remote.data_file and digest != remote.sha256:
-            raise FetchError(f'{name} does not match the SHA-256 of its manifest')
+        if isinstance(expected, str) and digest != expected:
+            raise FetchError(poi.CHECKSUM_REFUSED)
         files[name] = {'url': base + name, 'bytes': path.stat().st_size, 'sha256': digest}
     (out / 'remote-manifest.json').unlink()
     version = poi.version_of(remote.release, subset)

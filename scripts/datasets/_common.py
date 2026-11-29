@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
 logger = logging.getLogger('datasets.fetch')
@@ -80,14 +80,22 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
     return float(min(2**attempt, 10))
 
 
-def download(url: str, dest: Path, *, expected_sha256: str | None = None, retries: int = 3) -> Path:
+def download(
+    url: str,
+    dest: Path,
+    *,
+    expected_sha256: str | None = None,
+    retries: int = 3,
+    on_length: Callable[[int | None], None] | None = None,
+) -> Path:
     """Download ``url`` to ``dest`` (atomically, via a ``.part`` temp file).
 
     Idempotent: if ``dest`` already exists and (when given) matches
     ``expected_sha256``, the download is skipped entirely -- repeated runs
     of the fetchers don't re-pull hundreds of images that are already on
     disk. A checksum mismatch on an existing file re-downloads once rather
-    than trusting a partial/corrupt local copy.
+    than trusting a partial/corrupt local copy. ``on_length`` is called once the server has answered,
+    with its ``Content-Length`` (``None`` when it sent none).
     """
     if dest.is_file() and dest.stat().st_size > 0:
         if expected_sha256 is None or sha256_file(dest) == expected_sha256:
@@ -102,6 +110,9 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None, retrie
         try:
             req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as resp, part.open('wb') as out:  # nosec B310  operator-supplied https dataset URL
+                if on_length is not None:
+                    sent = resp.headers.get('Content-Length')
+                    on_length(int(sent) if sent and sent.isdigit() else None)
                 while True:
                     chunk = resp.read(1 << 20)
                     if not chunk:

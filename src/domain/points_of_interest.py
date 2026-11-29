@@ -77,6 +77,14 @@ INSTALL_BUSY: Final = (
     'The places of interest are being downloaded already, for this or another library. '
     'Wait until that finishes, then ask again.'
 )
+NOT_PUBLISHED: Final = (
+    'The places-of-interest file for release {release} is not published yet, so nothing was downloaded. '
+    'The places already loaded are unchanged.'
+)
+CHECKSUM_REFUSED: Final = (
+    'A downloaded places-of-interest file does not match its published SHA-256 checksum, so it was thrown away. '
+    'The places already loaded are unchanged.'
+)
 OFFER: Final = 'Downloads up to {download} and uses about {loaded} of database space once loaded.'
 PHASE_LABELS: Final[dict[str, str]] = {
     'download': 'Downloading the file',
