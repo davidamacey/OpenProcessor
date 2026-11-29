@@ -146,6 +146,14 @@ recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1
 
+# One typed sentence into chips (src/domain/query_sentence.py): dateparser reads the date phrases the own
+# rules do not cover (BSD-3-Clause, https://dateparser.readthedocs.io/en/latest/, search_dates and its
+# RELATIVE_BASE and PREFER_DATES_FROM settings). Its regex and tzdata pins are above; python-dateutil comes
+# with the other packages that need it.
+dateparser==1.5.1
+pytz==2026.6
+tzlocal==5.4.5
+
 # CalDAV accounts: the niquests-free alpha of caldav 3.7.0 and its requirements; the reason is in requirements.txt.
 caldav==3.7.0a0
 calendaring-config==0.5.0
