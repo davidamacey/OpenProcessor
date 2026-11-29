@@ -33,6 +33,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.datasets._common import (
+    DownloadTooLargeError,
     FetchError,
     MissingUpstreamError,
     download,
@@ -49,6 +50,11 @@ if TYPE_CHECKING:
 RELEASE = '2026-11-18.0'
 BASE_URL = 'https://github.com/davidamacey/OpenProcessor/releases/download/points-{release}/'
 """Where a release's three files are published (an asset of a GitHub release of the project)."""
+MANIFEST_MAX_BYTES = 1 << 20
+"""A manifest is a few kilobytes of JSON."""
+NOTICE_MAX_BYTES = 1 << 20
+"""The notice holds three licence texts (about 70 KB); the bound for a manifest that declares no size."""
+MARGIN_BYTES = 1 << 20
 MIN_DATA_BYTES = 1_000
 """A real file is far larger; this only refuses an error page saved as the file."""
 
@@ -63,11 +69,25 @@ def _countries(text: str | None) -> tuple[str, ...] | None:
     return codes
 
 
+def _cap(declared: object, is_data: bool) -> int:
+    """The most bytes a file may have: the size its manifest declares plus a margin (5 percent, at least a
+    mebibyte), else the fixed bound of its kind."""
+    if isinstance(declared, int) and not isinstance(declared, bool) and declared > 0:
+        return declared + max(MARGIN_BYTES, declared // 20)
+    return poi.MAX_DOWNLOAD_BYTES if is_data else NOTICE_MAX_BYTES
+
+
 def _remote_manifest(base: str, release: str, out: Path) -> poi.Manifest:
     try:
-        path = download(f'{base}points-{release}.manifest.json', out / 'remote-manifest.json')
+        path = download(
+            f'{base}points-{release}.manifest.json',
+            out / 'remote-manifest.json',
+            max_bytes=MANIFEST_MAX_BYTES,
+        )
     except MissingUpstreamError:
         raise FetchError(poi.NOT_PUBLISHED.format(release=release)) from None
+    except DownloadTooLargeError:
+        raise FetchError(poi.DOWNLOAD_TOO_LARGE.format(name='the manifest')) from None
     try:
         return poi.parse_manifest(json.loads(path.read_text(encoding='utf-8')))
     except (ValueError, poi.PointsDataError) as exc:
@@ -104,14 +124,19 @@ def main(
         expected = remote.files[name].get('sha256')
         try:
             path = download(
-                base + name, out / name, on_length=on_length if name == remote.data_file else None
+                base + name,
+                out / name,
+                on_length=on_length if name == remote.data_file else None,
+                max_bytes=_cap(remote.files[name].get('bytes'), name == remote.data_file),
             )
         except MissingUpstreamError:
             raise FetchError(poi.NOT_PUBLISHED.format(release=args.release)) from None
+        except DownloadTooLargeError:
+            raise FetchError(poi.DOWNLOAD_TOO_LARGE.format(name=name)) from None
         if path.stat().st_size < MIN_DATA_BYTES and name == remote.data_file:
             raise FetchError(f'{name} is {path.stat().st_size} bytes, shorter than a real file')
         digest = sha256_file(path)
-        if isinstance(expected, str) and digest != expected:
+        if digest != expected:
             raise FetchError(poi.CHECKSUM_REFUSED)
         files[name] = {'url': base + name, 'bytes': path.stat().st_size, 'sha256': digest}
     (out / 'remote-manifest.json').unlink()

@@ -65,6 +65,8 @@ ATTRIBUTION_SENTENCE: Final = (
     'from Meta, Microsoft, Foursquare and other sources. Foursquare data is licensed under Apache 2.0, '
     'transformed to the Overture schema and filtered to landmarks; its notice is kept with the data.'
 )
+MAX_DOWNLOAD_BYTES: Final = 2 * 375_000_000
+"""The most any data file may be when the manifest declares no size (twice the expected size)."""
 DOWNLOAD_BYTES: Final = 375_000_000
 """An upper bound: the unpacked CSV of 4.42 million rows at about 85 bytes a row (RN9a; the packed size was not measured)."""
 LOADED_BYTES: Final = 730_000_000
@@ -81,6 +83,10 @@ INSTALL_BUSY: Final = (
 )
 NOT_PUBLISHED: Final = (
     'The places-of-interest file for release {release} is not published yet, so nothing was downloaded. '
+    'The places already loaded are unchanged.'
+)
+DOWNLOAD_TOO_LARGE: Final = (
+    '{name} is larger than the places-of-interest manifest says, so the download was stopped. '
     'The places already loaded are unchanged.'
 )
 CHECKSUM_REFUSED: Final = (
@@ -206,8 +212,11 @@ def parse_manifest(raw: Mapping[str, Any]) -> Manifest:
     if not isinstance(files, dict) or data_file not in files or notice not in files:
         raise PointsDataError('the manifest names no data file or no notice file')
     sha = files[data_file].get('sha256')
-    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
-        raise PointsDataError('the data file has no SHA-256 in the manifest')
+    for name in (data_file, notice):
+        sha = files[name].get('sha256')
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+            raise PointsDataError(f'{name} has no SHA-256 in the manifest')
+    sha = files[data_file]['sha256']
     return Manifest(
         version,
         release,
