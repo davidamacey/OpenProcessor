@@ -34,6 +34,15 @@ const rule = (enabled: boolean) => ({
   revision: 2,
 });
 const page = (rows: unknown[]) => ({
+  triggers: [
+    { kind: 'ingested', label: 'When a photo is added', needs: null },
+    { kind: 'text_read', label: 'When text is read', needs: null },
+  ],
+  actions: [
+    { kind: 'add_to_album', label: 'Add to an album', needs: 'album' },
+    { kind: 'archive', label: 'Archive', needs: null },
+  ],
+  max_actions: 10,
   next_cursor: null,
   total: rows.length,
   total_capped: false,
