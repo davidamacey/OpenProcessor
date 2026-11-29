@@ -2,17 +2,21 @@
   /**
    * The places of one level as cover cards: countries first, and a card opens the places inside
    * it, down to a town, whose card opens its photos (the search screen narrowed to the place);
-   * a place with places inside offers all its photos beside its name in the breadcrumb.
+   * a place with places inside offers all its photos beside its name in the breadcrumb. A switch
+   * above the cards shows the landmarks inside the place instead: a landmark's card opens its
+   * photos. The landmark names and keys are the server's.
    * The steps taken are a breadcrumb above the cards and live in the address. Pages of places
    * load behind a "Show more places" button.
    */
   import { untrack } from 'svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import PlaceCard from '$components/library/places/PlaceCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PlaceEntry } from '$contracts/ts/libraryWire';
   import { getPlaces } from '$lib/api_libraryPlaces';
@@ -30,18 +34,21 @@
 
   interface Props {
     trail: readonly TrailStep[];
+    /** The landmarks inside the last step are listed instead of the next level. */
+    landmarks?: boolean;
     /** Tells the page how to word its title line. */
     onloaded?: (summary: string) => void;
   }
-  let { trail, onloaded }: Props = $props();
+  let { trail, landmarks = false, onloaded }: Props = $props();
 
   const LEVEL_NOUNS: Record<PlaceLevel, [string, string]> = {
     country: ['country', 'countries'],
     admin1: ['region', 'regions'],
     locality: ['town', 'towns'],
+    point: ['landmark', 'landmarks'],
   };
 
-  const query = $derived(placesQueryOf(trail));
+  const query = $derived(placesQueryOf(trail, landmarks));
   const pager = createPager<PlaceEntry>({
     fetchPage: async (cursor) => {
       const { level, parent } = query;
@@ -70,17 +77,33 @@
     );
   });
 
-  const here = (steps: readonly TrailStep[]): string => {
-    const search = trailSearch(steps);
+  const here = (steps: readonly TrailStep[], withLandmarks = landmarks): string => {
+    const search = trailSearch(steps, withLandmarks);
     return libraryHref(`/library/places`) + (search ? `?${search}` : '');
   };
   const photosOf = (place: Pick<PlaceEntry, 'key'>): string =>
     searchHref({ q: '', filter: { ...NO_FILTER, place: [place.key] } });
   const openOf = (place: PlaceEntry): string => {
-    const next = drillInto(trail, place);
+    const next = drillInto(trail, place, landmarks);
     return next ? here(next) : photosOf(place);
   };
+
+  const LISTS = [
+    { value: 'areas', label: 'By area' },
+    { value: 'landmarks', label: 'Landmarks' },
+  ];
+  const showList = (next: string): void =>
+    void goto(resolve(here(trail, next === 'landmarks') as '/'));
 </script>
+
+<div class="mb-3">
+  <Segmented
+    label="List"
+    options={LISTS}
+    value={landmarks ? 'landmarks' : 'areas'}
+    onchange={showList}
+  />
+</div>
 
 {#if trail.length > 0}
   <nav aria-label="Where you are in Places" class="mb-3" data-testid="places-trail">
@@ -129,6 +152,22 @@
     message={pager.error}
     onretry={() => void pager.loadFirst()}
   />
+{:else if pager.items.length === 0 && landmarks}
+  <EmptyState
+    icon="location"
+    title="No landmarks here"
+    description="Photos taken near a landmark appear here once the places of interest are installed in Settings."
+  >
+    {#snippet action()}
+      <a
+        class="btn btn-primary"
+        href={resolve(here(trail, false) as '/')}
+        data-testid="places-show-areas"
+      >
+        Show places by area
+      </a>
+    {/snippet}
+  </EmptyState>
 {:else if pager.items.length === 0}
   <EmptyState
     icon="location"
@@ -156,7 +195,7 @@
         <PlaceCard
           {place}
           openHref={openOf(place)}
-          drills={drillInto(trail, place) !== null}
+          drills={drillInto(trail, place, landmarks) !== null}
         />
       </li>
     {/each}

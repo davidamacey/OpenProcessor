@@ -349,6 +349,20 @@ def test_the_info_panel_shows_each_value_with_where_it_came_from(stub, page, app
     expect(panel.get_by_test_id('info-file')).to_have_text('IMG_0003.JPG')
 
 
+def test_a_photo_taken_near_a_landmark_says_so_in_its_place_line(stub, page, app_url):
+    v = serve_viewer(stub)
+    first = v.lib.months[0].key
+    v.landmarks[photo_id(first, 3)] = {
+        'key': 'point:08f2a1c9-4d3b-4e7a-9c11-5b6e0d3f7a01',
+        'name': 'Belem Tower',
+    }
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(first, 3)))
+    expect(page.get_by_test_id('info-place')).to_have_text(
+        'Near Belem Tower, Faro, Portugal', timeout=ACTION_TIMEOUT_MS
+    )
+
+
 def test_a_value_you_set_says_so(stub, page, app_url):
     v = serve_viewer(stub)
     first = v.lib.months[0].key

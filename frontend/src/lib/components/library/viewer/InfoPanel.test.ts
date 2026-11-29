@@ -58,6 +58,7 @@ const photo = {
   people: [],
   files: [],
   faces: [],
+  motion_note: null,
 };
 
 const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
@@ -86,6 +87,43 @@ describe('the info panel file section', () => {
     expect(
       section?.querySelector('[data-testid=file-download]')?.getAttribute('href'),
     ).toBe('/curation/projects/p/images/p1/file');
+  });
+});
+
+describe('the info panel motion note', () => {
+  const NOTE = 'The motion clip is listed outside the file, so it was not taken out.';
+
+  it('says the served sentence in the file section of a refused motion photo', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, motion_note: NOTE } });
+    const note = panel.querySelector('[data-testid=info-motion-note]');
+    expect(note?.textContent?.trim()).toBe(NOTE);
+    expect(panel.querySelector('[aria-labelledby=info-files]')?.contains(note)).toBe(
+      true,
+    );
+  });
+
+  it('draws nothing when the photo has no note', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    expect(panel.querySelector('[data-testid=info-motion-note]')).toBeNull();
+  });
+});
+
+describe('the info panel place line', () => {
+  it('writes the served label of a photo taken near a landmark', () => {
+    const near = {
+      ...photo,
+      place: {
+        country: { key: 'country:PT', name: 'Portugal' },
+        admin1: null,
+        locality: null,
+        point: { key: 'point:08f2a1c9-0000-4000-8000-00000000b3e1', name: 'Belem Tower' },
+        label: 'Near Belem Tower, Lisbon, Portugal',
+      },
+    };
+    const panel = mountUi(InfoPanel, { photo: near });
+    expect(panel.querySelector('[data-testid=info-place]')?.textContent?.trim()).toBe(
+      'Near Belem Tower, Lisbon, Portugal',
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 """Stub data for the people, text and viewer screens of chapter 9: pinned people and the served
 review counts, the lines of text of a photo with their boxes, the face a person draws and names,
-the 360 flag of a photo and the people settings. Shaped like the wire models of
+the 360 flag and the motion note of a photo and the people settings. Shaped like the wire models of
 `contracts/ts/libraryWire.ts`; the sentences are the stub's stand-ins for what the server serves.
 
 `serve_viewer9(stub)` serves the viewer (`viewer_stub.serve_viewer`), the people routes
@@ -91,6 +91,8 @@ class Viewer9:
     )
     text: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     panorama: set[str] = field(default_factory=set)
+    # The served sentence of a photo whose motion clip was refused, by image id.
+    motion_note: dict[str, str] = field(default_factory=dict)
     # What the engine finds inside a drawn box: False serves "no match data".
     engine_finds_face: bool = True
     drawn: list[dict[str, Any]] = field(default_factory=list)
@@ -239,6 +241,7 @@ def _serve_photo(stub: Any, v: Viewer9) -> None:
             **base,
             'has_text_lines': bool(v.text.get(image_id)),
             'panorama': 'equirectangular' if image_id in v.panorama else None,
+            'motion_note': v.motion_note.get(image_id),
         }
 
     stub.on('GET', r'/library/photos/([^/]+)$', detail)

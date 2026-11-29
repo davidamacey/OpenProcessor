@@ -125,6 +125,8 @@ class Viewer:
     lists: dict[str, list[str]] = field(default_factory=dict)
     # Every query the neighbours route was asked, to check which list the viewer asked for.
     neighbour_queries: list[dict[str, list[str]]] = field(default_factory=list)
+    # The landmark a photo was taken near, by image id: the served `PlaceRef` (opaque key, name).
+    landmarks: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
@@ -178,7 +180,12 @@ class Viewer:
                 'country': {'key': 'pt', 'name': 'Portugal'},
                 'admin1': {'key': 'pt-11', 'name': 'Lisbon District'},
                 'locality': {'key': f'pt-{place.lower()}', 'name': place},
-                'label': f'{place}, Portugal',
+                'point': self.landmarks.get(image_id),
+                'label': (
+                    f'Near {self.landmarks[image_id]["name"]}, {place}, Portugal'
+                    if image_id in self.landmarks
+                    else f'{place}, Portugal'
+                ),
             },
             'objects': [{'class_name': 'bicycle', 'count': 2}, {'class_name': 'dog', 'count': 1}],
             'text': {'ocr': 'Rua Augusta 24', 'available': True},

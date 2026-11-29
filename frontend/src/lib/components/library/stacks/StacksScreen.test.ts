@@ -1,0 +1,46 @@
+/** The stack list says, on each card, the words the server serves for why it is a stack. */
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import type { StackSummary } from '$contracts/ts/libraryWire';
+import { mountUi } from '$lib/test/mountUi';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
+
+const api = vi.hoisted(() => ({ listStacks: vi.fn() }));
+vi.mock('$lib/api_libraryStacks', () => ({
+  STACKS_PAGE_LIMIT: 60,
+  listStacks: api.listStacks,
+}));
+import StacksScreen from '$components/library/stacks/StacksScreen.svelte';
+
+const summary = (id: string, reason: string, reason_label: string): StackSummary => ({
+  group_id: id,
+  size: 2,
+  top: photoTile(`${id}-top`),
+  top_source: 'auto',
+  reason,
+  reason_label,
+});
+
+describe('the stack list', () => {
+  it('writes the served reason label on each card, whatever the reason', async () => {
+    api.listStacks.mockResolvedValue({
+      next_cursor: null,
+      total: 2,
+      total_capped: false,
+      total_unknown: false,
+      stacks: [
+        summary('g1', 'near_copy', 'Near copies'),
+        summary('g2', 'edited_copy', 'Words the server chose'),
+      ],
+    });
+    const screen = mountUi(StacksScreen);
+    await vi.waitFor(() => {
+      flushSync();
+      expect(screen.querySelectorAll('[data-testid=stack-reason]')).toHaveLength(2);
+    });
+    const reasons = [...screen.querySelectorAll('[data-testid=stack-reason]')].map((e) =>
+      e.textContent?.trim(),
+    );
+    expect(reasons).toEqual(['Near copies', 'Words the server chose']);
+  });
+});

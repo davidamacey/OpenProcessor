@@ -13,6 +13,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
+  import PointsSettings from '$components/library/settings/PointsSettings.svelte';
   import TidySettings from '$components/library/settings/TidySettings.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -468,6 +469,7 @@
     </Section>
 
     <PeopleSettings {settings} {apply} {busy} />
+    <PointsSettings {settings} {apply} {busy} />
     <TidySettings {settings} {apply} {busy} />
 
     <Section

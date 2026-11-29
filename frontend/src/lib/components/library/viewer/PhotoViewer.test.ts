@@ -1,0 +1,123 @@
+/**
+ * The viewer toolbar of a 360 photo: the zoom, faces and text layers act on a flat picture, so
+ * they are not offered while a sphere is shown, and they come back on the flat fallback.
+ */
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PhotoDetail } from '$contracts/ts/libraryWire';
+import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
+import { mountUi } from '$lib/test/mountUi';
+
+// WebGL does not exist in the test browser: the sphere library is a recorder.
+const made = vi.hoisted(() => ({ handlers: [] as Array<Record<string, () => void>> }));
+vi.mock('@photo-sphere-viewer/core', () => ({
+  Viewer: class {
+    handlers: Record<string, () => void> = {};
+    destroy = vi.fn();
+    constructor() {
+      made.handlers.push(this.handlers);
+    }
+    addEventListener(type: string, handler: () => void) {
+      this.handlers[type] = handler;
+    }
+  },
+}));
+vi.mock('@photo-sphere-viewer/core/index.css', () => ({}));
+import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
+
+const detail = (over: Partial<PhotoDetail> = {}) =>
+  ({
+    image_id: 'p1',
+    file_name: 'IMG_1.JPG',
+    title: null,
+    width: 4000,
+    height: 2000,
+    preview_url: '/p/preview',
+    file_url: '/p/file',
+    files: [],
+    faces: [{ face_id: 'f1', box: [0, 0, 1, 1], person_id: null, name: null }],
+    annotations: { favourite: false },
+    excluded_by: [],
+    has_text_lines: true,
+    panorama: null,
+    ...over,
+  }) as unknown as PhotoDetail;
+
+const viewerOf = (d: PhotoDetail) =>
+  ({
+    detail: d,
+    status: 'ready',
+    error: null,
+    contextFailed: false,
+    strip: [],
+    activeId: d.image_id,
+    reach: 3,
+    position: null,
+    total: null,
+    totalCapped: false,
+    previousId: null,
+    nextId: null,
+    setReach: vi.fn(),
+    refresh: vi.fn(),
+  }) as unknown as PhotoViewerState;
+
+const mount = (d: PhotoDetail) =>
+  mountUi(PhotoViewer, {
+    viewer: viewerOf(d),
+    onclose: vi.fn(),
+    onstep: vi.fn(),
+    onact: vi.fn(),
+    busy: null,
+    onretry: vi.fn(),
+  });
+afterEach(() => vi.unstubAllGlobals());
+const toolbarOffered = () => ({
+  zoom: document.querySelector('[role=group][aria-label=Zoom]') !== null,
+  faces: document.querySelector('[data-testid=viewer-faces]') !== null,
+  draw: document.querySelector('[data-testid=viewer-draw-face]') !== null,
+  text: document.querySelector('[data-testid=viewer-text]') !== null,
+});
+
+describe('the viewer toolbar', () => {
+  beforeEach(() => {
+    made.handlers.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    // A wide window: the toolbar holds the acts, the More menu does not.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  it('offers the zoom, faces, draw and text acts on a flat photo', () => {
+    mount(detail());
+    expect(toolbarOffered()).toEqual({ zoom: true, faces: true, draw: true, text: true });
+  });
+
+  it('does not offer them while a sphere is shown', () => {
+    mount(detail({ panorama: 'equirectangular' }));
+    expect(document.querySelector('[data-testid=viewer-panorama-stage]')).not.toBeNull();
+    expect(toolbarOffered()).toEqual({
+      zoom: false,
+      faces: false,
+      draw: false,
+      text: false,
+    });
+  });
+
+  it('offers them again when the picture cannot be shown as a sphere', () => {
+    mount(detail({ panorama: 'equirectangular' }));
+    made.handlers[0]!['panorama-error']!();
+    flushSync();
+    expect(document.querySelector('[data-testid=viewer-image]')).not.toBeNull();
+    expect(toolbarOffered()).toEqual({ zoom: true, faces: true, draw: true, text: true });
+  });
+});
