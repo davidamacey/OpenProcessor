@@ -828,6 +828,15 @@ Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled 
 reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` then
 `python -m src.services.library.points_load DIR`.
 
+Maintainers build the published files once per Overture release with `scripts/datasets/build_points.py --release R --out DIR
+--licence-dir DIR` (DuckDB, installed for that run only, outside the app, the image and the venv). It queries the public
+Overture bucket as the [Overture DuckDB guide](https://docs.overturemaps.org/getting-data/duckdb/) shows (about 12 GB over
+the network), keeps the landmark classes and the confidence floor of `src/domain/points_of_interest.py`, and writes
+`points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
+Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
+carries a licence outside the three permissive ones. Publishing the three files as the assets of the GitHub release
+`points-<release>` is the owner's decision; until it is done, an install answers that the file is not published.
+
 The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
 `drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
 filter takes `point:<id>`. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the

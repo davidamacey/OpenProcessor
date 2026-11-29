@@ -46,6 +46,10 @@ LANDMARK_KINDS: Final = frozenset(
         'landmark_and_historical_building',
     }
 )  # fmt: skip
+MIN_CONFIDENCE: Final = 0.5
+"""Overture's ``confidence`` floor of a row (RN9a); the maintainer build query reads it from here."""
+CLOSED_STATUS: Final = 'permanently_closed'
+"""The ``operating_status`` the build leaves out."""
 LANDMARK_SUFFIXES: Final = ('museum', 'place_of_worship')
 """RN9a, finding 3: the listed classes plus every class ending in one of these."""
 
