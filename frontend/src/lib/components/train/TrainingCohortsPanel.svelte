@@ -9,7 +9,6 @@
   import { formatTotal } from '$lib/format/count';
   import SlotCard from '$components/SlotCard.svelte';
   import CropCard from '$components/CropCard.svelte';
-  import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
@@ -45,7 +44,6 @@
         label: `${c.label} (${formatTotal(c.total, c.total_capped, c.total_unknown)})`,
         title: c.description,
         numeric: true,
-        acts: true,
         value: (r: CohortRow) =>
           r.counts_unknown.includes(c.id)
             ? Number.MAX_SAFE_INTEGER
@@ -86,14 +84,6 @@
       />
       Hide empty
     </label>
-    <Button
-      size="sm"
-      icon="refresh-cw"
-      onclick={() => void ctl.load()}
-      loading={ctl.loading}
-    >
-      Refresh counts
-    </Button>
   </header>
 
   <div class="p-4">
@@ -116,6 +106,7 @@
         rows={ctl.rows}
         rowKey={(r) => `${r.kind}:${r.class_id ?? r.class_name}`}
         label="Training cohorts by class"
+        stack
         initialSort={ctl.summary.cohorts.some((c) => c.id === UNDECIDED_ID)
           ? { column: UNDECIDED_ID, dir: 'desc' }
           : { column: 'class', dir: 'asc' }}

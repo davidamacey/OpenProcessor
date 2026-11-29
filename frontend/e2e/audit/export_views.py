@@ -204,7 +204,7 @@ def build() -> list[Any]:
         states.View(
             'export-freeze-stale',
             f'{base}/export',
-            (states.State('full', freeze_stale, EXPORT_READY, freeze_refused),),
+            (states.State('full', freeze_stale, EXPORT_READY, freeze_refused, refusals=(409,)),),
         ),
         states.View(
             'export-run-complete',

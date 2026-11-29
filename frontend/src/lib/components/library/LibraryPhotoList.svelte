@@ -25,6 +25,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type {
     LibraryFilter,
     PhotoTile as Tile,
@@ -69,6 +70,7 @@
     /** The served title of a failed read. */
     failedTitle: string;
   }
+  const phone = new MediaQuery('max-width: 767px');
   let {
     title,
     help,
@@ -235,16 +237,18 @@
   <ZoomControl {zoom} onchange={setZoom} />
 {/snippet}
 
-<div
-  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
-  data-testid="timeline"
->
+<div class="flex h-full min-h-0 w-full max-w-page-wide flex-col" data-testid="timeline">
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       {title}
       actions={headerActions}
       description={store.status === 'ready' && store.total > 0
-        ? [pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'), help]
+        ? [
+            pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),
+            // On a phone the pinned header is the count alone: the sentence under it took three
+            // lines of a 640 px window the photos need.
+            phone.current ? null : help,
+          ]
             .filter(Boolean)
             .join(' · ')
         : undefined}

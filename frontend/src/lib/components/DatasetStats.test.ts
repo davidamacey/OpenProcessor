@@ -426,7 +426,7 @@ describe('DatasetStats', () => {
 });
 
 describe('DatasetStats — labels are not ground truth (#119)', () => {
-  it('names VLM labels suggestions and states how many crops are validated', () => {
+  it('names VLM labels suggestions and states how many objects are validated', () => {
     target = document.createElement('div');
     document.body.appendChild(target);
     instance = mount(DatasetStats, { target, props: {} });
@@ -438,7 +438,7 @@ describe('DatasetStats — labels are not ground truth (#119)', () => {
     const note = target.querySelector('[data-testid="labeled-not-ground-truth"]');
     expect(note?.textContent).toContain('not ground truth until a human validates it');
     expect(note?.textContent).toContain(
-      `${(120).toLocaleString()} of ${(14023).toLocaleString()} crops are validated`,
+      `${(120).toLocaleString()} of ${(14023).toLocaleString()} objects are validated`,
     );
     expect(target.textContent).toContain('VLM suggestions');
   });

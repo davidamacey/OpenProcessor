@@ -232,7 +232,7 @@ def test_require_fully_labeled_images_checkbox_sends_the_flag(stub, page, app_ur
     stub.on('POST', r'/export/yolo(\?|$)', export_handler)
 
     page.goto(f'{app_url}/p/default/export')
-    checkbox = page.get_by_text('Only images whose every object is labeled', exact=False)
+    checkbox = page.get_by_text('Only images whose every object is labelled', exact=False)
     checkbox.wait_for(timeout=ACTION_TIMEOUT_MS)
     checkbox.click()
 

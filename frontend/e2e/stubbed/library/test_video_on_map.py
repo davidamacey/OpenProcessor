@@ -108,7 +108,11 @@ def test_dragging_the_marker_seeks_and_the_marker_does_not_jump_back(stub, page,
         timeout=ACTION_TIMEOUT_MS,
     )
     assert held > 1.0
-    assert not page.evaluate("document.querySelector('video').paused"), 'a drag resumes playback'
+    # The resume runs after the seek settles, which is after currentTime is already near `held`.
+    page.wait_for_function(
+        "!document.querySelector('video').paused",
+        timeout=ACTION_TIMEOUT_MS,
+    )
 
 
 def test_the_players_time_slider_moves_the_marker(stub, page, app_url):

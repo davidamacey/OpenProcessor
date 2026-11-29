@@ -43,6 +43,7 @@ export function imageBox(over: Partial<ImageBox> = {}): ImageBox {
     kind: 'item',
     bbox_norm: [0.2, 0.2, 0.4, 0.4],
     label: 'widget_a',
+    row_name: 'widget_a',
     label_kind: 'class',
     class_name: 'widget_a',
     tone: 'validated',

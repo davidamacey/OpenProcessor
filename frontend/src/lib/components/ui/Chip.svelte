@@ -52,7 +52,7 @@
     {#if onremove}
       <button
         type="button"
-        class="-mr-1 rounded-chip hover:text-fg-1"
+        class="touch-hit -mr-1 rounded-chip hover:text-fg-1"
         aria-label={removeLabel}
         title={removeLabel}
         onclick={onremove}

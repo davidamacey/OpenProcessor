@@ -76,6 +76,7 @@ describe('image contract', () => {
         kind: true,
         bbox_norm: true,
         label: true,
+        row_name: true,
         label_kind: true,
         class_name: true,
         tone: true,

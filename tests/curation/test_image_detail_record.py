@@ -231,3 +231,17 @@ def test_an_uploaded_photo_shows_the_users_file_name_not_its_content_hash() -> N
         'IMG_0042.JPG'
     )
     assert stored_file_name(None, 'source/source_root/a/b.jpg') == 'b.jpg'
+
+
+def test_objects_of_one_class_are_numbered_in_the_row_names_and_a_lone_one_is_not() -> None:
+    records = [
+        record(1, class_id=3),
+        record(2),
+        record(3, class_id=3),
+        record(4, class_id=3),
+    ]
+    for rec, name in zip(records, ['person', None, 'person', 'person'], strict=True):
+        object.__setattr__(rec, 'class_name', name)
+    boxes = record_box_views(records, {})
+    assert [b.label for b in boxes] == ['person', 'unlabeled', 'person', 'person']
+    assert [b.row_name for b in boxes] == ['person 1', 'unlabeled', 'person 2', 'person 3']

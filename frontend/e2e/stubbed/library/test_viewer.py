@@ -388,6 +388,23 @@ def test_at_430_the_panel_is_closed_and_opens_over_the_picture(stub, page, app_u
     assert page.evaluate('document.documentElement.scrollWidth') <= 430
 
 
+def test_at_768_the_panel_is_closed_so_the_photo_keeps_the_window(stub, page, app_url):
+    # A 384 px column beside the photo left a tablet window half a photo.
+    _open(stub, page, app_url, viewport={'width': 768, 'height': 900})
+    expect(page.get_by_test_id('viewer-info')).to_have_count(0)
+    assert page.get_by_test_id('viewer-stage').bounding_box()['width'] >= 700
+    page.get_by_test_id('viewer-info-toggle').click()
+    expect(page.get_by_test_id('viewer-info')).to_be_visible()
+
+
+def test_from_1024_the_panel_sits_beside_the_photo(stub, page, app_url):
+    _open(stub, page, app_url, viewport={'width': 1024, 'height': 800})
+    expect(page.get_by_test_id('viewer-info')).to_be_visible()
+    stage = page.get_by_test_id('viewer-stage').bounding_box()
+    info = page.get_by_test_id('viewer-info').bounding_box()
+    assert info['x'] >= stage['x'] + stage['width'] - 1
+
+
 PHOTO_READS = r'/library/photos/[^/]+(?:/neighbours)?$'
 
 

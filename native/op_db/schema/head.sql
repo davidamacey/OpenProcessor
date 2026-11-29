@@ -1,4 +1,4 @@
--- alembic revision: 0024_definer_reads
+-- alembic revision: 0025_gpu_devices_by_host
 --
 -- PostgreSQL database dump
 --
@@ -5498,7 +5498,7 @@ ALTER TABLE ONLY public.geo_places
 --
 
 ALTER TABLE ONLY public.gpu_devices
-    ADD CONSTRAINT pk_gpu_devices PRIMARY KEY (gpu_uuid);
+    ADD CONSTRAINT pk_gpu_devices PRIMARY KEY (gpu_uuid, host);
 
 
 --
@@ -9499,14 +9499,6 @@ ALTER TABLE ONLY public.featured_log
 
 ALTER TABLE ONLY public.featured_log
     ADD CONSTRAINT fk_featured_log_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: gpu_reservations fk_gpu_reservations_gpu_uuid_gpu_devices; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.gpu_reservations
-    ADD CONSTRAINT fk_gpu_reservations_gpu_uuid_gpu_devices FOREIGN KEY (gpu_uuid) REFERENCES public.gpu_devices(gpu_uuid) ON DELETE RESTRICT;
 
 
 --

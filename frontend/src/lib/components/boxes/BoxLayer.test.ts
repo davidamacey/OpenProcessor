@@ -10,6 +10,7 @@ function box(over: Partial<ImageBox> = {}): ImageBox {
     kind: 'item',
     bbox_norm: [0.1, 0.2, 0.5, 0.6],
     label: 'widget',
+    row_name: 'widget',
     label_kind: 'class',
     class_name: 'widget',
     tone: 'validated',

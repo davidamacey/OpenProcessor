@@ -132,9 +132,9 @@ describe('TrainingSetList', () => {
     expect(q('[data-testid="empty-state"]')!.textContent).toContain(
       'You have not left anything out',
     );
-    expect(
-      (q('[data-testid="training-set-act-out"]') as HTMLButtonElement).disabled,
-    ).toBe(true);
+    const act = q('[data-testid="training-set-act-out"]') as HTMLButtonElement;
+    expect(act.getAttribute('aria-disabled')).toBe('true');
+    expect(act.title).toBe('There is nothing in this list to act on.');
   });
 
   it('shows the served failure with Retry', async () => {

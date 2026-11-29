@@ -1,4 +1,4 @@
-//! Generates the model-server client from Triton's protos (`proto/`, tag r26.10) with protox, a
+//! Generates the model-server client from Triton's protos (`proto/`, tag r26.11) with protox, a
 //! protobuf compiler written in Rust, so the build needs no `protoc`
 //! (https://docs.rs/protox/0.10.0/protox/fn.compile.html,
 //! https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html).

@@ -46,7 +46,7 @@
       <button
         type="button"
         class="absolute inset-0 flex items-end justify-center rounded-card pb-4 focus-visible:outline-offset-2"
-        aria-label="Play the preview"
+        aria-label="Play preview"
         data-testid="player-start"
         onclick={() => player.toggle()}
       >

@@ -43,7 +43,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -239,6 +239,17 @@ async def _profile(session: AsyncSession, project: uuid.UUID) -> culling_profile
         raise _stored_error(exc) from exc
 
 
+def page_counts(photos: Sequence[CullingSuggestion], *, more: bool) -> CullingCounts:
+    """The picks and rejects on this page. When more pages follow, the counts are the least there are
+    (``capped``), so a page that happens to hold ``limit`` rejects is not shown as the total."""
+    return CullingCounts(
+        pick=sum(s.suggest == 'pick' for s in photos),
+        reject=sum(s.suggest == 'reject' for s in photos),
+        none=0,
+        capped=more,
+    )
+
+
 async def suggestions(
     session: AsyncSession, project: uuid.UUID, q: CullingSuggestionsQuery
 ) -> CullingSuggestions:
@@ -287,11 +298,7 @@ async def suggestions(
     cursor = None if stage >= len(_PASSES) else encode_cursor(SORT_ID, [stage, *(pos or ())])
     return CullingSuggestions(
         photos=photos,
-        counts=CullingCounts(
-            pick=sum(s.suggest == 'pick' for s in photos),
-            reject=sum(s.suggest == 'reject' for s in photos),
-            none=0,
-        ),
+        counts=page_counts(photos, more=cursor is not None),
         next_cursor=cursor,
         **Total.not_counted().as_wire(),
     )

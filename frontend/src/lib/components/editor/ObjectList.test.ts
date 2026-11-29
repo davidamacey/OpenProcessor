@@ -15,7 +15,7 @@ afterEach(() => {
 
 const row = (over: Partial<ObjectRow> = {}): ObjectRow => ({
   cropId: 'c1',
-  label: 'widget',
+  name: 'widget',
   tone: 'validated',
   detectorId: null,
   className: 'widget',
@@ -44,10 +44,13 @@ function render(
 
 describe('ObjectList', () => {
   it('lists the served labels in the served order', () => {
-    render([row({ cropId: 'a', label: 'widget' }), row({ cropId: 'b', label: 'bus' })]);
+    render([
+      row({ cropId: 'a', name: 'widget 1' }),
+      row({ cropId: 'b', name: 'widget 2' }),
+    ]);
     expect(
       [...target.querySelectorAll('li[data-crop-id]')].map((l) => l.textContent?.trim()),
-    ).toEqual(['widget', 'bus']);
+    ).toEqual(['widget 1', 'widget 2']);
   });
 
   it('says so when there are no objects', () => {
@@ -56,7 +59,7 @@ describe('ObjectList', () => {
   });
 
   it('a click selects the row', () => {
-    const c = render([row({ cropId: 'a' }), row({ cropId: 'b', label: 'bus' })]);
+    const c = render([row({ cropId: 'a' }), row({ cropId: 'b', name: 'bus' })]);
     (target.querySelector('li[data-crop-id="b"] button') as HTMLElement).click();
     expect(c.onselect).toHaveBeenCalledWith('b');
   });
@@ -77,6 +80,18 @@ describe('ObjectList', () => {
     render([row({ deleted: true })], 'c1');
     expect(target.querySelector('[data-testid="object-deleted"]')).not.toBeNull();
     expect(target.textContent).not.toContain('Change class');
+  });
+
+  it('the rows are one choice in a group: the chosen one is pressed, the others are not', () => {
+    render(
+      [row({ cropId: 'a', name: 'widget 1' }), row({ cropId: 'b', name: 'widget 2' })],
+      'b',
+    );
+    const group = target.querySelector('[role="group"]')!;
+    const pressed = [...group.querySelectorAll('li[data-crop-id] > button')].map((b) =>
+      b.getAttribute('aria-pressed'),
+    );
+    expect(pressed).toEqual(['false', 'true']);
   });
 
   it('the selected row offers change class and delete', () => {

@@ -197,11 +197,13 @@ def make_suggestions(n: int) -> list[dict[str, Any]]:
     return out
 
 
-def counts_of(items: list[dict[str, Any]]) -> dict[str, int]:
+def counts_of(items: list[dict[str, Any]], capped: bool = False) -> dict[str, Any]:
+    """The counts of one served page; `capped` when more pages follow it."""
     return {
         'pick': sum(1 for s in items if s['suggest'] == 'pick'),
         'reject': sum(1 for s in items if s['suggest'] == 'reject'),
         'none': 9000,
+        'capped': capped,
     }
 
 
@@ -338,7 +340,10 @@ def serve_stacks(
 
     def culling(request: Any, _match: Any) -> Any:
         served = page(data.suggestions, _query(request), 'photos')
-        return {**served, 'counts': counts_of(data.suggestions)}
+        return {
+            **served,
+            'counts': counts_of(served['photos'], capped=served['next_cursor'] is not None),
+        }
 
     stub.on('GET', r'/library/culling/suggestions(\?|$)', culling)
 

@@ -56,7 +56,7 @@
       {#if run.exportState.images_dropped_not_fully_labeled}
         <p class="mb-3 text-meta text-warn-text">
           {formatCount(run.exportState.images_dropped_not_fully_labeled)} image(s) dropped —
-          not fully labeled.
+          not fully labelled.
         </p>
       {/if}
       <div class="flex flex-wrap gap-2">

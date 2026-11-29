@@ -8,7 +8,7 @@ class is kept beside it.
      "VLM suggestion" wording.
   3. /audit: draw a sample, the served report, an insufficient-sample class,
      the confusion matrix, the link to the audit queue, a refused draw.
-  4. /export warns that only validated crops are exported.
+  4. /export warns that only validated objects are exported.
   5. /dashboard says a label is not ground truth.
 """
 
@@ -365,7 +365,7 @@ def test_export_warns_that_only_validated_crops_are_exported(stub, page, app_url
     expect(notice).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(notice).to_have_attribute('data-level', 'partial')
     expect(page.get_by_test_id('validated-ratio-counts')).to_have_text('120 of 14,023')
-    expect(notice).to_contain_text('Only validated crops are exported')
+    expect(notice).to_contain_text('Only validated objects are exported')
 
 
 # -- 5. dashboard ------------------------------------------------------------
@@ -447,5 +447,5 @@ def test_dashboard_says_a_label_is_not_ground_truth(stub, page, app_url):
     expect(note).to_contain_text(
         'not ground truth until a human validates it', timeout=ACTION_TIMEOUT_MS
     )
-    expect(note).to_contain_text('120 of 14,023 crops are validated')
+    expect(note).to_contain_text('120 of 14,023 objects are validated')
     expect(page.get_by_text('VLM suggestions', exact=True)).to_be_visible()

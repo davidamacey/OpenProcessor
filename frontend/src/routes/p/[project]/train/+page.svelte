@@ -124,16 +124,17 @@
       <ResourceLinksRow />
       <Button
         icon="refresh-cw"
-        loading={dataset.refreshing}
+        loading={dataset.refreshing || cohorts.loading}
         onclick={async () => {
           await Promise.all([
             dataset.refreshDataset(),
             runs.refreshRuns(),
             runs.pullStatus(),
+            cohorts.load(),
           ]);
         }}
       >
-        Refresh page
+        Refresh
       </Button>
     {/snippet}
   </PageHeader>
@@ -208,7 +209,7 @@
   {/if}
 
   <!-- Past runs -->
-  <PastRunsTable ctl={runs} {actions} />
+  <PastRunsTable ctl={runs} {actions} canStart={!!dataset.datasetExport} />
 
   <!-- Training cohorts -->
   <TrainingCohortsPanel ctl={cohorts} />

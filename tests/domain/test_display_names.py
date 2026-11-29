@@ -6,12 +6,15 @@ import pytest
 
 from src.config.settings import TritonModelConfig
 from src.domain.display_names import (
+    availability_words,
     class_display_name,
+    docs_count_note,
     encoder_display_name,
     endpoint_display_name,
     humanize_id,
     licence_label,
     model_display_name,
+    smaller_sizes_label,
 )
 
 
@@ -66,3 +69,38 @@ def test_a_licence_that_points_at_a_file_is_named() -> None:
 def test_the_built_in_endpoint_is_not_called_env() -> None:
     assert endpoint_display_name('env', built_in=True) == 'Built-in VLM'
     assert endpoint_display_name('local-vlm', built_in=False) == 'Local VLM'
+
+
+@pytest.mark.parametrize(
+    ('status', 'words'),
+    [
+        ('pending', 'Not built yet'),
+        ('failed', 'Not counted after a failed build'),
+        ('retired', 'Not counted, space retired'),
+        ('building', 'Count unavailable right now'),
+        ('ready', 'Count unavailable right now'),
+    ],
+)
+def test_a_space_with_no_count_says_why(status: str, words: str) -> None:
+    assert docs_count_note(status) == words
+
+
+def test_smaller_sizes_are_listed_or_the_lack_is_said() -> None:
+    assert smaller_sizes_label([512, 256]) == '512, 256'
+    assert smaller_sizes_label([]) == 'None, one size only'
+
+
+@pytest.mark.parametrize(
+    ('available', 'reason', 'words'),
+    [
+        (True, None, 'Available'),
+        (False, 'no ready engine for this model', 'No ready engine for this model'),
+        (False, 'The model has no ready engine', 'The model has no ready engine'),
+        (False, '', 'Not available'),
+        (False, None, 'Not available'),
+    ],
+)
+def test_availability_is_a_sentence_that_starts_with_a_capital(
+    available: bool, reason: str | None, words: str
+) -> None:
+    assert availability_words(available=available, reason=reason) == words

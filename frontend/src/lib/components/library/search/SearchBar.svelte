@@ -91,7 +91,7 @@
         aria-controls={open && suggest.items.length > 0 ? LIST_ID : undefined}
         aria-activedescendant={active}
         autocomplete="off"
-        placeholder="Words, place, camera or object"
+        placeholder="Place, camera or object"
         data-testid="search-input"
         bind:value
         {oninput}
