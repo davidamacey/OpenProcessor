@@ -191,8 +191,10 @@
   });
 </script>
 
+<!-- The facet column and the Filters button follow the pane's width (a container query): beside
+     the library sidebar a tablet pane is too narrow to hold the results and a facet column. -->
 <div
-  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  class="@container mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
   data-testid="search-screen"
 >
   <PageShell width="full" class="relative pb-0">
@@ -205,7 +207,7 @@
       {#snippet actions()}
         <Button
           icon="funnel"
-          class="md:hidden"
+          class="@3xl:hidden"
           aria-haspopup="dialog"
           data-testid="open-facets"
           onclick={() => (filtersOpen = true)}
@@ -303,7 +305,7 @@
       {/if}
     </div>
     <aside
-      class="hidden w-72 shrink-0 overflow-y-auto border-l border-line md:block"
+      class="hidden w-72 shrink-0 overflow-y-auto border-l border-line @3xl:block"
       aria-label="Facets"
     >
       <FacetPanel
