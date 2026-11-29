@@ -31,6 +31,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'scripts.admin',  # admin command-line tools
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
+    'src.services.library.points*',  # loads geo_points, deployment reference data
     'src.services.face_privacy',  # the faces-off report counts the face data of every project
     'src.services.erasure*',  # finds the copies of an erased photo in other projects
     'src.services.library.calendar.grants',  # before a Google revoke: does another project's account hold the same person

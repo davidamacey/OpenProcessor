@@ -108,9 +108,10 @@ TRACK_SQL = text(
     'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(
-    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name '
-    'FROM photo_places pp LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
-    'WHERE pp.photo_key = :key'
+    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name, pp.point_id, '
+    'gp.name AS point_name FROM photo_places pp '
+    'LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
+    'LEFT JOIN geo_points gp ON gp.point_id = pp.point_id WHERE pp.photo_key = :key'
 )
 FACES_SQL = text(
     'SELECT f.face_id, f.bbox, fs.person_state, fs.person_entity_key '
@@ -278,8 +279,8 @@ async def covering_track(
 
 
 async def place_row(session: AsyncSession, photo_key: int) -> Mapping[str, Any] | None:
-    """The photo's place with the first-level name of its place (``photo_places`` primary key, then
-    ``geo_places`` primary key)."""
+    """The photo's place with the first-level name of its place and the name of its landmark
+    (``photo_places`` primary key, then the ``geo_places`` and ``geo_points`` primary keys)."""
     return _first(await session.execute(PLACE_SQL, {'key': photo_key}))
 
 

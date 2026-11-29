@@ -60,7 +60,7 @@ UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path'}
 PARTIAL_INDEXES = {
     'ix_person_details_pinned', 'ix_erased_originals_quarantine', 'ix_erased_originals_refused',
     'ix_claims_face_confirmed',
-    'ix_face_state_review',
+    'ix_face_state_review', 'ix_photo_places_point',
     'ix_library_health_open', 'ix_library_health_closed', 'ix_library_videos_size',
     'ix_library_health_findings_photo_key', 'ix_library_health_findings_job_id',
     'ix_library_import_items_photo_key', 'ix_library_import_items_entity_key',

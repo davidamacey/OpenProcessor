@@ -3364,6 +3364,16 @@ the `setting` and `where_to_change`. States are read in `src/services/library/ou
 and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
 `OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.
 
+## Places of interest, chapter 9 (lane L-PL)
+
+`GET {L}/points` answers `PointsStatus`: `sentence`, `offer` (`PointsOffer`: release and decimal sizes), `loaded`
+(`PointsLoaded`, null until a set is loaded), `install` (`PointsInstall`: the newest `library_points` job with `state`,
+`state_label`, `phase`, `phase_label`, `done`, `total`, `error`; readable also at `GET /jobs/{id}`) and the served
+`licence_sentence` and `attribution_sentence`. `POST {L}/points/install` (`PointsInstallRequest` of `countries`) answers 202
+with the same status; the job is deployment-wide (one install at a time for every library), so a second start while one runs answers 409 `job_busy` with a served `message` and the `active_job_id`. `PlaceWire.point` is the landmark within 100 m (key
+`point:<id>`), `PlacesQuery.level` takes `point`, and the `place` filter takes `point:<id>`; `point:` is no level of a
+settings or exclusion place key.
+
 ## Zip export, chapter 9 (lane L-ZX)
 
 `POST {L}/exports/zip/estimate` (`ZipEstimateRequest` of `parts`) answers `ZipEstimate`: `choices` (`ZipChoice` with `allowed`

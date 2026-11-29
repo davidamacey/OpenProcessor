@@ -288,6 +288,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             "WHERE kind = 'face_confirmed';"
         ),
         'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat));',
+        (
+            'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_id) '
+            'WHERE point_id IS NOT NULL;'
+        ),
     ):
         assert statement in sql, statement
 
@@ -332,6 +336,7 @@ def test_the_downgrade_undoes_every_change_and_restores_the_old_lists_not_valid(
         'ix_library_videos_size',
         'ix_claims_face_confirmed',
         'ix_face_state_review',
+        'ix_photo_places_point',
     ):
         assert f'DROP INDEX {index};' in sql
     for (table, name), old in plan.PREVIOUS_LISTS.items():

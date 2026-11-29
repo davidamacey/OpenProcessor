@@ -82,6 +82,11 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_library_import_items_op ON library_import_items (project_id, op_id) '
         'WHERE op_id IS NOT NULL'
     ),
+    # PL1 (lane L-PL): the ``point`` place filter and the landmark list, photos by their landmark
+    (
+        'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_id) '
+        'WHERE point_id IS NOT NULL'
+    ),
     # I1 (lane L-IM) reads by the primary key; these two serve the erasure of a photo and of a person
     (
         'CREATE INDEX ix_library_import_items_photo_key ON library_import_items (photo_key) '

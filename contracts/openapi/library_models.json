@@ -17598,10 +17598,14 @@
                 "key": "country:PT",
                 "name": "Portugal"
               },
-              "label": "Lisbon, Portugal",
+              "label": "Near Belém Tower, Lisbon, Portugal",
               "locality": {
                 "key": "locality:2267057",
                 "name": "Lisbon"
+              },
+              "point": {
+                "key": "point:48211",
+                "name": "Belém Tower"
               }
             },
             "preview_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
@@ -18882,10 +18886,14 @@
               "key": "country:PT",
               "name": "Portugal"
             },
-            "label": "Lisbon, Portugal",
+            "label": "Near Belém Tower, Lisbon, Portugal",
             "locality": {
               "key": "locality:2267057",
               "name": "Lisbon"
+            },
+            "point": {
+              "key": "point:48211",
+              "name": "Belém Tower"
             }
           }
         ],
@@ -18923,12 +18931,25 @@
                 "type": "null"
               }
             ]
+          },
+          "point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The landmark the photo was taken near (within 100 m), when the places-of-interest data set is loaded and the location policy is `store`; its `key` is `point:<id>`."
           }
         },
         "required": [
           "country",
           "admin1",
           "locality",
+          "point",
           "label"
         ],
         "title": "PlaceWire",
@@ -18958,7 +18979,8 @@
             "enum": [
               "country",
               "admin1",
-              "locality"
+              "locality",
+              "point"
             ],
             "title": "Level",
             "type": "string"
@@ -19214,7 +19236,8 @@
             "enum": [
               "country",
               "admin1",
-              "locality"
+              "locality",
+              "point"
             ],
             "title": "Level",
             "type": "string"
@@ -19679,6 +19702,282 @@
           "mode"
         ],
         "title": "PlaybackRequest",
+        "type": "object"
+      },
+      "PointsInstall": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "done": 1200000,
+            "error": null,
+            "job_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
+            "phase": "load",
+            "phase_label": "Loading the places",
+            "state": "running",
+            "state_label": "Running",
+            "total": 4417512
+          }
+        ],
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "job_id": {
+            "description": "The job, also readable at `GET /jobs/{job_id}`.",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "download, verify, load or place; null before the first report.",
+            "title": "Phase"
+          },
+          "phase_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Label"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "job_id",
+          "state",
+          "state_label",
+          "phase",
+          "phase_label",
+          "done",
+          "total",
+          "error"
+        ],
+        "title": "PointsInstall",
+        "type": "object"
+      },
+      "PointsInstallRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "countries": [
+              "AT",
+              "FR"
+            ]
+          }
+        ],
+        "properties": {
+          "countries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 300,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Two-letter ISO country codes to keep; omitted: the whole world.",
+            "title": "Countries"
+          }
+        },
+        "title": "PointsInstallRequest",
+        "type": "object"
+      },
+      "PointsLoaded": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "countries": [
+              "AT",
+              "FR"
+            ],
+            "dataset_version": "overture-2026-11-18.0:AT,FR",
+            "release": "2026-11-18.0",
+            "sentence": "Loaded: about 310,000 places of interest, 2026-11-18.0 for AT, FR."
+          }
+        ],
+        "properties": {
+          "countries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The country subset; null for the whole world.",
+            "title": "Countries"
+          },
+          "dataset_version": {
+            "title": "Dataset Version",
+            "type": "string"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_version",
+          "release",
+          "countries",
+          "sentence"
+        ],
+        "title": "PointsLoaded",
+        "type": "object"
+      },
+      "PointsOffer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "download_label": "about 150 MB",
+            "loaded_label": "about 730 MB",
+            "release": "2026-11-18.0",
+            "sentence": "Downloads about 150 MB and uses about 730 MB of database space once loaded."
+          }
+        ],
+        "properties": {
+          "download_label": {
+            "title": "Download Label",
+            "type": "string"
+          },
+          "loaded_label": {
+            "title": "Loaded Label",
+            "type": "string"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "download_label",
+          "loaded_label",
+          "sentence"
+        ],
+        "title": "PointsOffer",
+        "type": "object"
+      },
+      "PointsStatus": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "attribution_sentence": "Places of interest by the Overture Maps Foundation (https://overturemaps.org).",
+            "install": null,
+            "licence_sentence": "The names come from Overture Maps places, which carry three permissive licences.",
+            "loaded": null,
+            "offer": {
+              "download_label": "about 150 MB",
+              "loaded_label": "about 730 MB",
+              "release": "2026-11-18.0",
+              "sentence": "Downloads about 150 MB and uses about 730 MB of database space once loaded."
+            },
+            "sentence": "Not downloaded. A photo names its town only."
+          }
+        ],
+        "properties": {
+          "attribution_sentence": {
+            "title": "Attribution Sentence",
+            "type": "string"
+          },
+          "install": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointsInstall"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licence_sentence": {
+            "title": "Licence Sentence",
+            "type": "string"
+          },
+          "loaded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointsLoaded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer": {
+            "$ref": "#/components/schemas/PointsOffer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence",
+          "offer",
+          "loaded",
+          "install",
+          "licence_sentence",
+          "attribution_sentence"
+        ],
+        "title": "PointsStatus",
         "type": "object"
       },
       "ProbeAudio": {

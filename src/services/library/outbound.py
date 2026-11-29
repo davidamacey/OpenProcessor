@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 
 STORAGE_ENDPOINT_VAR = 'OP_STORAGE_S3_ENDPOINT'
 HF_HOST = 'huggingface.co'
+POINTS_HOST = "github.com (the project's releases)"
 GOOGLE_HOST = 'Google (accounts.google.com, www.googleapis.com)'
 _TRUE = frozenset({'1', 'true', 'yes', 'on'})
 Rule = Callable[['Facts'], tuple[State, str]]
@@ -117,6 +118,7 @@ RULES: dict[str, Rule] = {
     'map_tiles': lambda f: ('on' if f.tiles.external else 'off', f.tiles.where),
     'object_store': _object_store,
     'starter_music': lambda f: ('on', f.music.where),
+    'points_download': lambda _f: ('off', POINTS_HOST),
     'model_downloads': lambda f: ('off' if f.models_offline else 'on', HF_HOST),
 }
 """One rule per registry entry: ``(state, destination)`` read from the facts."""

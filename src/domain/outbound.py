@@ -169,6 +169,15 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         ('src.services.library.render.music',),
     ),
     OutboundSpec(
+        'points_download',
+        'Places of interest download',
+        'A request for the places-of-interest file, from this server to {where}, only when you start the download. '
+        'Nothing about your photos is sent.',
+        'deployment',
+        'none: only when you start the download',
+        'Settings, Places: do not start the download; the places stay as they are.',
+    ),
+    OutboundSpec(
         'model_downloads',
         'Model downloads',
         'A request for a model file, from the model containers to {where}.',

@@ -365,6 +365,13 @@ class PhotoPlace(Base):
         fk_index('photo_places', 'project_id'),
         # L-A6: the place filter and the place lists with counts
         Index('ix_photo_places_filter', 'project_id', 'country_code', 'admin1', 'geonames_id'),
+        # PL1 (chapter 9, lane L-PL): the ``point`` place filter and the landmark list
+        Index(
+            'ix_photo_places_point',
+            'project_id',
+            'point_id',
+            postgresql_where=text('point_id IS NOT NULL'),
+        ),
     )
 
     photo_key: Mapped[int] = _photo_key()

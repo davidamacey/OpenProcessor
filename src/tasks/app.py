@@ -49,6 +49,7 @@ TASK_MODULES = (
     'src.tasks.library_albums',
     'src.tasks.library_send',
     'src.tasks.library_places',
+    'src.tasks.library_points',
     'src.tasks.library_events',
     'src.tasks.library_calendar',
     'src.tasks.library_render',

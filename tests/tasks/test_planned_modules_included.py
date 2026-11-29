@@ -49,6 +49,7 @@ TASK_FAMILIES = (
     'region_text',
     'record_derived',
     'library_places',
+    'library_points',
     'library_events',
     'library_calendar',
     'library_render',

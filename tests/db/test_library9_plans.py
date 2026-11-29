@@ -29,19 +29,26 @@ and the statement the people list sends (``reads.pinned_people_statement``) on t
 from __future__ import annotations
 
 import datetime as dt
-import os
 import re
 import uuid
-from collections.abc import Callable
 from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _library9_frame import (
+    assert_plan,
+    explain,
+    explain_sql as _explain,
+    library_planner as _library_planner,
+    make_planner,
+    named as _named,
+    psycopg_style as _psycopg,
+    seeded_registry,
+)
 from _library_people_seed import seed_people
 from _plan_seed import analyse
-from _research_seed import make_project
 from _storage_seed import analyser
 
 from src.db.queries.library_filter import LibraryScope
@@ -58,32 +65,12 @@ from src.services.library import query
 
 pytestmark = pytest.mark.db
 
-SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 PERSONS = 30_000
 PINNED_EVERY = 300
 """One person in 300 is pinned: a library pins a handful of people, not a tenth of them."""
-SEEDED: list[tuple[str, Callable[[Any, uuid.UUID, int], None]]] = []
-"""``(table, loader)``: ``loader(conn, project, base)`` writes the project's rows, keys above ``base``."""
-
-
-def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Callable[..., None]]:
-    def register(loader: Callable[[Any, uuid.UUID, int], None]) -> Callable[..., None]:
-        SEEDED.append((table, loader))
-        return loader
-
-    return register
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.UUID) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
-def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:
-    found = explain(conn, statement, params, project=params['p'])
-    assert index in found, f'{index} is not used:\n{found}'
-    assert f'Seq Scan on {table}' not in found, found
-    assert f'Parallel Seq Scan on {table}' not in found, found
+SEEDED, seeded = seeded_registry()
+planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
+library_planner = pytest.fixture(scope='module', name='library_planner')(_library_planner)
 
 
 @seeded('person_details')
@@ -143,23 +130,6 @@ def _statistics(conn: Any, project: uuid.UUID, base: int) -> None:
         "INSERT INTO library_statistics (project_id, body) VALUES (%(p)s, '{}'::jsonb)",
         {'p': project},
     )
-
-
-@pytest.fixture(scope='module')
-def planner(pg):
-    """``(connection, params)``: a project beside a neighbour that holds as many rows."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for _table, loader in SEEDED:
-            loader(conn, project, 0)
-            loader(conn, other, 1_000_000)
-        conn.execute('RESET session_replication_role')
-        analyse(conn, *sorted({table for table, _ in SEEDED}))
-        yield conn, {'p': project}
 
 
 PINNED_PEOPLE = (
@@ -260,32 +230,6 @@ def test_s1_the_video_totals_are_an_index_only_scan_of_the_size_index(planner) -
     conn, params = planner
     statement = VIDEOS_SQL.text.replace(':project', '%(p)s')
     assert_plan(conn, params, statement, 'library_videos', 'ix_library_videos_size')
-
-
-@pytest.fixture(scope='module')
-def library_planner(pg):
-    """``(connection, project)``: the harness project of the gate, or a library of our own."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        if SEED_PROJECT:
-            row = conn.execute(
-                'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
-            ).fetchone()
-            assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
-            project = row[0]
-        else:
-            project = seed.seed_library_query(conn)
-        yield conn, project
-
-
-def _psycopg(statement: Any) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
-
-
-def _explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params)
-    return '\n'.join(r[0] for r in plan.fetchall())
 
 
 def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_planner) -> None:
@@ -422,11 +366,6 @@ def _ledger(conn: Any, project: uuid.UUID, base: int) -> None:
         'FROM generate_series(1, %(n)s) g',
         {'p': project, 'base': base, 'n': LEDGER_ROWS},
     )
-
-
-def _named(statement: Any) -> str:
-    """A SQLAlchemy ``text`` as the driver's ``%(name)s`` style."""
-    return re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', statement.text)
 
 
 def test_j1_the_status_counts_use_the_project_and_kind_index(planner) -> None:
@@ -1245,254 +1184,3 @@ def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planne
     named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
     plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
     assert 'Seq Scan on photos' not in plan, plan
-
-
-IMPORT_ITEMS = 30_000
-IMPORT_BATCH = 500
-"""Items of one import batch share an operation: the last operation of a batch is a few hundred rows."""
-
-
-@seeded('library_import_items')
-def _import_items(conn: Any, project: uuid.UUID, base: int) -> None:
-    """30,000 imported photos in batches of 500, one minute apart (a Takeout of a decade)."""
-    conn.execute(
-        'INSERT INTO library_import_items (project_id, source_kind, subject_kind, source_ref, photo_key, '
-        'fields, op_id, imported_at) '
-        "SELECT %(p)s, 'takeout', 'photo', 'Google Photos/IMG_' || g || '.JPG', %(base)s + g, "
-        "'{}'::jsonb, md5(%(base)s || '-' || (g / %(batch)s))::uuid, now() - g * interval '1 minute' "
-        'FROM generate_series(1, %(n)s) g',
-        {'p': project, 'base': base, 'n': IMPORT_ITEMS, 'batch': IMPORT_BATCH},
-    )
-
-
-def test_i1_the_items_of_a_batch_are_locked_by_the_primary_key(planner) -> None:
-    """The statement is ``library_imports.LOCK_SQL`` with its recordset of keys written out (the planner needs
-    the shape, not 500 literals)."""
-    from src.db.repos.library_imports import LOCK_SQL
-
-    conn, params = planner
-    keys = ', '.join(f"('photo', 'Google Photos/IMG_{g}.JPG')" for g in range(1, 400))
-    statement = (
-        _named(LOCK_SQL)
-        .replace('jsonb_to_recordset(%(rows)s) AS t(s text, r text)', f'(VALUES {keys}) AS t(s, r)')
-        .replace('%(source)s', "'takeout'")
-        .replace('%(project)s', '%(p)s')
-    )
-    plan = explain(conn, statement, params, project=params['p'])
-    assert 'pk_library_import_items' in plan, plan
-    assert 'Seq Scan on library_import_items' not in plan, plan
-
-
-def test_i1_the_undo_of_a_batch_finds_its_items_by_operation(planner) -> None:
-    from src.db.repos.library_imports import FORGET_SQL
-
-    conn, params = planner
-    named = {**params, 'project': params['p'], 'op': uuid.uuid4()}
-    assert_plan(
-        conn, named, _named(FORGET_SQL), 'library_import_items', 'ix_library_import_items_op'
-    )
-
-
-def test_i2_the_first_page_walks_the_recent_index_backward_and_stops_at_the_limit(planner) -> None:
-    from src.db.repos.library_imports import PAGE_FIRST_SQL
-
-    conn, params = planner
-    named = {**params, 'project': params['p'], 'n': 101}
-    plan = explain(conn, _named(PAGE_FIRST_SQL), named, project=params['p'])
-    assert 'ix_library_import_items_recent' in plan, plan
-    assert 'Seq Scan on library_import_items' not in plan, plan
-    assert 'Sort' not in plan, plan
-
-
-def test_i2_a_later_page_starts_after_the_keyset_in_the_same_index(planner) -> None:
-    from src.db.repos.library_imports import PAGE_AFTER_SQL
-
-    conn, params = planner
-    named = {
-        **params,
-        'project': params['p'],
-        'at': dt.datetime.now(dt.UTC) - dt.timedelta(minutes=900),
-        'source': 'takeout',
-        'subject': 'photo',
-        'ref': 'Google Photos/IMG_900.JPG',
-        'n': 101,
-    }
-    plan = explain(conn, _named(PAGE_AFTER_SQL), named, project=params['p'])
-    assert 'ix_library_import_items_recent' in plan, plan
-    assert 'Seq Scan on library_import_items' not in plan, plan
-
-
-def test_i2_the_capped_count_reads_the_project_through_an_index(planner) -> None:
-    from src.db.repos.library_imports import COUNT_SQL
-
-    conn, params = planner
-    named = {**params, 'project': params['p'], 'cap': 10_001}
-    plan = explain(conn, _named(COUNT_SQL), named, project=params['p'])
-    assert 'library_import_items' in plan
-    assert 'Seq Scan on library_import_items' not in plan, plan
-
-
-@seeded('membership_state')
-def _album_members(conn: Any, project: uuid.UUID, base: int) -> None:
-    """20,000 album members over 100 albums (entities need no row: the foreign keys are off)."""
-    conn.execute(
-        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
-        "SELECT %(base)s + 1 + mod(g, 100), %(p)s, 'photo', %(base)s + g, 'human' "
-        'FROM generate_series(1, 20000) g',
-        {'p': project, 'base': base},
-    )
-
-
-def test_i1_the_albums_of_a_batch_are_probed_by_the_membership_primary_key(planner) -> None:
-    from src.db.repos.library_imports import MEMBERS_SQL
-
-    conn, params = planner
-    named = {**params, 'albums': list(range(1, 40)), 'photos': list(range(1, 400))}
-    plan = explain(conn, _named(MEMBERS_SQL), named, project=params['p'])
-    assert 'Seq Scan on membership_state' not in plan, plan
-
-
-def test_i1_what_the_library_serves_is_read_by_the_photo_state_primary_key(planner) -> None:
-    from src.db.repos.library_imports import SERVED_SQL
-
-    conn, params = planner
-    named = {**params, 'keys': list(range(1, 400))}
-    assert_plan(conn, named, _named(SERVED_SQL), 'photo_state', 'pk_photo_state')
-
-
-# --- lane L-RU: rules with actions (statements A1, A2, A3 and the runs list) --------------------
-
-AUTOMATION_RULE = uuid.UUID('3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45')
-AUTOMATION_ROWS = 100_000
-
-
-@seeded('automation_runs')
-def _automation_runs(conn: Any, project: uuid.UUID, base: int) -> None:
-    """Half the photos acted on by one action of one rule (the "acted once" rows of a busy rule)."""
-    conn.execute(
-        'INSERT INTO automation_runs (project_id, rule_id, action_id, action, photo_key, op_id) '
-        "SELECT %(p)s, %(rule)s, 'act-1', 'set_favourite', %(base)s + g, gen_random_uuid() "
-        'FROM generate_series(2, %(n)s, 2) g',
-        {'p': project, 'rule': AUTOMATION_RULE, 'base': base, 'n': AUTOMATION_ROWS},
-    )
-
-
-@seeded('automation_cursors')
-def _automation_cursors(conn: Any, project: uuid.UUID, base: int) -> None:
-    conn.execute(
-        'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_key) '
-        'VALUES (%(rule)s, %(p)s, 1, %(after)s)',
-        {'rule': uuid.uuid4() if base else AUTOMATION_RULE, 'p': project, 'after': base + 50_000},
-    )
-
-
-@seeded('analysis_ledger')
-def _text_ledger(conn: Any, project: uuid.UUID, base: int) -> None:
-    """The text reader has settled every photo but one in ten."""
-    conn.execute(
-        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
-        "SELECT %(base)s + g, %(p)s, 'text_reader', 1, CASE WHEN g %% 10 = 0 THEN 'pending' ELSE 'done' END "
-        'FROM generate_series(1, %(n)s) g',
-        {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
-    )
-
-
-@seeded('claims')
-def _confirmed_faces(conn: Any, project: uuid.UUID, base: int) -> None:
-    conn.execute(
-        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-        "subject_face_id, subject_entity_key) SELECT %(p)s, 'human', 'human', 'face_confirmed', 'face', "
-        '%(base)s + g, gen_random_uuid(), %(base)s + 1 FROM generate_series(1, %(n)s) g',
-        {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
-    )
-
-
-@seeded('label_operations')
-def _automation_operations(conn: Any, project: uuid.UUID, base: int) -> None:
-    """The library keeps at most 6,000 operations; a rule's runs are a few of them."""
-    conn.execute(
-        'INSERT INTO label_operations (project_id, kind, status, params, created_by, created_at) '
-        "SELECT %(p)s, CASE WHEN g %% 6 = 0 THEN 'automation_run' ELSE 'annotate' END, 'written', "
-        "jsonb_build_object('rule_id', %(rule)s::text, 'action', 'archive'), 'human:library', "
-        "now() - g * interval '1 minute' FROM generate_series(1, 6000) g",
-        {'p': project, 'rule': str(AUTOMATION_RULE)},
-    )
-
-
-def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
-    return {
-        'project': project,
-        'keys': keys,
-        'lim': 1000,
-        'rule': str(AUTOMATION_RULE),
-        'action_id': 'act-1',
-        'after': 50_000,
-        'last': 60_000,
-        'kind': 'text_reader',
-        'n': 10_000,
-    }
-
-
-def _automation_plan(planner: Any, sql: Any, keys: list[int] | None = None) -> str:
-    conn, params = planner
-    project = params['p']
-    found = app_explain(
-        conn,
-        'EXPLAIN ' + _psycopg(sql),
-        _automation_params(conn, project, keys or list(range(50_001, 51_001))),
-        project=project,
-    )
-    return '\n'.join(r[0] for r in found.fetchall())
-
-
-def test_a1_the_candidates_probe_the_acted_rows_by_the_primary_key(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    sql = repo.candidate_statement(
-        ('s.project_id = :project',), trigger='text_read', action='set_favourite', entity_param=None
-    )
-    plan = _automation_plan(planner, sql)
-    assert 'pk_automation_runs' in plan, plan
-    for table in ('automation_runs', 'photo_state', 'analysis_ledger'):
-        assert f'Seq Scan on {table}' not in plan, plan
-
-
-def test_a2_the_cursor_is_read_by_its_primary_key(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    plan = _automation_plan(planner, repo.READ_CURSOR_SQL.text)
-    assert 'pk_automation_cursors' in plan, plan
-
-
-def test_a3_the_window_reads_the_added_index_and_stops_at_its_limit(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    plan = _automation_plan(planner, repo.KEYS_AFTER_SQL.text)
-    assert 'ix_photo_state_added' in plan, plan
-    assert 'Limit' in plan, plan
-    assert 'Seq Scan on photo_state' not in plan, plan
-
-
-def test_a3_the_first_open_ledger_row_uses_the_open_index(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    plan = _automation_plan(planner, repo.FIRST_OPEN_SQL.text)
-    assert 'ix_analysis_ledger_open' in plan, plan
-    assert 'Seq Scan on analysis_ledger' not in plan, plan
-
-
-def test_a3_the_confirmed_faces_walk_their_partial_index_in_order(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    plan = _automation_plan(planner, repo.CONFIRMED_AFTER_SQL.text)
-    assert 'ix_claims_face_confirmed' in plan, plan
-    assert 'Limit' in plan, plan
-    assert 'Seq Scan on claims' not in plan, plan
-
-
-def test_ru_the_runs_of_a_rule_walk_the_recent_operations_index(planner) -> None:
-    from src.db.repos import automation_runs as repo
-
-    plan = _automation_plan(planner, repo.RUNS_SQL.text)
-    assert 'ix_label_operations_recent' in plan or 'ix_label_operations_project_kind' in plan, plan
-    assert 'Seq Scan on label_operations' not in plan, plan

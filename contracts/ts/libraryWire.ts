@@ -2084,6 +2084,7 @@ export interface PlaceWire {
   country: PlaceRef | null;
   admin1: PlaceRef | null;
   locality: PlaceRef | null;
+  point: PlaceRef | null;
   label: string;
 }
 
@@ -2151,6 +2152,44 @@ export interface PlaybackQuery {
 
 export interface PlaybackRequest {
   mode: string;
+}
+
+export interface PointsInstall {
+  job_id: string;
+  state: string;
+  state_label: string;
+  phase: string | null;
+  phase_label: string | null;
+  done: number;
+  total: number | null;
+  error: string | null;
+}
+
+export interface PointsInstallRequest {
+  countries: string[] | null;
+}
+
+export interface PointsLoaded {
+  dataset_version: string;
+  release: string;
+  countries: string[] | null;
+  sentence: string;
+}
+
+export interface PointsOffer {
+  release: string;
+  download_label: string;
+  loaded_label: string;
+  sentence: string;
+}
+
+export interface PointsStatus {
+  sentence: string;
+  offer: PointsOffer;
+  loaded: PointsLoaded | null;
+  install: PointsInstall | null;
+  licence_sentence: string;
+  attribution_sentence: string;
 }
 
 export interface ProbeAudio {

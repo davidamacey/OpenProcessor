@@ -227,6 +227,19 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Overture Maps places (landmarks of the photo library)
+
+### Repository Information
+- **Data:** the places theme of Overture Maps, release 2026-11-18.0, filtered to landmark classes with a confidence of at least 0.5, as a download the person chooses (never shipped in an image)
+- **Website:** https://overturemaps.org; attribution page https://docs.overturemaps.org/attribution/
+- **Licenses of the sources in the places theme:** CDLA Permissive 2.0 (Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye, Uberall, OpenTravel Alliance; https://cdla.dev/permissive-2-0/), Apache 2.0 (Foursquare, with its NOTICE file, https://opensource.foursquare.com/places-notice-txt/) and CC0 1.0 (AllThePlaces); no ODbL data is part of it
+
+### Usage in This Project
+- `scripts/library/fetch_points.py` downloads the file, its manifest and Foursquare's NOTICE.txt and refuses a manifest with any other licence; `src/services/library/points_load.py` loads it into `geo_points`; the place job names the nearest landmark within 100 metres of a photo, only under the location policy `store`, without any network call. Foursquare's rows were transformed to the Overture schema by Overture and are filtered here; the notice travels with the data (the `NOTICE.txt` of the download) as the Apache 2.0 licence asks.
+- Credit: "Places of interest by the Overture Maps Foundation (https://overturemaps.org), from Meta, Microsoft, Foursquare and other sources." Served with the places in the app (`GET .../library/points`, `attribution_sentence`).
+
+---
+
 ## Calendar files and holidays (Python packages of the photo library)
 
 ### Repository Information

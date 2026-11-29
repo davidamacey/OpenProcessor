@@ -827,6 +827,36 @@ percent of the bound; a version played in the last hour is kept, and a version t
 removed. A version that alone would take more than half of the bound is not started. The gauge `op_media_cache_bytes`
 reports the bytes in use.
 
+### Places of interest
+
+A photo's place can name a landmark: "Near Louvre Museum, Paris, France". The names come from the Overture Maps places
+theme, filtered to landmark classes (parks, beaches, museums, stations, places of worship, historic sites and the
+like) with a confidence of at least 0.5: about 4.4 million places for the world in release 2026-11-18.0, about 730 MB
+once loaded (the download is a CSV of up to about 375 MB). The data set is never part of an image: it is a download you
+choose, and until you start it a photo names its town only. `GET /curation/projects/{project}/library/points` serves the
+sentence for the state, the offer with its sizes, what is loaded, the last install with its phase and progress, and the
+licence and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
+as the job `library_points` (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; `countries` keeps only those two-letter country codes, omitted
+keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
+Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
+reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` then
+`python -m src.services.library.points_load DIR`.
+
+Maintainers build the published files once per Overture release with `scripts/datasets/build_points.py --release R --out DIR
+--licence-dir DIR` (DuckDB, installed for that run only, outside the app, the image and the venv). It queries the public
+Overture bucket as the [Overture DuckDB guide](https://docs.overturemaps.org/getting-data/duckdb/) shows (about 12 GB over
+the network), keeps the landmark classes and the confidence floor of `src/domain/points_of_interest.py`, and writes
+`points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
+Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
+carries a licence outside the three permissive ones. Publishing the three files as the assets of the GitHub release
+`points-<release>` is the owner's decision; until it is done, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
+
+The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
+`drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
+filter takes `point:<id>`. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
+landmark was right for 14, wrong for 8 and not verifiable from the picture for 28. House numbers are not part of this
+data. Credit: Overture Maps Foundation, with Meta, Microsoft, Foursquare and other sources (see `ATTRIBUTION.md`).
+
 ### Test data for the map
 
 COCO images carry no GPS, so a COCO project has an empty map. For a map worth judging, fetch real
@@ -1885,7 +1915,7 @@ from the source scan, which already holds the listing; the job `library_health` 
 leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
 never-checked first), stopping at `health_check_minutes` and carrying on the next night. An hourly beat starts it once a day
 from the library's local 02:00 (after the source scan has read the folders). A second run adds no duplicate.
-`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
+`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; while one runs the
 answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
 true}` hides a finding, or with `false` shows it again; either answers the open list.
 

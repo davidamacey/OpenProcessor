@@ -6,11 +6,14 @@ position (:func:`src.db.repos.photo_state.store_photo_states`: ingest, a locatio
 geotag, a location purge) opens one in its own transaction; the tick (``periodic.library_places``)
 starts this job where any is open. A batch is one transaction: the photos are locked (rank 5), their
 positions read, the nearest towns found in one statement, ``photo_places`` written or cleared and the
-ledger rows closed, so a position that changes meanwhile reopens its row and is not lost.
+ledger rows closed, so a position that changes meanwhile reopens its row and is not lost. When the
+points-of-interest data set is loaded (``geo_points``), the nearest landmark within
+:data:`src.domain.points_of_interest.MAX_DISTANCE_M` is found in the same batch (PL1) and kept as
+``photo_places.point_id``; a re-run after a new towns or points version replaces it.
 
 The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
-``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``) and so
-names no more than the rounded coordinate already shows; ``store`` keeps the town. A position with
+``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``, no landmark) and
+so names no more than the rounded coordinate already shows; ``store`` keeps the town and the landmark. A position with
 no town within :data:`MAX_KM` (Antarctica, Greenland's ice, the outback) is placed by the country
 outline it lies in, with that country only: no region, no town, no ``geonames_id``, under ``store`` and
 ``store_coarse`` alike. A position in no outline (open sea) has no place row.
@@ -20,9 +23,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_places as repo
+from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.photo_locks import lock_photos
+from src.domain import points_of_interest as poi
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 
@@ -47,6 +51,7 @@ def _country_row(photo_key: int, analyser_id: int, country: str) -> dict[str, An
         'admin1': None,
         'admin2': None,
         'locality': None,
+        'point_id': None,
     }
 
 
@@ -56,15 +61,19 @@ def place_row(
     found: repo.NearestPlace | None,
     policy: str,
     country: str | None = None,
+    point: repo.NearestPoint | None = None,
 ) -> dict[str, Any] | None:
     """The ``photo_places`` row of a photo under ``policy``, or ``None`` when it has no place.
 
     ``found`` is the nearest town; ``country`` the country outline the position lies in, used only
-    when no town is within :data:`MAX_KM`."""
+    when no town is within :data:`MAX_KM`; ``point`` the nearest landmark, kept only under ``store``."""
     if policy == 'drop':
         return None
+    point_id = point.point_id if policy == 'store' and point is not None else None
     if found is None or found.km > MAX_KM:
-        return None if country is None else _country_row(photo_key, analyser_id, country)
+        if country is None:
+            return None
+        return {**_country_row(photo_key, analyser_id, country), 'point_id': point_id}
     coarse = policy != 'store'
     return {
         'photo_key': photo_key,
@@ -74,6 +83,7 @@ def place_row(
         'admin1': found.admin1_code,
         'admin2': found.admin2_name,
         'locality': None if coarse else found.name,
+        'point_id': point_id,
     }
 
 
@@ -84,18 +94,29 @@ async def place_batch(
     *,
     policy: str,
     analyser_id: int,
+    points_loaded: bool = False,
 ) -> Mapping[str, int]:
     """Compute and write the places of ``keys`` in the caller's transaction and close their ledger
     rows; the counts of rows ``placed`` and ``cleared``."""
     held = await lock_photos(session, keys)
     located = {} if policy == 'drop' else await repo.positions(session, held)
     nearest = await repo.nearest_places(session, located)
+    points = (
+        await repo.nearest_points(session, located, max_m=poi.MAX_DISTANCE_M)
+        if points_loaded and policy == 'store'
+        else {}
+    )
     no_town = {k: at for k, at in located.items() if (n := nearest.get(k)) is None or n.km > MAX_KM}
     countries = await repo.countries_at(session, no_town)
     rows = [
         row
         for k in held
-        if (row := place_row(k, analyser_id, nearest.get(k), policy, countries.get(k))) is not None
+        if (
+            row := place_row(
+                k, analyser_id, nearest.get(k), policy, countries.get(k), points.get(k)
+            )
+        )
+        is not None
     ]
     placed = {r['photo_key'] for r in rows}
     await repo.write_places(session, project, rows)
@@ -117,14 +138,22 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
             version = await repo.dataset_version(session)
             if version is None:
                 return {**totals, 'reason': 'no_dataset'}
-            analyser_id = await geocoder_analyser(session, version)
+            points_version = await points_repo.loaded_version(session)
+            analyser_id = await geocoder_analyser(
+                session, poi.analysed_version(version, points_version)
+            )
         while not ctx.cancelled():
             async with ctx.session() as session:
                 keys = await repo.pending_photos(session, project, after=after, limit=BATCH)
                 if not keys:
                     break
                 counts = await place_batch(
-                    session, project, keys, policy=policy, analyser_id=analyser_id
+                    session,
+                    project,
+                    keys,
+                    policy=policy,
+                    analyser_id=analyser_id,
+                    points_loaded=points_version is not None,
                 )
             after = keys[-1]
             totals['photos'] += len(keys)
