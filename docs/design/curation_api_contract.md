@@ -3371,3 +3371,14 @@ the open list; a finding of another library or a token this build did not make i
 `resolved_at`, and a person's `dismissed_at` is a different fact that stays.
 The job is started nightly by `op.periodic.library_health` (hourly beat at minute 45, the library's local hour 2 or later, one
 idempotency key a local day, advisory class `LIBRARY_HEALTH_NIGHTLY` = 90 for the tick body only).
+
+## Copy text, chapter 9 (lane L-MP, part 1)
+
+`GET {L}/photos/{image_id}/text` answers `PhotoTextLines`: the photo's whole-photo OCR lines in reading order (`seq`), each with
+its `text`, its `box` (x1, y1, x2, y2 as shares of the photo, clamped to 0 to 1), its `polygon` (four points, or null) and the
+reader's `score`. At most 128 lines (the engine's `OCR_MAX_LINES`), so the answer is not paged; a photo with no text answers an
+empty list; an id the library does not hold is 404. The engine turns the pixels by the EXIF orientation before it reads
+(`photos.frame` says which turn), so the stored boxes are already in the displayed photo, the frame the faces' boxes use: they
+are served as stored and never turned again. While text on objects is off for the library's marked regions
+(`texts_admitted`), a line that lies at least half inside a region box is left out (the rule of the purge, applied as a read).
+`PhotoDetail.has_text_lines` is true when the photo has any text read.

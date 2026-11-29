@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
+from src.db.repos.identity_text_purge import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
 
@@ -85,6 +86,18 @@ OBJECTS_SQL = text(
 TEXT_SQL = text(
     'SELECT text FROM text_lines WHERE photo_key = :key AND project_id = :project '
     'AND item_key IS NULL ORDER BY seq'
+)
+# CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
+# at most :cap. While text on objects is off for the marked regions (:hide) a line at least half
+# inside a region box is left out (the S5 rule of ``identity_text_purge``, as a read: ``items`` by
+# ``ix_items_photo_key``, ``box_state`` by ``uq_box_state_item_box``).
+TEXT_LINES_SQL = text(
+    'SELECT tl.seq, tl.text, tl.box_norm, tl.polygon, tl.rec_score FROM text_lines tl '  # nosec B608 constant fragments only
+    'WHERE tl.photo_key = :key AND tl.project_id = :project AND tl.item_key IS NULL '
+    'AND NOT (CAST(:hide AS boolean) AND EXISTS (SELECT 1 FROM items i JOIN box_state b '
+    'ON b.item_key = i.item_key WHERE i.photo_key = tl.photo_key AND i.project_id = :project '
+    f'AND b.project_id = :project AND {LINE_ON_BOX})) '
+    'ORDER BY tl.seq LIMIT :cap'
 )
 TEXT_READ_SQL = text(
     "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
@@ -245,6 +258,29 @@ async def photo_text(session: AsyncSession, project_id: uuid.UUID, photo_key: in
     """The whole-photo text lines in reading order, joined by newlines (``ix_text_lines_photo_key``)."""
     rows = await session.execute(TEXT_SQL, {'key': photo_key, 'project': project_id})
     return '\n'.join(r.text for r in rows)
+
+
+async def photo_text_lines(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_key: int,
+    *,
+    hide_marked: bool,
+    cap: int,
+) -> list[Mapping[str, Any]]:
+    """The whole-photo lines of a photo in reading order (CT1), at most ``cap``; ``hide_marked`` leaves
+    out a line that lies on a box of a region marked as text on an object."""
+    rows = await session.execute(
+        TEXT_LINES_SQL,
+        {
+            'key': photo_key,
+            'project': project_id,
+            'hide': hide_marked,
+            'share': LINE_OVERLAP,
+            'cap': cap,
+        },
+    )
+    return [dict(r) for r in rows.mappings()]
 
 
 async def text_read(session: AsyncSession, photo_key: int) -> bool:
