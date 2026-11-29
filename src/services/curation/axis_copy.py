@@ -53,11 +53,11 @@ def axis_copy() -> list[dict[str, str]]:
             'axis': 'vlm',
             'label': 'VLM',
             'description': (
-                'The vision-language model endpoint that verifies and labels '
-                'items for this project. Activating an endpoint '
-                'here switches VLM calls onto it without a restart. An '
-                'endpoint outside this deployment is activated from the VLM '
-                'page, where the external-images warning is acknowledged.'
+                'The vision-language model (VLM) endpoint that checks and labels objects. '
+                'Each project uses the endpoint activated for it, and switching takes effect '
+                'without a restart. An endpoint '
+                'outside this deployment is activated from the Models and VLM page, where '
+                'the warning about sending images away is acknowledged.'
             ),
         },
     ]

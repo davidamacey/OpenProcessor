@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `VlmHealth.summary`: the served one-sentence state of the VLM (`GET /health`), for the screens that explain it.
 - The kit has a `touch:` variant (a phone, or a tablet at any width: `(pointer: coarse), (width < 48rem)`), and the 44 px finger targets of buttons, selects, inputs, menu items, tabs, the segmented switch, the settings sidebar, the top bar, the breadcrumb, the project list and the drawer links now apply on a tablet as well as a phone.
 - `.auto-grid` (app.css): a grid that adds columns as the room grows and never stretches a card past 24rem. `max-w-page-wide` (1920 px) is the widest a page body gets: `PageShell width="full"` stops there, and a page description stops at 65 characters, so a 2560 px screen shows margins instead of edge-to-edge lines.
 - The audit collectors take `--widths` (default 360, 430, 768, 1024, 1440, 1920 and 2560 px); the page may not scroll sideways at any of them and a button, select or input under 44 px fails on a phone or tablet.
