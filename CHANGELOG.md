@@ -36,6 +36,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **The model-choice table offers only detectors as detector options.** `GET /config/vocabulary` `model_choices` listed every ready model of the Triton index (face, text and photo encoders too, some twice under one name) as an option of "Detector (per request)" and "Region detector"; it now lists the models that have a class list.
 - **Culling counts say which count is capped.** `CullingCounts.capped` is replaced by `pick_capped` and `reject_capped` (true only when more suggestions follow and that count is above zero), so a page with no picks reads "0 suggested picks", not "0+".
 - **Re-reading the whole library no longer fails at once.** `POST /curation/projects/{project}/region_text/reread` with `filter: null` queued a job that failed with "an empty filter selects every item"; the job now builds its cohort from the filter directly (hold-out and human-ignored items stay out) and pages the library by keyset.
 - `GET /models/status` serves `kind_label` on every card ("Model server", "Vision-language model", "Separate service") next to `status_label`.
