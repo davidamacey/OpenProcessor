@@ -166,6 +166,25 @@ async def test_a_person_a_date_and_the_words_left(world: dict[str, Any]) -> None
 
 @pytest.mark.db
 @pytest.mark.asyncio
+@pytest.mark.parametrize('typed', ['Søren', 'soren', 'SØREN at the beach'])
+async def test_a_person_named_with_a_stroked_letter_is_a_chip_typed_either_way(
+    world: dict[str, Any], typed: str
+) -> None:
+    """``unaccent`` maps o-with-stroke to o; the parser's own NFKD fold does not (audit F2)."""
+    _sql(
+        world['pg'],
+        "UPDATE entity_state SET name = 'Søren' WHERE entity_key = "
+        '(SELECT entity_key FROM entities WHERE entity_id = %s::uuid)',
+        world['ana'],
+    )
+    _listed(world)
+    answer = await ask(world, typed)
+    assert kinds(answer) == ['person']
+    assert answer.filter == LibraryFilter(person=[world['ana']])
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_person_under_a_hide_rule_is_never_a_chip_and_the_word_stays(
     world: dict[str, Any],
 ) -> None:
