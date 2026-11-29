@@ -177,3 +177,9 @@ def test_a_memory_serves_one_count_of_its_photos_beside_the_reasons_it_was_made(
         ('Why', 'Photos of this week'),
         ('Photos in this memory', '23'),
     ]
+
+
+def test_a_memory_is_made_with_a_sentence_of_why_and_no_count_of_its_own() -> None:
+    reasons = builder.made_reasons(candidate('on_this_day'), TEMPLATES)
+    assert [label for label, _ in reasons] == ['Why']
+    assert reasons[0][1].startswith('Made from photos taken around this date')
