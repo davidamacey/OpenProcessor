@@ -34,6 +34,7 @@ REFUSED_NOTE = (
 FAILED_NOTE = 'The model is not running.'
 OFF_NOTE = 'Questions are turned off in the settings.'
 FAILURE = {'detail': 'The sentence could not be read. Try again in a moment.'}
+ASK_FAILURE = {'detail': 'The model did not answer. Try again in a moment.'}
 
 RULE_JSON = json.dumps(
     {
@@ -167,7 +168,12 @@ def understood(q: str, drop: list[str], pick: list[str]) -> dict[str, Any]:
 
 
 def serve_understand(
-    stub: Any, *, questions: str = 'off', running_polls: int = 2, fail: bool = False
+    stub: Any,
+    *,
+    questions: str = 'off',
+    running_polls: int = 2,
+    fail: bool = False,
+    ask_fail: bool = False,
 ) -> dict[str, list]:
     """The three routes and the settings with `questions` at the given value. Returns every request
     made, by route: `understand` (the parsed query), `ask` (the bodies), `ask_reads` (job ids)."""
@@ -181,9 +187,11 @@ def serve_understand(
             return (500, FAILURE)
         return understood(query['q'][0], query.get('drop', []), query.get('pick', []))
 
-    def ask(request: Any, _m: Any) -> dict[str, Any]:
+    def ask(request: Any, _m: Any) -> Any:
         body = json.loads(request.post_data)
         seen['ask'].append(body)
+        if ask_fail:
+            return (503, ASK_FAILURE)
         job_id = f'job-ask-{len(seen["ask"])}'
         jobs[job_id] = (body['question'].strip().lower(), 0)
         return {

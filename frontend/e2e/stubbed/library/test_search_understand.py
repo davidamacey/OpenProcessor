@@ -14,6 +14,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_understand import (
+    ASK_FAILURE,
     ASK_NOTE,
     FAILED_NOTE,
     FAILURE,
@@ -211,6 +212,36 @@ def test_a_refused_or_failed_question_says_the_served_note_and_searches_as_typed
     expect(page.get_by_test_id('understood-note')).to_have_text(
         FAILED_NOTE, timeout=ACTION_TIMEOUT_MS
     )
+
+
+def test_a_question_that_errors_shows_the_error_and_no_results_until_the_switch_is_turned_off(
+    stub, page, app_url
+):
+    _open(stub, page, app_url, '?q=What+did+we+eat&ask=1', questions='local', ask_fail=True)
+    error = page.get_by_role('alert').filter(has_text=ASK_FAILURE['detail'])
+    expect(error).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(_results(page)).to_have_count(0)
+    toggle = page.get_by_test_id('ask-toggle')
+    expect(toggle).to_be_checked()
+    toggle.uncheck()
+    expect(page).not_to_have_url(re.compile(r'ask=1'))
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(error).to_have_count(0)
+
+
+def test_the_question_switch_follows_the_address_and_resets_when_ask_leaves_it(stub, page, app_url):
+    _open(stub, page, app_url, questions='local', running_polls=0)
+    toggle = page.get_by_test_id('ask-toggle')
+    expect(toggle).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    toggle.check()
+    _search(page, 'What did we eat in Italy 2019')
+    expect(page).to_have_url(re.compile(r'ask=1'))
+    expect(_chips(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    page.go_back()
+    expect(page).not_to_have_url(re.compile(r'ask=1'))
+    expect(toggle).not_to_be_checked()
+    _search(page, 'paris')
+    expect(page).not_to_have_url(re.compile(r'ask=1'))
 
 
 def test_it_fits_a_phone_with_chips_and_a_note(stub, page, app_url):

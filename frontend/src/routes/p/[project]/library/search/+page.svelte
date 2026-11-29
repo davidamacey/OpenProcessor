@@ -38,7 +38,6 @@
     QueryChip,
     SearchTile,
     SuggestItem,
-    Understood,
   } from '$contracts/ts/libraryWire';
   import { ask, askAnswer, getSearch, understand } from '$lib/api_libraryPlaces';
   import { getLibrarySettings } from '$lib/api_librarySettings';
@@ -63,12 +62,8 @@
   import { libraryHref } from '$lib/library/libraryUrl';
   import { SEARCH_WORDS } from '$lib/library/pendingWords';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
-  import {
-    mergeUnderstood,
-    searchHref,
-    searchStateOf,
-    type SearchState,
-  } from '$lib/library/searchUrl';
+  import { effectiveSearch, type Reading } from '$lib/library/searchReading';
+  import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
   import { photoHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
@@ -88,34 +83,24 @@
 
   const search = $derived(searchStateOf(page.url));
 
-  // What the sentence in the box was read as. It answers one address (`key`: the words, the chips
-  // taken out, the readings chosen, question or not); a facet press keeps it, a new sentence
-  // replaces it.
-  interface Reading {
-    key: string;
-    understood: Understood | null;
-    note: string | null;
-    modelLabel: string | null;
-  }
+  // What the sentence in the box was read as (`searchReading.ts`). It answers one address
+  // (`key`: the words, the chips taken out, the readings chosen, question or not, retries); a facet
+  // press keeps it, a new sentence replaces it.
+  // Bumped by Retry on a failed question.
+  let retries = $state(0);
   const readKey = $derived(
-    JSON.stringify([search.q, search.drop, search.pick, search.ask]),
+    JSON.stringify([search.q, search.drop, search.pick, search.ask, retries]),
   );
   let reading = $state.raw<Reading | null>(null);
   const current = $derived(reading?.key === readKey ? reading : null);
-  // The words and the filter that are searched: the address's filter with the sentence's added.
-  // Null while a sentence is still being read. A sentence that could not be read, or a question
-  // the model did not answer, is searched as typed.
-  const effective = $derived.by((): { q: string; filter: LibraryFilter } | null => {
-    if (search.q === '') return { q: '', filter: search.filter };
-    if (!current) return null;
-    const read = current.understood;
-    if (!read) return { q: search.q, filter: search.filter };
-    return { q: read.words ?? '', filter: mergeUnderstood(search.filter, read.filter) };
-  });
+  // The words and the filter that are searched; null while a sentence is being read and for a
+  // question that failed (its error is shown, and no results pretend to answer it).
+  const effective = $derived(effectiveSearch(search, current));
   const asked = $derived(effective ?? { q: search.q, filter: search.filter });
   // The served `questions` setting; null until read (the question switch stays away).
   let questions = $state<string | null>(null);
-  let asking = $state(false);
+  // The switch follows the address: `ask=1` turns it on, and it is off again when `ask` leaves.
+  let asking = $derived(search.ask);
   let ruleChip = $state.raw<QueryChip | null>(null);
 
   // The box starts from the address and follows it; typing overwrites it until the next search.
@@ -290,16 +275,19 @@
         };
       }
       if (signal.aborted || Date.now() > deadline) {
-        return {
-          key,
-          understood: null,
-          note: SEARCH_WORDS.askTooLong,
-          modelLabel: null,
-        };
+        return failed(key, SEARCH_WORDS.askTooLong);
       }
       await delay(ASK_POLL_MS, signal);
     }
   }
+
+  const failed = (key: string, failure: string): Reading => ({
+    key,
+    understood: null,
+    note: null,
+    modelLabel: null,
+    failure,
+  });
 
   async function read(key: string, signal: AbortSignal): Promise<void> {
     try {
@@ -317,7 +305,9 @@
       if (!signal.aborted) reading = answer;
     } catch (e) {
       if (!signal.aborted) {
-        reading = { key, understood: null, note: apiErrorText(e), modelLabel: null };
+        reading = search.ask
+          ? failed(key, apiErrorText(e))
+          : { key, understood: null, note: apiErrorText(e), modelLabel: null };
       }
     }
   }
@@ -332,10 +322,6 @@
   });
 
   $effect(() => {
-    if (search.ask) asking = true;
-  });
-
-  $effect(() => {
     const ctrl = new AbortController();
     getLibrarySettings(ctrl.signal).then(
       (s) => (questions = s.questions),
@@ -343,6 +329,12 @@
     );
     return () => ctrl.abort();
   });
+
+  // Turning the switch off on a question that failed searches the words as typed.
+  function turnAsking(on: boolean): void {
+    asking = on;
+    if (!on && search.ask && search.q !== '') go({ ...search, ask: false });
+  }
 
   function go(state: SearchState): void {
     void goto(resolve(searchHref(state) as '/'));
@@ -470,7 +462,7 @@
       {onpick}
       {questions}
       {asking}
-      onasking={(on) => (asking = on)}
+      onasking={turnAsking}
     />
   </div>
 
@@ -517,6 +509,12 @@
           icon="search"
           title="Search your photos"
           description="Type words such as a place or an object, or pick a filter beside the box. Suggestions appear as you type."
+        />
+      {:else if current?.failure}
+        <ErrorState
+          title={SEARCH_WORDS.askNotFinished}
+          message={current.failure}
+          onretry={() => (retries += 1)}
         />
       {:else if effective === null || results.loading}
         <div data-testid="search-loading"><PhotoGridSkeleton /></div>
