@@ -384,6 +384,130 @@ def test_download_tells_the_content_length_the_server_sent_or_none(
     assert (tmp_path / 'f').read_bytes() == b'hello world'
 
 
+# --- rules whose database tests are pending the wave run, pinned offline as well ------------------------
+
+
+def test_the_nearest_point_statement_re_orders_the_index_candidates_by_metres_within_the_bound() -> (
+    None
+):
+    sql = ' '.join(str(places_repo.NEAREST_POINT).split())
+    assert (
+        'ORDER BY point(p.lon, p.lat) <-> point(t.lon, t.lat) LIMIT '
+        f'{places_repo.CANDIDATES} ) c ) x WHERE x.metres <= :max_m ORDER BY x.metres LIMIT 1'
+    ) in sql
+    assert poi.MAX_DISTANCE_M == 100.0
+
+
+class _Calls:
+    def __init__(self) -> None:
+        self.max_m: list[float] = []
+
+
+@pytest.fixture
+def batch_world(monkeypatch: pytest.MonkeyPatch) -> _Calls:
+    calls = _Calls()
+
+    async def lock(_session: Any, keys: list[int]) -> list[int]:
+        return keys
+
+    async def positions(_session: Any, keys: list[int]) -> dict[int, tuple[float, float]]:
+        return dict.fromkeys(keys, (48.86, 2.34))
+
+    async def nobody(*_a: Any, **_k: Any) -> dict[int, Any]:
+        return {}
+
+    async def nearest_points(
+        _session: Any, located: dict[int, Any], *, max_m: float
+    ) -> dict[int, Any]:
+        calls.max_m.append(max_m)
+        return {}
+
+    async def nothing(*_a: Any, **_k: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(places, 'lock_photos', lock)
+    monkeypatch.setattr(places, 'record_ledger', nothing)
+    monkeypatch.setattr(places_repo, 'positions', positions)
+    monkeypatch.setattr(places_repo, 'nearest_places', nobody)
+    monkeypatch.setattr(places_repo, 'countries_at', nobody)
+    monkeypatch.setattr(places_repo, 'nearest_points', nearest_points)
+    monkeypatch.setattr(places_repo, 'write_places', nothing)
+    monkeypatch.setattr(places_repo, 'clear_places', nothing)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ('policy', 'asked'), [('store', [100.0]), ('store_coarse', []), ('drop', [])]
+)
+def test_the_place_batch_asks_for_landmarks_within_100_metres_and_only_under_store(
+    batch_world: _Calls, policy: str, asked: list[float]
+) -> None:
+    asyncio.run(
+        places.place_batch(
+            None, uuid.uuid4(), [1, 2], policy=policy, analyser_id=9, points_loaded=True
+        )
+    )
+    assert batch_world.max_m == asked
+
+
+class _Tx:
+    """A transaction that records whether it ended on an error (a rollback) or cleanly (a commit)."""
+
+    def __init__(self, ended: dict[str, bool], reason: str) -> None:
+        self.ended, self.reason = ended, reason
+
+    async def __aenter__(self) -> str:
+        return self.reason
+
+    async def __aexit__(self, exc_type: Any, *_a: object) -> bool:
+        self.ended[self.reason] = exc_type is None
+        return False
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_a: object) -> bool:
+        return False
+
+
+@pytest.mark.parametrize('what', ['rows', 'empty'])
+def test_a_load_that_turns_out_wrong_ends_the_replacing_transaction_on_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, what: str
+) -> None:
+    ended: dict[str, bool] = {}
+    _data_set(tmp_path, ROWS if what == 'rows' else 'Hut,mountain,1.0,2.0,CH\n')
+    if what == 'rows':
+        path = tmp_path / 'manifest.json'
+        path.write_text(
+            json.dumps({**json.loads(path.read_text(encoding='utf-8')), 'rows': 6}),
+            encoding='utf-8',
+        )
+    else:  # a subset that keeps nothing of the file
+        path = tmp_path / 'manifest.json'
+        body = json.loads(path.read_text(encoding='utf-8'))
+        path.write_text(
+            json.dumps({**body, 'dataset_version': POINT_VERSION + ':AT'}), encoding='utf-8'
+        )
+
+    async def replace(_tx: Any, rows: Any) -> int:
+        return len([r async for r in rows])
+
+    async def seed(*_a: Any) -> int:
+        ended['seeded'] = True
+        return 0
+
+    monkeypatch.setattr(points_load, 'async_session_factory', lambda: lambda: _Session())
+    monkeypatch.setattr(points_load, 'deployment_tx', lambda _s, reason: _Tx(ended, reason))
+    monkeypatch.setattr(points_load.repo, 'replace_all', replace)
+    monkeypatch.setattr(points_load.places_load, 'seed', seed)
+    with pytest.raises(poi.PointsDataError):
+        asyncio.run(points_load.load(tmp_path))
+    # the old set is replaced inside one transaction that must end on the error, so the database rolls it back
+    assert ended == {'replace geo_points': False}
+
+
 # --- the place job and the loader against PostgreSQL (``db``: pending the wave run) -----------------------
 
 w = places_world.w
