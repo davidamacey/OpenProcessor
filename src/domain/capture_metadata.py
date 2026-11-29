@@ -26,12 +26,16 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
+from src.domain.capture_regions import REGION_FLAG_TAGS, REGION_TAGS, parse_regions
 from src.domain.quicktime_time_rules import rule_for
 
 
-PARSER_VERSION: Final = 'capture@2'
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+PARSER_VERSION: Final = 'capture@3'
 
 #: The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 #: specification calls BodySerialNumber; ExifTool names it ``SerialNumber``), then the maker-note
@@ -107,6 +111,7 @@ SIDECAR_TAGS: Final[tuple[str, ...]] = (
     XMP_LONGITUDE_TAG,
     'Composite:GPSAltitude',
     XMP_IDENTIFIER_TAG,
+    *REGION_FLAG_TAGS,
 )
 
 #: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
@@ -143,6 +148,7 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     *_FLAT_KEYWORD_TAGS,
     XMP_HIERARCHY_TAG,
     *_CONTAINER_TAGS,
+    *REGION_FLAG_TAGS,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
@@ -252,6 +258,9 @@ class CaptureMetadata:
     """What an OpenProcessor sidecar beside the file carried (the library it came from, the time, the
     position, the title, the caption and the keyword paths), apart from the file's own values above:
     they are a person's edits, which a library imports as claims. ``None`` for every other file."""
+    face_regions: Sequence[dict[str, Any]] = ()
+    """The named face regions the file (or its sidecar) carried, as it states them against the
+    stored image, before the EXIF orientation (:mod:`src.domain.capture_regions`)."""
 
 
 _READABLE_SERIAL: Final = re.compile(r'[A-Za-z0-9._-]+')
@@ -651,6 +660,9 @@ def _with_sidecar(base: CaptureMetadata, sidecar_tags: dict[str, Any]) -> Captur
     A sidecar OpenProcessor exported (its ``CreatorTool``) is not merged: it holds a person's edits,
     which are returned in ``exported_edits`` and leave the file's own values as they are."""
     wanted = {key: sidecar_tags[key] for key in SIDECAR_TAGS if key in sidecar_tags}
+    regions = parse_regions({k: sidecar_tags[k] for k in REGION_TAGS if k in sidecar_tags})
+    if regions:
+        base = replace(base, face_regions=regions)
     if _text(wanted.get(XMP_CREATOR_TOOL_TAG)) == EXPORT_CREATOR:
         return replace(base, exported_edits=_exported_edits(wanted))
     when = _sidecar_time(wanted)
@@ -723,6 +735,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         title=_first_text(wanted, _TITLE_TAGS, _TITLE_MAX),
         caption=_first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
         keywords_read=_keywords(wanted),
+        face_regions=parse_regions(tags),
     )
 
 

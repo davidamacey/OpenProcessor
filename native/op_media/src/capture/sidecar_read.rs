@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::clock;
+use super::regions::{REGION_TAGS, parse_regions};
 use super::{
     CAPTION_MAX, CAPTION_TAGS, CaptureLocation, CaptureMetadata, ExifStatus, FILE_ERROR_KEY,
     FLAT_KEYWORD_TAGS, HIERARCHY_TAG, KEYWORDS_MAX, LocationPrecision, TITLE_MAX, TITLE_TAGS,
@@ -37,7 +38,7 @@ pub const IDENTIFIER_TAG: &str = "XMP-xmp:Identifier";
 /// The tags a read of a sidecar file asks ExifTool for. `Composite:GPSAltitude` is the signed
 /// altitude; `Composite` has no latitude or longitude for XMP, whose own tags are signed decimals
 /// with `-n`.
-pub const SIDECAR_TAGS: [&str; 16] = [
+pub const SIDECAR_TAGS: [&str; 18] = [
     "XMP-exif:DateTimeOriginal",
     "XMP-xmp:CreateDate",
     "XMP-photoshop:DateCreated",
@@ -54,11 +55,13 @@ pub const SIDECAR_TAGS: [&str; 16] = [
     "XMP-exif:GPSLongitude",
     "Composite:GPSAltitude",
     IDENTIFIER_TAG,
+    "XMP-mwg-rs:RegionType",
+    "XMP-MP:RegionPersonDisplayName",
 ];
 
 /// Every tag a sidecar read asks for: [`SIDECAR_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const SIDECAR_READ_TAGS: [&str; 17] = {
-    let mut tags = [FILE_ERROR_KEY; 17];
+pub const SIDECAR_READ_TAGS: [&str; 19] = {
+    let mut tags = [FILE_ERROR_KEY; 19];
     let mut i = 0;
     while i < SIDECAR_TAGS.len() {
         tags[i] = SIDECAR_TAGS[i];
@@ -195,11 +198,19 @@ pub fn merge_sidecar(
 ) -> CaptureMetadata {
     let wanted: Map<String, Value> = SIDECAR_TAGS
         .iter()
+        .chain(REGION_TAGS.iter())
         .filter_map(|key| Some(((*key).to_owned(), sidecar_tags.get(*key)?.clone())))
         .collect();
+    let face_regions = parse_regions(&wanted);
     if text(wanted.get(CREATOR_TOOL_TAG)).as_deref() == Some(EXPORT_CREATOR) {
         base.exported_edits = exported_edits(&wanted);
+        if !face_regions.is_empty() {
+            base.face_regions = face_regions;
+        }
         return base;
+    }
+    if !face_regions.is_empty() {
+        base.face_regions = face_regions;
     }
     let when = clock::sidecar_clock(&wanted, &DATES);
     let place = sidecar_location(&wanted);
