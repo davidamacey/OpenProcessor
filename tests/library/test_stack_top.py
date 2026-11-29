@@ -161,6 +161,20 @@ def test_an_untouched_group_carries_its_stored_top_and_a_regrouped_one_is_ranked
     assert isinstance(regrouped[0], GroupToWrite)
 
 
+def test_a_regrouped_edited_copy_stack_keeps_its_reason_and_a_fresh_group_is_a_near_copy() -> None:
+    import dataclasses
+
+    lineage = uuid.uuid4()
+    parent = dataclasses.replace(_stored(lineage, (1, 2)), reason='edited_copy')
+    regrouped = with_lineage(
+        [_grouped((1, 2, 7)), _grouped((20, 21))], [parent], [uuid.uuid4()] * 2
+    )
+    assert [(g.lineage_id == lineage, g.reason) for g in regrouped] == [
+        (True, 'edited_copy'),
+        (False, 'near_copy'),
+    ]
+
+
 # --- one verdict writer, one limit --------------------------------------------------------------
 
 

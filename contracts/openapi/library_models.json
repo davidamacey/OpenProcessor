@@ -3463,6 +3463,7 @@
           "reason": {
             "enum": [
               "locked",
+              "edited_copy",
               "model_used",
               "in_holdout",
               "person_pick"

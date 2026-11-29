@@ -38,11 +38,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_cleanup as repo, library_stacks as stacks_repo
+from src.db.repos import (
+    library_cleanup as repo,
+    library_edited_copies as edits_repo,
+    library_stacks as stacks_repo,
+)
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.records import save_label_operation
 from src.db.session import async_session_factory, project_tx
-from src.domain import cleanup as rules
+from src.domain import cleanup as rules, edited_copies as edit_rule
 from src.domain.claim_builders_entity import member_added
 from src.domain.claim_builders_library_meta import place_corrected, text_set
 from src.domain.claim_builders_library_photo import favourite_set, trashed
@@ -134,6 +138,23 @@ def _member(m: repo.Marks, collections: dict[int, frozenset[int]]) -> rules.Memb
     )
 
 
+def _groups_with_edits(
+    groups: Sequence[repo.MergeGroup], pairs: Sequence[edits_repo.CandidatePair]
+) -> set[uuid.UUID]:
+    """The groups holding a photo and the photo it is an edit of (the edited-copy pass's tag rule)."""
+    home = {k: g.group_id for g in groups for k in g.members}
+    return {
+        home[p.photo_key]
+        for p in pairs
+        if p.photo_key in home
+        and home.get(p.other_key) == home[p.photo_key]
+        and (
+            edit_rule.is_edit_of(p.software, p.other_software, p.camera_model)
+            or edit_rule.is_edit_of(p.other_software, p.software, p.camera_model)
+        )
+    }
+
+
 async def _plans(
     session: AsyncSession, project: uuid.UUID, lists: _Lists, groups: Sequence[repo.MergeGroup]
 ) -> list[_Plan]:
@@ -149,6 +170,9 @@ async def _plans(
     marks = await repo.member_marks(session, project, members)
     collections = await repo.member_collections(session, project, members)
     protected = await kept.protected_keys(session, project, members)
+    edited = _groups_with_edits(
+        candidates, await edits_repo.candidate_pairs(session, project, members)
+    )
     plans = []
     for g in candidates:
         top = tops.get(g.group_id)
@@ -162,7 +186,9 @@ async def _plans(
         if not spares:
             continue
         view = rules.StackView(g.has_holdout, _member(marks[top.photo_key], collections), spares)
-        skip = rules.skip_reason(view, locked=False, protected=protected)
+        skip = rules.skip_reason(
+            view, locked=False, protected=protected, holds_edit=g.group_id in edited
+        )
         plans.append(_Plan(g, view, rules.gains(view.keeper, spares), skip))
     return plans
 

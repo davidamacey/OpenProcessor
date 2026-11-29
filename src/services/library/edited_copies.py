@@ -10,7 +10,8 @@ stacks with frame k + 1; a burst is never a pair because its frames share one so
 
 Where the stack goes: both photos in no group make a group of reason ``edited_copy`` (the original is its
 representative and its automatic top); a photo whose partner is already in a group joins it and the
-group's reason stays; two photos in two groups stay as they are. A second pass finds every pair stacked and
+group's reason stays (the clean-up merge therefore tests the pair itself, not the reason, and leaves such
+a stack whole: ``cleanup_merge._groups_with_edits``); two photos in two groups stay as they are. A second pass finds every pair stacked and
 writes nothing. The groups are rows of the current run, so the pass runs after each run that writes one,
 for the photos the run touched (an incremental run) or for every photo that can be an edit (a full run).
 An encoder with no measured cut refuses the pass (:class:`EditedCopyCutMissingError`).

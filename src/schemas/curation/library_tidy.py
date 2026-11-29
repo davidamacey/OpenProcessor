@@ -38,7 +38,7 @@ from src.schemas.curation.library_rules import LibraryRule
 
 
 CleanupKind = Literal['duplicate_files', 'near_copies', 'utility', 'blurry', 'large_videos']
-CleanupSkipReason = Literal['locked', 'model_used', 'in_holdout', 'person_pick']
+CleanupSkipReason = Literal['locked', 'edited_copy', 'model_used', 'in_holdout', 'person_pick']
 MAX_SKIPPED_LISTED = 100
 ZipLocation = Literal['keep', 'coarse', 'drop']
 ImportSource = Literal['takeout', 'immich']

@@ -4,7 +4,7 @@ Offline: the claims a planned stack writes (only what changes the keeper, then t
 answer and the operation carry, the operation's line, and the served sentence of a job. Database tests
 (``db`` mark, pending the wave run): a merge carries the favourite and the captions onto the keeper and
 trashes the rest, and its undo gives back the state before exactly; an ``edited_copy`` stack is never
-merged by "all stacks"; a stack in the holdout, one whose spare holds a person's pick, one a trained model
+merged by "all stacks", nor a near-copy stack an edit joined; a stack in the holdout, one whose spare holds a person's pick, one a trained model
 used and one another transaction holds are skipped whole, with their reason, and left untouched.
 """
 
@@ -110,6 +110,23 @@ def test_a_job_answers_its_own_sentence() -> None:
 def test_an_id_that_is_no_lineage_names_no_stack() -> None:
     good = uuid.uuid4()
     assert merge._lineages([good.hex, 'nope', str(good)]) == [good]
+
+
+def test_a_stack_holding_an_edit_and_its_original_is_skipped_whatever_its_reason() -> None:
+    from src.db.repos.library_edited_copies import CandidatePair
+
+    plan = _plan(_m(1), _m(2), _m(3))
+    view = plan.view
+    assert rules.skip_reason(view, locked=False, protected=(), holds_edit=True) == 'edited_copy'
+    assert rules.skip_reason(view, locked=False, protected=(), holds_edit=False) is None
+    group = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (1, 2, 3))
+    other = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (4, 5))
+    pairs = [
+        CandidatePair(2, 1, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
+        CandidatePair(4, 9, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
+        CandidatePair(5, 4, 'Adobe Photoshop 25.0', 'Adobe Lightroom Classic 13.0', 'X100V'),
+    ]
+    assert merge._groups_with_edits([group, other], pairs) == {group.group_id}
 
 
 class _Ctx:
@@ -352,6 +369,32 @@ async def _skipped(world: dict[str, Any], lineage: uuid.UUID, reason: str) -> No
     assert (done.n_stacks, done.n_skipped) == (0, 1)
     assert done.skipped[0].reason == reason
     assert _state(world, [keys[0], keys[1], keys[2]]) == before
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_edit_that_joined_a_near_copy_stack_keeps_the_stack_whole(
+    world: dict[str, Any],
+) -> None:
+    """The edited-copy pass joins an edit to its original's near-copy group and the reason stays
+    ``near_copy``: the merge tests the pair, not the reason."""
+    keys = world['keys']
+    lineage = _stack(world, top=1)
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET taken_local = %s WHERE photo_key = ANY(%s)',
+        NOON.replace(tzinfo=None), [keys[0], keys[1], keys[2]],
+    )  # fmt: skip
+    for key, software in ((keys[0], None), (keys[1], 'Adobe Lightroom Classic 13.0')):
+        _sql(
+            world['pg'],
+            'INSERT INTO photo_capture (photo_key, project_id, camera_make, camera_model, software) '
+            "VALUES (%s, %s, 'FUJIFILM', 'X100V', %s) ON CONFLICT (photo_key) DO UPDATE SET "
+            'camera_make = EXCLUDED.camera_make, camera_model = EXCLUDED.camera_model, '
+            'software = EXCLUDED.software',
+            key, world['project'], software,
+        )  # fmt: skip
+    await _skipped(world, lineage, 'edited_copy')
 
 
 @pytest.mark.db

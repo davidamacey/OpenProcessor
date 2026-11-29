@@ -88,15 +88,17 @@ def with_lineage(
     parent: list[StoredGroup],
     fresh: list[uuid.UUID],
 ) -> list[GroupToWrite]:
-    """Rows to write: a group overlapping a parent group (Jaccard >= 0.5) keeps its lineage id,
-    the others take one of the ``fresh`` ids (at least ``len(groups)`` of them)."""
+    """Rows to write: a group overlapping a parent group (Jaccard >= 0.5) keeps its lineage id and its
+    reason (an ``edited_copy`` stack that gains a photo is still an edit with its original), the others
+    take one of the ``fresh`` ids (at least ``len(groups)`` of them) and the default reason."""
     new = {str(i): [str(m) for m in g.members] for i, g in enumerate(groups)}
     old = {str(i): [str(m) for m in g.members] for i, g in enumerate(parent)}
     matched = match_groups(old, new).by_new
     out: list[GroupToWrite] = []
     for i, group in enumerate(groups):
         inherited = matched[str(i)].inherited
-        carried_id = str(parent[int(inherited)].lineage_id) if inherited is not None else None
+        carried = parent[int(inherited)] if inherited is not None else None
+        carried_id = str(carried.lineage_id) if carried is not None else None
         out.append(
             GroupToWrite(
                 lineage_id=uuid.UUID(carried_id) if carried_id else fresh[i],
@@ -105,6 +107,7 @@ def with_lineage(
                 cosine_to_rep=group.cosine_to_rep,
                 min_edge_cosine=group.min_edge_cosine,
                 min_cosine_to_rep=group.min_cosine_to_rep,
+                reason=carried.reason if carried is not None else GroupToWrite.reason,
             )
         )
     return out

@@ -27,6 +27,7 @@ CATEGORY_TITLES: Final[Mapping[str, str]] = {
 
 SKIP_LABELS: Final[Mapping[SkipReason, str]] = {
     'locked': 'Another change to this stack is running; try again when it ends.',
+    'edited_copy': 'This stack holds an edit and its original, so neither goes to the trash.',
     'model_used': 'A trained model used a photo of this stack, so none of it goes to the trash.',
     'in_holdout': 'A photo of this stack is in the test holdout, so it stays as it is.',
     'person_pick': 'You marked a photo of this stack as a pick, so it is not merged.',
