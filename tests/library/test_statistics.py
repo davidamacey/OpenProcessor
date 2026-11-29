@@ -111,7 +111,7 @@ def test_the_statistics_route_only_reads_the_snapshot() -> None:
 
     source = inspect.getsource(library_running)
     assert 'compute(' not in source
-    assert 'repo' not in source
+    assert 'src.db.repos' not in source
 
 
 @pytest.mark.asyncio

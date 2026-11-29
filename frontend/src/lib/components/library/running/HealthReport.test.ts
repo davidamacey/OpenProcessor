@@ -18,9 +18,14 @@ const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
 };
+const TITLES: Record<string, string> = {
+  missing_original: 'Originals that are missing',
+  unknown_file: 'Files that are not in your library',
+};
 const finding = (id: string, kind: string, sentence: string, state = 'open') => ({
   finding_id: id,
   kind,
+  kind_label: TITLES[kind] ?? 'Served title',
   state,
   sentence,
   image_id: null,
@@ -62,6 +67,17 @@ describe('HealthReport', () => {
     expect(el.textContent).toContain('The original of A.JPG is gone.');
     expect(el.querySelectorAll('[data-testid="finding-group"]').length).toBe(2);
     expect(el.querySelectorAll('[data-testid="finding"]').length).toBe(3);
+    expect(el.textContent).toContain('Originals that are missing');
+    expect(el.textContent).toContain('Files that are not in your library');
+  });
+
+  it('titles a section with the title the backend served, for any kind', async () => {
+    getHealthReport.mockResolvedValue(
+      report([finding('a', 'a_kind_added_later', 'Something is off.')]),
+    );
+    const el = mountUi(HealthReport);
+    await settle();
+    expect(el.textContent).toContain('Served title');
   });
 
   it('dismisses a finding and offers Undo, which shows it again', async () => {

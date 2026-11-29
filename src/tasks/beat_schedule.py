@@ -45,6 +45,7 @@ LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_EXCLUSION_MINUTE = 0
 LIBRARY_STATISTICS_MINUTE = 15
 LIBRARY_ZIP_EXPIRE_MINUTE = 45
+LIBRARY_HEALTH_MINUTE = 45
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
 exclusion check come before the memories build, which reads their results, in every time zone."""
@@ -137,6 +138,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_zip_expire'] = _hourly_at(
         'op.periodic.library_zip_expire', LIBRARY_ZIP_EXPIRE_MINUTE
     )
+    schedule['library_health'] = _hourly_at('op.periodic.library_health', LIBRARY_HEALTH_MINUTE)
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
     )

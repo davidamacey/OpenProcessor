@@ -945,3 +945,176 @@ def test_t1_the_files_emptying_the_trash_would_move_walk_the_trashed_index(plann
     found = explain(conn, _named(repo._QUARANTINABLE_TRASHED), named, project=params['p'])
     assert 'ix_photo_state_trashed' in found, found
     assert 'Seq Scan on photos' not in found, found
+
+
+# --- lane L-HR: the health report (H1 to H5) ---------------------------------------------------------------
+
+HEALTH_FINDINGS = 20_000
+"""Findings of a library: half open, a quarter dismissed, a quarter resolved."""
+HEALTH_FILES = 20_000
+
+
+@seeded('photos')
+def _checked_photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Half the photos were checked, over the last 60 days; the rest never (the first run of a library)."""
+    conn.execute(
+        "UPDATE photos SET checked_at = now() - (photo_key %% 60) * interval '1 day' "
+        'WHERE project_id = %(p)s AND photo_key %% 2 = 0',
+        {'p': project},
+    )
+
+
+@seeded('library_health_findings')
+def _health_findings(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO library_health_findings (project_id, kind, path, dismissed_at, resolved_at) '
+        "SELECT %(p)s, 'unknown_file', 'source/photos/' || g, "
+        'CASE WHEN g %% 4 = 1 THEN now() END, CASE WHEN g %% 4 = 2 THEN now() END '
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'n': HEALTH_FINDINGS},
+    )
+
+
+@seeded('ingest_source_files')
+def _ingest_files(conn: Any, project: uuid.UUID, base: int) -> None:
+    source = conn.execute(
+        'INSERT INTO ingest_sources (project_id, name, kind, config, schedule) '
+        "VALUES (%(p)s, 'l9-health', 'folder', '{}', '{}') RETURNING id",
+        {'p': project},
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO ingest_source_files (source_id, file_key, status) '
+        "SELECT %(s)s, '/photos/' || g || E'\\x1f1:1', 'done' FROM generate_series(1, %(n)s) g",
+        {'s': source, 'n': HEALTH_FILES},
+    )
+
+
+def _health(statement: Any, **values: str) -> str:
+    """A statement of ``library_health`` with its bound values written in."""
+    sql = statement.text
+    for name, literal in sorted(values.items(), key=lambda kv: -len(kv[0])):
+        sql = sql.replace(f':{name}', literal)
+    return sql.replace(':project', '%(p)s')
+
+
+def test_h1_the_next_photos_to_check_walk_the_checked_index_in_its_own_order(planner) -> None:
+    from src.db.repos.library_health import H1_NEXT_TO_CHECK_SQL
+
+    conn, params = planner
+    statement = _health(H1_NEXT_TO_CHECK_SQL, skip="'{}'", n='500')
+    assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
+    assert 'Sort' not in explain(conn, statement, params, project=params['p'])
+
+
+def test_h1_the_photos_checked_lately_are_a_range_of_the_checked_index(planner) -> None:
+    from src.db.repos.library_health import H1_CHECKED_SINCE_SQL
+
+    conn, params = planner
+    statement = _health(H1_CHECKED_SINCE_SQL, since="now() - interval '30 days'")
+    assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
+
+
+def test_h1_the_photo_count_uses_the_project_index(planner) -> None:
+    from src.db.repos.library_health import H1_COUNT_SQL
+
+    conn, params = planner
+    assert_plan(conn, params, _health(H1_COUNT_SQL), 'photos', 'ix_photos_')
+
+
+def test_h2_the_open_findings_page_reads_the_open_index_newest_first(planner) -> None:
+    from src.db.repos.library_health import H2_OPEN_SQL
+
+    conn, params = planner
+    statement = _health(H2_OPEN_SQL, after='9223372036854775807', n='51')
+    assert_plan(conn, params, statement, 'library_health_findings', 'ix_library_health_open')
+    assert 'Sort' not in explain(conn, statement, params, project=params['p']).split('Subquery')[0]
+
+
+def test_h2b_the_all_findings_page_merges_the_open_and_the_closed_index(planner) -> None:
+    from src.db.repos.library_health import H2B_CLOSED_SQL
+
+    conn, params = planner
+    statement = _health(H2B_CLOSED_SQL, after='9223372036854775807', n='51')
+    found = explain(conn, statement, params, project=params['p'])
+    assert 'ix_library_health_open' in found, found
+    assert 'ix_library_health_closed' in found, found
+    assert 'Seq Scan on library_health_findings' not in found, found
+
+
+def test_h2_the_capped_counts_stop_at_the_cap_through_their_index(planner) -> None:
+    from src.db.repos.library_health import H2_COUNT_CLOSED_SQL, H2_COUNT_OPEN_SQL
+
+    conn, params = planner
+    for statement, index in (
+        (H2_COUNT_OPEN_SQL, 'ix_library_health_open'),
+        (H2_COUNT_CLOSED_SQL, 'ix_library_health_closed'),
+    ):
+        assert_plan(conn, params, _health(statement, cap='10001'), 'library_health_findings', index)
+
+
+def test_h2_a_dismiss_is_a_primary_key_update(planner) -> None:
+    from src.db.repos.library_health import H2_DISMISS_SQL
+
+    conn, params = planner
+    statement = _health(H2_DISMISS_SQL, dismissed='true', key='1')
+    assert_plan(conn, params, statement, 'library_health_findings', 'pk_library_health_findings')
+
+
+def test_h3_the_upsert_arbitrates_on_the_target_index(planner) -> None:
+    from src.db.repos.library_health import H3_UPSERT_SQL
+
+    conn, params = planner
+    statement = _health(
+        H3_UPSERT_SQL,
+        job='NULL', kinds="ARRAY['unknown_file']", photo_keys='ARRAY[NULL]::bigint[]',
+        paths="ARRAY['source/photos/1']", details="ARRAY['{}']",
+    )  # fmt: skip
+    found = explain(
+        conn, statement.replace('CAST(%(p)s AS uuid)', '%(p)s'), params, project=params['p']
+    )
+    assert 'uq_library_health_findings_target' in found, found
+
+
+def test_h3_the_resolves_read_the_target_index_or_the_photo_index(planner) -> None:
+    from src.db.repos.library_health import (
+        H3_RESOLVE_PATHS_SQL,
+        H3_RESOLVE_PHOTOS_SQL,
+        H3_RESOLVE_UNSEEN_SQL,
+    )
+
+    conn, params = planner
+    for statement in (
+        _health(
+            H3_RESOLVE_UNSEEN_SQL, kind="'unknown_file'", prefix="'source/photos/'", job='NULL'
+        ),
+        _health(H3_RESOLVE_PATHS_SQL, kind="'root_unmounted'", paths="'{photos}'"),
+        _health(H3_RESOLVE_PHOTOS_SQL, kinds="'{missing_original}'", keys="'{1,2,3}'"),
+    ):
+        found = explain(conn, statement, params, project=params['p'])
+        assert 'Seq Scan on library_health_findings' not in found, found
+        assert 'uq_library_health_findings_target' in found or 'photo_key' in found, found
+
+
+def test_h4_the_kept_originals_page_by_the_project_photo_index(planner) -> None:
+    from src.db.repos.library_health import H4_UPLOADED_SQL
+
+    conn, params = planner
+    assert_plan(
+        conn,
+        params,
+        _health(H4_UPLOADED_SQL, after='0', n='500'),
+        'photos',
+        'ix_photos_project_photo',
+    )
+
+
+def test_h5_the_ingest_records_of_listed_files_are_read_by_the_primary_key(planner) -> None:
+    from src.db.repos.library_health import H5_INGEST_KNOWN_SQL
+
+    conn, params = planner
+    source = conn.execute(
+        'SELECT id FROM ingest_sources WHERE project_id = %(p)s AND name = %(n)s',
+        {'p': params['p'], 'n': 'l9-health'},
+    ).fetchone()[0]
+    statement = _health(H5_INGEST_KNOWN_SQL, source=f"'{source}'", keys="'{/photos/1\\x1f1:1}'")
+    assert_plan(conn, params, statement, 'ingest_source_files', 'pk_ingest_source_files')

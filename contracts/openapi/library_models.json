@@ -8432,6 +8432,27 @@
         "title": "GroupingStatus",
         "type": "object"
       },
+      "HealthDismissRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/health_report/{finding_id}/dismiss``: hide the finding, or show it again (the undo).",
+        "examples": [
+          {
+            "dismissed": true
+          }
+        ],
+        "properties": {
+          "dismissed": {
+            "description": "True hides the finding; false shows it again.",
+            "title": "Dismissed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dismissed"
+        ],
+        "title": "HealthDismissRequest",
+        "type": "object"
+      },
       "HealthFinding": {
         "additionalProperties": false,
         "description": "One thing the nightly check found. The check only reports; it never repairs.",
@@ -8442,6 +8463,7 @@
             "found_at": "2026-11-27T02:10:00Z",
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "kind": "missing_original",
+            "kind_label": "Originals that are missing",
             "path": "Trips/2019/IMG_0042.JPG",
             "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
             "state": "open"
@@ -8492,6 +8514,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "kind_label": {
+            "description": "The section title of the kind, in words.",
+            "title": "Kind Label",
+            "type": "string"
+          },
           "path": {
             "anyOf": [
               {
@@ -8521,6 +8548,7 @@
         "required": [
           "finding_id",
           "kind",
+          "kind_label",
           "state",
           "sentence",
           "image_id",
@@ -8544,6 +8572,7 @@
                 "found_at": "2026-11-27T02:10:00Z",
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "kind": "missing_original",
+                "kind_label": "Originals that are missing",
                 "path": "Trips/2019/IMG_0042.JPG",
                 "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
                 "state": "open"

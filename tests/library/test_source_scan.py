@@ -153,6 +153,7 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
 class _Ctx:
     def __init__(self, project: uuid.UUID, *, cancelled: bool = False) -> None:
         self.project = project
+        self.job_id: uuid.UUID | None = None
         self._cancelled = cancelled
 
     def cancelled(self) -> bool:
@@ -219,7 +220,9 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _source(root: Path, **kw: Any) -> IngestSource:
-    return IngestSource(name='photos', backend='folder', path=str(root), **kw)
+    return IngestSource(
+        name='photos', backend='folder', path=str(root), source_id=str(uuid.uuid4()), **kw
+    )
 
 
 def _write(root: Path, name: str, content: bytes) -> str:

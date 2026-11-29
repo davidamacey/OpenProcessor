@@ -49,6 +49,7 @@ class HealthFinding(LibraryResponse):
     model_config = example(
         finding_id=FINDING_ID,
         kind='missing_original',
+        kind_label='Originals that are missing',
         state='open',
         sentence='The original of IMG_0042.JPG is not on your folder any more.',
         image_id=IMAGE_ID,
@@ -59,6 +60,7 @@ class HealthFinding(LibraryResponse):
 
     finding_id: str = Field(description='Opaque; pass it back to dismiss or show again.')
     kind: FindingKind
+    kind_label: str = Field(description='The section title of the kind, in words.')
     state: FindingState = Field(
         description='`dismissed` is a person hiding it; `resolved` is a later run seeing it fixed.'
     )
@@ -67,6 +69,14 @@ class HealthFinding(LibraryResponse):
     path: str | None
     found_at: str
     closed_at: str | None = Field(description='When it was dismissed or resolved.')
+
+
+class HealthDismissRequest(LibraryWire):
+    """``POST {L}/health_report/{finding_id}/dismiss``: hide the finding, or show it again (the undo)."""
+
+    model_config = example(dismissed=True)
+
+    dismissed: bool = Field(description='True hides the finding; false shows it again.')
 
 
 class HealthReport(CountedPage):

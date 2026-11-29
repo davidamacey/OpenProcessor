@@ -33,6 +33,12 @@ KINDS = (
     ('checksum_mismatch', 'The file {n} changed since it was added.'),
     ('orphan_derived', 'A generated file of {n} has no photo.'),
 )
+KIND_LABELS = {
+    'missing_original': 'Originals that are missing',
+    'unknown_file': 'Files that are not in your library',
+    'checksum_mismatch': 'Originals that changed',
+    'orphan_derived': 'Leftover generated files',
+}
 PAGE = 50
 COUNT_LABELS = {
     'queued': 'Waiting',
@@ -77,6 +83,7 @@ def make_findings(n: int) -> list[dict[str, Any]]:
             {
                 'finding_id': f'4a6c8e02-1b3d-4f57-9a8c-{i:012d}',
                 'kind': kind,
+                'kind_label': KIND_LABELS[kind],
                 'state': 'open',
                 'sentence': sentence.format(n=name),
                 'image_id': None,
@@ -258,7 +265,7 @@ def serve_running(
         data.writes.append(('dismiss', (match.group(1), body['dismissed'])))
         return health_page(request, match)
 
-    stub.on('POST', r'/library/health_report/([0-9a-f-]+)/dismiss$', dismiss)
+    stub.on('POST', r'/library/health_report/([^/]+)/dismiss$', dismiss)
 
     def queues_body() -> dict[str, Any]:
         return model(

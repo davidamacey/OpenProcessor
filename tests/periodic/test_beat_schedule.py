@@ -45,6 +45,7 @@ EXPECTED = {
     'library_exclusion',
     'library_statistics',
     'library_zip_expire',
+    'library_health',
     'project_size_reconcile',
     'region_text_vote',
 }
@@ -54,6 +55,7 @@ EVERY_HOUR = {
     'library_exclusion',
     'library_statistics',
     'library_zip_expire',
+    'library_health',
 }
 
 

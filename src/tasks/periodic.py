@@ -18,6 +18,7 @@ from src.services.periodic import (
     library_calendar,
     library_events,
     library_exclusion,
+    library_health,
     library_meanings,
     library_memories,
     library_person_assign,
@@ -233,3 +234,9 @@ def library_zip_expire_tick() -> None:
 def library_statistics_tick() -> None:
     """Start the nightly statistics job in every library."""
     run_periodic('library_statistics', library_statistics.tick())
+
+
+@app.task(name='op.periodic.library_health', **_TICK)
+def library_health_tick() -> None:
+    """Start the nightly health check in every library."""
+    run_periodic('library_health', library_health.tick())

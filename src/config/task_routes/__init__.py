@@ -23,6 +23,7 @@ from src.config.task_routes import (
     library_erasure,
     library_events,
     library_exclusion,
+    library_health,
     library_meanings,
     library_memories,
     library_metadata,
@@ -89,6 +90,7 @@ _MODULES = (
     library_statistics,
     library_zip,
     library_storage_tree,
+    library_health,
 )
 
 

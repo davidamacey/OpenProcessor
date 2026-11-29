@@ -23,7 +23,6 @@
   import { formatCount } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
   import { toastStore } from '$stores/toast.svelte';
-  import { KIND_TITLE, OTHER_KIND_TITLE } from './findingKinds';
 
   let report = $state<HealthReport | null>(null);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
@@ -105,8 +104,10 @@
   }
 
   const groups = $derived.by(() => {
-    const by: Record<string, HealthFinding[]> = {};
-    for (const f of report?.findings ?? []) (by[f.kind] ??= []).push(f);
+    const by: Record<string, { title: string; findings: HealthFinding[] }> = {};
+    for (const f of report?.findings ?? []) {
+      (by[f.kind] ??= { title: f.kind_label, findings: [] }).findings.push(f);
+    }
     return Object.entries(by);
   });
 
@@ -181,11 +182,11 @@
         description={report.sentence}
       />
     {:else}
-      {#each groups as [kind, findings] (kind)}
+      {#each groups as [kind, group] (kind)}
         <div data-testid="finding-group">
-          <Section title={KIND_TITLE[kind] ?? OTHER_KIND_TITLE}>
+          <Section title={group.title}>
             <ul class="divide-y divide-line rounded-card border border-line">
-              {#each findings as f (f.finding_id)}
+              {#each group.findings as f (f.finding_id)}
                 <li
                   class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3"
                   data-testid="finding"
