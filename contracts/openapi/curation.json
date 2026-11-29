@@ -90638,6 +90638,50 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/people/import_regions": {
+      "post": {
+        "description": "Read the names photo files gave their faces (Metadata Working Group regions of the file or its\nsidecar) for every photo of the library and turn them into people: a region matched to a detected\nface confirms it to the person of that name, an unmatched one becomes a face of its own. Answers\nthe job; 409 `validation_failed` (the sentence says the setting is off) while the library setting\n`face_regions_import` is off, 409 `job_busy` while a read runs. A second run changes nothing.",
+        "operationId": "import_face_regions_curation_projects__project__library_people_import_regions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Face Regions",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people/merge": {
       "post": {
         "description": "Merge `person_ids` into `into_person_id`; every person is checked against its revision\n(409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives\neach person its faces back.",

@@ -9,7 +9,10 @@ under the project's derived folder, ``sidecars/<root name>/<relative path>.xmp``
 
 With no selection the job walks every *edited* photo: one with a live capture-time, position, title or
 caption correction of an operation, or a keyword a person put on it (``library_sidecars.edited_photo_keys``).
-A selection exports exactly the photos it names. Sidecars are for photos: a video id of a selection
+With the library setting ``face_regions_export`` on, the walk also takes the photos that hold a confirmed,
+named face, and each sidecar gets those faces as one Metadata Working Group region list
+(:func:`~src.domain.face_regions.export_regions`). A selection exports exactly the photos it names.
+Sidecars are for photos: a video id of a selection
 counts as missing (:mod:`~src.services.library.metadata.selection`). A photo of the upload folder of a
 store or one in the trash has no sidecar and is counted skipped, as is one with nothing to say.
 
@@ -25,9 +28,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.photo_path import PhotoPathError, SidecarItem, get_photo_path_client
-from src.db.repos import library_metadata as metadata_repo, library_sidecars as repo
+from src.db.repos import (
+    face_regions as faces_repo,
+    library_metadata as metadata_repo,
+    library_sidecars as repo,
+)
 from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
+from src.domain.face_regions import export_regions
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_key, sidecar_tags, tags_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_metadata import MediaSelection, SidecarExportRequest
@@ -36,6 +44,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import query
 from src.services.library.metadata import selection
+from src.services.library.settings import read_values
 from src.services.rejections import rejection
 from src.tasks.runtime.context import JobResult, Paused
 
@@ -59,10 +68,12 @@ def build_items(
     keyword_paths: Mapping[int, Sequence[str]],
     policy: str,
     origin: str,
+    regions: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> tuple[list[SidecarItem], int]:
     """The items of the photos that have a sidecar to write, and how many of ``rows`` do not (the
     photo is not in a source folder, or has no value to write). ``origin`` is the library's public
-    id, written into every sidecar so the library that imports it elsewhere knows whose it is."""
+    id, written into every sidecar so the library that imports it elsewhere knows whose it is. ``regions``
+    holds the MWG region structure of the photos that have named faces (only with the export on)."""
     items: list[SidecarItem] = []
     for row in rows:
         try:
@@ -80,6 +91,7 @@ def build_items(
             keyword_paths=keyword_paths.get(row.photo_key, ()),
             location_policy=policy,
             origin=origin,
+            region_info=None if regions is None else regions.get(row.photo_key),
         )
         if tags:
             items.append(SidecarItem(row.storage_key, destination, tags_wire(tags)))
@@ -145,15 +157,36 @@ async def _chunk(
     named: Sequence[int] | None,
     after: int,
     max_key: int | None,
+    *,
+    with_faces: bool = False,
 ) -> list[int]:
-    """The next list of photo keys above ``after``: the selection's, or the edited ones; none past
-    the watermark the job started with."""
+    """The next list of photo keys above ``after``: the selection's, or the edited ones (and, with
+    ``with_faces``, the ones that hold a named confirmed face); none past the watermark the job
+    started with."""
     if named is None:
         found = await repo.edited_photo_keys(session, project, after, CHUNK)
+        if with_faces:
+            more = await faces_repo.named_photo_keys(session, project, after, CHUNK)
+            found = sorted({*found, *more})[:CHUNK]
     else:
         start = bisect_right(named, after)
         found = list(named[start : start + CHUNK])
     return [k for k in found if max_key is None or k <= max_key]
+
+
+async def _regions(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, Mapping[str, Any]]:
+    """The MWG region structure of each photo of ``keys`` that has a named, confirmed face."""
+    faces = await faces_repo.named_faces(session, project, keys)
+    sizes = await faces_repo.photo_sizes(session, project, list(faces))
+    out: dict[int, Mapping[str, Any]] = {}
+    for key, named in faces.items():
+        width, height, frame = sizes[key]
+        info = export_regions(named, width=width, height=height, frame=frame)
+        if info is not None:
+            out[key] = info
+    return out
 
 
 async def _named_keys(
@@ -178,6 +211,7 @@ async def run_job(ctx: JobContext) -> JobResult | Paused:
         named = await _named_keys(ctx, project, ctx.params)
         async with ctx.session() as session:
             record = await get_by_id(session, project)
+            with_faces = (await read_values(session, project)).face_regions_export
         if record is None:
             msg = f'project {project} is gone'
             raise LookupError(msg)
@@ -187,12 +221,22 @@ async def run_job(ctx: JobContext) -> JobResult | Paused:
             if ctx.paused():
                 return Paused()
             async with ctx.session() as session:
-                keys = await _chunk(session, project, named, state.after, ctx.params.get('max_key'))
+                keys = await _chunk(
+                    session,
+                    project,
+                    named,
+                    state.after,
+                    ctx.params.get('max_key'),
+                    with_faces=with_faces,
+                )
                 if not keys:
                     break
                 rows = await repo.sidecar_rows(session, keys)
                 paths = await metadata_repo.keyword_paths(session, project, keys)
-            items, skipped = build_items(record.lock_key, rows, paths, policy, str(project))
+                regions = await _regions(session, project, keys) if with_faces else None
+            items, skipped = build_items(
+                record.lock_key, rows, paths, policy, str(project), regions
+            )
             results = await client.sidecar(record.lock_key, items) if items else []
             failed = sum(isinstance(r, PhotoPathError) for r in results)
             state.written += len(results) - failed

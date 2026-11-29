@@ -22,7 +22,7 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// `GPSLongitude` take signed decimal degrees and are written as the `deg,min.mmN` text XMP
 /// defines; the offset of a capture time is part of the date value, because XMP has no separate
 /// offset tag.
-pub const ALLOWED_TAGS: [&str; 12] = [
+pub const ALLOWED_TAGS: [&str; 13] = [
     "XMP-exif:DateTimeOriginal",
     "XMP-photoshop:DateCreated",
     "XMP-exif:GPSLatitude",
@@ -35,6 +35,7 @@ pub const ALLOWED_TAGS: [&str; 12] = [
     "XMP-lr:HierarchicalSubject",
     "XMP-xmp:CreatorTool",
     "XMP-xmp:Identifier",
+    "XMP-mwg-rs:RegionInfo",
 ];
 
 /// The longest value of one tag, in bytes.
