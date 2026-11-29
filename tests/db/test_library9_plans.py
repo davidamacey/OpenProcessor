@@ -1283,6 +1283,28 @@ def test_i1_the_items_of_a_batch_are_locked_by_the_primary_key(planner) -> None:
     assert 'Seq Scan on library_import_items' not in plan, plan
 
 
+def test_i1_the_saved_hashes_of_a_batch_update_by_the_primary_key(planner) -> None:
+    """Audit F6: ``library_imports.SAVE_SQL`` with its recordset written out, as the LOCK test does."""
+    from src.db.repos.library_imports import SAVE_SQL
+
+    conn, params = planner
+    rows = ', '.join(
+        f"('photo', 'Google Photos/IMG_{g}.JPG', '{{}}'::jsonb, NULL::uuid)" for g in range(1, 400)
+    )
+    statement = (
+        _named(SAVE_SQL)
+        .replace(
+            'jsonb_to_recordset(%(rows)s) AS t(s text, r text, f jsonb, op uuid)',
+            f'(VALUES {rows}) AS t(s, r, f, op)',
+        )
+        .replace('%(source)s', "'takeout'")
+        .replace('%(project)s', '%(p)s')
+    )
+    plan = explain(conn, statement, params, project=params['p'])
+    assert 'pk_library_import_items' in plan, plan
+    assert 'Seq Scan on library_import_items' not in plan, plan
+
+
 def test_i1_the_undo_of_a_batch_finds_its_items_by_operation(planner) -> None:
     from src.db.repos.library_imports import FORGET_SQL
 

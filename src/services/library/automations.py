@@ -52,6 +52,8 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _LOG = logging.getLogger(__name__)
@@ -282,6 +284,25 @@ async def _resolved_actions(
     return out
 
 
+def preview_branches(
+    acting: Sequence[tuple[Action, int | None]],
+) -> tuple[list[str], dict[str, Any]]:
+    """One branch per action of a preview (its lock, and "not acted on yet" for an action the rule already holds)
+    and the values the branches bind besides ``:rule``."""
+    branches: list[str] = []
+    params: dict[str, Any] = {}
+    for i, (action, entity) in enumerate(acting):
+        lock = runs_repo.lock_clause(action.kind, entity_param=f'pve{i}' if entity else None)
+        if entity:
+            params[f'pve{i}'] = entity
+        if action.action_id.startswith('new:'):
+            branches.append(lock)
+        else:
+            params[f'pva{i}'] = action.action_id
+            branches.append(f'{lock} AND {runs_repo.not_acted_clause("rule", f"pva{i}")}')
+    return branches, params
+
+
 async def preview(
     session: AsyncSession, project: uuid.UUID, rule_id: str, body: Automation
 ) -> AutomationPreview:
@@ -298,17 +319,8 @@ async def preview(
     async with project_tx(session, project):
         acting = await _resolved_actions(session, project, rid, body)
         elig = await automation_run.eligibility(session, project, plain)
-        params: dict[str, Any] = {**elig.params, 'cap': TOTAL_CAP + 1, 'rule': str(rid)}
-        branches = []
-        for i, (action, entity) in enumerate(acting):
-            lock = runs_repo.lock_clause(action.kind, entity_param=f'pve{i}' if entity else None)
-            if entity:
-                params[f'pve{i}'] = entity
-            if action.action_id.startswith('new:'):
-                branches.append(lock)
-            else:
-                params[f'pva{i}'] = action.action_id
-                branches.append(f'{lock} AND {runs_repo.not_acted_clause("rule", f"pva{i}")}')
+        branches, bound = preview_branches(acting)
+        params: dict[str, Any] = {**elig.params, **bound, 'cap': TOTAL_CAP + 1, 'rule': str(rid)}
         sql = runs_repo.preview_statement(elig.where, trigger=body.trigger.kind, branches=branches)
         n = await scalar_in_budget(session, text(sql), params, COUNT_BUDGET_MS)
     if n is None:

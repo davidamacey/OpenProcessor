@@ -142,6 +142,55 @@ def _automation_operations(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+ALBUM = 7
+"""The entity key (above the project's base) of the album the album and keyword actions write to."""
+HOLDOUT_EVERY = 50
+
+
+@seeded('membership_state')
+def _album_members(conn: Any, project: uuid.UUID, base: int) -> None:
+    """One photo in four is in the album already (a person's earlier decision the lock reads)."""
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT %(album)s, %(p)s, 'photo', %(base)s + g, 'human' FROM generate_series(4, %(n)s, 4) g",
+        {'p': project, 'base': base, 'n': PHOTOS, 'album': base + ALBUM},
+    )
+
+
+@seeded('item_state')
+def _items(conn: Any, project: uuid.UUID, base: int) -> None:
+    """One item on each photo; the items of one photo in 50 are in the frozen test holdout."""
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, geometry_source, '
+        'geometry_revision, region_revision, holdout, created_at, updated_at) '
+        "SELECT %(base)s + g, %(p)s, %(base)s + g, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 0, 0, "
+        'g %% %(every)s = 0, now(), now() FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': PHOTOS, 'every': HOLDOUT_EVERY},
+    )
+
+
+@seeded('config_documents')
+def _rule_documents(conn: Any, project: uuid.UUID, base: int) -> None:
+    """200 rules (one in ten enabled in its current revision) beside 200 prompt packs, two revisions each."""
+    conn.execute(
+        'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
+        "SELECT %(p)s, k, k || '-' || g, 2, 'test' FROM generate_series(1, 200) g, "
+        "unnest(ARRAY['library_automation', 'prompt_pack']) k",
+        {'p': project},
+    )
+    conn.execute(
+        'INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) '
+        "SELECT d.id, r, jsonb_build_object('enabled', r = 2 AND d.name LIKE '%%0'), 'x', 'test' "
+        'FROM config_documents d, generate_series(1, 2) r WHERE d.project_id = %(p)s',
+        {'p': project},
+    )
+
+
+@seeded('config_revisions')
+def _revisions(_conn: Any, _project: uuid.UUID, _base: int) -> None:
+    """Written with their documents; registered so the table is analysed."""
+
+
 def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
     return {
         'project': project,
@@ -156,16 +205,40 @@ def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[s
     }
 
 
-def _automation_plan(planner: Any, sql: Any, keys: list[int] | None = None) -> str:
+def _automation_plan(
+    planner: Any, sql: Any, keys: list[int] | None = None, extra: dict[str, Any] | None = None
+) -> str:
     conn, params = planner
     project = params['p']
+    bound = _automation_params(conn, project, keys or list(range(50_001, 51_001)))
     found = app_explain(
-        conn,
-        'EXPLAIN ' + _psycopg(sql),
-        _automation_params(conn, project, keys or list(range(50_001, 51_001))),
-        project=project,
+        conn, 'EXPLAIN ' + _psycopg(sql), {**bound, **(extra or {})}, project=project
     )
     return '\n'.join(r[0] for r in found.fetchall())
+
+
+def _no_scan(plan: str, *tables: str) -> None:
+    for table in tables:
+        assert f'Seq Scan on {table} ' not in plan, plan
+
+
+RULE_FILTER = {'match': 'all', 'rules': [{'field': 'archived', 'op': 'is', 'value': False}]}
+
+
+def _eligibility(project: uuid.UUID) -> Any:
+    """The rule's eligibility as the run builds it, in a library whose exclusion rules keep a person out of
+    anything it makes (a person rule: its predicate and the unprocessed-faces test) and hide a month (a view and
+    a created rule)."""
+    from src.db.queries.library_filter import LibraryScope
+    from src.domain.library_visibility import ActiveRule
+    from src.services.library import automation_run
+
+    rules = (
+        ActiveRule(1, 'person', 'block', {'entity_key': 9}, person_key=9),
+        ActiveRule(2, 'date_range', 'hide', {'from': '2019-06-01', 'to': '2019-06-30'}),
+    )
+    scope = LibraryScope(project_id=project, location_policy='store', exclusion_rules=rules)
+    return automation_run.eligibility_in(scope, RULE_FILTER)
 
 
 def test_a1_the_candidates_probe_the_acted_rows_by_the_primary_key(planner) -> None:
@@ -233,3 +306,107 @@ def test_ru_the_runs_of_a_rule_walk_the_recent_operations_index(planner) -> None
     plan = _automation_plan(planner, repo.RUNS_SQL.text)
     assert 'ix_label_operations_recent' in plan or 'ix_label_operations_project_kind' in plan, plan
     assert 'Seq Scan on label_operations' not in plan, plan
+
+
+# --- audit F6: the statements as the run and the routes build them ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('trigger', 'action', 'entity'),
+    [
+        ('text_read', 'add_to_album', ALBUM),
+        ('ingested', 'add_keyword', ALBUM),
+        ('ingested', 'add_keyword', None),
+        ('person_confirmed', 'set_favourite', None),
+        ('meanings_done', 'archive', None),
+    ],
+)
+def test_a1_the_candidates_of_each_lock_with_the_exclusion_rules_probe_by_index(
+    planner, trigger: str, action: str, entity: int | None
+) -> None:
+    """Audit F6: the candidates of a chunk as ``_act_on_slice`` builds them (the eligibility with exclusion rules,
+    the trigger's state, the lock of the action, the holdout probe, "not acted on yet"): every table is probed
+    per key of the chunk by an index, none is scanned."""
+    from src.db.repos import automation_runs as repo
+    from src.services.library import automation_run
+
+    project = planner[1]['p']
+    elig = _eligibility(project)
+    sql = repo.candidate_statement(
+        elig.where,
+        trigger=trigger,
+        action=action,
+        entity_param=automation_run.ENTITY_PARAM if entity else None,
+    )
+    extra = {**elig.params, automation_run.ENTITY_PARAM: entity}
+    plan = _automation_plan(planner, sql, extra=extra)
+    assert 'pk_automation_runs' in plan, plan
+    assert 'ix_item_state_photo_rank' in plan, plan  # the holdout probe
+    if entity is not None:
+        assert re.search(r'pk_membership_state|ix_membership_state_subject', plan), plan
+    if action in ('set_favourite', 'archive') or trigger == 'person_confirmed':
+        assert 'ix_claims_photo' in plan, plan
+    if trigger in ('text_read', 'meanings_done'):
+        assert 'pk_analysis_ledger' in plan, plan
+    _no_scan(
+        plan, 'photo_state', 'automation_runs', 'analysis_ledger', 'item_state', 'membership_state',
+        'claims', 'photos',
+    )  # fmt: skip
+
+
+def test_ru_the_preview_counts_to_its_cap_with_an_index_probe_per_action(planner) -> None:
+    """Audit F6: the preview of a rule with an album action it already holds and a new favourite action, as
+    ``automations.preview`` builds it; the count stops at the cap."""
+    from src.db.repos import automation_runs as repo
+    from src.domain.automations import Action
+    from src.services.library import automations
+
+    project = planner[1]['p']
+    elig = _eligibility(project)
+    acting = [
+        (Action('act-1', 'add_to_album', uuid.uuid4().hex, None), ALBUM),
+        (Action('new:1', 'set_favourite', None, None), None),
+    ]
+    branches, bound = automations.preview_branches(acting)
+    sql = repo.preview_statement(elig.where, trigger='text_read', branches=branches)
+    plan = _automation_plan(planner, sql, extra={**elig.params, **bound, 'cap': 10_001})
+    assert 'Limit' in plan, plan
+    assert 'pk_automation_runs' in plan, plan
+    assert 'ix_item_state_photo_rank' in plan, plan
+    _no_scan(plan, 'automation_runs', 'analysis_ledger', 'item_state', 'membership_state', 'claims')
+
+
+def test_ru_the_tick_finds_an_enabled_rule_by_the_kind_index_and_the_revision_key(planner) -> None:
+    """Audit F6: ``ANY_ENABLED_SQL`` runs for every library every five minutes."""
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.ANY_ENABLED_SQL.text)
+    assert 'uq_config_documents_project_id_kind_name' in plan, plan
+    assert 'pk_config_revisions' in plan, plan
+    _no_scan(plan, 'config_documents', 'config_revisions')
+
+
+def test_ru_the_next_page_and_the_count_of_a_rules_runs_use_the_operations_index(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    extra = {'at': '2026-11-29T00:00:00+00:00', 'op': str(uuid.UUID(int=0)), 'n': 50}
+    for statement in (repo.RUNS_AFTER_SQL, repo.RUNS_COUNT_SQL):
+        plan = _automation_plan(planner, statement.text, extra=extra)
+        assert re.search(r'ix_label_operations_(recent|project_kind)', plan), plan
+        _no_scan(plan, 'label_operations')
+
+
+def test_a2_the_cursor_is_written_by_its_primary_key(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    extra = {'revision': 1}
+    plan = _automation_plan(planner, repo.WRITE_CURSOR_SQL.text, extra=extra)
+    assert 'Conflict Arbiter Indexes: pk_automation_cursors' in plan, plan
+
+
+def test_a1_the_acted_rows_are_inserted_against_the_primary_key(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    extra = {'action': 'set_favourite', 'op': str(uuid.UUID(int=1))}
+    plan = _automation_plan(planner, repo.RECORD_SQL.text, extra=extra)
+    assert 'Conflict Arbiter Indexes: pk_automation_runs' in plan, plan

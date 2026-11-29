@@ -70,6 +70,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.library_filter import LibraryScope
     from src.tasks.runtime.context import JobContext
 
 _LOG = logging.getLogger(__name__)
@@ -97,7 +98,15 @@ async def eligibility(
     Raises:
         ValueError: the rule holds a meaning search, or a field the library no longer serves.
     """
-    scope = await query.library_scope(session, project, rules=[rule])
+    return eligibility_in(await query.library_scope(session, project, rules=[rule]), rule)
+
+
+def eligibility_in(scope: LibraryScope, rule: dict[str, Any]) -> Eligibility:
+    """The eligibility of ``rule`` in a library scope read already.
+
+    Raises:
+        ValueError: the rule holds a meaning search, or a field the library no longer serves.
+    """
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule), prefix='ar')
     b = Binder(prefix='xc')
     created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
