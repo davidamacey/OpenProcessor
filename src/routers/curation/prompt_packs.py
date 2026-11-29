@@ -125,7 +125,7 @@ _FIELD_KIND: dict[str, Literal['map', 'list', 'int', 'attributes']] = {
 
 _FIELD_HELP: dict[str, str] = {
     'detector_hint_min_confidence_pct': (
-        'Optional hint for open-vocabulary labeling: 0 = off; 1 to '
+        'Optional hint for open-vocabulary labelling: 0 = off; 1 to '
         f"{MAX_DETECTOR_HINT_PCT} tells the VLM each item's stored detector class name when "
         'the detector confidence is at least that many percent. A hint, not a constraint.'
     ),

@@ -287,7 +287,7 @@ async def select_export_images(
         if not full:
             raise NothingToExportError(
                 f'require_fully_labeled_images: all {len(images)} image(s) with a validated '
-                'object also carry an unreviewed or unexported object; none is fully labeled'
+                'object also carry an unreviewed or unexported object; none is fully labelled'
             )
         images = full
     dedup_stats: dict[str, Any] = {'enabled': False}

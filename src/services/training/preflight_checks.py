@@ -376,7 +376,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='block',
                 message=(
-                    f'{label} has {pos} labeled positive frames '
+                    f'{label} has {pos} labelled positive frames '
                     f'(< hard floor {HARD_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
@@ -388,7 +388,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='warn',
                 message=(
-                    f'{label} has {pos} labeled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
+                    f'{label} has {pos} labelled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
             )
@@ -398,7 +398,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
             PreflightCheck(
                 name='class_balance',
                 severity='ok',
-                message=f'{label}: {pos} labeled positive frames',
+                message=f'{label}: {pos} labelled positive frames',
             )
         )
 
