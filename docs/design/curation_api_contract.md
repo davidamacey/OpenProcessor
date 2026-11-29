@@ -3381,4 +3381,33 @@ empty list; an id the library does not hold is 404. The engine turns the pixels 
 (`photos.frame` says which turn), so the stored boxes are already in the displayed photo, the frame the faces' boxes use: they
 are served as stored and never turned again. While text on objects is off for the library's marked regions
 (`texts_admitted`), a line that lies at least half inside a region box is left out (the rule of the purge, applied as a read).
-`PhotoDetail.has_text_lines` is true when the photo has any text read.
+`PhotoDetail.has_text_lines` is true when the photo has a text line a person can pick (a box with area); the info panel's joined
+text (`text.ocr`) and the flag come from the same policy-applying read as this route, so a line the route leaves out is in
+neither.
+
+## Motion photos and 360 photos, chapter 9 (lane L-MP, part 2)
+
+**Job `library_motion_photos`** (queue `library`, one at a time per library, pausable, resumes after a kill). It starts after each
+library photo run (`_start_after_library_run`) and walks the analysis ledger's work list (`photos_needing`, ledger kind
+`motion_photo`, analyser `capture_parser`/`motion_photo`) a page of 100 photos at a time, so the job after a run reads only the new
+photos and a backfill is the same job. Per page it calls the front's `POST /internal/photo-path/v1/motion_photo` (items `{key,
+image_id}`, `max_bytes` 64 MiB). The front reads the container directory with ExifTool and checks the range against the file before
+it reads a byte of the clip: the video ends the file, the image ends before it (FFD8 at the start, FFD9 where the directory says the
+image ends), the clip is longer than zero and not above the cap, and its first box is an ISO BMFF `ftyp`. The older `MicroVideo`
+form (`MicroVideoOffset`, counted from the end of the file) is read only when the file has no `Container:Directory`. A checked clip
+is kept at `projects/<key>/derived/thumbs/<image id>/motion.mp4`, inside the folder that erasing the photo removes, and recorded as
+the photo's `motion` member file, so `GET {L}/photos/{image_id}/files/motion` serves it like an Apple Live Photo's clip. Samsung's
+own trailer and HEIC motion photos are not taken out (`format_not_supported`).
+
+Ledger rows of kind `motion_photo`: `done` with no reason (a clip kept), `done` with reason `not_motion` (the file says nothing about
+a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`, `outside_file`, `empty`, `too_large`, `no_ftyp`,
+`image_end`); `failed` for a file the front could not read (the next run asks again) and for a code this build does not know.
+
+`PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
+other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
+(Apple pairs and extracted clips alike), else null.
+
+**360 photos.** `photo_capture.projection` is `equirectangular` when the file's `XMP-GPano:ProjectionType` says so and null for every
+other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
+served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
+from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
