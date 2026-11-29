@@ -32,6 +32,9 @@ SENTENCE_READ_ONLY = (
     'Your photo folders are read-only for the server. Turn on the quarantine overlay in your '
     'install, then try again.'
 )
+SENTENCE_RULE_OFF = 'This rule is off; turn it on before you run it.'
+SENTENCE_RUN_BUSY = "A run of this library's rules is going on. Try again when it is done."
+SENTENCE_NO_RULE = 'The library holds no such rule.'
 SENTENCE_MERGE_REFUSED = 'The merge could not start: another operation holds these stacks.'
 RECEIPTS_ID = '3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45'
 KEYWORD_RULE_ID = '7a9c1e35-2b4d-4f68-8a0c-5e7f9b1d3c52'
@@ -219,6 +222,8 @@ class TidyData:
     puts: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
     previews: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    started: list[str] = field(default_factory=list)
+    run_busy: bool = False
     next_op: int = 1
     lib: Any = None
 
@@ -594,6 +599,37 @@ def serve_tidy(
         )
 
     stub.on('POST', r'/library/automations/([^/]+)/preview$', preview)
+
+    def run_now(_request: Any, match: Any) -> Any:
+        rule = d.automations.get(match.group(1))
+        if rule is None:
+            return (404, {'detail': {'error': 'not_found', 'message': SENTENCE_NO_RULE}})
+        if not rule['enabled']:
+            return (422, {'detail': {'error': 'validation_failed', 'message': SENTENCE_RULE_OFF}})
+        if d.run_busy:
+            return (
+                409,
+                {
+                    'detail': {
+                        'error': 'job_busy',
+                        'message': SENTENCE_RUN_BUSY,
+                        'active_job_id': 'job-rules-1',
+                    }
+                },
+            )
+        d.started.append(match.group(1))
+        return (
+            202,
+            {
+                'kind': 'library_automation_run',
+                'kind_label': 'Run the rules',
+                'id': f'job-rules-{len(d.started) + 1}',
+                'label': rule['title'],
+                'started_at': None,
+            },
+        )
+
+    stub.on('POST', r'/library/automations/([^/]+)/run$', run_now)
     stub.on(
         'GET',
         r'/library/automations/([^/]+)/runs(\?|$)',

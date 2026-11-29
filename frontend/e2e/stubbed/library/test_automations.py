@@ -12,7 +12,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from held_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
-from tidy_stub import KEYWORD_RULE_ID, RECEIPTS_ID, serve_tidy
+from tidy_stub import KEYWORD_RULE_ID, RECEIPTS_ID, SENTENCE_RULE_OFF, SENTENCE_RUN_BUSY, serve_tidy
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -111,6 +111,33 @@ def test_a_rule_is_turned_off_and_on_at_once_with_undo(stub, page, app_url):
         'On', timeout=ACTION_TIMEOUT_MS
     )
     assert data.automations[RECEIPTS_ID]['enabled'] is True
+
+
+def test_run_now_starts_the_rule_and_says_so(stub, page, app_url):
+    data = serve_tidy(stub)
+    _open(page, app_url)
+    run = _row(page, 'Receipts to Family').get_by_test_id('rule-run')
+    run.click()
+    expect(page.get_by_text('Run the rules started')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.started == [RECEIPTS_ID]
+    expect(run).to_be_enabled()
+
+
+def test_run_now_shows_the_served_sentence_when_a_run_is_going_on(stub, page, app_url):
+    data = serve_tidy(stub)
+    data.run_busy = True
+    _open(page, app_url)
+    _row(page, 'Receipts to Family').get_by_test_id('rule-run').click()
+    expect(page.get_by_text(SENTENCE_RUN_BUSY)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.started == []
+
+
+def test_run_now_on_a_rule_that_is_off_shows_the_served_sentence(stub, page, app_url):
+    data = serve_tidy(stub)
+    _open(page, app_url)
+    _row(page, 'Invoices get a keyword').get_by_test_id('rule-run').click()
+    expect(page.get_by_text(SENTENCE_RULE_OFF)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.started == []
 
 
 def test_deleting_a_rule_asks_once(stub, page, app_url):

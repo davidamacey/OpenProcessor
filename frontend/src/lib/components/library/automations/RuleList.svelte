@@ -18,7 +18,12 @@
   import ShowMore from '$components/library/ShowMore.svelte';
   import type { Automation, AutomationOption } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { deleteAutomation, listAutomations, putAutomation } from '$lib/api_libraryTidy';
+  import {
+    deleteAutomation,
+    listAutomations,
+    putAutomation,
+    runAutomation,
+  } from '$lib/api_libraryTidy';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { toastStore } from '$stores/toast.svelte';
@@ -57,6 +62,20 @@
   let mode = $state<Mode>({ name: 'list' });
   let deleting = $state<Automation | null>(null);
   let busy = $state<string | null>(null);
+  let running = $state<string | null>(null);
+
+  async function runNow(rule: Automation): Promise<void> {
+    if (running) return;
+    running = rule.rule_id as string;
+    try {
+      const job = await runAutomation(running);
+      toastStore.success(`${job.kind_label} started`);
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      running = null;
+    }
+  }
 
   async function setEnabled(
     rule: Automation,
@@ -216,6 +235,17 @@
                 )}
             >
               {rule.enabled ? 'Turn off' : 'Turn on'}
+            </Button>
+            <Button
+              icon="play"
+              class="touch:min-h-11"
+              title="Run this rule now on the photos it covers; every run can be undone"
+              loading={running === rule.rule_id}
+              disabled={running !== null}
+              data-testid="rule-run"
+              onclick={() => void runNow(rule)}
+            >
+              Run now
             </Button>
             <Button
               class="touch:min-h-11"

@@ -164,6 +164,15 @@ export function previewAutomation(
   );
 }
 
+/** `POST {L}/automations/{rule_id}/run`: runs the rule now (202, the job). 409 `job_busy` while a run
+ *  of the library's rules goes on; 422 for a rule that is off; 404 for an unknown rule; each carries
+ *  a served sentence. */
+export function runAutomation(ruleId: string): Promise<JobRefWire> {
+  return apiFetch<JobRefWire>(`${scoped()}/library/automations/${id(ruleId)}/run`, {
+    method: 'POST',
+  });
+}
+
 /** `GET {L}/automations/{rule_id}/runs`: what the rule did, newest first. */
 export function listAutomationRuns(
   ruleId: string,
