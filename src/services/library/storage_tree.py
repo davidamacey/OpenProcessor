@@ -244,9 +244,16 @@ async def _link_page(
     if earlier:
         await tree.client.remove_links(tree.key, tree.slug, earlier)
     async with ctx.session() as session:
-        await repo.upsert(
-            session, project, template.rev, [(r.photo_key, paths[r.photo_key]) for r in made]
+        written = set(
+            await repo.upsert(
+                session, project, template.rev, [(r.photo_key, paths[r.photo_key]) for r in made]
+            )
         )
+    # a photo erased since the facts were read has no row for its erasure to find: take its link back
+    orphans = sorted(paths[r.photo_key] for r in made if r.photo_key not in written)
+    if orphans:
+        await tree.client.remove_links(tree.key, tree.slug, orphans)
+        state.linked -= len(orphans)
 
 
 async def run_build_job(ctx: JobContext) -> JobResult | Paused:

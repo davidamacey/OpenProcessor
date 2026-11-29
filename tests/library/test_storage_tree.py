@@ -49,6 +49,7 @@ class World:
     files: dict[str, str] = field(default_factory=dict)
     calls: list[tuple[str, list[Any]]] = field(default_factory=list)
     refuse: str | None = None
+    erase_after_link: set[int] = field(default_factory=set)
 
     def add(self, key: int, name: str, day: int | None) -> None:
         self.photos[key] = {
@@ -74,6 +75,11 @@ class FakeFront:
             else:
                 out.append(held is None)
                 self.w.files[path] = key
+        for key, _path in links:
+            for photo_key in list(self.w.erase_after_link):
+                if self.w.photos[photo_key]['storage_key'] == key:
+                    del self.w.photos[photo_key]
+                    self.w.erase_after_link.discard(photo_key)
         return out
 
     async def remove_links(self, _project: int, _slug: str, paths: Any) -> list[Any]:
@@ -141,9 +147,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         found = sorted(p for p, r in w.links.values() if r != rev and p > after)
         return found[:limit]
 
-    async def upsert(_s: Any, _p: Any, rev: int, links: list[tuple[int, str]]) -> None:
-        for key, path in links:
+    async def upsert(_s: Any, _p: Any, rev: int, links: list[tuple[int, str]]) -> list[int]:
+        # the real statement joins the photos FOR KEY SHARE: an erased photo gets no row
+        written = [(key, path) for key, path in links if key in w.photos]
+        for key, path in written:
             w.links[key] = (path, rev)
+        return [key for key, _ in written]
 
     async def forget(_s: Any, _p: Any, paths: list[str]) -> None:
         w.links = {k: v for k, v in w.links.items() if v[0] not in paths}
@@ -282,5 +291,20 @@ async def test_a_resumed_job_starts_after_its_checkpoint(world: World) -> None:
     ctx = Ctx({'phase': 'link', 'after_key': 2})
     done = await _build(ctx)
     assert done.result is not None
+    assert done.result is not None
     assert done.result['linked'] == 1
     assert list(world.links) == [3]
+
+
+@pytest.mark.asyncio
+async def test_a_photo_erased_while_its_link_is_made_leaves_no_link_behind(world: World) -> None:
+    """The erasure commits between the facts read and the row write (audit F8): it found no row to
+    remove the link by, so the build must take back the link it just made."""
+    world.add(1, 'a.jpg', 1)
+    world.add(2, 'b.jpg', 2)
+    world.erase_after_link = {2}
+    done = await _build()
+    assert sorted(world.links) == [1]
+    assert len(world.files) == 1, world.files
+    assert done.result is not None
+    assert done.result['linked'] == 1

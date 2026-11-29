@@ -7,7 +7,9 @@ Each statement is a module constant so the plan test (T1) reads the text the cod
   camera, an album) and the link each already has, over ``ix_photos_project_photo`` and the primary keys.
 * ``HOLDERS_SQL``: which photo holds each of a list of paths, over ``uq_storage_tree_links_link_path``.
 * ``STALE_SQL``: the links written under another layout, by path, over the same unique index.
-* ``UPSERT_SQL``, ``FORGET_SQL``: write and delete rows by photo key or path.
+* ``UPSERT_SQL``, ``FORGET_SQL``: write and delete rows by photo key or path. The upsert joins the photos
+  ``FOR KEY SHARE``: an erasure holds them ``FOR UPDATE``, so it either commits first (the photo is gone, no row
+  is written, the caller removes the link it made) or reads the row and removes the link itself.
 * ``PATHS_OF_SQL``: the links of the photos an erasure chunk is about to delete, by primary key.
 * ``LINKS_COUNT_SQL``, ``UPLOADS_COUNT_SQL``: the two figures of the screen; the second is an index-only
   range count of ``ix_photos_storage_key_c`` (a folder is a prefix of ``storage_key`` under ``COLLATE "C"``).
@@ -63,8 +65,10 @@ STALE_SQL = text(
 UPSERT_SQL = text(
     'INSERT INTO storage_tree_links (photo_key, project_id, link_path, template_rev) '
     'SELECT t.k, :p, t.path, :rev FROM unnest(:keys, :paths) AS t(k, path) '
+    'JOIN photos ph ON ph.photo_key = t.k AND ph.project_id = :p '
+    'ORDER BY t.k FOR KEY SHARE OF ph '
     'ON CONFLICT (photo_key) DO UPDATE SET link_path = EXCLUDED.link_path, '
-    'template_rev = EXCLUDED.template_rev, written_at = now()'
+    'template_rev = EXCLUDED.template_rev, written_at = now() RETURNING photo_key'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())), bindparam('paths', type_=ARRAY(Text())))
 FORGET_SQL = text(
     'DELETE FROM storage_tree_links WHERE project_id = :p AND link_path = ANY(:paths)'
@@ -129,18 +133,21 @@ async def stale_paths(
 
 async def upsert(
     session: AsyncSession, project: uuid.UUID, rev: int, links: Sequence[tuple[int, str]]
-) -> None:
-    """Record each ``(photo key, path)`` under layout ``rev``, replacing the photo's earlier row."""
-    if links:
-        await session.execute(
-            UPSERT_SQL,
-            {
-                'p': project,
-                'rev': rev,
-                'keys': [k for k, _ in links],
-                'paths': [p for _, p in links],
-            },
-        )
+) -> list[int]:
+    """Record each ``(photo key, path)`` under layout ``rev``, replacing the photo's earlier row.
+    The keys written: a photo erased meanwhile gets no row and is not in the answer."""
+    if not links:
+        return []
+    rows = await session.execute(
+        UPSERT_SQL,
+        {
+            'p': project,
+            'rev': rev,
+            'keys': [k for k, _ in links],
+            'paths': [p for _, p in links],
+        },
+    )
+    return [r.photo_key for r in rows]
 
 
 async def forget(session: AsyncSession, project: uuid.UUID, paths: Sequence[str]) -> None:
