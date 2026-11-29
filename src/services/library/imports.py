@@ -484,7 +484,7 @@ async def _write(
         session,
         project,
         kind=LIBRARY_IMPORT,
-        created_by=human.LIBRARY_WRITER,
+        created_by=build.import_actor(source),
         params=params,
         op_id=op,
     )

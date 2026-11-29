@@ -47,7 +47,7 @@ from src.domain.automations import (
     parse_actions,
 )
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.library_operations import AUTOMATION_RUN
+from src.domain.library_operations import AUTOMATION_RUN, rule_writer
 from src.domain.library_visibility import created_clauses
 from src.services.jobs.bound import bound_job_project
 from src.services.library import album_members, albums, annotations as photo_acts, query
@@ -267,7 +267,7 @@ async def _act_on_slice(
                 session,
                 project,
                 kind=AUTOMATION_RUN,
-                created_by=human.LIBRARY_WRITER,
+                created_by=rule_writer(str(doc.id)),
                 params=_params(doc, action, target, 0),
                 op_id=op_id,
             )

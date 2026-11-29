@@ -35,7 +35,7 @@ from src.domain.wire_ids import to_uuid, to_wire
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -508,21 +508,31 @@ async def prune_label_operations(
     single_writers: Collection[str],
     kinds: Collection[str] | None = None,
     exclude_kinds: Collection[str] | None = None,
+    machine_caps: Mapping[str, int] | None = None,
 ) -> int:
     """Delete the oldest operations beyond the caps; one writing or undoing is never deleted.
 
     The operations written by ``single_writers`` (one item each, a person's act) are capped at
-    ``single_keep`` and every other operation at ``keep``, so a run of single acts never
-    evicts a bulk operation. ``kinds`` restricts the rows counted and pruned to those kinds and
-    ``exclude_kinds`` leaves those kinds out: a family of operations is capped by its own count and
-    never pushes another family out."""
+    ``single_keep``, those whose ``created_by`` starts with a prefix of ``machine_caps`` (a rule's
+    run, an import batch) at that prefix's cap, and every other operation at ``keep``, so a run of
+    single acts or a machine writer never evicts a person's bulk operation. ``kinds`` restricts the
+    rows counted and pruned to those kinds and ``exclude_kinds`` leaves those kinds out: a family of
+    operations is capped by its own count and never pushes another family out."""
     scope = [LabelOperation.kind.in_(kinds)] if kinds is not None else []
     if exclude_kinds is not None:
         scope.append(LabelOperation.kind.notin_(exclude_kinds))
     single = LabelOperation.created_by.in_(single_writers)
-    return await _prune_group(
-        session, project_id, keep=keep, group=and_(~single, *scope)
-    ) + await _prune_group(session, project_id, keep=single_keep, group=and_(single, *scope))
+    machines = {
+        prefix: LabelOperation.created_by.startswith(prefix, autoescape=True)
+        for prefix in machine_caps or {}
+    }
+    person = and_(~single, *(~m for m in machines.values()), *scope)
+    pruned = await _prune_group(session, project_id, keep=keep, group=person)
+    pruned += await _prune_group(session, project_id, keep=single_keep, group=and_(single, *scope))
+    for prefix, machine in machines.items():
+        cap = (machine_caps or {})[prefix]
+        pruned += await _prune_group(session, project_id, keep=cap, group=and_(machine, *scope))
+    return pruned
 
 
 # --- project state ----------------------------------------------------------------------------
