@@ -35,11 +35,14 @@ from sqlalchemy import text
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from src.db.repos.library_vocabulary_reads import COUNT_CAP, HELD_TOWN_CAP, NAME_LIMIT, places_sql
+
 
 SCALES: Final = ('500k', '5m')
 GROUPS: Final = ('all', 'people')
@@ -59,6 +62,11 @@ class Budget:
     group: str = 'all'
     needs: tuple[str, ...] = ()
     """Probe values the statement takes; a row whose probe finds nothing is skipped and says so."""
+    binds_of: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
+    """The binds of a statement the service builds, from the project and the probe values."""
+
+    def binds(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        return {**params, **(self.binds_of(params) if self.binds_of else {})}
 
     def budget(self, scale: str) -> float:
         return self.ms_500k if scale == '500k' else self.ms_5m
@@ -90,13 +98,12 @@ BUDGETS: Final = (
     ),
     Budget(
         'understand', '{L}/search/understand (the towns the sentence names: its widest read)', 100, 250,
-        'WITH held AS (SELECT pp.geonames_id, count(*) AS n FROM photo_places pp '
-        'WHERE pp.project_id = :p AND pp.geonames_id IS NOT NULL GROUP BY pp.geonames_id) '
-        'SELECT g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin1_name, held.n '
-        'FROM held JOIN geo_places g ON g.geonames_id = held.geonames_id '
-        "WHERE btrim(regexp_replace(lower(public.unaccent(g.name)), '[^[:alnum:]]+', ' ', 'g')) "
-        '= ANY(ARRAY[CAST(:word AS text)]) ORDER BY held.n DESC, g.geonames_id LIMIT 40',
+        places_sql(()),
         needs=('word',),
+        binds_of=lambda v: {
+            'project': v['p'], 'names': [v['word']], 'n': NAME_LIMIT, 'cap': HELD_TOWN_CAP,
+            'count_cap': COUNT_CAP,
+        },
     ),
     Budget(
         'smart_album_preview', '{L}/smart_albums/preview', 300, 800,
@@ -334,8 +341,8 @@ async def run(a: argparse.Namespace, project: uuid.UUID) -> dict[str, Any]:
         report['header'] = await host_header(session, project)
         values = await find_probes(session, project, probes_needed(rows))
         for budget in rows:
-            params = {'p': str(project), **{n: values.get(n) for n in budget.needs}}
-            if any(params[n] is None for n in budget.needs):
+            probed = {'p': str(project), **{n: values.get(n) for n in budget.needs}}
+            if any(probed[n] is None for n in budget.needs):
                 report['rows'].append(
                     {
                         'row': budget.name,
@@ -344,6 +351,7 @@ async def run(a: argparse.Namespace, project: uuid.UUID) -> dict[str, Any]:
                     }
                 )
                 continue
+            params = budget.binds(probed)
             repetitions = [
                 await time_row(session, budget, params, a.runs) for _ in range(a.repetitions)
             ]

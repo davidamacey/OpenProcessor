@@ -145,8 +145,8 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         'ix_entity_state_list',
         ('entity_state',),
         _psycopg(
-            library_search_reads._kept(
-                library_search_reads._PEOPLE, library_search_reads._PERSON_IN_VIEW, ()
+            library_search_reads.kept_sql(
+                library_search_reads._PEOPLE, library_search_reads.PERSON_IN_VIEW, ()
             )
         ),
         {'project': None, 'pattern': 'a%', 'n': 8, 'exclude': []},

@@ -39,7 +39,7 @@ from src.utils.cpu_pool import run_cpu
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,10 +50,23 @@ def _served(language: str) -> dict[str, Any]:
     return WORDS.get(language) or WORDS['en']
 
 
-def _by_name(items: Sequence[tuple[str, qs.Reading]]) -> dict[str, list[qs.Reading]]:
+async def _by_key(session: AsyncSession, names: Sequence[str]) -> dict[str, list[str]]:
+    """The candidates of the sentence by the key the database folds them to (``unaccent`` is the only
+    fold, so a name with o-with-stroke, l-with-stroke or ae meets its candidate)."""
+    by_key: dict[str, list[str]] = {}
+    for candidate, key in (await reads.candidate_keys(session, names)).items():
+        by_key.setdefault(key, []).append(candidate)
+    return by_key
+
+
+def _keyed(
+    items: Iterable[tuple[Iterable[str], qs.Reading]], by_key: Mapping[str, Sequence[str]]
+) -> dict[str, list[qs.Reading]]:
+    """Each reading under every candidate of the sentence that folds to one of its row's keys."""
     out: dict[str, list[qs.Reading]] = {}
-    for key, reading in items:
-        out.setdefault(key, []).append(reading)
+    for keys, reading in items:
+        for candidate in {c for key in keys for c in by_key.get(key, ())}:
+            out.setdefault(candidate, []).append(reading)
     return out
 
 
@@ -72,49 +85,45 @@ async def _hemisphere(session: AsyncSession, home_place: str | None) -> bool:
 async def _places(
     session: AsyncSession,
     project_id: uuid.UUID,
-    names: Sequence[str],
+    by_key: Mapping[str, Sequence[str]],
     view: search_reads.SuggestView,
 ) -> dict[str, list[qs.Reading]]:
     """Countries (by name, kept to those the library holds), first-level regions and towns."""
-    wanted = set(names)
+    wanted = {c for candidates in by_key.values() for c in candidates}
     codes = {code: qs.folded(name) for code, name in COUNTRY_NAMES.items()}
     asked = [code for code, name in codes.items() if name in wanted]
     held = await search_reads.countries_held(session, project_id, asked, view)
-    found = [
-        (
-            codes[code],
-            qs.Reading(
-                'place', country_key(code), country_name(code), 0, {'place': [country_key(code)]}
-            ),
-        )
-        for code in sorted(held)
-    ]
-    for r in await reads.regions(session, project_id, names, view):
+    out: dict[str, list[qs.Reading]] = {}
+    for code in sorted(held):
+        key = country_key(code)
+        reading = qs.Reading('place', key, country_name(code), 0, {'place': [key]})
+        out.setdefault(codes[code], []).append(reading)
+    found: list[tuple[Iterable[str], qs.Reading]] = []
+    towns, regions = await reads.places(session, project_id, list(by_key), view)
+    for r in regions:
         key = admin1_key(r.country, r.admin1_code)
         label = f'{r.name}, {country_name(r.country)}'
-        found.append(
-            (qs.folded(r.name), qs.Reading('place', key, label, r.photos, {'place': [key]}))
-        )
-    for t in await reads.towns(session, project_id, names, view):
+        found.append((r.keys, qs.Reading('place', key, label, r.photos, {'place': [key]})))
+    for t in towns:
         key = locality_key(t.geonames_id)
-        reading = qs.Reading('place', key, t.name, t.photos, {'place': [key]})
-        found += [(qs.folded(t.name), reading)]
-        if qs.folded(t.ascii_name) != qs.folded(t.name):
-            found.append((qs.folded(t.ascii_name), reading))
-    return _by_name(found)
+        found.append((t.keys, qs.Reading('place', key, t.name, t.photos, {'place': [key]})))
+    for candidate, readings in _keyed(found, by_key).items():
+        out.setdefault(candidate, []).extend(readings)
+    return out
 
 
 async def _vocabulary(
     session: AsyncSession,
     project_id: uuid.UUID,
-    names: Sequence[str],
+    by_key: Mapping[str, Sequence[str]],
     view: search_reads.SuggestView,
     hidden_classes: Sequence[str],
 ) -> dict[str, dict[str, list[qs.Reading]]]:
-    """The people, places, albums, keywords and classes of the library the candidate ``names`` hit."""
+    """The people, places, albums, keywords and classes of the library the candidates ``by_key`` hit."""
+    names = list(by_key)
     people = [
         (
-            qs.folded(p.name),
+            p.keys,
             qs.Reading(
                 'person', person_wire(p.ident), p.name, p.photos, {'person': [person_wire(p.ident)]}
             ),
@@ -123,27 +132,25 @@ async def _vocabulary(
     ]
     albums = [
         (
-            qs.folded(a.name),
+            a.keys,
             qs.Reading('album', to_wire(a.ident), a.name, a.photos, {'album': to_wire(a.ident)}),
         )
         for a in await reads.albums(session, project_id, names, view)
     ]
-    wanted = set(names)
-    keywords = []
-    for k in await reads.keywords(session, project_id, names, view):
-        reading = qs.Reading('keyword', k.name, k.name, k.photos, {'keyword': [k.name]})
-        full, leaf = qs.folded(k.name), qs.folded(k.name.rsplit('/', 1)[-1])
-        keywords += [(key, reading) for key in {full, leaf} if key in wanted]
+    keywords = [
+        (k.keys, qs.Reading('keyword', k.name, k.name, k.photos, {'keyword': [k.name]}))
+        for k in await reads.keywords(session, project_id, names, view)
+    ]
     classes = [
-        (qs.folded(c), qs.Reading('class', c, c, 0, {'class_name': [c]}))
+        (c.keys, qs.Reading('class', c.name, c.name, 0, {'class_name': [c.name]}))
         for c in await reads.classes(session, project_id, names, hidden_classes)
     ]
     return {
-        'person': _by_name(people),
-        'place': await _places(session, project_id, names, view),
-        'album': _by_name(albums),
-        'keyword': _by_name(keywords),
-        'class': _by_name(classes),
+        'person': _keyed(people, by_key),
+        'place': await _places(session, project_id, by_key, view),
+        'album': _keyed(albums, by_key),
+        'keyword': _keyed(keywords, by_key),
+        'class': _keyed(classes, by_key),
     }
 
 
@@ -249,13 +256,13 @@ async def understand(
         values = await settings.read_values(session, project_id)
         words = qs.load_words(values.language)
         served = _served(values.language)
-        names = qs.candidate_names(q.q, words)
+        by_key = await _by_key(session, qs.candidate_names(q.q, words))
         view_rows = await view_filter(session, project_id)
         view = search_reads.SuggestView(
             sorted(view_rows.hidden_persons), view_rows.where, view_rows.params
         )
         names_by_kind = await _vocabulary(
-            session, project_id, names, view, sorted(view_rows.hidden_classes)
+            session, project_id, by_key, view, sorted(view_rows.hidden_classes)
         )
         pairs = await reads.camera_pairs(session, project_id)
         ctx = qs.Context(

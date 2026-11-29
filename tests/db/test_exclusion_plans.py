@@ -140,7 +140,7 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
      _built(people.faces_page_statement(people.FACE_SORT, keyset_sql='', view=_VIEW.where),
             dict(_VIEW.params))),
     ('people suggestions in view', 'ix_entity_state_list',
-     _built(suggest._kept(suggest._PEOPLE, suggest._PERSON_IN_VIEW, _VIEW.where),
+     _built(suggest.kept_sql(suggest._PEOPLE, suggest.PERSON_IN_VIEW, _VIEW.where),
             {**_VIEW.params, 'pattern': 'a%', 'n': 8, 'exclude': [], 'owning': ['assigned', 'confirmed']})),
     ('keyword suggestions in view', 'ix_entity_state_list',
      _built(suggest.keywords_sql(_VIEW.where),
