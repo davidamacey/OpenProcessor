@@ -41,10 +41,63 @@ run's output folder and are not committed.
 MADLAD-400 3B MT, the student's base model, SigLIP 2 and the catalogue vision model: Apache-2.0. MetaCLIP 2
 worldwide: CC BY-NC 4.0 (numbers only). COCO captions: CC BY 4.0. XM3600 captions CC BY 4.0, photos CC BY 2.0.
 
+### Limits fixed before scoring
+
+* One caption per photo and language (the first in the file). XM3600 has two to three; `--captions-per-photo` raises it
+  and the bootstrap then pairs per photo (a photo's captions are averaged).
+* The photos go through the product's own frame preprocessing (EXIF orientation only). 187 of the 3,319 photos carry a
+  nonzero XM3600 rotation field that is not applied; it affects English and every language alike, so the ratios to
+  English are not moved by it.
+* English recall at 10 "within 0.02" is read as an absolute difference of at most 0.02.
+* An arm counts as passing only when every one of the five languages has vectors (a language that did not run is
+  listed as not run, never counted as passed).
+
+## Dry run (CPU, code only, 2026-11-29)
+
+Real files, no model, no GPU: `vectors.py dry-run` on the pin and the captions file.
+
+| Item | Count |
+|---|---:|
+| Photos in the pin | 3,600 |
+| Present on disk (the gallery) | 3,319 |
+| Flagged missing by RQ0, not used | 281 |
+| In the pin as fetched but absent on disk | 0 |
+| Queries per language at one caption per photo (`en`, `es`, `fr`, `de`, `pt`, `zh`) | 3,319 each |
+| Queries at two captions per photo | 6,638 (`zh`: 6,582) |
+| Languages in the captions file besides English | 35 (all have 3,319 queries) |
+
+Arm B text, drawn by `distil.py prepare` from `captions_train2017.json` (591,753 captions, 118,287 images): 20,000
+train and 1,000 held-out captions. The XM3600 exclusion removes 4 COCO images (their Flickr photo is an XM3600 photo)
+and 28 captions whose normalised text equals one of the 259,855 distinct XM3600 captions. The student trained for one
+epoch on 80 rows with random stand-in teacher vectors on the CPU (sentence-transformers 6.3.0, the real
+multilingual MiniLM, loss 0.024 train and 0.027 held-out) and encoded the 3 x 3,319 XM3600 queries: the training and
+embed code runs end to end; the numbers mean nothing. The translators and the product towers were not run (MADLAD
+is 11.8 GB; the product checkpoints are for the GPU pass). Only the MADLAD tokenizer was loaded: it has `<2en>`,
+`<2es>`, `<2fr>`, `<2de>`, `<2pt>` and `<2zh>`.
+
 ## Results
 
 Pending GPU run. Nothing in this note was scored when it was registered.
 
 ## Reproduce
 
-Written with the results.
+Pins are in `scripts/research/multilingual/requirements.txt`; tests with
+`.venv/bin/python -m pytest tests/research_scripts/test_multilingual.py -q --no-cov`. The GPU pass runs under the shared
+host lock on GPU 0 or 2 with `CUDA_DEVICE_ORDER=PCI_BUS_ID`, in this order (`$OUT` is the raw-output folder, the data
+roots are the `MULTILINGUAL_*` variables the scripts name):
+
+```bash
+S=scripts/research/multilingual
+python $S/vectors.py dry-run
+python $S/vectors.py images --out-dir $OUT                       # both encoders, cached
+python $S/vectors.py texts --texts $OUT/texts/today.jsonl        # English queries
+python $S/vectors.py embed --texts $OUT/texts/today.jsonl --arm today --out-dir $OUT
+python $S/translate.py queries --translator madlad --out-dir $OUT   # arm A, then `embed --arm A_madlad`
+python $S/translate.py queries --translator vlm --vlm-id <catalogue id> --base-url <endpoint> --out-dir $OUT
+python $S/distil.py prepare --out-dir $OUT
+python $S/translate.py train --train-captions $OUT/train_captions.jsonl --out-dir $OUT
+python $S/distil.py train --encoder pe_core_l14_336@1 --out-dir $OUT     # then mobileclip2_s2@2
+python $S/distil.py embed --encoder pe_core_l14_336@1 --out-dir $OUT    # then mobileclip2_s2@2
+python $S/vectors.py reference --name siglip2 --out-dir $OUT            # then metaclip2
+python $S/score.py run --out-dir $OUT --references siglip2,metaclip2
+```
