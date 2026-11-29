@@ -65,9 +65,12 @@ the product skips events under 5 photos (`MIN_PHOTOS`), which no group here is.
   confirmed groups of every other kind; a group still unsettled, or rejected for another kind, is left out of K's
   pool. A group of one kind that is also an event of another kind (a graduation party) counts against the other
   meaning: the truth names one kind per group, a stated limit.
-- Split: by uploader (all of an uploader's groups, on every day and kind, fall in one half), seeded, 50/50,
-  stratified by the uploader's most frequent kind (`scripts/bench/eval_split.split_groups`, the odd uploader to
-  held-out), seed 20261129.
+- Split: by uploader (all of an uploader's groups, on every day and kind, fall in one half), seeded, 50/50 by
+  group count: the seeded hash order of `scripts/bench/eval_split.py`, uploaders taken largest first and each sent
+  to the half that is behind on its kinds, seed 20261129. `eval_split.split_groups` halves a list of units by
+  count; an uploader holds 1 to 10 groups, and halving uploaders that way left a kind with 8 tune and 22 held
+  groups on the real pin, so the balanced order replaces it (changed before any score was read; the dry run on the
+  pin gives 438 tune and 436 held groups, every kind within one group of half and half).
 - Vectors: image vectors with the product's two encoders in the research venv (`scripts/research/near_dup/encode.py`
   through `scripts/research/utility_probe/fit.py:extract_vectors`), phrase vectors with their text towers
   (`fit.py:encode_phrases`). Checked first against the stack window's stored vectors on 50 shared COCO photos
@@ -126,3 +129,48 @@ have 40 groups; the run passes 40 GPU minutes.
 
 Pending GPU run. The coordinator starts the vectors step on GPU 0 or 2 under `oplock.sh shared`, the judge agents on
 the contact sheets, then the sweep; the stack window runs the Part P commands and the vector check.
+
+## 3. Reproduce
+
+Setup: a venv outside the repo (`python3.12 -m venv`, pins in `scripts/research/event_meanings/requirements.txt`),
+called by its binaries; `EVENT_MEANINGS_DATA` is the folder of the fetched Commons event photos (the pin
+`commons_events` of RQ0), `R` the raw-output folder. Scripts are run with `python -I`.
+
+```bash
+# CPU, no model: the groups file and the counts (recorded in section 2)
+python -I scripts/research/event_meanings/vectors.py groups --out $R/groups.json
+python -I scripts/research/event_meanings/score_groups.py dry-run --groups $R/groups.json
+
+# GPU 0 or 2 only, under the shared lock, never GPU 1: about 20 minutes in all
+export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0
+oplock.sh shared 3600 nice -n 19 timeout 2400 python -I scripts/research/event_meanings/vectors.py \
+  images --groups $R/groups.json --out-dir $R/vectors --device cuda:0
+oplock.sh shared 600 nice -n 19 timeout 600 python -I scripts/research/event_meanings/vectors.py \
+  phrases --out-dir $R/vectors --device cuda:0
+
+# judges: sheets for the coordinator's two Haiku judges (the key stays with the coordinator), then the merge
+python -I scripts/research/event_meanings/judge_sheets.py sheets --groups $R/groups.json --out $R/judge --key $R/key.json
+python -I scripts/research/event_meanings/judge_sheets.py merge --groups $R/groups.json --key $R/key.json \
+  --judge-a $R/judge_a.json --judge-b $R/judge_b.json [--settled $R/settled.json] --out $R/event_truth.json
+
+# Part E, then the table of the note
+python -I scripts/research/event_meanings/score_groups.py sweep --groups $R/groups.json --vectors-dir $R/vectors \
+  --truth $R/event_truth.json --out $R/report.json [--pec-groups PEC.json --pec-vectors-dir $R/vectors_pec]
+```
+
+Stack window (the coordinator's stack under its own compose project name, one library per encoder; Part P and the
+vector check). The vector check needs `stored_<model>.npz` (`ids` and `vectors`) for 50 COCO photos of each library
+(`scripts/research/fetch_project_vectors.py --project <slug>` exports a project's vectors; an `--id-map` file maps
+item ids to photo names):
+
+```bash
+python -I scripts/research/event_meanings/vectors.py check --stored-dir $R/stored --coco-dir <coco val2017 photos> \
+  --id-map $R/id_map.json --out-dir $R/vectors_check --device cuda:0 --report $R/vector_check.json
+python -I scripts/bench/library_eval_meaning_threshold.py score --api <api> --project <slug> --truth <truth.json> \
+  --profile now=examples/meanings/default.json --model-key <model key> --meaning food --meaning city \
+  --meaning nature --meaning indoor [--meaning sunset --meaning forest --meaning water on MobileCLIP] \
+  --at <meaning>=<phrase floor of the model> --out $R/part_p_themes_<encoder>.json
+python -I scripts/bench/library_eval_utility.py score --api <api> --project <slug> --truth <utility truth.json> \
+  --profile now=examples/meanings/default.json --out $R/part_p_utility_mobileclip.json
+python -I scripts/research/event_meanings/score_groups.py table --report $R/report.json --part-p $R/part_p_*.json
+```
