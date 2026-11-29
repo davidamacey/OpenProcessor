@@ -35,10 +35,11 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.research.hybrid_search.load_postgres import _copy_text, run_psql
 from scripts.research.judge_stats import wilson_interval
+from src.db.search_config import SEARCH_CONFIG
+from src.services.library.search import fuse_ranked
 
 
 SEED = 20261129
-RRF_K = 60
 DEPTH = 100
 KS = (1, 5, 10)
 RESAMPLES = 10_000
@@ -175,19 +176,8 @@ FUNCTION_WORDS = frozenset(
 )
 
 
-def rrf_fuse(lists: Sequence[Sequence[int]], k: int = RRF_K) -> list[int]:
-    """The product's fusion (``fuse_ranked`` of ``src/services/library/search.py``): reciprocal rank, constant 60,
-    ties by the larger key (newest first). Run R3's ``rrf_fuse`` breaks ties the other way, so it is not reused;
-    a test pins this one to the product's function."""
-    scores: dict[int, float] = {}
-    for ranked in lists:
-        for rank, key in enumerate(ranked, start=1):
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
-    return sorted(scores, key=lambda key: (-scores[key], -key))
-
-
 def tokens(text: str) -> list[str]:
-    """Lower-case words as the ``simple`` text search configuration splits them."""
+    """Lower-case words as the product's text search configuration (no stemming) splits them."""
     return _WORD.findall(text.lower())
 
 
@@ -301,6 +291,7 @@ def _config(cfg: str) -> str:
 def schema_sql(cfg: str) -> str:
     cfg = _config(cfg)
     return f"""
+SELECT '{cfg}'::regconfig;
 DROP SCHEMA IF EXISTS rq6 CASCADE;
 CREATE SCHEMA rq6;
 CREATE TABLE rq6.photo (idx int PRIMARY KEY, base_text text NOT NULL,
@@ -383,7 +374,7 @@ def meaning_lists(photos: np.ndarray, queries: np.ndarray, depth: int = DEPTH) -
 
 
 def _fuse(lists: list[list[int]]) -> list[int]:
-    return list(lists[0]) if len(lists) == 1 else rrf_fuse(lists)
+    return list(lists[0]) if len(lists) == 1 else fuse_ranked(lists)
 
 
 def fuse_arms(
@@ -613,7 +604,7 @@ def cmd_score(a: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
 
@@ -650,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             '--compose-dir', type=Path, required=True, help='folder with docker-compose.yml'
         )
-        p.add_argument('--search-config', default='simple')
+        p.add_argument('--search-config', default=SEARCH_CONFIG, help='the product configuration')
         p.add_argument('--timeout', type=int, default=1800)
         if name == 'load':
             p.add_argument('--captions', action='append', required=True, metavar='SOURCE=FILE')
@@ -659,7 +650,11 @@ def main(argv: list[str] | None = None) -> int:
             )
     p = stage('score', cmd_score, 'fusion, recall, paired gain and the bar (CPU)')
     p.add_argument('--encoders', nargs='+', required=True, metavar='NAME=VECTORS_DIR')
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = build_parser().parse_args(argv)
     return int(a.func(a))
 
 

@@ -20,23 +20,30 @@ from scripts.research.idle_captions import caption, score
 def test_rrf_constant_60_on_two_hand_made_lists() -> None:
     a, b = [1, 2, 3], [3, 1, 4]
     # 1: 1/61 + 1/62, 3: 1/63 + 1/61, 2: 1/62, 4: 1/63
-    assert score.rrf_fuse([a, b]) == [1, 3, 2, 4]
-    assert score.RRF_K == 60
+    assert score._fuse([a, b]) == [1, 3, 2, 4]
+
+
+def test_fusion_ties_go_to_the_larger_key() -> None:
+    # 1 and 2 each score 1/61 + 1/62: the product breaks the tie newest (largest key) first
+    assert score._fuse([[1, 2], [2, 1]]) == [2, 1]
 
 
 def test_rrf_matches_the_product_fusion() -> None:
-    from src.services.library.search import RRF_RANK_CONSTANT, fuse_ranked
+    from src.services.library import search
 
-    assert RRF_RANK_CONSTANT == score.RRF_K
-    lists = [[5, 9, 2, 7], [2, 5, 8], [7, 8, 9, 5, 1]]
-    assert score.rrf_fuse(lists) == fuse_ranked(lists)
+    assert score.fuse_ranked is search.fuse_ranked  # the product's function, not a copy
+    assert search.RRF_RANK_CONSTANT == 60
 
 
 def test_rrf_constant_is_what_orders_a_close_pair() -> None:
-    # rank 1 of one list against rank 2 of both: a constant of 60 puts the doc in both lists first.
+    # rank 1 of one list against rank 2 of both: with constant 60 the doc in both lists is first.
     lists = [[1, 2], [3, 2]]
-    assert score.rrf_fuse(lists, 60)[0] == 2
-    assert score.rrf_fuse(lists, 0)[0] != 2
+    assert score._fuse(lists)[0] == 2
+    assert score.fuse_ranked(lists, 0)[0] != 2
+
+
+def test_one_list_is_returned_as_it_is() -> None:
+    assert score._fuse([[3, 1, 2]]) == [3, 1, 2]
 
 
 # ---- the queries never come from a generated caption ------------------------------------------------------------
@@ -148,10 +155,10 @@ def test_arms_fuse_the_lists_the_registration_names() -> None:
     meaning = [[10, 11, 12]]
     words = {'base': [[11]], 'caps:s': [[12, 11]], 'doc_low:s': [[12]], 'doc_equal:s': [[11, 12]]}
     arms = score.fuse_arms(meaning, words, ['s'])
-    assert arms['today'] == [score.rrf_fuse([[11], [10, 11, 12]])]
-    assert arms['shape1:s'] == [score.rrf_fuse([[11], [12, 11], [10, 11, 12]])]
-    assert arms['shape2_low:s'] == [score.rrf_fuse([[12], [10, 11, 12]])]
-    assert arms['shape2_equal:s'] == [score.rrf_fuse([[11, 12], [10, 11, 12]])]
+    assert arms['today'] == [score._fuse([[11], [10, 11, 12]])]
+    assert arms['shape1:s'] == [score._fuse([[11], [12, 11], [10, 11, 12]])]
+    assert arms['shape2_low:s'] == [score._fuse([[12], [10, 11, 12]])]
+    assert arms['shape2_equal:s'] == [score._fuse([[11, 12], [10, 11, 12]])]
 
 
 def test_without_a_baseline_words_list_today_is_the_meaning_list() -> None:
@@ -159,7 +166,7 @@ def test_without_a_baseline_words_list_today_is_the_meaning_list() -> None:
         [[3, 1, 2]], {'caps:s': [[2]], 'doc_low:s': [[2]], 'doc_equal:s': [[2]]}, ['s']
     )
     assert arms['today'] == [[3, 1, 2]]
-    assert arms['shape1:s'] == [score.rrf_fuse([[2], [3, 1, 2]])]
+    assert arms['shape1:s'] == [score._fuse([[2], [3, 1, 2]])]
 
 
 def test_recall_counts_any_right_photo_in_the_first_k() -> None:
@@ -182,6 +189,22 @@ def test_search_config_is_checked_before_it_reaches_sql() -> None:
     assert 'simple' in score.rank_sql('simple', depth=100)
     with pytest.raises(ValueError, match='search config'):
         score.rank_sql("simple'; DROP TABLE x; --", depth=100)
+
+
+def test_search_config_defaults_to_the_products() -> None:
+    from src.db.search_config import SEARCH_CONFIG
+
+    assert score.SEARCH_CONFIG == SEARCH_CONFIG == 'op_simple'
+    first = score.schema_sql(SEARCH_CONFIG).strip().splitlines()[0]
+    assert (
+        first == "SELECT 'op_simple'::regconfig;"
+    )  # stops at once if the product migrations are missing
+    assert (
+        score.build_parser()
+        .parse_args(['load', '--out', 'x', '--compose-dir', 'y', '--captions', 'a=b'])
+        .search_config
+        == 'op_simple'
+    )
 
 
 def test_load_sql_builds_the_three_word_shapes() -> None:
