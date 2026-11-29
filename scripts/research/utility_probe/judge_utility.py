@@ -394,7 +394,7 @@ def merge(
     }  # fmt: skip
 
 
-def verdict_files(run: str, final: Mapping[str, Mapping[str, str]]) -> dict[str, dict[str, str]]:
+def verdict_files(run: str, final: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """The JSON files the run's ``rows`` command reads, by file name."""
     if run == 'rq8':
         return {'verdicts.json': dict(final['whiteboard_slide'])}
@@ -403,6 +403,9 @@ def verdict_files(run: str, final: Mapping[str, Mapping[str, str]]) -> dict[str,
         'kinds.json': {
             pid: w for pid, w in final['screenshot_kinds'].items() if w in SCREENSHOT_KINDS
         },
+        'excluded.json': sorted(
+            pid for pid, w in final['screenshot_kinds'].items() if w == 'not_screenshot'
+        ),
     }
 
 

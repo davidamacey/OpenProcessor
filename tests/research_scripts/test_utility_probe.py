@@ -465,3 +465,19 @@ def test_phrases_with_meanings_writes_the_union_as_shipped_per_encoder(tmp_path:
         with np.load(fit.phrase_path(tmp_path, model.key, fit.UNION_LABEL)) as f:
             assert list(f.files) == ['shipped']
             assert f['shipped'].shape == (len(union), 2)
+
+
+def test_excluded_not_screenshot_photos_leave_the_pin_positives_only(tmp_path: Path):
+    p = _manifest(tmp_path)
+    excluded = tmp_path / 'excluded.json'
+    excluded.write_text(json.dumps(['a1', 'a2']))
+    rows = fit.assemble_screenshot(
+        oi_pin=p['oi'], oi_dir=tmp_path, rico_pin=p['rico'], rico_dir=tmp_path,
+        judged_truth=p['truth'], truth_oi_dir=tmp_path, truth_coco_dir=tmp_path,
+        verdicts=p['verdicts'], excluded=excluded, coco_dir=p['coco'], coco_n=4, seed=7,
+    )  # fmt: skip
+    by_id = {r.id: r for r in rows}
+    assert 'oi:a1' not in by_id
+    # a2 is also human-judged truth: the truth keeps it
+    assert by_id['oi:a2'].positive_for == {'screenshot'}
+    assert by_id['oi:a2'].set == 'truth'
