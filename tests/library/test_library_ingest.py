@@ -80,6 +80,26 @@ QUALITY_SUMS = np.array(
     [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
     np.int64,
 )
+# the same picture's colours: 55 in 100 pixels blue, 30 red, 10 black (neutral, under its 0.4 bar), 5 pink
+COLOUR_COUNTS = np.array(
+    [
+        [
+            _QUALITY_PIXELS // 10,
+            0,
+            0,
+            _QUALITY_PIXELS * 30 // 100,
+            0,
+            0,
+            0,
+            _QUALITY_PIXELS * 55 // 100,
+            0,
+            0,
+            0,
+        ]
+    ],
+    np.int64,
+)
+COLOUR_COUNTS[0, 9] = _QUALITY_PIXELS - COLOUR_COUNTS[0].sum()
 
 
 def _answer(
@@ -125,6 +145,7 @@ def _answer(
         )
     if plan.runs('signals') and failed != 'signals':
         out[wire.QUALITY_SUMS] = QUALITY_SUMS
+        out[wire.COLOUR_COUNTS] = COLOUR_COUNTS
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 

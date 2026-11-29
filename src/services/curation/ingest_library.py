@@ -114,10 +114,17 @@ def library_answer(
 
 
 def _signals(eng: Engine) -> QualityValues | None:
-    """The values of the ``signals`` branch's ``quality_sums``, ``None`` when it did not run."""
+    """The values of the ``signals`` branch's ``quality_sums`` and ``colour_counts``, ``None`` when
+    it did not run."""
     if eng.branch_error('signals') or wire.QUALITY_SUMS not in eng.outputs:
         return None
-    return photo_quality(eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(), eng.width, eng.height)
+    counts = eng.outputs.get(wire.COLOUR_COUNTS)
+    return photo_quality(
+        eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(),
+        eng.width,
+        eng.height,
+        None if counts is None else counts.reshape(-1).tolist(),
+    )
 
 
 def encoder_targets() -> tuple[Target, ...]:
@@ -250,6 +257,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
                     'analyser_id': analysers.signals,
                     'sharpness': values.sharpness,
                     'exposure': values.exposure,
+                    'colours': None if values.colours is None else list(values.colours),
                 }
             )
         status = photo.answer.faces_status

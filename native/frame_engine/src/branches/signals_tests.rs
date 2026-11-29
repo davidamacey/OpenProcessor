@@ -41,14 +41,25 @@ fn the_row_is_pixels_then_the_laplacian_pair_then_the_exposure_pair() {
 }
 
 #[test]
-fn the_output_is_an_int64_row_of_five() {
-    let (name, tensor) = output([6, 1, 2, 3, 4]);
+fn the_outputs_are_an_int64_row_of_five_and_one_of_eleven() {
+    let [(name, tensor), (colour_name, colours)] = outputs(Signals {
+        sums: [6, 1, 2, 3, 4],
+        colours: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    });
     assert_eq!(name, "quality_sums");
     assert_eq!(
         tensor,
         Tensor::Int64 {
             shape: vec![1, 5],
             data: vec![6, 1, 2, 3, 4]
+        }
+    );
+    assert_eq!(colour_name, "colour_counts");
+    assert_eq!(
+        colours,
+        Tensor::Int64 {
+            shape: vec![1, 11],
+            data: (1..=11).collect()
         }
     );
 }

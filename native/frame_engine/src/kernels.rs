@@ -27,7 +27,7 @@ use gpu_frame::{
     PinnedBuf, Stream,
 };
 
-use crate::branches::signals;
+use crate::branches::{colour_names, signals};
 use crate::fault::GpuFault;
 use crate::geometry::{self, GeometryError};
 
@@ -496,6 +496,24 @@ pub fn rect_blob(rects: &[[i64; 4]]) -> Result<Vec<u8>, GpuFault> {
     Ok(out)
 }
 
+/// `int64 [11]` as `colour_counts` wrote them.
+///
+/// # Errors
+///
+/// The read-back is not eleven integers.
+pub fn colour_values(bytes: &[u8]) -> Result<[i64; colour_names::COUNT], GpuFault> {
+    let (words, rest) = bytes.as_chunks::<8>();
+    <[i64; colour_names::COUNT]>::try_from(
+        words
+            .iter()
+            .map(|w| i64::from_le_bytes(*w))
+            .collect::<Vec<_>>(),
+    )
+    .ok()
+    .filter(|_| rest.is_empty())
+    .ok_or_else(|| GpuFault::Failed("the colour counts came back short".into()))
+}
+
 /// `int64 [n, 2]` (sum, sum of squares) as the kernel wrote them.
 pub fn lap_values(bytes: &[u8]) -> Vec<[i64; 2]> {
     let (pairs, _) = bytes.as_chunks::<16>();
@@ -667,6 +685,7 @@ pub struct PrepKernels {
     orient: Kernel,
     icc_gather: Kernel,
     exposure_counts: Kernel,
+    colour_counts: Kernel,
 }
 
 impl PrepKernels {
@@ -687,6 +706,7 @@ impl PrepKernels {
             orient: orient.function("orient")?,
             icc_gather: colour.function("icc_gather")?,
             exposure_counts: signals.function("exposure_counts")?,
+            colour_counts: signals.function("colour_counts")?,
         })
     }
 
@@ -780,8 +800,9 @@ impl PrepKernels {
     }
 
     /// The `quality_sums` of an interleaved RGB picture: the Laplacian sums of the whole picture
-    /// (`lap_sums`, row 0 of its rectangles) and the dark and bright counts of `exposure_counts`,
-    /// read back after one wait for the stream (`signals::row`).
+    /// (`lap_sums`, row 0 of its rectangles) and the dark and bright counts of `exposure_counts`
+    /// (`signals::row`), and the pixels of each colour (`colour_counts`, reading `table`, the
+    /// colour class table on the card), read back after one wait for the stream.
     ///
     /// # Errors
     ///
@@ -791,13 +812,23 @@ impl PrepKernels {
         pool: &FramePool,
         stream: &Arc<Stream>,
         staging: &mut Staging,
+        table: &DeviceBuf,
         picture: &dyn FrameRef,
-    ) -> Result<[i64; signals::SUM_COUNT], GpuFault> {
+    ) -> Result<signals::Signals, GpuFault> {
         let pixels = u64::from(picture.width()) * u64::from(picture.height());
+        let pixel_bytes = picture.checked_addr(0, usize::try_from(pixels * 3).unwrap_or(0))?;
         let counts = pool.alloc(16, stream)?;
         stream.memset(&counts, 0, counts.len(), 0)?;
+        let by_colour = pool.alloc(colour_names::COUNT * 8, stream)?;
+        stream.memset(&by_colour, 0, by_colour.len(), 0)?;
+        let colour_args = [
+            KernelArg::U64(pixel_bytes),
+            KernelArg::I64(i64::try_from(pixels).map_err(|e| GpuFault::Failed(e.to_string()))?),
+            KernelArg::U64(table.device_addr()),
+            KernelArg::U64(by_colour.device_addr()),
+        ];
         let args = [
-            KernelArg::U64(picture.checked_addr(0, usize::try_from(pixels * 3).unwrap_or(0))?),
+            KernelArg::U64(pixel_bytes),
             KernelArg::I64(i64::try_from(pixels).map_err(|e| GpuFault::Failed(e.to_string()))?),
             KernelArg::I32(signals::EXPOSURE_LOW),
             KernelArg::I32(signals::EXPOSURE_HIGH),
@@ -806,6 +837,7 @@ impl PrepKernels {
         // the same grid-stride launch as the colour gather: blocks of 256, at most 4096
         let launch = colour_launch(usize::try_from(pixels).unwrap_or(0))?;
         self.exposure_counts.launch(&launch, stream, &args)?;
+        self.colour_counts.launch(&launch, stream, &colour_args)?;
         let whole = [[
             0,
             0,
@@ -814,8 +846,12 @@ impl PrepKernels {
         ]];
         let laplacian = self.lap_sums(pool, stream, staging, picture, &whole)?;
         let counts = lap_values(&stream.read_to_host(&counts)?);
+        let colours = colour_values(&stream.read_to_host(&by_colour)?)?;
         match (laplacian.first(), counts.first()) {
-            (Some(lap), Some(count)) => Ok(signals::row(pixels, *lap, *count)),
+            (Some(lap), Some(count)) => Ok(signals::Signals {
+                sums: signals::row(pixels, *lap, *count),
+                colours,
+            }),
             _ => Err(GpuFault::Failed("the quality sums came back empty".into())),
         }
     }

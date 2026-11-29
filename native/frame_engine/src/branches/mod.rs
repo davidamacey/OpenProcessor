@@ -7,6 +7,7 @@
 //! `face_embed` (N1b), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums); every other branch the protocol knows answers `unsupported_branch`.
 
 pub mod area;
+pub mod colour_names;
 pub mod crops;
 pub mod derivatives;
 pub mod detect;

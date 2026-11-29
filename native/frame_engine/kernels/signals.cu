@@ -1,4 +1,4 @@
-// Rust engine only, not read by the Python engine: the exposure counts of the `signals` branch,
+// Rust engine only, not read by the Python engine: the exposure and colour counts of the `signals` branch,
 // the grey values at or below `low` and at or above `high` of an interleaved RGB picture. The grey
 // is prep.cu's (`grey`, BT.601 in integers); the Laplacian sums of the same picture are prep.cu's
 // `lap_sums`. out[0] counts the dark values, out[1] the bright ones; the caller zeroes `out`.
@@ -27,5 +27,41 @@ extern "C" __global__ void exposure_counts(
     if (threadIdx.x == 0) {
         atomicAdd((unsigned long long*)&out[0], (unsigned long long)sd[0]);
         atomicAdd((unsigned long long*)&out[1], (unsigned long long)sb[0]);
+    }
+}
+
+// The colour counts of the same picture: each pixel is one table read (`branches/colour_names.rs`
+// builds the table; cell = r6 << 12 | g6 << 6 | b6, the top six bits of each channel), counted into
+// out[0..11]; the caller zeroes `out`. Integers only, so the card and the host reference agree.
+#define COLOURS 11
+
+extern "C" __global__ void colour_counts(
+    const unsigned char* src, long long pixels, const unsigned char* __restrict__ table,
+    long long* out)
+{
+    int n[COLOURS];
+    #pragma unroll
+    for (int k = 0; k < COLOURS; ++k) n[k] = 0;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < pixels;
+         i += (long long)gridDim.x * blockDim.x) {
+        const unsigned char* p = src + i * 3;
+        int cls = table[((p[0] >> 2) << 12) | ((p[1] >> 2) << 6) | (p[2] >> 2)];
+        #pragma unroll
+        for (int k = 0; k < COLOURS; ++k) n[k] += (cls == k);
+    }
+    // per warp by shuffle, then the (at most 8) warps of the block through shared memory
+    __shared__ int warp_sum[8][COLOURS];
+    int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    #pragma unroll
+    for (int k = 0; k < COLOURS; ++k) {
+        int v = n[k];
+        for (int off = 16; off > 0; off >>= 1) v += __shfl_down_sync(0xffffffffu, v, off);
+        if (lane == 0) warp_sum[warp][k] = v;
+    }
+    __syncthreads();
+    if (threadIdx.x < COLOURS) {
+        long long total = 0;
+        for (int w = 0; w < (blockDim.x >> 5); ++w) total += warp_sum[w][threadIdx.x];
+        atomicAdd((unsigned long long*)&out[threadIdx.x], (unsigned long long)total);
     }
 }

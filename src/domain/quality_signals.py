@@ -15,6 +15,8 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.domain.colours import pick_colours
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -36,6 +38,9 @@ class QualityValues:
 
     sharpness: float
     exposure: float
+    colours: tuple[int, ...] | None = None
+    """Up to three indexes into :data:`src.domain.colours.PALETTE`, the largest share first; empty
+    when no colour is prominent, ``None`` when the engine did not count colours."""
 
 
 def sharpness_from_sums(pixels: int, total: int, squares: int, width: int, height: int) -> float:
@@ -64,13 +69,17 @@ def fitted_size(width: int, height: int, side: int) -> tuple[int, int]:
     return pick(side * aspect, lambda n: abs(aspect - n / side)), side
 
 
-def photo_quality(sums: Sequence[int], width: int, height: int) -> QualityValues:
+def photo_quality(
+    sums: Sequence[int], width: int, height: int, colour_counts: Sequence[int] | None = None
+) -> QualityValues:
     """The values of one photo's ``quality_sums`` row (pixels, Laplacian sum, sum of squares, dark
-    count, bright count) for a frame of ``width`` x ``height`` pixels.
+    count, bright count) for a frame of ``width`` x ``height`` pixels, and its ``colour_counts``
+    row when the engine answered one.
 
     Raises:
-        ValueError: the row does not hold five sums or counts no pixel (the engine answered no
-            picture; a failed branch is never stored as a value).
+        ValueError: the row does not hold five sums or counts no pixel, or the colour row is not
+            eleven counts of at least one pixel (the engine answered no picture; a failed branch is
+            never stored as a value).
     """
     if len(sums) != 5:  # the five sums of the wire
         raise ValueError(f'quality_sums holds {len(sums)} values, not 5')
@@ -81,6 +90,7 @@ def photo_quality(sums: Sequence[int], width: int, height: int) -> QualityValues
     return QualityValues(
         sharpness_from_sums(pixels, total, squares, fitted_w, fitted_h),
         max(dark / pixels, bright / pixels),
+        None if colour_counts is None else tuple(pick_colours(colour_counts)),
     )
 
 

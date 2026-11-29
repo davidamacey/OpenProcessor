@@ -66,9 +66,11 @@ def test_a_signals_plan_answers_one_int64_row_of_five_sums() -> None:
         _plan(branches=['signals'], detector=None, embed=None, crops='none'), has_boxes=False
     )
     assert plan.branches == ('signals',)
-    assert wire.expected_outputs(plan) == (wire.QUALITY_SUMS,)
+    assert wire.expected_outputs(plan) == (wire.QUALITY_SUMS, wire.COLOUR_COUNTS)
     assert wire.QUALITY_SUMS == 'quality_sums'
+    assert wire.COLOUR_COUNTS == 'colour_counts'
     assert wire.OUTPUT_DATATYPES[wire.QUALITY_SUMS] == 'INT64'
+    assert wire.OUTPUT_DATATYPES[wire.COLOUR_COUNTS] == 'INT64'
     assert 'signals' in wire.BUILT_BRANCHES
 
 

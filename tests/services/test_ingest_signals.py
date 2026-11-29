@@ -18,7 +18,7 @@ from PIL import Image
 from scripts.research.photo_quality import signals as r5
 from src.clients import frame_engine
 from src.db.repos import analysers
-from src.domain import frame_engine_wire as wire
+from src.domain import colours as colour_domain, frame_engine_wire as wire
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import (
     EXPOSURE_HIGH,
@@ -220,6 +220,26 @@ def test_the_answer_holds_the_values_of_the_quality_sums() -> None:
     assert (answer.signals.sharpness, answer.signals.exposure) == (25.0, 0.375)
 
 
+def test_the_answer_holds_the_colours_of_the_colour_counts() -> None:
+    answer = library_answer(_answer(_plan()), W, H, faces_on=True)
+    assert answer.signals is not None
+    assert answer.signals.colours == (colour_domain.index_of('blue'), colour_domain.index_of('red'))
+
+
+def test_an_answer_without_colour_counts_has_the_sums_and_no_colours() -> None:
+    plan = _plan()
+    full = _answer(plan)
+    outputs = {k: v for k, v in full.outputs.items() if k != wire.COLOUR_COUNTS}
+    answer = library_answer(
+        frame_engine.EngineAnswer(full.status, full.decode_route, full.branches, outputs),
+        W,
+        H,
+        faces_on=True,
+    )
+    assert answer.signals is not None
+    assert answer.signals.colours is None
+
+
 def test_a_plan_without_the_branch_has_no_signals() -> None:
     plan = dataclasses.replace(
         _plan(), branches=tuple(b for b in _plan().branches if b != 'signals')
@@ -244,7 +264,7 @@ def test_the_signals_analyser_is_the_engine_protocol_with_r5s_constants() -> Non
     assert (values['kind'], values['name']) == ('signals', 'frame_engine_signals')
     assert values['version'] == str(PROTOCOL_VERSION)
     assert values['config_sha256'] == analysers.config_sha256(
-        {'long_edge': 2048, 'grey_low': 5, 'grey_high': 250}
+        {'long_edge': 2048, 'grey_low': 5, 'grey_high': 250, 'colours': colour_domain.identity()}
     )
     assert (LONG_EDGE, EXPOSURE_LOW, EXPOSURE_HIGH) == (
         r5.LONG_EDGE,
@@ -265,7 +285,13 @@ async def test_a_library_photo_stores_its_signals_and_face_sharpness_in_its_tran
     key = record_rows.photo_keys[photo.ctx.image_id]
     analyser = record_rows.analysers[('signals', 'frame_engine_signals', str(PROTOCOL_VERSION))]
     assert writes.signals == [
-        {'photo_key': key, 'analyser_id': analyser, 'sharpness': 25.0, 'exposure': 0.375}
+        {
+            'photo_key': key,
+            'analyser_id': analyser,
+            'sharpness': 25.0,
+            'exposure': 0.375,
+            'colours': [colour_domain.index_of('blue'), colour_domain.index_of('red')],
+        }
     ]
     assert [f['sharpness'] for f in writes.faces] == [0.0, 0.0]  # the fake engine's empty sums
     names = [name for name, _ in record_rows.calls]

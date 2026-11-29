@@ -24,11 +24,12 @@ use gpu_frame::{
 use tokio::sync::Notify;
 
 use crate::branches::InputSpec;
+use crate::branches::colour_names;
 use crate::branches::crops::{self, CropJpeg};
 use crate::branches::derivatives::{self, InterleaveKernel, RenderTools, Rendered, RenditionJob};
 use crate::branches::faces::warp::FaceWarpKernel;
 use crate::branches::ocr::warp::TextWarpKernel;
-use crate::branches::signals::{self, Picture, SUM_COUNT};
+use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
@@ -134,6 +135,8 @@ struct LaunchThread {
     weights: WeightCache<DeviceBuf>,
     staging: Staging,
     encoder: Encoder,
+    /// The colour class table on the card, uploaded by the first `signals` picture of the thread.
+    colour_table: Option<DeviceBuf>,
 }
 
 /// The launch threads, each with its stream, weight cache, staging and nvJPEG encoder (made on
@@ -152,6 +155,7 @@ fn launch_pool(
             stream,
             weights: WeightCache::new(WEIGHT_CACHE_BYTES),
             staging: Staging::new(&ctx),
+            colour_table: None,
         })
     })
     .map_err(|e| pool_failed("launch pool", e))
@@ -576,20 +580,25 @@ fn launch_on_thread(
     })
 }
 
-/// The five sums of the `signals` picture, on the launch thread's stream (waited for by the
-/// read-back).
+/// The five sums and the colour counts of the `signals` picture, on the launch thread's stream
+/// (waited for by the read-back).
 fn quality_on_thread(
     shared: &Shared,
     t: &mut LaunchThread,
     frame: &dyn FrameRef,
     picture: &Picture,
-) -> Result<[i64; SUM_COUNT], GpuFault> {
+) -> Result<Signals, GpuFault> {
     let LaunchThread {
+        stream,
         weights,
         staging,
         encoder,
-        ..
+        colour_table,
     } = t;
+    let table = match colour_table {
+        Some(table) => table,
+        None => colour_table.insert(shared.frames.upload(colour_names::class_table(), stream)?),
+    };
     let mut tools = RenderTools {
         kernels: &shared.kernels,
         interleave: &shared.interleave,
@@ -597,7 +606,7 @@ fn quality_on_thread(
         weights,
         encoder,
     };
-    signals::device_sums(&mut tools, staging, frame, picture)
+    signals::device_sums(&mut tools, staging, table, frame, picture)
 }
 
 fn render_on_thread(

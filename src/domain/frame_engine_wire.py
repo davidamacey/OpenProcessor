@@ -121,6 +121,9 @@ THUMBHASH = 'thumbhash'
 #: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
 #: "exposure bad".
 QUALITY_SUMS = 'quality_sums'
+#: INT64 ``[1, 11]`` of the branch ``signals``: the pixels of the same picture in each basic colour,
+#: in :data:`src.domain.colours.PALETTE` order; the reader keeps up to three (``pick_colours``).
+COLOUR_COUNTS = 'colour_counts'
 
 INPUT_DATATYPES: Mapping[str, str] = {
     IMAGE: 'BYTES',
@@ -169,6 +172,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DERIVED_NAMES: 'BYTES',
     THUMBHASH: 'BYTES',
     QUALITY_SUMS: 'INT64',
+    COLOUR_COUNTS: 'INT64',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
@@ -242,8 +246,8 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
     # the given box, a score and a class each, and how many rows each given box has
     'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
-    # the five sums of the photo's quality picture, one row (see ``QUALITY_SUMS``)
-    'signals': (QUALITY_SUMS,),
+    # the quality picture's five sums, then its colour counts, one row each
+    'signals': (QUALITY_SUMS, COLOUR_COUNTS),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
 #: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by

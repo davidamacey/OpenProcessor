@@ -23,6 +23,7 @@ use super::source::Origin;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
 use crate::branches::faces::scrfd::{FPN_STRIDES, OUTPUT_NAMES};
+use crate::branches::signals::Signals;
 use crate::fault::GpuFault;
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
 
@@ -412,7 +413,11 @@ impl Device for Fake {
                 blur: job.blur.iter().map(|[x1, _, x2, _]| [*x1, *x2]).collect(),
                 signals: job.signals.as_ref().map(|p| {
                     let pixels = i64::from(p.size.0) * i64::from(p.size.1);
-                    [pixels, 7, 49, 1, 2]
+                    Signals {
+                        sums: [pixels, 7, 49, 1, 2],
+                        // a plain red picture
+                        colours: [0, 0, 0, pixels, 0, 0, 0, 0, 0, 0, 0],
+                    }
                 }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),
                 warped: job.warps.into_iter().map(|w| w.input).collect(),
