@@ -22,11 +22,11 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fixtures.wire import library_model
+from harness.stub import UNDERSTOOD_NOTHING_NOTE as UNSURE_NOTE
 from stub_places_search import NO_FILTER
 
 
 MODEL_LABEL = 'Qwen3-VL 4B'
-UNSURE_NOTE = 'Nothing here matched a person, place or date, so the words were searched as typed.'
 ASK_NOTE = 'The question was understood with the help of the model.'
 REFUSED_NOTE = (
     'The model on another machine is not used for questions. Questions stay on this host.'
@@ -106,7 +106,7 @@ PIZZA_MODEL = chip('keyword:pizza', 'keyword', 'pizza', 'pizza', source='model',
 # folded sentence -> (chips, words, unsure, note); the alternatives of a chip are in `ALTERNATIVES`.
 SENTENCES: dict[str, tuple[list[dict[str, Any]], str | None, bool, str | None]] = {
     'pizza in italy 2019': ([ITALY, Y2019], 'pizza', False, None),
-    'my fuji photos in italy': ([CAMERA, ITALY], 'photos', False, None),
+    'my fuji photos in italy': ([CAMERA, ITALY], None, False, None),
     'paris': ([PARIS_CITY], None, False, None),
     'not at the beach': ([NOT_BEACH], None, False, None),
     'xyzzy': ([], 'xyzzy', True, UNSURE_NOTE),
@@ -132,17 +132,29 @@ def _merged(chips: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+LITTLE_WORDS = frozenset({'in', 'at', 'on', 'with', 'from', 'my', 'the', 'photos', 'of'})
+
+
+def _typed_words(typed: str) -> str:
+    """The words a removed chip gives back: the route leaves the little words out."""
+    return ' '.join(w for w in typed.split() if w.lower() not in LITTLE_WORDS)
+
+
 def understood(q: str, drop: list[str], pick: list[str]) -> dict[str, Any]:
     """The `Understood` of a sentence with the chips taken out in `drop` and the readings in `pick`."""
-    chips, words, unsure, note = SENTENCES.get(q.strip().lower(), ([], q, False, None))
+    chips, words, unsure, note = SENTENCES.get(
+        q.strip().lower(), ([], q.strip(), True, UNSURE_NOTE)
+    )
     kept = []
     for read in chips:
         alt = ALTERNATIVES.get(read['chip_id'])
         c = alt if alt and alt['chip_id'] in pick else read
         if c['chip_id'] in drop:
-            words = ' '.join(w for w in (words, c['typed']) if w)
+            words = ' '.join(w for w in (words, _typed_words(c['typed'])) if w)
         else:
             kept.append(c)
+    if drop:  # taking a chip out is the person's choice: nothing is "unsure" any more
+        unsure, note = False, None
     return library_model(
         'Understood',
         sentence=q,
