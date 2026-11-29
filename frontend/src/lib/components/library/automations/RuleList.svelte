@@ -16,20 +16,34 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
-  import type { Automation } from '$contracts/ts/libraryWire';
+  import type { Automation, AutomationOption } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { deleteAutomation, listAutomations, putAutomation } from '$lib/api_libraryTidy';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { toastStore } from '$stores/toast.svelte';
   import { newRuleId, withEnabled } from './automationDraft';
-  import { actionLabel, triggerLabel } from './automationWords';
   import RuleEditor from './RuleEditor.svelte';
   import RuleRuns from './RuleRuns.svelte';
 
   const UNDO_TTL_MS = 8000;
+  // The closed lists of triggers and actions, with their words, come with every page the server serves.
+  let options = $state.raw<{
+    triggers: AutomationOption[];
+    actions: AutomationOption[];
+    maxActions: number;
+  }>({ triggers: [], actions: [], maxActions: 1 });
+  const wordOf = (list: AutomationOption[], kind: string): string =>
+    list.find((o) => o.kind === kind)?.label ?? kind;
   const list = new CursorList<Automation>((cursor, signal) =>
-    listAutomations(cursor, signal).then((res) => ({ ...res, items: res.automations })),
+    listAutomations(cursor, signal).then((res) => {
+      options = {
+        triggers: res.triggers,
+        actions: res.actions,
+        maxActions: res.max_actions,
+      };
+      return { ...res, items: res.automations };
+    }),
   );
   onMount(() => {
     void list.load();
@@ -123,6 +137,7 @@
     <RuleEditor
       ruleId={mode.ruleId}
       rule={mode.rule}
+      {options}
       oncancel={() => (mode = { name: 'list' })}
       onsaved={saved}
     />
@@ -172,8 +187,8 @@
               </span>
             </div>
             <p class="text-meta text-fg-2">
-              {triggerLabel(rule.trigger.kind)}: {rule.actions
-                .map((a) => actionLabel(a.kind))
+              {wordOf(options.triggers, rule.trigger.kind)}: {rule.actions
+                .map((a) => wordOf(options.actions, a.kind))
                 .join(', ')}
             </p>
           </div>

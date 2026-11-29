@@ -40,6 +40,7 @@ EXPECTED = {
     'Imports',
     'Automation',
     'Automations',
+    'AutomationOption',
     'AutomationAction',
     'AutomationTrigger',
     'AutomationPreview',

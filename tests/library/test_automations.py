@@ -1,0 +1,572 @@
+"""Rules with a closed list of actions: the windows and the routes (offline), then the rules acting through the
+gallery's writers (database tier, pending the wave run)."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from src.db.repos import automation_runs as repo
+from src.domain.automations import WINDOW_KEYS
+from src.routers.curation import router as curation_router
+from src.schemas.curation.library_tidy import Automation
+from src.services.library import automation_run
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
+
+
+class _Library:
+    """The key-ordered reads a window makes, over an in-memory library; ``rows_read`` is what a statement served."""
+
+    def __init__(
+        self,
+        keys: list[int],
+        open_keys: frozenset[int] = frozenset(),
+        claims: Sequence[tuple[int, int]] = (),
+    ) -> None:
+        self.keys = keys
+        self.open_keys = open_keys
+        self.claims = list(claims)
+        self.rows_read = 0
+
+    async def keys_after(self, _s: Any, _p: Any, after: int, n: int) -> list[int]:
+        found = [k for k in self.keys if k > after][:n]
+        self.rows_read += len(found)
+        return found
+
+    async def first_open(self, _s: Any, _p: Any, _kind: str, after: int, last: int) -> int | None:
+        found = [k for k in sorted(self.open_keys) if after < k <= last]
+        return found[0] if found else None
+
+    async def confirmed_after(self, _s: Any, _p: Any, after: int, n: int) -> list[tuple[int, int]]:
+        found = [c for c in self.claims if c[0] > after][:n]
+        self.rows_read += len(found)
+        return found
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(repo, 'keys_after', self.keys_after)
+        monkeypatch.setattr(repo, 'first_open', self.first_open)
+        monkeypatch.setattr(repo, 'confirmed_after', self.confirmed_after)
+
+
+def _walk(trigger: str, after: int = 0) -> Callable[[], Any]:
+    async def step() -> automation_run.Window:
+        return await automation_run.window_of(None, PROJECT, trigger, after)  # type: ignore[arg-type]
+
+    return step
+
+
+@pytest.mark.asyncio
+async def test_a_settled_prefix_is_never_read_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """25,000 photos in three runs: each key is read once. A walk that ignores the cursor (and keeps only the
+    "not acted on" anti-join) would read 10,000 + 10,000 + 10,000 keys again each run."""
+    library = _Library(list(range(1, 25_001)))
+    library.install(monkeypatch)
+    after, served = 0, []
+    for _ in range(4):
+        window = await automation_run.window_of(None, PROJECT, 'ingested', after)  # type: ignore[arg-type]
+        served.append(len(window.keys))
+        after = window.next_after
+    assert served == [WINDOW_KEYS, WINDOW_KEYS, 5_000, 0]
+    assert library.rows_read == 25_000
+    assert after == 25_000
+
+
+@pytest.mark.asyncio
+async def test_a_window_stops_before_the_first_photo_whose_text_is_not_read_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Library(list(range(1, 101)), open_keys=frozenset({41, 90})).install(monkeypatch)
+    window = await automation_run.window_of(None, PROJECT, 'text_read', 0)  # type: ignore[arg-type]
+    assert window.keys == list(range(1, 41))
+    assert window.next_after == 40
+    assert window.read == 100
+
+
+@pytest.mark.asyncio
+async def test_the_first_photo_still_open_holds_the_cursor_where_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Library(list(range(1, 11)), open_keys=frozenset({1})).install(monkeypatch)
+    window = await automation_run.window_of(None, PROJECT, 'meanings_done', 0)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == ([], 0)
+
+
+@pytest.mark.asyncio
+async def test_a_pipeline_trigger_with_no_open_photo_reads_every_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Library(list(range(1, 51))).install(monkeypatch)
+    window = await automation_run.window_of(None, PROJECT, 'text_read', 10)  # type: ignore[arg-type]
+    assert window.keys == list(range(11, 51))
+
+
+@pytest.mark.asyncio
+async def test_a_confirmed_person_is_read_by_claim_and_the_cursor_is_the_last_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    library = _Library([], claims=[(5, 100), (6, 100), (9, 40), (12, 7)])
+    library.install(monkeypatch)
+    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', 0)  # type: ignore[arg-type]
+    assert first.keys == [7, 40, 100]  # one photo once, in key order
+    assert first.next_after == 12
+    again = await automation_run.window_of(None, PROJECT, 'person_confirmed', 12)  # type: ignore[arg-type]
+    assert (again.keys, again.next_after, library.rows_read) == ([], 12, 4)
+
+
+def _automation_routes() -> list[Any]:
+    return [r for r in curation_router.routes if '/library/automations' in getattr(r, 'path', '')]
+
+
+def test_the_five_routes_exist_and_the_preview_writes_nothing() -> None:
+    routes = _automation_routes()
+    found = {
+        (method, route.path.removeprefix('/projects/{project}'))
+        for route in routes
+        for method in route.methods
+    }
+    assert found == {
+        ('GET', '/library/automations'),
+        ('PUT', '/library/automations/{rule_id}'),
+        ('DELETE', '/library/automations/{rule_id}'),
+        ('POST', '/library/automations/{rule_id}/preview'),
+        ('GET', '/library/automations/{rule_id}/runs'),
+    }
+    preview = next(r for r in routes if r.path.endswith('/preview'))
+    assert preview.openapi_extra == {'x-op-read-only': True}
+
+
+def test_a_request_with_an_unknown_action_or_trigger_is_refused_by_the_wire() -> None:
+    from pydantic import ValidationError
+
+    body = {
+        'title': 'x',
+        'enabled': True,
+        'trigger': {'kind': 'ingested'},
+        'filter': {'match': 'all', 'rules': [{'field': 'archived', 'op': 'is', 'value': False}]},
+        'actions': [{'kind': 'archive'}],
+    }
+    assert Automation.model_validate(body).actions[0].kind == 'archive'
+    with pytest.raises(ValidationError):
+        Automation.model_validate({**body, 'actions': [{'kind': 'webhook'}]})
+    with pytest.raises(ValidationError):
+        Automation.model_validate({**body, 'trigger': {'kind': 'on_a_whim'}})
+    with pytest.raises(ValidationError):
+        Automation.model_validate({**body, 'actions': []})
+
+
+# --- the rules acting (database tier) ------------------------------------------------------------
+
+db = pytest.mark.db
+FILTER = {'match': 'all', 'rules': [{'field': 'archived', 'op': 'is', 'value': False}]}
+
+
+def _rule(trigger: str, *actions: dict[str, Any], enabled: bool = True) -> Automation:
+    return Automation.model_validate(
+        {
+            'title': 'Receipts',
+            'enabled': enabled,
+            'trigger': {'kind': trigger},
+            'filter': FILTER,
+            'actions': list(actions),
+        }
+    )
+
+
+async def _save(project: uuid.UUID, body: Automation, rule_id: str | None = None) -> Automation:
+    from src.db.session import async_session_factory
+    from src.services.library import automations
+
+    async with async_session_factory()() as session:
+        return await automations.put_automation(
+            session, project, rule_id or str(uuid.uuid4()), body
+        )
+
+
+async def _run(project: uuid.UUID) -> list[automation_run.RuleSummary]:
+    return await automation_run.run_project(project, lambda: False)
+
+
+def _count(world: Any, sql: str, *args: Any) -> int:
+    import psycopg
+
+    with psycopg.connect(world.conninfo, autocommit=True) as conn:
+        row = conn.execute(sql, args).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+@pytest.fixture
+def lib(pg: Any, bound_async_engine: Any) -> Any:
+    from _library_organise_seed import organise_world
+
+    return organise_world(pg, 'rules', 1_050)
+
+
+@db
+@pytest.mark.parametrize(
+    ('action', 'sql'),
+    [
+        (
+            {'kind': 'set_favourite'},
+            'SELECT count(*) FROM photo_state WHERE favourite AND project_id = %s',
+        ),
+        (
+            {'kind': 'archive'},
+            'SELECT count(*) FROM photo_state WHERE archived AND project_id = %s',
+        ),
+    ],
+)
+def test_a_mark_acts_once_on_a_thousand_photos_and_a_second_run_reads_none(
+    lib: Any, action: dict[str, Any], sql: str
+) -> None:
+    saved = asyncio.run(_save(lib.project, _rule('ingested', action)))
+    first = asyncio.run(_run(lib.project))
+    assert [r.acted for r in first] == [1_050]
+    assert _count(lib, sql, lib.project) == 1_050
+    assert (
+        _count(
+            lib,
+            'SELECT count(*) FROM automation_runs WHERE rule_id = %s',
+            uuid.UUID(saved.rule_id or ''),
+        )
+        == 1_050
+    )
+    ops = _count(
+        lib,
+        "SELECT count(*) FROM label_operations WHERE kind = 'automation_run' AND project_id = %s",
+        lib.project,
+    )
+    assert ops == 1  # one operation for the action, two chunks of it
+    again = asyncio.run(_run(lib.project))
+    assert [(r.acted, r.read) for r in again] == [(0, 0)]
+    assert (
+        _count(
+            lib,
+            "SELECT count(*) FROM label_operations WHERE kind = 'automation_run' AND project_id = %s",
+            lib.project,
+        )
+        == 1
+    )
+
+
+def _album(project: uuid.UUID, title: str) -> str:
+    from src.schemas.curation.library_organise import AlbumCreate
+    from src.services.library import albums
+
+    return asyncio.run(
+        albums.create_album(project, AlbumCreate(title=title, sort='position'))
+    ).album_id
+
+
+def _in_album(lib: Any, album_id: str, key: int) -> bool:
+    return (
+        _count(
+            lib,
+            'SELECT count(*) FROM membership_state m JOIN entities e ON e.entity_key = m.entity_key '
+            "WHERE m.subject_key = %s AND m.subject_kind = 'photo' AND e.entity_id = %s",
+            key,
+            uuid.UUID(album_id),
+        )
+        == 1
+    )
+
+
+def _selection(lib: Any, *indexes: int) -> Any:
+    from src.schemas.curation.library_organise import LibrarySelection, TrashRequest
+
+    return TrashRequest(selection=LibrarySelection(image_ids=lib.image_ids(*indexes)))
+
+
+def _small(pg: Any, slug: str, n: int = 12) -> Any:
+    from _library_organise_seed import organise_world
+
+    return organise_world(pg, slug, n)
+
+
+@pytest.fixture
+def small(pg: Any, bound_async_engine: Any) -> Any:
+    return _small(pg, 'rules-small')
+
+
+def _add(album: str, **extra: Any) -> dict[str, Any]:
+    return {'kind': 'add_to_album', 'album_id': album, **extra}
+
+
+@db
+def test_two_album_actions_of_one_rule_each_act_once(small: Any) -> None:
+    one, two = _album(small.project, 'One'), _album(small.project, 'Two')
+    saved = asyncio.run(_save(small.project, _rule('ingested', _add(one), _add(two))))
+    assert len({a.action_id for a in saved.actions}) == 2
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [2 * len(small.keys)]
+    assert all(_in_album(small, one, k) and _in_album(small, two, k) for k in small.keys)
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [0]
+
+
+@db
+def test_a_keyword_action_tags_each_photo_once(small: Any) -> None:
+    saved = asyncio.run(
+        _save(small.project, _rule('ingested', {'kind': 'add_keyword', 'keyword': 'Paperwork'}))
+    )
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys)]
+    assert _count(
+        small,
+        'SELECT count(*) FROM membership_state m JOIN entity_state s ON s.entity_key = m.entity_key '
+        "WHERE s.name = 'Paperwork' AND m.project_id = %s",
+        small.project,
+    ) == len(small.keys)
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [0]
+    assert saved.actions[0].action_id
+
+
+@db
+def test_a_photo_a_person_took_out_of_the_album_is_not_put_back(small: Any) -> None:
+    from src.services.library import album_members
+
+    album = _album(small.project, 'Trip')
+    asyncio.run(_save(small.project, _rule('ingested', _add(album))))
+    asyncio.run(_run(small.project))
+    asyncio.run(album_members.change_members(small.project, album, 'remove', _selection(small, 3)))
+    asyncio.run(_run(small.project))
+    assert not _in_album(small, album, small.keys[3])
+    assert _in_album(small, album, small.keys[4])
+
+
+@db
+def test_a_photo_taken_out_before_the_rule_existed_is_left_out(small: Any) -> None:
+    from src.services.library import album_members
+
+    album = _album(small.project, 'Trip')
+    for mode in ('add', 'remove'):
+        asyncio.run(album_members.change_members(small.project, album, mode, _selection(small, 2)))
+    asyncio.run(_save(small.project, _rule('ingested', _add(album))))
+    asyncio.run(_run(small.project))
+    assert not _in_album(small, album, small.keys[2])
+    assert _in_album(small, album, small.keys[0])
+
+
+@db
+def test_a_photo_a_person_decided_the_mark_of_is_left_alone(small: Any) -> None:
+    from src.schemas.curation.library_organise import AnnotationSet
+    from src.services.library.annotations import annotate_act, run_photo_act
+
+    for value in (True, False):  # hearted, then un-hearted: the person's last word is no
+        asyncio.run(
+            run_photo_act(
+                small.project,
+                annotate_act(AnnotationSet(favourite=value)),
+                _selection(small, 0).selection,
+                dry=False,
+            )
+        )
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    asyncio.run(_run(small.project))
+    assert small.state(small.keys[0])[0] is False
+    assert small.state(small.keys[1])[0] is True
+
+
+@db
+def test_a_trashed_photo_is_never_acted_on(small: Any) -> None:
+    from src.services.library.annotations import run_photo_act, trash_act
+
+    asyncio.run(
+        run_photo_act(small.project, trash_act(), _selection(small, 5).selection, dry=False)
+    )
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    asyncio.run(_run(small.project))
+    assert small.state(small.keys[5])[0] is False
+    assert small.state(small.keys[5])[4] is True
+    assert small.state(small.keys[6])[0] is True
+
+
+@db
+def test_a_photo_of_the_frozen_holdout_is_never_acted_on(small: Any) -> None:
+    import psycopg
+
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid())',
+            (small.project, small.keys[7]),
+        )
+        conn.execute(
+            'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+            'geometry_source, geometry_revision, region_revision, holdout, created_at, updated_at) '
+            "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', 1, 1, 'detector', "
+            '0, 0, true, now(), now() FROM items i WHERE i.photo_key = %s',
+            (small.keys[7],),
+        )
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'archive'})))
+    asyncio.run(_run(small.project))
+    assert small.state(small.keys[7])[3] is False
+    assert small.state(small.keys[8])[3] is True
+
+
+@db
+def test_a_photo_of_another_library_is_never_acted_on(pg: Any, small: Any) -> None:
+    other = _small(pg, 'rules-other')
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    asyncio.run(_run(small.project))
+    assert small.state(small.keys[0])[0] is True
+    assert all(other.state(k)[0] is False for k in other.keys)
+    assert (
+        _count(other, 'SELECT count(*) FROM automation_runs WHERE project_id = %s', other.project)
+        == 0
+    )
+
+
+@db
+def test_a_photo_a_rule_that_excludes_it_from_created_outputs_is_never_acted_on(world: Any) -> None:
+    """The exclusion world: Ana's rule at the ``block`` level keeps her photos out of anything the library makes."""
+    import psycopg
+    from _exclusion_worlds import create_person_rule
+
+    asyncio.run(create_person_rule(world, 'block'))
+    project = world['project']
+    asyncio.run(_save(project, _rule('ingested', {'kind': 'set_favourite'})))
+    asyncio.run(_run(project))
+    with psycopg.connect(world['pg'].conninfo('super'), autocommit=True) as conn:
+        favourite: dict[int, bool] = dict(
+            conn.execute(
+                'SELECT photo_key, favourite FROM photo_state WHERE project_id = %s', (project,)
+            ).fetchall()
+        )
+    assert favourite[world['keys'][0]] is False  # Ana's assigned face
+    assert any(favourite.values())  # the rule did act on photos the rules leave in
+
+
+@db
+def test_the_undo_of_a_run_withdraws_its_claims_and_the_rule_does_not_act_again(small: Any) -> None:
+    from src.services.library import operations
+
+    album = _album(small.project, 'Trip')
+    asyncio.run(_save(small.project, _rule('ingested', _add(album))))
+    asyncio.run(_run(small.project))
+    op = _count_text(
+        small,
+        "SELECT id::text FROM label_operations WHERE kind = 'automation_run' AND project_id = %s",
+        small.project,
+    )
+    undone = asyncio.run(operations.undo_operation(small.project, op))
+    assert undone.n_media == len(small.keys)
+    assert not any(_in_album(small, album, k) for k in small.keys)
+    assert _count(
+        small, 'SELECT count(*) FROM automation_runs WHERE project_id = %s', small.project
+    ) == len(small.keys)
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [0]
+    assert not any(_in_album(small, album, k) for k in small.keys)
+
+
+def _count_text(world: Any, sql: str, *args: Any) -> str:
+    import psycopg
+
+    with psycopg.connect(world.conninfo, autocommit=True) as conn:
+        row = conn.execute(sql, args).fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+@db
+def test_the_text_trigger_fires_only_after_the_text_is_read(small: Any) -> None:
+    import psycopg
+    from _storage_seed import analyser
+
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        reader = analyser(conn, 'text_reader', 'ocr')
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "SELECT photo_key, project_id, 'text_reader', %s, CASE WHEN photo_key = %s THEN 'pending' ELSE 'done' END "
+            'FROM photos WHERE project_id = %s',
+            (reader, small.keys[6], small.project),
+        )
+    asyncio.run(_save(small.project, _rule('text_read', {'kind': 'set_favourite'})))
+    first = asyncio.run(_run(small.project))
+    assert [r.acted for r in first] == [6]  # the photos before the one still being read
+    assert small.state(small.keys[6])[0] is False
+    assert small.state(small.keys[9])[0] is False
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE analysis_ledger SET state = 'done' WHERE project_id = %s", (small.project,)
+        )
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys) - 6]
+
+
+@db
+def test_a_rule_saved_again_acts_only_on_what_it_has_not_acted_on(small: Any) -> None:
+    album = _album(small.project, 'Trip')
+    other = _album(small.project, 'Other')
+    saved = asyncio.run(_save(small.project, _rule('ingested', _add(album))))
+    asyncio.run(_run(small.project))
+    again = _rule('ingested', _add(album, action_id=saved.actions[0].action_id), _add(other))
+    renewed = asyncio.run(_save(small.project, again, saved.rule_id))
+    assert renewed.revision == 2
+    assert renewed.actions[0].action_id == saved.actions[0].action_id
+    done = asyncio.run(_run(small.project))
+    assert [r.acted for r in done] == [len(small.keys)]  # the new album only
+    assert all(_in_album(small, other, k) for k in small.keys)
+
+
+@db
+def test_the_preview_counts_what_the_run_then_does(small: Any) -> None:
+    from src.db.session import async_session_factory
+    from src.services.library import automations
+
+    body = _rule('ingested', {'kind': 'archive'})
+
+    async def preview() -> Any:
+        async with async_session_factory()() as session:
+            return await automations.preview(session, small.project, str(uuid.uuid4()), body)
+
+    before = asyncio.run(preview())
+    assert (before.n_photos, before.n_photos_capped, before.n_photos_unknown) == (
+        len(small.keys),
+        False,
+        False,
+    )
+    asyncio.run(_save(small.project, body))
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [before.n_photos]
+
+
+@db
+def test_the_documents_list_save_delete_and_the_runs_of_a_rule(small: Any) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.db.session import async_session_factory
+    from src.services.library import automations
+
+    album = _album(small.project, 'Trip')
+    saved = asyncio.run(_save(small.project, _rule('ingested', _add(album))))
+
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            listed = await automations.list_automations(
+                session, small.project, cursor=None, limit=50
+            )
+            runs = await automations.list_runs(
+                session, small.project, saved.rule_id or '', cursor=None, limit=50
+            )
+            await automations.delete_automation(session, small.project, saved.rule_id or '')
+            gone = await automations.list_automations(session, small.project, cursor=None, limit=50)
+        return listed, runs, gone
+
+    asyncio.run(_run(small.project))
+    listed, runs, gone = asyncio.run(go())
+    assert [a.rule_id for a in listed.automations] == [saved.rule_id]
+    assert next(t.kind for t in listed.triggers) == 'ingested'
+    assert listed.max_actions == 10
+    assert runs.total == 1
+    assert runs.runs[0].n_photos == len(small.keys)
+    assert runs.runs[0].undone is False
+    assert gone.automations == []
+    with pytest.raises(RequestRejectedError) as refused:
+        asyncio.run(_save(small.project, _rule('ingested', _add(uuid.uuid4().hex))))
+    assert refused.value.status_code == 422  # an album the library does not hold

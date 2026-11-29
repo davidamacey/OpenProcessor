@@ -139,6 +139,20 @@ def quarantine_item(i: int, ready: bool) -> dict[str, Any]:
     )
 
 
+TRIGGERS = [
+    ('ingested', 'When a photo is added'),
+    ('text_read', 'When text is read'),
+    ('meanings_done', 'When the things in a photo are found'),
+    ('person_confirmed', 'When a person is confirmed in a photo'),
+]
+ACTIONS = [
+    ('add_to_album', 'Add to an album', 'album'),
+    ('add_keyword', 'Add a keyword', 'keyword'),
+    ('set_favourite', 'Make a favourite', None),
+    ('archive', 'Archive', None),
+]
+
+
 def automation(
     rule_id: str, title: str, trigger: str, actions: list[dict[str, Any]], **over: Any
 ) -> dict[str, Any]:
@@ -526,7 +540,19 @@ def serve_tidy(
     stub.on(
         'GET',
         r'/library/automations(\?|$)',
-        lambda r, m: paged(list(d.automations.values()), _query(r), 'automations'),
+        lambda r, m: paged(
+            list(d.automations.values()),
+            _query(r),
+            'automations',
+            triggers=[
+                model('AutomationOption', kind=k, label=label, needs=None) for k, label in TRIGGERS
+            ],
+            actions=[
+                model('AutomationOption', kind=k, label=label, needs=needs)
+                for k, label, needs in ACTIONS
+            ],
+            max_actions=10,
+        ),
     )
 
     def put_rule(request: Any, match: Any) -> Any:

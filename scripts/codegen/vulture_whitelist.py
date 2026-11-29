@@ -226,9 +226,6 @@ _.StorageTree  # src/schemas/curation/library_tidy.py: wire model of a chapter 9
 _.ImportBatchRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
 _.ImportBatchResult  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
 _.Imports  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
-_.Automations  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
-_.AutomationPreview  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
-_.AutomationRuns  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
 _.HealthReport  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-HR (chapter 9); entry removed by that lane
 _.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane

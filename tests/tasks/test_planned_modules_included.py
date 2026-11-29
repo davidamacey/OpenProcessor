@@ -41,6 +41,7 @@ TASK_FAMILIES = (
     'library_zip',
     'library_storage_tree',
     'library_health',
+    'library_automation',
     'clustering',
     'embedding_reindex',
     'near_dup',

@@ -11,7 +11,12 @@
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { Album, Automation, RuleSchema } from '$contracts/ts/libraryWire';
+  import type {
+    Album,
+    Automation,
+    AutomationOption,
+    RuleSchema,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getRuleSchema, listAlbums } from '$lib/api_libraryCollections';
   import { putAutomation } from '$lib/api_libraryTidy';
@@ -24,7 +29,6 @@
     withKind,
     type Draft,
   } from './automationDraft';
-  import { ACTIONS, TRIGGERS } from './automationWords';
   import { RulePreview } from './rulePreview.svelte';
 
   interface Props {
@@ -32,12 +36,16 @@
     ruleId: string;
     /** The rule being edited; left out to make a new one. */
     rule?: Automation;
+    /** The triggers and actions the server lists, with their words, and the most actions a rule holds. */
+    options: {
+      triggers: AutomationOption[];
+      actions: AutomationOption[];
+      maxActions: number;
+    };
     oncancel: () => void;
     onsaved: (rule: Automation) => void;
   }
-  let { ruleId, rule, oncancel, onsaved }: Props = $props();
-
-  const MAX_ACTIONS = 10;
+  let { ruleId, rule, options, oncancel, onsaved }: Props = $props();
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let loadError = $state<unknown>(null);
@@ -56,7 +64,7 @@
       ([got, list]) => {
         schema = got;
         albums = list.albums;
-        draft ??= rule ? draftOf(rule) : newDraft(emptyRule(got));
+        draft ??= rule ? draftOf(rule) : newDraft(emptyRule(got), options);
         status = 'ready';
       },
       (e) => {
@@ -140,7 +148,7 @@
           bind:value={draft.trigger}
           data-testid="rule-trigger"
         >
-          {#each TRIGGERS as t (t.kind)}
+          {#each options.triggers as t (t.kind)}
             <option value={t.kind}>{t.label}</option>
           {/each}
         </select>
@@ -174,7 +182,7 @@
                 onchange={(e) =>
                   (draft!.actions[i] = withKind(action, e.currentTarget.value))}
               >
-                {#each ACTIONS as a (a.kind)}
+                {#each options.actions as a (a.kind)}
                   <option value={a.kind}>{a.label}</option>
                 {/each}
               </select>
@@ -223,10 +231,10 @@
         <Button
           icon="plus"
           class="touch:min-h-11"
-          disabled={draft.actions.length >= MAX_ACTIONS}
-          disabledReason="A rule has at most {MAX_ACTIONS} actions"
+          disabled={draft.actions.length >= options.maxActions}
+          disabledReason="A rule has at most {options.maxActions} actions"
           data-testid="rule-action-add"
-          onclick={() => draft!.actions.push(newAction())}
+          onclick={() => draft!.actions.push(newAction(options.actions[0]!.kind))}
         >
           Add an action
         </Button>

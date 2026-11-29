@@ -3390,3 +3390,19 @@ the open list; a finding of another library or a token this build did not make i
 `resolved_at`, and a person's `dismissed_at` is a different fact that stays.
 The job is started nightly by `op.periodic.library_health` (hourly beat at minute 45, the library's local hour 2 or later, one
 idempotency key a local day, advisory class `LIBRARY_HEALTH_NIGHTLY` = 90 for the tick body only).
+
+## Rules with actions, chapter 9 (lane L-RU)
+
+`GET {L}/automations` answers `Automations`: the rules oldest first (keyset cursor over the library's at most 200 rules)
+and, with every page, `triggers` and `actions` (`AutomationOption`: `kind`, `label`, `needs` = `album`, `keyword` or null)
+and `max_actions`; the frontend holds no list of them. `PUT {L}/automations/{rule_id}` takes an `Automation` (id and
+revision left out) and answers it with both set; an unknown `rule_id` creates the rule under that id, a known one is the
+next revision; 422 `rule_invalid` for a filter outside the grammar or one that holds a meaning search, 422 for an album
+the library lacks or the Favourites album, 409 at 200 rules or for an id that belongs to something else.
+`POST {L}/automations/{rule_id}/preview` takes the same `Automation` and writes nothing (`x-op-read-only`); the count is the
+photos that match the filter, have reached the trigger, are not kept out of a created output, trashed, held out or decided
+by a person, and that at least one action has not acted on; capped at 10,000 and `n_photos_unknown` over 1.5 s.
+`GET {L}/automations/{rule_id}/runs` lists the `automation_run` operations of the rule (`op_id` goes to the library
+operations undo). The run is job `library_automation` (exclusive group `library_automation`), started by
+`op.periodic.library_automation` every five minutes (advisory class `LIBRARY_AUTOMATION_TICK` = 92, held only for the tick).
+

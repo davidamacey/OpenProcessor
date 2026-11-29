@@ -6,9 +6,9 @@
 import type {
   Automation,
   AutomationAction,
+  AutomationOption,
   LibraryRule,
 } from '$contracts/ts/libraryWire';
-import { ACTIONS, TRIGGERS } from './automationWords';
 
 export interface Draft {
   title: string;
@@ -18,17 +18,21 @@ export interface Draft {
   actions: AutomationAction[];
 }
 
-export function newAction(kind: string = ACTIONS[0].kind): AutomationAction {
+export function newAction(kind: string): AutomationAction {
   return { kind, action_id: null, album_id: null, keyword: null };
 }
 
-export function newDraft(filter: LibraryRule): Draft {
+/** A fresh draft starts on the first trigger and the first action the server lists. */
+export function newDraft(
+  filter: LibraryRule,
+  options: { triggers: AutomationOption[]; actions: AutomationOption[] },
+): Draft {
   return {
     title: '',
     enabled: true,
-    trigger: TRIGGERS[0].kind,
+    trigger: options.triggers[0]!.kind,
     filter,
-    actions: [newAction()],
+    actions: [newAction(options.actions[0]!.kind)],
   };
 }
 

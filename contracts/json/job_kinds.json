@@ -5,6 +5,7 @@
     "DB_BACKUP": 19,
     "GPU_ARBITER": 13,
     "INGEST_DISPATCH": 10,
+    "LIBRARY_AUTOMATION_TICK": 92,
     "LIBRARY_CALENDAR_ALBUMS": 82,
     "LIBRARY_CALENDAR_SYNC": 61,
     "LIBRARY_CORE_ENSURE": 36,
@@ -523,6 +524,24 @@
       "slice_s": null,
       "soft_limit_s": 1800,
       "task_name": "op.library_albums.members"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_automation",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 1500,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_automation",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1200,
+      "task_name": "op.library_automation.run"
     },
     {
       "auto_resume": true,

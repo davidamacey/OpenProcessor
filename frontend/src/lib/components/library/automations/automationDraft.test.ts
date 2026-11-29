@@ -51,8 +51,15 @@ describe('automationDraft', () => {
   });
 
   it('starts a new rule with one action and no action id', () => {
-    const draft = newDraft({ match: 'all', rules: [] });
-    expect(draft.actions).toHaveLength(1);
+    const draft = newDraft(
+      { match: 'all', rules: [] },
+      {
+        triggers: [{ kind: 'ingested', label: 'When a photo is added', needs: null }],
+        actions: [{ kind: 'archive', label: 'Archive', needs: null }],
+      },
+    );
+    expect(draft.trigger).toBe('ingested');
+    expect(draft.actions).toMatchObject([{ kind: 'archive' }]);
     expect(bodyOf(draft).actions[0]!.action_id).toBeNull();
   });
 

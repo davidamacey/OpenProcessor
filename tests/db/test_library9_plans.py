@@ -1358,3 +1358,141 @@ def test_i1_what_the_library_serves_is_read_by_the_photo_state_primary_key(plann
     conn, params = planner
     named = {**params, 'keys': list(range(1, 400))}
     assert_plan(conn, named, _named(SERVED_SQL), 'photo_state', 'pk_photo_state')
+
+
+# --- lane L-RU: rules with actions (statements A1, A2, A3 and the runs list) --------------------
+
+AUTOMATION_RULE = uuid.UUID('3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45')
+AUTOMATION_ROWS = 100_000
+
+
+@seeded('automation_runs')
+def _automation_runs(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Half the photos acted on by one action of one rule (the "acted once" rows of a busy rule)."""
+    conn.execute(
+        'INSERT INTO automation_runs (project_id, rule_id, action_id, action, photo_key, op_id) '
+        "SELECT %(p)s, %(rule)s, 'act-1', 'set_favourite', %(base)s + g, gen_random_uuid() "
+        'FROM generate_series(2, %(n)s, 2) g',
+        {'p': project, 'rule': AUTOMATION_RULE, 'base': base, 'n': AUTOMATION_ROWS},
+    )
+
+
+@seeded('automation_cursors')
+def _automation_cursors(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_key) '
+        'VALUES (%(rule)s, %(p)s, 1, %(after)s)',
+        {'rule': uuid.uuid4() if base else AUTOMATION_RULE, 'p': project, 'after': base + 50_000},
+    )
+
+
+@seeded('analysis_ledger')
+def _text_ledger(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The text reader has settled every photo but one in ten."""
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        "SELECT %(base)s + g, %(p)s, 'text_reader', 1, CASE WHEN g %% 10 = 0 THEN 'pending' ELSE 'done' END "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
+    )
+
+
+@seeded('claims')
+def _confirmed_faces(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_face_id, subject_entity_key) SELECT %(p)s, 'human', 'human', 'face_confirmed', 'face', "
+        '%(base)s + g, gen_random_uuid(), %(base)s + 1 FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
+    )
+
+
+@seeded('label_operations')
+def _automation_operations(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The library keeps at most 6,000 operations; a rule's runs are a few of them."""
+    conn.execute(
+        'INSERT INTO label_operations (project_id, kind, status, params, created_by, created_at) '
+        "SELECT %(p)s, CASE WHEN g %% 6 = 0 THEN 'automation_run' ELSE 'annotate' END, 'written', "
+        "jsonb_build_object('rule_id', %(rule)s::text, 'action', 'archive'), 'human:library', "
+        "now() - g * interval '1 minute' FROM generate_series(1, 6000) g",
+        {'p': project, 'rule': str(AUTOMATION_RULE)},
+    )
+
+
+def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
+    return {
+        'project': project,
+        'keys': keys,
+        'lim': 1000,
+        'rule': str(AUTOMATION_RULE),
+        'action_id': 'act-1',
+        'after': 50_000,
+        'last': 60_000,
+        'kind': 'text_reader',
+        'n': 10_000,
+    }
+
+
+def _automation_plan(planner: Any, sql: Any, keys: list[int] | None = None) -> str:
+    conn, params = planner
+    project = params['p']
+    found = app_explain(
+        conn,
+        'EXPLAIN ' + _psycopg(sql),
+        _automation_params(conn, project, keys or list(range(50_001, 51_001))),
+        project=project,
+    )
+    return '\n'.join(r[0] for r in found.fetchall())
+
+
+def test_a1_the_candidates_probe_the_acted_rows_by_the_primary_key(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    sql = repo.candidate_statement(
+        ('s.project_id = :project',), trigger='text_read', action='set_favourite', entity_param=None
+    )
+    plan = _automation_plan(planner, sql)
+    assert 'pk_automation_runs' in plan, plan
+    for table in ('automation_runs', 'photo_state', 'analysis_ledger'):
+        assert f'Seq Scan on {table}' not in plan, plan
+
+
+def test_a2_the_cursor_is_read_by_its_primary_key(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.READ_CURSOR_SQL.text)
+    assert 'pk_automation_cursors' in plan, plan
+
+
+def test_a3_the_window_reads_the_added_index_and_stops_at_its_limit(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.KEYS_AFTER_SQL.text)
+    assert 'ix_photo_state_added' in plan, plan
+    assert 'Limit' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+
+
+def test_a3_the_first_open_ledger_row_uses_the_open_index(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.FIRST_OPEN_SQL.text)
+    assert 'ix_analysis_ledger_open' in plan, plan
+    assert 'Seq Scan on analysis_ledger' not in plan, plan
+
+
+def test_a3_the_confirmed_faces_walk_their_partial_index_in_order(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.CONFIRMED_AFTER_SQL.text)
+    assert 'ix_claims_face_confirmed' in plan, plan
+    assert 'Limit' in plan, plan
+    assert 'Seq Scan on claims' not in plan, plan
+
+
+def test_ru_the_runs_of_a_rule_walk_the_recent_operations_index(planner) -> None:
+    from src.db.repos import automation_runs as repo
+
+    plan = _automation_plan(planner, repo.RUNS_SQL.text)
+    assert 'ix_label_operations_recent' in plan or 'ix_label_operations_project_kind' in plan, plan
+    assert 'Seq Scan on label_operations' not in plan, plan

@@ -635,11 +635,6 @@ const FRONT_ROUTES = new Set<string>(
  *  it) is listed. A listed route that now exists in the OpenAPI snapshot fails: the backend lane
  *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
 const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
-  { route: 'GET /library/automations', lane: 'L-RU', chapter: 9 },
-  { route: 'PUT /library/automations/*', lane: 'L-RU', chapter: 9 },
-  { route: 'DELETE /library/automations/*', lane: 'L-RU', chapter: 9 },
-  { route: 'POST /library/automations/*/preview', lane: 'L-RU', chapter: 9 },
-  { route: 'GET /library/automations/*/runs', lane: 'L-RU', chapter: 9 },
   { route: 'GET /library/photos/*/text', lane: 'L-MP', chapter: 9 },
   { route: 'GET /library/colours', lane: 'L-COL', chapter: 9 },
 ];
