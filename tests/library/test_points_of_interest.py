@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,19 +19,23 @@ from library import test_places_job as places_world
 
 from scripts.datasets._common import FetchError
 from scripts.library import fetch_points
+from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, place as place_family
-from src.db.repos import library_place_reads as place_reads, library_places as places_repo
+from src.db.repos import (
+    library_place_reads as place_reads,
+    library_places as places_repo,
+    library_points as points_repo,
+)
 from src.db.repos.analysers import geocoder_analyser
 from src.domain import points_of_interest as poi
 from src.domain.place_keys import parse_place_key, parse_point_key, point_key
 from src.schemas.curation.library_organise import PlacesQuery
-from src.services.library import photo_detail, place_list, places, points_load
+from src.schemas.curation.library_points import PointsInstallRequest
+from src.services.library import photo_detail, place_list, places, points_job, points_load
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from db._library_people_seed import PeopleWorld
 
 HEADER = 'name,kind,lat,lon,country\n'
@@ -573,3 +578,142 @@ def test_a_listed_landmark_the_data_set_no_longer_holds_gets_the_served_unknown_
     _put_points(w, 'overture-2026-12-16.0')
     found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
     assert [p.name for p in found.places] == [poi.UNKNOWN_POINT]
+
+
+# --- the install job, its served words and the route ---------------------------------------------------
+
+
+class FakeJob:
+    """The part of a ``JobContext`` the install job uses."""
+
+    def __init__(self, params: dict[str, Any], *, cancel: bool = False) -> None:
+        self.params = params
+        self.seen: list[tuple[str, int, int | None]] = []
+        self._cancel = cancel
+
+    def cancelled(self) -> bool:
+        return self._cancel
+
+    async def progress(self, done: int, total: int | None = None, stage: str | None = None) -> None:
+        self.seen.append((stage or '', done, total))
+
+
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    asked: list[list[str]] = []
+
+    def fetch(argv: list[str]) -> int:
+        asked.append(argv)
+        out = Path(argv[argv.index('--out') + 1])
+        out.mkdir()
+        (out / 'points.csv.gz').write_bytes(b'x' * 10)
+        return 0
+
+    async def load(directory: Path, progress: Any) -> dict[str, Any]:
+        await progress('verify', 0, None)
+        await progress('load', 5, 5)
+        return {'version': POINT_VERSION, 'loaded': 5, 'opened': 2}
+
+    monkeypatch.setattr(points_job.fetch_points, 'main', fetch)
+    monkeypatch.setattr(points_job.points_load, 'load', load)
+    return asked
+
+
+def test_the_install_job_downloads_loads_and_serves_each_phase(fetched: list[list[str]]) -> None:
+    job = FakeJob({'countries': ['AT', 'FR']})
+    result = asyncio.run(points_job.run_points_job(job))  # type: ignore[arg-type]  # the used part of the context
+    assert result == {'version': POINT_VERSION, 'loaded': 5, 'opened': 2}
+    assert fetched[0][fetched[0].index('--countries') + 1] == 'AT,FR'
+    phases = [phase for phase, _done, _total in job.seen]
+    assert phases[0] == 'download'
+    assert phases[-2:] == ['verify', 'load']
+    assert set(phases) <= set(poi.PHASE_LABELS)
+
+
+def test_a_cancelled_install_loads_nothing(fetched: list[list[str]]) -> None:
+    job = FakeJob({}, cancel=True)
+    assert asyncio.run(points_job.run_points_job(job)) == {'cancelled': True}  # type: ignore[arg-type]
+    assert '--countries' not in fetched[0]
+
+
+def test_the_countries_of_a_request_are_normalised_and_a_bad_code_is_refused() -> None:
+    assert points_job._countries([' fr', 'AT', 'fr']) == ('AT', 'FR')
+    assert points_job._countries(None) == ()
+    with pytest.raises(ValueError, match='ISO'):
+        points_job._countries(['FRA'])
+
+
+def test_the_offer_says_its_sizes_in_decimal_words() -> None:
+    offer = points_job._offer()
+    assert (offer.download_label, offer.loaded_label) == ('375 MB', '730 MB')
+    assert (
+        offer.sentence
+        == 'Downloads up to 375 MB and uses about 730 MB of database space once loaded.'
+    )
+
+
+def test_a_job_row_is_served_with_its_phase_and_state_in_words() -> None:
+    row = points_repo.InstallJob(
+        uuid.uuid4(), 'running', {}, {'stage': 'load', 'done': 20_000, 'total': 4_417_512}, None
+    )
+    served = points_job._install(row)
+    assert (served.state_label, served.phase_label) == ('Running', 'Loading the places')
+    assert (served.done, served.total) == (20_000, 4_417_512)
+    failed = points_job._install(
+        points_repo.InstallJob(uuid.uuid4(), 'failed', {}, {}, 'the licence')
+    )
+    assert (failed.state_label, failed.phase, failed.done, failed.error) == (
+        'Failed',
+        None,
+        0,
+        'the licence',
+    )
+
+
+def test_a_second_install_while_one_runs_answers_that_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[dict[str, Any]] = []
+
+    async def busy(
+        _session: Any, kind: str, _project: Any, *, params: Any, requested_by: str
+    ) -> None:
+        started.append({'kind': kind, 'params': params})
+        raise RequestRejectedError(409, {'error': 'job_busy', 'active_job_id': 'x'})
+
+    answer = object()
+
+    async def status(_session: Any, _project: Any) -> object:
+        return answer
+
+    monkeypatch.setattr(points_job, 'start_job', busy)
+    monkeypatch.setattr(points_job, 'status', status)
+    body = PointsInstallRequest(countries=['fr'])
+    assert asyncio.run(points_job.start(None, uuid.uuid4(), body)) is answer  # type: ignore[arg-type]
+    assert started == [{'kind': 'library_points', 'params': {'countries': ['FR']}}]
+
+
+def test_the_install_is_a_registered_job_kind_on_the_library_queue() -> None:
+    from src.config.job_kinds import KINDS
+
+    kind = KINDS['library_points']
+    assert (kind.queue, kind.project_scope, kind.exclusive_group) == (
+        'library',
+        'project',
+        'library_points',
+    )
+
+
+@pytest.mark.db
+def test_the_status_says_not_downloaded_then_what_is_loaded(w) -> None:
+    w.sql('DELETE FROM geo_points')
+    before = w.run(lambda s: points_job.status(s, w.project))
+    assert before.loaded is None
+    assert before.sentence == poi.NOT_LOADED
+    assert before.licence_sentence == poi.LICENCE_SENTENCE
+    _put_points(w, POINT_VERSION + ':AT,FR', LOUVRE)
+    after = w.run(lambda s: points_job.status(s, w.project))
+    assert after.loaded is not None
+    assert after.loaded.countries == ['AT', 'FR']
+    assert 'for AT, FR' in after.sentence
+    assert after.attribution_sentence.startswith(
+        'Places of interest by the Overture Maps Foundation'
+    )

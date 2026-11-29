@@ -813,6 +813,27 @@ percent of the bound; a version played in the last hour is kept, and a version t
 removed. A version that alone would take more than half of the bound is not started. The gauge `op_media_cache_bytes`
 reports the bytes in use.
 
+### Places of interest
+
+A photo's place can name a landmark: "Near Louvre Museum, Paris, France". The names come from the Overture Maps places
+theme, filtered to landmark classes (parks, beaches, museums, stations, places of worship, historic sites and the
+like) with a confidence of at least 0.5: about 4.4 million places for the world in release 2026-11-18.0, about 730 MB
+once loaded (the download is a CSV of up to about 375 MB). The data set is never part of an image: it is a download you
+choose, and until you start it a photo names its town only. `GET /curation/projects/{project}/library/points` serves the
+sentence for the state, the offer with its sizes, what is loaded, the last install with its phase and progress, and the
+licence and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
+as the job `library_points` (one at a time per library; `countries` keeps only those two-letter country codes, omitted
+keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
+Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
+reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` then
+`python -m src.services.library.points_load DIR`.
+
+The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
+`drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
+filter takes `point:<id>`. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
+landmark was right for 14, wrong for 8 and not verifiable from the picture for 28. House numbers are not part of this
+data. Credit: Overture Maps Foundation, with Meta, Microsoft, Foursquare and other sources (see `ATTRIBUTION.md`).
+
 ### Test data for the map
 
 COCO images carry no GPS, so a COCO project has an empty map. For a map worth judging, fetch real

@@ -10,12 +10,14 @@ place job is :data:`src.db.repos.library_places.NEAREST_POINT`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import AsyncIterable
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,11 +25,43 @@ if TYPE_CHECKING:
 COPY_POINTS = 'COPY geo_points (point_id, name, kind, lat, lon, dataset_version) FROM STDIN'  # nosec B608  constants only
 _DELETE_ALL = text('DELETE FROM geo_points')
 _VERSION = text('SELECT dataset_version FROM geo_points LIMIT 1')
+ESTIMATE = text(
+    "SELECT greatest(reltuples, 0)::bigint AS n FROM pg_class WHERE oid = 'geo_points'::regclass"
+)
+LAST_INSTALL = text(
+    'SELECT id, status, params, progress, error_message FROM jobs '
+    "WHERE project_id = :project AND kind = 'library_points' ORDER BY created_at DESC LIMIT 1"
+)
+
+
+@dataclass(frozen=True)
+class InstallJob:
+    job_id: uuid.UUID
+    status: str
+    params: dict[str, Any]
+    progress: dict[str, Any]
+    error: str | None
 
 
 async def loaded_version(session: AsyncSession) -> str | None:
     """The version of the loaded set, ``None`` while ``geo_points`` is empty."""
     return (await session.execute(_VERSION)).scalar_one_or_none()
+
+
+async def estimated_rows(session: AsyncSession) -> int:
+    """The planner's row count of ``geo_points`` (replaced whole and analysed after the load: a count of
+    4 million rows is not made for a status page)."""
+    return int((await session.execute(ESTIMATE)).scalar_one() or 0)
+
+
+async def last_install(session: AsyncSession, project: uuid.UUID) -> InstallJob | None:
+    """The newest install job of the project (``ix_jobs_project_recent``)."""
+    row = (await session.execute(LAST_INSTALL, {'project': project})).first()
+    if row is None:
+        return None
+    return InstallJob(
+        row.id, row.status, dict(row.params or {}), dict(row.progress or {}), row.error_message
+    )
 
 
 async def replace_all(

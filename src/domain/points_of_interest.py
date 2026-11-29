@@ -50,6 +50,42 @@ LANDMARK_SUFFIXES: Final = ('museum', 'place_of_worship')
 """RN9a, finding 3: the listed classes plus every class ending in one of these."""
 
 
+LICENCE_SENTENCE: Final = (
+    'The names come from Overture Maps places, which carry three permissive licences: '
+    'CDLA Permissive 2.0, Apache 2.0 and CC0 1.0. None of them asks you to share your photos or this server.'
+)
+ATTRIBUTION_SENTENCE: Final = (
+    'Places of interest by the Overture Maps Foundation (https://overturemaps.org), release {release}, '
+    'from Meta, Microsoft, Foursquare and other sources. Foursquare data is licensed under Apache 2.0, '
+    'transformed to the Overture schema and filtered to landmarks; its notice is kept with the data.'
+)
+DOWNLOAD_BYTES: Final = 375_000_000
+"""An upper bound: the unpacked CSV of 4.42 million rows at about 85 bytes a row (RN9a; the packed size was not measured)."""
+LOADED_BYTES: Final = 730_000_000
+"""Heap and GiST index of the world file (RN9a, extrapolated from 1,053,499 measured rows; the gate measures it)."""
+NOT_LOADED: Final = (
+    'Not downloaded. A photo names its town only. Downloading adds the nearest landmark within 100 metres, '
+    'such as a park, a museum or a station.'
+)
+LOADED: Final = 'Loaded: about {rows} places of interest, {release}{countries}.'
+SOME_COUNTRIES: Final = ' for {countries}'
+OFFER: Final = 'Downloads up to {download} and uses about {loaded} of database space once loaded.'
+PHASE_LABELS: Final[dict[str, str]] = {
+    'download': 'Downloading the file',
+    'verify': 'Checking the file',
+    'load': 'Loading the places',
+}
+STATE_LABELS: Final[dict[str, str]] = {
+    'queued': 'Waiting',
+    'running': 'Running',
+    'paused': 'Paused',
+    'cancelling': 'Stopping',
+    'completed': 'Done',
+    'completed_with_errors': 'Done with errors',
+    'failed': 'Failed',
+    'cancelled': 'Stopped',
+    'interrupted': 'Interrupted',
+}
 NEAR: Final = 'Near {name}'
 UNKNOWN_POINT: Final = 'A place of the previous data set'
 """Said of a place-list entry whose landmark is no longer in the loaded data set (until the place job runs again)."""
@@ -87,6 +123,10 @@ def near_label(name: str, base: str) -> str:
     """The place line with the landmark: ``Near <name>, <town>, <country>`` (never the subject of the photo)."""
     head = NEAR.format(name=name)
     return f'{head}, {base}' if base else head
+
+
+def attribution(release: str) -> str:
+    return ATTRIBUTION_SENTENCE.format(release=release)
 
 
 def analysed_version(towns: str, points: str | None) -> str:
