@@ -127,8 +127,25 @@ have 40 groups; the run passes 40 GPU minutes.
 
 ## 2. Results
 
-Pending GPU run. The coordinator starts the vectors step on GPU 0 or 2 under `oplock.sh shared`, the judge agents on
-the contact sheets, then the sweep; the stack window runs the Part P commands and the vector check.
+**Judged truth (29 Nov 2026).** The 478 groups of the eight measurable kinds were sheeted (parked kinds were not
+judged). Two judges (Haiku) answered each group (agreement 380 of 478, 79.5 percent); a stronger reader (Sonnet)
+settled 127 of the 173 open groups and left 46 open. Confirmed / rejected / open per kind:
+
+| Kind | Confirmed | Rejected | Open |
+|---|---:|---:|---:|
+| beach_day | 16 | 43 | 1 |
+| christmas | 48 | 4 | 8 |
+| dinner | 29 | 28 | 3 |
+| festival | 42 | 5 | 13 |
+| fireworks | 55 | 3 | 2 |
+| graduation | 40 | 15 | 5 |
+| party | 23 | 28 | 9 |
+| swimming | 30 | 23 | 5 |
+
+The Commons category names are loose (beach_day: 43 of 60 groups rejected), so only confirmed groups are positives.
+Truth file: `artifacts_local/research/ch10_RQ7/event_truth.json` (with `key.json`, `judge_a/`, `judge_b/`,
+`settled.json`). Pending the GPU window: the vectors step on GPU 0 or 2 under `oplock.sh shared`, then the sweep;
+the stack window runs the Part P commands and the vector check.
 
 ## 3. Reproduce
 
