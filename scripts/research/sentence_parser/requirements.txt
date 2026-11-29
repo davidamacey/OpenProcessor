@@ -1,0 +1,8 @@
+# Run RQ1 (sentence parser). Python 3.12; make the venv with `python3.12 -m venv <dir outside the repo>`.
+# dateparser: https://dateparser.readthedocs.io/en/latest/ (BSD-3-Clause), usage page for search_dates.
+dateparser==1.5.1
+python-dateutil==4.0.0
+pytz==2026.6
+regex==2026.11.25
+tzdata==2026.6
+tzlocal==5.4.5
