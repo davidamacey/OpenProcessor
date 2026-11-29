@@ -30,6 +30,7 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'live': False,
         'raw': False,
         'stack_size': None,
+        'projection': None,
     }
     row.update(over)
     return row

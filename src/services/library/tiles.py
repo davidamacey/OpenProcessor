@@ -34,9 +34,10 @@ TILES_SQL = (
     's.trashed_at IS NOT NULL AS trashed, s.lat IS NOT NULL AS located, '
     'COALESCE(d.aspect, p.width::real / p.height) AS aspect, d.thumbhash, pl.locality, '
     'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
-    'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size '
+    'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
+    'LEFT JOIN photo_capture pc ON pc.photo_key = s.photo_key '
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
     'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_runs r '
     'JOIN near_dup_members nm ON nm.run_id = r.id '
@@ -79,6 +80,8 @@ def _tile(row: RowMapping, prefix: str, *, serves_positions: bool) -> PhotoTile:
         badges=_badges(row, serves_positions=serves_positions),
         alt=photo_alt(taken, row['locality']),
         stack_size=row['stack_size'],
+        motion_url=f'{prefix}/library/photos/{image_id}/files/motion' if row['live'] else None,
+        panorama=row['projection'],
     )
 
 

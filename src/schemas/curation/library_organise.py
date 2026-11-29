@@ -503,6 +503,7 @@ class PhotoDetail(LibraryResponse):
         excluded_by=[sample(ExcludedBy)],
         has_text_lines=True,
         panorama=None,
+        motion_note=None,
     )
 
     image_id: str
@@ -542,6 +543,12 @@ class PhotoDetail(LibraryResponse):
         default=None,
         description='The 360-degree kind: the GPano XMP `ProjectionType` value '
         '(https://developers.google.com/streetview/spherical-metadata); else null.',
+    )
+    motion_note: str | None = Field(
+        default=None,
+        description='A sentence saying why the clip of a motion photo was not taken out of the file '
+        '(a clip that lies outside the file, is not a video, is too large or is in a form not '
+        'supported yet); null for every other photo.',
     )
 
 

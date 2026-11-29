@@ -34,3 +34,20 @@ REFUSAL_CODES: Final = frozenset(
     }
 )
 """Every other code the front answers with when no clip is taken."""
+
+REFUSAL_NOTES: Final[dict[str, str]] = {
+    'format_not_supported': 'This photo carries a motion clip in a form that is not supported yet, so it is shown as a still.',
+    'bad_directory': 'The motion clip is listed in a way that cannot be read, so it is shown as a still.',
+    'outside_file': 'The motion clip is listed outside the file, so it was not taken out.',
+    'empty': 'The motion clip is listed with no length, so there is nothing to play.',
+    'too_large': 'The motion clip is larger than the size the library takes, so it was not taken out.',
+    'no_ftyp': 'The bytes listed as the motion clip are not a video, so they were not taken out.',
+    'image_end': 'The motion clip is listed inside the picture itself, so it was not taken out.',
+}
+"""The sentence the photo detail serves (``motion_note``) for each refusal code of the front."""
+
+
+def motion_note(reason: str | None) -> str | None:
+    """The sentence for a refused motion photo; ``None`` for no reason, for a photo with no video and
+    for a code this build does not know."""
+    return None if reason is None else REFUSAL_NOTES.get(reason)

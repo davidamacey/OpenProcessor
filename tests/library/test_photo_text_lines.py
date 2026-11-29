@@ -126,6 +126,26 @@ async def test_while_text_on_objects_is_off_the_read_hides_lines_on_a_marked_box
 
 
 @pytest.mark.asyncio
+async def test_the_info_panels_text_and_flag_apply_the_same_policy_as_the_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')], admitted=False)
+    joined, has_lines = await photo_text.info_text(None, uuid.uuid4(), 11)  # type: ignore[arg-type]
+    assert fake.asked == [(11, True)]  # the hide is asked for, as the route asks
+    assert (joined, has_lines) == ('A\nB', True)
+
+
+@pytest.mark.asyncio
+async def test_a_line_with_no_area_is_text_but_not_a_line_to_pick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake(monkeypatch, [_row(0, text='flat', box_norm=[0.3, 0.3, 0.3, 0.3])], admitted=True)
+    assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('flat', False)  # type: ignore[arg-type]
+    _fake(monkeypatch, [], admitted=True)
+    assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('', False)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
 async def test_a_photo_with_no_text_answers_an_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake(monkeypatch, [], admitted=True)
     served = await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]

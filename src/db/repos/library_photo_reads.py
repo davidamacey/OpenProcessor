@@ -68,7 +68,7 @@ BASE_SQL = text(
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
     'c.focal_length_35mm, c.orientation, c.has_location, c.altitude_m, c.location_accuracy_m, '
     'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
-    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, '
+    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, '
     's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
     's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
@@ -82,10 +82,6 @@ OBJECTS_SQL = text(
     'WHERE s.photo_key = :key AND s.project_id = :project AND NOT s.excluded '
     'AND COALESCE(pc.name, s.detector_class_name) IS NOT NULL '
     'GROUP BY 1 ORDER BY n DESC, class_name'
-)
-TEXT_SQL = text(
-    'SELECT text FROM text_lines WHERE photo_key = :key AND project_id = :project '
-    'AND item_key IS NULL ORDER BY seq'
 )
 # CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
 # at most :cap. While text on objects is off for the marked regions (:hide) a line at least half
@@ -101,6 +97,10 @@ TEXT_LINES_SQL = text(
 )
 TEXT_READ_SQL = text(
     "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
+)
+MOTION_REASON_SQL = text(
+    "SELECT reason FROM analysis_ledger WHERE photo_key = :key AND kind = 'motion_photo' "
+    "AND state = 'done'"
 )
 COLLECTIONS_SQL = text(
     'SELECT es.kind, es.name, es.path, e.entity_id FROM membership_state m '
@@ -254,12 +254,6 @@ async def object_counts(
     return [(r.class_name, r.n) for r in rows]
 
 
-async def photo_text(session: AsyncSession, project_id: uuid.UUID, photo_key: int) -> str:
-    """The whole-photo text lines in reading order, joined by newlines (``ix_text_lines_photo_key``)."""
-    rows = await session.execute(TEXT_SQL, {'key': photo_key, 'project': project_id})
-    return '\n'.join(r.text for r in rows)
-
-
 async def photo_text_lines(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -281,6 +275,13 @@ async def photo_text_lines(
         },
     )
     return [dict(r) for r in rows.mappings()]
+
+
+async def motion_reason(session: AsyncSession, photo_key: int) -> str | None:
+    """The code the motion-photo check ended with for the photo (``analysis_ledger`` primary key
+    ``(photo_key, kind)``); ``None`` when it has not run or kept a clip."""
+    result = await session.execute(MOTION_REASON_SQL, {'key': photo_key})
+    return result.scalar_one_or_none()
 
 
 async def text_read(session: AsyncSession, photo_key: int) -> bool:

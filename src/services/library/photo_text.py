@@ -53,14 +53,29 @@ def text_line_wire(row: Mapping[str, Any]) -> PhotoTextLine | None:
     )
 
 
+async def _visible_rows(
+    session: AsyncSession, project: uuid.UUID, photo_key: int
+) -> list[Mapping[str, Any]]:
+    """The stored lines of the photo under the library's text-on-objects policy, at most the engine's
+    line cap: the one read behind the route and the info panel, so neither can show a line the other hides."""
+    hide = not await texts_admitted(session, project)
+    return await reads.photo_text_lines(
+        session, project, photo_key, hide_marked=hide, cap=OCR_MAX_LINES
+    )
+
+
+async def info_text(session: AsyncSession, project: uuid.UUID, photo_key: int) -> tuple[str, bool]:
+    """``(the lines joined by newlines, whether a line with a box can be had)`` for the info panel, under
+    the same policy as :func:`photo_text_lines`."""
+    rows = await _visible_rows(session, project, photo_key)
+    return '\n'.join(r['text'] for r in rows), any(text_line_wire(r) for r in rows)
+
+
 async def photo_text_lines(
     session: AsyncSession, project: uuid.UUID, image_id: str, photo_key: int
 ) -> PhotoTextLines:
     """The photo's lines in reading order, at most the engine's line cap. The session is inside the
     project's ``project_tx``."""
-    hide = not await texts_admitted(session, project)
-    rows = await reads.photo_text_lines(
-        session, project, photo_key, hide_marked=hide, cap=OCR_MAX_LINES
-    )
+    rows = await _visible_rows(session, project, photo_key)
     lines = [line for row in rows if (line := text_line_wire(row)) is not None]
     return PhotoTextLines(image_id=image_id, lines=lines)
