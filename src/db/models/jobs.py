@@ -87,6 +87,10 @@ class Job(Base):
             'status',
             postgresql_where=text("status IN ('running', 'cancelling')"),
         ),
+        # L-J2 clear_short_lived_results, deployment-wide (revision 0032)
+        Index(
+            'ix_jobs_result_age', 'kind', 'finished_at', postgresql_where=text('result IS NOT NULL')
+        ),
         Index('ix_jobs_queued', 'queued_at', postgresql_where=text("status = 'queued'")),
         Index(
             'ix_jobs_interrupted',

@@ -246,3 +246,11 @@ Index(
     PhotoCapture.camera_serial,
     postgresql_where=text('camera_serial IS NOT NULL'),
 )
+# L-Q1 statement U4: the distinct (make, model) pairs of a library, a loose index scan (revision 0032)
+Index(
+    'ix_photo_capture_camera',
+    PhotoCapture.project_id,
+    PhotoCapture.camera_make,
+    PhotoCapture.camera_model,
+    postgresql_where=text('camera_model IS NOT NULL'),
+)
