@@ -41,7 +41,9 @@ KIND = 'library_motion_photos'
 REQUESTER = 'library_motion_photos'
 PAGE = 100
 """Photos per call: the front keeps each clip in memory (at most the cap) while it writes it."""
-ANALYSER = ('motion_photo', '1')
+ANALYSER = ('motion_photo', '2')
+"""Version 2 strips the camera's location from every kept clip; a new version reopens the work list, so clips kept
+by version 1 (with their location) are taken out again."""
 
 
 @dataclass
