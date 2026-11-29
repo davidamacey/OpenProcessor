@@ -5,8 +5,8 @@
 //! enlarged). A rendition the size of the frame is the frame itself; any other is one Lanczos
 //! resample of the whole frame, averaged in linear light ([`Light::Linear`]: the 8-bit sRGB values
 //! are decoded through a table, summed in `float32` and encoded back with the exact power
-//! function, so fine bright detail does not turn grey and dark), into planar RGB, made interleaved
-//! by `kernels/planes_to_rgb.cu`
+//! function, so fine bright detail does not turn grey and dark; [`host_resample`] is its CPU twin),
+//! into planar RGB, made interleaved by `kernels/planes_to_rgb.cu`
 //! (the copy CuPy makes of the transposed view), then encoded by nvJPEG on the same launch thread
 //! and stream (`gpu_frame::Encoder`, the Python engine's settings). The job starts after the
 //! round-2 model calls went out so the encodes overlap them; `derivative_jpegs` holds one JPEG
@@ -26,8 +26,9 @@ use gpu_frame::{
     LaunchConfig, Stream,
 };
 
+use crate::colour::curves::{srgb_decode_table, srgb_encode_level};
 use crate::fault::GpuFault;
-use crate::geometry::fit_size;
+use crate::geometry::{Weights, fit_size, lanczos_weights};
 use crate::kernels::{Filter, FrameRef, Light, PrepKernels, Resample, WeightCache};
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, JobClock};
 use crate::photo::device::Stages;
@@ -174,6 +175,93 @@ pub fn interleave_host(planar: &[u8]) -> Vec<u8> {
     (0..pixels)
         .flat_map(|i| interleave_sources(i, pixels).map(|k| planar[k]))
         .collect()
+}
+
+/// One axis's taps as the kernel reads the packed set: per output index the first source index
+/// and its weights.
+fn taps(set: &Weights) -> Vec<(usize, Vec<f32>)> {
+    let word = |at: usize| -> [u8; 4] { set.blob[at * 4..at * 4 + 4].try_into().unwrap_or([0; 4]) };
+    (0..set.n)
+        .map(|i| {
+            let first = usize::try_from(i32::from_le_bytes(word(i))).unwrap_or(0);
+            let count = usize::try_from(i32::from_le_bytes(word(set.n + i))).unwrap_or(0);
+            let row = (0..count)
+                .map(|k| f32::from_le_bytes(word(2 * set.n + i * set.kmax + k)))
+                .collect();
+            (first, row)
+        })
+        .collect()
+}
+
+/// The value one sample enters the sums as: the code itself, or its linear light from the table.
+fn sample(table: Option<&[f32; 256]>, code: u8) -> f32 {
+    table.map_or_else(|| f32::from(code), |t| t[usize::from(code)])
+}
+
+/// The level one finished sum leaves as: rounded to nearest even and clamped, after the exact
+/// encode when the sums are linear light.
+fn level(light: Light, sum: f32) -> u8 {
+    let level = match light {
+        Light::Encoded => sum,
+        Light::Linear => srgb_encode_level(sum),
+    };
+    level.round_ties_even().clamp(0.0, 255.0) as u8
+}
+
+/// `resample_h` and `resample_v` (or their `_linear` pair) of `kernels/prep.cu` on the host: a
+/// whole `w x h` interleaved RGB frame to `out` (width, height), the same Lanczos weights, `f32`
+/// sums in tap order, the same decode table and encode, interleaved as [`interleave_host`] makes
+/// the kernels' planar output. The kernel's fused multiply-adds make the card's sums differ from
+/// this by rounding, so a test holds the card to this twin within one level, not to the bit.
+///
+/// # Errors
+/// A size that is not positive, a byte count that is not `w * h * 3`, or a size past the weights'
+/// range.
+pub fn host_resample(
+    rgb: &[u8],
+    size: (u32, u32),
+    out: (u32, u32),
+    light: Light,
+) -> Result<Vec<u8>, String> {
+    let ((w, h), (ow, oh)) = (
+        (size.0 as usize, size.1 as usize),
+        (out.0 as usize, out.1 as usize),
+    );
+    if w == 0 || h == 0 || ow == 0 || oh == 0 || rgb.len() != 3 * w * h {
+        return Err(format!(
+            "{} bytes are not a {w} x {h} RGB picture resampled to {ow} x {oh}",
+            rgb.len()
+        ));
+    }
+    let weights = |n_in: usize, n_out: usize| {
+        lanczos_weights(n_in as i64, n_out as i64, 0, n_out as i64)
+            .map(|set| taps(&set))
+            .map_err(|e| e.to_string())
+    };
+    let (xs, ys) = (weights(w, ow)?, weights(h, oh)?);
+    let table = (light == Light::Linear).then(srgb_decode_table);
+    let mut mid = vec![0_f32; h * ow * 3];
+    for row in 0..h {
+        for (ox, (first, ws)) in xs.iter().enumerate() {
+            for c in 0..3 {
+                mid[(row * ow + ox) * 3 + c] = ws.iter().enumerate().fold(0_f32, |a, (k, wk)| {
+                    a + wk * sample(table.as_ref(), rgb[(row * w + first + k) * 3 + c])
+                });
+            }
+        }
+    }
+    let mut pixels = vec![0_u8; 3 * oh * ow];
+    for (oy, (first, ws)) in ys.iter().enumerate() {
+        for ox in 0..ow {
+            for c in 0..3 {
+                let sum = ws.iter().enumerate().fold(0_f32, |a, (k, wk)| {
+                    a + wk * mid[((first + k) * ow + ox) * 3 + c]
+                });
+                pixels[(oy * ow + ox) * 3 + c] = level(light, sum);
+            }
+        }
+    }
+    Ok(pixels)
 }
 
 /// The loaded interleave kernel; one instance serves every launch thread.
