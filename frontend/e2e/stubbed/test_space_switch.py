@@ -173,6 +173,19 @@ def test_no_library_routes_to_the_create_flow_on_a_photo_library(stub, page, app
     ).to_be_checked()
 
 
+def test_closing_the_create_dialog_the_switch_opened_leaves_focus_on_the_new_project_button(
+    stub, page, app_url
+):
+    # The switch that opened the dialog is gone with the screen it was on, so the projects screen's
+    # own "New project" button takes focus when the dialog closes (focus is never dropped on the page).
+    _open_workspace(stub, page, app_url, libraries=())
+    _radio(page, 'Library').click()
+    expect(page.get_by_test_id('create-project-dialog')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('Escape')
+    expect(page.get_by_test_id('create-project-dialog')).to_have_count(0)
+    expect(page.get_by_test_id('projects-create')).to_be_focused()
+
+
 def test_the_switch_works_from_the_keyboard(stub, page, app_url):
     _open_workspace(stub, page, app_url)
     _radio(page, 'Workspace').focus()

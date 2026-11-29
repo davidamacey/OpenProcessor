@@ -190,6 +190,10 @@ PRESS_PAGE = """
   <button id="works" style="width:90px;height:32px"
     onclick="document.getElementById('out').textContent='done'">Works</button>
   <button id="dead" style="width:90px;height:32px">Does nothing</button>
+  <button id="locks" style="width:90px;height:32px"
+    onclick="document.getElementById('late').setAttribute('aria-disabled', 'true')">Locks next</button>
+  <button id="late" style="width:90px;height:32px"
+    onclick="document.getElementById('out').textContent='late'">Late</button>
   <button id="open-good" style="width:90px;height:32px" onclick="openDialog('good')">Good dialog</button>
   <button id="open-stuck" style="width:90px;height:32px" onclick="openDialog('stuck')">Stuck dialog</button>
   <p id="out"></p>
@@ -261,6 +265,15 @@ def test_a_button_that_does_nothing_is_reported(page):
     records = press_records(page)
     assert press_controls.press_failures(records['Works']) == []
     assert any('does nothing' in f for f in press_controls.press_failures(records['Does nothing']))
+
+
+def test_a_control_another_press_made_disabled_is_skipped_not_a_failure_to_open(page):
+    # A save button is offered, then an earlier press (an empty action added) disables it with a
+    # reason: it is read again before it is pressed, and the rest of the state is still pressed.
+    records = press_records(page)
+    assert records['Late']['skipped'] == 'disabled'
+    assert press_controls.press_failures(records['Late']) == []
+    assert records['Good dialog']['dialog_opened']
 
 
 def test_a_dialog_that_closes_on_escape_and_returns_focus_is_clean(page):
@@ -354,6 +367,39 @@ def press_site(page, pages: dict[str, str]) -> list[dict]:
     page.set_viewport_size({'width': 1440, 'height': 800})
     page.goto(f'{SITE}/a')
     return press_controls.press_all(page, collect_controls.PageLog(page))
+
+
+SCREEN_DIALOG = """<main><h1>Next</h1><button id="home" style="width:90px;height:32px">Home</button></main>
+<div id="dlg" role="dialog"><button id="inside" style="width:60px;height:32px">Inside</button></div>
+<script>
+  document.getElementById('inside').focus();
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.getElementById('dlg').hidden = true;
+    FOCUS
+  });
+</script>"""
+
+
+def test_a_dialog_the_next_screen_opens_returns_focus_to_that_screen_not_to_the_link(page):
+    # The link that opened it is gone with the screen it was on: the next screen owns the dialog,
+    # and focus on one of its own controls after Escape is what a person needs.
+    pages = {
+        '/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>',
+        '/b': SCREEN_DIALOG.replace('FOCUS', "document.getElementById('home').focus();"),
+    }
+    (record,) = press_site(page, pages)
+    assert record['left_screen'] and record['dialog_opened'] and record['closed_on_escape']
+    assert press_controls.press_failures(record) == []
+
+
+def test_a_dialog_the_next_screen_opens_that_drops_focus_on_the_page_is_reported(page):
+    pages = {
+        '/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>',
+        '/b': SCREEN_DIALOG.replace('FOCUS', 'document.activeElement.blur();'),
+    }
+    (record,) = press_site(page, pages)
+    assert any('focus does not return' in f for f in press_controls.press_failures(record))
 
 
 def test_a_link_that_opens_a_screen_is_judged_by_that_screen_loading(page):
