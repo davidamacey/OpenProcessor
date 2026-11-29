@@ -64,6 +64,6 @@ def refusal(name: str, kind: str, detail: str) -> str:
 def left_in_place(name: str) -> str:
     """A refusal read back from the database, where only the file is known."""
     return (
-        f'{name} was not moved and stays where it was: the server could not write to its folder, '
-        'or the file could not be moved there.'
+        f'{name} was not moved and stays where it was: another project still uses it, the server '
+        'could not write to its folder, or the file could not be moved there.'
     )

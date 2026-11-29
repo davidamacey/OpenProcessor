@@ -105,19 +105,22 @@ def chunk_entries(
     project_slug: str,
     photo_sha256s: Sequence[str | None] = (),
     quarantine: bool = False,
+    held_elsewhere: frozenset[str] = frozenset(),
 ) -> list[str]:
     """The pending entries of a chunk: each photo's derived files, its original or upload copy, its
     sidecar and, for a camera RAW, the picture kept under its content (``photo_sha256s`` holds the
     content hash of each of ``photo_keys``, in the same order), and each member file's original or
     upload copy; each entry once, in a stable order. With ``quarantine`` a photo whose original sits in a
-    source folder also gets its ``quarantine:`` entry."""
+    source folder also gets its ``quarantine:`` entry, unless its key is in ``held_elsewhere``: another
+    photo row of the deployment still names that file (a kept combine copy, a second library on the
+    same root), so it stays in place."""
     entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
         sha = next(shas, None)
         entries += _raw_preview(key, sha)
-        if quarantine:
+        if quarantine and key not in held_elsewhere:
             entries += _quarantine(key, sha)
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)

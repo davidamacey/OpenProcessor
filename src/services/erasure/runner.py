@@ -53,6 +53,7 @@ from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.storage_keys import is_quarantinable
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import vector_delete_statement
@@ -202,6 +203,7 @@ async def _erase_rows(
     await repo.delete_explicit(session, project.id, rows)
     await store_states(session, project.id, delete_photos=keys)
     await repo.delete_photos(session, project.id, keys)
+    held = await _held_elsewhere(session, project.id, rows) if quarantine else frozenset()
     entries = files.chunk_entries(
         rows.image_ids,
         rows.photo_storage_keys,
@@ -210,8 +212,31 @@ async def _erase_rows(
         project_slug=project.slug,
         photo_sha256s=rows.photo_sha256s,
         quarantine=quarantine,
+        held_elsewhere=held,
     )
     return rows, [*links, *entries]
+
+
+async def _held_elsewhere(
+    session: AsyncSession, project_id: uuid.UUID, rows: repo.ChunkRows
+) -> frozenset[str]:
+    """The folder originals of the chunk's (already deleted) photos that another photo row of the
+    deployment still names: they are not moved into quarantine and their tombstone records them as left
+    in place. A copy the erasure keeps whole (``kept.py``) holds the same key, and so does a second
+    library on the same root; moving the file would take its original from under it."""
+    keys = [k for k in rows.photo_storage_keys if is_quarantinable(k)]
+    held = await repo.source_keys_held(session, keys)
+    if held:
+        await erased_originals.mark_refused(
+            session,
+            project_id,
+            [
+                (bytes.fromhex(sha), key)
+                for key, sha in zip(rows.photo_storage_keys, rows.photo_sha256s, strict=False)
+                if key in held and sha
+            ],
+        )
+    return frozenset(held)
 
 
 async def _photo_chunk(

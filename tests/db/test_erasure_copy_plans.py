@@ -7,7 +7,7 @@ planner option is set. ``find_copies`` starts at ``ix_photo_provenance_origin``,
 statements at ``uq_photo_provenance_source``, ``models_protecting`` at
 ``ix_dataset_export_photos_photo_key`` and the preview's one recursive statement at
 ``ix_photo_state_trashed`` then ``ix_photo_provenance_origin``; none scans ``photo_provenance`` or
-``photo_state`` sequentially.
+``photo_state`` sequentially. Quarantine's held-key read (FX3b) probes ``ix_photos_storage_key``.
 """
 
 from __future__ import annotations
@@ -119,3 +119,15 @@ def test_the_previews_set_statement_starts_at_the_trash_and_provenance_indexes(w
     assert 'ix_dataset_export_photos_photo_key' in plan or 'pk_dataset_export_photos' in plan, plan
     for table in ('photo_state', 'photo_provenance'):
         assert f'Seq Scan on {table}' not in plan, plan
+
+
+def test_the_folder_originals_still_held_read_probes_the_storage_key_index_per_project(
+    world: Any,
+) -> None:
+    """Quarantine's deployment-wide check (FX3b B1): one probe of ``ix_photos_storage_key`` per project,
+    never a scan of ``photos``."""
+    conn, _library, _trained, _keys, _ids = world
+    keys = [f'source/photos/trip/{i}.jpg' for i in range(IDS)]
+    plan = _plan(conn, repo._SOURCE_KEYS_HELD, {'keys': keys})
+    assert 'ix_photos_storage_key' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
