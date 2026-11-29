@@ -154,6 +154,7 @@
         rowKey={(e) => e.id}
         label="Local models"
         stack
+        stackUntil="7xl"
         maxHeightClass="max-h-none"
       >
         {#snippet cell(e, col)}

@@ -20,6 +20,7 @@ from test_dataset_import import (
     serve_ingest_page,
     serve_job_sequence,
 )
+from test_ingest import _base_ingest_stubs
 
 
 def _serve(stub) -> None:
@@ -79,6 +80,8 @@ def test_the_old_dataset_routes_are_the_404(stub, page, app_url):
 
 def test_on_a_phone_the_ingest_tabs_are_a_select_that_reaches_every_tab(stub, page, app_url):
     _serve(stub)
+    # a server folder is configured: five tabs, which do not fit 360 px
+    _base_ingest_stubs(stub, batch_source_roots=['/data/archive'])
     page.set_viewport_size({'width': 360, 'height': 800})
     page.goto(f'{app_url}/p/default/ingest')
     select = page.get_by_test_id('tabs-select')

@@ -63,6 +63,9 @@
     rowTestId?: (row: T) => string;
     /** Stack in a narrow container even with no `acts` column. */
     stack?: boolean;
+    /** The container width from which a stacked table is a table again: `4xl` (56rem, the
+     *  default) or `7xl` (80rem) for a table whose columns need that much room. */
+    stackUntil?: '4xl' | '7xl';
   }
   let {
     columns,
@@ -75,6 +78,7 @@
     serverSort,
     rowTestId,
     stack = false,
+    stackUntil = '4xl',
   }: Props = $props();
 
   // The starting sort only; the user's clicks own it afterwards.
@@ -139,11 +143,26 @@
     '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-1 @max-4xl:group-hover:bg-surface-2';
   // Stacked in a narrow container: every table part is a block, the header is read out but not
   // drawn (the sort buttons are a wide-screen act), and a cell prints its column label before
-  // its value.
-  const STACK_HEAD = '@max-4xl:sr-only';
-  const STACK_ROW = '@max-4xl:block @max-4xl:py-1.5';
-  const STACK_CELL =
-    '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]';
+  // its value. Whole class names, so Tailwind sees them.
+  const STACKS = {
+    '4xl': {
+      head: '@max-4xl:sr-only',
+      row: '@max-4xl:block @max-4xl:py-1.5',
+      cell: '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]',
+      block: '@max-4xl:block',
+      free: '@max-4xl:max-h-none',
+      full: '@4xl:max-w-64 @4xl:truncate',
+    },
+    '7xl': {
+      head: '@max-7xl:sr-only',
+      row: '@max-7xl:block @max-7xl:py-1.5',
+      cell: '@max-7xl:flex @max-7xl:items-center @max-7xl:justify-between @max-7xl:gap-3 @max-7xl:before:text-meta @max-7xl:before:text-fg-2 @max-7xl:before:content-[attr(data-label)]',
+      block: '@max-7xl:block',
+      free: '@max-7xl:max-h-none',
+      full: '@7xl:max-w-64 @7xl:truncate',
+    },
+  } as const;
+  const st = $derived(STACKS[stackUntil]);
 
   function toggle(col: Column<T>): void {
     if (serverSort) {
@@ -171,18 +190,18 @@
     <div
       bind:this={frame}
       class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
-        ? '@max-4xl:max-h-none'
+        ? st.free
         : ''}"
       data-testid="data-table"
       onscroll={measure}
     >
       <table
-        class="w-full border-collapse text-body {stacked ? '@max-4xl:block' : ''}"
+        class="w-full border-collapse text-body {stacked ? st.block : ''}"
         aria-label={label}
       >
         <thead
           class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2 {stacked
-            ? STACK_HEAD
+            ? st.head
             : ''}"
         >
           <tr>
@@ -218,11 +237,11 @@
             {/each}
           </tr>
         </thead>
-        <tbody class={stacked ? '@max-4xl:block' : ''}>
+        <tbody class={stacked ? st.block : ''}>
           {#each sorted as row (rowKey(row))}
             <tr
               class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
-                ? STACK_ROW
+                ? st.row
                 : ''}"
               data-testid={rowTestId?.(row)}
             >
@@ -232,10 +251,10 @@
                     ? 'text-right tabular-nums'
                     : ''} {col.full
                     ? stacked
-                      ? '@4xl:max-w-64 @4xl:truncate'
+                      ? st.full
                       : 'max-w-64 truncate'
                     : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
-                    ? STACK_CELL
+                    ? st.cell
                     : ''}"
                   data-label={stacked && !col.acts ? col.label : undefined}
                   title={col.full?.(row)}
