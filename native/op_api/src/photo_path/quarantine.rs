@@ -2,16 +2,19 @@
 //! L-QR): move a folder original into the hidden `.op-quarantine/` folder at the top of its own
 //! source root, put it back, and ask whether a root can be written.
 //!
-//! A move is one [`std::fs::rename`] inside one source root, never a copy and a delete: a rename
+//! A move is one no-replace rename inside one source root, never a copy and a delete: a rename
 //! across mounts fails with `EXDEV` ([rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html),
 //! [`std::io::ErrorKind::CrossesDevices`]) and the file is refused with that reason. Nothing here
 //! removes a file. The SHA-256 of the file is read before the rename and after it, and compared to
 //! the one the caller expects; a different content refuses the file and moves nothing back.
 //!
-//! `rename` replaces an existing target, and the standard library has no no-replace rename. The
-//! target is therefore tested first, and the window between that test and the rename is the one
-//! race this call leaves: it needs another writer creating exactly the hidden quarantine path of
-//! this file in that moment, and the quarantine folder is ours alone.
+//! `rename` replaces an existing target, and the standard library has no no-replace rename, so the
+//! move is `renameat2(..., RENAME_NOREPLACE)`
+//! ([renameat2(2)](https://man7.org/linux/man-pages/man2/renameat2.2.html), through rustix's
+//! `renameat_with` with `RenameFlags::NOREPLACE`): the kernel refuses an existing target with
+//! `EEXIST` in the same step, which is answered `conflict`. A restore's target is the person's own
+//! folder, where a sync tool may put the file back at any moment; no test-then-rename window is left
+//! in which that file would be replaced.
 //!
 //! Keys are the ones of the other calls: `source/<root name>/<path>`. The quarantined path of
 //! `source/<root>/<path>` for project `<slug>` is `source/<root>/.op-quarantine/<slug>/<path>`;
@@ -385,19 +388,27 @@ fn move_one(sources: &Path, from: &StorageKey, item: &MoveItem) -> Result<Moved,
     if let Some((_, folders)) = plan.to.split_last() {
         ensure_dirs(&plan.root, folders)?;
     }
-    if fs::symlink_metadata(&to_path).is_ok() {
-        return Err(ItemError::new(
-            ErrorKind::Conflict,
-            "the target already exists; nothing was moved",
-        ));
-    }
-    fs::rename(&from_path, &to_path).map_err(|e| write_error("rename", &e))?;
+    rename_noreplace(&from_path, &to_path)?;
     let (_, after) = sha256_of(&to_path)?;
     let after = after.to_string();
     if after != before {
         return Err(changed("the moved file", &before, &after));
     }
     Ok(answer(before_size, after, true))
+}
+
+/// Rename `from` to `to` unless `to` exists, in one system call: `EEXIST` is `conflict`, any other
+/// error is mapped by [`write_error`].
+fn rename_noreplace(from: &Path, to: &Path) -> Result<(), ItemError> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(rustix::io::Errno::EXIST) => Err(ItemError::new(
+            ErrorKind::Conflict,
+            "the target already exists; nothing was moved",
+        )),
+        Err(e) => Err(write_error("rename", &io::Error::from(e))),
+    }
 }
 
 /// The answer for a file that is not at `from`: it is already at `to` with the expected content
@@ -530,6 +541,21 @@ mod tests {
         .unwrap_err();
         assert_eq!(other.kind, ErrorKind::Failed);
         assert!(other.detail.starts_with("changed:"), "{}", other.detail);
+    }
+
+    #[test]
+    fn the_no_replace_rename_never_replaces_a_target_and_leaves_both_files() {
+        let bed = bed();
+        let from = bed.put("a.jpg", b"ours");
+        let to = bed.put("back/a.jpg", b"put back by a sync tool");
+        let refused = rename_noreplace(&from, &to).unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Conflict);
+        assert_eq!(fs::read(&from).unwrap(), b"ours");
+        assert_eq!(fs::read(&to).unwrap(), b"put back by a sync tool");
+        let free = bed.at("back/b.jpg");
+        rename_noreplace(&from, &free).unwrap();
+        assert!(!from.exists());
+        assert_eq!(fs::read(&free).unwrap(), b"ours");
     }
 
     #[test]
