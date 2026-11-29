@@ -1896,8 +1896,9 @@ or when another change holds it.
 ## Bring in a library
 
 Imports run as scripts, outside the product, because the formats they read change. A script puts each photo in through the
-product's own route (`POST /curation/projects/{project}/ingest/image`), then sends what the other service knows about it in
-batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout` or `immich`).
+product's own upload route (`POST /curation/projects/{project}/ingest/upload`, the bytes in calls sized by the limits
+`GET .../ingest/config` serves, so an import also runs from another machine; a file with equal bytes is read and sent once),
+then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout` or `immich`).
 `GET /curation/projects/{project}/library/imports` lists what earlier imports brought in, newest first.
 
 ```bash
@@ -1906,11 +1907,33 @@ batches of at most 500 to `POST /curation/projects/{project}/library/imports/{ki
 .venv/bin/python -m scripts.library.import_takeout --project holiday --zips /data/zips --unpack-to /data/unpacked
 ```
 
-A Takeout comes in several archives; `--zips` refuses to start when one is missing. The script reads only the capture time
+A Takeout comes in several archives; `--zips` refuses to start when one is missing, when an archive holds a path that would
+leave the folder or is no zip, and when the export would unpack to more than `--max-unpacked-gb` (default 2,000) or more than
+the free disk; every archive is checked before the first is unpacked. The script reads only the capture time
 (`photoTakenTime`, never the upload time), the position (`geoDataExif`, else `geoData`, marked as a guess), the description,
-and the favourite and archived marks, and takes albums from the folders (a folder named like `Photos from 2019` is a year,
+and the favourite and archived marks (when the file states them, true or false; a mark it does not state says nothing), and takes albums from the folders (a folder named like `Photos from 2019` is a year,
 `Trash` is skipped). It prints what it could not pair with a metadata file; those photos are still ingested and keep their own
 dates, they just get no details.
+
+An Immich library comes in the same way, through its API (the release line 3.4; `--any-version` tries another):
+
+```bash
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --landing /data/immich-landing --dry-run
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --landing /data/immich-landing --report immich-report.json
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --external-path /mnt/photos=/data/photos      # an external library, read where this machine mounts it
+```
+
+Make an Immich API key with the permissions `server.about`, `asset.read`, `asset.download` and `album.read`, and put it alone
+in a file; the script sends it only in the `x-api-key` header and never prints it. Nothing is written to Immich. Photos of an
+external library that `--external-path IMMICH_PREFIX=LOCAL_PREFIX` maps are read where this machine sees them; every other original is downloaded
+into `--landing` (a cache: a second run does not download again) and checked against Immich's checksum. Either way the file
+is uploaded to the product. The script reads the local capture time, the position and description Immich holds, the favourite mark and the archive mark (both always stated, so taking one off in Immich takes it off here on the next run),
+and the albums (with their descriptions). A time carries a zone only when Immich holds one for the photo;
+otherwise it is a floating wall clock and the batch answer counts it. Videos, Live Photo motion halves, trashed, offline,
+hidden and locked assets, ratings, tags, stacks and Immich's own place names and people are not imported.
 
 Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
 again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
