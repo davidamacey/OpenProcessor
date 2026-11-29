@@ -38,6 +38,9 @@ TASK_FAMILIES = (
     'library_albums',
     'library_send',
     'library_statistics',
+    'library_zip',
+    'library_storage_tree',
+    'library_health',
     'clustering',
     'embedding_reindex',
     'near_dup',
@@ -52,7 +55,6 @@ TASK_FAMILIES = (
     'library_memories',
     'library_exclusion',
     'library_meanings',
-    'library_health',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
 FILLED_RESEARCH_MODULES = frozenset(
