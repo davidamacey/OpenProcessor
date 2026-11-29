@@ -90,7 +90,7 @@ pub enum Refusal {
     Empty,
     /// The video is longer than the cap.
     TooLarge,
-    /// The bytes at the start are not an ISO base media file.
+    /// The bytes at the start are not an ISO base media file, or the clip is shorter than a box.
     NoFtyp,
     /// The image does not end where the directory says (no end-of-image marker there).
     ImageEnd,
@@ -118,6 +118,10 @@ pub struct Probe {
     pub clip_box: [u8; 4],
 }
 
+/// The smallest ISO base media box: a 4-byte size and a 4-byte type. A clip shorter than this holds
+/// no `ftyp` box, and [`probe`] would read its type past the end of the file.
+const MIN_BOX: u64 = 8;
+
 /// The range of the video for `layout` in a file of `file_len` bytes, at most `max_bytes` long.
 ///
 /// # Errors
@@ -130,6 +134,9 @@ pub fn plan(layout: &Layout, file_len: u64, max_bytes: u64) -> Result<Clip, Refu
     };
     if length == 0 {
         return Err(Refusal::Empty);
+    }
+    if length < MIN_BOX {
+        return Err(Refusal::NoFtyp);
     }
     if length > max_bytes {
         return Err(Refusal::TooLarge);
@@ -548,6 +555,18 @@ mod tests {
                 "{found:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_length_below_the_smallest_box_is_refused_before_the_probe_reads_past_the_file() {
+        for length in 1..MIN_BOX {
+            let micro = Layout::MicroVideo { offset: length };
+            let directory = Layout::Container(vec![primary(0), video(length)]);
+            for layout in [micro, directory] {
+                assert_eq!(plan(&layout, 900, MAX), Err(Refusal::NoFtyp), "{length}");
+            }
+        }
+        assert!(plan(&Layout::MicroVideo { offset: MIN_BOX }, 900, MAX).is_ok());
     }
 
     #[test]
