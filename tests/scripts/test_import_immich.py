@@ -22,8 +22,8 @@ from scripts.bench import (
     _eval_sets_import as imp,
     immich_seed_library as seed,
 )
-from scripts.bench._eval_api import HttpApi
 from scripts.library import import_immich as immich
+from tests.scripts._import_product import Product
 from tests.scripts.test_completeness_eval import SRC
 
 
@@ -207,48 +207,6 @@ class FakeImmich:
         return httpx.MockTransport(self.handler)
 
 
-class Product:
-    """The two routes the script calls, recorded: ingest answers a content id and ``duplicate`` for equal bytes."""
-
-    def __init__(self) -> None:
-        self.ids: dict[str, str] = {}
-        self.batches: list[list[dict[str, Any]]] = []
-        self.ingested: list[str] = []
-        self.fail_batches = False
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        if request.url.path.endswith('/ingest/image'):
-            digest = hashlib.sha256(Path(body['path']).read_bytes()).hexdigest()[:32]
-            status = 'duplicate' if digest in self.ids else 'success'
-            self.ids.setdefault(digest, digest)
-            self.ingested.append(body['path'])
-            return httpx.Response(200, json={'status': status, 'image_id': digest})
-        assert request.url.path.endswith('/library/imports/immich/batch')
-        assert len(body['items']) <= 500
-        if self.fail_batches:
-            return httpx.Response(500)
-        self.batches.append(body['items'])
-        return httpx.Response(
-            200,
-            json={
-                'written': len(body['items']),
-                'unchanged': 0,
-                'kept_person_change': 0,
-                'refused': 0,
-                'no_zone': 0,
-                'refusals': [],
-            },
-        )
-
-    def factory(self, base: str, project: str, timeout: float) -> HttpApi:
-        return HttpApi(base, project, timeout, transport=httpx.MockTransport(self.handler))
-
-    @property
-    def sent(self) -> list[dict[str, Any]]:
-        return [item for batch in self.batches for item in batch]
-
-
 def seeded(tmp_path: Path) -> tuple[FakeImmich, dict[str, Any]]:
     """EK9's immich set, seeded into a recorded Immich by EK9's own script; and the set's truth."""
     photos = jpegs(tmp_path / 'pool', imp.IMPORT_PHOTOS)
@@ -311,7 +269,7 @@ def test_the_set_comes_in_with_the_times_albums_favourites_descriptions_and_plac
     ek9: tuple[FakeImmich, dict[str, Any]], tmp_path: Path
 ) -> None:
     fake, truth = ek9
-    product = Product()
+    product = Product('immich')
     report = tmp_path / 'report.json'
     before = fake.originals
     assert go(tmp_path, fake, product, '--report', str(report)) == 0
@@ -343,7 +301,7 @@ def test_a_second_run_downloads_nothing_and_sends_the_same_details(
     ek9: tuple[FakeImmich, dict[str, Any]], tmp_path: Path
 ) -> None:
     fake, _truth = ek9
-    first, second = Product(), Product()
+    first, second = Product('immich'), Product('immich')
     before = fake.originals
     assert go(tmp_path, fake, first) == 0
     assert fake.originals - before == 600
@@ -355,7 +313,7 @@ def test_a_second_run_downloads_nothing_and_sends_the_same_details(
 def test_a_field_changed_in_immich_changes_only_that_field_on_the_next_run(tmp_path: Path) -> None:
     fake = FakeImmich()
     asset = fake.add_asset('a.jpg', b'a', isFavorite=True)
-    product, again = Product(), Product()
+    product, again = Product('immich'), Product('immich')
     assert go(tmp_path, fake, product) == 0
     fake.assets[asset]['isFavorite'] = False
     assert go(tmp_path, fake, again) == 0
@@ -376,7 +334,7 @@ def test_an_album_of_1200_photos_is_read_through_every_page_and_sent_in_batches_
         fake.assets[asset_id]['fileCreatedAt'] = f'2020-01-01T00:{i // 60:02d}:{i % 60:02d}.000Z'
     big = fake.add_album('Big', ids)
     fake.add_album('Small', ids[:5], description='five of them')
-    product = Product()
+    product = Product('immich')
     assert go(tmp_path, fake, product) == 0
     searches = [c for c in fake.calls if c[1].endswith('/search/metadata')]
     big_pages = [
@@ -402,7 +360,7 @@ def test_a_cursor_the_server_repeats_stops_the_run_instead_of_looping(
         fake.add_asset(f'n{i}.jpg', f'b{i}'.encode())
     fake.repeat_cursor = True
     monkeypatch.setattr(immich, 'PAGE_SIZE', 1)
-    assert go(tmp_path, fake, Product()) == immich.EXIT_FAILED
+    assert go(tmp_path, fake, Product('immich')) == immich.EXIT_FAILED
 
 
 # ------------------------------------------------------------------ the key
@@ -414,7 +372,7 @@ def test_the_key_goes_in_a_header_only_and_is_never_printed(
     fake = FakeImmich()
     fake.add_asset('a.jpg', b'a')
     report = tmp_path / 'report.json'
-    assert go(tmp_path, fake, Product(), '--report', str(report)) == 0
+    assert go(tmp_path, fake, Product('immich'), '--report', str(report)) == 0
     assert fake.calls
     assert not any(SENTINEL in str(c) for c in fake.calls)
     out = capsys.readouterr()
@@ -428,7 +386,7 @@ def test_a_refused_key_stops_before_anything_with_a_message_that_does_not_hold_i
     fake.add_asset('a.jpg', b'a')
     key_file = tmp_path / 'wrong'
     key_file.write_text('another-key')
-    product = Product()
+    product = Product('immich')
     argv = args(tmp_path)
     argv[argv.index('--key-file') + 1] = str(key_file)
     code = immich.run(argv, api_factory=product.factory, transport=fake.transport())
@@ -454,7 +412,7 @@ def test_an_empty_or_missing_key_file_is_refused(tmp_path: Path) -> None:
                 '--landing',
                 str(tmp_path),
             ],
-            api_factory=Product().factory,
+            api_factory=Product('immich').factory,
             transport=FakeImmich().transport(),
         )
         assert code == immich.EXIT_PRECONDITION
@@ -468,7 +426,7 @@ def test_a_server_of_another_release_line_is_refused_with_its_version(
 ) -> None:
     fake = FakeImmich(version='v2.7.1')
     fake.add_asset('a.jpg', b'a')
-    product = Product()
+    product = Product('immich')
     assert go(tmp_path, fake, product) == immich.EXIT_PRECONDITION
     assert 'v2.7.1' in capsys.readouterr().err
     assert (product.ingested, product.batches) == ([], [])
@@ -478,7 +436,7 @@ def test_a_server_of_another_release_line_is_refused_with_its_version(
 def test_a_patch_release_of_the_pinned_line_is_accepted(tmp_path: Path) -> None:
     fake = FakeImmich(version='v3.4.9')
     fake.add_asset('a.jpg', b'a')
-    assert go(tmp_path, fake, Product()) == 0
+    assert go(tmp_path, fake, Product('immich')) == 0
 
 
 def test_a_busy_server_is_asked_again_and_an_answer_that_never_comes_ends_the_run(
@@ -487,9 +445,9 @@ def test_a_busy_server_is_asked_again_and_an_answer_that_never_comes_ends_the_ru
     fake = FakeImmich()
     fake.add_asset('a.jpg', b'a')
     fake.fail_next = [503, 502]
-    assert go(tmp_path, fake, Product()) == 0
+    assert go(tmp_path, fake, Product('immich')) == 0
     fake.fail_next = [503] * 10
-    assert go(tmp_path, fake, Product()) == immich.EXIT_PRECONDITION
+    assert go(tmp_path, fake, Product('immich')) == immich.EXIT_PRECONDITION
 
 
 def test_only_visible_photos_are_asked_for_and_the_rest_is_counted_not_sent(tmp_path: Path) -> None:
@@ -502,7 +460,7 @@ def test_only_visible_photos_are_asked_for_and_the_rest_is_counted_not_sent(tmp_
     fake.add_asset('gone.jpg', b'gone', isTrashed=True)
     fake.add_asset('off.jpg', b'off', isOffline=True)
     fake.add_asset('live.jpg', b'live', livePhotoVideoId='x')
-    product = Product()
+    product = Product('immich')
     report = tmp_path / 'r.json'
     assert go(tmp_path, fake, product, '--report', str(report)) == 0
     names = sorted(fake.assets[i['source_ref']]['originalFileName'] for i in product.sent)
@@ -601,20 +559,20 @@ def test_a_position_needs_both_numbers_and_a_description_is_trimmed() -> None:
 # ------------------------------------------------------------------ where the files come from
 
 
-def test_an_asset_of_an_external_library_is_ingested_from_where_the_api_sees_it_and_not_downloaded(
+def test_an_asset_of_an_external_library_is_read_where_this_machine_sees_it_and_not_downloaded(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / 'api' / 'trips').mkdir(parents=True)
-    (tmp_path / 'api' / 'trips' / 'a.jpg').write_bytes(b'external bytes')
+    (tmp_path / 'here' / 'trips').mkdir(parents=True)
+    (tmp_path / 'here' / 'trips' / 'a.jpg').write_bytes(b'external bytes')
     fake = FakeImmich()
     fake.add_asset(
         'a.jpg', b'external bytes', libraryId=NIL + '1', originalPath='/mnt/photos/trips/a.jpg'
     )
     fake.add_asset('b.jpg', b'uploaded bytes')  # an upload is still downloaded
-    product = Product()
-    code = go(tmp_path, fake, product, '--external-path', f'/mnt/photos={tmp_path / "api"}')
+    product = Product('immich')
+    code = go(tmp_path, fake, product, '--external-path', f'/mnt/photos={tmp_path / "here"}')
     assert code == 0
-    assert str(tmp_path / 'api' / 'trips' / 'a.jpg') in product.ingested
+    assert sorted(product.uploaded_bytes.values()) == [b'external bytes', b'uploaded bytes']
     assert fake.originals == 1
     assert len(product.sent) == 2
 
@@ -622,7 +580,7 @@ def test_an_asset_of_an_external_library_is_ingested_from_where_the_api_sees_it_
 def test_an_external_path_that_climbs_out_of_the_folder_is_refused(tmp_path: Path) -> None:
     fake = FakeImmich()
     fake.add_asset('a.jpg', b'a', libraryId=NIL + '1', originalPath='/mnt/photos/../../etc/passwd')
-    product = Product()
+    product = Product('immich')
     code = go(tmp_path, fake, product, '--external-path', f'/mnt/photos={tmp_path}')
     assert code == immich.EXIT_FAILED
     assert (product.ingested, fake.originals) == ([], 0)
@@ -633,21 +591,20 @@ def test_the_files_land_in_a_folder_named_by_id_and_a_name_with_a_slash_keeps_it
 ) -> None:
     fake = FakeImmich()
     asset = fake.add_asset('IMG 1/../x.jpg', b'a')
-    product = Product()
+    product = Product('immich')
     assert go(tmp_path, fake, product) == 0
     written = list((tmp_path / 'landing').rglob('*.jpg'))
     assert len(written) == 1
     assert written[0].parent.name == asset[:2]
     assert written[0].name == f'{asset}_x.jpg'
-    assert product.ingested == [str(written[0])]
+    assert product.ingested == [f'immich/{asset}/x.jpg']  # the extension rides in the identifier
+    assert product.uploaded_bytes[f'immich/{asset}/x.jpg'] == b'a'
 
 
-def test_the_api_reads_the_landing_folder_where_it_is_mounted() -> None:
-    place = immich.Placement(Path('/here/landing'), Path('/mounted/landing'), None)
-    mine, theirs = place.landed({'id': 'ab12', 'originalFileName': 'x.jpg'})
-    assert (mine, theirs) == (
-        Path('/here/landing/ab/ab12_x.jpg'),
-        Path('/mounted/landing/ab/ab12_x.jpg'),
+def test_the_landing_folder_holds_each_download_under_its_id() -> None:
+    place = immich.Placement(Path('/here/landing'), None)
+    assert place.landed({'id': 'ab12', 'originalFileName': 'x.jpg'}) == Path(
+        '/here/landing/ab/ab12_x.jpg'
     )
 
 
@@ -658,7 +615,7 @@ def test_a_download_that_does_not_match_its_checksum_is_removed_and_reported(
     bad = fake.add_asset('bad.jpg', b'bad')
     fake.add_asset('good.jpg', b'good')
     fake.corrupt.add(bad)
-    product = Product()
+    product = Product('immich')
     report = tmp_path / 'r.json'
     assert go(tmp_path, fake, product, '--report', str(report)) == immich.EXIT_FAILED
     assert [fake.assets[i['source_ref']]['originalFileName'] for i in product.sent] == ['good.jpg']
@@ -672,7 +629,7 @@ def test_a_download_that_does_not_match_its_checksum_is_removed_and_reported(
 def test_a_dry_run_lists_and_counts_and_changes_nothing(tmp_path: Path) -> None:
     fake = FakeImmich()
     fake.add_asset('a.jpg', b'a')
-    product = Product()
+    product = Product('immich')
     report = tmp_path / 'r.json'
     assert go(tmp_path, fake, product, '--dry-run', '--report', str(report)) == 0
     assert (product.ingested, product.batches, fake.originals) == ([], [], 0)
@@ -680,10 +637,18 @@ def test_a_dry_run_lists_and_counts_and_changes_nothing(tmp_path: Path) -> None:
     assert json.loads(report.read_text())['counts']['photos that would be imported'] == 1
 
 
+def test_a_product_that_takes_no_uploads_stops_the_run_before_any_download(tmp_path: Path) -> None:
+    fake = FakeImmich()
+    fake.add_asset('a.jpg', b'a')
+    product = Product('immich', max_images=0)
+    assert go(tmp_path, fake, product) == immich.EXIT_PRECONDITION
+    assert fake.originals == 0
+
+
 def test_a_batch_call_that_fails_stops_the_run_with_exit_1(tmp_path: Path) -> None:
     fake = FakeImmich()
     fake.add_asset('a.jpg', b'a')
-    product = Product()
+    product = Product('immich')
     product.fail_batches = True
     assert go(tmp_path, fake, product) == immich.EXIT_FAILED
 
@@ -708,7 +673,7 @@ def test_a_bad_option_is_refused_before_any_call(tmp_path: Path, bad: list[str |
     else:
         argv += [str(b) for b in bad]
     assert (
-        immich.run(argv, api_factory=Product().factory, transport=fake.transport())
+        immich.run(argv, api_factory=Product('immich').factory, transport=fake.transport())
         == immich.EXIT_BAD_OPTION
     )
     assert fake.calls == []

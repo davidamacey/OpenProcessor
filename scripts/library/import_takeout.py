@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bring a Google Photos Takeout into a library: the dates, albums, favourites, descriptions and places.
 
-Runs outside the product (Google's format changes), against the product's own routes: each photo goes in
-through ``POST /ingest/image``, then the details go in batches to ``POST .../library/imports/takeout/batch``.
+Runs outside the product (Google's format changes), against the product's own routes: the photos go in
+through ``POST /ingest/upload`` (bytes, in batches, from any machine), then the details go in batches to
+``POST .../library/imports/takeout/batch``.
 Running it again changes nothing; a field you changed in the product since is kept.
 
     python -m scripts.library.import_takeout --project holiday --folder /data/takeout/Takeout
@@ -10,9 +11,9 @@ Running it again changes nothing; a field you changed in the product since is ke
         --unpack-to /data/takeout-unpacked          # several archives, unpacked into one tree first
     python -m scripts.library.import_takeout --project holiday --folder ... --dry-run   # pair and report only
 
-``--folder`` is the unpacked export (``Takeout`` or the ``Google Photos`` folder inside it). ``--api-folder`` is
-the same folder as the API container sees it (default: the same path). The folder must be readable by the
-API: mount it, or copy the export where the product's source folders are.
+``--folder`` is the unpacked export (``Takeout`` or the ``Google Photos`` folder inside it); the script reads the
+files and uploads them, so the folder need not be visible to the API. A photo that sits in several album folders
+is read once and uploaded once.
 
 What it reads (research note RN9c, docs/research/import_takeout_immich.md): ``photoTakenTime`` (never
 ``creationTime``), ``geoDataExif`` then ``geoData``, ``description``, ``favorited``, ``archived`` (when stated, true or false), ``trashed``
@@ -52,8 +53,6 @@ from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-    from scripts.bench._eval_api import Api
-
 SOURCE = 'takeout'
 INGEST_SOURCE = 'takeout-import'
 DEFAULT_YEAR_PATTERN = r'^Photos from \d{4}$'
@@ -77,6 +76,7 @@ class Copy:
     folder: str
     album: str | None
     """The album folder's name, or ``None`` for a year or plain folder."""
+    path: Path | None = None
     sidecar: dict[str, Any] | None = None
     rule: str | None = None
     image_id: str | None = None
@@ -339,17 +339,10 @@ def build_items(
 
 
 def collect(
-    api: Api | None,
-    root: Path,
-    base: Path,
-    api_folder: Path,
-    year: re.Pattern[str],
-    report: common.Report,
+    api: common.ImportApi | None, root: Path, year: re.Pattern[str], report: common.Report
 ) -> tuple[dict[str, Photo], dict[str, str]]:
-    """Pair every file, ingest it (unless ``api`` is None: a dry run) and group the copies by content.
-
-    ``base`` is the folder the person named and ``api_folder`` the same folder as the API sees it."""
-    photos: dict[str, Photo] = {}
+    """Pair every file, upload them (unless ``api`` is None: a dry run) and group the copies by content."""
+    copies: list[Copy] = []
     albums: dict[str, str] = {}
     for folder, album, medias, jsons in walk(root, year, report):
         if album is not None:
@@ -358,19 +351,31 @@ def collect(
         for media in medias:
             body, rule = answers[media]
             report.count('photo files')
-            copy = Copy(
-                f'{folder.name}/{media}', folder.name, folder.name if album else None, body, rule
+            copies.append(
+                Copy(
+                    f'{folder.name}/{media}',
+                    folder.name,
+                    folder.name if album else None,
+                    folder / media,
+                    body,
+                    rule,
+                )
             )
-            if api is None:
-                photos.setdefault(copy.relpath, Photo(copy.relpath)).copies.append(copy)
-                continue
-            where = str(api_folder / (folder / media).relative_to(base))
-            image_id, why = common.ingest_file(api, where, INGEST_SOURCE)
-            if image_id is None:
-                report.count('ingest failed')
-                report.note('ingest failed', f'{copy.relpath}: {why}')
-                continue
-            photos.setdefault(image_id, Photo(image_id)).copies.append(copy)
+    photos: dict[str, Photo] = {}
+    outcomes = (
+        {}
+        if api is None
+        else common.ingest_files(
+            api, [(c.relpath, c.path) for c in copies if c.path], INGEST_SOURCE
+        )
+    )
+    for copy in copies:
+        image_id, why = outcomes.get(copy.relpath, (copy.relpath, None))
+        if image_id is None:
+            report.count('ingest failed')
+            report.note('ingest failed', f'{copy.relpath}: {why}')
+            continue
+        photos.setdefault(image_id, Photo(image_id)).copies.append(copy)
     report.count('photos (distinct content)', len(photos))
     return photos, albums
 
@@ -387,7 +392,6 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_UNPACKED_BYTES / 10**9,
         help='the most --zips may unpack to',
     )
-    parser.add_argument('--api-folder', type=Path, help='the same folder as the API sees it')
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
     parser.add_argument(
         '--year-pattern', default=DEFAULT_YEAR_PATTERN, help='folders that are years, not albums'
@@ -401,7 +405,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def run(
-    argv: list[str] | None = None, *, api_factory: Callable[[str, str, float], Api] | None = None
+    argv: list[str] | None = None,
+    *,
+    api_factory: Callable[[str, str, float], common.ImportApi] | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     report = common.Report()
@@ -425,11 +431,14 @@ def run(
             'Takeout holds several folders and none is Google Photos: pass --folder it',
             EXIT_PRECONDITION,
         )
-    api: Api | None = None
+    api: common.ImportApi | None = None
     if not args.dry_run:
         make = api_factory or HttpApi
         api = make(args.api_base, args.project, args.timeout)
-    photos, albums = collect(api, root, folder, args.api_folder or folder, year, report)
+    try:
+        photos, albums = collect(api, root, year, report)
+    except common.UploadError as exc:
+        return common.fail(str(exc), EXIT_PRECONDITION)
     items = build_items(photos, albums, report)
     sent = True
     if api is not None:

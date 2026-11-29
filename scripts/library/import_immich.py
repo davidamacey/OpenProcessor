@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bring an Immich library into a library project: the dates, albums, favourites, descriptions and places.
 
-Runs outside the product (Immich's API changes with its releases), against the product's own routes: each
-photo goes in through ``POST /ingest/image``, then the details go in batches to
+Runs outside the product (Immich's API changes with its releases), against the product's own routes: the
+photos go in through ``POST /ingest/upload`` (bytes, in batches, from any machine), then the details go in
+batches to
 ``POST .../library/imports/immich/batch``. Running it again changes nothing; a field you changed in the
 product since is kept.
 
@@ -16,9 +17,9 @@ The key is an Immich API key (Account settings, API keys) with the permissions `
 ``x-api-key`` header, and never printed, logged or put in a URL. Nothing is written to Immich.
 
 Each original comes from one of two places. A photo of an external library, when ``--external-path
-IMMICH_PREFIX=API_PREFIX`` maps its path, is ingested where the API sees it (nothing is copied). Every other
-photo is downloaded into ``--landing`` (``--api-landing`` is the same folder as the API sees it; default the
-same path), checked against Immich's SHA-1, and ingested from there.
+IMMICH_PREFIX=LOCAL_PREFIX`` maps its path to where this machine sees it, is read from there. Every other
+photo is downloaded into ``--landing`` and checked against Immich's SHA-1. Either way the file is uploaded to
+the product (the landing folder is only a cache: a second run does not download again).
 
 What it reads (research note RN9c, docs/research/import_takeout_immich.md; Immich v3.4.2 OpenAPI file):
 ``localDateTime`` with the zone Immich holds, ``exifInfo`` latitude, longitude and description, ``isFavorite``,
@@ -59,8 +60,6 @@ from src.domain.import_fields import ZONE_MAX_MINUTES, ZONE_MIN_MINUTES, ZONE_ST
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-
-    from scripts.bench._eval_api import Api
 
 SOURCE = 'immich'
 INGEST_SOURCE = 'immich-import'
@@ -303,11 +302,10 @@ class Placement:
     """How an original reaches the product: mapped in place (external library) or downloaded and landed."""
 
     landing: Path | None
-    api_landing: Path | None
     external: tuple[str, str] | None
 
-    def external_path(self, asset: dict[str, Any]) -> str | None:
-        """Where the API sees an external-library asset, or ``None`` when the asset is not mapped."""
+    def external_path(self, asset: dict[str, Any]) -> Path | None:
+        """Where this machine sees an external-library asset, or ``None`` when the asset is not mapped."""
         if self.external is None or not asset.get('libraryId'):
             return None
         source, target = self.external
@@ -319,29 +317,29 @@ class Placement:
         if '..' in rest.parts:
             msg = 'its path climbs out of the mapped folder'
             raise SkipError(NOT_READ, msg)
-        return str(PurePosixPath(target) / rest)
+        return Path(target) / rest
 
-    def landed(self, asset: dict[str, Any]) -> tuple[Path, Path]:
-        """``(where this script writes, where the API reads)`` the asset's download."""
-        if self.landing is None or self.api_landing is None:
+    def landed(self, asset: dict[str, Any]) -> Path:
+        """Where this script writes the asset's download."""
+        if self.landing is None:
             msg = 'it is not in a mapped external folder and no --landing folder was given'
             raise SkipError(NOT_READ, msg)
         name = SAFE_NAME.sub('_', PurePosixPath(str(asset.get('originalFileName', ''))).name)
         relative = Path(str(asset['id'])[:2]) / f'{asset["id"]}_{name.strip("._") or "original"}'
-        return self.landing / relative, self.api_landing / relative
+        return self.landing / relative
 
 
-def obtain(immich: Immich, asset: dict[str, Any], place: Placement, report: common.Report) -> str:
-    """The path the API can read the asset's original at; downloads (and checks) it when needed."""
+def obtain(immich: Immich, asset: dict[str, Any], place: Placement, report: common.Report) -> Path:
+    """The local file holding the asset's original; downloads (and checks) it when needed."""
     mapped = place.external_path(asset)
     if mapped is not None:
         report.count('photos read in place (external library)')
         return mapped
-    local, seen_by_api = place.landed(asset)
+    local = place.landed(asset)
     size = (asset.get('exifInfo') or {}).get('fileSizeInByte')
     if local.is_file() and size is not None and local.stat().st_size == size:
         report.count('photos already downloaded')
-        return str(seen_by_api)
+        return local
     local.parent.mkdir(parents=True, exist_ok=True)
     try:
         digest = immich.download(f'/assets/{asset["id"]}/original', local, edited='false')
@@ -352,7 +350,13 @@ def obtain(immich: Immich, asset: dict[str, Any], place: Placement, report: comm
         msg = 'the download does not match the checksum Immich holds'
         raise SkipError(DOWNLOAD_FAILED, msg)
     report.count('photos downloaded')
-    return str(seen_by_api)
+    return local
+
+
+def identifier(asset: dict[str, Any]) -> str:
+    """The client identifier the product records for the asset's upload (its extension rides in the name)."""
+    name = SAFE_NAME.sub('_', PurePosixPath(str(asset.get('originalFileName', ''))).name)
+    return f'immich/{asset["id"]}/{name.strip("._") or "original"}'
 
 
 # --- the run ------------------------------------------------------------------------------------
@@ -364,7 +368,7 @@ class Importer:
     def __init__(
         self,
         immich: Immich,
-        api: Api | None,
+        api: common.ImportApi | None,
         place: Placement,
         report: common.Report,
         pause: float,
@@ -418,25 +422,44 @@ class Importer:
             self.report.count('live photos (motion half not imported)')
         return True
 
-    def photo_item(self, asset: dict[str, Any], refs: list[str]) -> dict[str, Any] | None:
-        """One asset ingested and turned into an item; ``None`` when it could not come in (counted)."""
-        asset_id = str(asset['id'])
-        try:
-            where = obtain(self.immich, asset, self.place, self.report)
-        except SkipError as exc:
-            self.report.count(exc.kind)
-            self.report.note(exc.kind, f'{asset_id} {asset.get("originalFileName", "")}: {exc}')
-            return None
+    def _fetched(self, assets: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Path]]:
+        """Each asset with its local original; one that cannot be had is counted and left out."""
+        have: list[tuple[dict[str, Any], Path]] = []
+        for asset in assets:
+            try:
+                have.append((asset, obtain(self.immich, asset, self.place, self.report)))
+            except SkipError as exc:
+                self.report.count(exc.kind)
+                self.report.note(
+                    exc.kind, f'{asset["id"]} {asset.get("originalFileName", "")}: {exc}'
+                )
+        return have
+
+    def photo_items(
+        self, assets: list[dict[str, Any]], member_of: dict[str, list[str]]
+    ) -> list[dict[str, Any]]:
+        """The page's assets uploaded and turned into items; one the product refused is counted."""
         assert self.api is not None
-        image_id, why = common.ingest_file(self.api, where, INGEST_SOURCE)
-        if image_id is None:
-            self.report.count('ingest failed')
-            self.report.note('ingest failed', f'{asset_id}: {why}')
-            return None
-        item: dict[str, Any] = {'source_ref': asset_id, 'image_id': image_id, **item_fields(asset)}
-        if refs:
-            item['albums'] = sorted(refs)
-        return item
+        have = self._fetched(assets)
+        outcomes = common.ingest_files(
+            self.api, [(identifier(a), path) for a, path in have], INGEST_SOURCE
+        )
+        items: list[dict[str, Any]] = []
+        for asset, _path in have:
+            image_id, why = outcomes[identifier(asset)]
+            if image_id is None:
+                self.report.count('ingest failed')
+                self.report.note('ingest failed', f'{asset["id"]}: {why}')
+                continue
+            item: dict[str, Any] = {
+                'source_ref': str(asset['id']),
+                'image_id': image_id,
+                **item_fields(asset),
+            }
+            if refs := member_of.get(str(asset['id'])):
+                item['albums'] = sorted(refs)
+            items.append(item)
+        return items
 
     def photos(self, member_of: dict[str, list[str]]) -> bool:
         """Every visible asset, page by page; ``False`` when a batch call failed."""
@@ -452,11 +475,7 @@ class Importer:
             if self.api is None:
                 self.report.count('photos that would be imported', len(kept))
                 continue
-            items = [
-                item
-                for a in kept
-                if (item := self.photo_item(a, member_of.get(str(a['id']), []))) is not None
-            ]
+            items = self.photo_items(kept, member_of)
             print(f'page {number}: {len(page)} assets, {len(items)} ready', file=sys.stderr)
             if not self.send(SOURCE, items):
                 return False
@@ -477,7 +496,6 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument('--url', required=True, help='the Immich address, e.g. http://immich:2283')
     parser.add_argument('--key-file', type=Path, required=True, help='a file holding the API key')
     parser.add_argument('--landing', type=Path, help='a folder for the downloaded originals')
-    parser.add_argument('--api-landing', type=Path, help='the same folder as the API sees it')
     parser.add_argument(
         '--external-path',
         metavar='IMMICH_PREFIX=API_PREFIX',
@@ -505,7 +523,7 @@ def _immich_url(text: str) -> str | None:
 def run(
     argv: list[str] | None = None,
     *,
-    api_factory: Callable[[str, str, float], Api] | None = None,
+    api_factory: Callable[[str, str, float], common.ImportApi] | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
@@ -515,28 +533,32 @@ def run(
         return common.fail('--url must be an http or https address', EXIT_BAD_OPTION)
     if args.external_path and external is None:
         return common.fail(
-            '--external-path is IMMICH_PREFIX=API_PREFIX, both absolute', EXIT_BAD_OPTION
+            '--external-path is IMMICH_PREFIX=LOCAL_PREFIX, both absolute', EXIT_BAD_OPTION
         )
     if args.landing is None and external is None:
         return common.fail(
-            'give --landing (downloads) or --external-path (in place)', EXIT_BAD_OPTION
+            'give --landing (downloads) or --external-path (read in place)', EXIT_BAD_OPTION
         )
     key = read_key(args.key_file)
     if key is None:
         return common.fail(f'the key file {args.key_file} is missing or empty', EXIT_PRECONDITION)
-    place = Placement(args.landing, args.api_landing or args.landing, external)
+    place = Placement(args.landing, external)
     report = common.Report()
     immich = Immich(base, key, args.timeout, transport)
     try:
         immich.check_version(any_version=args.any_version)
-        api: Api | None = (
+        api: common.ImportApi | None = (
             None
             if args.dry_run
             else (api_factory or HttpApi)(args.api_base, args.project, args.timeout)
         )
+        if api is not None:
+            common.upload_limits(
+                api
+            )  # refuse now when the product takes no uploads, not after a download
         importer = Importer(immich, api, place, report, args.pause)
         albums, member_of = importer.album_refs()
-    except ImmichError as exc:
+    except (ImmichError, common.UploadError) as exc:
         return common.fail(str(exc), EXIT_PRECONDITION)
     try:
         sent = importer.send('immich', albums) and importer.photos(member_of)
