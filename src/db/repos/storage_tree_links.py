@@ -63,10 +63,10 @@ STALE_SQL = text(
     'ORDER BY link_path LIMIT :n'
 )
 UPSERT_SQL = text(
+    'WITH held AS (SELECT t.k, t.path FROM unnest(:keys, :paths) AS t(k, path) '
+    'JOIN photos ph ON ph.photo_key = t.k AND ph.project_id = :p ORDER BY t.k FOR KEY SHARE OF ph) '
     'INSERT INTO storage_tree_links (photo_key, project_id, link_path, template_rev) '
-    'SELECT t.k, :p, t.path, :rev FROM unnest(:keys, :paths) AS t(k, path) '
-    'JOIN photos ph ON ph.photo_key = t.k AND ph.project_id = :p '
-    'ORDER BY t.k FOR KEY SHARE OF ph '
+    'SELECT k, :p, path, :rev FROM held '
     'ON CONFLICT (photo_key) DO UPDATE SET link_path = EXCLUDED.link_path, '
     'template_rev = EXCLUDED.template_rev, written_at = now() RETURNING photo_key'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())), bindparam('paths', type_=ARRAY(Text())))
@@ -74,7 +74,8 @@ FORGET_SQL = text(
     'DELETE FROM storage_tree_links WHERE project_id = :p AND link_path = ANY(:paths)'
 ).bindparams(bindparam('paths', type_=ARRAY(Text())))
 PATHS_OF_SQL = text(
-    'SELECT link_path FROM storage_tree_links WHERE photo_key = ANY(:keys) ORDER BY link_path'
+    'SELECT link_path FROM storage_tree_links '
+    'WHERE project_id = :p AND photo_key = ANY(:keys) ORDER BY link_path'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 LINKS_COUNT_SQL = text(
     'SELECT count(*) FROM storage_tree_links WHERE project_id = :p AND template_rev = :rev'
@@ -156,11 +157,13 @@ async def forget(session: AsyncSession, project: uuid.UUID, paths: Sequence[str]
         await session.execute(FORGET_SQL, {'p': project, 'paths': list(paths)})
 
 
-async def paths_of(session: AsyncSession, photo_keys: Sequence[int]) -> list[str]:
+async def paths_of(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[str]:
     """The link paths of the photos (an erasure reads them before the rows go)."""
     if not photo_keys:
         return []
-    rows = await session.execute(PATHS_OF_SQL, {'keys': sorted(set(photo_keys))})
+    rows = await session.execute(PATHS_OF_SQL, {'p': project, 'keys': sorted(set(photo_keys))})
     return [r.link_path for r in rows]
 
 

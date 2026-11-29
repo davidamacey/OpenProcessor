@@ -308,3 +308,19 @@ async def test_a_photo_erased_while_its_link_is_made_leaves_no_link_behind(world
     assert len(world.files) == 1, world.files
     assert done.result is not None
     assert done.result['linked'] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_links_of_erased_photos_are_read_for_the_project_only() -> None:
+    """Audit F11: ``PATHS_OF_SQL`` carries the project predicate and its bound value."""
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    class Session:
+        async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+            sent.append((str(statement), params))
+            return []
+
+    assert await repo.paths_of(Session(), PROJECT, [3, 1]) == []  # type: ignore[arg-type]
+    ((statement, params),) = sent
+    assert 'project_id' in statement
+    assert params['p'] == PROJECT

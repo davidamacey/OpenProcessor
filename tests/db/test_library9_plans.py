@@ -844,6 +844,47 @@ def test_t1_the_next_uploaded_photos_walk_the_project_photo_index_and_probe_by_k
     assert 'Seq Scan on photo_state' not in plan, plan
 
 
+def test_t1_the_links_of_erased_photos_are_read_by_the_key_inside_the_project(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    statement = _named(links.PATHS_OF_SQL).replace('ANY(%(keys)s)', 'ANY(%(keys)s::bigint[])')
+    plan = explain(conn, statement, {**params, 'keys': [2, 4, 6, 8]}, project=params['p'])
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+    assert 'storage_tree_links_pkey' in plan or 'pk_storage_tree_links' in plan, plan
+
+
+def test_t1_the_upsert_locks_the_photos_it_joins_by_their_primary_key(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    statement = _named(links.UPSERT_SQL).replace(
+        'unnest(%(keys)s, %(paths)s)', 'unnest(%(keys)s::bigint[], %(paths)s::text[])'
+    )
+    plan = explain(
+        conn,
+        statement,
+        {**params, 'rev': 1, 'keys': [2, 4], 'paths': ['a', 'b']},
+        project=params['p'],
+    )
+    assert 'LockRows' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_t1_the_last_build_reads_the_project_and_kind_index_newest_first(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.LAST_BUILT_SQL),
+        {**params, 'kind': 'library_storage_tree'},
+        project=params['p'],
+    )
+    assert 'ix_jobs_project_recent' in plan, plan
+    assert 'Seq Scan on jobs' not in plan, plan
+
+
 TOMBSTONES = 20_000
 
 

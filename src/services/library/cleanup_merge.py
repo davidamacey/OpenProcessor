@@ -168,7 +168,9 @@ async def _plans(
         session, [g.group_id for g in candidates], lists.shown.where, lists.shown.params
     )
     members = sorted({k for g in candidates for k in g.members})
-    listed = await repo.keys_kept(session, members, lists.spares.where, lists.spares.params)
+    listed = await repo.keys_kept(
+        session, project, members, lists.spares.where, lists.spares.params
+    )
     marks = await repo.member_marks(session, project, members)
     collections = await repo.member_collections(session, project, members)
     protected = await kept.protected_keys(session, project, members)
@@ -300,11 +302,11 @@ async def _pages(
             else:
                 keyset = None if after is None else (int(after[0]), uuid.UUID(after[1]))
                 rows = await repo.near_copy_groups(
-                    session, run, lists.spares.where, lists.spares.params, keyset, PAGE
+                    session, project, run, lists.spares.where, lists.spares.params, keyset, PAGE
                 )
                 chunk = [lineage for _, lineage in rows]
                 nxt = None if not rows else [rows[-1][0], str(rows[-1][1])]
-            groups = await repo.groups_of_lineages(session, run, chunk)
+            groups = await repo.groups_of_lineages(session, project, run, chunk)
         if not chunk:
             return
         yield groups, nxt
@@ -333,7 +335,7 @@ async def _write_stack(
     subjects = GallerySubjects(planned.keys, tuple(sorted(planned.gains.collections)))
     async with async_session_factory()() as session, project_tx(session, project):
         await lock_gallery(session, project, subjects)
-        if not await repo.lock_group(session, planned.group.group_id):
+        if not await repo.lock_group(session, project, planned.group.group_id):
             return 'locked'
         again = await _plans(session, project, lists, [planned.group])
         if not again:
@@ -413,7 +415,13 @@ async def _too_many(project: uuid.UUID, lists: _Lists, params: dict[str, Any]) -
         return False
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await repo.near_copy_groups(
-            session, lists.run, lists.spares.where, lists.spares.params, None, INLINE_MAX_STACKS + 1
+            session,
+            project,
+            lists.run,
+            lists.spares.where,
+            lists.spares.params,
+            None,
+            INLINE_MAX_STACKS + 1,
         )
     return len(rows) > INLINE_MAX_STACKS
 

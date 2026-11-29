@@ -345,6 +345,39 @@ async def test_the_undo_of_an_abandoned_inline_merge_closes_it_and_runs_as_the_j
     assert answer.job_id is not None
 
 
+class _Sent:
+    """A session that records each statement and the values bound to it, and answers no row."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
+        self.sent.append((str(statement), dict(params or {})))
+        return self
+
+    def first(self) -> None:
+        return None
+
+    def __iter__(self) -> Any:
+        return iter(())
+
+
+@pytest.mark.asyncio
+async def test_every_merge_read_names_the_project_and_does_not_rely_on_row_security_alone() -> None:
+    """Audit F11: the predicate and the bound project of each statement (row-level security stays on top)."""
+    project, run, group = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    session = _Sent()
+    where = ['s.trashed_at IS NULL']
+    await merge.repo.near_copy_groups(session, project, run, where, {}, None, 10)  # type: ignore[arg-type]
+    await merge.repo.groups_of_lineages(session, project, run, [uuid.uuid4()])  # type: ignore[arg-type]
+    await merge.repo.lock_group(session, project, group)  # type: ignore[arg-type]
+    await merge.repo.keys_kept(session, project, [1, 2], where, {})  # type: ignore[arg-type]
+    assert len(session.sent) == 4
+    for statement, params in session.sent:
+        assert 'project_id' in statement, statement
+        assert project in params.values(), params
+
+
 # --- database tests (pending the wave run) --------------------------------------------------
 
 
