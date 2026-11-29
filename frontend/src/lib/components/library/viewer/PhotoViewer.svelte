@@ -7,7 +7,7 @@
    * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
    * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture.
    */
-  import { tick, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { displayPath } from '$components/library/bundles/bundleView';
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
@@ -16,6 +16,7 @@
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
+  import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
   import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
@@ -27,6 +28,7 @@
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
+  import { getLibrarySettings } from '$lib/api_librarySettings';
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
@@ -75,6 +77,26 @@
     const opener = narrow.current ? 'viewer-more' : 'viewer-draw-face';
     document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
   }
+  // The look-up button is the library's to offer: it is absent until the settings say so.
+  let lookupAvailable = $state(false);
+  let lookingUp = $state(false);
+  onMount(() => {
+    const ctrl = new AbortController();
+    getLibrarySettings(ctrl.signal).then(
+      (s) => (lookupAvailable = s.lookup_available),
+      () => {},
+    );
+    return () => ctrl.abort();
+  });
+
+  /** Closes the look-up panel; focus goes back to what opened it: the toolbar's button, or the
+   *  More menu that holds it on a phone. */
+  async function stopLookUp(): Promise<void> {
+    lookingUp = false;
+    await tick();
+    const opener = narrow.current ? 'viewer-more' : 'viewer-lookup';
+    document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
+  }
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? infoBeside.current);
 
@@ -113,6 +135,7 @@
     showText = false;
     drawing = false;
     drawn = null;
+    lookingUp = false;
     showOriginal = false;
     loaded = false;
     panoramaFailed = false;
@@ -160,8 +183,18 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    // The text, face and zoom buttons of the toolbar are hidden below md: the menu holds them.
-    // None of them acts on a sphere.
+    // The look-up, text, face and zoom buttons of the toolbar are hidden below md: the menu holds
+    // them. The look-up asks about the whole picture, so a sphere has it; the rest act on a flat one.
+    ...(narrow.current && lookupAvailable
+      ? [
+          {
+            id: 'look-up',
+            label: 'What is this?',
+            icon: 'look-up' as const,
+            onselect: () => (lookingUp = true),
+          },
+        ]
+      : []),
     ...(narrow.current && !sphere
       ? [
           {
@@ -384,6 +417,19 @@
         onclick={() => (showText = !showText)}
       />
     {/if}
+    {#if lookupAvailable}
+      <Button
+        variant="ghost"
+        icon="look-up"
+        aria-label="What is this?"
+        aria-pressed={lookingUp}
+        title={noPhoto ?? 'Ask what this photo shows'}
+        class="max-md:hidden {BAR} {lookingUp ? 'text-info-text' : ''}"
+        disabled={!detail}
+        data-testid="viewer-lookup"
+        onclick={() => (lookingUp = true)}
+      />
+    {/if}
     {#if info}
       <Button
         variant="ghost"
@@ -595,6 +641,10 @@
       showFaces = true;
     }}
   />
+{/if}
+
+{#if lookingUp && detail}
+  <LookUpPanel imageId={detail.image_id} onclose={() => void stopLookUp()} />
 {/if}
 
 {#if info && infoShown && !infoBeside.current}

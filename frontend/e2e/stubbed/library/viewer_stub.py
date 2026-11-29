@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 # The UX audit loads this module as `library.viewer_stub`; its sibling is imported by plain name,
 # as pytest does for the tests of this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fixtures.wire import project, projects_response
+from fixtures.wire import library_model, project, projects_response
 from harness.constants import API_PREFIX
 from stub_data import (
     LIBRARY_PREFIX,
@@ -488,6 +488,8 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
         return {'bucket': key, 'index': index}
 
     stub.on('GET', r'/library/timeline/locate$', locate)
+    # The viewer reads the settings once for its look-up button; a library starts without one.
+    stub.on('GET', r'/library/settings$', lambda _r, _m: library_model('LibrarySettings'))
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
     stub.on('GET', r'/library/photos/by_content/([^/]+)$', by_content)
     stub.on('GET', r'/library/photos/([^/]+)/neighbours$', neighbours)

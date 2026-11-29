@@ -100,6 +100,7 @@ const SCANNED_FILES = [
   'lib/api_libraryRunning.ts',
   'lib/api_libraryTidy.ts',
   'lib/api_libraryViewer.ts',
+  'lib/api_libraryLookup.ts',
   'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
@@ -635,7 +636,10 @@ const FRONT_ROUTES = new Set<string>(
  *  PENDING filter families. A call is excused only when its `METHOD path` (as the scanner resolves
  *  it) is listed. A listed route that now exists in the OpenAPI snapshot fails: the backend lane
  *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
-const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [];
+const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
+  { route: 'POST /library/photos/*/lookup', lane: 'L-J2', chapter: 10 },
+  { route: 'GET /library/photos/*/lookup/*', lane: 'L-J2', chapter: 10 },
+];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();
 
