@@ -9,12 +9,12 @@ agreed place, then the spares go to the trash; every claim carries the operation
 library's undo (``undo_gallery_operation``) withdraws exactly what the merge wrote and nothing a
 person wrote later. It never calls keep-top: it carries what keep-top would drop.
 
-A stack is skipped whole, with its reason, when a member is in a trained model's set, in the frozen
-test holdout, when a spare holds a person's pick, or when another transaction holds it. The model
-check reads the project's own models in the project transaction (``kept.protected_keys``, which
-filters ``Model.project_id``); copies of the same photos in other projects are gated once per page
-through ``kept.kept_preview`` (a deployment-wide read in its own transaction) and refined per stack
-only when that page holds any. Each stack is one transaction: the gallery locks of the plan's
+A stack is skipped whole, with its reason, when two members are an edit and its original, a member is
+in a trained model's set, in the frozen test holdout, when a spare holds a person's pick, or when another
+transaction holds it. The model check reads the project's own models in the project transaction
+(``kept.protected_keys``, which filters ``Model.project_id``) and the copies of the same photos in other
+projects through ``kept.kept_elsewhere`` (one set read in its own deployment-wide transaction); both run
+once per page to plan, and again for the stack once its locks are held. Each stack is one transaction: the gallery locks of the plan's
 subjects (entities, then photos), the stack's ``near_dup_groups`` row ``FOR UPDATE SKIP LOCKED``
 (https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE), the plan read again under
 the locks, then one ``write_gallery_chunk``. More than :data:`INLINE_MAX_STACKS` stacks run as job
@@ -60,7 +60,6 @@ from src.schemas.curation.library_tidy import (
     CleanupSkippedStack,
 )
 from src.services.erasure import kept
-from src.services.erasure.runner import CHUNK as PREVIEW_CHUNK, PhotoKeys
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import cleanup, query, timeline
@@ -170,6 +169,7 @@ async def _plans(
     marks = await repo.member_marks(session, project, members)
     collections = await repo.member_collections(session, project, members)
     protected = await kept.protected_keys(session, project, members)
+    protected |= await kept.kept_elsewhere(project, members)
     edited = _groups_with_edits(
         candidates, await edits_repo.candidate_pairs(session, project, members)
     )
@@ -191,25 +191,6 @@ async def _plans(
         )
         plans.append(_Plan(g, view, rules.gains(view.keeper, spares), skip))
     return plans
-
-
-async def _used_elsewhere(project: uuid.UUID, plans: Sequence[_Plan]) -> set[uuid.UUID]:
-    """The groups with a photo whose copy in another project a trained model used."""
-    keys = sorted({k for p in plans if p.skip is None for k in p.keys})
-    if not keys:
-        return set()
-    held = 0
-    for start in range(0, len(keys), PREVIEW_CHUNK):
-        held += (
-            await kept.kept_preview(project, PhotoKeys(tuple(keys[start : start + PREVIEW_CHUNK])))
-        ).n_photos
-    if not held:
-        return set()
-    used = set()
-    for p in plans:
-        if p.skip is None and (await kept.kept_preview(project, PhotoKeys(p.keys))).n_photos:
-            used.add(p.group.group_id)
-    return used
 
 
 @dataclass
@@ -378,11 +359,8 @@ async def _walk(
     async for groups, nxt in _pages(project, lists, params, after):
         async with async_session_factory()() as session, project_tx(session, project):
             plans = await _plans(session, project, lists, groups)
-        elsewhere = await _used_elsewhere(project, plans)
         for planned in plans:
-            reason: Any = planned.skip or (
-                'model_used' if planned.group.group_id in elsewhere else None
-            )
+            reason: Any = planned.skip
             plan = planned
             if reason is None and op is not None:
                 if deadline is not None and time.monotonic() > deadline:

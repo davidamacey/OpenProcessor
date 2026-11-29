@@ -43,6 +43,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     erased_originals,
     erasure as repo,
+    erasure_kept,
     erasure_text,
     privacy_purges,
     storage_tree_links,
@@ -225,7 +226,7 @@ async def _held_elsewhere(
     in place. A copy the erasure keeps whole (``kept.py``) holds the same key, and so does a second
     library on the same root; moving the file would take its original from under it."""
     keys = [k for k in rows.photo_storage_keys if is_quarantinable(k)]
-    held = await repo.source_keys_held(session, keys)
+    held = await erasure_kept.source_keys_held(session, keys)
     if held:
         await erased_originals.mark_refused(
             session,

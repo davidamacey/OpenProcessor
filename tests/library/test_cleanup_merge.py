@@ -434,6 +434,44 @@ async def test_a_stack_a_trained_model_used_is_skipped_whole(
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_a_stack_whose_copy_in_another_project_a_trained_model_saw_is_skipped_whole(
+    world: dict[str, Any],
+) -> None:
+    """The real cross-project path, nothing patched: a workspace holds a combine copy of a spare and a
+    model trained on it."""
+    from _research_seed import make_project
+    from test_training_protection_record import _export, _run_and_model
+
+    lineage = _stack(world, top=1)
+    pg, spare = world['pg'], world['keys'][2]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        workspace = make_project(conn, f'cu-ws-{uuid.uuid4().hex[:8]}')
+    ((slug, image_id),) = _sql(
+        pg,
+        'SELECT pr.slug, ph.image_id FROM photos ph JOIN projects pr ON pr.id = ph.project_id '
+        'WHERE ph.photo_key = %s',
+        spare,
+    )
+    ((copy,),) = _sql(
+        pg,
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) VALUES (%s, %s, %s, 'k/copy.jpg', 1, 1, 1, 1, 'x', 'camera') "
+        'RETURNING photo_key',
+        workspace, image_id, uuid.uuid4().bytes,
+    )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
+        "origin_image_id) VALUES (%s, %s, 'combine', %s, %s)",
+        copy, workspace, slug, image_id,
+    )  # fmt: skip
+    export = await _export(workspace, [copy])
+    await _run_and_model(pg, workspace, export, 'cu_v1')
+    await _skipped(world, lineage, 'model_used')
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_stack_another_transaction_holds_is_skipped_as_locked(
     world: dict[str, Any],
 ) -> None:
