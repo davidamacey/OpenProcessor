@@ -62,14 +62,14 @@
       id: 'validated',
       label: 'Validated',
       title:
-        'Human-validated crops, including any frozen as test holdout (shown as N in test)',
+        'Human-validated objects, including any frozen as test holdout (shown as N in test)',
       numeric: true,
       value: (c) => c.validated_count ?? 0,
     },
     {
       id: 'items',
-      label: 'Items',
-      title: 'Items carrying this class. Not the same as the Total column on Export.',
+      label: 'Objects',
+      title: 'Objects carrying this class. Not the same as the Total column on Export.',
       numeric: true,
       value: (c) => c.count,
     },

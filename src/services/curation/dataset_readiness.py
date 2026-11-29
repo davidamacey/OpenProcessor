@@ -207,9 +207,9 @@ def _audit(f: ReadinessFacts) -> ReadinessCheck:
     if not audited and not pending:
         message, count = 'No accuracy audit yet: how often the detector is right is unknown.', 0
     elif pending:
-        message, count = f'{pending:,} sampled crops are waiting for a label.', pending
+        message, count = f'{pending:,} sampled objects are waiting for a label.', pending
     else:
-        message, count = f'The detector was checked on {audited:,} crops.', audited
+        message, count = f'The detector was checked on {audited:,} objects.', audited
     done = bool(audited) and not pending
     return ReadinessCheck(
         id='accuracy_audit',

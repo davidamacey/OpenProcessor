@@ -19,7 +19,7 @@
   <Modal label="Merge classes" onclose={m.closeMerge}>
     <h3 class="mb-3 text-title font-semibold">Merge classes</h3>
     <p class="mb-3 text-meta text-fg-2">
-      Source class is marked deprecated; all crops + label rows are relabeled to the
+      The source class is marked deprecated, and all of its objects are relabelled to the
       target.
     </p>
 
@@ -64,7 +64,7 @@
             ? 'border-danger/40 bg-danger/10 text-danger-text'
             : 'border-warn/40 bg-warn/10 text-warn-text'}"
         >
-          Will relabel <strong>{m.mergePreview.would_relabel}</strong> crops from
+          Will relabel <strong>{m.mergePreview.would_relabel}</strong> objects from
           <strong>{m.mergeSource.display_name}</strong> to
           <strong>{m.mergeTarget.display_name}</strong>
           {#if m.mergePreview.validations_carried_over > 0}
@@ -74,8 +74,8 @@
             over
           {/if}
           {#if m.mergePreview.holdout_blocking > 0}
-            &middot; <strong>{m.mergePreview.holdout_blocking}</strong> test-holdout crops block
-            this merge
+            &middot; <strong>{m.mergePreview.holdout_blocking}</strong> test-holdout objects
+            block this merge
           {/if}
           {#if m.mergePreview.blocked}
             <div class="mt-1 font-semibold">

@@ -1,5 +1,5 @@
 """The words a person reads are spelt the British way the product already uses ("Favourites",
-"Licence", "labelled"): the files that write served sentences, labels and help carry no "labeled",
+"Licence", "labelled") and name the things they label "objects": the files that write served sentences, labels and help carry no "labeled",
 "unlabeled" or "labeling" in a string a person can read (docstrings and the model prompts are not
 read by a person, and an identifier or a wire key keeps its name)."""
 
@@ -56,5 +56,29 @@ def test_a_served_string_is_spelt_the_british_way(path: str) -> None:
         f'{path}:{line}: {text!r}'
         for line, text in _read_by_a_person(tree)
         if AMERICAN.search(text) and ' ' in text
+    ]
+    assert not found, found
+
+
+#: Modules whose served sentences call the things a person labels "objects" ("crop" is the word for
+#: a cut-out picture, which these sentences are not about).
+SAYS_OBJECTS = (
+    'src/services/training/preflight_checks.py',
+    'src/services/training/promote_gate.py',
+    'src/services/curation/dataset_readiness.py',
+    'src/services/curation/workflow_steps.py',
+    'src/services/curation/review_tabs.py',
+    'src/services/curation/axis_copy.py',
+)
+CROP = re.compile(r'\bcrops?\b', re.IGNORECASE)
+
+
+@pytest.mark.parametrize('path', SAYS_OBJECTS)
+def test_a_served_sentence_says_objects_not_crops(path: str) -> None:
+    tree = ast.parse((ROOT / path).read_text(encoding='utf-8'))
+    found = [
+        f'{path}:{line}: {text!r}'
+        for line, text in _read_by_a_person(tree)
+        if CROP.search(text) and ' ' in text
     ]
     assert not found, found

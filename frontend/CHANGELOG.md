@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Classes (the column, the merge dialog, the new-class proposals and their confirmations) and the cohort descriptions say "objects" instead of "items" and "crops".
 - "Needs labelling" (cohorts) and "No VLM labelling runs for this project" use the product's British spelling.
 - Open vocabulary numbers its targets from 1 ("Target 1: blue widget", not "#0 blue widget"), and a prompt-pack field the editor cannot edit says so without naming its internal kind.
 - The active-config panel, the endpoints table, the local-model table, the embedding space tables and a profile field's default say a thing by its served words (display name, model label, size with its unit, the choice's label) instead of its id.

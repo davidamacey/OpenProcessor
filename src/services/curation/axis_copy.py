@@ -19,8 +19,8 @@ def axis_copy() -> list[dict[str, str]]:
     return [
         {
             'axis': 'score',
-            'label': 'Crop scores',
-            'description': 'Additive per-crop signals (mistakenness, uniqueness, near-dup).',
+            'label': 'Object scores',
+            'description': 'Additive per-object signals (mistakenness, uniqueness, near-dup).',
         },
         {
             'axis': 'sort',
