@@ -230,9 +230,13 @@
                 <td
                   class="px-3 py-1 {col.numeric
                     ? 'text-right tabular-nums'
-                    : ''} {col.full ? 'max-w-64 truncate' : ''} {i === 0 && !stacked
-                    ? PINNED_CELL
-                    : ''} {stacked ? STACK_CELL : ''}"
+                    : ''} {col.full
+                    ? stacked
+                      ? '@4xl:max-w-64 @4xl:truncate'
+                      : 'max-w-64 truncate'
+                    : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
+                    ? STACK_CELL
+                    : ''}"
                   data-label={stacked && !col.acts ? col.label : undefined}
                   title={col.full?.(row)}
                 >

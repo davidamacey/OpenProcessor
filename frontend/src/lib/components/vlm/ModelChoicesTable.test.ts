@@ -105,6 +105,19 @@ describe('ModelChoicesTable', () => {
     expect(cell.className).toContain('text-right');
   });
 
+  it('stacks in a narrow pane: every cell carries its column label', () => {
+    render();
+    const cells = [...row('vlm').querySelectorAll('td')];
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
+      'Choice',
+      'Where it is set',
+      'Current',
+      'Vector size',
+      'Options',
+      'Changing it',
+    ]);
+  });
+
   it('says so when nothing is served', () => {
     render([]);
     expect(target.querySelector('[data-testid="model-choices-empty"]')).not.toBeNull();

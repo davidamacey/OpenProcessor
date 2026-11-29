@@ -149,6 +149,13 @@ describe('DataTable', () => {
     ]);
   });
 
+  it('a stacked table cuts a full-text cell only where it is a table again, never in a stack', () => {
+    const el = mountUi(DataTableHarness, { stack: true });
+    const cell = el.querySelector<HTMLElement>('tbody td:nth-child(4)')!;
+    expect(cell.className).toContain('@4xl:truncate');
+    expect(cell.className.split(/\s+/)).not.toContain('truncate');
+  });
+
   it('a sort header is a finger target on a touch screen', () => {
     const el = mountUi(DataTableHarness);
     for (const b of el.querySelectorAll('thead th button'))
