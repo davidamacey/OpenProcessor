@@ -9387,7 +9387,7 @@
             "items": [
               {
                 "albums": [
-                  "album:Trip to Lisbon"
+                  "Google Photos/Trip to Lisbon"
                 ],
                 "description": "The first pastel de nata",
                 "favourite": true,
@@ -9396,7 +9396,7 @@
                 "longitude": -9.1393,
                 "source_ref": "Google Photos/Trip/IMG_0042.JPG",
                 "subject_kind": "photo",
-                "taken_local": "2019-06-14T18:22:05"
+                "taken_utc": "2019-06-14T17:22:05Z"
               }
             ]
           }
@@ -9425,6 +9425,7 @@
           {
             "kept_person_change": 1,
             "n_items": 3,
+            "no_zone": 0,
             "op_id": "op-7",
             "refusals": [],
             "refused": 0,
@@ -9443,6 +9444,12 @@
           "n_items": {
             "minimum": 0,
             "title": "N Items",
+            "type": "integer"
+          },
+          "no_zone": {
+            "description": "Photos whose time was written with no time zone.",
+            "minimum": 0,
+            "title": "No Zone",
             "type": "integer"
           },
           "op_id": {
@@ -9493,6 +9500,7 @@
           "unchanged",
           "kept_person_change",
           "refused",
+          "no_zone",
           "refusals",
           "op_id",
           "sentence"
@@ -9502,11 +9510,11 @@
       },
       "ImportItem": {
         "additionalProperties": false,
-        "description": "One item of an import batch. A field left null was not in the source and is never compared\nor written.",
+        "description": "One item of an import batch. A field left null was not in the source and is never compared\nor written.\n\nA time comes one of two ways: ``taken_local`` (the wall clock of the photo, no zone, with the\n``offset_minutes`` the source knows, Immich) or ``taken_utc`` (an instant in UTC and no zone, Google\nTakeout): the server turns the instant into the photo's own wall clock by the offset it holds.",
         "examples": [
           {
             "albums": [
-              "album:Trip to Lisbon"
+              "Google Photos/Trip to Lisbon"
             ],
             "description": "The first pastel de nata",
             "favourite": true,
@@ -9515,7 +9523,7 @@
             "longitude": -9.1393,
             "source_ref": "Google Photos/Trip/IMG_0042.JPG",
             "subject_kind": "photo",
-            "taken_local": "2019-06-14T18:22:05"
+            "taken_utc": "2019-06-14T17:22:05Z"
           }
         ],
         "properties": {
@@ -9535,6 +9543,30 @@
             "default": null,
             "description": "Album `source_ref`s.",
             "title": "Albums"
+          },
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Altitude M"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Archived"
           },
           "description": {
             "anyOf": [
@@ -9602,6 +9634,27 @@
             "default": null,
             "title": "Longitude"
           },
+          "offset_minutes": {
+            "anyOf": [
+              {
+                "maximum": 840,
+                "minimum": -720,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The UTC offset of `taken_local`, when known.",
+            "title": "Offset Minutes"
+          },
+          "place_is_estimate": {
+            "default": false,
+            "description": "The source guessed the position (it is not the camera's): it never replaces one the library has.",
+            "title": "Place Is Estimate",
+            "type": "boolean"
+          },
           "source_ref": {
             "description": "The source's own id.",
             "maxLength": 1024,
@@ -9631,6 +9684,19 @@
             "default": null,
             "description": "ISO date-time, no zone.",
             "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO instant in UTC, with `Z`.",
+            "title": "Taken Utc"
           },
           "title": {
             "anyOf": [
@@ -9663,8 +9729,10 @@
             "imported_at": "2026-11-20T09:00:00Z",
             "op_id": "op-7",
             "source_kind": "takeout",
+            "source_label": "Google Takeout",
             "source_ref": "Google Photos/Trip/IMG_0042.JPG",
-            "subject_kind": "photo"
+            "subject_kind": "photo",
+            "subject_label": "Photo"
           }
         ],
         "properties": {
@@ -9713,6 +9781,11 @@
             "title": "Source Kind",
             "type": "string"
           },
+          "source_label": {
+            "description": "Served: the source in words.",
+            "title": "Source Label",
+            "type": "string"
+          },
           "source_ref": {
             "title": "Source Ref",
             "type": "string"
@@ -9725,11 +9798,18 @@
             ],
             "title": "Subject Kind",
             "type": "string"
+          },
+          "subject_label": {
+            "description": "Served: what the item is, in words.",
+            "title": "Subject Label",
+            "type": "string"
           }
         },
         "required": [
           "source_kind",
+          "source_label",
           "subject_kind",
+          "subject_label",
           "source_ref",
           "image_id",
           "album_id",
@@ -9751,8 +9831,10 @@
                 "imported_at": "2026-11-20T09:00:00Z",
                 "op_id": "op-7",
                 "source_kind": "takeout",
+                "source_label": "Google Takeout",
                 "source_ref": "Google Photos/Trip/IMG_0042.JPG",
-                "subject_kind": "photo"
+                "subject_kind": "photo",
+                "subject_label": "Photo"
               }
             ],
             "next_cursor": null,

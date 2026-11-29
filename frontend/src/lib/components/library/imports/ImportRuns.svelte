@@ -17,7 +17,6 @@
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
-  import { sourceLabel, subjectLabel } from './importLabels';
 
   let sentence = $state('');
   const list = new CursorList<ImportedItem>((cursor, signal) =>
@@ -68,10 +67,10 @@
               {item.source_ref}
             </span>
             <span class="block text-meta text-fg-3">
-              {sourceLabel(item.source_kind)}, {formatInstant(item.imported_at)}
+              {item.source_label}, {formatInstant(item.imported_at)}
             </span>
           </span>
-          <Badge>{subjectLabel(item.subject_kind)}</Badge>
+          <Badge>{item.subject_label}</Badge>
         </li>
       {/each}
     </ul>

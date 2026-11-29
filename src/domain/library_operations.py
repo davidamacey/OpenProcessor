@@ -48,9 +48,16 @@ LIBRARY_OPERATION_KINDS = (
     'quarantine_restore',
     'cleanup_merge',
     'face_draw',
+    'library_import',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+LIBRARY_IMPORT = 'library_import'
+"""One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in
+one transaction, undone by the gallery's claim walk and then by forgetting what the batch remembered
+(:func:`src.services.library.imports.forget_batch`), so a run of the same source brings the details in again.
+``params`` hold ``source`` (``takeout`` or ``immich``), ``n_photos`` and ``n_albums``."""
 
 SMART_ALBUM_TAKE_OUT = 'smart_album_take_out'
 """A person's take-out of photos from the album of a calendar entry (``POST {L}/smart_albums/{id}/photos/remove``):
@@ -242,6 +249,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'entity_note': _entity_note,
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
     QUARANTINE_RESTORE: _fixed('Put {photos} back from quarantine'),
+    LIBRARY_IMPORT: _fixed('Brought in the details of {photos} from another library'),
     'cleanup_merge': _cleanup_merge,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane

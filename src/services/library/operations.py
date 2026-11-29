@@ -20,6 +20,7 @@ from src.domain import people_words
 from src.domain.library_operations import (
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
+    LIBRARY_IMPORT,
     LIBRARY_OPERATION_KINDS,
     MEDIA_OPERATION_KINDS,
     OPERATION_SENTENCES,
@@ -39,6 +40,7 @@ from src.services.library import (
     annotations as photo_acts,
     cleanup_merge,
     exclusions,
+    imports,
     media_trash,
     stacks,
 )
@@ -201,6 +203,7 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     if photo_count(row.params) > INLINE_UNDO_MAX:
         return await _undo_as_job(project, key, photo_count(row.params), op_id)
     sentence = await _undo_sentence(project, key, row.kind)
+    await _forget_import(project, key, row.kind)
     try:
         tally = await undo_gallery_operation(project, key)
     except RecordNotFoundError as exc:
@@ -213,6 +216,13 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         job_id=None,
         sentence=sentence,
     )
+
+
+async def _forget_import(project: uuid.UUID, key: uuid.UUID, kind: str) -> None:
+    """An import batch is undone in two steps: what it remembered goes first (see :func:`imports.forget_batch`),
+    then the gallery walk withdraws its claims."""
+    if kind == LIBRARY_IMPORT:
+        await imports.forget_batch(project, key)
 
 
 async def _undo_sentence(project: uuid.UUID, key: uuid.UUID, kind: str) -> str | None:
@@ -233,9 +243,9 @@ async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
     key = uuid.UUID(str(ctx.params['op_id']))
     async with bound_job_project(ctx):
         if ctx.params['action'] == 'undo':
-            sentence = await _undo_sentence(
-                project, key, (await _operation(project, str(key))).kind
-            )
+            kind = (await _operation(project, str(key))).kind
+            sentence = await _undo_sentence(project, key, kind)
+            await _forget_import(project, key, kind)
             tally = await undo_gallery_operation(project, key, ctx=ctx)
             return {
                 'n_photos': tally.withdrawn,

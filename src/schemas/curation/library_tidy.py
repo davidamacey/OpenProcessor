@@ -14,6 +14,7 @@ Pydantic v2 models, one example each (``json_schema_extra``), exported to
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
@@ -384,14 +385,18 @@ class StorageTree(LibraryResponse):
 
 class ImportItem(LibraryWire):
     """One item of an import batch. A field left null was not in the source and is never compared
-    or written."""
+    or written.
+
+    A time comes one of two ways: ``taken_local`` (the wall clock of the photo, no zone, with the
+    ``offset_minutes`` the source knows, Immich) or ``taken_utc`` (an instant in UTC and no zone, Google
+    Takeout): the server turns the instant into the photo's own wall clock by the offset it holds."""
 
     model_config = example(
         subject_kind='photo',
         source_ref='Google Photos/Trip/IMG_0042.JPG',
         image_id=IMAGE_ID,
-        taken_local='2019-06-14T18:22:05',
-        albums=['album:Trip to Lisbon'],
+        taken_utc='2019-06-14T17:22:05Z',
+        albums=['Google Photos/Trip to Lisbon'],
         favourite=True,
         description='The first pastel de nata',
         latitude=38.7223,
@@ -403,13 +408,23 @@ class ImportItem(LibraryWire):
     image_id: str | None = Field(default=None, description='The id the product gave the file.')
     title: str | None = Field(default=None, max_length=200, description='Album title or name.')
     taken_local: str | None = Field(default=None, description='ISO date-time, no zone.')
+    offset_minutes: int | None = Field(
+        default=None, ge=-720, le=840, description='The UTC offset of `taken_local`, when known.'
+    )
+    taken_utc: str | None = Field(default=None, description='ISO instant in UTC, with `Z`.')
     albums: list[str] | None = Field(
         default=None, max_length=200, description='Album `source_ref`s.'
     )
     favourite: bool | None = None
+    archived: bool | None = None
     description: str | None = Field(default=None, max_length=5000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    altitude_m: float | None = None
+    place_is_estimate: bool = Field(
+        default=False,
+        description="The source guessed the position (it is not the camera's): it never replaces one the library has.",
+    )
 
     @model_validator(mode='after')
     def _what_the_subject_needs(self) -> Self:
@@ -419,7 +434,24 @@ class ImportItem(LibraryWire):
             raise ValueError('an album or person item needs title')
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError('give latitude and longitude together')
+        if self.taken_local is not None and self.taken_utc is not None:
+            raise ValueError('give taken_local or taken_utc, not both')
+        if self.offset_minutes is not None and self.taken_local is None:
+            raise ValueError('an offset belongs to taken_local')
+        _check_instant(self.taken_local, aware=False, name='taken_local')
+        _check_instant(self.taken_utc, aware=True, name='taken_utc')
         return self
+
+
+def _check_instant(value: str | None, *, aware: bool, name: str) -> None:
+    if value is None:
+        return
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f'{name} is not an ISO date-time') from exc
+    if (parsed.tzinfo is not None) != aware:
+        raise ValueError(f'{name} {"needs" if aware else "takes no"} a zone')
 
 
 class ImportBatchRequest(LibraryWire):
@@ -439,6 +471,7 @@ class ImportBatchResult(LibraryResponse):
         unchanged=1,
         kept_person_change=1,
         refused=0,
+        no_zone=0,
         refusals=[],
         op_id=OP_ID,
         sentence='1 changed, 1 already up to date, 1 kept your change.',
@@ -451,6 +484,7 @@ class ImportBatchResult(LibraryResponse):
         ge=0, description='Items where a person changed the field since: their change stands.'
     )
     refused: int = Field(ge=0)
+    no_zone: int = Field(ge=0, description='Photos whose time was written with no time zone.')
     refusals: list[str] = Field(description='Served: one sentence per refused item.')
     op_id: str | None = Field(description='The operation (undo it by id); null when none written.')
     sentence: str
@@ -461,7 +495,9 @@ class ImportedItem(LibraryResponse):
 
     model_config = example(
         source_kind='takeout',
+        source_label='Google Takeout',
         subject_kind='photo',
+        subject_label='Photo',
         source_ref='Google Photos/Trip/IMG_0042.JPG',
         image_id=IMAGE_ID,
         album_id=None,
@@ -470,7 +506,9 @@ class ImportedItem(LibraryResponse):
     )
 
     source_kind: ImportSource
+    source_label: str = Field(description='Served: the source in words.')
     subject_kind: ImportSubject
+    subject_label: str = Field(description='Served: what the item is, in words.')
     source_ref: str
     image_id: str | None
     album_id: str | None
