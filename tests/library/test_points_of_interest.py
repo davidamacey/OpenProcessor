@@ -7,6 +7,7 @@ data set version, the install job) are the ``db`` tests at the end of this file,
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gzip
 import hashlib
 import io
@@ -455,6 +456,10 @@ def batch_world(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     async def nothing(*_a: Any, **_k: Any) -> int:
         return 0
 
+    async def loaded_version(_session: Any) -> str:
+        return POINT_VERSION
+
+    monkeypatch.setattr(places.points_repo, 'loaded_version', loaded_version)
     monkeypatch.setattr(places, 'lock_photos', lock)
     monkeypatch.setattr(places, 'record_ledger', nothing)
     monkeypatch.setattr(places_repo, 'positions', positions)
@@ -474,7 +479,7 @@ def test_the_place_batch_asks_for_landmarks_within_100_metres_and_only_under_sto
 ) -> None:
     asyncio.run(
         places.place_batch(
-            None, uuid.uuid4(), [1, 2], policy=policy, analyser_id=9, points_loaded=True
+            None, uuid.uuid4(), [1, 2], policy=policy, analyser_id=9, points_version=POINT_VERSION
         )
     )
     assert batch_world.max_m == asked
@@ -571,7 +576,7 @@ def _batch(w: PeopleWorld, keys: list[int], policy: str, points_version: str | N
             keys,
             policy=policy,
             analyser_id=analyser,
-            points_loaded=points_version is not None,
+            points_version=points_version,
         )
 
     return w.run(go)
@@ -956,8 +961,12 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         await progress('load', 5, 5)
         return {'version': POINT_VERSION, 'loaded': 5, 'opened': 2}
 
+    async def nothing_loaded() -> None:
+        return None
+
     monkeypatch.setattr(points_job.fetch_points, 'main', fetch)
     monkeypatch.setattr(points_job.points_load, 'load', load)
+    monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     return asked
 
 
@@ -994,8 +1003,12 @@ def test_a_refused_download_fails_the_job_with_the_sentence_and_loads_nothing(
         loaded.append(directory)
         return {}
 
+    async def nothing_loaded() -> None:
+        return None
+
     monkeypatch.setattr(points_job.fetch_points, 'main', refused)
     monkeypatch.setattr(points_job.points_load, 'load', load)
+    monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     with pytest.raises(JobFailedError) as raised:
         asyncio.run(points_job.run_points_job(FakeJob({})))  # type: ignore[arg-type]
     assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
@@ -1053,7 +1066,17 @@ def test_a_second_install_while_one_runs_is_refused_with_a_served_sentence(
         started.append({'kind': kind, 'project': project, 'params': params})
         raise RequestRejectedError(409, {'error': 'job_busy', 'active_job_id': 'x'})
 
+    async def nothing_loaded(_session: Any) -> None:
+        return None
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: Any, _reason: str) -> Any:
+        yield None
+
     monkeypatch.setattr(points_job, 'start_job', busy)
+    monkeypatch.setattr(points_job, 'deployment_tx', tx)
+    monkeypatch.setattr(points_job.repo, 'loaded_version', nothing_loaded)
+    monkeypatch.setattr(points_job.repo, 'last_install', nothing_loaded)
     body = PointsInstallRequest(countries=['fr'])
     with pytest.raises(RequestRejectedError) as raised:
         asyncio.run(points_job.start(None, body))  # type: ignore[arg-type]
