@@ -22,6 +22,8 @@ EXPECTED = {
     'DuplicateFiles',
     'DuplicateFile',
     'CleanupMergeRequest',
+    'CleanupSkippedStack',
+    'CleanupMergeResult',
     'Quarantine',
     'QuarantineItem',
     'QuarantineRestoreRequest',
