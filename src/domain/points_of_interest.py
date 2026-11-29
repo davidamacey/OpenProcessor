@@ -69,6 +69,10 @@ NOT_LOADED: Final = (
 )
 LOADED: Final = 'Loaded: about {rows} places of interest, {release}{countries}.'
 SOME_COUNTRIES: Final = ' for {countries}'
+INSTALL_BUSY: Final = (
+    'The places of interest are being downloaded already, for this or another library. '
+    'Wait until that finishes, then ask again.'
+)
 OFFER: Final = 'Downloads up to {download} and uses about {loaded} of database space once loaded.'
 PHASE_LABELS: Final[dict[str, str]] = {
     'download': 'Downloading the file',

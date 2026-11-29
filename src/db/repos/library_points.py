@@ -30,7 +30,7 @@ ESTIMATE = text(
 )
 LAST_INSTALL = text(
     'SELECT id, status, params, progress, error_message FROM jobs '
-    "WHERE project_id = :project AND kind = 'library_points' ORDER BY created_at DESC LIMIT 1"
+    "WHERE project_id IS NULL AND kind = 'library_points' ORDER BY created_at DESC LIMIT 1"
 )
 
 
@@ -54,9 +54,9 @@ async def estimated_rows(session: AsyncSession) -> int:
     return int((await session.execute(ESTIMATE)).scalar_one() or 0)
 
 
-async def last_install(session: AsyncSession, project: uuid.UUID) -> InstallJob | None:
-    """The newest install job of the project (``ix_jobs_project_recent``)."""
-    row = (await session.execute(LAST_INSTALL, {'project': project})).first()
+async def last_install(session: AsyncSession) -> InstallJob | None:
+    """The newest install job of the deployment (the kind is deployment-wide: no project)."""
+    row = (await session.execute(LAST_INSTALL)).first()
     if row is None:
         return None
     return InstallJob(

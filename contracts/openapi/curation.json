@@ -96294,7 +96294,7 @@
     },
     "/curation/projects/{project}/library/points/install": {
       "post": {
-        "description": "Download and load the data set as a job, for the countries named or the whole world. While an install\nruns, the answer is that install's state.",
+        "description": "Download and load the data set as a job, for the countries named or the whole world. While an install\nruns anywhere in the deployment, the answer is 409 with a sentence.",
         "operationId": "install_library_points_curation_projects__project__library_points_install_post",
         "parameters": [
           {

@@ -949,7 +949,7 @@
       "max_queue_wait_s": 3600,
       "name": "library_points",
       "pausable": false,
-      "project_scope": "project",
+      "project_scope": "deployment",
       "queue": "library",
       "runtime": "python",
       "slice_s": null,

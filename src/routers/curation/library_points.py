@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException
 
-from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.schemas.curation.library_points import PointsInstallRequest, PointsStatus
@@ -25,7 +24,7 @@ LIBRARY = [Depends(require_library)]
 async def get_library_points(session: DbSessionDep) -> PointsStatus:
     """The places-of-interest data set: the offer with its sizes, what is loaded, the last install with its
     progress, and the licence and credit sentences."""
-    return await points_job.status(session, current_project_id())
+    return await points_job.status(session)
 
 
 @router.post(
@@ -37,8 +36,8 @@ async def get_library_points(session: DbSessionDep) -> PointsStatus:
 )
 async def install_library_points(session: DbSessionDep, body: PointsInstallRequest) -> PointsStatus:
     """Download and load the data set as a job, for the countries named or the whole world. While an install
-    runs, the answer is that install's state."""
+    runs anywhere in the deployment, the answer is 409 with a sentence."""
     try:
-        return await points_job.start(session, current_project_id(), body)
+        return await points_job.start(session, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

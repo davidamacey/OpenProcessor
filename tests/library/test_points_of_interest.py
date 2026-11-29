@@ -670,25 +670,29 @@ def test_a_job_row_is_served_with_its_phase_and_state_in_words() -> None:
     )
 
 
-def test_a_second_install_while_one_runs_answers_that_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_second_install_while_one_runs_is_refused_with_a_served_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     started: list[dict[str, Any]] = []
 
     async def busy(
-        _session: Any, kind: str, _project: Any, *, params: Any, requested_by: str
+        _session: Any, kind: str, project: Any, *, params: Any, requested_by: str
     ) -> None:
-        started.append({'kind': kind, 'params': params})
+        started.append({'kind': kind, 'project': project, 'params': params})
         raise RequestRejectedError(409, {'error': 'job_busy', 'active_job_id': 'x'})
 
-    answer = object()
-
-    async def status(_session: Any, _project: Any) -> object:
-        return answer
-
     monkeypatch.setattr(points_job, 'start_job', busy)
-    monkeypatch.setattr(points_job, 'status', status)
     body = PointsInstallRequest(countries=['fr'])
-    assert asyncio.run(points_job.start(None, uuid.uuid4(), body)) is answer  # type: ignore[arg-type]
-    assert started == [{'kind': 'library_points', 'params': {'countries': ['FR']}}]
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(points_job.start(None, body))  # type: ignore[arg-type]
+    assert raised.value.status_code == 409
+    assert raised.value.detail == {
+        'error': 'job_busy',
+        'message': poi.INSTALL_BUSY,
+        'active_job_id': 'x',
+    }
+    # no project: the table is shared by every library of the deployment
+    assert started == [{'kind': 'library_points', 'project': None, 'params': {'countries': ['FR']}}]
 
 
 def test_the_install_is_a_registered_job_kind_on_the_library_queue() -> None:
@@ -697,7 +701,7 @@ def test_the_install_is_a_registered_job_kind_on_the_library_queue() -> None:
     kind = KINDS['library_points']
     assert (kind.queue, kind.project_scope, kind.exclusive_group) == (
         'library',
-        'project',
+        'deployment',
         'library_points',
     )
 
@@ -705,12 +709,12 @@ def test_the_install_is_a_registered_job_kind_on_the_library_queue() -> None:
 @pytest.mark.db
 def test_the_status_says_not_downloaded_then_what_is_loaded(w) -> None:
     w.sql('DELETE FROM geo_points')
-    before = w.run(lambda s: points_job.status(s, w.project))
+    before = w.run(lambda s: points_job.status(s))
     assert before.loaded is None
     assert before.sentence == poi.NOT_LOADED
     assert before.licence_sentence == poi.LICENCE_SENTENCE
     _put_points(w, POINT_VERSION + ':AT,FR', LOUVRE)
-    after = w.run(lambda s: points_job.status(s, w.project))
+    after = w.run(lambda s: points_job.status(s))
     assert after.loaded is not None
     assert after.loaded.countries == ['AT', 'FR']
     assert 'for AT, FR' in after.sentence

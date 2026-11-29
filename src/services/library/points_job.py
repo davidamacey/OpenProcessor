@@ -7,7 +7,7 @@ sees is the job's own: the phase and, while loading, rows read of the rows in th
 install leaves the loaded set as it was.
 
 ``GET {L}/points`` (:func:`status`) serves the state in words; ``POST {L}/points/install`` (:func:`start`)
-starts the job or answers the one that runs.
+starts the job, or refuses with 409 while one runs (anywhere in the deployment).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_points as repo
-from src.db.session import project_tx
+from src.db.session import deployment_tx
 from src.domain import points_of_interest as poi
 from src.domain.export_words import size_words
 from src.schemas.curation.library_points import (
@@ -30,13 +30,11 @@ from src.schemas.curation.library_points import (
     PointsOffer,
     PointsStatus,
 )
-from src.services.jobs.service import start_job
+from src.services.jobs.service import rejection, start_job
 from src.services.library import points_load
 
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.tasks.runtime.context import JobContext
@@ -107,12 +105,14 @@ def _install(job: repo.InstallJob) -> PointsInstall:
     )
 
 
-async def status(session: AsyncSession, project: uuid.UUID) -> PointsStatus:
+async def status(session: AsyncSession) -> PointsStatus:
     """``GET {L}/points``: the offer, what is loaded, the last install and the licence words."""
-    async with project_tx(session, project):
+    async with deployment_tx(
+        session, 'points of interest: the shared data set and the install job'
+    ):
         version = await repo.loaded_version(session)
         rows = await repo.estimated_rows(session) if version else 0
-        last = await repo.last_install(session, project)
+        last = await repo.last_install(session)
     release = poi.release_of(version) if version else fetch_points.RELEASE
     loaded = None
     if version:
@@ -137,21 +137,22 @@ async def status(session: AsyncSession, project: uuid.UUID) -> PointsStatus:
     )
 
 
-async def start(
-    session: AsyncSession, project: uuid.UUID, body: PointsInstallRequest
-) -> PointsStatus:
-    """``POST {L}/points/install``: start the job, or answer the install that already runs.
+async def start(session: AsyncSession, body: PointsInstallRequest) -> PointsStatus:
+    """``POST {L}/points/install``: start the job, deployment-wide (the table is shared by every library).
 
     Raises:
         ValueError: a country that is not a two-letter code.
+        RequestRejectedError: 409 ``job_busy`` with a served sentence while an install runs.
     """
     countries = _countries(body.countries)
     try:
         await start_job(
-            session, JOB_KIND, project, params={'countries': list(countries)}, requested_by='api'
+            session, JOB_KIND, None, params={'countries': list(countries)}, requested_by='api'
         )
     except RequestRejectedError as exc:
-        busy = isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
-        if not busy:
+        if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
             raise
-    return await status(session, project)
+        raise rejection(
+            409, 'job_busy', poi.INSTALL_BUSY, active_job_id=exc.detail.get('active_job_id')
+        ) from None
+    return await status(session)

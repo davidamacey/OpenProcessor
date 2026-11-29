@@ -822,7 +822,7 @@ once loaded (the download is a CSV of up to about 375 MB). The data set is never
 choose, and until you start it a photo names its town only. `GET /curation/projects/{project}/library/points` serves the
 sentence for the state, the offer with its sizes, what is loaded, the last install with its phase and progress, and the
 licence and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
-as the job `library_points` (one at a time per library; `countries` keeps only those two-letter country codes, omitted
+as the job `library_points` (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; `countries` keeps only those two-letter country codes, omitted
 keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
 Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
 reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` then
@@ -1892,7 +1892,7 @@ from the source scan, which already holds the listing; the job `library_health` 
 leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
 never-checked first), stopping at `health_check_minutes` and carrying on the next night. An hourly beat starts it once a day
 from the library's local 02:00 (after the source scan has read the folders). A second run adds no duplicate.
-`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
+`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; while one runs the
 answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
 true}` hides a finding, or with `false` shows it again; either answers the open list.
 
