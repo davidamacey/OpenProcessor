@@ -38,7 +38,7 @@ export function createFreezeHoldoutController(loadAll: () => Promise<void>) {
         force: freezeForce || undefined,
       });
       toastStore.success(
-        `Frozen: ${res.n_frozen} crops across ${res.n_classes_covered} classes via ` +
+        `Frozen: ${res.n_frozen} objects across ${res.n_classes_covered} classes via ` +
           `${res.selection} (min ${res.min_per_class}/class)` +
           (res.moved_by_near_dup
             ? `, ${res.moved_by_near_dup} pulled in as near-duplicates.`

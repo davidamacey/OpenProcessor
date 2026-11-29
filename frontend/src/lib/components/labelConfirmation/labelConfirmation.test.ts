@@ -139,7 +139,7 @@ describe('ValidatedRatioNotice', () => {
     expect(el.querySelector('[data-testid="validated-ratio-counts"]')?.textContent).toBe(
       `${(3000).toLocaleString()} of ${(14000).toLocaleString()}`,
     );
-    expect(root(el).textContent).toContain('Only validated crops are exported');
+    expect(root(el).textContent).toContain('Only validated objects are exported');
   });
 
   it('says nothing is exportable when no crop is validated', () => {
@@ -151,6 +151,6 @@ describe('ValidatedRatioNotice', () => {
   it('is calm when every crop is validated', () => {
     const el = render(ValidatedRatioNotice, { validated: 50, total: 50 });
     expect(root(el).dataset.level).toBe('full');
-    expect(root(el).textContent).toContain('Every crop is validated');
+    expect(root(el).textContent).toContain('Every object is validated');
   });
 });

@@ -447,5 +447,5 @@ def test_dashboard_says_a_label_is_not_ground_truth(stub, page, app_url):
     expect(note).to_contain_text(
         'not ground truth until a human validates it', timeout=ACTION_TIMEOUT_MS
     )
-    expect(note).to_contain_text('120 of 14,023 crops are validated')
+    expect(note).to_contain_text('120 of 14,023 objects are validated')
     expect(page.get_by_text('VLM suggestions', exact=True)).to_be_visible()

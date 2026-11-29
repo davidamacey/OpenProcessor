@@ -126,60 +126,66 @@
       No classes in this project yet. Add them on the Classes page.
     </div>
   {:else}
-    <DataTable
-      {columns}
-      rows={shown}
-      rowKey={(r) => String(r.class_id)}
-      label="Classes in the dataset"
-      maxHeightClass="max-h-[70vh]"
-      serverSort={{
-        applied: appliedOrder,
-        sortable: (col) => isServedSortField(col.id, sortOptions),
-        onSort: (col) => onSort(nextClassSort(col.id, sortApplied)),
-      }}
-    >
-      {#snippet cell(row, col)}
-        {#if col.id === 'class_name'}
-          <span class="inline-flex items-center gap-1 text-fg-1">
-            {row.display_name}
-            <CopyId what="Class id" value={row.class_name} />
-          </span>
-        {:else if col.id === 'count'}
-          <span class="text-fg-2">{row.total.toLocaleString()}</span>
-        {:else if col.id === 'validated_count'}
-          <span class="text-fg-2">{row.validated.toLocaleString()}</span>
-        {:else if col.id === 'trainable'}
-          <span class="text-fg-1">{row.trainable.toLocaleString()}</span>
-        {:else if col.id === 'aug_target'}
-          <span class="text-fg-2">{row.aug_target.toLocaleString()}</span>
-        {:else if col.id === 'trainable_gap'}
-          <span
-            class="rounded-md border px-1.5 py-0.5 text-meta {gapClass(
-              row.trainableGap,
-            )} tabular-nums"
-            title={gapCellTitle(row.trainableGap, blockBelow)}
-          >
-            {row.trainableGap > 0 ? '+' : ''}{row.trainableGap.toLocaleString()}
-          </span>
-        {:else if col.id === 'test_count'}
-          <span
-            class="rounded-md border px-1.5 py-0.5 text-meta {testBadge(
-              row.testDeficient,
-            )} tabular-nums"
-          >
-            {row.test_count}
-          </span>
-        {:else if col.id === 'adequacy'}
-          <span
-            class="rounded-md border px-1.5 py-0.5 text-meta {adequacyClass(
-              row.adequacy,
-            )}"
-          >
-            {row.adequacy_label}
-          </span>
-        {/if}
-      {/snippet}
-    </DataTable>
+    {#if shown.length === 0}
+      <div class="surface p-6 text-body text-fg-3" data-testid="export-class-table-empty">
+        No class has a checked object yet, so there is nothing to compare.
+      </div>
+    {:else}
+      <DataTable
+        {columns}
+        rows={shown}
+        rowKey={(r) => String(r.class_id)}
+        label="Classes in the dataset"
+        maxHeightClass="max-h-[70vh]"
+        serverSort={{
+          applied: appliedOrder,
+          sortable: (col) => isServedSortField(col.id, sortOptions),
+          onSort: (col) => onSort(nextClassSort(col.id, sortApplied)),
+        }}
+      >
+        {#snippet cell(row, col)}
+          {#if col.id === 'class_name'}
+            <span class="inline-flex items-center gap-1 text-fg-1">
+              {row.display_name}
+              <CopyId what="Class id" value={row.class_name} />
+            </span>
+          {:else if col.id === 'count'}
+            <span class="text-fg-2">{row.total.toLocaleString()}</span>
+          {:else if col.id === 'validated_count'}
+            <span class="text-fg-2">{row.validated.toLocaleString()}</span>
+          {:else if col.id === 'trainable'}
+            <span class="text-fg-1">{row.trainable.toLocaleString()}</span>
+          {:else if col.id === 'aug_target'}
+            <span class="text-fg-2">{row.aug_target.toLocaleString()}</span>
+          {:else if col.id === 'trainable_gap'}
+            <span
+              class="rounded-md border px-1.5 py-0.5 text-meta {gapClass(
+                row.trainableGap,
+              )} tabular-nums"
+              title={gapCellTitle(row.trainableGap, blockBelow)}
+            >
+              {row.trainableGap > 0 ? '+' : ''}{row.trainableGap.toLocaleString()}
+            </span>
+          {:else if col.id === 'test_count'}
+            <span
+              class="rounded-md border px-1.5 py-0.5 text-meta {testBadge(
+                row.testDeficient,
+              )} tabular-nums"
+            >
+              {row.test_count}
+            </span>
+          {:else if col.id === 'adequacy'}
+            <span
+              class="rounded-md border px-1.5 py-0.5 text-meta {adequacyClass(
+                row.adequacy,
+              )}"
+            >
+              {row.adequacy_label}
+            </span>
+          {/if}
+        {/snippet}
+      </DataTable>
+    {/if}
     {#if emptyRows.length > 0}
       <button
         type="button"

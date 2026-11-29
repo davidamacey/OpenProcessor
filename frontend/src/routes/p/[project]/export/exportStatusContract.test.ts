@@ -284,7 +284,7 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
 });
 
 describe('/export — require_fully_labeled_images opt-in (OpenProcessor 4c9499a)', () => {
-  it('checking "Only images whose every object is labeled" sends require_fully_labeled_images: true', async () => {
+  it('checking "Only images whose every object is labelled" sends require_fully_labeled_images: true', async () => {
     const freezeCalls: Array<{ url: string; body: unknown }> = [];
     const exportYoloCalls: Array<{ url: string; body: unknown }> = [];
     vi.stubGlobal(
@@ -303,7 +303,7 @@ describe('/export — require_fully_labeled_images opt-in (OpenProcessor 4c9499a
       (el) =>
         el
           .closest('label')
-          ?.textContent?.includes('Only images whose every object is labeled'),
+          ?.textContent?.includes('Only images whose every object is labelled'),
     ) as HTMLInputElement | undefined;
     expect(checkbox).toBeTruthy();
     checkbox!.click();
@@ -555,7 +555,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
       (el) => el.textContent?.trim() === '+8',
     );
     expect(cell?.getAttribute('title')).toBe(
-      '8 more trainable crops needed to reach the per-class minimum of 20',
+      '8 more usable objects needed to reach the per-class minimum of 20',
     );
   });
 });

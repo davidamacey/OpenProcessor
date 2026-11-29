@@ -95,9 +95,9 @@
       icon={spec.icon}
       data-testid="training-set-act-{mode}"
       disabled={pager.loading || pager.items.length === 0}
-      title={pager.items.length === 0 && !pager.loading
-        ? 'There is nothing in this list to act on.'
-        : undefined}
+      disabledReason={pager.loading
+        ? 'The list is still loading.'
+        : 'There is nothing in this list to act on.'}
       onclick={() => void actions.open(spec.action)}
     >
       {spec.act}

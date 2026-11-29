@@ -53,14 +53,14 @@
     </label>
     <label
       class="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg-2"
-      title="Drop any exported image that still has an unvalidated or otherwise unlabeled object on it, instead of letting the detector learn that object as background."
+      title="Drop any exported image that still has an unvalidated or otherwise unlabelled object on it, instead of letting the detector learn that object as background."
     >
       <input
         type="checkbox"
         bind:checked={run.requireFullyLabeled}
         class="h-4 w-4 cursor-pointer accent-accent"
       />
-      Only images whose every object is labeled
+      Only images whose every object is labelled
     </label>
     <label
       class="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg-2"
@@ -124,12 +124,19 @@
           Contents
         </button>
       </div>
-    {:else}
-      <span class="text-meta text-fg-3" data-testid="export-no-downloads">
-        Nothing to download until a training set has been exported.
-      </span>
     {/if}
   </div>
+
+  {#if run.exportBlocked && run.blockingReasons.length > 0}
+    <ul
+      class="mt-2 list-inside list-disc text-meta text-warn-text"
+      data-testid="export-blocking-reasons"
+    >
+      {#each run.blockingReasons as reason, i (i)}
+        <li>{reason}</li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if run.previewError && !run.blockingReasons.some( (r) => run.previewError?.includes(r) )}
     <p class="mt-2 text-meta text-warn-text" data-testid="export-preview-error">
@@ -152,18 +159,13 @@
     {/if}
   {/if}
 
-  {#if run.exportBlocked && run.blockingReasons.length > 0}
-    <ul
-      class="mt-2 list-inside list-disc text-meta text-warn-text"
-      data-testid="export-blocking-reasons"
-    >
-      {#each run.blockingReasons as reason, i (i)}
-        <li>{reason}</li>
-      {/each}
-    </ul>
-  {/if}
-
   <ExportItemFilter state={run.exportFilter} />
+
+  {#if !hasMulticlassExport}
+    <p class="mt-3 text-meta text-fg-3" data-testid="export-no-downloads">
+      Nothing to download until a training set has been exported.
+    </p>
+  {/if}
 
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
