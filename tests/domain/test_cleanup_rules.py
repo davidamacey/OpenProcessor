@@ -201,6 +201,17 @@ def test_the_space_sentence_tells_freed_moved_and_left() -> None:
     assert 'stay where they are' in off
 
 
+def test_the_space_sentence_of_a_capped_category_says_at_least() -> None:
+    capped = space_sentence(
+        freed=1_000_000, moved=2_000_000, folders=2_000_000, quarantine=True, at_least=True
+    )
+    assert 'frees at least 1.0 MB' in capped
+    assert 'At least 2.0 MB of originals' in capped
+    off = space_sentence(freed=0, moved=0, folders=2_000_000, quarantine=False, at_least=True)
+    assert 'At least 2.0 MB of originals on your folders stay' in off
+    assert 'at least' not in space_sentence(freed=1, moved=0, folders=0, quarantine=False)
+
+
 def test_the_dry_run_sentence_says_file_edges_become_the_keepers() -> None:
     said = merge_sentence(dry_run=True, n_stacks=3, n_trashed=4, n_skipped=1)
     assert 'read from the files' in said

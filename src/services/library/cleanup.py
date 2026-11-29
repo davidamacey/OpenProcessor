@@ -84,7 +84,11 @@ def _category(
         bytes_moved=moved,
         sentence=sentence
         or space_sentence(
-            freed=totals.uploaded, moved=moved, folders=totals.folders, quarantine=quarantine
+            freed=totals.uploaded,
+            moved=moved,
+            folders=totals.folders,
+            quarantine=quarantine,
+            at_least=total.capped,
         ),
         filter=filter_,
     )

@@ -135,8 +135,13 @@ async def require_writable(session: AsyncSession, project: uuid.UUID) -> None:
         answers = await get_photo_path_client().quarantine_writable(roots)
     except (PhotoPathUnavailableError, PhotoPathCallError) as exc:
         raise rejection(503, 'image_engine_unavailable', words.UNREACHABLE) from exc
+    # a root the front did not answer for is not proven writable: it counts as blocked
     blocked = sorted(
-        {source.name for source, prefix in folders if answers.get(root_name(prefix)) is not None}
+        {
+            source.name
+            for source, prefix in folders
+            if root_name(prefix) not in answers or answers[root_name(prefix)] is not None
+        }
     )
     if blocked:
         raise rejection(422, 'read_only', words.read_only_sentence(blocked))
