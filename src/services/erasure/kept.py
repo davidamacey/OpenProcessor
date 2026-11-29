@@ -6,7 +6,8 @@ files and labels, and only loses the link that names the erased photo. The answe
 and in which projects; the sentence is written here, in the order a person reads it.
 
 ``plan_kept_copies`` is the run's decision (``copies.py``); ``kept_preview``, the read-only dry run of the
-empty-trash dialog, answers the same question with one set-based statement (``repo.kept_counts_of_trash``).
+empty-trash dialog, answers the same question with one set-based statement
+(``erasure_kept.kept_counts_of_trash``).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import erasure as repo
+from src.db.repos import erasure as repo, erasure_kept as kept_repo
 from src.db.repos.projects import get_by_id
 from src.db.repos.training_protection import models_protecting
 from src.db.session import async_session_factory, deployment_tx
@@ -123,6 +124,15 @@ async def kept_of_rows(session: AsyncSession, rows: Iterable[repo.JobRow]) -> Ke
     return kept_answer(kept_by_slug)
 
 
+async def kept_elsewhere(project_id: uuid.UUID, keys: Sequence[int]) -> set[int]:
+    """The photos among ``keys`` whose copy in another project a trained model saw: the same walk as
+    :func:`kept_preview`, one set-based read in its own deployment-wide read transaction."""
+    if not keys:
+        return set()
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        return await kept_repo.kept_roots_of_keys(session, project_id, keys)
+
+
 async def kept_preview(project_id: uuid.UUID, subject: TrashedBefore | PhotoKeys) -> KeptForModels:
     """What the run would keep, without writing: one set-based read in a deployment-wide read
     transaction (the subject may be 500,000 photos), so the request never walks the trash."""
@@ -130,7 +140,9 @@ async def kept_preview(project_id: uuid.UUID, subject: TrashedBefore | PhotoKeys
 
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         if isinstance(subject, PhotoKeys):
-            kept_by_slug = await repo.kept_counts_of_keys(session, project_id, subject.keys)
+            kept_by_slug = await kept_repo.kept_counts_of_keys(session, project_id, subject.keys)
         else:
-            kept_by_slug = await repo.kept_counts_of_trash(session, project_id, subject.watermark)
+            kept_by_slug = await kept_repo.kept_counts_of_trash(
+                session, project_id, subject.watermark
+            )
     return kept_answer(kept_by_slug)

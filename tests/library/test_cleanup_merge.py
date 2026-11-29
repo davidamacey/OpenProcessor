@@ -4,7 +4,7 @@ Offline: the claims a planned stack writes (only what changes the keeper, then t
 answer and the operation carry, the operation's line, and the served sentence of a job. Database tests
 (``db`` mark, pending the wave run): a merge carries the favourite and the captions onto the keeper and
 trashes the rest, and its undo gives back the state before exactly; an ``edited_copy`` stack is never
-merged by "all stacks"; a stack in the holdout, one whose spare holds a person's pick, one a trained model
+merged by "all stacks", nor a near-copy stack an edit joined; a stack in the holdout, one whose spare holds a person's pick, one a trained model
 used and one another transaction holds are skipped whole, with their reason, and left untouched.
 """
 
@@ -112,6 +112,239 @@ def test_an_id_that_is_no_lineage_names_no_stack() -> None:
     assert merge._lineages([good.hex, 'nope', str(good)]) == [good]
 
 
+def test_a_stack_holding_an_edit_and_its_original_is_skipped_whatever_its_reason() -> None:
+    from src.db.repos.library_edited_copies import CandidatePair
+
+    plan = _plan(_m(1), _m(2), _m(3))
+    view = plan.view
+    assert rules.skip_reason(view, locked=False, protected=(), holds_edit=True) == 'edited_copy'
+    assert rules.skip_reason(view, locked=False, protected=(), holds_edit=False) is None
+    group = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (1, 2, 3))
+    other = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (4, 5))
+    pairs = [
+        CandidatePair(2, 1, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
+        CandidatePair(4, 9, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
+        CandidatePair(5, 4, 'Adobe Photoshop 25.0', 'Adobe Lightroom Classic 13.0', 'X100V'),
+    ]
+    assert merge._groups_with_edits([group, other], pairs) == {group.group_id}
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_over_all_stacks_stops_at_its_cap_and_says_at_least(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+
+    seen: list[Any] = []
+
+    async def pages(project: Any, lists: Any, params: Any, after: Any) -> Any:
+        for n in range(merge.DRY_RUN_PAGES + 3):
+            seen.append(n)
+            yield [], n
+
+    async def plans(session: Any, project: Any, lists: Any, groups: Any) -> list[Any]:
+        return [_plan(_m(1), _m(2))]
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def tx(session: Any, project: Any) -> Any:
+        yield
+
+    async def lists(session: Any, project: Any) -> Any:
+        return None
+
+    monkeypatch.setattr(merge, '_pages', pages)
+    monkeypatch.setattr(merge, '_plans', plans)
+    monkeypatch.setattr(merge, '_lists', lists)
+    monkeypatch.setattr(merge, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(merge, 'project_tx', tx)
+    answer = await merge.merge(
+        uuid.uuid4(), CleanupMergeRequest(all_near_copies=True, dry_run=True)
+    )
+    assert answer.capped is True
+    assert answer.n_stacks == merge.DRY_RUN_PAGES
+    assert len(seen) == merge.DRY_RUN_PAGES + 1
+    assert answer.sentence.startswith(f'At least {merge.DRY_RUN_PAGES} stacks keep')
+
+
+def test_an_uncapped_answer_says_its_counts_as_they_are() -> None:
+    answer = merge._Tally().result(dry_run=True, op_id=None, job_id=None)
+    assert answer.capped is False
+
+
+class _Ctx:
+    """The parts of a job context ``run_merge_job`` reads."""
+
+    def __init__(self, *, cancel_after: int | None = None) -> None:
+        self.resume_from: Any = None
+        self.op_id = str(uuid.uuid4())
+        self.params: dict[str, Any] = {'op_id': self.op_id, 'all': True}
+        self.project_id = uuid.uuid4()
+        self.pages = 0
+        self.cancel_after = cancel_after
+
+    async def checkpoint(self, value: Any) -> None:
+        self.pages += 1
+
+    async def progress(self, *args: Any) -> None:
+        return None
+
+    def cancelled(self) -> bool:
+        return self.cancel_after is not None and self.pages >= self.cancel_after
+
+
+def _job_world(monkeypatch: pytest.MonkeyPatch, walk: Any) -> list[tuple[uuid.UUID, Any]]:
+    import contextlib
+
+    closed: list[tuple[uuid.UUID, Any]] = []
+
+    @contextlib.asynccontextmanager
+    async def bound(ctx: Any) -> Any:
+        yield ctx.project_id
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def tx(session: Any, project: Any) -> Any:
+        yield
+
+    async def lists(session: Any, project: Any) -> Any:
+        return None
+
+    async def close(project: uuid.UUID, op_id: uuid.UUID, tally: Any) -> None:
+        closed.append((op_id, tally.to_json()))
+
+    monkeypatch.setattr(merge, 'bound_job_project', bound)
+    monkeypatch.setattr(merge, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(merge, 'project_tx', tx)
+    monkeypatch.setattr(merge, '_lists', lists)
+    monkeypatch.setattr(merge, '_walk', walk)
+    monkeypatch.setattr(merge, '_close', close)
+    return closed
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_merge_job_closes_its_operation_with_the_partial_tally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2)))
+        return False
+
+    closed = _job_world(monkeypatch, walk)
+    ctx = _Ctx()
+    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    assert out['complete'] is False
+    assert [(str(op), t['n_stacks'], t['n_trashed']) for op, t in closed] == [
+        (ctx.params['op_id'], 1, 1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_merge_job_closes_its_operation_with_the_partial_tally_and_still_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2), _m(3)))
+        msg = 'the database went away'
+        raise RuntimeError(msg)
+
+    closed = _job_world(monkeypatch, walk)
+    ctx = _Ctx()
+    with pytest.raises(RuntimeError, match='went away'):
+        await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    assert [(t['n_stacks'], t['n_trashed']) for _, t in closed] == [(1, 2)]
+
+
+@pytest.mark.asyncio
+async def test_a_merge_job_stopped_at_its_time_limit_closes_its_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2)))
+        raise asyncio.CancelledError
+
+    closed = _job_world(monkeypatch, walk)
+    with pytest.raises(asyncio.CancelledError):
+        await merge.run_merge_job(_Ctx())  # type: ignore[arg-type]
+    assert [t['n_stacks'] for _, t in closed] == [1]
+
+
+def _op_row(**kw: Any) -> Any:
+    from src.db.repos.records import LabelOperationRow
+
+    base: dict[str, Any] = {
+        'id': uuid.uuid4(),
+        'project_id': uuid.uuid4(),
+        'kind': merge.MERGE_KIND,
+        'status': 'writing',
+        'params': {'all': True},
+        'member_count': 0,
+        'job_id': None,
+        'created_at': dt.datetime.now(dt.UTC) - merge.ABANDONED_AFTER - dt.timedelta(seconds=1),
+        'created_by': 'library',
+        'undone_at': None,
+    }
+    return LabelOperationRow(**{**base, **kw})
+
+
+def test_an_inline_merge_left_writing_past_its_deadline_is_abandoned_and_nothing_else_is() -> None:
+    now = dt.datetime.now(dt.UTC)
+    assert merge.abandoned(_op_row(), now)
+    assert not merge.abandoned(_op_row(created_at=now), now)
+    assert not merge.abandoned(_op_row(job_id=uuid.uuid4()), now)
+    assert not merge.abandoned(_op_row(status='written'), now)
+    assert not merge.abandoned(_op_row(kind='trash'), now)
+
+
+@pytest.mark.asyncio
+async def test_the_undo_of_an_abandoned_inline_merge_closes_it_and_runs_as_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+    from types import SimpleNamespace
+
+    row = _op_row()
+    closed: list[uuid.UUID] = []
+    started: list[dict[str, Any]] = []
+
+    async def operation(project: Any, op_id: str) -> Any:
+        return row
+
+    async def close_abandoned(project: Any, found: Any) -> None:
+        closed.append(found.id)
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield None
+
+    async def start(session: Any, kind: str, project: Any, **kw: Any) -> Any:
+        started.append(kw['params'])
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.uuid4()))
+
+    monkeypatch.setattr(operations, '_operation', operation)
+    monkeypatch.setattr(operations.cleanup_merge, 'close_abandoned', close_abandoned)
+    monkeypatch.setattr(operations, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(operations, 'start_job', start)
+    answer = await operations.undo_operation(row.project_id, str(row.id))
+    assert closed == [row.id]
+    assert started == [{'op_id': str(row.id), 'action': 'undo'}]
+    assert answer.job_id is not None
+
+
 # --- database tests (pending the wave run) --------------------------------------------------
 
 
@@ -189,6 +422,32 @@ async def _skipped(world: dict[str, Any], lineage: uuid.UUID, reason: str) -> No
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_an_edit_that_joined_a_near_copy_stack_keeps_the_stack_whole(
+    world: dict[str, Any],
+) -> None:
+    """The edited-copy pass joins an edit to its original's near-copy group and the reason stays
+    ``near_copy``: the merge tests the pair, not the reason."""
+    keys = world['keys']
+    lineage = _stack(world, top=1)
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET taken_local = %s WHERE photo_key = ANY(%s)',
+        NOON.replace(tzinfo=None), [keys[0], keys[1], keys[2]],
+    )  # fmt: skip
+    for key, software in ((keys[0], None), (keys[1], 'Adobe Lightroom Classic 13.0')):
+        _sql(
+            world['pg'],
+            'INSERT INTO photo_capture (photo_key, project_id, camera_make, camera_model, software) '
+            "VALUES (%s, %s, 'FUJIFILM', 'X100V', %s) ON CONFLICT (photo_key) DO UPDATE SET "
+            'camera_make = EXCLUDED.camera_make, camera_model = EXCLUDED.camera_model, '
+            'software = EXCLUDED.software',
+            key, world['project'], software,
+        )  # fmt: skip
+    await _skipped(world, lineage, 'edited_copy')
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_stack_in_the_holdout_is_skipped_whole(world: dict[str, Any]) -> None:
     lineage = _stack(world, top=1)
     _sql(
@@ -224,6 +483,44 @@ async def test_a_stack_a_trained_model_used_is_skipped_whole(
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_a_stack_whose_copy_in_another_project_a_trained_model_saw_is_skipped_whole(
+    world: dict[str, Any],
+) -> None:
+    """The real cross-project path, nothing patched: a workspace holds a combine copy of a spare and a
+    model trained on it."""
+    from _research_seed import make_project
+    from test_training_protection_record import _export, _run_and_model
+
+    lineage = _stack(world, top=1)
+    pg, spare = world['pg'], world['keys'][2]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        workspace = make_project(conn, f'cu-ws-{uuid.uuid4().hex[:8]}')
+    ((slug, image_id),) = _sql(
+        pg,
+        'SELECT pr.slug, ph.image_id FROM photos ph JOIN projects pr ON pr.id = ph.project_id '
+        'WHERE ph.photo_key = %s',
+        spare,
+    )
+    ((copy,),) = _sql(
+        pg,
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) VALUES (%s, %s, %s, 'k/copy.jpg', 1, 1, 1, 1, 'x', 'camera') "
+        'RETURNING photo_key',
+        workspace, image_id, uuid.uuid4().bytes,
+    )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
+        "origin_image_id) VALUES (%s, %s, 'combine', %s, %s)",
+        copy, workspace, slug, image_id,
+    )  # fmt: skip
+    export = await _export(workspace, [copy])
+    await _run_and_model(pg, workspace, export, 'cu_v1')
+    await _skipped(world, lineage, 'model_used')
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_stack_another_transaction_holds_is_skipped_as_locked(
     world: dict[str, Any],
 ) -> None:
@@ -231,3 +528,59 @@ async def test_a_stack_another_transaction_holds_is_skipped_as_locked(
     with psycopg.connect(world['pg'].conninfo('super')) as held:
         held.execute('SELECT id FROM near_dup_groups WHERE lineage_id = %s FOR UPDATE', (lineage,))
         await _skipped(world, lineage, 'locked')
+
+
+async def _cancelled_job(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, cancel_after: int
+) -> tuple[_Ctx, dict[str, Any]]:
+    """The merge job over every stack, one stack a page, cancelled after ``cancel_after`` pages."""
+    import contextlib
+
+    from src.db.session import async_session_factory, project_tx
+    from src.services.record.human import LIBRARY_WRITER, open_operation
+
+    @contextlib.asynccontextmanager
+    async def bound(ctx: Any) -> Any:
+        yield ctx.project_id
+
+    monkeypatch.setattr(merge, 'PAGE', 1)
+    monkeypatch.setattr(merge, 'bound_job_project', bound)
+    ctx = _Ctx(cancel_after=cancel_after)
+    ctx.project_id = world['project']
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        await open_operation(
+            session,
+            world['project'],
+            kind=merge.MERGE_KIND,
+            created_by=LIBRARY_WRITER,
+            params={'all': True},
+            op_id=uuid.UUID(ctx.op_id),
+        )
+    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    return ctx, out
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_merge_job_cancelled_after_its_first_page_can_be_undone(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = world['keys']
+    a, b = seed_run(world, [GROUP_A, GROUP_B])
+    for lineage, top in ((a, 1), (b, 4)):
+        _sql(
+            world['pg'],
+            "UPDATE near_dup_groups SET auto_top_key = %s, reason = 'near_copy' WHERE lineage_id = %s",
+            keys[top], lineage,
+        )  # fmt: skip
+    every = [keys[i] for i in (*GROUP_A, *GROUP_B)]
+    before = _state(world, every)
+    ctx, out = await _cancelled_job(world, monkeypatch, cancel_after=1)
+    assert (out['complete'], out['n_stacks']) == (False, 1)
+    assert sum(1 for r in _state(world, every) if r[3]) == 2
+    status = _sql(
+        world['pg'], 'SELECT status FROM label_operations WHERE id = %s', ctx.params['op_id']
+    )
+    assert status == [('written',)]
+    await operations.undo_operation(world['project'], ctx.op_id)
+    assert _state(world, every) == before

@@ -27,6 +27,7 @@ const reply = (over: Record<string, unknown> = {}) => ({
   n_stacks: 41,
   n_trashed: 82,
   n_skipped: 1,
+  capped: false,
   skipped: [
     {
       stack_id: 'stack-1',

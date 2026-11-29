@@ -370,6 +370,7 @@ def serve_tidy(
             'n_stacks': n_stacks,
             'n_trashed': n_stacks * 2,
             'n_skipped': 1,
+            'capped': False,
             'skipped': [
                 {
                     'stack_id': 'stack-held',

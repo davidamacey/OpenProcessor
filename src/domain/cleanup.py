@@ -34,8 +34,14 @@ LARGE_VIDEO_BYTES = 500_000_000
 PERSON_PICK = 'pick'
 """``photo_state.pick`` of a photo a person marked as a pick in culling."""
 
-SkipReason = Literal['locked', 'model_used', 'in_holdout', 'person_pick']
-SKIP_REASONS: tuple[SkipReason, ...] = ('locked', 'model_used', 'in_holdout', 'person_pick')
+SkipReason = Literal['locked', 'edited_copy', 'model_used', 'in_holdout', 'person_pick']
+SKIP_REASONS: tuple[SkipReason, ...] = (
+    'locked',
+    'edited_copy',
+    'model_used',
+    'in_holdout',
+    'person_pick',
+)
 """In the order they are tested: the first that holds is the stack's reason."""
 
 
@@ -91,13 +97,21 @@ def is_candidate(reason: str) -> bool:
     return reason == MERGED_REASON
 
 
-def skip_reason(stack: StackView, *, locked: bool, protected: Collection[int]) -> SkipReason | None:
+def skip_reason(
+    stack: StackView, *, locked: bool, protected: Collection[int], holds_edit: bool = False
+) -> SkipReason | None:
     """Why the stack is left whole, or ``None`` when it may be merged. ``protected`` holds the photo
-    keys a trained model used; every member counts, the keeper too (a merge changes it)."""
+    keys a trained model used; every member counts, the keeper too (a merge changes it). ``holds_edit``:
+    two members are an edit and its original, whatever the group's reason says (an edit that joined a
+    near-copy group keeps that group's reason)."""
     members = (stack.keeper, *stack.spares)
     tests: dict[SkipReason, bool] = {
         'locked': locked,
+        'edited_copy': holds_edit,
         'model_used': any(m.photo_key in protected for m in members),
+        # ``near_dup_groups.has_holdout`` is written by no code today, so this never holds: a library
+        # has no holdout (its routes refuse the workspace holdout), so no library photo is in one.
+        # Kept fail-closed for the day a library holdout exists; that change must write the column.
         'in_holdout': stack.has_holdout,
         'person_pick': any(m.pick == PERSON_PICK for m in stack.spares),
     }

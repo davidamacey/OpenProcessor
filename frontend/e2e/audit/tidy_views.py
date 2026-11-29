@@ -85,6 +85,7 @@ def build() -> list[Any]:
                     'n_stacks': 41,
                     'n_trashed': 82,
                     'n_skipped': 0,
+                    'capped': False,
                     'skipped': [],
                     'sentence': 'Would keep the best of 41 stacks; 82 photos go to the trash.',
                 }

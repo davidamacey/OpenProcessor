@@ -35,7 +35,13 @@ from src.schemas.curation.library_metadata import (
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import annotations as photo_acts, exclusions, media_trash, stacks
+from src.services.library import (
+    annotations as photo_acts,
+    cleanup_merge,
+    exclusions,
+    media_trash,
+    stacks,
+)
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.library.calendar import albums as calendar_albums
 from src.services.library.people import faces_drawn
@@ -144,6 +150,22 @@ async def _undo_by_kind(project: uuid.UUID, key: Any, kind: str, params: Any) ->
     return None
 
 
+async def _undo_as_job(
+    project: uuid.UUID, key: uuid.UUID, n_media: int, op_id: str
+) -> MetadataOpResponse:
+    async with async_session_factory()() as session:
+        started = await start_job(
+            session,
+            BULK_JOB_KIND,
+            project,
+            params={'op_id': str(key), 'action': 'undo'},
+            requested_by='api',
+        )
+    return MetadataOpResponse(
+        dry_run=False, n_media=n_media, samples=[], op_id=op_id, job_id=str(started.job.id)
+    )
+
+
 async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     """Undo one library operation. An operation already undone answers ``n_media = 0``.
 
@@ -155,6 +177,10 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     key = row.id
     if row.status == 'undone':
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
+    if cleanup_merge.abandoned(row, dt.datetime.now(dt.UTC)):
+        # its size died with the request that wrote it, so its undo runs as the job
+        await cleanup_merge.close_abandoned(project, row)
+        return await _undo_as_job(project, key, photo_count(row.params), op_id)
     if row.status == 'writing':
         raise OperationBusyError(op_id)
     special = await _undo_by_kind(project, key, row.kind, row.params)
@@ -173,21 +199,7 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
             sentence=people_words.face_removed(),
         )
     if photo_count(row.params) > INLINE_UNDO_MAX:
-        async with async_session_factory()() as session:
-            started = await start_job(
-                session,
-                BULK_JOB_KIND,
-                project,
-                params={'op_id': str(key), 'action': 'undo'},
-                requested_by='api',
-            )
-        return MetadataOpResponse(
-            dry_run=False,
-            n_media=photo_count(row.params),
-            samples=[],
-            op_id=op_id,
-            job_id=str(started.job.id),
-        )
+        return await _undo_as_job(project, key, photo_count(row.params), op_id)
     try:
         tally = await undo_gallery_operation(project, key)
     except RecordNotFoundError as exc:

@@ -8444,6 +8444,12 @@
           }
         ],
         "properties": {
+          "capped": {
+            "default": false,
+            "description": "A dry run over every stack stopped at its cap: the counts are \"at least\".",
+            "title": "Capped",
+            "type": "boolean"
+          },
           "changes": {
             "additionalProperties": {
               "type": "integer"
@@ -8522,6 +8528,7 @@
           "n_stacks",
           "n_trashed",
           "n_skipped",
+          "capped",
           "skipped",
           "sentence"
         ],
@@ -8542,6 +8549,7 @@
           "reason": {
             "enum": [
               "locked",
+              "edited_copy",
               "model_used",
               "in_holdout",
               "person_pick"

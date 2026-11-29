@@ -408,6 +408,7 @@ export interface CleanupMergeResult {
   n_stacks: number;
   n_trashed: number;
   n_skipped: number;
+  capped: boolean;
   skipped: CleanupSkippedStack[];
   sentence: string;
 }

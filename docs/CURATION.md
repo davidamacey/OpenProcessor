@@ -289,14 +289,22 @@ Two things must both be on. The library setting `quarantine` (default off, `PATC
 emptying the trash does. And the front (`api`, the one service that moves files) must be able to write to the
 source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
 is refused (`422 read_only`, with a sentence that names the overlay) while any folder source of the library is
-read-only for the front. To open a folder, add the overlay `docker-compose.quarantine.yml` and name the folder
-in `.env`:
+read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), add the overlay
+`docker-compose.quarantine.yml`; nothing else needs setting:
 
 ```bash
-OP_QUARANTINE_SOURCE_HOST=/srv/nas/photos          # the host folder to open
-OP_QUARANTINE_SOURCE_TARGET=/data/keys/source_root # where the front reads it (default); /data/keys/<alias> for an alias
 docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
 ```
+
+For a folder added through `OP_SOURCE_PATH_ALIASES`, name it and its container path in `.env`:
+
+```bash
+OP_QUARANTINE_SOURCE_HOST=/srv/nas/archive     # the host folder to open
+OP_QUARANTINE_SOURCE_TARGET=/data/keys/archive # where the front reads it
+```
+
+Never set `OP_QUARANTINE_SOURCE_HOST` to another folder while the target is the default
+`/data/keys/source_root`: the front would then read a different folder than every worker under the same keys.
 
 The overlay removes `:ro` from that one mount in `api` and nothing else: every other service and every other
 folder stays read-only, and `api` keeps its read-only root file system. Read the header of the file for the

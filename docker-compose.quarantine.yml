@@ -18,15 +18,16 @@
 #
 # The front runs as uid 1000: the folder must be writable by that user on the host.
 #
-# Usage (one source):
+# Usage (the sources folder, `OP_SOURCE_ROOT_HOST`, read at /data/keys/source_root):
 #   docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
+# Nothing else to set: the host folder defaults to OP_SOURCE_ROOT_HOST and the target to
+# /data/keys/source_root, the very mount the base file makes read-only.
 #
-# Then set in .env:
-#   OP_QUARANTINE_SOURCE_HOST=/srv/nas/photos
-#   # the container path the front reads that folder at; the default is the sources folder
-#   # (`OP_SOURCE_ROOT_HOST`, read at /data/keys/source_root), in which case the host folder
-#   # must be that same folder:
-#   OP_QUARANTINE_SOURCE_TARGET=/data/keys/source_root
+# WARNING: with the default target, do NOT set OP_QUARANTINE_SOURCE_HOST to another folder. The entry
+# replaces the front's mount of /data/keys/source_root, so the front would read that other folder
+# while api-py and every worker still read OP_SOURCE_ROOT_HOST: the same keys would name different
+# files. Compose cannot compare the two values; tests/compose/test_quarantine_overlay.py renders the
+# default and shows the mismatch.
 #
 # A source folder added through OP_SOURCE_PATH_ALIASES (INSTALLATION.md) is a source of its own:
 # its container path in the front is /data/keys/<alias>, so for the alias `archive`:
@@ -43,6 +44,6 @@ services:
   api:
     volumes:
       - type: bind
-        source: ${OP_QUARANTINE_SOURCE_HOST:?set OP_QUARANTINE_SOURCE_HOST to the host folder to open for quarantine}
+        source: ${OP_QUARANTINE_SOURCE_HOST:-${OP_SOURCE_ROOT_HOST:-./data/source}}
         target: ${OP_QUARANTINE_SOURCE_TARGET:-/data/keys/source_root}
         read_only: false

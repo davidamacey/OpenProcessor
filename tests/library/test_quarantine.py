@@ -105,6 +105,22 @@ def test_with_quarantine_on_only_the_folder_original_has_an_entry_and_the_upload
     assert 'upload:source/project_state/shelf/uploads/u.jpg' in entries
 
 
+def test_a_folder_original_another_photo_row_still_holds_gets_no_quarantine_entry() -> None:
+    entries = files.chunk_entries(
+        [],
+        ['source/photos/a.jpg', 'source/photos/b.jpg'],
+        [],
+        project_key=7,
+        project_slug='shelf',
+        photo_sha256s=[SHA_B, SHA],
+        quarantine=True,
+        held_elsewhere=frozenset({'source/photos/a.jpg'}),
+    )
+    assert [e for e in entries if e.startswith('quarantine:')] == [
+        f'quarantine:{SHA}:source/photos/b.jpg'
+    ]
+
+
 def test_a_quarantine_entry_is_sorted_with_its_key_and_hash_and_a_foreign_one_is_refused() -> None:
     pending = files.split_entries([f'quarantine:{SHA_B}:source/photos/a.jpg'], 7)
     assert pending.quarantines == {
@@ -526,6 +542,102 @@ def test_a_move_the_front_refuses_leaves_the_file_and_is_served_as_a_refusal(wor
     page = asyncio.run(read())
     assert page.items == []
     assert page.refusals == [words.left_in_place('a.jpg')]
+
+
+def _kept_copy(world: World, key: str, data: bytes) -> uuid.UUID:
+    """A workspace project holding a combine copy of the library photo at the same source key (combine
+    shares a folder original as it is), with a trained model that saw it: the copy stays whole."""
+    from _research_seed import make_project
+    from test_training_protection_record import _export, _run_and_model
+
+    with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
+        workspace = make_project(conn, f'qr-ws-{uuid.uuid4().hex[:8]}')
+    lib_image = _sql(
+        world.pg,
+        'SELECT image_id FROM photos WHERE project_id = %s AND storage_key = %s',
+        world.project,
+        key,
+    )[0][0]
+    copy = _sql(
+        world.pg,
+        'INSERT INTO photos (project_id, image_id, imohash, content_sha256, storage_key, size_bytes, '
+        "width, height, frame, decode_route, source) VALUES (%s, %s, %s, decode(%s, 'hex'), %s, %s, "
+        "1, 1, 1, 'x', 'camera') RETURNING photo_key",
+        workspace,
+        lib_image,
+        uuid.uuid4().bytes,
+        _sha(data),
+        key,
+        len(data),
+    )[0][0]
+    _sql(
+        world.pg,
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
+        "origin_image_id) VALUES (%s, %s, 'combine', %s, %s)",
+        copy,
+        workspace,
+        world.slug,
+        lib_image,
+    )
+    export = asyncio.run(_export(workspace, [copy]))
+    asyncio.run(_run_and_model(world.pg, workspace, export, 'kept_v1'))
+    return workspace
+
+
+@db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_a_folder_original_a_kept_copy_in_another_project_still_uses_is_left_in_place(
+    world: World,
+) -> None:
+    data = b'shared with a model'
+    world.quarantine_setting(True)
+    world.source()
+    key, photo = world.put('trips/a.jpg', data)
+    workspace = _kept_copy(world, key, data)
+    before = world.tree()
+    world.trash_and_empty(photo)
+    assert world.tree() == before
+    assert world.front.calls == []
+    assert (world.root / 'trips/a.jpg').read_bytes() == data
+    assert _sql(
+        world.pg,
+        'SELECT count(*) FROM photos WHERE project_id = %s AND storage_key = %s',
+        workspace,
+        key,
+    ) == [(1,)]
+    source_key, q_key, _ = world.tombstone(data) or (None, None, None)
+    assert (source_key, q_key) == (key, None)
+
+
+@db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_a_folder_original_a_second_library_on_the_same_root_holds_is_left_in_place(
+    world: World,
+) -> None:
+    from _research_seed import make_project
+
+    data = b'two libraries'
+    world.quarantine_setting(True)
+    world.source()
+    key, photo = world.put('trips/a.jpg', data)
+    with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
+        other = make_project(conn, f'qr-lib2-{uuid.uuid4().hex[:8]}')
+    _sql(world.pg, "UPDATE projects SET kind = 'library' WHERE id = %s", other)
+    _sql(
+        world.pg,
+        'INSERT INTO photos (project_id, image_id, imohash, content_sha256, storage_key, size_bytes, '
+        "width, height, frame, decode_route, source) VALUES (%s, %s, %s, decode(%s, 'hex'), %s, %s, "
+        "1, 1, 1, 'x', 'camera')",
+        other,
+        uuid.uuid4(),
+        uuid.uuid4().bytes,
+        _sha(data),
+        key,
+        len(data),
+    )
+    world.trash_and_empty(photo)
+    assert world.front.calls == []
+    assert (world.root / 'trips/a.jpg').read_bytes() == data
 
 
 @db
