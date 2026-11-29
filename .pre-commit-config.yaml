@@ -7,10 +7,11 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # the corpus of native/frame_engine/tests/golden/formats holds exact bytes (tests hash them)
       - id: trailing-whitespace
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
       - id: end-of-file-fixer
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
       - id: check-json

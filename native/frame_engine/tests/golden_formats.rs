@@ -1,0 +1,171 @@
+//! The photo formats chapter 9 added (AVIF, JPEG XL, JPEG 2000, Photoshop, SVG, MPO, Insta360
+//! `.insp`) through `admit` and `decode_checked` as the engine's decode lane calls them. The files
+//! of `tests/golden/formats` and the pixels they must decode to were written by
+//! `scripts/codegen/frame_engine_formats_corpus.py`: encoders and references that are not the
+//! engine's decoders (Pillow 13's libavif and OpenJPEG, the libjxl test data's reference PNG).
+
+use std::path::Path;
+
+use frame_engine::host::{admit, decode_checked};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/formats");
+/// The size gate the tests admit under.
+const MAX_MEGAPIXELS: f64 = 100.0;
+
+fn cases() -> Vec<Value> {
+    let text = std::fs::read_to_string(Path::new(DIR).join("cases.json")).expect("cases.json");
+    serde_json::from_str(&text).expect("cases.json is JSON")
+}
+
+fn file(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(DIR).join(name)).expect("a corpus file")
+}
+
+fn named(name: &str) -> Vec<u8> {
+    let case = cases()
+        .into_iter()
+        .find(|c| c["name"] == name)
+        .expect("a case");
+    file(case["file"].as_str().expect("a file name"))
+}
+
+/// What the decode lane makes of a file: the admitted size and profile, then the upright frame.
+/// A decoded frame: width, height, RGB pixels and the embedded profile.
+type Decoded = (u32, u32, Vec<u8>, Option<Vec<u8>>);
+
+fn decoded(data: &[u8]) -> Result<Decoded, &'static str> {
+    let admitted = admit(data, MAX_MEGAPIXELS)?;
+    let frame = decode_checked(data, admitted.size)?;
+    Ok((frame.width, frame.height, frame.rgb, admitted.icc))
+}
+
+fn max_level_difference(a: &[u8], b: &[u8]) -> u8 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| x.abs_diff(*y))
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn the_corpus_files_are_the_ones_the_script_wrote() {
+    for case in cases() {
+        let data = file(case["file"].as_str().unwrap());
+        let sha: String = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(sha, case["sha256"].as_str().unwrap(), "{}", case["name"]);
+    }
+}
+
+#[test]
+fn every_format_decodes_to_the_reference_pixels_within_its_tolerance() {
+    let mut failures = Vec::new();
+    for case in cases().iter().filter(|c| c["expect"] == "ok") {
+        let name = case["name"].as_str().unwrap();
+        let got = match decoded(&file(case["file"].as_str().unwrap())) {
+            Ok(g) => g,
+            Err(status) => {
+                failures.push(format!("{name}: answered {status}"));
+                continue;
+            }
+        };
+        let want_size = (
+            u32::try_from(case["size"][0].as_u64().unwrap()).unwrap(),
+            u32::try_from(case["size"][1].as_u64().unwrap()).unwrap(),
+        );
+        if (got.0, got.1) != want_size {
+            failures.push(format!(
+                "{name}: size {:?}, want {want_size:?}",
+                (got.0, got.1)
+            ));
+            continue;
+        }
+        let want = file(case["pixels"].as_str().unwrap());
+        let levels = u8::try_from(case["levels"].as_u64().unwrap()).unwrap();
+        let worst = if got.2.len() == want.len() {
+            max_level_difference(&got.2, &want)
+        } else {
+            u8::MAX
+        };
+        if worst > levels {
+            failures.push(format!(
+                "{name}: {worst} levels from the reference, allowed {levels}"
+            ));
+        }
+        if got.3.is_some() != case.get("icc").is_some_and(|v| v == true) {
+            failures.push(format!(
+                "{name}: embedded profile {:?}",
+                got.3.as_ref().map(Vec::len)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_truncated_or_unsupported_file_of_each_format_is_a_decoder_fault() {
+    let mut failures = Vec::new();
+    let mut seen = 0;
+    for case in cases().iter().filter(|c| c["expect"] == "decoder") {
+        seen += 1;
+        let name = case["name"].as_str().unwrap();
+        match decoded(&file(case["file"].as_str().unwrap())) {
+            Err("decoder") => {}
+            other => failures.push(format!("{name}: {:?}", other.map(|f| (f.0, f.1)))),
+        }
+    }
+    assert!(seen >= 10, "{seen} cases");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The pixel at `(x, y)` of a decoded frame.
+fn pixel(frame: &Decoded, x: u32, y: u32) -> [u8; 3] {
+    let at = ((y * frame.0 + x) * 3) as usize;
+    [frame.2[at], frame.2[at + 1], frame.2[at + 2]]
+}
+
+#[test]
+fn an_svg_is_drawn_at_the_largest_rendition_side_on_white() {
+    let frame = decoded(&named("svg_flat")).expect("decodes");
+    assert_eq!((frame.0, frame.1), (1600, 800));
+    assert_eq!(pixel(&frame, 100, 100), [230, 20, 20]);
+    assert_eq!(pixel(&frame, 1500, 100), [20, 40, 220]);
+    assert_eq!(pixel(&frame, 1500, 700), [255, 255, 255]);
+}
+
+#[test]
+fn an_svg_with_a_script_or_an_external_reference_is_drawn_without_them() {
+    let frame = decoded(&named("svg_external_and_script")).expect("decodes");
+    assert_eq!(
+        pixel(&frame, 100, 100),
+        [230, 20, 20],
+        "the shapes are drawn"
+    );
+    // the three <image> elements name a local file, a loopback URL and a file: URL; none is read
+    assert_eq!(pixel(&frame, 1200, 400), [255, 255, 255]);
+    assert_eq!(pixel(&frame, 1500, 100), [255, 255, 255]);
+}
+
+#[test]
+fn an_mpo_is_its_first_frame_and_an_insp_keeps_its_trailer_unread() {
+    let mpo = named("mpo_rgb");
+    let soi = mpo.windows(3).filter(|w| *w == [0xFF, 0xD8, 0xFF]).count();
+    assert!(soi >= 2, "two pictures in the file, found {soi}");
+    assert!(
+        mpo.windows(4).any(|w| w == b"MPF\0"),
+        "the multi-picture index"
+    );
+    let insp = named("insp_rgb");
+    assert!(insp.ends_with(b"8db42d694ccc418790edff439fe026bf"));
+}
+
+#[test]
+fn a_photoshop_file_beyond_8_bit_rgb_or_grey_is_refused_by_the_decoder_fault() {
+    for name in ["psd_cmyk", "psd_rgb16", "psd_psb"] {
+        assert_eq!(decoded(&named(name)).map(|f| f.0), Err("decoder"), "{name}");
+    }
+}
