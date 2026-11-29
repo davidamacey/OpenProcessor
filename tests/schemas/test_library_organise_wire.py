@@ -14,8 +14,8 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
-from src.db.queries.item_filter import FilterNotMovedError
 from src.db.queries.item_filter.scope import FilterScope
+from src.db.queries.library_filter import PENDING
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation import (
@@ -318,9 +318,6 @@ def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> N
 # --- chapter 9: the new filter terms, the new fields and the pending families -----------------
 
 SCOPE = FilterScope(project_id=uuid.uuid4())
-PENDING_TERMS = [
-    ({'colour': ['red']}, 'colour'),
-]
 
 
 def test_a_filter_that_sends_none_of_the_chapter_9_terms_sends_none() -> None:
@@ -334,15 +331,16 @@ def test_a_filter_that_sends_none_of_the_chapter_9_terms_sends_none() -> None:
     )
 
 
-@pytest.mark.parametrize(('term', 'family'), PENDING_TERMS, ids=lambda v: str(v)[:30])
-def test_a_list_that_sets_a_term_of_a_pending_family_names_the_family(
-    term: dict[str, Any], family: str
-) -> None:
-    spec = query.spec_of(LibraryFilter(**term))
-    with pytest.raises(FilterNotMovedError) as refused:
-        query.build(SCOPE, query.ListSpec(spec))
-    assert refused.value.family == family
-    assert family in str(refused.value)
+def test_no_filter_term_is_pending_so_every_chapter_9_term_compiles() -> None:
+    assert dict(PENDING) == {}
+    terms: list[dict[str, Any]] = [
+        {'folder': 'source/nas/Trips/'},
+        {'size_min_bytes': 1_000_000},
+        {'size_max_bytes': 5_000_000},
+        {'colour': ['red']},
+    ]
+    for term in terms:
+        query.build(SCOPE, query.ListSpec(query.spec_of(LibraryFilter(**term))))
 
 
 def test_a_list_that_sets_none_builds_the_statement_it_built_before() -> None:

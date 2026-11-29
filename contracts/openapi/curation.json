@@ -9809,6 +9809,88 @@
         "title": "CollectionHit",
         "type": "object"
       },
+      "ColourChoice": {
+        "additionalProperties": false,
+        "description": "One colour of the `colour` filter. The names are served; none is fixed in the client.",
+        "examples": [
+          {
+            "label": "Red",
+            "name": "red",
+            "swatch": "#d32f2f"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The value of the `colour` filter term.",
+            "title": "Name",
+            "type": "string"
+          },
+          "swatch": {
+            "description": "A CSS colour for the chip.",
+            "title": "Swatch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "swatch"
+        ],
+        "title": "ColourChoice",
+        "type": "object"
+      },
+      "ColourChoices": {
+        "additionalProperties": false,
+        "description": "The colours the library can be filtered by, with how many photos have none read yet\n(photos ingested before colours were read keep none until they are ingested again).",
+        "examples": [
+          {
+            "colours": [
+              {
+                "label": "Red",
+                "name": "red",
+                "swatch": "#d32f2f"
+              }
+            ],
+            "sentence": "1,200 photos have no colours yet; ingest them again to give them some.",
+            "without_colours": 1200,
+            "without_colours_capped": false
+          }
+        ],
+        "properties": {
+          "colours": {
+            "items": {
+              "$ref": "#/components/schemas/ColourChoice"
+            },
+            "title": "Colours",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "without_colours": {
+            "minimum": 0.0,
+            "title": "Without Colours",
+            "type": "integer"
+          },
+          "without_colours_capped": {
+            "title": "Without Colours Capped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "colours",
+          "without_colours",
+          "without_colours_capped",
+          "sentence"
+        ],
+        "title": "ColourChoices",
+        "type": "object"
+      },
       "CombineInclude": {
         "additionalProperties": false,
         "properties": {
@@ -85809,6 +85891,50 @@
         "tags": [
           "Curation",
           "Library clean-up"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/colours": {
+      "get": {
+        "description": "The colours photos can be searched by (`colour` filter term) and how many photos have none\nread yet: the engine counts them at ingest, so older photos get them by ingesting again.",
+        "operationId": "get_library_colours_curation_projects__project__library_colours_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColourChoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Colours",
+        "tags": [
+          "Curation",
+          "Library search"
         ]
       }
     },

@@ -24,6 +24,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
+from src.domain.colours import index_of
 from src.domain.library_filter import Quality
 
 
@@ -185,6 +186,13 @@ class LibraryFilter(LibraryWire):
             from src.schemas.curation.library_rules import LibraryRule
 
             LibraryRule.model_validate_json(value)
+        return value
+
+    @field_validator('colour')
+    @classmethod
+    def _colours_are_served(cls, value: list[str] | None) -> list[str] | None:
+        for name in value or ():
+            index_of(name)  # raises, naming the served colours
         return value
 
     @model_validator(mode='after')
