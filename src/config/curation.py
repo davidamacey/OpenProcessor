@@ -26,6 +26,7 @@ from src.config.env import (
     env_path,
     env_str,
 )
+from src.domain.accepted_formats import photo_extensions
 from src.domain.frame_engine_detectors import MAX_DETECTORS
 
 
@@ -47,6 +48,24 @@ def _tile_url(url: str) -> str:
         msg = f'OP_MAP_TILE_URL must contain {{z}}, {{x}} and {{y}}: {url!r}'
         raise ValueError(msg)
     return url
+
+
+def _narrowed_upload_extensions(name: str, raw: str) -> tuple[str, ...]:
+    """The upload extensions a setting names: only photo types of the table of accepted formats
+    (``examples/formats/accepted.tsv``). The setting may narrow the table, never widen it, and an
+    empty list would refuse every photo, so a deployment that sets either must not start."""
+    named = tuple(dict.fromkeys(e.strip().lower() for e in raw.split(',') if e.strip()))
+    unknown = [e for e in named if e not in photo_extensions()]
+    if not named:
+        msg = f'{name} lists no extension, so every photo would be refused'
+        raise ValueError(msg)
+    if unknown:
+        msg = (
+            f'{name} names {", ".join(unknown)}, which the table of accepted photo types lacks; '
+            f'it may only narrow: {", ".join(photo_extensions())}'
+        )
+        raise ValueError(msg)
+    return named
 
 
 @dataclass(frozen=True)
@@ -101,7 +120,7 @@ class CurationConfig:
     # GET /ingest/config so a client never has to hardcode them.
     upload_max_images_per_request: int = 128
     upload_max_bytes_per_request: int = 512 * 1024 * 1024  # 512 MiB
-    upload_accepted_extensions: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
+    upload_accepted_extensions: tuple[str, ...] = field(default_factory=photo_extensions)
     batch_max_items_per_request: int = 512
 
     # POST /search/image: the query picture is encoded per request, so it has its own byte cap
@@ -299,12 +318,9 @@ class CurationConfig:
             upload_max_bytes_per_request=_int(
                 'UPLOAD_MAX_BYTES_PER_REQUEST', defaults.upload_max_bytes_per_request
             ),
-            upload_accepted_extensions=tuple(
-                e.strip().lower()
-                for e in _str(
-                    'UPLOAD_ACCEPTED_EXTENSIONS', ','.join(defaults.upload_accepted_extensions)
-                ).split(',')
-                if e.strip()
+            upload_accepted_extensions=_narrowed_upload_extensions(
+                f'{prefix}UPLOAD_ACCEPTED_EXTENSIONS',
+                _str('UPLOAD_ACCEPTED_EXTENSIONS', ','.join(defaults.upload_accepted_extensions)),
             ),
             batch_max_items_per_request=_int(
                 'BATCH_MAX_ITEMS_PER_REQUEST', defaults.batch_max_items_per_request

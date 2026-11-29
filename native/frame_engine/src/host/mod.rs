@@ -11,8 +11,9 @@
 //! 2. [`decode_checked`], on the decode lane (`FrameEngine._decode_host`): the upright frame;
 //!    a failed decode, or a pixel count other than the header's, is `decoder`.
 //!
-//! JPEG goes through libjpeg-turbo (`jpeg`), everything else through the `image` crate
-//! (`formats`); both apply Pillow's mode conversions (`modes`) and its orientation rule
+//! JPEG goes through libjpeg-turbo (`jpeg`), HEIF and AVIF through libheif (`heic`), JPEG XL
+//! (`jxl`), JPEG 2000 (`jp2`), Photoshop (`psd`) and SVG (`svg`) through their own decoders, and the
+//! rest through the `image` crate (`formats`); all apply Pillow's mode conversions (`modes`) and its orientation rule
 //! (`orientation`), the pixels moved by [`orient_host`], the host twin of `orient.cu`. The
 //! profile of an `RGB` or `RGBA` image is read with the size, from the header as Pillow's
 //! `Image.open` reads `info["icc_profile"]`, so the colour step's table is ready before the decode
@@ -21,10 +22,14 @@
 
 mod formats;
 mod heic;
+mod jp2;
 mod jpeg;
+mod jxl;
 pub mod modes;
 pub mod orientation;
 mod png;
+mod psd;
+mod svg;
 
 use crate::jpeg_header::{Kind, header_segments, jpeg_end, jpeg_header};
 use crate::kernels::{orient_host, oriented_dims, reorients};
@@ -94,27 +99,68 @@ fn jpeg_metadata(data: &[u8]) -> (Option<Vec<u8>>, Option<&[u8]>) {
     (exif, xmp)
 }
 
+/// The container a photo is in, found by its content: the first bytes, never the name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Container {
+    /// JPEG, MPO and Insta360 `.insp` (the first picture; bytes after its end are never read).
+    Jpeg,
+    /// HEIC, HEIF and AVIF.
+    Heif,
+    Png,
+    Jxl,
+    Jp2,
+    Psd,
+    Svg,
+    /// Everything the `image` crate reads (GIF, BMP, TIFF, WebP).
+    Image,
+}
+
+fn container(data: &[u8]) -> Container {
+    if is_jpeg(data) {
+        Container::Jpeg
+    } else if heic::is_heif(data) {
+        Container::Heif
+    } else if png::is_png(data) {
+        Container::Png
+    } else if jxl::is_jxl(data) {
+        Container::Jxl
+    } else if jp2::is_jp2(data) {
+        Container::Jp2
+    } else if psd::is_psd(data) {
+        Container::Psd
+    } else if svg::is_svg(data) {
+        Container::Svg
+    } else {
+        Container::Image
+    }
+}
+
 /// The stored size and the orientation the decode will apply. `host_decode.probe` reads the size
 /// alone (the pixel count is what Python uses); the native flow cuts the round-1 inputs before
 /// the decode, so it needs the upright size too, read by the same rule as [`decode`].
 fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     let bad = |_| "bad EXIF block".to_owned();
-    if is_jpeg(data) {
-        let h = jpeg_header(data);
-        if h.kind != Kind::Jpeg {
-            return Err("no frame header".into());
+    match container(data) {
+        Container::Jpeg => {
+            let h = jpeg_header(data);
+            if h.kind != Kind::Jpeg {
+                return Err("no frame header".into());
+            }
+            let (exif, xmp) = jpeg_metadata(data);
+            let tag = orientation::orientation(exif.as_deref(), xmp).map_err(bad)?;
+            Ok((h.width, h.height, tag))
         }
-        let (exif, xmp) = jpeg_metadata(data);
-        let tag = orientation::orientation(exif.as_deref(), xmp).map_err(bad)?;
-        Ok((h.width, h.height, tag))
-    } else if heic::is_heif(data) {
-        heic::probe(data)
-    } else if png::is_png(data) {
-        let m = png::chunks(data)?;
-        let tag = orientation::orientation(m.exif.as_deref(), m.xmp).map_err(bad)?;
-        Ok((m.width, m.height, tag))
-    } else {
-        formats::probe(data)
+        Container::Heif => heic::probe(data),
+        Container::Png => {
+            let m = png::chunks(data)?;
+            let tag = orientation::orientation(m.exif.as_deref(), m.xmp).map_err(bad)?;
+            Ok((m.width, m.height, tag))
+        }
+        Container::Jxl => jxl::probe(data),
+        Container::Jp2 => jp2::probe(data),
+        Container::Psd => psd::probe(data),
+        Container::Svg => svg::probe(data),
+        Container::Image => formats::probe(data),
     }
 }
 
@@ -122,15 +168,18 @@ fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
 /// `Image.open`'s header, for those modes only; a JPEG's for three components). The native flow
 /// builds the colour table before the decode job, so it is read here, from the header too.
 fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    if is_jpeg(data) {
-        let h = jpeg_header(data);
-        Ok(if h.components == 3 { h.icc } else { None })
-    } else if heic::is_heif(data) {
-        heic::profile(data)
-    } else if png::is_png(data) {
-        png::profile(data)
-    } else {
-        formats::profile(data)
+    match container(data) {
+        Container::Jpeg => {
+            let h = jpeg_header(data);
+            Ok(if h.components == 3 { h.icc } else { None })
+        }
+        Container::Heif => heic::profile(data),
+        Container::Png => png::profile(data),
+        Container::Jxl => jxl::profile(data),
+        Container::Psd => psd::profile(data),
+        // no profile is read: JPEG 2000 files are taken as sRGB, an SVG is sRGB by definition
+        Container::Jp2 | Container::Svg => Ok(None),
+        Container::Image => formats::profile(data),
     }
 }
 
@@ -172,20 +221,23 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
 /// Why there is none: the decoder's message (a damaged file, an unsupported format or mode).
 pub fn decode(data: &[u8]) -> Result<HostFrame, String> {
     let (_, _, tag) = probe(data)?;
-    let p = if is_jpeg(data) {
-        let h = jpeg_header(data);
-        let d = jpeg::decode(data, h.components, jpeg_end(data).is_some())?;
-        Pixels {
-            rgb: d.pixels,
-            width: d.width,
-            height: d.height,
+    let p = match container(data) {
+        Container::Jpeg => {
+            let h = jpeg_header(data);
+            let d = jpeg::decode(data, h.components, jpeg_end(data).is_some())?;
+            Pixels {
+                rgb: d.pixels,
+                width: d.width,
+                height: d.height,
+            }
         }
-    } else if heic::is_heif(data) {
-        heic::decode(data)?
-    } else if png::is_png(data) {
-        png::decode(data)?
-    } else {
-        formats::decode(data)?
+        Container::Heif => heic::decode(data)?,
+        Container::Png => png::decode(data)?,
+        Container::Jxl => jxl::decode(data)?,
+        Container::Jp2 => jp2::decode(data)?,
+        Container::Psd => psd::decode(data)?,
+        Container::Svg => svg::decode(data)?,
+        Container::Image => formats::decode(data)?,
     };
     let (rgb, width, height) = if reorients(tag) {
         orient_host(&p.rgb, p.width, p.height, tag)

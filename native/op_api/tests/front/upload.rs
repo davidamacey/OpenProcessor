@@ -370,9 +370,9 @@ async fn an_unsupported_extension_among_good_photos_is_merged_in_order_with_pyth
         let (python, control) = fake_python::start(Mode::Ok).await;
         let front = start_front(python, &[]).await;
         let body = multipart(&[
-            Part::Text("image_paths", r#"["a.jpg","b.gif","c.png"]"#),
+            Part::Text("image_paths", r#"["a.jpg","b.docx","c.png"]"#),
             Part::File("a.jpg", ABC),
-            Part::File("b.gif", b"GIF89a"),
+            Part::File("b.docx", b"PK\x03\x04"),
             Part::File("c.png", LONG),
         ]);
         let answer = post_form(&front, "p107", body).await;
@@ -382,7 +382,7 @@ async fn an_unsupported_extension_among_good_photos_is_merged_in_order_with_pyth
         assert_eq!(results.len(), 3);
         assert_eq!(results[0]["status"], "failed");
         assert_eq!(results[0]["error_kind"], ERROR_KIND_UNSUPPORTED_TYPE);
-        assert_eq!(results[0]["source_identifier"], "b.gif");
+        assert_eq!(results[0]["source_identifier"], "b.docx");
         assert_eq!(results[1]["image_id"], "img0");
         assert_eq!(results[2]["image_id"], "img2");
         assert_eq!(json["status"], "partial");

@@ -1,5 +1,5 @@
 {
- "about": "Recorded requests and answers of the upload route, kept as the fixture of the Rust receiver tests (native/op_ingest/tests/receiver/cases.rs). The Python route and its generator are deleted; edit by hand together with that test.",
+ "about": "Recorded requests and answers of the upload route, kept as the fixture of the Rust receiver tests (native/op_ingest/tests/receiver/cases.rs). The Python route and its generator are deleted; edit by hand together with that test. The answers were recorded when the default list was the five types of small_limits.OP_UPLOAD_ACCEPTED_EXTENSIONS, which every case sets (a case may override it); the default is now every photo type of examples/formats/accepted.tsv.",
  "accepted_extensions": [
   ".jpg",
   ".jpeg",
@@ -18634,6 +18634,7 @@
  ],
  "small_limits": {
   "MAX_FILE_SIZE_MB": 1,
+  "OP_UPLOAD_ACCEPTED_EXTENSIONS": ".jpg,.jpeg,.png,.heic,.heif",
   "OP_UPLOAD_MAX_BYTES_PER_REQUEST": 100,
   "OP_UPLOAD_MAX_IMAGES_PER_REQUEST": 3
  }

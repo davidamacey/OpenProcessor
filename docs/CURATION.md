@@ -256,6 +256,20 @@ JSON Schema that describes each key, `expected_revision` 0 creates the document 
 ranks the stored tops of all stacks again in the background (job `library_stack_rank`); until it ends the
 stack routes serve the tops stored before. Nothing is refitted: the numbers are the ones a person saved.
 
+## Accepted file types
+
+One table, `examples/formats/accepted.tsv`, lists every extension the product takes, with its media
+type, kind (`photo`, `video`, `track`, `member`, `raw`) and the library that decodes it. Python and the
+Rust engine both read it, so the folder walk, the upload dialog (`upload.accepted_extensions` of the
+ingest configuration) and the engine accept the same photo types: JPEG (also `.jfif`, `.jpe`, `.mpo`
+and Insta360 `.insp`, read as the JPEG they are), PNG, HEIC and HEIF, AVIF, JPEG XL, JPEG 2000
+(`.jp2`, `.j2k`), GIF, BMP, WebP, TIFF, Photoshop (`.psd`) and SVG. A file is decoded by its content, never
+by its name. Limits, each refused by name as an undecodable picture: a Photoshop file is read as its
+merged image only, 8-bit RGB or grey (CMYK, 16-bit and PSB files are refused, and so is a file saved
+without the merged image); an SVG is drawn once at 1600 pixels on white with no script, no external
+reference and no text; an animated JPEG XL, GIF or AVIF shows its first frame.
+`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table: naming an extension it lacks stops the start.
+
 ## Folders
 
 A library can be browsed as the folders its originals sit in. `GET {L}/folders` lists one level: the top

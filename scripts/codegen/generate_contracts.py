@@ -11,7 +11,6 @@ Runs, in order:
   ``contracts/json/frame_engine_plan_cases.json``,
   ``contracts/json/frame_engine_source_cases.json``
 * ``derived_key_cases.py``          -> ``contracts/json/derived_key_cases.json``
-* ``raw_formats_contract.py``       -> ``contracts/json/raw_formats.json``
 * ``retired_env_contract.py``       -> ``contracts/json/retired_env.json``
 * ``front_routes_contract.py``      -> ``contracts/json/front_routes.json``
 
@@ -58,10 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     region_rc = _load('export_region_status_to_ts').main(flag)
     api_rc = _load('export_api_contracts').main(flag)
     derived_rc = _load('derived_key_cases').main(flag)
-    raw_rc = _load('raw_formats_contract').main(flag)
     retired_rc = _load('retired_env_contract').main(flag)
     front_rc = _load('front_routes_contract').main(flag)
-    return 1 if region_rc or api_rc or derived_rc or raw_rc or retired_rc or front_rc else 0
+    return 1 if region_rc or api_rc or derived_rc or retired_rc or front_rc else 0
 
 
 if __name__ == '__main__':
