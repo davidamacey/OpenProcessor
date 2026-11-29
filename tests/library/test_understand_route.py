@@ -7,6 +7,7 @@ pending the wave run; the two that need no database (the limits of the query, th
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import threading
 from typing import Any
 
@@ -22,6 +23,16 @@ from src.main import app
 from src.schemas.curation.library_organise import LibraryFilter
 from src.schemas.curation.library_understand import UnderstandQuery, Understood
 from src.services.library import understand
+
+
+@pytest.fixture(autouse=True)
+def _own_date_rules_offline(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """The offline tests run the own date rules only (``dateparser`` is in the API image, not in
+    the offline environment); the database tests of the wave run the real one."""
+    if request.node.get_closest_marker('db') is None:
+        monkeypatch.setattr(qs, 'dateparser_dates', lambda _text, _ctx: [])
 
 
 async def ask(world: dict[str, Any], sentence: str, **kw: Any) -> Understood:
@@ -54,6 +65,86 @@ def test_the_understand_route_is_its_own_handler_beside_the_search() -> None:
     assert by_path[f'{base}/understand'] == 'get_library_understand'
     assert by_path[base] == 'get_library_search'
     assert by_path[f'{base}/suggest'] == 'get_search_suggest'
+
+
+# --- offline: the answer as the route serves it -----------------------------------------------------
+
+TODAY = dt.date(2026, 7, 15)
+
+
+def _read(kind: str, value: str, label: str, photos: int = 0, **terms: Any) -> qs.Reading:
+    return qs.Reading(kind, value, label, photos, terms)
+
+
+def _answer(sentence: str, *, drop: tuple[str, ...] = (), pick: tuple[str, ...] = ()) -> Understood:
+    names = {
+        'person': {'anna': [_read('person', 'p-anna', 'Anna', person=['p-anna'])]},
+        'place': {
+            'paris': [_read('place', 'locality:1', 'Paris', 10, place=['locality:1'])],
+            'italy': [_read('place', 'country:IT', 'Italy', place=['country:IT'])],
+        },
+        'class': {
+            'cat': [_read('class', 'cat', 'cat', class_name=['cat'])],
+            'dog': [_read('class', 'dog', 'dog', class_name=['dog'])],
+        },
+    }
+    names['person']['paris'] = [_read('person', 'p-paris', 'Paris', 500, person=['p-paris'])]
+    ctx = qs.Context(TODAY, qs.load_words('en'), first_year=1998)
+    parsed = qs.parse(sentence, qs.Vocabulary(names), ctx, drop=drop, pick=pick)
+    return understand._answer(sentence, parsed, WORDS_EN, dropped=bool(drop))
+
+
+WORDS_EN = understand._served('en')
+
+
+def test_the_chips_are_served_in_words_with_the_merged_filter() -> None:
+    answer = _answer('Anna in Italy last summer')
+    assert [(c.kind, c.label, c.typed) for c in answer.chips] == [
+        ('person', 'Anna', 'Anna'),
+        ('place', 'Italy', 'in Italy'),
+        ('date', 'Jun to Aug 2025', 'last summer'),
+    ]
+    assert answer.filter == LibraryFilter(
+        person=['p-anna'], place=['country:IT'], taken_from='2025-06-01', taken_to='2025-08-31'
+    )
+    assert (answer.words, answer.unsure, answer.note) == (None, False, None)
+
+
+def test_a_chip_with_two_readings_names_the_other_in_words() -> None:
+    (chip,) = _answer('Paris').chips
+    assert chip.chip_id == 'person:p-paris'
+    assert [(a.chip_id, a.label) for a in chip.alternatives] == [
+        ('place:locality:1', 'Paris (place)')
+    ]
+    (picked,) = _answer('Paris', pick=('place:locality:1',)).chips
+    assert picked.filter == LibraryFilter(place=['locality:1'])
+
+
+def test_a_rule_chip_is_one_chip_with_its_rule_and_a_label_naming_its_parts() -> None:
+    answer = _answer('cats or dogs')
+    (chip,) = answer.chips
+    assert chip.kind == 'rule'
+    assert chip.label == 'Advanced rule: cat or dog'
+    assert answer.filter.rule == chip.filter.rule
+    assert answer.filter.class_name is None
+
+
+def test_nothing_matched_is_the_sentence_as_typed_with_the_served_note() -> None:
+    answer = _answer('  a "red door" in the dusk  ')
+    assert answer.chips == []
+    assert (answer.unsure, answer.words) == (True, 'a "red door" in the dusk')
+    assert answer.note == WORDS_EN['unsure_note']
+    assert answer.filter == LibraryFilter()
+
+
+def test_taking_every_chip_out_is_not_unsure() -> None:
+    answer = _answer('Anna in Italy', drop=('person:p-anna', 'place:country:IT'))
+    assert (answer.chips, answer.words, answer.unsure, answer.note) == (
+        [],
+        'Anna Italy',
+        False,
+        None,
+    )
 
 
 # --- database ---------------------------------------------------------------------------------------
