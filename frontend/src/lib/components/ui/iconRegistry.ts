@@ -75,6 +75,7 @@ import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
 import Flag from '@lucide/svelte/icons/flag';
 import ScanFace from '@lucide/svelte/icons/scan-face';
+import ScanSearch from '@lucide/svelte/icons/scan-search';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
@@ -222,6 +223,8 @@ export const ICONS = {
   // The command palette and the shortcut sheet.
   keyboard: Keyboard,
   command: Command,
+  // Asking the model what a photo shows (the viewer's "What is this?").
+  'look-up': ScanSearch,
   // A search kept to run again.
   'saved-search': Bookmark,
   folders: FolderTree,

@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PhotoDetail } from '$contracts/ts/libraryWire';
 import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { librarySettings } from '$lib/test/fixtures/libraryWire';
+
+const settings = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('$lib/api_librarySettings', () => ({ getLibrarySettings: settings.get }));
 
 // WebGL does not exist in the test browser: the sphere library is a recorder.
 const made = vi.hoisted(() => ({ handlers: [] as Array<Record<string, () => void>> }));
@@ -71,6 +75,9 @@ const mount = (d: PhotoDetail) =>
     onretry: vi.fn(),
   });
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  settings.get.mockReset().mockResolvedValue(librarySettings());
+});
 const toolbarOffered = () => ({
   zoom: document.querySelector('[role=group][aria-label=Zoom]') !== null,
   faces: document.querySelector('[data-testid=viewer-faces]') !== null,
@@ -119,5 +126,57 @@ describe('the viewer toolbar', () => {
     flushSync();
     expect(document.querySelector('[data-testid=viewer-image]')).not.toBeNull();
     expect(toolbarOffered()).toEqual({ zoom: true, faces: true, draw: true, text: true });
+  });
+});
+
+describe('the look-up button', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+  const button = () => document.querySelector('[data-testid=viewer-lookup]');
+
+  it('is absent while the library says no look-up is available', async () => {
+    settings.get.mockResolvedValue(librarySettings({ lookup_available: false }));
+    mount(detail());
+    await vi.waitFor(() => expect(settings.get).toHaveBeenCalled());
+    await Promise.resolve();
+    flushSync();
+    expect(button()).toBeNull();
+  });
+
+  it('is absent when the settings cannot be read', async () => {
+    settings.get.mockImplementation(async () => {
+      throw new Error('down');
+    });
+    mount(detail());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    flushSync();
+    expect(settings.get).toHaveBeenCalled();
+    expect(button()).toBeNull();
+  });
+
+  it('is offered, named for what it does, when the library says it is available', async () => {
+    settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
+    mount(detail());
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+    expect(button()!.getAttribute('aria-label')).toBe('What is this?');
+  });
+
+  it('is offered on a 360 photo too: it asks about the whole picture', async () => {
+    settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
+    mount(detail({ panorama: 'equirectangular' }));
+    await vi.waitFor(() => expect(button()).not.toBeNull());
   });
 });
