@@ -93,7 +93,7 @@
       {#snippet cell(e, col)}
         {#if col.id === 'name'}
           <a
-            class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+            class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
             data-testid="vlm-endpoint-row"
             data-name={e.name}
             href={resolve(

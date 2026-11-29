@@ -47,7 +47,7 @@
 {#if isLibrary}
   <div class="flex h-full min-h-0 flex-col md:flex-row" data-testid="library-shell">
     <aside
-      class="shrink-0 border-line px-3 pt-3 md:w-56 md:overflow-y-auto md:border-r md:py-4"
+      class="shrink-0 border-line px-3 py-2 md:w-56 md:overflow-y-auto md:border-r md:py-4"
       data-testid="library-sidebar"
     >
       <LibrarySidebar {summary} />

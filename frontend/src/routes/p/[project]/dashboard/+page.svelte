@@ -118,7 +118,7 @@
   <LabeledBySourceCard stats={feed.stats} />
 
   <div class="grid items-start gap-6 lg:grid-cols-2">
-    <ClusterRunPanel primary={false} />
+    <ClusterRunPanel primary={false} hideStart={nextStepsStore.next?.id === 'cluster'} />
     <DataQualityCard />
   </div>
 

@@ -87,10 +87,10 @@
       <section
         class="surface relative min-w-0 overflow-x-auto scroll-cue-x p-4"
         tabindex="0"
-        aria-label="Documents"
+        aria-label={kind.title}
       >
         <div class="mb-2 flex items-center gap-3">
-          <h2 class="text-title font-semibold">Documents</h2>
+          <h2 class="text-title font-semibold">All {kind.title.toLowerCase()}</h2>
           <span class="grow"></span>
           {#if items.length > 0}
             <button

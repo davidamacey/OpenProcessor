@@ -33,7 +33,7 @@
 <div data-testid="readiness-coverage" class="space-y-1">
   <p class="text-meta text-fg-2" data-testid="coverage-total">
     {coverage.length.toLocaleString()}
-    {coverage.length === 1 ? 'class' : 'classes'}, scroll for the rest
+    {coverage.length === 1 ? 'class' : 'classes'}
   </p>
   <DataTable
     {columns}

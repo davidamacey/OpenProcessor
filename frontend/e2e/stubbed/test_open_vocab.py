@@ -656,3 +656,21 @@ def test_rerun_sends_the_all_images_open_vocab_request(stub, page, app_url):
         'scopes': ['open_vocab'],
         'dry_run': True,
     }, posts
+
+
+def test_two_fields_side_by_side_keep_their_inputs_on_one_line(stub, page, app_url):
+    # Prompt and Class name sit in one row of the target card; the longer help text of one must not
+    # push its input below the other's
+    serve_open_vocab(stub)
+    schema = copy.deepcopy(SCHEMA)
+    for row in schema['fields']:
+        if row['field'] == 'class_name':
+            row['help'] = 'The class the hits are stored as. ' * 6
+    stub.on('GET', r'/open_vocab/schema$', schema)
+    page.set_viewport_size({'width': 1440, 'height': 1400})
+    open_editor(page, app_url)
+    row = page.get_by_test_id('target-row').first
+    prompt = row.locator('[data-field="targets[0].prompt"] input').bounding_box()
+    class_name = row.get_by_test_id('target-class-cell').locator('input').bounding_box()
+    assert prompt and class_name
+    assert abs(prompt['y'] - class_name['y']) <= 1, (prompt['y'], class_name['y'])

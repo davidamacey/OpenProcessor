@@ -165,7 +165,7 @@
       <a
         data-sveltekit-preload-data="tap"
         href={resolve(projectHref('/dashboard', home.slug))}
-        class="inline-flex min-h-6 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
+        class="inline-flex min-h-6 touch:min-h-11 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
         title="Open {home.display_name}"
         data-testid="projects-back"
       >
@@ -192,7 +192,7 @@
     </PageHeader>
 
     <div class="mb-3 flex flex-wrap items-center gap-3">
-      <label class="flex min-h-6 items-center gap-2 text-body text-fg-2">
+      <label class="flex min-h-6 touch:min-h-11 items-center gap-2 text-body text-fg-2">
         <input
           type="checkbox"
           checked={admin.includeArchived}

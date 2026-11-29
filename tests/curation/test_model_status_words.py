@@ -50,3 +50,13 @@ def test_a_working_card_has_no_next_step() -> None:
     card = _card('triton', 'ready')
     attach_status_words([card])
     assert card['next_step'] is None
+
+
+def test_a_card_says_what_kind_of_service_it_is_in_words() -> None:
+    cards = [_card('triton', 'ready'), _card('vlm', 'ready'), _card('external', 'ready')]
+    attach_status_words(cards)
+    assert [c['kind_label'] for c in cards] == [
+        'Model server',
+        'Vision-language model',
+        'Separate service',
+    ]

@@ -83,7 +83,7 @@
             {:else if c.sortable}
               <button
                 type="button"
-                class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1 focus-visible:outline-2"
+                class="inline-flex min-h-6 touch:min-h-11 items-center gap-1 hover:text-fg-1 focus-visible:outline-2"
                 aria-label={sortLabel(c)}
                 data-testid="data-table-sort-{c.id}"
                 onclick={() => onsort(c.id)}

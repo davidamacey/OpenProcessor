@@ -36,6 +36,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- `GET /models/status` serves `kind_label` on every card ("Model server", "Vision-language model", "Separate service") next to `status_label`.
 - **Library words and totals the screens used to guess.** A GPS track is titled with its start day ("GPS track of June 14, 2019") and carries `source_label` ("GPX file", "Video"); `GET {L}/facets` answers `values_total` (how many values a field has before `limit` cut the list); `GET {L}/culling/suggestions` answers `counts.capped` (more suggestions follow, so the counts are at least that).
 - **An event memory with no place is titled with the day it starts** ("April 6, 2021", not "April 2021"), so two events of one month are told apart on the Memories screen.
 - **A memory states one count of its photos, with the sentences that say why it was made.** "Why this memory" used to show a build-time "Photos considered" count beside the memory's own "Photos in this memory" count, and the two disagreed once photos were taken out or hidden. The build no longer stores a count; the answer carries the one count of the photos the memory holds now.

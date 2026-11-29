@@ -204,7 +204,7 @@
             </div>
             <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
               <span
-                class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {pill(
+                class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium {pill(
                   m,
                 ).className}"
                 title={pill(m).title}
@@ -214,9 +214,10 @@
               </span>
               <span
                 class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
-                title="Service kind"
+                title="What kind of service this is"
+                data-testid="model-kind"
               >
-                {m.kind}
+                {m.kind_label}
               </span>
               {#if m.kind === 'vlm' && m.active}
                 <!-- Served: this registered endpoint is the project's active one. -->
@@ -249,7 +250,7 @@
               </dd>
             </div>
             <div>
-              <dt class="text-meta text-fg-3">Inferences</dt>
+              <dt class="text-meta text-fg-3">Requests served</dt>
               <dd class="text-fg-1 tabular-nums">{fmtCount(m.inference_count)}</dd>
             </div>
             <div>
@@ -270,7 +271,7 @@
             {/if}
             {#if m.kind === 'triton'}
               <div>
-                <dt class="text-meta text-fg-3">Batched execs</dt>
+                <dt class="text-meta text-fg-3">Batches run</dt>
                 <dd class="text-fg-1 tabular-nums">{fmtCount(m.exec_count)}</dd>
               </div>
               <div>

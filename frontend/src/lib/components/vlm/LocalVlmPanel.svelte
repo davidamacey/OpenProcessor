@@ -182,7 +182,7 @@
               {#if externalHref(e.license_url)}
                 <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
                 <a
-                  class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                   href={externalHref(e.license_url)}
                   target="_blank"
                   rel="noreferrer noopener"

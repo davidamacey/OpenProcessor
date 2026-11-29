@@ -41,4 +41,10 @@
   );
 </script>
 
-<SidebarNav {groups} {current} label="Library" selectLabel="Library section" />
+<SidebarNav
+  {groups}
+  {current}
+  label="Library"
+  selectLabel="Library section"
+  inlineLabel
+/>
