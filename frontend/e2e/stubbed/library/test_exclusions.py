@@ -70,6 +70,16 @@ def test_turning_a_rule_off_writes_against_its_revision_and_undo_turns_it_on(stu
     assert data.rule('rule-002')['enabled'] is True
 
 
+def test_the_switch_of_a_rule_has_one_label_on_the_list_and_on_the_rule_page(stub, page, app_url):
+    serve_exclusions(stub)
+    _open(page, app_url)
+    on_list = page.get_by_test_id('rule-row').first.locator('label:has([data-testid=rule-enabled])')
+    expect(on_list).to_have_text('Leave these photos out')
+    _open(page, app_url, f'{EXCLUSIONS_URL}/rule-004', ready='coverage')
+    on_page = page.locator('label:has([data-testid=rule-enabled])')
+    expect(on_page).to_have_text('Leave these photos out')
+
+
 def test_no_rules_says_why_and_offers_one_next_step(stub, page, app_url):
     serve_exclusions(stub, rules=[])
     _open(page, app_url, ready='empty-state')
