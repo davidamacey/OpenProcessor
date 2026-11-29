@@ -15,6 +15,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { getLookUp, startLookUp } from '$lib/api_libraryLookup';
+  import { LOOKUP_WORDS } from '$lib/library/pendingWords';
 
   interface Props {
     imageId: string;
@@ -28,7 +29,8 @@
   const POLL_MAX = 180;
 
   let result = $state.raw<LookUpAnswer | null>(null);
-  let refusal = $state<string | null>(null);
+  /** Why the panel is not showing a look-up: the title says whether it never started or did not end. */
+  let refusal = $state.raw<{ title: string; message: string } | null>(null);
   let ctrl: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -42,22 +44,46 @@
     ctrl = null;
   }
 
+  /** Resolves after `ms`, or at once when `signal` aborts, so a closed panel leaves no timer behind. */
+  const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      timer = setTimeout(done, ms);
+      signal.addEventListener('abort', done);
+    });
+
   async function ask(): Promise<void> {
     stop();
     result = null;
     refusal = null;
     const mine = (ctrl = new AbortController());
+    let job;
     try {
-      const job = await startLookUp(imageId);
-      for (let n = 0; n < POLL_MAX && !mine.signal.aborted; n++) {
+      job = await startLookUp(imageId);
+    } catch (e) {
+      if (!mine.signal.aborted) {
+        refusal = { title: LOOKUP_WORDS.notStarted, message: apiErrorText(e) };
+      }
+      return;
+    }
+    try {
+      for (let n = 0; n < POLL_MAX; n++) {
+        if (mine.signal.aborted) return;
         const read = await getLookUp(imageId, job.id, mine.signal);
         if (mine.signal.aborted) return;
         result = read;
         if (read.state !== 'running') return;
-        await new Promise<void>((resolve) => (timer = setTimeout(resolve, POLL_MS)));
+        await pause(POLL_MS, mine.signal);
       }
+      refusal = { title: LOOKUP_WORDS.notFinished, message: LOOKUP_WORDS.tooLong };
     } catch (e) {
-      if (!mine.signal.aborted) refusal = apiErrorText(e);
+      if (!mine.signal.aborted) {
+        refusal = { title: LOOKUP_WORDS.notFinished, message: apiErrorText(e) };
+      }
     }
   }
 
@@ -71,13 +97,13 @@
   <div class="flex flex-col gap-3 p-4" data-testid="lookup-panel">
     {#if refusal !== null}
       <ErrorState
-        title="The look-up did not start"
-        message={refusal}
+        title={refusal.title}
+        message={refusal.message}
         onretry={() => void ask()}
       />
     {:else if running}
       <div data-testid="lookup-busy" aria-live="polite">
-        <p class="mb-2 text-body text-fg-2">Looking at this photo</p>
+        <p class="mb-2 text-body text-fg-2">{LOOKUP_WORDS.busy}</p>
         <Skeleton lines={3} />
       </div>
     {:else if result}
@@ -113,7 +139,7 @@
           data-testid="lookup-again"
           onclick={() => void ask()}
         >
-          Ask again
+          {LOOKUP_WORDS.again}
         </Button>
       </div>
     {/if}
