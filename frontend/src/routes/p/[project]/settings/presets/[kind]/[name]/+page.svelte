@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * `/settings/presets/<kind>/<name>`: one preset document. The body is edited as JSON; Save sends
    * `expected_revision` and the server judges the body (a refusal lists each field), a stale save is
@@ -55,7 +56,10 @@
     </p>
     <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
   {:else}
-    <PageHeader title={ed.doc?.display_name ?? name}>
+    <PageHeader
+      title={ed.doc?.display_name ?? name}
+      back={{ label: kind.title, href: projectHref(presetPath(kind)) }}
+    >
       {#snippet meta()}
         {#if ed.doc}
           <span class="text-body text-fg-2" data-testid="config-meta">
@@ -72,11 +76,6 @@
             </span>
           {/each}
         {/if}
-      {/snippet}
-      {#snippet actions()}
-        <a class="link-meta" href={resolve(projectHref(presetPath(kind)))}>
-          All {kind.title.toLowerCase()}
-        </a>
       {/snippet}
     </PageHeader>
 
@@ -136,15 +135,9 @@
               activating = true;
             }}
           />
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div
-            class="relative max-h-[34rem] min-w-0 overflow-y-auto"
-            role="group"
-            tabindex="0"
-            aria-label="Field help"
-          >
+          <ScrollRegion label="Field help" class="max-h-[34rem] min-w-0">
             <PresetSchemaHelp schema={ed.active.schema} error={ed.active.schemaError} />
-          </div>
+          </ScrollRegion>
         </div>
       </div>
 
