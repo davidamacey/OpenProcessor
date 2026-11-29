@@ -57,8 +57,8 @@
 
   async function undo(opId: string): Promise<void> {
     try {
-      await undoLibraryOperation(opId);
-      toastStore.success('Face removed');
+      const undone = await undoLibraryOperation(opId);
+      if (undone.sentence !== null) toastStore.success(undone.sentence);
     } catch (e) {
       toastStore.error(apiErrorText(e));
     }
@@ -78,7 +78,7 @@
       });
       toastStore.push({
         kind: res.has_vector ? 'success' : 'warn',
-        text: res.sentence ?? `Face added to ${res.person.name ?? 'this person'}`,
+        text: res.sentence,
         ttl_ms: UNDO_TTL_MS,
         action: { label: 'Undo', run: () => void undo(res.op_id) },
       });

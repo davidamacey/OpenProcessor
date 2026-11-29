@@ -35,7 +35,7 @@ assignment step writes its candidates itself)."""
 _SEEDS = text(
     'SELECT fs.face_key FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
     'WHERE fs.project_id = :p AND fs.person_entity_key = :person '
-    'AND fs.person_state = ANY(:states) ORDER BY f.det_score DESC, fs.face_key LIMIT :limit'
+    'AND fs.person_state = ANY(:states) ORDER BY f.det_score DESC NULLS LAST, fs.face_key LIMIT :limit'
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
 
 # The prototype faces of the person that it still owns (primary key of entity_edges, led by

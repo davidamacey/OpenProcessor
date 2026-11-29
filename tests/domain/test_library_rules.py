@@ -55,6 +55,7 @@ SERVED = {
     'not_in_album': ('bool', ('is',)),
     'has_keyword': ('bool', ('is',)),
     'utility': ('bool', ('is',)),
+    'cleanup': ('bool', ('is',)),  # L-CU: the near-copy category of the clean-up page
 }
 
 

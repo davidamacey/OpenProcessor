@@ -10807,6 +10807,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "face_exists",
               "protected_by_model",
               "detector_in_use",
               "slug_invalid",
@@ -34568,6 +34569,18 @@
             },
             "title": "Samples",
             "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served, shown as it is, for an undo that has a sentence of its own (a drawn face removed); else null.",
+            "title": "Sentence"
           }
         },
         "required": [
@@ -34575,7 +34588,8 @@
           "n_media",
           "samples",
           "op_id",
-          "job_id"
+          "job_id",
+          "sentence"
         ],
         "title": "MetadataOpResponse",
         "type": "object"
@@ -39805,6 +39819,125 @@
           "panorama"
         ],
         "title": "PhotoDetail",
+        "type": "object"
+      },
+      "PhotoFaceDrawRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/{image_id}/faces``: a face the detector missed, drawn by the person and\ngiven to an existing person or a new name.",
+        "examples": [
+          {
+            "box": [
+              0.05,
+              0.6,
+              0.15,
+              0.78
+            ],
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2 of the displayed photo.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A new person.",
+            "title": "Name"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "box"
+        ],
+        "title": "PhotoFaceDrawRequest",
+        "type": "object"
+      },
+      "PhotoFaceDrawn": {
+        "additionalProperties": false,
+        "description": "The face a person drew. It is human-confirmed: regrouping never moves it.",
+        "examples": [
+          {
+            "face": {
+              "box": [
+                0.3,
+                0.1,
+                0.5,
+                0.4
+              ],
+              "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "has_vector": false,
+            "op_id": "op-9",
+            "person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "pinned": false
+            },
+            "sentence": "Saved. This face has no match data, so it is not used to find more of Ana."
+          }
+        ],
+        "properties": {
+          "face": {
+            "$ref": "#/components/schemas/PhotoFaceWire"
+          },
+          "has_vector": {
+            "description": "False when the engine found no landmarks in the box.",
+            "title": "Has Vector",
+            "type": "boolean"
+          },
+          "op_id": {
+            "description": "The recorded operation (undo it by id).",
+            "title": "Op Id",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonCard"
+          },
+          "sentence": {
+            "description": "Served, shown as it is: who the face was added to, or what to know when it has no vector.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face",
+          "person",
+          "has_vector",
+          "sentence",
+          "op_id"
+        ],
+        "title": "PhotoFaceDrawn",
         "type": "object"
       },
       "PhotoFaceWire": {
@@ -94194,6 +94327,69 @@
         "tags": [
           "Curation",
           "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/faces": {
+      "post": {
+        "description": "Add a face the detector missed: a box drawn on the photo, given to an existing person\n(`person_id`) or to a new one (`name`). The engine looks for the face in the box; its vector is\nstored when it finds one, and `has_vector` is false (with a `sentence`) when it does not: the face is\nkept and named either way. The face is the person's own, so no regrouping moves it. One operation\n(`op_id`): its undo removes the face. 404 for an unknown photo or person, 409 `in_use` while the\nperson is being forgotten, 409 `face_exists` (naming the person, if any) when the box lies on a face\nthe photo already holds (overlap of at least one half), 422 for a box outside the photo.",
+        "operationId": "draw_face_curation_projects__project__library_photos__image_id__faces_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFaceDrawRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFaceDrawn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draw Face",
+        "tags": [
+          "Curation",
+          "Library people"
         ]
       }
     },

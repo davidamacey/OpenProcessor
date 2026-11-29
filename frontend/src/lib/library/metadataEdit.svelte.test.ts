@@ -15,6 +15,7 @@ const answer = (over: Record<string, unknown> = {}) => ({
   ],
   op_id: null,
   job_id: null,
+  sentence: null,
   ...over,
 });
 

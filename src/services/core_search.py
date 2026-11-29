@@ -30,6 +30,7 @@ from src.domain.object_classes import (
     names_of_category,
     names_of_indexes,
 )
+from src.domain.person_identity import shown_confidence
 from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.search import (
     FaceSearchResponse,
@@ -193,7 +194,7 @@ def _face_result(hit: Hit, face: reads.FaceRow, photo: reads.PhotoRow) -> FaceSe
         **_result_fields(photo, hit.score),
         face_id=to_wire(face.face_id),
         box=list(face.bbox),
-        confidence=_clamp(face.det_score),
+        confidence=shown_confidence(face.det_score),
         person_id=None if face.person_id is None else str(face.person_id),
         person_name=face.person_name,
     )

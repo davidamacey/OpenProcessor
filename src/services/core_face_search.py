@@ -17,6 +17,7 @@ from src.db.repos import core_reads as reads
 from src.db.repos.vectors import vector_literal
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
+from src.domain.person_identity import shown_confidence
 from src.domain.wire_ids import public_image_id, to_wire
 from src.services import engine_inference
 from src.services.core_search import face_filter, image_path_of
@@ -40,7 +41,7 @@ class FaceMatch:
     person_id: str | None
     person_name: str | None
     box: list[float]
-    confidence: float
+    confidence: float | None
 
 
 @dataclass(frozen=True)
@@ -78,19 +79,21 @@ async def _matches(
         photo = None if face is None else photos.get(face.photo_key)
         if face is None or photo is None:
             continue
-        matches.append(
-            FaceMatch(
-                face_id=to_wire(face.face_id),
-                image_id=public_image_id(photo.source_identifier, photo.image_id),
-                image_path=image_path_of(photo),
-                score=max(0.0, min(1.0, h.score)),
-                person_id=None if face.person_id is None else str(face.person_id),
-                person_name=face.person_name,
-                box=list(face.bbox),
-                confidence=max(0.0, min(1.0, face.det_score)),
-            )
-        )
+        matches.append(_face_match(h.score, face, photo))
     return matches
+
+
+def _face_match(score: float, face: reads.FaceRow, photo: reads.PhotoRow) -> FaceMatch:
+    return FaceMatch(
+        face_id=to_wire(face.face_id),
+        image_id=public_image_id(photo.source_identifier, photo.image_id),
+        image_path=image_path_of(photo),
+        score=max(0.0, min(1.0, score)),
+        person_id=None if face.person_id is None else str(face.person_id),
+        person_name=face.person_name,
+        box=list(face.bbox),
+        confidence=shown_confidence(face.det_score),
+    )
 
 
 async def search_by_face(

@@ -155,7 +155,7 @@ class FaceRow:
     face_id: uuid.UUID
     photo_key: int
     bbox: list[float]
-    det_score: float
+    det_score: float | None
     person_id: uuid.UUID | None
     person_name: str | None
 

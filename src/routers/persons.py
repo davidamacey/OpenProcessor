@@ -71,7 +71,10 @@ class PersonFace(BaseModel):
     box: list[float] | None = Field(
         default=None, description='Face box in source image [x1, y1, x2, y2]'
     )
-    confidence: float | None = Field(default=None, description='Detection confidence')
+    confidence: float | None = Field(
+        default=None,
+        description='Detection confidence; null for a box a person drew (no detector score)',
+    )
     quality_score: float | None = Field(default=None, description='Face quality score')
     is_reference: bool | None = Field(
         default=None, description='Whether this is the reference face for the person'

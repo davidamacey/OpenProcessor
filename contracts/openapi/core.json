@@ -3546,11 +3546,18 @@
             "type": "array"
           },
           "confidence": {
-            "description": "Original detection confidence",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original detection confidence; null for a box a person drew (no detector score)",
+            "title": "Confidence"
           },
           "face_id": {
             "description": "Unique face identifier",
@@ -5249,7 +5256,7 @@
                 "type": "null"
               }
             ],
-            "description": "Detection confidence",
+            "description": "Detection confidence; null for a box a person drew (no detector score)",
             "title": "Confidence"
           },
           "face_id": {

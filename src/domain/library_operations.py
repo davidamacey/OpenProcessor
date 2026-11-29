@@ -47,6 +47,7 @@ LIBRARY_OPERATION_KINDS = (
     'smart_album_take_out',
     'quarantine_restore',
     'cleanup_merge',
+    'face_draw',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -79,6 +80,12 @@ EXCLUSION_DECIDE = 'exclusion_decide'
 ``face_rejected`` claim on each candidate face, undone by withdrawing them. ``params`` hold ``rule``,
 ``decision`` (``forced`` or ``released``), ``n_photos`` and ``n_faces``."""
 
+FACE_DRAW = 'face_draw'
+"""A person's drawing of a face the detector missed (``POST {L}/photos/{image_id}/faces``): the face row, its
+vector when there is one, the person when new and a ``face_confirmed`` claim, whole in one transaction. Undone
+by withdrawing the claims and deleting the face with its vector, never by the claim walk alone (a face row is
+not a claim). ``params`` hold ``face`` and ``person`` (wire ids), ``n_photos`` and ``has_vector``."""
+
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
 (a video and a track have no claims). ``params`` hold ``media`` (``video`` or ``track``), ``ids`` (their wire
@@ -90,6 +97,7 @@ PERSON_OPERATION_KINDS = (
     'person_split',
     'face_confirm',
     'exclusion_decide',
+    'face_draw',
 )
 """The operations that write people: they hold the people lock, and the erasure of a person removes them."""
 
@@ -221,6 +229,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'person_merge': _fixed('Merged people'),
     'person_split': _fixed('Split a person'),
     'face_confirm': _fixed('Confirmed faces on {photos}'),
+    FACE_DRAW: _fixed('Added a face by hand to {photos}'),
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),

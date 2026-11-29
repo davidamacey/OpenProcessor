@@ -43,7 +43,7 @@ class FaceRow:
     face_key: int
     face_id: str
     photo_key: int
-    det_score: float
+    det_score: float | None
     side_px: int | None
 
 

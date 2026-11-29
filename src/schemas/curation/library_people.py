@@ -379,7 +379,9 @@ class PhotoFaceDrawn(LibraryResponse):
     face: PhotoFaceWire
     person: PersonCard
     has_vector: bool = Field(description='False when the engine found no landmarks in the box.')
-    sentence: str | None = Field(description='Served: what to know when there is no vector.')
+    sentence: str = Field(
+        description='Served, shown as it is: who the face was added to, or what to know when it has no vector.'
+    )
     op_id: str = Field(description='The recorded operation (undo it by id).')
 
 

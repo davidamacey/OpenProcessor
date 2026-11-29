@@ -16,8 +16,10 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.library_operations import count_library_operations, list_library_operations
 from src.db.repos.records import RecordNotFoundError, get_label_operation
 from src.db.session import async_session_factory, project_tx
+from src.domain import people_words
 from src.domain.library_operations import (
     EXCLUSION_RULE_DELETE,
+    FACE_DRAW,
     LIBRARY_OPERATION_KINDS,
     MEDIA_OPERATION_KINDS,
     OPERATION_SENTENCES,
@@ -36,6 +38,7 @@ from src.services.jobs.service import start_job
 from src.services.library import annotations as photo_acts, exclusions, media_trash, stacks
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.library.calendar import albums as calendar_albums
+from src.services.library.people import faces_drawn
 from src.services.record.human import undo_gallery_operation
 
 
@@ -119,6 +122,28 @@ async def _operation(project: uuid.UUID, op_id: str) -> Any:
     return row
 
 
+async def _undo_by_kind(project: uuid.UUID, key: Any, kind: str, params: Any) -> int | None:
+    """The photos an operation kind with its own undo puts back, or ``None`` for the gallery walk.
+
+    A quarantine restore is a record only: its undo changes nothing.
+    """
+    if kind == QUARANTINE_RESTORE:
+        return 0
+    if kind in MEDIA_OPERATION_KINDS:
+        async with async_session_factory()() as session:
+            return await media_trash.undo_media_operation(session, project, key, kind, params)
+    if kind == EXCLUSION_RULE_DELETE:
+        async with async_session_factory()() as session:
+            return await exclusions.undo_rule_delete(session, project, key, params)
+    if kind == SMART_ALBUM_TAKE_OUT:
+        async with async_session_factory()() as session:
+            return await calendar_albums.undo_take_out(session, project, key, params)
+    if kind == 'stack_edit' and is_stack_edit(params):
+        async with async_session_factory()() as session:
+            return await stacks.undo_edit(session, project, key, params)
+    return None
+
+
 async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     """Undo one library operation. An operation already undone answers ``n_media = 0``.
 
@@ -132,24 +157,21 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
     if row.status == 'writing':
         raise OperationBusyError(op_id)
-    if row.kind == QUARANTINE_RESTORE:
-        return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
-    if row.kind in MEDIA_OPERATION_KINDS:
-        async with async_session_factory()() as session:
-            n = await media_trash.undo_media_operation(session, project, key, row.kind, row.params)
-        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
-    if row.kind == EXCLUSION_RULE_DELETE:
-        async with async_session_factory()() as session:
-            n = await exclusions.undo_rule_delete(session, project, key, row.params)
-        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
-    if row.kind == SMART_ALBUM_TAKE_OUT:
-        async with async_session_factory()() as session:
-            n = await calendar_albums.undo_take_out(session, project, key, row.params)
-        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
-    if row.kind == 'stack_edit' and is_stack_edit(row.params):
-        async with async_session_factory()() as session:
-            n = await stacks.undo_edit(session, project, key, row.params)
-        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
+    special = await _undo_by_kind(project, key, row.kind, row.params)
+    if special is not None:
+        return MetadataOpResponse(
+            dry_run=False, n_media=special, samples=[], op_id=op_id, job_id=None
+        )
+    if row.kind == FACE_DRAW:
+        n = await faces_drawn.undo_draw(project, key, row.params)
+        return MetadataOpResponse(
+            dry_run=False,
+            n_media=n,
+            samples=[],
+            op_id=op_id,
+            job_id=None,
+            sentence=people_words.face_removed(),
+        )
     if photo_count(row.params) > INLINE_UNDO_MAX:
         async with async_session_factory()() as session:
             started = await start_job(

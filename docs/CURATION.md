@@ -1450,6 +1450,22 @@ the listed people, the sum of their `suggested_count`) and `unassigned_faces` (t
 serves), and `review_person_id`, the first person of the people list with faces in the review band (where the banner link opens; `null` when none). Each count equals the total of the list it opens and stops at the same cap (`*_capped`); a count that ran
 over its time budget says `*_unknown` and is never zero.
 
+## People: draw a face the detector missed
+
+`POST .../library/photos/{image_id}/faces` takes `box` (normalised `x1, y1, x2, y2` of the displayed photo) and
+either `person_id` (an existing person) or `name` (a new person). The engine looks for a face in the box with one
+pass of the face branch over the whole photo at a score floor of 0.05; the detection that overlaps the box most
+(intersection over union of at least 0.3) is the face. The answer says whether it was found (`has_vector`): a
+found face is stored with the detector's box, landmarks, score and its face vector, so it helps find more of the
+person; a face the engine finds nothing in is stored with the drawn box, no landmarks and no score (a face with no
+detection score is a person's own box) and no vector, and `sentence` says it is not used to find more of the
+person. (`sentence` is always served and shown as it is; for a found face it names the person.) A box that overlaps a
+face the photo already holds (intersection over union of at least 0.5) is refused, `409 face_exists`, with a
+sentence naming that face's person. The undo answer carries the sentence `Face removed.` Either way the face is the person's own (a `face_confirmed` claim): no regrouping run moves it. The act is
+one operation of kind `face_draw` (`op_id`); its Undo withdraws the claims and deletes the face and its vector,
+and a person made by that act goes with it. `409 faces_off` while face recognition is off, `404` for an unknown
+photo or person, `409 in_use` for a person being forgotten, `422` for a box outside the photo.
+
 ## Face recognition per library
 
 The library setting `faces_enabled` (default on) turns face detection and recognition off for one library;
