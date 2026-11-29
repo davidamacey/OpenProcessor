@@ -67,6 +67,12 @@ at the pinned checkpoint; MobileCLIP2-S2: `open_clip`), checked before scoring a
 | Negatives | the 5,000 COCO photos of the chapter 7 judged truth | held-out half only |
 | Second positive test | RICO phone screens (1,000, pin `utility_kinds_rico`) | numbers only; never in training (D7); recall reported separately |
 
+Cleaning rule (set before any score was read): the Open Images `Screenshot` label is noisy. On a judged sheet of 16
+such photos only 2 were real screenshots; the rest were postcards, posters, magazine covers and camera photos. A pin
+photo the two judges settle as `not_screenshot` (RQ10 `merge` writes `excluded.json`) is dropped from the rows:
+neither a positive nor a negative; `fit.py rows --excluded excluded.json` reports the count. Unsettled photos stay
+positives as before, and the chapter 7 judged truth is already human-judged and is not touched.
+
 Split: by photo, seeded, 50/50 (`scripts/bench/eval_split.split_groups`, each stratum of source set and role
 halved, the odd photo to held-out), seed 20261129. Rows that may not train a shipped weight (RICO) and rows that
 are in the stack window's libraries (the chapter 7 judged truth photos) go to the held-out half only, and the

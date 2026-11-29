@@ -256,6 +256,7 @@ def assemble_screenshot(
     coco_n: int,
     seed: int,
     kinds: Path | None = None,
+    excluded: Path | None = None,
 ) -> list[Row]:
     """The rows of the registered screenshot data (section 1.3 of the note).
 
@@ -269,6 +270,7 @@ def assemble_screenshot(
     stack_coco = {Path(p['file']).name for p in truth if p['set'] == 'coco'}
     verdict = _load(verdicts) if verdicts else {}
     subkind = _load(kinds) if kinds else {}
+    not_screenshots = set(_load(excluded)) if excluded else set()
     rows: dict[str, Row] = {}
 
     def add(
@@ -283,6 +285,8 @@ def assemble_screenshot(
     for p in _load(oi_pin)['photos']:
         labels, stem = set(p['labels']), p['image_id']
         restriction = 'stack_library' if stem in stack_oi else 'fit'
+        if stem in not_screenshots:
+            continue
         if 'Screenshot' in labels:
             add(
                 f'oi:{stem}',
@@ -713,10 +717,15 @@ def _cmd_rows(args: argparse.Namespace) -> int:
         raise SystemExit(f'{args.kind}: rows for this kind come from its own module (run RQ8)')
     paths = {k: getattr(args, k) or default_path(k) for k in PATH_KEYS}
     rows = assemble_screenshot(
-        **paths, verdicts=args.verdicts, coco_n=args.coco_n, seed=args.seed, kinds=args.kinds
-    )
+        **paths, verdicts=args.verdicts, coco_n=args.coco_n, seed=args.seed, kinds=args.kinds,
+        excluded=args.excluded,
+    )  # fmt: skip
     write_rows(args.out, rows)
-    sys.stdout.write(json.dumps(count_rows(rows, args.kind, args.seed), indent=1) + '\n')
+    counts = count_rows(rows, args.kind, args.seed)
+    if args.excluded:
+        have = {r.id for r in rows}
+        counts['excluded_not_screenshot'] = sum(f'oi:{i}' not in have for i in _load(args.excluded))
+    sys.stdout.write(json.dumps(counts, indent=1) + '\n')
     return 0
 
 
@@ -821,6 +830,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         '--kinds', type=Path, help='JSON {open images id: game|social|desktop|chat|web|phone}'
+    )
+    p.add_argument(
+        '--excluded', type=Path, help='JSON [open images id] the judges settled as not_screenshot'
     )
     p.add_argument('--coco-n', type=int, default=3000)
     for key in PATH_KEYS:

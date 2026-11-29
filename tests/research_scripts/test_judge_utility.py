@@ -406,3 +406,33 @@ def test_not_a_screenshot_is_an_answer_but_never_a_kind(rq10_data):
     _merge_cli('rq10', key_path, a, b, merged)
     assert 'a1' not in json.loads((merged / 'kinds.json').read_text())
     assert not json.loads((merged / 'disagreements.json').read_text())
+
+
+def test_not_screenshot_photos_are_listed_and_dropped_from_the_rows(rq10_data):
+    cands = _rq10_candidates(rq10_data)
+    _, key_path, key = _make('rq10', cands, rq10_data['tmp'])
+
+    def word(task: str, _cell: str, pid: str) -> str:
+        if task == 'screenshot_negatives':
+            return 'ordinary'
+        return 'not_screenshot' if pid == 'a1' else 'game'
+
+    a, b = rq10_data['tmp'] / 'A', rq10_data['tmp'] / 'B'
+    _answer(a, key, word)
+    _answer(b, key, word)
+    merged = rq10_data['tmp'] / 'merged'
+    _merge_cli('rq10', key_path, a, b, merged)
+    assert json.loads((merged / 'excluded.json').read_text()) == ['a1']
+    rows = {
+        r.id
+        for r in fit.assemble_screenshot(
+            oi_pin=rq10_data['pin'], oi_dir=rq10_data['oi'], rico_pin=rq10_data['rico'],
+            rico_dir=rq10_data['tmp'], judged_truth=rq10_data['truth'],
+            truth_oi_dir=rq10_data['truth_oi'], truth_coco_dir=rq10_data['tmp'],
+            verdicts=merged / 'verdicts.json', kinds=merged / 'kinds.json',
+            excluded=merged / 'excluded.json',
+            coco_dir=rq10_data['coco'], coco_n=2, seed=1,
+        )
+    }  # fmt: skip
+    assert 'oi:a1' not in rows
+    assert 'oi:a2' in rows
