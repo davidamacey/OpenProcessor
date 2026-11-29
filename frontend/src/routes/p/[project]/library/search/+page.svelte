@@ -61,6 +61,7 @@
   import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { SEARCH_WORDS } from '$lib/library/pendingWords';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
   import {
     mergeUnderstood,
@@ -292,7 +293,7 @@
         return {
           key,
           understood: null,
-          note: 'The model is taking too long to answer.',
+          note: SEARCH_WORDS.askTooLong,
           modelLabel: null,
         };
       }
@@ -477,7 +478,7 @@
     <div class="px-4 pb-3 md:px-gutter">
       <UnderstoodChips
         understood={current?.understood ?? null}
-        busy={current ? null : search.ask ? 'Asking the model' : 'Reading your words'}
+        busy={current ? null : search.ask ? SEARCH_WORDS.askBusy : SEARCH_WORDS.readBusy}
         modelLabel={current?.modelLabel ?? null}
         note={current?.note ?? null}
         onremove={removeChip}

@@ -13,3 +13,10 @@ export const LOOKUP_WORDS = {
   tooLong: 'The look-up is taking too long.',
   again: 'Ask again',
 } as const;
+
+/** Owed by L-Q2 (the question job and its busy line; the audit also names L-Q1 for "reading"). */
+export const SEARCH_WORDS = {
+  askTooLong: 'The model is taking too long to answer.',
+  askBusy: 'Asking the model',
+  readBusy: 'Reading your words',
+} as const;

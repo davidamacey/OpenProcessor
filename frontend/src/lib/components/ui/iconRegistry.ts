@@ -223,7 +223,7 @@ export const ICONS = {
   // The command palette and the shortcut sheet.
   keyboard: Keyboard,
   command: Command,
-  // Asking the model what a photo shows (the viewer's "What is this?").
+  // The model asked what a photo shows (the viewer's "What is this?").
   'look-up': ScanSearch,
   // A search kept to run again.
   'saved-search': Bookmark,
