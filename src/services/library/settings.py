@@ -32,7 +32,7 @@ from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
-from src.domain.storage_tree import BUCKET_REFUSAL
+from src.domain.storage_tree import BUCKET_REFUSAL, TOKENS
 from src.schemas.curation.library_create import (
     DEFAULT_TREE_TEMPLATE,
     LibrarySettings,
@@ -51,8 +51,6 @@ if TYPE_CHECKING:
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
-TREE_TOKENS = ('{yyyy}', '{MM}', '{dd}', '{filename}', '{camera}', '{album}')
-"""The closed list of tokens the readable tree's layout may hold."""
 QUARANTINE_DAYS = (1, 365)
 HEALTH_CHECK_MINUTES = (5, 600)
 HEALTH_CHECK_SHARE = (0.001, 1.0)
@@ -120,11 +118,11 @@ def _checked_template(value: str) -> None:
     tree's own folder, so a layout that leaves it would write elsewhere)."""
     if '..' in value or value.startswith(('/', '\\')) or '\x00' in value:
         raise _invalid('storage_tree_template: no ".." and no absolute path')
-    unknown = sorted({t for t in _BRACED.findall(value) if t not in TREE_TOKENS})
+    unknown = sorted({t for t in _BRACED.findall(value) if t not in TOKENS})
     if unknown or '{' in _BRACED.sub('', value) or '}' in _BRACED.sub('', value):
         raise _invalid(
-            f'storage_tree_template: only the tokens {", ".join(TREE_TOKENS)} are allowed',
-            list(TREE_TOKENS),
+            f'storage_tree_template: only the tokens {", ".join(TOKENS)} are allowed',
+            list(TOKENS),
         )
 
 
