@@ -32,9 +32,6 @@
   import { createPager } from '$lib/pager.svelte';
   import { SLIDER_STEPS, formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
 
-  /** What a served `source_kind` is called; an unknown kind shows as the server wrote it. */
-  const SOURCES: Record<string, string> = { gpx: 'GPX file', video: 'Video' };
-
   const trackId = $derived(page.params.trackId ?? '');
   const store = new TrackStore();
   const mapMeta = new MapMetaStore();
@@ -96,8 +93,12 @@
   >
     {#snippet meta()}
       {#if track}
-        <Chip>{SOURCES[track.source_kind] ?? track.source_kind}</Chip>
-        {#if track.device}<Chip>{track.device}</Chip>{/if}
+        <Chip>{track.source_label}</Chip>
+        {#if track.device}
+          <Chip title="The program or device named in the file as the one that made it">
+            {track.device}
+          </Chip>
+        {/if}
       {/if}
     {/snippet}
     {#snippet actions()}

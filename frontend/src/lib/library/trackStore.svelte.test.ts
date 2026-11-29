@@ -13,8 +13,9 @@ const point = (i: number): TrackPoint => ({
 function page(from: number, to: number, next: string | null): Track {
   return {
     track_id: 't1',
-    title: 'GPS track',
+    title: 'GPS track of June 14, 2019',
     source_kind: 'gpx',
+    source_label: 'GPX file',
     device: null,
     file_name: 'lisbon.gpx',
     start_utc: '2019-06-14T08:00:00Z',

@@ -110,6 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Duplicates says what opening a group does.
 - On a screen wider than 1920 px the photo grids (Photos, a person, a thing, Search and every list built on them) stay inside the same capped column as their title instead of running to the screen's edge.
 - Library screens switch layout on the width of their pane, not of the window (Tailwind container queries): beside the 224 px sidebar a 768 px window leaves a 544 px pane, so a GPS track's map no longer shrinks to a 160 px column (the side panel goes under it), Stacks and Duplicates show three or four tiles instead of five 86 px squares, and Search keeps its facets in the Filters drawer until the pane is wide enough for a facet column.
+- Search facets show the first five values of each field with "Show N more" (and "The 12 most common of 36" when the server cut the list), so the facet column is no longer 2,300 px tall; the search box placeholder fits a 360 px phone.
+- A track's chip says "GPX file" or "Video" as the server words it (the page no longer maps the source itself), the device chip is explained by a tooltip, and the title carries the track's day.
+- Culling counts a page with more behind it as at least that many ("100+ suggested rejects"), its first button says "Mark the suggestions" (it counts before it marks, as its tooltip says), and a card's reasons are separated; the suggestion grid follows the pane's width.
 
 ### Changed
 

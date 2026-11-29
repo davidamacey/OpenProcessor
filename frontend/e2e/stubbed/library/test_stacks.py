@@ -231,6 +231,16 @@ def test_a_stack_that_is_gone_says_so(stub, page, app_url):
 # --- culling ----------------------------------------------------------------------------------
 
 
+def test_a_page_of_suggestions_with_more_behind_it_counts_as_at_least_that_many(
+    stub, page, app_url
+):
+    # 150 suggestions, the first page holds 100: the counts are the page's, so they read "N+".
+    _open_culling(stub, page, app_url, n_suggestions=150)
+    counts = page.get_by_test_id('culling-counts')
+    expect(counts).to_contain_text(re.compile(r'\d+\+ suggested picks'))
+    expect(counts).to_contain_text(re.compile(r'\d+\+ suggested rejects'))
+
+
 def test_culling_shows_the_served_counts_and_a_plain_reason_for_each_suggestion(
     stub, page, app_url
 ):
@@ -258,7 +268,7 @@ def _open_culling(stub, page, app_url, viewport=DESKTOP, **kw):
 def test_apply_counts_first_then_writes_once_and_can_be_undone(stub, page, app_url):
     data = _open_culling(stub, page, app_url)
     page.get_by_role('radio', name='Rejects only').click()
-    expect(page.get_by_test_id('culling-apply')).to_have_text('Count the photos to mark')
+    expect(page.get_by_test_id('culling-apply')).to_have_text('Mark the suggestions')
     page.get_by_test_id('culling-apply').click()
     expect(page.get_by_test_id('culling-preview')).to_contain_text('This marks 6 photos')
     assert data.applied == []

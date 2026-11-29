@@ -194,8 +194,9 @@ def point(i: int) -> dict[str, Any]:
 def track_card(track_id: str, name: str, device: str | None, n_points: int = 6) -> dict[str, Any]:
     return {
         'track_id': track_id,
-        'title': 'GPS track',
+        'title': 'GPS track of June 14, 2019',
         'source_kind': 'gpx',
+        'source_label': 'GPX file',
         'device': device,
         'file_name': name,
         'start_utc': START,
@@ -211,8 +212,9 @@ TRACK_CARDS = [
     track_card('trk-2', 'sintra-hike.gpx', None, 2400),
     {
         **track_card('trk-3', 'drone-flight.mp4', 'Mavic 3', 180),
-        'title': 'Track from a video',
+        'title': 'Track from a video of June 14, 2019',
         'source_kind': 'video',
+        'source_label': 'Video',
         'video_id': 'vid-1',
     },
 ]
@@ -383,12 +385,23 @@ def suggestions(q: str) -> list[dict[str, Any]]:
     return []
 
 
+MANY_KEYWORDS = [(f'word-{i:02d}', f'word {i:02d}', 100 - i) for i in range(12)]
+MANY_KEYWORDS_TOTAL = 36
+
+
 def serve_search(
-    stub: Any, *, total: int = RESULTS, page_size: int = 100, capped: bool = False
+    stub: Any,
+    *,
+    total: int = RESULTS,
+    page_size: int = 100,
+    capped: bool = False,
+    many_keywords: bool = False,
 ) -> dict[str, list]:
     """The search, its suggestions and its facets; returns every request made, by route. `capped`
-    serves the total as the server's cap ("10,000+") with more pages after it."""
+    serves the total as the server's cap ("10,000+") with more pages after it; `many_keywords` serves
+    the 12 most common of 36 keywords."""
     seen: dict[str, list] = {'search': [], 'suggest': [], 'facets': []}
+    served = {**FACETS, 'keyword': MANY_KEYWORDS} if many_keywords else FACETS
 
     def search(request: Any, _m: Any) -> dict[str, Any]:
         query = _query(request)
@@ -418,8 +431,12 @@ def serve_search(
         return {
             'fields': {
                 field: [{'value': v, 'label': label, 'count': n} for v, label, n in rows]
-                for field, rows in FACETS.items()
-            }
+                for field, rows in served.items()
+            },
+            'values_total': {
+                field: MANY_KEYWORDS_TOTAL if rows is MANY_KEYWORDS else len(rows)
+                for field, rows in served.items()
+            },
         }
 
     stub.on('GET', r'/library/search$', search)
