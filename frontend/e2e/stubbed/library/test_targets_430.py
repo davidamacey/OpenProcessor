@@ -129,6 +129,20 @@ def test_the_sidebar_select_has_a_visible_label_and_44px(stub, page, app_url):
     expect(select.locator('optgroup').first).to_be_attached()
 
 
+def test_the_section_select_takes_one_row_of_a_phone_screen(stub, page, app_url):
+    # the aside stays above the grid's own scroller, so it is pinned: one 44 px row with its label
+    # beside the select, not a label above it
+    _timeline(stub)
+    page.set_viewport_size(NARROW)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    select = page.get_by_test_id('sidebar-select')
+    expect(select).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    aside = page.get_by_test_id('library-sidebar').bounding_box()
+    assert aside['height'] <= 62, aside
+    label = page.locator('label[for]', has_text='Library section').bounding_box()
+    assert abs(label['y'] - select.bounding_box()['y']) < 30
+
+
 def test_a_held_timeline_shows_no_targets_it_cannot_serve(stub, page, app_url):
     """Loading keeps the same rule: the skeleton has no control under 44 px."""
     serve_library(stub)
