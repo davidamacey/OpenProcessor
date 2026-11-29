@@ -29,6 +29,7 @@ import argparse
 import datetime as dt
 import json
 import re
+import shutil
 import sys
 import zipfile
 from dataclasses import dataclass, field
@@ -62,6 +63,8 @@ PLAIN_FOLDERS = frozenset({'Archive'})
 VIDEO_EXTENSIONS = frozenset({'.mp4', '.mov', '.m4v', '.avi', '.mkv', '.3gp', '.webm', '.mpg'})
 ALBUM_FILE = 'metadata.json'
 ARCHIVE_NAME = re.compile(r'^(?P<stem>takeout-\d{8}T\d{6}Z)-(?P<n>\d{3})\.zip$')
+DEFAULT_MAX_UNPACKED_BYTES = 2 * 10**12
+"""The most an export may unpack to unless ``--max-unpacked-gb`` says otherwise (decimal, 2 TB)."""
 MAX_JSON_BYTES = 1_000_000
 """A metadata file is a few hundred bytes; a bigger one is not read."""
 
@@ -90,12 +93,40 @@ class Photo:
 # --- the archives -------------------------------------------------------------------------------
 
 
-def unpack_archives(zips: Path, dest: Path) -> list[str]:
+def _check_archives(found: list[Path], root: Path) -> tuple[int, list[str]]:
+    """Read every member of every archive without extracting: the bytes they hold, and what is wrong
+    (an archive that is no zip, a member that would land outside ``root``)."""
+    total = 0
+    for archive in found:
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                members = bundle.infolist()
+        except (zipfile.BadZipFile, OSError) as exc:
+            return total, [f'{archive.name}: not a readable zip archive ({exc})']
+        for member in members:
+            if not (root / member.filename).resolve().is_relative_to(root):
+                return total, [f'{archive.name}: {member.filename} would leave the folder']
+            total += member.file_size
+    return total, []
+
+
+def _free_bytes(dest: Path) -> int:
+    probe = dest
+    while not probe.exists():
+        probe = probe.parent
+    return shutil.disk_usage(probe).free
+
+
+def unpack_archives(
+    zips: Path, dest: Path, max_bytes: int = DEFAULT_MAX_UNPACKED_BYTES
+) -> list[str]:
     """Unpack every archive of one Takeout export into ``dest`` (a new, empty folder); the problems found.
 
     An export is split over ``takeout-<time>-001.zip``, ``-002``, ...: the numbers must run from 001 with no
-    gap, else an archive is missing and nothing is unpacked. A member that would land outside ``dest`` is
-    refused (zip slip)."""
+    gap, else an archive is missing and nothing is unpacked. Every member of every archive is checked before
+    the first is extracted: a member that would land outside ``dest`` (zip slip) or an archive that is no zip
+    refuses the whole export, and so does a total uncompressed size over ``max_bytes`` or over the free disk
+    (Python ``zipfile``, "Decompression pitfalls")."""
     found = sorted(p for p in zips.iterdir() if ARCHIVE_NAME.match(p.name))
     if not found:
         return [f'no takeout-<time>-NNN.zip archive in {zips}']
@@ -107,14 +138,20 @@ def unpack_archives(zips: Path, dest: Path) -> list[str]:
         return [f'an archive is missing: found numbers {numbers}, expected 1 to {len(numbers)}']
     if dest.exists() and any(dest.iterdir()):
         return [f'{dest} is not empty: unpack into a new folder']
-    dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
+    total, problems = _check_archives(found, root)
+    if problems:
+        return problems
+    if total > max_bytes:
+        return [
+            f'the export unpacks to {total:,} bytes, over the cap of {max_bytes:,} (--max-unpacked-gb)'
+        ]
+    free = _free_bytes(root)
+    if total > free:
+        return [f'the export unpacks to {total:,} bytes and {root} has {free:,} bytes free']
+    dest.mkdir(parents=True, exist_ok=True)
     for archive in found:
         with zipfile.ZipFile(archive) as bundle:
-            for member in bundle.infolist():
-                target = (root / member.filename).resolve()
-                if not target.is_relative_to(root):
-                    return [f'{archive.name}: {member.filename} would leave the folder']
             bundle.extractall(root)
     return []
 
@@ -343,6 +380,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument('--folder', type=Path, help='the unpacked Takeout folder')
     parser.add_argument('--zips', type=Path, help='a folder of takeout-<time>-NNN.zip archives')
     parser.add_argument('--unpack-to', type=Path, help='a new, empty folder for --zips')
+    parser.add_argument(
+        '--max-unpacked-gb',
+        type=float,
+        default=DEFAULT_MAX_UNPACKED_BYTES / 10**9,
+        help='the most --zips may unpack to',
+    )
     parser.add_argument('--api-folder', type=Path, help='the same folder as the API sees it')
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
     parser.add_argument(
@@ -365,7 +408,7 @@ def run(
     if args.zips is not None:
         if args.unpack_to is None:
             return common.fail('--zips needs --unpack-to', EXIT_BAD_OPTION)
-        problems = unpack_archives(args.zips, args.unpack_to)
+        problems = unpack_archives(args.zips, args.unpack_to, int(args.max_unpacked_gb * 10**9))
         if problems:
             return common.fail('\n'.join(problems), EXIT_PRECONDITION)
         folder = args.unpack_to

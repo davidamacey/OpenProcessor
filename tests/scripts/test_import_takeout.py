@@ -3,6 +3,7 @@ and a whole run over the EK9 Takeout set against a recorded product (no server, 
 
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import hashlib
 import json
@@ -202,6 +203,47 @@ def test_a_member_that_would_leave_the_folder_is_refused(tmp_path: Path) -> None
     assert problems
     assert 'leave the folder' in problems[0]
     assert not (tmp_path / 'escape.txt').exists()
+
+
+def test_a_bad_member_in_a_later_archive_stops_everything_before_any_archive_is_unpacked(
+    tmp_path: Path,
+) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'Takeout/a/1.jpg': b'1'})
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-002.zip', {'../escape.txt': b'x'})
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert problems
+    assert 'leave the folder' in problems[0]
+    assert not (tmp_path / 'out').exists()  # the first archive was not unpacked either
+
+
+def test_an_export_bigger_than_the_cap_is_refused_before_unpacking(tmp_path: Path) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'x' * 600})
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-002.zip', {'b': b'x' * 600})
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out', max_bytes=1000)
+    assert problems
+    assert '1,200 bytes' in problems[0]
+    assert not (tmp_path / 'out').exists()
+    assert takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out', max_bytes=1200) == []
+
+
+def test_an_export_bigger_than_the_free_disk_is_refused_before_unpacking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'x' * 600})
+    usage = collections.namedtuple('usage', 'total used free')
+    monkeypatch.setattr(takeout.shutil, 'disk_usage', lambda _p: usage(10_000, 9_700, 300))
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert problems
+    assert 'free' in problems[0]
+    assert not (tmp_path / 'out').exists()
+
+
+def test_an_archive_that_is_not_a_zip_is_named_and_nothing_is_unpacked(tmp_path: Path) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'1'})
+    (tmp_path / 'z' / 'takeout-20241128T101010Z-002.zip').write_bytes(b'not a zip')
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert 'takeout-20241128T101010Z-002.zip' in problems[0]
+    assert not (tmp_path / 'out').exists()
 
 
 # ------------------------------------------------------------------ a whole run over the EK9 set
