@@ -27,6 +27,12 @@
   class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-1.5"
   data-testid="view-bar"
 >
+  <span
+    class="text-title font-semibold text-fg-1 max-md:basis-full"
+    data-testid="view-bar-title"
+  >
+    Workspace
+  </span>
   <button
     type="button"
     class="btn btn-icon lg:hidden"
@@ -80,18 +86,19 @@
   >
     <Icon name="funnel" size={16} />
   </button>
-  <span class="grow"></span>
-  <VlmMenu {ws} />
-  <button
-    type="button"
-    class="btn btn-ghost"
-    aria-label="Details"
-    aria-expanded={ws.detailsOpen}
-    title="Details ({keymapStore.glyph('workspace.toggle_details')})"
-    data-testid="details-toggle"
-    onclick={() => ws.toggleDetails()}
-  >
-    <Icon name="info" size={16} class="md:hidden" />
-    <span class="max-md:sr-only">Details</span>
-  </button>
+  <div class="ml-auto flex items-center gap-2">
+    <VlmMenu {ws} />
+    <button
+      type="button"
+      class="btn btn-ghost"
+      aria-label="Details"
+      aria-expanded={ws.detailsOpen}
+      title="Details ({keymapStore.glyph('workspace.toggle_details')})"
+      data-testid="details-toggle"
+      onclick={() => ws.toggleDetails()}
+    >
+      <Icon name="info" size={16} class="md:hidden" />
+      <span class="max-md:sr-only">Details</span>
+    </button>
+  </div>
 </div>
