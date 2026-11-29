@@ -3,14 +3,18 @@
 //!
 //! The geometry is `PIL.Image.thumbnail`'s ([`fit_size`]: the long side fits `side`, never
 //! enlarged). A rendition the size of the frame is the frame itself; any other is one Lanczos
-//! resample of the whole frame into planar RGB, made interleaved by `kernels/planes_to_rgb.cu`
+//! resample of the whole frame, averaged in linear light ([`Light::Linear`]: the 8-bit sRGB values
+//! are decoded through a table, summed in `float32` and encoded back with the exact power
+//! function, so fine bright detail does not turn grey and dark), into planar RGB, made interleaved
+//! by `kernels/planes_to_rgb.cu`
 //! (the copy CuPy makes of the transposed view), then encoded by nvJPEG on the same launch thread
 //! and stream (`gpu_frame::Encoder`, the Python engine's settings). The job starts after the
 //! round-2 model calls went out so the encodes overlap them; `derivative_jpegs` holds one JPEG
 //! per rendition in plan order, and one failed encode fails the photo, not a model call.
 //!
 //! A photo that carries `derived` also gets its ThumbHash placeholder: one more resample of the
-//! frame to at most 100 by 100 on the same stream, read back once (a few kilobytes), and encoded
+//! frame (over the encoded values, as the `signals` picture is, so no other branch's scale moves)
+//! to at most 100 by 100 on the same stream, read back once (a few kilobytes), and encoded
 //! on the host by [`thumbhash()`]. A placeholder that cannot be made leaves the output out; it
 //! never fails the photo.
 
@@ -24,7 +28,7 @@ use gpu_frame::{
 
 use crate::fault::GpuFault;
 use crate::geometry::fit_size;
-use crate::kernels::{Filter, FrameRef, PrepKernels, Resample, WeightCache};
+use crate::kernels::{Filter, FrameRef, Light, PrepKernels, Resample, WeightCache};
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, JobClock};
 use crate::photo::device::Stages;
 use crate::pipeline::{RequestState, Tensor};
@@ -260,18 +264,37 @@ fn encode_fault(e: &EncodeError) -> GpuFault {
     }
 }
 
-/// The planar resample and its interleave, queued on the encoder's stream.
+/// The planar resample and its interleave over the encoded values, queued on the encoder's
+/// stream: what the `signals` picture and the placeholder are made with.
 pub(crate) fn render_one(
     t: &mut RenderTools<'_>,
     frame: &dyn FrameRef,
     r: &Resample,
     pixels: usize,
 ) -> Result<DeviceBuf, GpuFault> {
+    render_as(t, frame, r, pixels, Light::Encoded)
+}
+
+/// [`render_one`] averaging the values of `light`; only the rendition writer asks for
+/// [`Light::Linear`].
+fn render_as(
+    t: &mut RenderTools<'_>,
+    frame: &dyn FrameRef,
+    r: &Resample,
+    pixels: usize,
+    light: Light,
+) -> Result<DeviceBuf, GpuFault> {
     let stream = Arc::clone(t.encoder.stream());
     let sets = t.kernels.weights(t.weights, t.frames, &stream, r)?;
     let planar = t.frames.alloc(3 * pixels, &stream)?;
-    t.kernels
-        .resample(t.frames, &stream, frame, &planar, r, &sets)?;
+    match light {
+        Light::Encoded => t
+            .kernels
+            .resample(t.frames, &stream, frame, &planar, r, &sets)?,
+        Light::Linear => t
+            .kernels
+            .resample_linear(t.frames, &stream, frame, &planar, r, &sets)?,
+    }
     let rgb = t.frames.alloc(3 * pixels, &stream)?;
     t.interleave.launch(&stream, &planar, &rgb, pixels)?;
     Ok(rgb)
@@ -322,7 +345,7 @@ pub fn render(
         let pixels = r.size.0 as usize * r.size.1 as usize;
         let rendered = match &r.resample {
             Some(resample) => Some(clock.time(DERIVATIVE_RENDER, || {
-                render_one(&mut t, frame, resample, pixels)
+                render_as(&mut t, frame, resample, pixels, Light::Linear)
             })?),
             None => None,
         };

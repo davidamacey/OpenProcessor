@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpu_frame::{
-    Context, DeviceBuf, DeviceRange, FramePool, Kernel, KernelArg, Kernels, LaunchConfig,
+    Context, DeviceBuf, DeviceRange, FramePool, Kernel, KernelArg, Kernels, LaunchConfig, Module,
     PinnedBuf, Stream,
 };
 
@@ -87,6 +87,28 @@ pub enum Filter {
     Bilinear,
     /// Pillow's `LANCZOS`, `a = 3`, antialiased.
     Lanczos,
+}
+
+/// The values a resample averages. The model inputs and the `signals` picture average the encoded
+/// sRGB values; the stored renditions average linear light, so fine bright detail does not turn
+/// grey and dark when made small (`kernels/prep.cu`, `docs/research/decoders_and_linear_light.md`).
+/// The weights are the same, so the weight cache is shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Light {
+    /// The encoded values, as every resample but the renditions' does.
+    Encoded,
+    /// sRGB decoded to linear light, resampled, encoded back: only the rendition writer asks.
+    Linear,
+}
+
+impl Light {
+    /// The names of the horizontal and the vertical kernel of this light in `prep.cu`.
+    pub const fn entry_points(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Encoded => ("resample_h", "resample_v"),
+            Self::Linear => ("resample_h_linear", "resample_v_linear"),
+        }
+    }
 }
 
 /// One resample (`PrepKernels.resample_into`): `roi` of the frame scaled to `size`, of which
@@ -594,10 +616,53 @@ pub trait FrameRef: DeviceRange {
     fn height(&self) -> u32;
 }
 
+/// The two passes of one [`Light`]'s resample.
+struct ResamplePair {
+    h: Kernel,
+    v: Kernel,
+}
+
+impl ResamplePair {
+    fn load(prep: &Module, light: Light) -> Result<Self, GpuFault> {
+        let (h, v) = light.entry_points();
+        Ok(Self {
+            h: prep.function(h)?,
+            v: prep.function(v)?,
+        })
+    }
+
+    /// Queue both passes of `r` on `stream`: frame to `dst` (a region slice), through a scratch
+    /// freed in order on the same stream. The destination window is checked to lie inside `dst`.
+    fn launch(
+        &self,
+        pool: &FramePool,
+        stream: &Arc<Stream>,
+        frame: &dyn FrameRef,
+        dst: &dyn DeviceRange,
+        r: &Resample,
+        sets: &[Arc<WeightSet<DeviceBuf>>; 2],
+    ) -> Result<(), GpuFault> {
+        let extent = r
+            .extent()
+            .ok_or_else(|| GpuFault::Failed(format!("an empty resample window {r:?}")))?;
+        let lo = r.first_byte();
+        let dst_addr = dst.checked_addr(lo, extent - lo)? + (r.dst_offset - lo) as u64;
+        let (wx, wy) = (SetAt::from(&*sets[0]), SetAt::from(&*sets[1]));
+        let shape = resample_shape(r, sets[1].lo, sets[1].hi)?;
+        let scratch = pool.alloc(shape.scratch_bytes, stream)?;
+        let src = (frame.device_addr(), frame.width(), frame.height());
+        let h_args = resample_h_args(src, r, wx, wy.lo, shape.rows, scratch.device_addr())?;
+        self.h.launch(&shape.h, stream, &h_args)?;
+        let v_args = resample_v_args(scratch.device_addr(), r, wy, dst_addr)?;
+        self.v.launch(&shape.v, stream, &v_args)?;
+        Ok(())
+    }
+}
+
 /// The loaded kernels; one instance serves every pool thread.
 pub struct PrepKernels {
-    resample_h: Kernel,
-    resample_v: Kernel,
+    encoded: ResamplePair,
+    linear: ResamplePair,
     lap_sums: Kernel,
     orient: Kernel,
     icc_gather: Kernel,
@@ -616,8 +681,8 @@ impl PrepKernels {
         let colour = kernels.load("colour.cu", COLOUR_SOURCE)?;
         let signals = kernels.load("signals.cu", SIGNALS_SOURCE)?;
         Ok(Self {
-            resample_h: prep.function("resample_h")?,
-            resample_v: prep.function("resample_v")?,
+            encoded: ResamplePair::load(&prep, Light::Encoded)?,
+            linear: ResamplePair::load(&prep, Light::Linear)?,
             lap_sums: prep.function("lap_sums")?,
             orient: orient.function("orient")?,
             icc_gather: colour.function("icc_gather")?,
@@ -641,8 +706,9 @@ impl PrepKernels {
         Ok([cache.get(r.x_key(), upload)?, cache.get(r.y_key(), upload)?])
     }
 
-    /// Queue `r` on `stream`: frame to `dst` (a region slice), through a scratch freed in order
-    /// on the same stream. The destination window is checked to lie inside `dst`.
+    /// Queue `r` on `stream` over the encoded values: frame to `dst` (a region slice), through a
+    /// scratch freed in order on the same stream. The destination window is checked to lie inside
+    /// `dst`.
     ///
     /// # Errors
     ///
@@ -656,20 +722,25 @@ impl PrepKernels {
         r: &Resample,
         sets: &[Arc<WeightSet<DeviceBuf>>; 2],
     ) -> Result<(), GpuFault> {
-        let extent = r
-            .extent()
-            .ok_or_else(|| GpuFault::Failed(format!("an empty resample window {r:?}")))?;
-        let lo = r.first_byte();
-        let dst_addr = dst.checked_addr(lo, extent - lo)? + (r.dst_offset - lo) as u64;
-        let (wx, wy) = (SetAt::from(&*sets[0]), SetAt::from(&*sets[1]));
-        let shape = resample_shape(r, sets[1].lo, sets[1].hi)?;
-        let scratch = pool.alloc(shape.scratch_bytes, stream)?;
-        let src = (frame.device_addr(), frame.width(), frame.height());
-        let h_args = resample_h_args(src, r, wx, wy.lo, shape.rows, scratch.device_addr())?;
-        self.resample_h.launch(&shape.h, stream, &h_args)?;
-        let v_args = resample_v_args(scratch.device_addr(), r, wy, dst_addr)?;
-        self.resample_v.launch(&shape.v, stream, &v_args)?;
-        Ok(())
+        self.encoded.launch(pool, stream, frame, dst, r, sets)
+    }
+
+    /// [`Self::resample`] averaging linear light ([`Light::Linear`]): only the rendition writer
+    /// calls it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resample`].
+    pub fn resample_linear(
+        &self,
+        pool: &FramePool,
+        stream: &Arc<Stream>,
+        frame: &dyn FrameRef,
+        dst: &dyn DeviceRange,
+        r: &Resample,
+        sets: &[Arc<WeightSet<DeviceBuf>>; 2],
+    ) -> Result<(), GpuFault> {
+        self.linear.launch(pool, stream, frame, dst, r, sets)
     }
 
     /// The Laplacian sums of each rectangle (`x1, y1, x2, y2`, clamped and not empty), waited for.
