@@ -6,6 +6,7 @@ pub mod capture;
 pub mod dimensions;
 pub mod exiftool;
 pub mod imohash;
+pub mod motion_photo;
 pub mod preview;
 mod pytext;
 pub mod sidecar;
