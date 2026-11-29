@@ -1245,3 +1245,45 @@ def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planne
     named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
     plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
     assert 'Seq Scan on photos' not in plan, plan
+
+
+POINTS = 4_417_512
+"""The landmark rows of Overture release 2026-11-18.0 (note RN9a): the planned scale of ``geo_points``."""
+
+
+@pytest.fixture(scope='module')
+def points_planner(pg):
+    """``geo_points`` filled to the planned scale with positions spread over the globe, analysed. The table is
+    shared reference data, so the rows go away when the module ends."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        conn.execute('DELETE FROM geo_points')
+        conn.execute(
+            'INSERT INTO geo_points (point_id, name, kind, lat, lon, dataset_version) '
+            "SELECT g, 'place ' || g, 'park', -60 + ((g * 7919) %% 14000) / 100.0, "
+            "-180 + ((g * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
+            'FROM generate_series(1, %(n)s) g',
+            {'n': POINTS},
+        )
+        analyse(conn, 'geo_points')
+        yield conn
+        conn.execute('DELETE FROM geo_points')
+
+
+def test_pl1_the_nearest_landmark_walks_the_gist_index_per_position(points_planner) -> None:
+    """Statement PL1 (lane L-PL): 1,000 positions, one statement, an index scan per position ordered by
+    ``<->`` on ``ix_geo_points_point``, no scan of the table."""
+    from src.db.repos import library_places
+
+    n = 1_000
+    params = {
+        'keys': list(range(1, n + 1)),
+        'lats': [-55.0 + 0.1 * i for i in range(n)],
+        'lons': [-170.0 + 0.3 * i for i in range(n)],
+        'max_m': 100.0,
+    }
+    plan = _explain(points_planner, str(library_places.NEAREST_POINT), params)
+    assert 'Index Scan using ix_geo_points_point' in plan, plan
+    assert 'Order By: (point(' in plan, plan
+    assert 'Seq Scan on geo_points' not in plan, plan

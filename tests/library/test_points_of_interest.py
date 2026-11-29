@@ -6,21 +6,27 @@ data set version, the install job) are the ``db`` tests at the end of this file,
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import hashlib
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from library import test_places_job as places_world
 
 from scripts.datasets._common import FetchError
 from scripts.library import fetch_points
+from src.db.repos import library_places as places_repo
+from src.db.repos.analysers import geocoder_analyser
 from src.domain import points_of_interest as poi
-from src.services.library import points_load
+from src.services.library import places, points_load
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from db._library_people_seed import PeopleWorld
 
 HEADER = 'name,kind,lat,lon,country\n'
 ROWS = (
@@ -160,8 +166,6 @@ def _written(directory: Path, rows: str = HEADER + ROWS) -> poi.Manifest:
 def test_the_loader_reads_the_manifest_and_refuses_a_file_that_is_not_the_manifests(
     tmp_path: Path,
 ) -> None:
-    import asyncio
-
     found = _written(tmp_path)
     assert asyncio.run(points_load._verified(tmp_path, found)) == tmp_path / found.data_file
     (tmp_path / found.data_file).write_bytes(gzip.compress(b'tampered'))
@@ -262,3 +266,198 @@ def test_the_fetch_refuses_a_data_file_that_is_not_the_manifests(
     monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
     with pytest.raises(FetchError, match='SHA-256'):
         fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+
+
+# --- the place job and the loader against PostgreSQL (``db``: pending the wave run) -----------------------
+
+w = places_world.w
+_ledger, _located, _place = places_world._ledger, places_world._located, places_world._place
+TOWN_VERSION = 'test-1'
+POINT_VERSION = 'overture-2026-11-18.0'
+LOUVRE = (7, 'Louvre Museum', 'art_museum', 48.8606, 2.3376)
+
+
+def _put_points(w: PeopleWorld, version: str, *points: tuple[int, str, str, float, float]) -> None:
+    w.sql('DELETE FROM geo_points')
+    for point_id, name, kind, lat, lon in points:
+        w.sql(
+            'INSERT INTO geo_points (point_id, name, kind, lat, lon, dataset_version) '
+            'VALUES (%s, %s, %s, %s, %s, %s)',
+            point_id, name, kind, lat, lon, version,
+        )  # fmt: skip
+
+
+def _batch(w: PeopleWorld, keys: list[int], policy: str, points_version: str | None) -> Any:
+    async def go(session: Any) -> Any:
+        analyser = await geocoder_analyser(
+            session, poi.analysed_version(TOWN_VERSION, points_version)
+        )
+        return await places.place_batch(
+            session,
+            w.project,
+            keys,
+            policy=policy,
+            analyser_id=analyser,
+            points_loaded=points_version is not None,
+        )
+
+    return w.run(go)
+
+
+def _point_id(w: PeopleWorld, key: int) -> int | None:
+    rows = w.sql('SELECT point_id FROM photo_places WHERE photo_key = %s', key)
+    return rows[0][0] if rows else None
+
+
+def _data_set(directory: Path, rows: str, version: str = POINT_VERSION) -> None:
+    data = gzip.compress((HEADER + rows).encode())
+    (directory / 'points.csv.gz').write_bytes(data)
+    (directory / 'NOTICE.txt').write_bytes(b'notice')
+    body = manifest(
+        data,
+        rows=len(rows.splitlines()),
+        dataset_version=version,
+        data_file='points.csv.gz',
+        files={'points.csv.gz': {'sha256': _sha(data)}, 'NOTICE.txt': {'sha256': _sha(b'notice')}},
+    )
+    (directory / 'manifest.json').write_text(json.dumps(body), encoding='utf-8')
+
+
+@pytest.mark.db
+def test_a_photo_within_100_metres_of_a_landmark_names_it_and_one_beyond_does_not(w) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    near = _located(w, 1, 48.8610, 2.3380)  # about 55 m
+    far = _located(w, 2, 48.8620, 2.3400)  # about 270 m
+    _batch(w, [near, far], 'store', POINT_VERSION)
+    assert (_point_id(w, near), _point_id(w, far)) == (7, None)
+    assert _place(w, near) is not None
+    assert _place(w, far) is not None
+
+
+@pytest.mark.db
+def test_the_distance_bound_is_exact_in_metres_not_degrees(w) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    # 0.0013 degrees of latitude is 144 m, 0.0008 is 89 m
+    over, under = (
+        _located(w, 1, LOUVRE[3] + 0.0013, LOUVRE[4]),
+        _located(w, 2, LOUVRE[3] + 0.0008, LOUVRE[4]),
+    )
+    _batch(w, [over, under], 'store', POINT_VERSION)
+    assert (_point_id(w, over), _point_id(w, under)) == (None, 7)
+
+
+@pytest.mark.db
+def test_store_coarse_stores_no_landmark_and_drop_stores_no_place(w) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    coarse, dropped = _located(w, 1, 48.8610, 2.3380), _located(w, 2, 48.8610, 2.3380)
+    _batch(w, [coarse], 'store_coarse', POINT_VERSION)
+    _batch(w, [dropped], 'drop', POINT_VERSION)
+    assert _point_id(w, coarse) is None
+    assert _place(w, coarse) is not None
+    assert _place(w, dropped) is None
+
+
+@pytest.mark.db
+def test_a_second_run_changes_nothing(w) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    key = _located(w, 1, 48.8610, 2.3380)
+    _batch(w, [key], 'store', POINT_VERSION)
+    first = w.sql('SELECT point_id, locality, geonames_id FROM photo_places')
+    _batch(w, [key], 'store', POINT_VERSION)
+    assert w.sql('SELECT point_id, locality, geonames_id FROM photo_places') == first
+    assert first[0][0] == 7
+
+
+@pytest.mark.db
+def test_a_new_data_set_version_replaces_the_points_and_a_policy_change_removes_them(w) -> None:
+    key = _located(w, 1, 48.8610, 2.3380)
+    _put_points(w, POINT_VERSION, LOUVRE)
+    _batch(w, [key], 'store', POINT_VERSION)
+    assert _point_id(w, key) == 7
+    _put_points(w, 'overture-2026-12-16.0', (3, 'Pyramide du Louvre', 'monument', 48.8610, 2.3381))
+    _batch(w, [key], 'store', 'overture-2026-12-16.0')
+    assert _point_id(w, key) == 3
+    _put_points(w, 'overture-2027-01-20.0', (9, 'Far away', 'park', 10.0, 10.0))
+    _batch(w, [key], 'store', 'overture-2027-01-20.0')
+    assert _point_id(w, key) is None
+    _batch(w, [key], 'store_coarse', 'overture-2027-01-20.0')
+    assert _point_id(w, key) is None
+
+
+@pytest.mark.db
+def test_loading_a_data_set_replaces_the_points_and_reopens_the_places_of_every_library(
+    w, tmp_path: Path
+) -> None:
+    key = _located(w, 1, 48.8610, 2.3380)
+    _batch(w, [key], 'store', None)
+    assert _ledger(w, key) == 'done'
+    _data_set(
+        tmp_path,
+        'Louvre Museum,art_museum,48.8606,2.3376,FR\nPyramide,monument,48.8610,2.3381,FR\n',
+    )
+    done = asyncio.run(points_load.load(tmp_path))
+    assert (done['version'], done['loaded']) == (POINT_VERSION, 2)
+    assert w.sql('SELECT point_id, name FROM geo_points ORDER BY point_id') == [
+        (1, 'Louvre Museum'),
+        (2, 'Pyramide'),
+    ]
+    assert _ledger(w, key) == 'pending'
+
+
+@pytest.mark.db
+def test_a_file_with_a_wrong_row_count_leaves_the_loaded_set_in_place(w, tmp_path: Path) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    _data_set(tmp_path, 'Pyramide,monument,48.8610,2.3381,FR\n')
+    manifest_path = tmp_path / 'manifest.json'
+    body = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest_path.write_text(json.dumps({**body, 'rows': 5}), encoding='utf-8')
+    with pytest.raises(poi.PointsDataError, match='manifest says 5'):
+        asyncio.run(points_load.load(tmp_path))
+    assert w.sql('SELECT point_id FROM geo_points') == [(7,)]
+
+
+@pytest.mark.db
+def test_a_country_subset_loads_only_those_countries(w, tmp_path: Path) -> None:
+    _data_set(
+        tmp_path,
+        'Louvre Museum,art_museum,48.8606,2.3376,FR\nCafé Central,historic_site,48.2104,16.3655,AT\n',
+        POINT_VERSION + ':AT',
+    )
+    done = asyncio.run(points_load.load(tmp_path))
+    assert done['loaded'] == 1
+    assert w.sql('SELECT name, dataset_version FROM geo_points') == [
+        ('Café Central', POINT_VERSION + ':AT')
+    ]
+
+
+def test_the_nearest_point_statement_has_one_bound_per_input() -> None:
+    assert set(places_repo.NEAREST_POINT._bindparams) == {'keys', 'lats', 'lons', 'max_m'}
+
+
+def _near(**over: Any) -> places_repo.NearestPoint:
+    return places_repo.NearestPoint(
+        **{'point_id': 7, 'name': 'Louvre Museum', 'kind': 'art_museum', 'metres': 55.0, **over}
+    )
+
+
+def _town() -> places_repo.NearestPlace:
+    return places_repo.NearestPlace(1, 'Paris', 'FR', '11', 'Paris', 2.0)
+
+
+def test_only_the_store_policy_keeps_the_landmark_and_a_drop_keeps_nothing() -> None:
+    kept = places.place_row(7, 9, _town(), 'store', point=_near())
+    assert kept is not None
+    assert kept['point_id'] == 7
+    coarse = places.place_row(7, 9, _town(), 'store_coarse', point=_near())
+    assert coarse is not None
+    assert coarse['point_id'] is None
+    assert places.place_row(7, 9, _town(), 'drop', point=_near()) is None
+
+
+def test_a_landmark_far_from_every_town_still_names_a_photo_under_store() -> None:
+    row = places.place_row(7, 9, None, 'store', country='AQ', point=_near(name='Station'))
+    assert row is not None
+    assert (row['country_code'], row['point_id']) == ('AQ', 7)
+    quiet = places.place_row(7, 9, None, 'store_coarse', country='AQ', point=_near())
+    assert quiet is not None
+    assert quiet['point_id'] is None

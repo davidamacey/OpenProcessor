@@ -289,6 +289,7 @@ def test_a_position_with_no_town_in_reach_takes_the_country_of_its_outline_and_n
         'admin1': None,
         'admin2': None,
         'locality': None,
+        'point_id': None,
     }
 
 

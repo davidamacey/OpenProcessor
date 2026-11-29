@@ -17,6 +17,8 @@ from typing import Any, Final
 
 
 NAME: Final = 'Places of interest'
+MAX_DISTANCE_M: Final = 100.0
+"""A photo names the nearest point only within this distance (RN9a display rule)."""
 CANDIDATES: Final = 8
 """The nearest points by the index's planar order that are re-ordered by great-circle distance."""
 
