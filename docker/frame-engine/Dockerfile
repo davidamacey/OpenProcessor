@@ -19,7 +19,7 @@
 #            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
 #            byte; turbojpeg-sys links it through TURBOJPEG_SOURCE=explicit.
 #   runtime  Debian slim, a non-root user, the engine binary, the CUDA libraries and libheif (the
-#            Debian package, shared, with its libde265 decoder plugin: HEIC and HEIF photos). The
+#            Debian package, shared, with its libde265 and dav1d decoder plugins: HEIC, HEIF and AVIF photos). The
 #            driver (libcuda, libnvidia-ml) is mounted by the NVIDIA container toolkit.
 #
 # libheif is LGPL-3.0: the engine links it as a shared library (libheif.so.1 from Debian trixie,
@@ -104,14 +104,15 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
 ARG OS_PACKAGES_REFRESH=initial
-# Debian point-release security fixes, libheif with the plugin that decodes HEIC's HEVC pictures
+# Debian point-release security fixes, libheif with the plugins that decode HEIC's HEVC pictures
+# (libde265) and AVIF's AV1 pictures (dav1d)
 # (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine), and
 # ca-certificates: the engine's store client (object_store over reqwest with rustls) loads the system
 # roots when it is built, and with none on the slim base it refuses to build even for a plain-http
 # bucket endpoint ("Generic HTTP client error: builder error", chapter 6 gate, 26 Nov).
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 ca-certificates \
+    && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 libheif-plugin-dav1d ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
     && groupadd -r engine \

@@ -1,4 +1,4 @@
-//! HEIC and HEIF photos on the host route (lane H1), through libheif.
+//! HEIC, HEIF and AVIF photos on the host route (lane H1; AVIF in chapter 9), through libheif.
 //!
 //! The decoder is the shared library libheif (LGPL-3.0, run R6 measured 1.23.6 at about 41 ms per
 //! megapixel, `docs/research/colour_heic_eval.md`) through the `libheif-rs` 3.0.0 binding
@@ -23,10 +23,13 @@ use libheif_rs::{ColorSpace, HeifContext, ImageHandle, LibHeif, RgbChroma};
 
 use super::Pixels;
 
-/// The brands of a HEIF still image or sequence that carries HEVC pictures (ISO/IEC 23008-12), and
-/// the generic ones every HEIF writer lists. `avif` and `avis` are not here: AV1 is not accepted.
-const BRANDS: [&[u8; 4]; 10] = [
-    b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"msf1",
+/// The brands of a HEIF still image or sequence (ISO/IEC 23008-12): HEVC pictures, AV1 pictures
+/// (`avif` and `avis`, AVIF), and the generic ones every HEIF writer lists. An AV1 picture is
+/// decoded by libheif's AV1 plugin (`libheif-plugin-dav1d` in the engine image); a host with no
+/// AV1 plugin refuses the file as `decoder`.
+const BRANDS: [&[u8; 4]; 12] = [
+    b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"avif", b"avis",
+    b"mif1", b"msf1",
 ];
 
 /// libheif's global state: started once, with its decoder plugins, and never stopped.
@@ -115,7 +118,6 @@ mod tests {
         for brand in BRANDS {
             assert!(is_heif(&head(brand)), "{brand:?}");
         }
-        assert!(!is_heif(&head(b"avif")));
         assert!(!is_heif(&head(b"qt  ")));
         assert!(!is_heif(&[0, 0, 0, 24]));
         assert!(!is_heif(b"\xFF\xD8\xFF\xE0 not heif at all"));

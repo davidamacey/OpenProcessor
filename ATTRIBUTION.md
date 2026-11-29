@@ -349,6 +349,24 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
   ICC profile (`native/frame_engine/src/host/heic.rs`)
 
+### AVIF decoding (AVIF photos of `native/frame_engine`)
+- **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
+  1.5.1, https://code.videolan.org/videolan/dav1d), loaded by libheif as its AV1 decoder plugin
+- **License:** BSD-2-Clause (dav1d); LGPL-3.0 for libheif as above
+- **How it is linked:** as shared libraries installed from Debian, unmodified, as libheif above
+- **Usage:** `host/heic.rs` accepts the `avif` and `avis` brands and decodes the primary image as it does a HEIC
+
+### Rust decoders of the photo formats (`native/frame_engine/src/host/`)
+Statically linked crates, pinned exactly in `native/frame_engine/Cargo.toml`; `cargo deny` checks their
+licences. Researched in `docs/research/decoders_and_linear_light.md`.
+
+| Crate | Version | License | Reads |
+|---|---|---|---|
+| `jxl-oxide` (https://github.com/tirr-c/jxl-oxide) | 0.12.6 | MIT OR Apache-2.0 | JPEG XL (`jxl.rs`) |
+| `jpeg2k` (https://github.com/Neopallium/jpeg2k) over `openjp2` (a Rust port of OpenJPEG) | 0.11.0, 0.7.2 | MIT/Apache-2.0; BSD-2-Clause | JPEG 2000 (`jp2.rs`) |
+| `psd` (https://github.com/chinedufn/psd) | 0.3.5 | MIT/Apache-2.0 (both licence files ship in the crate) | the composite image of an 8-bit RGB or grey Photoshop file (`psd.rs`) |
+| `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
+
 ### Little CMS (colour step of `native/frame_engine`)
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
   the `lcms2` 6.2.0 and `lcms2-sys` 4.0.7 crates (MIT), built from the source `lcms2-sys` vendors

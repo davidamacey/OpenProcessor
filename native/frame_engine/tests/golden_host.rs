@@ -12,7 +12,7 @@ const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/host");
 
 /// Formats the Python engine opens through Pillow and this engine does not decode (each answers
 /// `decoder` here), with the reason. A format that starts to decode must leave this list.
-const NOT_DECODED: [(&str, &str); 8] = [
+const NOT_DECODED: [(&str, &str); 7] = [
     (
         "tiff_p",
         "palette TIFF: the tiff crate 0.11.3 refuses RGBPalette (libtiff would decode it)",
@@ -28,10 +28,6 @@ const NOT_DECODED: [(&str, &str); 8] = [
     ("ico_rgba", "ICO: not in the accepted set"),
     ("pcx_rgb", "PCX: no maintained Rust decoder"),
     ("qoi_rgb", "QOI: not in the accepted set"),
-    (
-        "jpeg2000_rgb",
-        "JPEG 2000: needs OpenJPEG 2.5.4 bound as Pillow bundles it",
-    ),
     ("sgi_rgb", "SGI: no maintained Rust decoder"),
 ];
 
