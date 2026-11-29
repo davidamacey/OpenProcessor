@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The ingest-policy cost preview names each class by its served display name ("Cell phone"), not its id.
 - `DataTable` stacks on the width of its own container (`@container`, `@max-4xl:`; Tailwind v4 container queries), not on the window: a library pane beside the sidebar is 544 px at a 768 px window and now stacks too. Every cell of a stacked row is labelled by its column except an `acts` column; a table whose count cells are buttons (the train cohorts) passes `stack` instead of flagging them `acts`. The edge cue of a sideways-scrolling table is a stronger fade with a chevron.
 - On a touch screen a disabled button with a `disabledReason` also prints the reason as a caption (`.btn-reason`, `(hover: none)`), so a finger sees why; disclosure headings, checkbox and switch rows, `.link-meta` links, a chip's remove button, the tab strip's scroll chevrons and MapLibre's zoom and attribution buttons are 44 px targets.
 - A long breadcrumb ends in an ellipsis instead of being cut mid-word (the text is in an inner block span; `text-overflow` does not render on an inline-flex box).
