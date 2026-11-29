@@ -65,6 +65,37 @@ def test_a_360_photo_opens_as_a_sphere_with_its_controls(stub, page, app_url):
     stub.assert_fail_closed()
 
 
+def test_the_toolbar_leaves_out_what_does_nothing_on_a_sphere(stub, page, app_url):
+    _open(stub, page, app_url, 3, flagged=True)
+    expect(page.get_by_test_id('viewer-panorama')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-favourite')).to_be_visible()
+    for gone in ('viewer-zoom', 'viewer-faces', 'viewer-draw-face', 'viewer-text'):
+        expect(page.get_by_test_id(gone)).to_have_count(0)
+    expect(page.get_by_role('group', name='Zoom')).to_have_count(0)
+    page.keyboard.press('ArrowRight')
+    # the next photo is flat: its toolbar is whole again
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+    expect(page.get_by_test_id('viewer-faces')).to_be_visible()
+    stub.assert_fail_closed()
+
+
+def test_the_more_menu_of_a_sphere_has_no_zoom_acts(stub, page, app_url):
+    _open(stub, page, app_url, 3, flagged=True, viewport=NARROW)
+    expect(page.get_by_test_id('viewer-panorama')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('viewer-more').click()
+    expect(page.get_by_role('menuitem', name='Mark as pick')).to_be_visible()
+    for gone in ('Zoom in', 'Zoom out', 'Add a face', 'Select text'):
+        expect(page.get_by_role('menuitem', name=gone)).to_have_count(0)
+    stub.assert_fail_closed()
+
+
+def test_a_picture_that_cannot_be_a_sphere_gets_its_toolbar_back(stub, page, app_url):
+    _open(stub, page, app_url, 3, flagged=True, picture='svg')
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+
+
 def test_dragging_turns_the_view_and_the_next_photo_is_flat_again(stub, page, app_url):
     _open(stub, page, app_url, 3, flagged=True)
     canvas = page.get_by_test_id('viewer-panorama').locator('canvas')

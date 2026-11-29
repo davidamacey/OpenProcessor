@@ -88,6 +88,11 @@
   let showOriginal = $state(false);
 
   const detail = $derived(viewer.detail);
+  // The photo is drawn as a sphere: it turns by dragging, so the zoom, the faces and the text
+  // layers have nothing to act on. The flat fallback (the sphere failed) shows them again.
+  const sphere = $derived(
+    viewer.status === 'ready' && !!detail?.panorama && !panoramaFailed,
+  );
   const pictureUrl = $derived(
     detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
   );
@@ -156,7 +161,8 @@
       onselect: () => onact('unflag'),
     },
     // The text, face and zoom buttons of the toolbar are hidden below md: the menu holds them.
-    ...(narrow.current
+    // None of them acts on a sphere.
+    ...(narrow.current && !sphere
       ? [
           {
             id: 'draw-face',
@@ -166,7 +172,7 @@
           },
         ]
       : []),
-    ...(narrow.current && hasText
+    ...(narrow.current && !sphere && hasText
       ? [
           {
             id: 'select-text',
@@ -176,7 +182,7 @@
           },
         ]
       : []),
-    ...(narrow.current
+    ...(narrow.current && !sphere
       ? [
           {
             id: 'zoom-in',
@@ -238,6 +244,7 @@
     const t = e.target;
     if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (document.querySelector('[role=dialog][data-dialog=edit]')) return;
+    if (sphere) return;
     if (e.key === '+' || e.key === '=') zoomBy(STEP);
     else if (e.key === '-') zoomBy(-STEP);
     else if (e.key === '0') zoom = 1;
@@ -292,34 +299,36 @@
         </p>
       {/if}
     </div>
-    <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="zoom-out"
-        aria-label="Zoom out"
-        title={noPhoto ?? 'Zoom out'}
-        disabled={!detail || zoom <= MIN}
-        disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
-        onclick={() => zoomBy(-STEP)}
-      />
-      <span
-        class="w-12 text-center text-meta text-fg-2 tabular-nums"
-        data-testid="viewer-zoom"
-      >
-        {Math.round(zoom * 100)}%
-      </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="zoom-in"
-        aria-label="Zoom in"
-        title={noPhoto ?? 'Zoom in'}
-        disabled={!detail || zoom >= MAX}
-        disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
-        onclick={() => zoomBy(STEP)}
-      />
-    </div>
+    {#if !sphere}
+      <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="zoom-out"
+          aria-label="Zoom out"
+          title={noPhoto ?? 'Zoom out'}
+          disabled={!detail || zoom <= MIN}
+          disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
+          onclick={() => zoomBy(-STEP)}
+        />
+        <span
+          class="w-12 text-center text-meta text-fg-2 tabular-nums"
+          data-testid="viewer-zoom"
+        >
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="zoom-in"
+          aria-label="Zoom in"
+          title={noPhoto ?? 'Zoom in'}
+          disabled={!detail || zoom >= MAX}
+          disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
+          onclick={() => zoomBy(STEP)}
+        />
+      </div>
+    {/if}
     <Button
       variant="ghost"
       icon="favourite"
@@ -333,35 +342,37 @@
       data-testid="viewer-favourite"
       onclick={() => onact('favourite')}
     />
-    <Button
-      variant="ghost"
-      icon="faces"
-      aria-label={showFaces ? 'Hide faces' : 'Show faces'}
-      aria-pressed={showFaces}
-      title={!detail
-        ? noPhoto
-        : faceCount === 0
-          ? 'No faces were found in this photo'
-          : showFaces
-            ? 'Hide faces'
-            : `Show faces (${plural(faceCount, 'face')})`}
-      class="{BAR} {showFaces ? 'text-info-text' : ''}"
-      disabled={!detail || faceCount === 0}
-      data-testid="viewer-faces"
-      onclick={() => (showFaces = !showFaces)}
-    />
-    <Button
-      variant="ghost"
-      icon="square-dashed"
-      aria-label="Add a face"
-      aria-pressed={drawing}
-      title={noPhoto ?? 'Draw a box round a face the detector missed'}
-      class="max-md:hidden {BAR} {drawing ? 'text-info-text' : ''}"
-      disabled={!detail}
-      data-testid="viewer-draw-face"
-      onclick={() => (drawing = !drawing)}
-    />
-    {#if hasText}
+    {#if !sphere}
+      <Button
+        variant="ghost"
+        icon="faces"
+        aria-label={showFaces ? 'Hide faces' : 'Show faces'}
+        aria-pressed={showFaces}
+        title={!detail
+          ? noPhoto
+          : faceCount === 0
+            ? 'No faces were found in this photo'
+            : showFaces
+              ? 'Hide faces'
+              : `Show faces (${plural(faceCount, 'face')})`}
+        class="{BAR} {showFaces ? 'text-info-text' : ''}"
+        disabled={!detail || faceCount === 0}
+        data-testid="viewer-faces"
+        onclick={() => (showFaces = !showFaces)}
+      />
+      <Button
+        variant="ghost"
+        icon="square-dashed"
+        aria-label="Add a face"
+        aria-pressed={drawing}
+        title={noPhoto ?? 'Draw a box round a face the detector missed'}
+        class="max-md:hidden {BAR} {drawing ? 'text-info-text' : ''}"
+        disabled={!detail}
+        data-testid="viewer-draw-face"
+        onclick={() => (drawing = !drawing)}
+      />
+    {/if}
+    {#if hasText && !sphere}
       <Button
         variant="ghost"
         icon="type"
