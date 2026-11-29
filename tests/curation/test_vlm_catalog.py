@@ -212,6 +212,12 @@ def test_a_restart_is_required_until_the_probe_reports_the_desired_root() -> Non
     assert applied['poll_after_s'] is None
     assert applied['served']['catalog_id'] == qwen.id
 
+    assert waiting['served']['model_label'] == gemma.display_name
+    assert applied['served']['model_label'] == qwen.display_name
+    # never probed: the served alias is no model name, so the label is the service's
+    assert status(None, None)['served']['model_label'] == 'Local VLM'
+    # a model the catalog does not list is named by the repo the server reports
+    assert status('someone/else-7b', None)['served']['model_label'] == 'someone/else-7b'
     # never probed: a desired model is still "not applied"
     assert status(None, qwen.id)['restart_required'] is True
     assert status(gemma.hf_repo, None)['restart_required'] is False

@@ -10,6 +10,7 @@ import pytest
 from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_export_yolo_synchronous import serve_blocked_export
 from test_ingest_policy import _stub_policy
 from test_region_profiles import open_editor, serve_profiles
 from test_served_sort_and_cohort_counts import _summary
@@ -193,3 +194,23 @@ def test_the_editor_lists_its_objects_beside_the_photo_once_it_is_wide_enough(
     expect(page.locator('[data-testid=object-list]')).to_be_visible()
     rail = page.get_by_test_id('tool-strip').locator('xpath=..')
     assert rail.evaluate('el => el.getBoundingClientRect().width') >= 56
+
+
+@at(360, 768, 1440)
+def test_why_export_is_off_is_printed_once_beside_the_button(stub, page, app_url, width):
+    serve_blocked_export(stub)
+    page.goto(f'{app_url}/p/default/export')
+    button = page.get_by_role('button', name='Export', exact=True)
+    expect(button).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    drawn = page.get_by_text('nothing to export: 0 items are class_validated').evaluate_all(
+        'els => els.filter((e) => e.getBoundingClientRect().width > 2).length'
+    )
+    assert drawn == 1
+    note = page.get_by_test_id('export-no-downloads')
+    expect(note).to_be_visible()
+    # the note belongs to the button: in its row, or the line the row wraps to, never below the
+    # filter disclosure further down
+    gap = note.evaluate('el => el.getBoundingClientRect().top') - button.evaluate(
+        'el => el.getBoundingClientRect().bottom'
+    )
+    assert gap < 100, gap

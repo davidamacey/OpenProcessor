@@ -279,6 +279,7 @@ const CASES: [string, string[]][] = [
     'VlmLocalServed',
     keys({
       model: true,
+      model_label: true,
       root: true,
       catalog_id: true,
       max_model_len: true,

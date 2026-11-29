@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.domain.display_names import model_display_name
+
 
 DEFAULT_CATALOG_PATH = Path(__file__).resolve().parents[3] / 'examples' / 'vlm' / 'catalog.tsv'
 
@@ -166,6 +168,18 @@ def catalog_entry_for_root(root: str | None) -> CatalogEntry | None:
     return next((e for e in load_catalog() if e.hf_repo == root), None)
 
 
+def served_model_label(root: str | None, alias: str | None) -> str | None:
+    """The model the local server runs, by name: the catalog's name for the repo it reports, else
+    that repo, else (never probed) the service's own name, since the served alias (`local-vlm`) is
+    no model name."""
+    entry = catalog_entry_for_root(root)
+    if entry is not None:
+        return entry.display_name
+    if root:
+        return root
+    return model_display_name(alias) if alias else None
+
+
 def fits(entry: CatalogEntry, gpu_total_gb: float | None) -> bool | None:
     """``vram_gb <= gpu_total_gb``; ``None`` when the card size is unknown."""
     if gpu_total_gb is None:
@@ -219,6 +233,7 @@ def local_vlm_status(
                 'model': served_model,
                 'root': served_root,
                 'catalog_id': served_entry.id if served_entry else None,
+                'model_label': served_model_label(served_root, served_model),
                 'max_model_len': served_max_model_len,
             }
             if configured
@@ -255,4 +270,5 @@ __all__ = [
     'gpu_total_gb_from_env',
     'load_catalog',
     'local_vlm_status',
+    'served_model_label',
 ]

@@ -235,7 +235,8 @@ utility thing), for a photo blurrier than `blur_max`, and for a near-copy that i
 reasons with the value measured and the limit it was compared with; a photo clipped beyond `exposure_max`
 gets that reason added to a reject. The list is made in three passes (screenshots and documents, blurry
 photos, stacks), a photo is listed once, the list is not counted (`total_unknown`) and `counts` are those of
-the page. `POST {L}/culling/apply` marks the suggested picks and rejects among the selected photos
+the page (`pick_capped` and `reject_capped` mark a count that is the least there are because more follow; a
+count of zero is never marked). `POST {L}/culling/apply` marks the suggested picks and rejects among the selected photos
 (`accept` is `pick`, `reject` or `both`) as one operation the library's undo takes back; a photo that already
 has a mark is left as it is, `dry_run` counts, and at most 200 photos are written at a time (422 otherwise).
 `GET` and `PUT {L}/culling/profile` serve and save the profile (the config kind `culling_profile`, document

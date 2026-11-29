@@ -661,14 +661,17 @@ class CullingSuggestion(PhotoTile):
 
 
 class CullingCounts(LibraryResponse):
-    model_config = example(pick=40, reject=120, none=9000, capped=False)
+    model_config = example(pick=40, reject=120, none=9000, pick_capped=False, reject_capped=False)
 
     pick: int
     reject: int
     none: int
-    capped: bool = Field(
-        description='True when more suggestions follow this page, so the counts are the least there '
-        'are: a screen shows "100+", not "100".'
+    pick_capped: bool = Field(
+        description='True when more suggestions follow this page and it holds at least one pick: '
+        'the count is the least there are, so a screen shows "100+", not "100". Never true on a zero.'
+    )
+    reject_capped: bool = Field(
+        description='The same for the rejects: true only when more follow and the page holds one.'
     )
 
 

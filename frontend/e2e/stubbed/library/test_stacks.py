@@ -241,6 +241,15 @@ def test_a_page_of_suggestions_with_more_behind_it_counts_as_at_least_that_many(
     expect(counts).to_contain_text(re.compile(r'\d+\+ suggested rejects'))
 
 
+def test_a_count_of_zero_carries_no_cap_marker_while_the_other_count_does(stub, page, app_url):
+    # The first 100 suggestions are all rejects and more follow: "100+" rejects, but "0" picks, not "0+".
+    _open_culling(stub, page, app_url, n_suggestions=150, rejects_first=100)
+    counts = page.get_by_test_id('culling-counts')
+    expect(counts).to_contain_text('100+ suggested rejects')
+    expect(counts).to_contain_text(re.compile(r'(?<![\d+])0 suggested picks'))
+    expect(counts).not_to_contain_text('0+ suggested picks')
+
+
 def test_culling_shows_the_served_counts_and_a_plain_reason_for_each_suggestion(
     stub, page, app_url
 ):

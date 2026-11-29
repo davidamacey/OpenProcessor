@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DataTable` takes `stackUntil` (`4xl` by default, or `7xl`): the container width from which a stacked table is a table again. The model choices and Local model tables use `7xl`: their columns need about 1,400 px and still clipped in a 926 px pane at 1440.
+- The Workspace title is a visible heading on a phone too (it was hidden under 768 px): it takes a line above the one row of view, filter, queue, AI and details controls.
+- `Tabs` (route and in-page) become a select under 768 px when the tabs do not all fit, so a tab is never drawn cut mid-word (Ingest at 360 px cut "Import dataset" to "Imp"); the strip stays in the page, inert, and returns when the room does.
+- The "All model choices" table, the Local model table and the Camera table of Library metadata stack on a narrow pane (one labelled block per row) instead of clipping or scrolling sideways; a stacked `DataTable` cuts a `full` cell with an ellipsis only where it is a table again.
+- Settings, Models and VLM: "Serving:" names the model by its served `model_label` instead of the alias and the catalog id (`VlmLocalServed.model_label`).
+- The Export screen prints why Export is off once: on a screen without hover the reason sits under the button and the amber list is left out, and "Nothing to download until a training set has been exported" stays in the button's row instead of below the item filter.
+- Culling no longer reads "0+ suggested picks": the cap marker shows only on a count the server marks as capped (`counts.pick_capped`, `counts.reject_capped`, never on a zero).
 - Controls under 44 px on a touch screen now use the kit's `touch:` sizes: the editor toolbar, Objects bar and back link, the CropCard hover buttons, the projects and combine screens, sortable headers, the config list links and the review inputs. The reason a disabled button gives, drawn on a touch screen, takes its own line below a row of buttons instead of sitting beside one (`:has(> .btn-reason)` wraps the row). The image editor lays out by its own width (`@container`, `@3xl:`): at 768 px its objects list sits beside the photo and the tool rail is 44 px wide.
 - The dashboard draws "Cluster items" once: when the stepper's current step is clustering, the Clusters card no longer repeats it as a second button in another style (`ClusterRunPanel` `hideStart`).
 - On a phone the library's section select is one 44 px row with its label beside it, not a label above it, so less of the screen is pinned above the photos (`SidebarNav` `inlineLabel`).

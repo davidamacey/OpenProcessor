@@ -437,13 +437,19 @@ def _build_prompt_pack_calls() -> list[PromptPackCallEntry]:
     ]
 
 
+def _detects_classes(entry: DetectorEntry) -> bool:
+    """True for a model with a class list; an encoder, a face model or an OCR model in the same
+    Triton index has none (``class_mapping`` is null) and is no detector choice."""
+    return (entry.model_extra or {}).get('class_mapping') is not None
+
+
 def _build_model_choices(detectors: list[DetectorEntry], ocr: OcrBlock) -> list[ModelChoice]:
     from src.services.curation.model_choices import build_model_choices
 
     return [
         ModelChoice.model_validate(row)
         for row in build_model_choices(
-            detector_ids=[d.name for d in detectors if d.ready],
+            detector_ids=[d.name for d in detectors if d.ready and _detects_classes(d)],
             ocr_rec_ids=[m.name for m in ocr.rec_models],
             promoted_ids=[d.name for d in detectors if d.source == 'promoted'],
         )
