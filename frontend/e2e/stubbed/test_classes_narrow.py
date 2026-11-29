@@ -53,7 +53,7 @@ def test_430_rows_stack_and_every_act_is_reachable(stub, page, app_url):
         'document.documentElement.scrollWidth <= document.documentElement.clientWidth'
     ), 'the page scrolls sideways'
     row = page.get_by_test_id('class-row-1')
-    menu = row.get_by_role('button', name='More actions for class_01')
+    menu = row.get_by_role('button', name='More actions for Class 01')
     assert _inside_viewport(page, menu)
     assert _inside_viewport(page, row.get_by_test_id('item-count'))
     # The column labels are drawn by CSS (data-label), so they are asserted on the cells.
@@ -61,7 +61,7 @@ def test_430_rows_stack_and_every_act_is_reachable(stub, page, app_url):
     assert row.locator('td[data-label="Objects"]').is_visible()
     last = page.get_by_test_id('class-row-41')
     last.scroll_into_view_if_needed()
-    assert _inside_viewport(page, last.get_by_role('button', name='More actions for class_41'))
+    assert _inside_viewport(page, last.get_by_role('button', name='More actions for Class 41'))
 
 
 def test_1440_stays_a_table_with_every_column_in_view(stub, page, app_url):

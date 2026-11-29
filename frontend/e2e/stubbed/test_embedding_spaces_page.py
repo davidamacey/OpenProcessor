@@ -34,6 +34,7 @@ PRIMARY = embedding_space(
     model_key='pe_core',
     model_version=1,
     dim=1024,
+    ready_at_note='Day not recorded',
     docs_with_vector=4000,
 )
 CANDIDATE = embedding_space(

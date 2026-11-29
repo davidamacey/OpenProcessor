@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The embedding space tables keep every column in view at 1440 px with the size shown as "1,024 numbers" (the Actions column may shrink and wrap), and the stubbed tests of the classes page use the served display names.
 - Classes (the column, the merge dialog, the new-class proposals and their confirmations) and the cohort descriptions say "objects" instead of "items" and "crops".
 - "Needs labelling" (cohorts) and "No VLM labelling runs for this project" use the product's British spelling.
 - Open vocabulary numbers its targets from 1 ("Target 1: blue widget", not "#0 blue widget"), and a prompt-pack field the editor cannot edit says so without naming its internal kind.

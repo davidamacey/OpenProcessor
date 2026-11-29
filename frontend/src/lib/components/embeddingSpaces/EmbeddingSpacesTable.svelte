@@ -55,7 +55,7 @@
   const WIDTH: Record<string, string> = {
     space: 'min-w-20',
     encoder: 'min-w-20',
-    size: 'min-w-16',
+    size: 'block whitespace-normal',
     role: 'min-w-20',
     status: 'min-w-16',
     ready: 'min-w-24',
@@ -136,7 +136,7 @@
           {/if}
         </span>
       {:else if col.id === 'actions'}
-        <div class="flex min-w-36 flex-wrap justify-end gap-1">
+        <div class="flex min-w-28 flex-wrap justify-end gap-1">
           <button
             type="button"
             class="btn btn-sm"
