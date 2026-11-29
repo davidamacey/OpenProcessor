@@ -115,6 +115,15 @@ TOWNS = {
         ('locality:2267094', 'Cascais', 100),
     ),
 }
+# Landmarks sit beside the towns: a list of `point` is asked with a country or a region as its
+# parent, or with none. Their keys are opaque, as the server serves them.
+BELEM = ('point:08f2a1c9-4d3b-4e7a-9c11-5b6e0d3f7a01', 'Belem Tower', 40)
+JERONIMOS = ('point:08f2a1c9-4d3b-4e7a-9c11-5b6e0d3f7a02', 'Jeronimos Monastery', 25)
+LANDMARKS = {
+    None: (BELEM, JERONIMOS),
+    'country:PT': (BELEM, JERONIMOS),
+    'admin1:PT.14': (BELEM, JERONIMOS),
+}
 
 
 def place(key: str, name: str, count: int, cover: bool = True) -> dict[str, Any]:
@@ -142,7 +151,7 @@ def cover_picture(url_path: str) -> bytes:
 
 
 def serve_places(stub: Any, *, page_size: int | None = None, countries: int | None = None) -> list:
-    """`GET {L}/places` for the three levels. `page_size` forces small pages; `countries`
+    """`GET {L}/places` for the three levels and the landmarks. `page_size` forces small pages; `countries`
     serves that many countries instead of the three (a long list)."""
     seen: list[dict[str, list[str]]] = []
     top = list(COUNTRIES)
@@ -158,6 +167,7 @@ def serve_places(stub: Any, *, page_size: int | None = None, countries: int | No
             'country': top,
             'admin1': REGIONS.get(parent, ()),
             'locality': TOWNS.get(parent, ()),
+            'point': LANDMARKS.get(parent, ()),
         }[level]
         # The first town has no cover, as a place whose photos have none does not.
         items, nxt = _page(

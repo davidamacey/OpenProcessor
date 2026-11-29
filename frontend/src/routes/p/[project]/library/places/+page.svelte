@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Places: where the photos were taken. Three views of the same library: the places as cover
-   * cards (countries, then the regions and towns inside), the map of every photo with a
+   * cards (countries, then the regions and towns inside, or the landmarks), the map of every photo with a
    * location, and the GPS tracks. The view and the steps down into a country are in the
    * address, so a place can be shared and Back steps out of it.
    */
@@ -15,7 +15,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { trailOf } from '$lib/library/placesTrail';
+  import { landmarksOf, trailOf } from '$lib/library/placesTrail';
 
   const VIEWS = ['places', 'map', 'tracks'] as const;
   type View = (typeof VIEWS)[number];
@@ -24,7 +24,10 @@
     VIEWS.find((v) => v === page.url.searchParams.get('view')) ?? 'places',
   );
   const trail = $derived(trailOf(page.url.searchParams));
-  const scope = $derived(`${view}|${trail.map((s) => s.key).join('>')}`);
+  const landmarks = $derived(landmarksOf(page.url.searchParams));
+  const scope = $derived(
+    `${view}|${trail.map((s) => s.key).join('>')}|${landmarks ? 'landmarks' : 'areas'}`,
+  );
 
   // The count a view reports about itself, shown under the title only for the view it was
   // read for (a count of the old view never lingers after a switch).
@@ -61,6 +64,6 @@
   {:else if view === 'tracks'}
     <TracksList {onloaded} />
   {:else}
-    <PlacesList {trail} {onloaded} />
+    <PlacesList {trail} {landmarks} {onloaded} />
   {/if}
 </PageShell>

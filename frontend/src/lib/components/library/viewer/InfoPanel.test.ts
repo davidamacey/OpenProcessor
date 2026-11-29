@@ -108,6 +108,25 @@ describe('the info panel motion note', () => {
   });
 });
 
+describe('the info panel place line', () => {
+  it('writes the served label of a photo taken near a landmark', () => {
+    const near = {
+      ...photo,
+      place: {
+        country: { key: 'country:PT', name: 'Portugal' },
+        admin1: null,
+        locality: null,
+        point: { key: 'point:08f2a1c9-0000-4000-8000-00000000b3e1', name: 'Belem Tower' },
+        label: 'Near Belem Tower, Lisbon, Portugal',
+      },
+    };
+    const panel = mountUi(InfoPanel, { photo: near });
+    expect(panel.querySelector('[data-testid=info-place]')?.textContent?.trim()).toBe(
+      'Near Belem Tower, Lisbon, Portugal',
+    );
+  });
+});
+
 describe('the info panel file name', () => {
   it('keeps the folder in the tooltip, not as plain text', () => {
     const panel = mountUi(InfoPanel, { photo });
