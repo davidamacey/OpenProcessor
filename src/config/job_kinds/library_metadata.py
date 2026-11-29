@@ -68,4 +68,19 @@ KINDS: tuple[JobKind, ...] = (
         auto_resume=True,
         pausable=True,
     ),
+    # The video inside an Android motion photo becomes the photo's motion file once its range is checked
+    # against the file. Started after each photo run and by nothing else: the work list is the ledger's,
+    # so a backfill is the same job; one at a time per library, a kill or a pause resumes after the last page.
+    JobKind(
+        name='library_motion_photos',
+        task_name='op.library_metadata.motion_photos',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=60 * 60,
+        hard_limit_s=65 * 60,
+        max_queue_wait_s=24 * 3600,
+        exclusive_group='library_motion_photos',
+        auto_resume=True,
+        pausable=True,
+    ),
 )

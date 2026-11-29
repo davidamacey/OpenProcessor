@@ -183,7 +183,7 @@ async def test_a_library_photo_run_starts_the_region_job_with_no_route_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.library import stack_chain
-    from src.services.library.metadata import chain as metadata_chain
+    from src.services.library.metadata import chain as metadata_chain, motion_photos
     from src.services.library.people import chain as people_chain
     from src.tasks import jobs_c
 
@@ -196,7 +196,7 @@ async def test_a_library_photo_run_starts_the_region_job_with_no_route_call(
         started.append((project, run))
         return True
 
-    for chain in (metadata_chain, people_chain, stack_chain):
+    for chain in (metadata_chain, people_chain, stack_chain, motion_photos):
         monkeypatch.setattr(chain, 'start_after_run', nothing)
     monkeypatch.setattr(face_regions, 'start_after_run', record)
     run = uuid.uuid4()

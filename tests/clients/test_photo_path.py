@@ -16,6 +16,8 @@ from src.clients import photo_path
 from src.clients.photo_path import (
     Fingerprint,
     KeptFile,
+    MotionAnswer,
+    MotionItem,
     PhotoPathCallError,
     PhotoPathClient,
     PhotoPathError,
@@ -832,6 +834,49 @@ async def test_sidecar_sends_items_in_batches_and_turns_item_errors_into_values(
     bodies.clear()
     assert len(await _client(handler).sidecar(12, many)) == 600
     assert [len(b['items']) for _p, b in bodies] == [512, 88]
+
+
+@pytest.mark.asyncio
+async def test_motion_photos_sends_rust_keys_and_maps_a_clip_a_refusal_and_an_error() -> None:
+    bodies: list[Any] = []
+    image = 'a' * 32
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append((request.url.path, body))
+        clip = f'projects/12/derived/thumbs/{image}/motion.mp4'
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': 'source/p/a.jpg', 'destination': clip, 'size': 900},
+                    {'key': 'source/p/b.jpg', 'reason': 'no_ftyp'},
+                    {'error': {'kind': 'not_readable', 'detail': 'x'}},
+                ]
+            },
+        )
+
+    items = [
+        MotionItem('source/p/a.jpg', image),
+        MotionItem('source/p/b.jpg', 'b' * 32),
+        MotionItem('source/p/c.jpg', 'c' * 32),
+    ]
+    got = await _client(handler).motion_photos(12, items, max_bytes=1000)
+    assert bodies[0] == (
+        '/internal/photo-path/v1/motion_photo',
+        {
+            'project_key': 12,
+            'max_bytes': 1000,
+            'items': [{'key': i.key, 'image_id': i.image_id} for i in items],
+        },
+    )
+    assert got == [
+        MotionAnswer(
+            'source/p/a.jpg', f'store/projects/12/derived/thumbs/{image}/motion.mp4', 900, None
+        ),
+        MotionAnswer('source/p/b.jpg', None, None, 'no_ftyp'),
+        PhotoPathError(key='source/p/c.jpg', kind='not_readable', detail='x'),
+    ]
 
 
 @pytest.mark.asyncio

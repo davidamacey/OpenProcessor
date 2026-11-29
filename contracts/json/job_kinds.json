@@ -867,6 +867,24 @@
       "task_name": "op.library_scan.metadata"
     },
     {
+      "auto_resume": true,
+      "exclusive_group": "library_motion_photos",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 3900,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_motion_photos",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 3600,
+      "task_name": "op.library_metadata.motion_photos"
+    },
+    {
       "auto_resume": false,
       "exclusive_group": "library_music_analyse",
       "exclusive_scope": "track_id",
