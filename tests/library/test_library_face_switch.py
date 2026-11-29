@@ -399,7 +399,7 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
     import src.main as main_module
     from src.app import resources
     from src.config.project_context import bind_project
-    from src.services.curation import ingest_service_factory as factory
+    from src.services.curation import ingest_library_settings, ingest_service_factory as factory
 
     profile = SimpleNamespace(detector_model='det')
     seen: list[uuid.UUID] = []
@@ -425,7 +425,7 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     monkeypatch.setattr(factory, 'refreshed_ingest_profiles', profiles)
     monkeypatch.setattr(factory, 'get_ingest_policy', policy)
-    monkeypatch.setattr(factory, 'library_values', values)
+    monkeypatch.setattr(ingest_library_settings, 'library_values', values)
     monkeypatch.setattr(factory, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
     import dataclasses
 
@@ -452,8 +452,8 @@ def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[u
     from src.services.curation import (
         ingest as ingest_module,
         ingest_detector,
+        ingest_library_settings,
         ingest_policy_store,
-        ingest_service_factory as factory,
     )
 
     seen: list[uuid.UUID] = []
@@ -488,7 +488,7 @@ def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[u
     monkeypatch.setattr(ingest_detector, 'refreshed_ingest_profiles', profiles)
     monkeypatch.setattr(ingest_policy_store, 'get_ingest_policy', policy)
     monkeypatch.setattr(ingest_module, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
-    monkeypatch.setattr(factory, 'library_values', read)
+    monkeypatch.setattr(ingest_library_settings, 'library_values', read)
     return seen
 
 
