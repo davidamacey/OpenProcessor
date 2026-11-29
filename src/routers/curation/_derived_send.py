@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from src.core.logging import get_logger
 from src.core.store_response import store_response
+from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain.stored_file import StoredFile
 from src.routers._errors import server_error
 from src.schemas.curation.config_common import error_body
@@ -81,7 +82,9 @@ async def send_derived(
 
 async def send_stored_original(key: str, image_path: str, headers: dict[str, str]) -> Response:
     """Send the kept original ``key`` names; the typed ``source_missing`` 404 when the store no
-    longer holds it."""
+    longer holds it. The file is the user's: it is sent with the headers that stop a browser from running it."""
     if not await asyncio.to_thread(stored_original_present, key):
         raise source_missing(image_path)
-    return store_response(StoredFile(key, _ORIGINAL_MEDIA_TYPE, headers))
+    return store_response(
+        StoredFile(key, _ORIGINAL_MEDIA_TYPE, {**headers, **UNTRUSTED_FILE_HEADERS})
+    )

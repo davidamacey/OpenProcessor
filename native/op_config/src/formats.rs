@@ -188,6 +188,50 @@ pub fn picture_file_types() -> &'static [String] {
     &PICTURE_FILE_TYPES
 }
 
+/// `OP_UPLOAD_ACCEPTED_EXTENSIONS` as every reader takes it: split on commas, each entry trimmed and
+/// lower-cased, empty entries dropped, then checked by [`narrowed_upload_extensions`]. `None` (the
+/// setting is absent) is every photo type of the table.
+///
+/// # Errors
+///
+/// What [`narrowed_upload_extensions`] refuses.
+pub fn parse_upload_extensions(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let list: Vec<String> = match raw {
+        Some(raw) => raw
+            .split(',')
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect(),
+        None => photo_extensions().into_iter().map(str::to_owned).collect(),
+    };
+    narrowed_upload_extensions(&list)?;
+    Ok(list)
+}
+
+/// The decoder libraries (the `decoder` column) that read the photo types in `extensions`: the
+/// decoders that stay switched on when the upload setting narrows the table. The engine picks a
+/// decoder by content, so it refuses the content of every other one.
+pub fn decoders_of(extensions: &[String]) -> Vec<String> {
+    let mut decoders: Vec<String> = rows()
+        .iter()
+        .filter(|r| r.kind == Kind::Photo && extensions.contains(&r.extension))
+        .map(|r| r.decoder.clone())
+        .collect();
+    decoders.sort();
+    decoders.dedup();
+    decoders
+}
+
+/// The decoders that stay on under the raw `OP_UPLOAD_ACCEPTED_EXTENSIONS` value `raw` (`None`: the
+/// setting is absent, so every one): [`parse_upload_extensions`] then [`decoders_of`].
+///
+/// # Errors
+///
+/// What [`narrowed_upload_extensions`] refuses.
+pub fn decoders_of_setting(raw: Option<&str>) -> Result<Vec<String>, String> {
+    parse_upload_extensions(raw).map(|list| decoders_of(&list))
+}
+
 /// The upload extensions a setting names, validated against the table.
 ///
 /// # Errors
@@ -220,6 +264,17 @@ mod tests {
     use super::*;
 
     const HEAD: &str = "extension\tmedia_type\tkind\tdecoder\tnote\n";
+
+    #[test]
+    fn a_narrowed_setting_keeps_only_the_decoders_of_its_extensions() {
+        let list = parse_upload_extensions(Some(" .JPG, .png ,")).unwrap();
+        assert_eq!(list, [".jpg", ".png"]);
+        assert_eq!(decoders_of(&list), ["jpeg", "png"]);
+        let all = parse_upload_extensions(None).unwrap();
+        assert!(decoders_of(&all).contains(&"resvg".to_owned()));
+        assert!(parse_upload_extensions(Some(".exe")).is_err());
+        assert!(parse_upload_extensions(Some(" , ")).is_err());
+    }
 
     #[test]
     fn the_embedded_table_parses_and_lists_every_kind() {

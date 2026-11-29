@@ -27,6 +27,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
+use crate::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
 
 /// The tags a read of a motion photo asks ExifTool for.
 pub const MOTION_TAGS: [&str; 4] = [
@@ -90,7 +91,7 @@ pub enum Refusal {
     Empty,
     /// The video is longer than the cap.
     TooLarge,
-    /// The bytes at the start are not an ISO base media file.
+    /// The bytes at the start are not an ISO base media file, or the clip is shorter than a box.
     NoFtyp,
     /// The image does not end where the directory says (no end-of-image marker there).
     ImageEnd,
@@ -118,6 +119,10 @@ pub struct Probe {
     pub clip_box: [u8; 4],
 }
 
+/// The smallest ISO base media box: a 4-byte size and a 4-byte type. A clip shorter than this holds
+/// no `ftyp` box, and [`probe`] would read its type past the end of the file.
+const MIN_BOX: u64 = 8;
+
 /// The range of the video for `layout` in a file of `file_len` bytes, at most `max_bytes` long.
 ///
 /// # Errors
@@ -130,6 +135,9 @@ pub fn plan(layout: &Layout, file_len: u64, max_bytes: u64) -> Result<Clip, Refu
     };
     if length == 0 {
         return Err(Refusal::Empty);
+    }
+    if length < MIN_BOX {
+        return Err(Refusal::NoFtyp);
     }
     if length > max_bytes {
         return Err(Refusal::TooLarge);
@@ -357,6 +365,37 @@ pub async fn take_clip(
         .map_err(TakeError::Io)
 }
 
+/// The clip with every place tag removed, or `None` when ExifTool cannot remove them all (a format
+/// it does not write, or a place left after the rewrite). A phone writes the position it was at
+/// into the clip's own atoms (`UserData:GPSCoordinates`, the `\u{a9}xyz` atom; `Keys:GPSCoordinates`
+/// on an iPhone), and the clip is a copy this product keeps and serves, so it must not carry what
+/// the library's location policy may drop from the photo
+/// (<https://exiftool.org/TagNames/QuickTime.html>). The rewrite is
+/// [`rewrite_copy`] with `drop`: ExifTool's `-o` copy, read
+/// back for any `Location` tag. `scratch` is an empty folder the caller removes.
+///
+/// # Errors
+///
+/// [`TakeError`] when the pool or a file fails.
+pub async fn without_location(
+    pool: &ExifToolPool,
+    scratch: &Path,
+    clip: &[u8],
+) -> Result<Option<Vec<u8>>, TakeError> {
+    let (source, out) = (scratch.join("clip.mp4"), scratch.join("kept.mp4"));
+    tokio::fs::write(&source, clip)
+        .await
+        .map_err(TakeError::Io)?;
+    match rewrite_copy(pool, &source, &out, LocationChoice::Drop).await {
+        Ok(()) => tokio::fs::read(&out).await.map(Some).map_err(TakeError::Io),
+        Err(
+            LocationError::LocationRemains(_) | LocationError::ExifTool(ExifToolError::NotCreated),
+        ) => Ok(None),
+        Err(LocationError::ExifTool(e)) => Err(TakeError::ExifTool(e)),
+        Err(LocationError::BadPosition) => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -548,6 +587,18 @@ mod tests {
                 "{found:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_length_below_the_smallest_box_is_refused_before_the_probe_reads_past_the_file() {
+        for length in 1..MIN_BOX {
+            let micro = Layout::MicroVideo { offset: length };
+            let directory = Layout::Container(vec![primary(0), video(length)]);
+            for layout in [micro, directory] {
+                assert_eq!(plan(&layout, 900, MAX), Err(Refusal::NoFtyp), "{length}");
+            }
+        }
+        assert!(plan(&Layout::MicroVideo { offset: MIN_BOX }, 900, MAX).is_ok());
     }
 
     #[test]

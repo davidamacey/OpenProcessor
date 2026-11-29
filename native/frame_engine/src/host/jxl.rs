@@ -3,7 +3,8 @@
 //!
 //! What the route takes from a JPEG XL file:
 //! - the first frame of a bare codestream or of an ISO BMFF container (an animation shows its first
-//!   frame, as a still does);
+//!   frame, as a still does); a file cut anywhere in its frames is refused, because the
+//!   crate would render the part it has;
 //! - the orientation of the image header, which `jxl-oxide` applies while it writes the samples
 //!   (`JxlImage::width` and `height` are documented "with orientation applied"), so the frame
 //!   arrives upright and the tag reported here is always 1, as for HEIF;
@@ -87,9 +88,15 @@ pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
 /// The first frame as 8-bit RGB, upright.
 pub fn decode(data: &[u8]) -> Result<Pixels, String> {
     guarded(|| {
+        // `open` fed every byte already; feeding them again would make a cut file read its own
+        // start as the missing end and decode as a picture
         let mut image = open(data)?;
-        image.feed_bytes(data).map_err(err)?;
         image.finalize().map_err(err)?;
+        // the crate renders a frame it has only partly read; `is_loading_done` is its word for
+        // "no missing animation keyframe and no partly loaded frame"
+        if !image.is_loading_done() {
+            return Err("truncated JPEG XL file".into());
+        }
         let channels = match image.pixel_format() {
             PixelFormat::Rgb | PixelFormat::Rgba => 3,
             PixelFormat::Gray | PixelFormat::Graya => 1,

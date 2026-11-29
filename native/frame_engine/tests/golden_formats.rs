@@ -169,3 +169,154 @@ fn a_photoshop_file_beyond_8_bit_rgb_or_grey_is_refused_by_the_decoder_fault() {
         assert_eq!(decoded(&named(name)).map(|f| f.0), Err("decoder"), "{name}");
     }
 }
+
+#[test]
+fn a_jpeg_xl_file_cut_anywhere_after_its_header_is_a_decoder_fault_not_a_picture() {
+    let whole = named("jxl_traffic");
+    assert!(decoded(&whole).is_ok());
+    let mut wrongly_decoded = Vec::new();
+    for tenths in 1..=9usize {
+        for back in [0usize, 1, 7] {
+            let at = (whole.len() * tenths / 10).saturating_sub(back);
+            if at < 64 || at >= whole.len() {
+                continue;
+            }
+            if let Ok(frame) = decoded(&whole[..at]) {
+                wrongly_decoded.push(format!("{at} of {}: {}x{}", whole.len(), frame.0, frame.1));
+            }
+        }
+    }
+    assert!(wrongly_decoded.is_empty(), "{}", wrongly_decoded.join("\n"));
+}
+
+/// A file the decode lane admits or refuses from its header alone: the answer of `admit`.
+fn admitted(data: &[u8]) -> Result<(u32, u32), &'static str> {
+    admit(data, MAX_MEGAPIXELS).map(|a| a.size)
+}
+
+/// Bits of a JPEG XL header, least significant bit of each byte first.
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    used: usize,
+}
+
+impl Bits {
+    fn put(&mut self, value: u32, count: usize) {
+        for i in 0..count {
+            if self.used.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            let bit = u8::from((value >> i) & 1 == 1) << (self.used % 8);
+            *self.bytes.last_mut().expect("a byte was just pushed") |= bit;
+            self.used += 1;
+        }
+    }
+}
+
+/// A bare JPEG XL codestream that claims `side` by `side` (side at most 262,144) and holds nothing
+/// else: the size header, then default image metadata.
+fn jxl_header_only(side: u32) -> Vec<u8> {
+    let mut bits = Bits::default();
+    bits.put(0, 1); // not small
+    bits.put(2, 2); // height: the 18-bit form
+    bits.put(side - 1, 18);
+    bits.put(0, 3); // no fixed ratio
+    bits.put(2, 2); // width: the 18-bit form
+    bits.put(side - 1, 18);
+    bits.put(1, 1); // image metadata all default
+    bits.put(1, 1); // and its default opsin matrix and upsampling weights
+    [vec![0xFF, 0x0A], bits.bytes].concat()
+}
+
+/// A bare JPEG 2000 codestream whose SIZ marker claims `side` by `side`.
+fn j2k_header_only(side: u32) -> Vec<u8> {
+    let mut v = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+    v.extend_from_slice(&side.to_be_bytes());
+    v.extend_from_slice(&side.to_be_bytes());
+    v.extend_from_slice(&[0; 8]);
+    v
+}
+
+/// A Photoshop header that claims `side` by `side`, 8-bit RGB, and holds nothing else.
+fn psd_header_only(side: u32) -> Vec<u8> {
+    let mut v = b"8BPS".to_vec();
+    v.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0, 0, 3]);
+    v.extend_from_slice(&side.to_be_bytes());
+    v.extend_from_slice(&side.to_be_bytes());
+    v.extend_from_slice(&[0, 8, 0, 3]);
+    v
+}
+
+/// The real AVIF with the size its `ispe` box states changed to `side` by `side`.
+fn avif_claiming(side: u32) -> Vec<u8> {
+    let mut v = named("avif_rgb");
+    let at = v
+        .windows(4)
+        .position(|w| w == b"ispe")
+        .expect("an ispe box")
+        + 8;
+    v[at..at + 4].copy_from_slice(&side.to_be_bytes());
+    v[at + 4..at + 8].copy_from_slice(&side.to_be_bytes());
+    v
+}
+
+#[test]
+fn a_header_that_claims_too_many_pixels_is_huge_before_any_decoder_allocates() {
+    let mut failures = Vec::new();
+    for (name, file) in [
+        ("jp2 SIZ", j2k_header_only(20_000)),
+        ("psd", psd_header_only(20_000)),
+        ("jxl", jxl_header_only(262_144)),
+        ("avif ispe", avif_claiming(20_000)),
+    ] {
+        match admitted(&file) {
+            Err("huge") => {}
+            other => failures.push(format!("{name}: {other:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_crafted_photoshop_slices_file_is_a_decoder_fault_not_an_abort() {
+    // 1 by 1 RGB with a version 7 slices resource whose descriptor claims 0xFFFFFFFF items
+    let mut body = 7i32.to_be_bytes().to_vec();
+    body.extend_from_slice(&[0; 20]);
+    body.extend_from_slice(&16i32.to_be_bytes());
+    body.extend_from_slice(&[0; 8]);
+    body.extend_from_slice(&u32::MAX.to_be_bytes());
+    let mut resource = b"8BIM".to_vec();
+    resource.extend_from_slice(&1050u16.to_be_bytes());
+    resource.extend_from_slice(&[0, 0]);
+    resource.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+    resource.extend_from_slice(&body);
+    let mut file = b"8BPS".to_vec();
+    file.extend_from_slice(&[
+        0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 0, 3,
+    ]);
+    file.extend_from_slice(&0u32.to_be_bytes());
+    file.extend_from_slice(&u32::try_from(resource.len()).unwrap().to_be_bytes());
+    file.extend_from_slice(&resource);
+    file.extend_from_slice(&0u32.to_be_bytes());
+    file.extend_from_slice(&[0, 0, 10, 20, 30]);
+    assert!(file.len() < 200 + body.len());
+    assert_eq!(decoded(&file).map(|f| f.0), Err("decoder"));
+}
+
+#[test]
+fn an_svg_whose_embedded_picture_claims_a_huge_size_is_drawn_without_it() {
+    use base64::Engine;
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend_from_slice(&20_000u32.to_be_bytes());
+    png.extend_from_slice(&20_000u32.to_be_bytes());
+    png.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let uri = base64::engine::general_purpose::STANDARD.encode(&png);
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+         width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\" fill=\"#f00\"/>\
+         <image width=\"40\" height=\"20\" xlink:href=\"data:image/png;base64,{uri}\"/></svg>"
+    );
+    let frame = decoded(svg.as_bytes()).expect("decodes");
+    assert_eq!(pixel(&frame, 100, 100), [255, 0, 0]);
+}

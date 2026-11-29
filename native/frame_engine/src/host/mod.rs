@@ -41,6 +41,7 @@ const EXIF_TAG: &[u8] = b"Exif\0\0";
 const XMP_TAG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 
 /// A decoded frame before orientation: interleaved RGB.
+#[derive(Debug)]
 struct Pixels {
     rgb: Vec<u8>,
     width: u32,
@@ -113,6 +114,34 @@ enum Container {
     Svg,
     /// Everything the `image` crate reads (GIF, BMP, TIFF, WebP).
     Image,
+}
+
+impl Container {
+    /// The `decoder` names of the table of accepted formats this container is read by: the `image`
+    /// crate reads GIF, BMP and WebP (`image`) and TIFF (`tiff`).
+    fn decoders(self) -> &'static [&'static str] {
+        match self {
+            Self::Jpeg => &["jpeg"],
+            Self::Heif => &["heif"],
+            Self::Png => &["png"],
+            Self::Jxl => &["jxl-oxide"],
+            Self::Jp2 => &["jpeg2k"],
+            Self::Psd => &["psd"],
+            Self::Svg => &["resvg"],
+            Self::Image => &["image", "tiff"],
+        }
+    }
+}
+
+/// Whether the content of `data` is read by one of the `allowed` decoders (the `decoder` names of
+/// the table of accepted formats, [`op_config::formats::decoders_of`]). The engine finds the
+/// decoder by content, so a file named for one type but holding another is judged by what it is.
+#[must_use]
+pub fn decoder_allowed(data: &[u8], allowed: &[String]) -> bool {
+    container(data)
+        .decoders()
+        .iter()
+        .any(|d| allowed.iter().any(|a| a == d))
 }
 
 fn container(data: &[u8]) -> Container {
@@ -266,4 +295,47 @@ pub fn decode_checked(data: &[u8], size: (u32, u32)) -> Result<HostFrame, &'stat
         return Err("decoder");
     }
     Ok(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Container; 8] = [
+        Container::Jpeg,
+        Container::Heif,
+        Container::Png,
+        Container::Jxl,
+        Container::Jp2,
+        Container::Psd,
+        Container::Svg,
+        Container::Image,
+    ];
+
+    #[test]
+    fn every_decoder_of_the_table_is_read_by_a_container_and_no_other_is_named() {
+        let named: std::collections::BTreeSet<&str> = ALL
+            .iter()
+            .flat_map(|c| c.decoders().iter().copied())
+            .collect();
+        let table: std::collections::BTreeSet<&str> = op_config::formats::rows()
+            .iter()
+            .filter(|r| r.kind == op_config::formats::Kind::Photo)
+            .map(|r| r.decoder.as_str())
+            .collect();
+        assert_eq!(named, table);
+    }
+
+    #[test]
+    fn content_of_a_decoder_that_is_switched_off_is_refused_whatever_the_name() {
+        let only_jpeg_and_png = op_config::formats::decoders_of_setting(Some(".jpg,.png")).unwrap();
+        let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        let psd = b"8BPS\0\x01";
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0];
+        assert!(!decoder_allowed(svg, &only_jpeg_and_png));
+        assert!(!decoder_allowed(psd, &only_jpeg_and_png));
+        assert!(decoder_allowed(&jpeg, &only_jpeg_and_png));
+        let everything = op_config::formats::decoders_of_setting(None).unwrap();
+        assert!(decoder_allowed(svg, &everything) && decoder_allowed(psd, &everything));
+    }
 }

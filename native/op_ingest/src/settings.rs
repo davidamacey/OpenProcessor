@@ -177,17 +177,14 @@ where
 /// cased, empty entries dropped. An empty list refuses every photo, and a type the table of
 /// accepted formats lacks would widen it, so both are refused here.
 fn extensions(env: &Env) -> Result<Vec<String>, SettingsError> {
-    let raw: String = env.get(EXTENSIONS_KEY, formats::photo_extensions().join(","))?;
-    let list: Vec<String> = raw
-        .split(',')
-        .map(|e| e.trim().to_lowercase())
-        .filter(|e| !e.is_empty())
-        .collect();
-    formats::narrowed_upload_extensions(&list).map_err(|reason| SettingsError::Invalid {
+    let raw: Option<String> = env
+        .is_set(EXTENSIONS_KEY)
+        .then(|| env.get(EXTENSIONS_KEY, String::new()))
+        .transpose()?;
+    formats::parse_upload_extensions(raw.as_deref()).map_err(|reason| SettingsError::Invalid {
         key: EXTENSIONS_KEY,
         reason,
-    })?;
-    Ok(list)
+    })
 }
 
 #[cfg(test)]

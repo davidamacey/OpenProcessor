@@ -54,6 +54,9 @@ pub struct Source {
 /// the plan's rendition sides; `widths` gives the output widths the model inputs of an upright
 /// frame of that size write, for the resample scratch (the renditions' are added here).
 ///
+/// A photo whose content is read by a decoder that is switched off (`decoders`, from
+/// `OP_UPLOAD_ACCEPTED_EXTENSIONS`) is refused as `decoder` before anything else.
+///
 /// # Errors
 ///
 /// The photo's status when it is refused.
@@ -61,9 +64,13 @@ pub fn decide(
     image: &Bytes,
     decided: Route,
     max_megapixels: f64,
+    decoders: &[String],
     sides: &[u32],
     widths: impl Fn((u32, u32)) -> Vec<u32>,
 ) -> Result<Source, &'static str> {
+    if !host::decoder_allowed(image, decoders) {
+        return Err("decoder");
+    }
     let written = |(w, h): (u32, u32)| {
         let mut out = widths((w, h));
         out.extend(budget::rendition_widths(w, h, sides));

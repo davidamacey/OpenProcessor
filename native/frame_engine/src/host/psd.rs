@@ -10,7 +10,14 @@
 //! - 8-bit RGB and 8-bit grey are decoded; 16-bit, 32-bit and 1-bit depths, and the CMYK, Lab,
 //!   indexed, duotone, bitmap and multichannel modes, are refused;
 //! - version 2 (PSB, the large format) is refused;
-//! - the embedded ICC profile (image resource 1039) is handed to the colour step.
+//! - the embedded ICC profile (image resource 1039) is handed to the colour step;
+//! - a file with a slices resource (1050) is refused, because the crate always parses it and sizes
+//!   two collections from a raw 32-bit count in the file: a failed allocation aborts the process
+//!   and `catch_unwind` cannot catch that (B2 of the stage-3 audit); a resource that claims more
+//!   bytes than its section holds is refused for the same reason (the composite needs neither);
+//! - a PackBits composite is refused unless every row expands to exactly one row of samples, which
+//!   a walk without allocation proves before the crate's `rle_decompress` (it has no output cap)
+//!   sees the bytes.
 //!
 //! The crate indexes slices without a guard on a damaged file, so each call runs under
 //! `catch_unwind` and a panic is a `decoder` fault of that photo.
@@ -28,6 +35,8 @@ const SIGNATURE: &[u8; 4] = b"8BPS";
 const HEADER_LEN: usize = 26;
 /// The ICC profile's image resource ID (Adobe's specification, "Image resource IDs").
 const ICC_RESOURCE: u16 = 1039;
+/// The slices resource ID: the crate parses it whatever the caller wants.
+const SLICES_RESOURCE: u16 = 1050;
 
 /// The colour modes of the file header (Adobe's specification, "Color Mode").
 const GRAYSCALE: u16 = 1;
@@ -94,6 +103,11 @@ fn header(data: &[u8]) -> Result<Header, String> {
     if width == 0 || height == 0 {
         return Err("PSD with no pixels".into());
     }
+    for resource in Resources::of(data) {
+        if resource?.0 == SLICES_RESOURCE {
+            return Err("a PSD with a slices resource (1050) is not supported".into());
+        }
+    }
     Ok(Header {
         width,
         height,
@@ -120,8 +134,8 @@ fn image_data_at(data: &[u8]) -> Option<usize> {
 
 /// Whether the composite is all there: the crate copies what it finds and fills the rest, so a
 /// truncated file would decode as a picture with a missing end. Raw data must hold every sample;
-/// RLE data must hold exactly the rows its byte-count table lists (PackBits, Adobe's
-/// specification, "Image data section").
+/// RLE data must hold exactly the rows its byte-count table lists, each of which must expand to
+/// one row of `width` samples (PackBits, Adobe's specification, "Image data section").
 fn composite_complete(data: &[u8], header: &Header) -> Option<bool> {
     let at = image_data_at(data)?;
     let compression = be16(data, at)?;
@@ -133,42 +147,124 @@ fn composite_complete(data: &[u8], header: &Header) -> Option<bool> {
         1 => {
             let table = rows.checked_mul(2)?;
             let counts = body.get(..table)?;
-            let total: usize = counts
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| usize::from(u16::from_be_bytes([c[0], c[1]])))
-                .sum();
-            Some(body.len() >= table.checked_add(total)?)
+            let mut rest = body.get(table..)?;
+            for c in counts.as_chunks::<2>().0 {
+                let (row, tail) = rest.split_at_checked(usize::from(u16::from_be_bytes(*c)))?;
+                if packbits_len(row) != Some(header.width as usize) {
+                    return Some(false);
+                }
+                rest = tail;
+            }
+            Some(true)
         }
         _ => Some(false),
     }
 }
 
-/// The bytes of image resource 1039, if the file has it: after the header come the colour mode
+/// How many bytes a PackBits row expands to, or `None` when a run is cut off by the row's end.
+/// Control byte `n` of 0 to 127 copies the next `n + 1` bytes, -127 to -1 repeats the next byte
+/// `1 - n` times, -128 does nothing.
+fn packbits_len(row: &[u8]) -> Option<usize> {
+    let mut at = 0usize;
+    let mut out = 0usize;
+    while let Some(&control) = row.get(at) {
+        let n = i8::from_be_bytes([control]);
+        at += 1;
+        match n {
+            0.. => {
+                let run = usize::from(control) + 1;
+                at = at.checked_add(run).filter(|end| *end <= row.len())?;
+                out += run;
+            }
+            -127..=-1 => {
+                row.get(at)?;
+                at += 1;
+                out += 1 + usize::from(n.unsigned_abs());
+            }
+            -128 => {}
+        }
+    }
+    Some(out)
+}
+
+/// The image resources of the file, each its ID and bytes: after the header come the colour mode
 /// data section and the image resources section, each a length and its bytes; a resource is
-/// `8BIM`, an ID, a name padded to even length, a length padded to even.
-fn icc_resource(data: &[u8]) -> Option<Vec<u8>> {
-    let mode_data = be32(data, HEADER_LEN)? as usize;
-    let resources_at = HEADER_LEN.checked_add(4)?.checked_add(mode_data)?;
-    let resources_len = be32(data, resources_at)? as usize;
-    let end = resources_at.checked_add(4)?.checked_add(resources_len)?;
-    let mut at = resources_at + 4;
-    while at.checked_add(12)? <= end.min(data.len()) {
-        if data.get(at..at + 4)? != b"8BIM" {
+/// `8BIM`, an ID, a name padded to even length, a length padded to even. A walk of a file without
+/// the section yields nothing; a resource that is not `8BIM` or claims more bytes than the
+/// section holds is an error, and the walk ends there.
+struct Resources<'a> {
+    data: &'a [u8],
+    at: usize,
+    end: usize,
+}
+
+impl<'a> Resources<'a> {
+    fn of(data: &'a [u8]) -> Self {
+        let bounds = (|| {
+            let mode_data = be32(data, HEADER_LEN)? as usize;
+            let section = HEADER_LEN.checked_add(4)?.checked_add(mode_data)?;
+            let len = be32(data, section)? as usize;
+            let start = section.checked_add(4)?;
+            Some((start, start.checked_add(len)?.min(data.len())))
+        })();
+        let (at, end) = bounds.unwrap_or((0, 0));
+        Self { data, at, end }
+    }
+}
+
+/// One resource read: its ID, its bytes and the offset of the next resource.
+type Step<'a> = Result<(u16, &'a [u8], usize), String>;
+
+impl<'a> Resources<'a> {
+    /// The resource at `self.at`: its ID, bytes and the offset of the next one; `None` when fewer
+    /// than the 12 bytes of the smallest resource remain.
+    fn step(&self) -> Option<Step<'a>> {
+        let at = self.at;
+        if at.checked_add(12)? > self.end {
             return None;
         }
-        let id = be16(data, at + 4)?;
-        let name = usize::from(*data.get(at + 6)?);
-        let size_at = at + 6 + (1 + name).next_multiple_of(2);
-        let size = be32(data, size_at)? as usize;
-        let body = size_at.checked_add(4)?;
-        if id == ICC_RESOURCE {
-            return Some(data.get(body..body.checked_add(size)?)?.to_vec());
+        if self.data.get(at..at + 4) != Some(b"8BIM") {
+            return Some(Err("malformed PSD image resource: no 8BIM signature".into()));
         }
-        at = body.checked_add(size.next_multiple_of(2))?;
+        let id = be16(self.data, at + 4)?;
+        let name = usize::from(*self.data.get(at + 6)?);
+        let size_at = at + 6 + (1 + name).next_multiple_of(2);
+        let size = be32(self.data, size_at)? as usize;
+        let body = size_at + 4;
+        let bytes = body
+            .checked_add(size)
+            .filter(|stop| *stop <= self.end)
+            .and_then(|stop| self.data.get(body..stop));
+        Some(match bytes {
+            Some(bytes) => Ok((id, bytes, body + size.next_multiple_of(2))),
+            None => Err("malformed PSD image resource: its length passes its section".into()),
+        })
     }
-    None
+}
+
+impl<'a> Iterator for Resources<'a> {
+    type Item = Result<(u16, &'a [u8]), String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.step()? {
+            Ok((id, bytes, next)) => {
+                self.at = next;
+                Some(Ok((id, bytes)))
+            }
+            Err(e) => {
+                self.at = self.end;
+                Some(Err(e))
+            }
+        }
+    }
+}
+
+/// The bytes of image resource 1039, if the file has it.
+fn icc_resource(data: &[u8]) -> Option<Vec<u8>> {
+    Resources::of(data)
+        .map_while(Result::ok)
+        .find(|(id, _)| *id == ICC_RESOURCE)
+        .map(|(_, bytes)| bytes.to_vec())
 }
 
 /// The embedded profile of an RGB file, for the colour step.
@@ -229,6 +325,110 @@ mod tests {
     fn eight_bit_rgb_and_grey_are_taken_with_the_stored_size() {
         assert_eq!(probe(&head(1, 8, 3)), Ok((7, 5, 1)));
         assert_eq!(probe(&head(1, 8, 1)), Ok((7, 5, 1)));
+    }
+
+    /// An 8-bit RGB file of `width` by 1 pixels with no colour mode data and no layers; `resources`
+    /// is the whole image resources section body and `image_data` the composite with its
+    /// compression word.
+    fn file(width: u32, resources: &[u8], image_data: &[u8]) -> Vec<u8> {
+        let mut v = b"8BPS".to_vec();
+        v.extend_from_slice(&1u16.to_be_bytes());
+        v.extend_from_slice(&[0; 6]);
+        v.extend_from_slice(&3u16.to_be_bytes());
+        v.extend_from_slice(&1u32.to_be_bytes());
+        v.extend_from_slice(&width.to_be_bytes());
+        v.extend_from_slice(&8u16.to_be_bytes());
+        v.extend_from_slice(&3u16.to_be_bytes());
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v.extend_from_slice(&u32::try_from(resources.len()).unwrap().to_be_bytes());
+        v.extend_from_slice(resources);
+        v.extend_from_slice(&0u32.to_be_bytes());
+        v.extend_from_slice(image_data);
+        v
+    }
+
+    /// A 1x1 file with a raw composite of three samples.
+    fn raw_file(resources: &[u8]) -> Vec<u8> {
+        file(1, resources, &[0, 0, 10, 20, 30])
+    }
+
+    /// A `width` by 1 file with a PackBits composite: one byte count and one row per channel.
+    fn packbits_file(width: u32, row: &[u8]) -> Vec<u8> {
+        let count = u16::try_from(row.len()).unwrap().to_be_bytes();
+        let mut data = vec![0, 1];
+        for _ in 0..3 {
+            data.extend_from_slice(&count);
+        }
+        for _ in 0..3 {
+            data.extend_from_slice(row);
+        }
+        file(width, &[], &data)
+    }
+
+    /// One `8BIM` resource with an empty name.
+    fn resource(id: u16, body: &[u8]) -> Vec<u8> {
+        let mut v = b"8BIM".to_vec();
+        v.extend_from_slice(&id.to_be_bytes());
+        v.extend_from_slice(&[0, 0]);
+        v.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+        v.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            v.push(0);
+        }
+        v
+    }
+
+    #[test]
+    fn a_plain_file_decodes() {
+        let frame = decode(&raw_file(&[])).expect("decodes");
+        assert_eq!(frame.rgb, [10, 20, 30]);
+    }
+
+    #[test]
+    fn a_slices_resource_is_refused_before_the_crate_sizes_a_collection_from_it() {
+        // Under 100 bytes: a version 7 slices block whose descriptor claims 0xFFFFFFFF items. The
+        // crate would ask for hundreds of GB and abort the process on the failed allocation.
+        let mut body = 7i32.to_be_bytes().to_vec();
+        body.extend_from_slice(&[0; 20]);
+        body.extend_from_slice(&16i32.to_be_bytes());
+        body.extend_from_slice(&[0; 8]);
+        body.extend_from_slice(&u32::MAX.to_be_bytes());
+        let crafted = raw_file(&resource(SLICES_RESOURCE, &body));
+        assert!(crafted.len() < 200);
+        for err in [probe(&crafted).unwrap_err(), decode(&crafted).unwrap_err()] {
+            assert!(err.contains("slices"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_resource_longer_than_its_section_is_refused() {
+        let mut crafted = raw_file(&resource(ICC_RESOURCE, &[1, 2, 3, 4]));
+        // the resource's own length field follows its 4 + 2 + 2 header bytes, after the 26-byte
+        // header, the colour mode length and the section length
+        let at = HEADER_LEN + 4 + 4 + 8;
+        crafted[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(probe(&crafted).unwrap_err().contains("resource"));
+        assert!(decode(&crafted).is_err());
+    }
+
+    #[test]
+    fn the_icc_profile_is_still_found_among_other_resources() {
+        let crafted =
+            raw_file(&[resource(1005, &[0; 3]), resource(ICC_RESOURCE, b"icc!")].concat());
+        assert_eq!(profile(&crafted), Ok(Some(b"icc!".to_vec())));
+    }
+
+    #[test]
+    fn a_packbits_row_must_expand_to_exactly_one_row() {
+        // 3 pixels wide: a literal run of three bytes is a row
+        assert!(decode(&packbits_file(3, &[2, 1, 2, 3])).is_ok());
+        // one repeat run of 128 bytes (control -127 gives 128) is no 3-pixel row; without the
+        // check the crate would expand to the run's size, at up to 64 times the stored bytes
+        let long = packbits_file(3, &[0x81, 7]);
+        assert!(decode(&long).unwrap_err().contains("truncated"));
+        // too short, and a run cut off by the row's end
+        assert!(decode(&packbits_file(3, &[1, 1, 2])).is_err());
+        assert!(decode(&packbits_file(3, &[4, 1, 2])).is_err());
     }
 
     #[test]

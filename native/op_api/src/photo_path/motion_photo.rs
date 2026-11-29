@@ -15,18 +15,24 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use op_media::motion_photo::{Refusal, TakeError, Taken, take_clip};
+use op_media::motion_photo::{Refusal, TakeError, Taken, take_clip, without_location};
 use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;
 use crate::photo_path::fingerprint::file_of;
-use crate::photo_path::items::{Call, MAX_ITEMS, PoolReads, pool_failure, run_items};
+use crate::photo_path::items::{
+    Call, MAX_ITEMS, PoolReads, pool_failure, remove_scratch, run_items, scratch_dir,
+};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::state::AppState;
 
 /// The name of the kept clip inside the photo's derived folder.
 const CLIP_NAME: &str = "motion.mp4";
+
+/// The reason of a clip that was not kept because ExifTool could not remove the camera's position
+/// from it (`REFUSAL_NOTES` of `src/domain/motion_photo.py` serves the sentence).
+const LOCATION_REMAINS: &str = "location_remains";
 
 /// The route of this call.
 pub fn routes() -> Router<AppState> {
@@ -139,6 +145,14 @@ async fn take_one(
             reason: Some(code_of(why)),
         }),
         Ok(Taken::Clip(bytes)) => {
+            let Some(bytes) = kept_without_location(state, reads, &bytes).await? else {
+                return Ok(Answer {
+                    key: key.to_string(),
+                    destination: None,
+                    size: None,
+                    reason: Some(LOCATION_REMAINS),
+                });
+            };
             let size = bytes.len();
             state
                 .derived
@@ -163,6 +177,32 @@ async fn take_one(
             Err(ItemError::new(
                 ErrorKind::NotReadable,
                 "the file could not be read",
+            ))
+        }
+    }
+}
+
+/// The clip as it is kept: the camera's position removed (`op_media::motion_photo::without_location`),
+/// or `None` when it cannot be removed and the clip must not be kept.
+async fn kept_without_location(
+    state: &AppState,
+    reads: &PoolReads,
+    clip: &[u8],
+) -> Result<Option<Vec<u8>>, ItemError> {
+    let scratch = scratch_dir().await?;
+    let made = reads
+        .read(async { Ok(without_location(&state.exiftool, &scratch, clip).await) })
+        .await
+        .map_err(|e| pool_failure(&e, "motion clip location"));
+    remove_scratch(scratch).await;
+    match made? {
+        Ok(kept) => Ok(kept),
+        Err(TakeError::ExifTool(e)) => Err(pool_failure(&e, "motion clip location")),
+        Err(TakeError::Io(e)) => {
+            tracing::warn!(error = %e, "motion clip scratch file failed");
+            Err(ItemError::new(
+                ErrorKind::Failed,
+                "the clip could not be rewritten",
             ))
         }
     }
@@ -195,5 +235,6 @@ mod tests {
         ];
         let codes: HashSet<&str> = all.into_iter().map(code_of).collect();
         assert_eq!(codes.len(), all.len());
+        assert!(!codes.contains(LOCATION_REMAINS));
     }
 }

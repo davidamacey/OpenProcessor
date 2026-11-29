@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
+from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
@@ -163,7 +164,10 @@ async def get_member_file(
             StoredFile(
                 member.key,
                 member.media_type,
-                {'Content-Disposition': content_disposition(member.display_name, 'inline')},
+                {
+                    'Content-Disposition': content_disposition(member.display_name, 'inline'),
+                    **UNTRUSTED_FILE_HEADERS,
+                },
             )
         )
     return FileResponse(
@@ -171,4 +175,5 @@ async def get_member_file(
         media_type=member.media_type,
         filename=member.display_name,
         content_disposition_type='inline',
+        headers=UNTRUSTED_FILE_HEADERS,
     )

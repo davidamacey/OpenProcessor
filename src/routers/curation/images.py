@@ -27,6 +27,7 @@ from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
+from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
 from src.routers.curation._derived_send import send_derived, send_stored_original
@@ -65,8 +66,9 @@ router = APIRouter(
 )
 
 
-# Shared headers for image responses — 1h cache, public.
-_IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600'}
+# Shared headers for image responses: 1h cache, public, and the headers that keep an SVG original from
+# running script in this origin (a source folder's file is sent as it is, typed by its name).
+_IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600', **UNTRUSTED_FILE_HEADERS}
 
 _PadParam = Annotated[
     float,

@@ -13,8 +13,10 @@ RUST = Path(__file__).resolve().parents[2] / 'native/op_api/src/photo_path/motio
 
 
 def test_every_code_the_front_can_answer_is_a_known_code() -> None:
-    body = RUST.read_text().split('fn code_of', 1)[1].split('\n}\n', 1)[0]
+    text = RUST.read_text()
+    body = text.split('fn code_of', 1)[1].split('\n}\n', 1)[0]
     codes = set(re.findall(r'=> "([a-z_]+)"', body))
+    codes |= set(re.findall(r'const LOCATION_REMAINS: &str = "([a-z_]+)"', text))
     assert codes == REFUSAL_CODES | {NOT_MOTION}
 
 

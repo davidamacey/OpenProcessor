@@ -31,6 +31,7 @@ REFUSAL_CODES: Final = frozenset(
         'too_large',
         'no_ftyp',
         'image_end',
+        'location_remains',
     }
 )
 """Every other code the front answers with when no clip is taken."""
@@ -43,6 +44,7 @@ REFUSAL_NOTES: Final[dict[str, str]] = {
     'too_large': 'The motion clip is larger than the size the library takes, so it was not taken out.',
     'no_ftyp': 'The bytes listed as the motion clip are not a video, so they were not taken out.',
     'image_end': 'The motion clip is listed inside the picture itself, so it was not taken out.',
+    'location_remains': 'The motion clip carries the place where it was recorded and that place could not be removed, so the clip was not kept.',
 }
 """The sentence the photo detail serves (``motion_note``) for each refusal code of the front."""
 
