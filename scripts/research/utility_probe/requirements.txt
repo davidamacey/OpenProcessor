@@ -1,0 +1,13 @@
+# Run RQ10 / RQ8 probe (not part of the product). Install into a venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/ch10-rq10
+#   $SCRATCH/venvs/ch10-rq10/bin/pip install torch==2.15.0 torchvision==0.29.2
+#   $SCRATCH/venvs/ch10-rq10/bin/pip install -r requirements-test.txt -r scripts/research/utility_probe/requirements.txt
+# fit.py (rows, dry-run, fit) and replay.py score need only numpy, scipy and scikit-learn; `vectors` and `phrases`
+# need the encoders: set FG_MOBILECLIP_CKPT (MobileCLIP2-S2 checkpoint) and, for a local PE checkpoint, PE_CHECKPOINT;
+# the PE text tower needs the `perception_models` package (top-level `core`), installed --no-deps as the Dockerfile does.
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.9.1
+pillow==13.0.0
+timm==1.0.31
+open-clip-torch==3.3.0
