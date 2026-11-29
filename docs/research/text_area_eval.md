@@ -55,6 +55,16 @@ extra ordinary photos kept out (Wilson upper bound reported).
 
 Nothing changes; this note gives the recall and cost curve.
 
+### 1.6 Reproduce the phrase input
+
+RQ9's `--phrases` file holds the phrase vectors of all four utility meanings as `shipped`, one file per encoder
+(GPU, under the shared lock, GPU 0 or 2):
+
+```bash
+python -I scripts/research/utility_probe/fit.py phrases --meanings document,screenshot,whiteboard,receipt \
+  --out-dir $R/phrases --device cuda:0    # writes $R/phrases/phrases_union_<model key>.npz
+```
+
 ## 2. Results
 
 Pending stack window.

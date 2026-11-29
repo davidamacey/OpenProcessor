@@ -300,3 +300,26 @@ def test_the_union_carries_the_keep_out_limit_fitted_on_tuning_at_the_recall_tar
     assert cross['threshold'] == limit
     assert cross['negatives_at_or_above']['n'] == len(held - positives)
     assert any(line.startswith('  keep-out ') for line in lu.summary_lines(report))
+
+
+def test_at_measures_a_meaning_at_the_asked_thresholds_on_each_half() -> None:
+    photos, scores = _world()
+    report = lu.run_score(SearchApi(scores), photos, _profiles(), seed=3, at={'screenshot': [0.18]})
+    block = report['variants'][0]['meanings']['screenshot']['at']['at_0.18']
+    assert set(block) == {'tuning', 'heldout', 'all'}
+    assert block['all']['threshold'] == 0.18
+    assert block['all']['hits'] == 10  # 'weak' scores ten screenshots 0.19
+    assert block['all']['precision']['k'] == 10
+    assert 'at' not in report['variants'][1]['meanings']['slide']
+
+
+def test_at_values_parse_and_refuse_a_non_utility_meaning() -> None:
+    assert lu.at_values(['screenshot=0.2', 'screenshot=0.3', 'slide=0.1']) == {
+        'screenshot': [0.2, 0.3],
+        'slide': [0.1],
+    }
+    with pytest.raises(lu.EvalInputError, match='NAME=VALUE'):
+        lu.at_values(['screenshot'])
+    photos, scores = _world()
+    with pytest.raises(lu.EvalInputError, match='snow'):
+        lu.run_score(SearchApi(scores), photos, _profiles(), at={'snow': [0.1]})
