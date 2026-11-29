@@ -14,9 +14,9 @@ const wire = (over: Partial<Wire> = {}): Wire => ({
   count: 1204,
   count_capped: false,
   count_unknown: false,
-  bytes: 5 * 1024 ** 3,
-  bytes_freed: 3 * 1024 ** 3,
-  bytes_moved: 2 * 1024 ** 3,
+  bytes: 5 * 1000 ** 3,
+  bytes_freed: 3 * 1000 ** 3,
+  bytes_moved: 2 * 1000 ** 3,
   sentence: 'Emptying the trash frees 3.0 GB; 2.0 GB sit on your folders and only move.',
   filter: {
     class_name: null,

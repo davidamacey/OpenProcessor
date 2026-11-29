@@ -27,6 +27,7 @@ from people_stub import (
     Person,
     birth_refusal,
     card as people_card,
+    face_card,
     full as people_full,
     page as people_page,
     person_id,
@@ -38,6 +39,11 @@ from viewer_stub import Viewer, serve_viewer
 
 SENTENCE_PIN_LIMIT = 'At most 2 people can be pinned. Unpin one first.'
 SENTENCE_NO_VECTOR = 'Saved. This face has no match data, so it is not used to find more of {name}.'
+SENTENCE_FACES_OFF_LIBRARY = 'Face recognition is off for this library.'
+SENTENCE_FACES_OFF_SERVER = 'Face recognition is off for this server.'
+SENTENCE_PURGE_WHILE_ON = (
+    'Turn face recognition off for this library first, then remove the faces it found.'
+)
 SENTENCE_BOX_OUTSIDE = 'The box must lie inside the photo.'
 
 
@@ -77,6 +83,7 @@ class Viewer9:
             'review_faces': 25,
             'review_faces_capped': False,
             'review_faces_unknown': False,
+            'review_person_id': None,
             'unassigned_faces': 140,
             'unassigned_faces_capped': False,
             'unassigned_faces_unknown': False,
@@ -90,6 +97,24 @@ class Viewer9:
     settings: dict[str, Any] = field(default_factory=lambda: library_model('LibrarySettings'))
     next_face: int = 1
     next_op: int = 1
+    # The sentence of the 409 `faces_off` every people route answers with while recognition is off.
+    faces_off: str | None = None
+    purges: list[dict[str, Any]] = field(default_factory=list)
+
+    def turn_faces_off(self, *, server: bool = False) -> None:
+        """Face recognition off for the library (the switch), or for the whole server."""
+        if server:
+            self.settings['faces_available'] = False
+            self.faces_off = SENTENCE_FACES_OFF_SERVER
+        else:
+            self.settings['faces_enabled'] = False
+            self.faces_off = SENTENCE_FACES_OFF_LIBRARY
+
+    def refusal(self) -> tuple[int, dict[str, Any]] | None:
+        """The served refusal of a people route while recognition is off, else None."""
+        if self.faces_off is None:
+            return None
+        return (409, {'detail': {'error': 'faces_off', 'message': self.faces_off}})
 
 
 def _query(request: Any) -> dict[str, list[str]]:
@@ -103,6 +128,8 @@ def _serve_people(stub: Any, v: Viewer9) -> None:
         return {**people_card(p), 'pinned': p.id in v.pinned}
 
     def listing(request: Any, _match: Any) -> Any:
+        if refused := v.refusal():
+            return refused
         q = _query(request)
         shown = list(data.people.values())
         if q.get('include_hidden', ['false'])[0] != 'true':
@@ -118,6 +145,8 @@ def _serve_people(stub: Any, v: Viewer9) -> None:
         return people_page([card(p) for p in [*pinned, *rest]], q, 'people')
 
     def one(_request: Any, match: Any) -> Any:
+        if refused := v.refusal():
+            return refused
         pid = match.group(1)
         if pid not in data.people:
             return (404, {'detail': 'This person was not found. They may have been merged.'})
@@ -150,7 +179,48 @@ def _serve_people(stub: Any, v: Viewer9) -> None:
     stub.on('GET', r'/library/people(\?|$)', listing)
     stub.on('GET', r'/library/people/(person-[0-9]+)$', one)
     stub.on('PATCH', r'/library/people/(person-[0-9]+)$', patch)
-    stub.on('GET', r'/library/people/review_counts$', lambda *_: v.review)
+
+    def review_counts(_request: Any, _match: Any) -> Any:
+        return v.refusal() or v.review
+
+    def suggestions(request: Any, match: Any) -> Any:
+        if refused := v.refusal():
+            return refused
+        items = [face_card(f) for f in data.faces_of(match.group(1), ('suggested',))]
+        return people_page(items, _query(request), 'faces')
+
+    def purge(request: Any, _match: Any) -> Any:
+        body = request.post_data_json
+        if v.faces_off is None:
+            return (409, {'detail': {'error': 'faces_on', 'message': SENTENCE_PURGE_WHILE_ON}})
+        n_faces = sum(len(p.faces) for p in data.people.values())
+        n_photos = sum(p.photo_count for p in data.people.values())
+        if not body['dry_run'] and body.get('confirm_count') != n_faces:
+            return (
+                409,
+                {
+                    'detail': {
+                        'error': 'confirm_mismatch',
+                        'message': f'There are now {n_faces} faces, not {body.get("confirm_count")}.',
+                    }
+                },
+            )
+        if not body['dry_run']:
+            v.purges.append(body)
+            data.people.clear()
+        return {
+            'dry_run': body['dry_run'],
+            'n_faces': n_faces,
+            'n_photos': n_photos,
+            'n_rules': 0,
+            'n_memories': 0,
+            'kept_for_models': {'n_photos': 0, 'projects': [], 'sentence': ''},
+            'job_id': None if body['dry_run'] else 'job-purge-1',
+        }
+
+    stub.on('GET', r'/library/people/review_counts$', review_counts)
+    stub.on('GET', r'/library/people/(person-[0-9]+)/suggestions$', suggestions)
+    stub.on('POST', r'/library/people/purge$', purge)
 
 
 def _serve_text(stub: Any, v: Viewer9) -> None:

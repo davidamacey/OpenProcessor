@@ -121,8 +121,12 @@ def test_escape_and_cancel_stop_without_sending_anything(stub, page, app_url):
     expect(page.get_by_test_id('draw-face')).to_have_count(0)
     expect(page.get_by_test_id('photo-viewer')).to_be_visible()
     _draw_and_name(page)
-    page.get_by_role('dialog').get_by_role('button', name='Cancel').click()
+    page.get_by_role('dialog', name='Who is this?').get_by_role('button', name='Cancel').click()
     expect(page.get_by_role('dialog', name='Who is this?')).to_have_count(0)
+    # Cancelling the question goes back to the box, still drawn, with "Name this face" focused.
+    expect(page.get_by_test_id('draw-box')).to_be_visible()
+    expect(page.get_by_test_id('draw-confirm')).to_be_focused()
+    page.get_by_test_id('draw-cancel').click()
     expect(page.get_by_test_id('draw-face')).to_have_count(0)
     assert v.drawn == []
     stub.assert_fail_closed()
@@ -134,6 +138,18 @@ def test_the_picker_lists_only_named_people_and_pages_them(stub, page, app_url):
     radios = page.get_by_role('dialog').locator('[name=drawn-person]')
     named = [p for p in v.people.people.values() if p.name]
     expect(radios).to_have_count(len(named))
+    stub.assert_fail_closed()
+
+
+def test_a_long_picker_keeps_every_row_whole_and_scrolls(stub, page, app_url):
+    # A scrolling list of rows must not squeeze them: the face of each row is 32 px and sits in a
+    # row with its padding, so a row is at least 40 px high at any list length.
+    _open(stub, page, app_url)
+    _draw_and_name(page)
+    rows = page.get_by_role('dialog').locator('label:has([name=drawn-person])')
+    assert rows.count() > 8
+    for i in range(rows.count()):
+        assert rows.nth(i).bounding_box()['height'] >= 40, i
     stub.assert_fail_closed()
 
 
@@ -150,3 +166,18 @@ def test_on_a_phone_the_menu_starts_drawing_and_the_acts_are_finger_sized(
         assert page.get_by_test_id(test_id).bounding_box()['height'] >= 44
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     stub.assert_fail_closed()
+
+
+def test_stopping_the_drawing_returns_focus_to_the_add_a_face_button(stub, page, app_url):
+    _open(stub, page, app_url)
+    _draw_and_name(page)
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog', name='Who is this?')).to_have_count(0)
+    expect(page.get_by_test_id('draw-confirm')).to_be_focused()
+    page.get_by_test_id('draw-cancel').click()
+    expect(page.get_by_test_id('draw-face')).to_have_count(0)
+    expect(page.get_by_test_id('viewer-draw-face')).to_be_focused()
+    page.get_by_test_id('viewer-draw-face').click()
+    page.keyboard.press('Escape')
+    expect(page.get_by_test_id('draw-face')).to_have_count(0)
+    expect(page.get_by_test_id('viewer-draw-face')).to_be_focused()

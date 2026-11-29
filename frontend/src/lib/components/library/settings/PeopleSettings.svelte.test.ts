@@ -2,6 +2,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibrarySettings } from '$contracts/ts/libraryWire';
 
+vi.mock('$lib/api_libraryPeople', () => ({ purgeFaces: vi.fn() }));
 vi.mock('$lib/api_librarySettings', () => ({
   getLibrarySettings: vi.fn(),
   patchLibrarySettings: vi.fn(),
@@ -111,6 +112,20 @@ describe('PeopleSettings', () => {
     page.busy = true;
     flushSync();
     expect(box(host, 'setting-faces-enabled').checked).toBe(false);
+    expect(box(host, 'setting-faces-enabled').disabled).toBe(true);
+  });
+
+  it('offers to remove the faces found so far only while face recognition is off', () => {
+    const on = open();
+    expect(on.host.querySelector('[data-testid=setting-faces-purge]')).toBeNull();
+    const off = open({ faces_enabled: false });
+    expect(off.host.querySelector('[data-testid=setting-faces-purge]')).not.toBeNull();
+    const server = open({ faces_available: false });
+    expect(server.host.querySelector('[data-testid=setting-faces-purge]')).not.toBeNull();
+  });
+
+  it('cannot turn the switch on when the server has face recognition off', () => {
+    const { host } = open({ faces_enabled: false, faces_available: false });
     expect(box(host, 'setting-faces-enabled').disabled).toBe(true);
   });
 });

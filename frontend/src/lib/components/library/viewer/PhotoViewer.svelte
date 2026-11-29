@@ -7,7 +7,7 @@
    * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
    * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture.
    */
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { displayPath } from '$components/library/bundles/bundleView';
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
@@ -60,6 +60,17 @@
   let drawing = $state(false);
   let drawn = $state<Box | null>(null);
   const narrow = new MediaQuery('max-width: 767px');
+
+  /** Ends the drawing (cancelled, or the face saved). The layer and its "Name this face" button
+   *  are gone, so focus goes to what began the drawing: the toolbar's "Add a face", or the More
+   *  menu that holds it on a phone. */
+  async function stopDrawing(): Promise<void> {
+    drawing = false;
+    drawn = null;
+    await tick();
+    const opener = narrow.current ? 'viewer-more' : 'viewer-draw-face';
+    document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
+  }
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? !narrow.current);
 
@@ -456,10 +467,10 @@
               {#if showText}
                 <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
               {/if}
-              {#if drawing && !drawn}
+              {#if drawing}
                 <DrawFace
                   onconfirm={(box) => (drawn = box)}
-                  oncancel={() => (drawing = false)}
+                  oncancel={() => void stopDrawing()}
                 />
               {/if}
               {#if showFaces}
@@ -546,9 +557,12 @@
     box={drawn}
     onclose={() => {
       drawn = null;
-      drawing = false;
+      // Closed without saving: back to the box, whose "Name this face" button the dialog's
+      // own focus return finds. After a save the drawing is over.
+      if (!drawing) void stopDrawing();
     }}
     onsaved={async () => {
+      drawing = false;
       // Reading the detail again resets the view; the faces are shown once it has the new one.
       await viewer.refresh();
       showFaces = true;

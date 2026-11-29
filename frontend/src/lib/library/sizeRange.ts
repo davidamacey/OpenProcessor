@@ -1,8 +1,8 @@
 /**
- * The file-size filter is typed in megabytes (1 MB is 1,048,576 bytes, the unit `formatBytes`
- * writes) and sent as whole bytes.
+ * The file-size filter is typed in megabytes (1 MB is 1,000,000 bytes, the decimal unit `formatBytes`
+ * and the served sentences write) and sent as whole bytes.
  */
-const MEGABYTE = 1024 * 1024;
+const MEGABYTE = 1_000_000;
 
 /** The bytes of a number of megabytes typed in a box: null for an empty box, `'invalid'` for
  *  anything that is not a plain number of zero or more. */

@@ -16,7 +16,7 @@ describe('FileFacts', () => {
       href: '/curation/projects/p/library/photos/a/files/raw',
       name: 'IMG_1.CR2',
     });
-    expect(host.textContent).toContain('CR2 · 23.8 MB');
+    expect(host.textContent).toContain('CR2 · 25.0 MB');
     const link = host.querySelector('[data-testid=file-download]');
     expect(link?.getAttribute('href')).toBe(
       '/curation/projects/p/library/photos/a/files/raw',
@@ -60,7 +60,7 @@ describe('MemberFiles', () => {
     const rows = [...host.querySelectorAll('[data-testid=member-files] li')];
     expect(rows.map((r) => r.getAttribute('data-role'))).toEqual(['raw', 'edited']);
     expect(rows[0].textContent).toContain('IMG_1.CR2');
-    expect(rows[0].textContent).toContain('CR2 · 23.8 MB');
+    expect(rows[0].textContent).toContain('CR2 · 25.0 MB');
     expect(rows[1].textContent).toContain('JPEG · 2.0 KB');
     expect(
       rows.map((r) =>

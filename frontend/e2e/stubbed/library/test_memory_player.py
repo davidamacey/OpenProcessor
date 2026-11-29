@@ -295,7 +295,7 @@ def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, ap
     expect(dialog.get_by_test_id('render-done')).to_be_visible(timeout=15000)
     assert data.writes[-1] == ('RENDER', 'mem-1', {'preset': 'square_1080p', 'length': None})
     expect(dialog.get_by_test_id('video-player')).to_be_visible()
-    expect(dialog.get_by_test_id('render-facts')).to_have_text('19s, 4.6 MB')
+    expect(dialog.get_by_test_id('render-facts')).to_have_text('19s, 4.8 MB')
     expect(dialog.get_by_test_id('render-download')).to_have_attribute(
         'href', '/curation/projects/holiday/library/renders/render-1/file'
     )

@@ -120,6 +120,11 @@ CHOSEN_JS = """
 }
 """
 
+DISABLED_NOW_JS = "(el) => el.disabled === true || el.getAttribute('aria-disabled') === 'true'"
+FOCUS_ON_A_CONTROL_JS = (
+    '() => !!document.activeElement && document.activeElement !== document.body '
+    '&& document.activeElement !== document.documentElement'
+)
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
 SIGNATURE_JS = """
@@ -215,6 +220,11 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         return record
     if not control['enabled'] or control['role'] in NOT_PRESSED:
         record['skipped'] = 'disabled' if not control['enabled'] else 'a field, not pressed'
+        return record
+    # The page now, not the reading from before the first press: an earlier press can disable a
+    # control (a save button once the form is incomplete), and a disabled control cannot be clicked.
+    if target.evaluate(DISABLED_NOW_JS):
+        record['skipped'] = 'disabled'
         return record
     href = target.get_attribute('href') or ''
     if (
@@ -379,6 +389,11 @@ def _close_with_escape(
         record['closed_on_escape'] = True
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
+        return
+    if record['left_screen']:
+        # The opener went with the screen it was on: the next screen owns this dialog, and focus
+        # must be on one of its controls, not dropped on the page.
+        record['focus_returned'] = _wait(page, FOCUS_ON_A_CONTROL_JS, None, ESCAPE_WAIT_MS)
         return
     record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
 

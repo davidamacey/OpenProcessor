@@ -135,13 +135,13 @@ describe('the chips of the browse terms', () => {
   });
 
   it('says a file size as at least, at most or a range, in bytes units', () => {
-    expect(termText(term({ size_min_bytes: 1048576 })[0]!)).toBe(
+    expect(termText(term({ size_min_bytes: 1_000_000 })[0]!)).toBe(
       'File size: at least 1.0 MB',
     );
-    expect(termText(term({ size_max_bytes: 5242880 })[0]!)).toBe(
+    expect(termText(term({ size_max_bytes: 5_000_000 })[0]!)).toBe(
       'File size: at most 5.0 MB',
     );
-    const both = term({ size_min_bytes: 1048576, size_max_bytes: 5242880 })[0]!;
+    const both = term({ size_min_bytes: 1_000_000, size_max_bytes: 5_000_000 })[0]!;
     expect(termText(both)).toBe('File size: 1.0 MB to 5.0 MB');
     expect(both.without.size_min_bytes).toBeNull();
     expect(both.without.size_max_bytes).toBeNull();

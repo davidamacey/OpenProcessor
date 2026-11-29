@@ -26,7 +26,7 @@
    *
    * State and writes live in `projectsAdminController.svelte.ts`.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import CloneSettingsDialog from '$components/projects/CloneSettingsDialog.svelte';
@@ -57,6 +57,18 @@
   // create dialog on that kind.
   const askedKind = createKindOf(page.url.searchParams);
   let createOpen = $state(askedKind !== null);
+  // That dialog has no opener on this screen (the link that asked for it is on the screen the
+  // person came from), so closing it puts focus on this screen's own "New project" button.
+  let createdByAddress = askedKind !== null;
+  let createButton = $state<HTMLButtonElement | null>(null);
+
+  async function closeCreate(): Promise<void> {
+    createOpen = false;
+    if (!createdByAddress) return;
+    createdByAddress = false;
+    await tick();
+    createButton?.focus();
+  }
   let editing = $state<ProjectSummary | null>(null);
   let cloning = $state<ProjectSummary | null>(null);
   let deleting = $state<ProjectSummary | null>(null);
@@ -184,6 +196,7 @@
           type="button"
           class="btn btn-primary"
           data-testid="projects-create"
+          bind:this={createButton}
           onclick={() => (createOpen = true)}
         >
           New project
@@ -421,7 +434,7 @@
   open={createOpen}
   {admin}
   initialKind={askedKind ?? 'workspace'}
-  onclose={() => (createOpen = false)}
+  onclose={() => void closeCreate()}
 />
 <EditProjectDialog project={editing} {admin} onclose={() => (editing = null)} />
 <CloneSettingsDialog project={cloning} {admin} onclose={() => (cloning = null)} />

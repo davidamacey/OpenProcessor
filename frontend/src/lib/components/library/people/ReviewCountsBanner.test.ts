@@ -58,6 +58,24 @@ describe('ReviewCountsBanner', () => {
     expect(show).toHaveBeenCalledTimes(1);
   });
 
+  it('links the faces to review to the review of the person the server named', async () => {
+    vi.mocked(getReviewCounts).mockResolvedValue(
+      reviewCounts({ review_person_id: 'p-7' }),
+    );
+    const host = await mount();
+    const link = host.querySelector<HTMLAnchorElement>('[data-testid=review-open]')!;
+    expect(link.getAttribute('href')).toMatch(/\/library\/people\/p-7\/review$/);
+    expect(link.textContent).toContain('Review these faces');
+  });
+
+  it('has no review link while the server names no person to review', async () => {
+    vi.mocked(getReviewCounts).mockResolvedValue(
+      reviewCounts({ review_person_id: null }),
+    );
+    const host = await mount();
+    expect(host.querySelector('[data-testid=review-open]')).toBeNull();
+  });
+
   it('says it could not read the counts and reads them again on Try again', async () => {
     vi.mocked(getReviewCounts).mockRejectedValueOnce(new Error('down'));
     const host = await mount();

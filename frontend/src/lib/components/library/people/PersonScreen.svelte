@@ -12,13 +12,13 @@
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Chip from '$components/ui/Chip.svelte';
-  import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
+  import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import BirthDateDialog from '$lib/components/library/people/BirthDateDialog.svelte';
   import ForgetPersonDialog from '$lib/components/library/people/ForgetPersonDialog.svelte';
   import PersonFaces from '$lib/components/library/people/PersonFaces.svelte';
@@ -60,13 +60,16 @@
   const UNDO_TTL_MS = 8000;
 
   /** A dialog opened from the menu closes onto the menu button: the menu item that opened it is
-   *  gone, so the dialog has nothing of its own to return the focus to. */
+   *  gone, so the dialog has nothing of its own to return the focus to. The birth date dialog is
+   *  opened by a button that stays, which takes the focus back. */
   async function closeDialog(): Promise<void> {
+    const fromButton = editingBirth;
     renaming = false;
     editingBirth = false;
     forgetting = false;
     await tick();
-    document.querySelector<HTMLElement>('[data-testid="person-menu"]')?.focus();
+    const back = fromButton ? 'person-birth' : 'person-menu';
+    document.querySelector<HTMLElement>(`[data-testid="${back}"]`)?.focus();
   }
 
   async function rename(name: string): Promise<boolean> {
@@ -121,7 +124,7 @@
       </PageHeader>
     {:else if store.status === 'failed' || !person}
       <PageHeader title="Person" />
-      <ErrorState
+      <PeopleErrorState
         title="This person did not load"
         error={store.error}
         onretry={() => void store.load()}

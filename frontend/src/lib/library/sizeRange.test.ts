@@ -3,8 +3,8 @@ import { bytesToMegabytes, megabytesToBytes } from '$lib/library/sizeRange';
 
 describe('a file size typed in megabytes', () => {
   it('is the number of bytes the filter takes', () => {
-    expect(megabytesToBytes('1')).toBe(1048576);
-    expect(megabytesToBytes(' 2.5 ')).toBe(2621440);
+    expect(megabytesToBytes('1')).toBe(1_000_000);
+    expect(megabytesToBytes(' 2.5 ')).toBe(2_500_000);
     expect(megabytesToBytes('0')).toBe(0);
   });
 
@@ -20,8 +20,8 @@ describe('a file size typed in megabytes', () => {
   });
 
   it('shows the bytes of the address back as megabytes, without a trailing zero', () => {
-    expect(bytesToMegabytes(1048576)).toBe('1');
-    expect(bytesToMegabytes(2621440)).toBe('2.5');
+    expect(bytesToMegabytes(1_000_000)).toBe('1');
+    expect(bytesToMegabytes(2_500_000)).toBe('2.5');
     expect(bytesToMegabytes(null)).toBe('');
   });
 });

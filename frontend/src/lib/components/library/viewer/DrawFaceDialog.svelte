@@ -124,7 +124,7 @@
         <div class="flex max-h-60 flex-col gap-1 overflow-y-auto" role="radiogroup">
           {#each people.items as p (p.person_id)}
             <label
-              class="flex items-center gap-3 rounded-card p-2 hover:bg-surface-2 touch:min-h-11"
+              class="flex shrink-0 items-center gap-3 rounded-card p-2 hover:bg-surface-2 touch:min-h-11"
             >
               <input
                 type="radio"
