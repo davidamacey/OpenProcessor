@@ -1,0 +1,2 @@
+# Lane L-COL (chapter 9): the colour filter compiles, so no filter field is pending any more.
+tests/schemas/test_library_organise_wire.py::test_a_list_that_sets_a_term_of_a_pending_family_names_the_family	python: tests/schemas/test_library_organise_wire.py::test_no_filter_term_is_pending_so_every_chapter_9_term_compiles

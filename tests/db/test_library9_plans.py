@@ -1184,3 +1184,68 @@ def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planne
     named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
     plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
     assert 'Seq Scan on photos' not in plan, plan
+
+
+COLOUR_PHOTOS = 100_000
+BROWN, RED, BLUE = 10, 3, 7
+"""Palette indexes (``src.domain.colours``): brown on one photo in 200, red with blue on one in ten, blue on one
+more in three, the rest of the photos grey."""
+
+
+@seeded('photo_signals')
+def _coloured_photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A colour row for each of the 100,000 photos ``_located_photos`` writes (keys ``base + g``)."""
+    conn.execute(
+        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours) '
+        'SELECT %(base)s + g, %(p)s, %(a)s, 30, CASE '
+        'WHEN g %% 200 = 0 THEN ARRAY[10]::smallint[] WHEN g %% 10 = 0 THEN ARRAY[3, 7]::smallint[] '
+        'WHEN g %% 3 = 0 THEN ARRAY[7]::smallint[] ELSE ARRAY[2]::smallint[] END '
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': COLOUR_PHOTOS, 'a': analyser(conn)},
+    )
+
+
+def test_c1_the_overlap_of_a_rare_colour_under_the_project_uses_the_gin_index(planner) -> None:
+    """Lane L-COL, statement C1: the overlap the colour filter probes by, ``colours && :wanted`` under the
+    project, is answered by ``ix_photo_signals_colours`` (btree_gin gives the uuid its operator class)."""
+    conn, params = planner
+    statement = (
+        'SELECT g.photo_key FROM photo_signals g '
+        'WHERE g.project_id = %(p)s AND g.colours && CAST(%(wanted)s AS smallint[])'
+    )
+    assert_plan(
+        conn, {**params, 'wanted': [BROWN]}, statement, 'photo_signals', 'ix_photo_signals_colours'
+    )
+
+
+def test_c1_the_list_of_a_colour_reads_the_signals_by_index_never_by_scan(planner) -> None:
+    """The statement ``query.build`` compiles for ``colour`` probes ``photo_signals`` through its primary key
+    or the colour index, whatever the planner prefers for the colour, and never scans it."""
+    from src.db.queries.library_filter import LibraryScope
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.services.library import query
+
+    conn, params = planner
+    scope = LibraryScope(project_id=params['p'], location_policy='store')
+    for names in (('brown',), ('red',), ('red', 'blue')):
+        built = query.build(scope, query.ListSpec(LibraryFilterSpec(colour=names)))
+        sql, bound = built.statement('v', None, 100)
+        found = explain(
+            conn, re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql), {**bound}, project=params['p']
+        )
+        assert 'ix_photo_signals_colours' in found or 'pk_photo_signals' in found, found
+        assert 'Seq Scan on photo_signals' not in found, found
+
+
+def test_c1_the_photos_without_colours_are_counted_from_the_project_index(planner) -> None:
+    """The count behind ``GET {L}/colours`` stops at its cap and probes the signals by primary key."""
+    from src.db.repos import library_colours
+
+    conn, params = planner
+    statement = re.sub(r'(?<!:):(\w+)', r'%(\1)s', library_colours.WITHOUT_COLOURS_SQL)
+    found = explain(
+        conn, statement, {'col_project': params['p'], 'col_cap': 1_001}, project=params['p']
+    )
+    assert 'pk_photo_signals' in found, found
+    assert 'Seq Scan on photo_signals' not in found, found
+    assert 'Seq Scan on photo_state' not in found, found

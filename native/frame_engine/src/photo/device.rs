@@ -22,7 +22,7 @@ use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Rendered, RenditionJob};
 use crate::branches::faces::warp::FaceWarps;
 use crate::branches::ocr::LineWarp;
-use crate::branches::signals::{Picture, SUM_COUNT};
+use crate::branches::signals::{Picture, Signals};
 use crate::fault::GpuFault;
 use crate::kernels::Resample;
 use crate::photo::source::Origin;
@@ -112,8 +112,8 @@ pub struct Launched<I> {
     pub warped: Vec<I>,
     /// `(sum, sum of squares)` of the Laplacian for each blur rectangle, in the order sent.
     pub blur: Vec<[i64; 2]>,
-    /// The five sums of the job's `signals` picture, when it had one.
-    pub signals: Option<[i64; SUM_COUNT]>,
+    /// The sums and colour counts of the job's `signals` picture, when it had one.
+    pub signals: Option<Signals>,
     /// Seconds per stage measured inside the job.
     pub stages: Stages,
 }

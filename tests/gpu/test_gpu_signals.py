@@ -21,8 +21,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from scripts.codegen import frame_engine_colour_goldens as colour_twin
 from scripts.codegen.frame_engine_signals_goldens import pattern, r5, sums
-from src.domain import frame_engine_wire as wire
+from src.domain import colours as colour_domain, frame_engine_wire as wire
 
 
 pytestmark = pytest.mark.gpu
@@ -49,7 +50,9 @@ def engine() -> Any:
     return e
 
 
-def _ask(engine: Any, data: bytes) -> tuple[str, dict[str, Any], np.ndarray | None]:
+def _ask(
+    engine: Any, data: bytes, *, colours: bool = False
+) -> tuple[str, dict[str, Any], np.ndarray | None]:
     import json
 
     from tritonclient.grpc import InferInput
@@ -63,7 +66,7 @@ def _ask(engine: Any, data: bytes) -> tuple[str, dict[str, Any], np.ndarray | No
     r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
     status = bytes(r.as_numpy('status')[0]).decode()
     branches = json.loads(r.as_numpy('branch_status')[0])
-    return status, branches, r.as_numpy(wire.QUALITY_SUMS)
+    return status, branches, r.as_numpy(wire.COLOUR_COUNTS if colours else wire.QUALITY_SUMS)
 
 
 def _png(rgb: np.ndarray) -> bytes:
@@ -94,6 +97,18 @@ def test_the_five_sums_equal_numpys_integers_on_a_lossless_picture(
     assert got is not None
     assert got.shape == (1, 5)
     assert got[0].tolist() == sums(rgb)
+
+
+@pytest.mark.parametrize('rgb', _pictures())
+def test_the_colour_counts_equal_numpys_integers_on_a_lossless_picture(
+    engine: Any, rgb: np.ndarray
+) -> None:
+    status, branches, got = _ask(engine, _png(rgb), colours=True)
+    assert status == 'ok'
+    assert branches['signals'] == {'status': 'ok'}
+    assert got is not None
+    assert got.shape == (1, colour_domain.COUNT)
+    assert got[0].tolist() == colour_twin.counts_of(rgb, colour_twin.class_table())
 
 
 def _variance(row: np.ndarray) -> float:

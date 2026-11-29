@@ -2,7 +2,8 @@
 
 ``GET {L}/search`` finds photos by the words typed (title, caption, keywords, text in the picture; a
 quoted phrase matches in sequence), by meaning and by a photo as the example, together with the
-library filter; ``GET {L}/search/suggest`` says what a typed prefix could mean. Every route needs a
+library filter; ``GET {L}/search/suggest`` says what a typed prefix could mean; ``GET {L}/colours``
+serves the colours of the ``colour`` filter. Every route needs a
 library project (409 ``project_not_library``). The text is encoded before the database session is
 used (the session holds no connection until its first statement).
 """
@@ -22,12 +23,13 @@ from src.routers.curation._search_params import (
     search_executor,
 )
 from src.schemas.curation.library_search import (
+    ColourChoices,
     LibrarySearch,
     SearchQuery,
     SearchSuggest,
     SuggestQuery,
 )
-from src.services.library import search
+from src.services.library import colours, search
 from src.services.library.scope import require_library
 
 
@@ -75,3 +77,15 @@ async def get_search_suggest(
 ) -> SearchSuggest:
     """Places, keywords, albums, classes and the words themselves that start with the typed text."""
     return await search.suggest(session, current_project_id(), q)
+
+
+@router.get(
+    '/library/colours',
+    response_model=ColourChoices,
+    tags=['Library search'],
+    dependencies=_LIBRARY,
+)
+async def get_library_colours(session: DbSessionDep) -> ColourChoices:
+    """The colours photos can be searched by (`colour` filter term) and how many photos have none
+    read yet: the engine counts them at ingest, so older photos get them by ingesting again."""
+    return await colours.colour_choices(session, current_project_id())

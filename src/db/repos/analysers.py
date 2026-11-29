@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
+from src.domain import colours
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import EXPOSURE_HIGH, EXPOSURE_LOW, LONG_EDGE
@@ -140,14 +141,20 @@ async def signals_analyser(session: AsyncSession) -> int:
     """The analyser of the engine's ``signals`` branch (``photo_signals.analyser_id``).
 
     The engine states no version of the branch, so the version is its protocol version and run R5's
-    constants (the long edge of the picture and the grey cuts of the exposure counts) are the
-    parameters: a changed constant is a new row."""
+    constants (the long edge of the picture and the grey cuts of the exposure counts) and the
+    colour palette with its pick rule (:func:`src.domain.colours.identity`) are the parameters: a
+    changed constant is a new row."""
     return await get_or_create_analyser(
         session,
         kind='signals',
         name=SIGNALS_ANALYSER,
         version=str(PROTOCOL_VERSION),
-        params={'long_edge': LONG_EDGE, 'grey_low': EXPOSURE_LOW, 'grey_high': EXPOSURE_HIGH},
+        params={
+            'long_edge': LONG_EDGE,
+            'grey_low': EXPOSURE_LOW,
+            'grey_high': EXPOSURE_HIGH,
+            'colours': colours.identity(),
+        },
     )
 
 

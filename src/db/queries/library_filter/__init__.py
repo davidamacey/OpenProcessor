@@ -27,6 +27,7 @@ from src.db.queries.library_filter import (
     calendar,
     capture,
     collections,
+    colour,
     events,
     folders,
     location,
@@ -127,6 +128,7 @@ FAMILIES: dict[str, LibraryFamily] = {
         folders.FIELDS, folders.clauses, folders.condition, folders.RULE_FIELDS
     ),
     'size': LibraryFamily(size.FIELDS, size.clauses, size.condition, size.RULE_FIELDS),
+    'colour': LibraryFamily(colour.FIELDS, colour.clauses, colour.condition, colour.RULE_FIELDS),
     'utility': LibraryFamily(
         utility.FIELDS, utility.clauses, utility.condition, utility.RULE_FIELDS
     ),
@@ -147,11 +149,7 @@ REGISTRY_RULE_FIELDS = (
 
 # family -> the filter fields it will answer; the lane named beside each fills it and deletes its
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {
-        'colour': ('colour',),  # L-COL
-    }
-)
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)

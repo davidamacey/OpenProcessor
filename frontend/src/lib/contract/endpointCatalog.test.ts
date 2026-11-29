@@ -636,7 +636,6 @@ const FRONT_ROUTES = new Set<string>(
  *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
 const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
   { route: 'GET /library/photos/*/text', lane: 'L-MP', chapter: 9 },
-  { route: 'GET /library/colours', lane: 'L-COL', chapter: 9 },
 ];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();

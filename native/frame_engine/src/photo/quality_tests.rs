@@ -33,6 +33,26 @@ async fn a_frame_within_the_long_edge_is_measured_as_it_is_and_answered_as_one_r
 }
 
 #[tokio::test]
+async fn the_colour_counts_follow_the_sums_as_one_row_of_eleven() {
+    let b = bed();
+    let answer = b.flow.process(photo(SIGNALS)).await.expect("answer");
+    let (shape, counts) = int64(output(&answer, "colour_counts"));
+    assert_eq!(shape, [1, 11]);
+    assert_eq!(counts.iter().sum::<i64>(), 750_000);
+    let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(&names[names.len() - 2..], ["quality_sums", "colour_counts"]);
+}
+
+#[tokio::test]
+async fn a_failed_signals_branch_answers_no_colours_either() {
+    let b = bed();
+    b.fake
+        .set(|s| s.signals_fault = Some(GpuFault::Failed("exposure kernel".into())));
+    let answer = b.flow.process(photo(SIGNALS)).await.expect("answer");
+    assert!(output(&answer, "colour_counts").is_none());
+}
+
+#[tokio::test]
 async fn a_larger_frame_is_measured_resampled_to_2048() {
     let b = bed();
     let answer = b
