@@ -262,6 +262,40 @@ def test_a_camera_with_no_photo_in_view_is_left_out_by_the_caller():
     assert r.words == ('Fuji',)
 
 
+def _everyday_cameras() -> qs.Vocabulary:
+    base = vocabulary()
+    cams = [*base.cameras, ('Google', 'Pixel 7'), ('samsung', 'Galaxy S21')]
+    classes = {
+        **base.names['class'],
+        'apple': [read('class', 'apple', 'apple', class_name=['apple'])],
+    }
+    return vocabulary(cameras=cams, names={**base.names, 'class': classes})
+
+
+def test_an_everyday_word_that_is_also_a_camera_is_the_object_unless_a_camera_cue_stands_by_it():
+    vocab = _everyday_cameras()
+    r = parsed('apple picking last autumn', vocab)
+    assert [c.kind for c in r.chips] == ['class', 'date']
+    assert r.chips[0].chip_id == 'class:apple'
+    assert [a.chip_id for a in r.chips[0].alternatives] == [
+        'camera-make:apple'
+    ]  # beside, not first
+    assert parsed('galaxy photos', vocab).chips == ()
+    r = parsed('pixel art', vocab)
+    assert r.chips == ()
+    assert r.words == ('pixel', 'art')
+
+
+def test_a_cue_or_a_model_word_makes_an_everyday_camera_word_a_camera():
+    vocab = _everyday_cameras()
+    assert parsed('my pixel', vocab).chips[0].chip_id == 'camera:pixel'
+    assert parsed('shot on apple', vocab).chips[0].chip_id == 'camera-make:apple'
+    assert parsed('pixel 7', vocab).chips[0].chip_id == 'camera:pixel 7'
+    assert parsed('galaxy s21', vocab).chips[0].chip_id == 'camera:galaxy s21'
+    picked = parsed('apple', vocab, pick=['camera-make:apple'])
+    assert picked.chips[0].chip_id == 'camera-make:apple'  # the person chose it
+
+
 # ------------------------------------------------------------------ or, not, without
 
 

@@ -62,7 +62,20 @@ def _camera_run_ok(run: tuple[str, ...], words: Words) -> bool:
     return len(run) > 1 or (len(run[0]) >= 3 and run[0] not in words.model_stop)
 
 
-def camera_readings(run: tuple[str, ...], cams: CameraIndex, words: Words) -> list[Reading]:
+def _cued(run: tuple[str, ...], before: Sequence[str], words: Words) -> bool:
+    """Whether a camera word stands in a camera context: a model word or number with it (a run of
+    several words), or one of the language file's cue phrases right before it (``my``, ``shot on``)."""
+    return len(run) > 1 or any(
+        tuple(before[len(before) - len(cue) :]) == cue for cue in words.camera_cue_before
+    )
+
+
+def camera_readings(
+    run: tuple[str, ...], cams: CameraIndex, words: Words, before: Sequence[str] = ()
+) -> list[Reading]:
+    """The cameras ``run`` can name; a word the language file lists as an everyday word
+    (``camera_needs_cue``) is a weak guess unless a cue comes before it (``before``: the words in front)."""
+    weak = run[0] in words.camera_needs_cue and not _cued(run, before, words)
     if run in cams.makes:
         return [
             Reading(
@@ -70,6 +83,7 @@ def camera_readings(run: tuple[str, ...], cams: CameraIndex, words: Words) -> li
                 key,
                 cams.shown[key],
                 terms={'camera_model': sorted(cams.models_of[key])},
+                weak=weak,
             )
             for key in sorted(cams.makes[run])
         ]
@@ -81,6 +95,7 @@ def camera_readings(run: tuple[str, ...], cams: CameraIndex, words: Words) -> li
                 ' '.join(run),
                 _shown_run(run, models[0]),
                 terms={'camera_model': models},
+                weak=weak,
             )
         ]
     return []

@@ -38,6 +38,10 @@
   "camera_make_forms": {
     "fuji": "fujifilm"
   },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [
+    ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"]
+  ],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["es", "s"],
   "southern_hemisphere_countries": [

@@ -107,7 +107,11 @@ def matched_cameras(text: str, vocab: Vocabulary, ctx: Context) -> list[tuple[st
 
 
 def _readings(
-    run: tuple[str, ...], vocab: Vocabulary, cams: CameraIndex, words: Words
+    run: tuple[str, ...],
+    vocab: Vocabulary,
+    cams: CameraIndex,
+    words: Words,
+    before: Sequence[str],
 ) -> list[Reading]:
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
     and meanings only."""
@@ -115,7 +119,7 @@ def _readings(
     text = ' '.join(run)
     for kind in ('person', 'place'):
         out += vocab.names.get(kind, {}).get(text, [])
-    out += camera_readings(run, cams, words)
+    out += camera_readings(run, cams, words, before)
     out += vocab.names.get('album', {}).get(text, [])
     for kind in ('keyword', 'class', 'meaning'):
         for variant in singular(run, words.plural_suffixes):
@@ -173,7 +177,7 @@ class Found:
 
 def _rank(readings: Sequence[Reading], pick: frozenset[str]) -> list[Reading]:
     order = {k: i for i, k in enumerate(KIND_ORDER)}
-    ranked = sorted(readings, key=lambda r: (order[r.chip_kind], -r.photos))
+    ranked = sorted(readings, key=lambda r: (r.weak, order[r.chip_kind], -r.photos))
     chosen = [r for r in ranked if r.chip_id in pick]
     return chosen + [r for r in ranked if r not in chosen]
 
@@ -191,7 +195,7 @@ def _claims(
     for s, e, reading in dated:
         spans.setdefault((s, e), []).append(reading)
     for s, e in candidates(words):
-        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words)
+        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words, words[max(0, s - 2) : s])
         if readings:
             spans.setdefault((s, e), []).extend(readings)
     taken = [False] * len(words)
@@ -202,6 +206,8 @@ def _claims(
         if any(taken[s:e]):
             continue
         first, *rest = _rank(readings, pick)
+        if first.weak and first.chip_id not in pick:
+            continue  # an everyday word with no camera cue is a word, not a camera
         found.append(Found(s, e, first, tuple(rest)))
         taken[s:e] = [True] * (e - s)
     return sorted(found, key=lambda f: f.start)

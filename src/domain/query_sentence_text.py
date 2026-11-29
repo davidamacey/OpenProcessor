@@ -44,6 +44,8 @@ class Words:
     dates: Mapping[str, Any]
     make_forms: Mapping[str, str]
     model_stop: frozenset[str]
+    camera_needs_cue: frozenset[str]
+    camera_cue_before: tuple[tuple[str, ...], ...]
     plural_suffixes: tuple[str, ...]
     southern_countries: frozenset[str]
 
@@ -69,6 +71,8 @@ def load_words(language: str) -> Words:
         dates=raw['dates'],
         make_forms=raw['camera_make_forms'],
         model_stop=frozenset(raw['camera_model_stop']),
+        camera_needs_cue=frozenset(raw['camera_needs_cue']),
+        camera_cue_before=tuple(tuple(p) for p in raw['camera_cue_before']),
         plural_suffixes=tuple(raw['plural_suffixes']),
         southern_countries=frozenset(raw['southern_hemisphere_countries']),
     )
@@ -172,6 +176,9 @@ class Reading:
     label: str = ''
     photos: int = 0
     terms: Mapping[str, Any] = field(default_factory=dict)
+    weak: bool = False
+    """A reading that is only a guess: an everyday word (``apple``) read as a camera with no camera
+    cue beside it. It ranks after every other reading of its span and builds no chip alone."""
 
     @property
     def chip_kind(self) -> str:
