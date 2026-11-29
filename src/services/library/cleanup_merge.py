@@ -19,10 +19,20 @@ subjects (entities, then photos), the stack's ``near_dup_groups`` row ``FOR UPDA
 (https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE), the plan read again under
 the locks, then one ``write_gallery_chunk``. More than :data:`INLINE_MAX_STACKS` stacks run as job
 ``library_cleanup_merge`` (one at a time per project), resumable from the last page it finished.
+
+An operation is never left ``writing`` for good, so its undo always works for what was merged: the job
+closes it with the partial tally when it is cancelled, fails or reaches its time limit (a killed worker
+resumes it instead), and the request closes it in ``finally``. A request whose worker process dies cannot;
+the inline walk stops taking stacks after :data:`INLINE_DEADLINE_S`, so an inline operation still
+``writing`` after :data:`ABANDONED_AFTER` has no writer left (:func:`abandoned`) and its undo closes it
+first (:func:`close_abandoned`).
 """
 
 from __future__ import annotations
 
+import asyncio
+import datetime as dt
+import time
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -65,6 +75,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.records import LabelOperationRow
     from src.domain.claims import ClaimDraft
     from src.services.library.query import BuiltList
     from src.tasks.runtime.context import JobContext
@@ -75,6 +86,10 @@ INLINE_MAX_STACKS = 200
 """Stacks merged inside the request; more run as the job."""
 PAGE = 200
 """Stacks read and planned together (one read of each kind per page)."""
+INLINE_DEADLINE_S = 300.0
+"""The request's merge takes no further stack after this long; the rest is the person's next merge."""
+ABANDONED_AFTER = dt.timedelta(seconds=INLINE_DEADLINE_S + 60)
+"""An inline operation still ``writing`` this long after it opened has no writer left."""
 
 
 @dataclass(frozen=True)
@@ -330,9 +345,10 @@ async def _walk(
     op: str | None,
     after: Any = None,
     ctx: JobContext | None = None,
+    deadline: float | None = None,
 ) -> bool:
     """Plan (and with ``op``, write) every asked stack from ``after``; ``False`` when a job was
-    cancelled before the end."""
+    cancelled, or the ``deadline`` (``time.monotonic``) passed, before the end."""
     async for groups, nxt in _pages(project, lists, params, after):
         async with async_session_factory()() as session, project_tx(session, project):
             plans = await _plans(session, project, lists, groups)
@@ -343,6 +359,8 @@ async def _walk(
             )
             plan = planned
             if reason is None and op is not None:
+                if deadline is not None and time.monotonic() > deadline:
+                    return False
                 outcome = await _write_stack(project, lists, planned, op)
                 if outcome is None:
                     continue
@@ -404,7 +422,14 @@ async def merge(project: uuid.UUID, body: CleanupMergeRequest) -> CleanupMergeRe
             session, project, kind=MERGE_KIND, created_by=LIBRARY_WRITER, params=params
         )
     try:
-        await _walk(project, lists, params, tally, op=str(op_id))
+        await _walk(
+            project,
+            lists,
+            params,
+            tally,
+            op=str(op_id),
+            deadline=time.monotonic() + INLINE_DEADLINE_S,
+        )
     finally:
         await _close(project, op_id, tally)
     return tally.result(dry_run=False, op_id=str(op_id), job_id=None)
@@ -448,18 +473,54 @@ async def run_merge_job(ctx: JobContext) -> dict[str, Any]:
     async with bound_job_project(ctx) as project:
         async with async_session_factory()() as session, project_tx(session, project):
             lists = await _lists(session, project)
-        done = await _walk(
-            project,
-            lists,
-            dict(ctx.params),
-            tally,
-            op=str(op_id),
-            after=saved.get('after'),
-            ctx=ctx,
-        )
-        if done:
+        try:
+            done = await _walk(
+                project,
+                lists,
+                dict(ctx.params),
+                tally,
+                op=str(op_id),
+                after=saved.get('after'),
+                ctx=ctx,
+            )
+        except (Exception, asyncio.CancelledError):
+            # A failure or the soft time limit ends the job for good: close with what was merged so its
+            # undo works, then let the runtime write the failure. A killed worker never gets here; the
+            # resumed job carries on.
             await _close(project, op_id, tally)
+            raise
+        await _close(project, op_id, tally)
     return {**tally.to_json(), 'complete': done}
 
 
-__all__ = ['INLINE_MAX_STACKS', 'JOB_KIND', 'MERGE_KIND', 'merge', 'run_merge_job']
+def abandoned(row: LabelOperationRow, now: dt.datetime) -> bool:
+    """A request's merge whose worker died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
+    return (
+        row.kind == MERGE_KIND
+        and row.status == 'writing'
+        and row.job_id is None
+        and now - row.created_at > ABANDONED_AFTER
+    )
+
+
+async def close_abandoned(project: uuid.UUID, row: LabelOperationRow) -> None:
+    """Close an :func:`abandoned` operation; its tally died with the request, so it says so."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        await save_label_operation(
+            session,
+            project,
+            row.id,
+            status='written',
+            params={**row.params, 'abandoned': True, 'finished_at': now_iso()},
+        )
+
+
+__all__ = [
+    'INLINE_MAX_STACKS',
+    'JOB_KIND',
+    'MERGE_KIND',
+    'abandoned',
+    'close_abandoned',
+    'merge',
+    'run_merge_job',
+]

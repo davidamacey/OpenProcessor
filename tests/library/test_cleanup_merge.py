@@ -112,6 +112,173 @@ def test_an_id_that_is_no_lineage_names_no_stack() -> None:
     assert merge._lineages([good.hex, 'nope', str(good)]) == [good]
 
 
+class _Ctx:
+    """The parts of a job context ``run_merge_job`` reads."""
+
+    def __init__(self, *, cancel_after: int | None = None) -> None:
+        self.resume_from: Any = None
+        self.op_id = str(uuid.uuid4())
+        self.params: dict[str, Any] = {'op_id': self.op_id, 'all': True}
+        self.project_id = uuid.uuid4()
+        self.pages = 0
+        self.cancel_after = cancel_after
+
+    async def checkpoint(self, value: Any) -> None:
+        self.pages += 1
+
+    async def progress(self, *args: Any) -> None:
+        return None
+
+    def cancelled(self) -> bool:
+        return self.cancel_after is not None and self.pages >= self.cancel_after
+
+
+def _job_world(monkeypatch: pytest.MonkeyPatch, walk: Any) -> list[tuple[uuid.UUID, Any]]:
+    import contextlib
+
+    closed: list[tuple[uuid.UUID, Any]] = []
+
+    @contextlib.asynccontextmanager
+    async def bound(ctx: Any) -> Any:
+        yield ctx.project_id
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def tx(session: Any, project: Any) -> Any:
+        yield
+
+    async def lists(session: Any, project: Any) -> Any:
+        return None
+
+    async def close(project: uuid.UUID, op_id: uuid.UUID, tally: Any) -> None:
+        closed.append((op_id, tally.to_json()))
+
+    monkeypatch.setattr(merge, 'bound_job_project', bound)
+    monkeypatch.setattr(merge, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(merge, 'project_tx', tx)
+    monkeypatch.setattr(merge, '_lists', lists)
+    monkeypatch.setattr(merge, '_walk', walk)
+    monkeypatch.setattr(merge, '_close', close)
+    return closed
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_merge_job_closes_its_operation_with_the_partial_tally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2)))
+        return False
+
+    closed = _job_world(monkeypatch, walk)
+    ctx = _Ctx()
+    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    assert out['complete'] is False
+    assert [(str(op), t['n_stacks'], t['n_trashed']) for op, t in closed] == [
+        (ctx.params['op_id'], 1, 1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_merge_job_closes_its_operation_with_the_partial_tally_and_still_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2), _m(3)))
+        msg = 'the database went away'
+        raise RuntimeError(msg)
+
+    closed = _job_world(monkeypatch, walk)
+    ctx = _Ctx()
+    with pytest.raises(RuntimeError, match='went away'):
+        await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    assert [(t['n_stacks'], t['n_trashed']) for _, t in closed] == [(1, 2)]
+
+
+@pytest.mark.asyncio
+async def test_a_merge_job_stopped_at_its_time_limit_closes_its_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def walk(project: Any, lists: Any, params: Any, tally: Any, **kw: Any) -> bool:
+        tally.merged(_plan(_m(1), _m(2)))
+        raise asyncio.CancelledError
+
+    closed = _job_world(monkeypatch, walk)
+    with pytest.raises(asyncio.CancelledError):
+        await merge.run_merge_job(_Ctx())  # type: ignore[arg-type]
+    assert [t['n_stacks'] for _, t in closed] == [1]
+
+
+def _op_row(**kw: Any) -> Any:
+    from src.db.repos.records import LabelOperationRow
+
+    base: dict[str, Any] = {
+        'id': uuid.uuid4(),
+        'project_id': uuid.uuid4(),
+        'kind': merge.MERGE_KIND,
+        'status': 'writing',
+        'params': {'all': True},
+        'member_count': 0,
+        'job_id': None,
+        'created_at': dt.datetime.now(dt.UTC) - merge.ABANDONED_AFTER - dt.timedelta(seconds=1),
+        'created_by': 'library',
+        'undone_at': None,
+    }
+    return LabelOperationRow(**{**base, **kw})
+
+
+def test_an_inline_merge_left_writing_past_its_deadline_is_abandoned_and_nothing_else_is() -> None:
+    now = dt.datetime.now(dt.UTC)
+    assert merge.abandoned(_op_row(), now)
+    assert not merge.abandoned(_op_row(created_at=now), now)
+    assert not merge.abandoned(_op_row(job_id=uuid.uuid4()), now)
+    assert not merge.abandoned(_op_row(status='written'), now)
+    assert not merge.abandoned(_op_row(kind='trash'), now)
+
+
+@pytest.mark.asyncio
+async def test_the_undo_of_an_abandoned_inline_merge_closes_it_and_runs_as_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+    from types import SimpleNamespace
+
+    row = _op_row()
+    closed: list[uuid.UUID] = []
+    started: list[dict[str, Any]] = []
+
+    async def operation(project: Any, op_id: str) -> Any:
+        return row
+
+    async def close_abandoned(project: Any, found: Any) -> None:
+        closed.append(found.id)
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield None
+
+    async def start(session: Any, kind: str, project: Any, **kw: Any) -> Any:
+        started.append(kw['params'])
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.uuid4()))
+
+    monkeypatch.setattr(operations, '_operation', operation)
+    monkeypatch.setattr(operations.cleanup_merge, 'close_abandoned', close_abandoned)
+    monkeypatch.setattr(operations, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(operations, 'start_job', start)
+    answer = await operations.undo_operation(row.project_id, str(row.id))
+    assert closed == [row.id]
+    assert started == [{'op_id': str(row.id), 'action': 'undo'}]
+    assert answer.job_id is not None
+
+
 # --- database tests (pending the wave run) --------------------------------------------------
 
 
@@ -231,3 +398,59 @@ async def test_a_stack_another_transaction_holds_is_skipped_as_locked(
     with psycopg.connect(world['pg'].conninfo('super')) as held:
         held.execute('SELECT id FROM near_dup_groups WHERE lineage_id = %s FOR UPDATE', (lineage,))
         await _skipped(world, lineage, 'locked')
+
+
+async def _cancelled_job(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, cancel_after: int
+) -> tuple[_Ctx, dict[str, Any]]:
+    """The merge job over every stack, one stack a page, cancelled after ``cancel_after`` pages."""
+    import contextlib
+
+    from src.db.session import async_session_factory, project_tx
+    from src.services.record.human import LIBRARY_WRITER, open_operation
+
+    @contextlib.asynccontextmanager
+    async def bound(ctx: Any) -> Any:
+        yield ctx.project_id
+
+    monkeypatch.setattr(merge, 'PAGE', 1)
+    monkeypatch.setattr(merge, 'bound_job_project', bound)
+    ctx = _Ctx(cancel_after=cancel_after)
+    ctx.project_id = world['project']
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        await open_operation(
+            session,
+            world['project'],
+            kind=merge.MERGE_KIND,
+            created_by=LIBRARY_WRITER,
+            params={'all': True},
+            op_id=uuid.UUID(ctx.op_id),
+        )
+    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    return ctx, out
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_merge_job_cancelled_after_its_first_page_can_be_undone(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = world['keys']
+    a, b = seed_run(world, [GROUP_A, GROUP_B])
+    for lineage, top in ((a, 1), (b, 4)):
+        _sql(
+            world['pg'],
+            "UPDATE near_dup_groups SET auto_top_key = %s, reason = 'near_copy' WHERE lineage_id = %s",
+            keys[top], lineage,
+        )  # fmt: skip
+    every = [keys[i] for i in (*GROUP_A, *GROUP_B)]
+    before = _state(world, every)
+    ctx, out = await _cancelled_job(world, monkeypatch, cancel_after=1)
+    assert (out['complete'], out['n_stacks']) == (False, 1)
+    assert sum(1 for r in _state(world, every) if r[3]) == 2
+    status = _sql(
+        world['pg'], 'SELECT status FROM label_operations WHERE id = %s', ctx.params['op_id']
+    )
+    assert status == [('written',)]
+    await operations.undo_operation(world['project'], ctx.op_id)
+    assert _state(world, every) == before
