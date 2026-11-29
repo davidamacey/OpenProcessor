@@ -17,7 +17,10 @@ are inserted (the primary key is the "acted once"), the claims are written by th
 operation of the run (kind ``automation_run``) is saved as written. A kill between chunks leaves every finished
 chunk whole, and the next run reads from the same cursor and acts on what is left. The cursor moves after the
 window is done. The undo is the gallery's claim walk of that operation; the ``automation_runs`` rows stay, so the
-rule never acts on those photos again.
+rule never acts on those photos again. An undo while the run goes on stops it first: each chunk after the first locks
+the operation's row before anything else and writes nothing once the undo has marked it ``undoing``, so the walk
+withdraws every chunk the run wrote and no chunk lands after it. The photos of the window the run had not reached
+are left alone by that action (the window counts as done, as for a run that ended and was undone).
 """
 
 from __future__ import annotations
@@ -37,7 +40,11 @@ from src.db.repos import (
 )
 from src.db.repos.entities import lock_entities
 from src.db.repos.photo_locks import lock_photos
-from src.db.repos.records import new_label_operation_id, save_label_operation
+from src.db.repos.records import (
+    lock_label_operation_status,
+    new_label_operation_id,
+    save_label_operation,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.automations import (
     LEDGER_KIND_OF_TRIGGER,
@@ -159,6 +166,18 @@ class _Chunk:
 
     op_id: uuid.UUID | None
     n: int = 0
+    stopped: bool = False
+    """A person undid the run while it went on: it writes no further chunk."""
+
+
+async def _still_running(session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID) -> bool:
+    """Whether the run's operation may take another chunk: its row, locked first (rank 1, the order of the undo,
+    which marks it ``undoing`` under the same lock), is not being undone or undone."""
+    return await lock_label_operation_status(session, project, op_id) not in (
+        None,
+        'undoing',
+        'undone',
+    )
 
 
 def _params(doc: config_repo.ConfigDoc, action: Action, target: _Target, n: int) -> dict[str, Any]:
@@ -244,6 +263,9 @@ async def _act_on_slice(
             elig.where, trigger=trigger, action=action.kind, entity_param=ENTITY_PARAM
         )
     async with async_session_factory()() as session, project_tx(session, project):
+        if run.op_id is not None and not await _still_running(session, project, run.op_id):
+            run.stopped = True
+            return target
         if target.entity_key is not None:
             await lock_entities(session, [target.entity_key])
         await lock_photos(session, first)
@@ -298,7 +320,7 @@ async def _run_action(
     target = await _target(project, action)
     run = _Chunk(None)
     for start in range(0, len(keys), CHUNK):
-        if cancelled():
+        if cancelled() or run.stopped:
             break
         target = await _act_on_slice(
             project, doc, trigger, action, target, elig, keys[start : start + CHUNK], run

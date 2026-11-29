@@ -51,6 +51,7 @@ from src.db.repos.records import (
     RecordNotFoundError,
     create_label_operation,
     get_label_operation,
+    lock_label_operation_status,
     new_label_operation_id,
     prune_label_operations,
     save_label_operation,
@@ -824,8 +825,11 @@ async def run_gallery_one(
 
 
 async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> str:
-    """Mark the operation ``undoing``; its kind."""
+    """Mark the operation ``undoing`` under its row lock; its kind. A rule's run that is still writing takes the
+    same lock before each chunk, so it either commits its chunk first (the walk then withdraws it) or reads
+    ``undoing`` and stops."""
     async with async_session_factory()() as session, project_tx(session, project):
+        await lock_label_operation_status(session, project, op_id)
         row = await get_label_operation(session, project, op_id)
         if row is None:
             msg = f'no label operation {op_id}'

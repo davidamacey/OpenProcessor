@@ -17,7 +17,9 @@ from src.db.repos.library_operations import count_library_operations, list_libra
 from src.db.repos.records import RecordNotFoundError, get_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.domain import people_words
+from src.domain.automation_words import undo_sentence as automation_undo_sentence
 from src.domain.library_operations import (
+    AUTOMATION_RUN,
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
     LIBRARY_IMPORT,
@@ -230,6 +232,8 @@ async def _undo_sentence(project: uuid.UUID, key: uuid.UUID, kind: str) -> str |
     since (read before the walk; the walk withdraws only the merge's claims, so those changes stay)."""
     if kind == cleanup_merge.MERGE_KIND:
         return await cleanup_merge.changed_after_sentence(project, key)
+    if kind == AUTOMATION_RUN:
+        return automation_undo_sentence((await _operation(project, str(key))).params)
     return None
 
 

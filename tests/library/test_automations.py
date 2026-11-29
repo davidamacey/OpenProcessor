@@ -125,6 +125,71 @@ async def test_a_confirmed_person_is_read_by_claim_and_the_cursor_is_the_last_cl
     assert (again.keys, again.next_after, library.rows_read) == ([], 12, 4)
 
 
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_an_undo_between_two_chunks_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit F1: once the undo has marked the run's operation ``undoing``, the next chunk writes nothing (the old
+    run wrote chunk 2 under the undone operation and set it ``written`` again)."""
+    from contextlib import asynccontextmanager
+
+    from src.domain.automations import Action
+
+    written: list[list[int]] = []
+    status = iter(['undoing'])
+
+    @asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield None
+
+    async def nothing(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def candidates(_s: Any, _sql: str, params: dict[str, Any]) -> list[int]:
+        return list(params['keys'])
+
+    async def record(_s: Any, _p: Any, **kw: Any) -> list[int]:
+        return list(kw['keys'])
+
+    async def claims(_s: Any, _p: Any, _a: Any, _e: Any, keys: list[int], _op: Any) -> None:
+        written.append(keys)
+
+    async def op_id(_s: Any) -> uuid.UUID:
+        return uuid.uuid4()
+
+    async def locked(*_a: Any) -> str:
+        return next(status)
+
+    monkeypatch.setattr(automation_run, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(automation_run, 'project_tx', tx)
+    monkeypatch.setattr(automation_run, 'lock_photos', nothing)
+    monkeypatch.setattr(automation_run, 'new_label_operation_id', op_id)
+    monkeypatch.setattr(automation_run, 'save_label_operation', nothing)
+    monkeypatch.setattr(automation_run, 'lock_label_operation_status', locked, raising=False)
+    monkeypatch.setattr(automation_run.human, 'open_operation', nothing)
+    monkeypatch.setattr(automation_run, '_claims', claims)
+    monkeypatch.setattr(repo, 'candidates', candidates)
+    monkeypatch.setattr(repo, 'record_runs', record)
+    doc = type('Doc', (), {'id': uuid.uuid4(), 'body': {'title': 'Receipts'}, 'revision': 1})()
+    n = await automation_run._run_action(
+        PROJECT,
+        doc,
+        'ingested',
+        Action('a1', 'set_favourite', None, None),
+        automation_run.Eligibility((), {}),
+        list(range(1, 2 * automation_run.CHUNK + 1)),
+        lambda: False,
+    )
+    assert [len(k) for k in written] == [automation_run.CHUNK]
+    assert n == automation_run.CHUNK
+
+
 def _automation_routes() -> list[Any]:
     return [r for r in curation_router.routes if '/library/automations' in getattr(r, 'path', '')]
 
@@ -570,3 +635,44 @@ def test_the_documents_list_save_delete_and_the_runs_of_a_rule(small: Any) -> No
     with pytest.raises(RequestRejectedError) as refused:
         asyncio.run(_save(small.project, _rule('ingested', _add(uuid.uuid4().hex))))
     assert refused.value.status_code == 422  # an album the library does not hold
+
+
+@db
+def test_an_undo_between_chunks_stops_the_run_and_undoes_every_chunk_it_wrote(
+    small: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit F1: the person undoes the run after its first chunk (4 photos here, so the undo runs inline); the second chunk is never written,
+    the first is withdrawn, the run is served as undone, and a second undo changes nothing."""
+    from src.services.library import operations
+
+    monkeypatch.setattr(automation_run, 'CHUNK', 4)
+    original = automation_run._act_on_slice
+    undone: list[Any] = []
+
+    async def then_undo(*args: Any) -> Any:
+        target = await original(*args)
+        run = args[-1]
+        if run.op_id is not None and not undone:
+            undone.append(await operations.undo_operation(small.project, str(run.op_id)))
+        return target
+
+    monkeypatch.setattr(automation_run, '_act_on_slice', then_undo)
+    saved = asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    [summary] = asyncio.run(_run(small.project))
+    assert summary.acted == 4
+    assert undone[0].n_media == 4
+    assert 'writes nothing more' in (undone[0].sentence or '')
+    sql = 'SELECT count(*) FROM photo_state WHERE favourite AND project_id = %s'
+    assert _count(small, sql, small.project) == 0
+    op = _count_text(
+        small,
+        "SELECT id::text FROM label_operations WHERE kind = 'automation_run' AND project_id = %s "
+        "AND status = 'undone' AND created_by = %s",
+        small.project,
+        f'rule:{saved.rule_id}',
+    )
+    again = asyncio.run(operations.undo_operation(small.project, op))
+    assert again.n_media == 0
+    monkeypatch.setattr(automation_run, '_act_on_slice', original)
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [0]
+    assert _count(small, sql, small.project) == 0

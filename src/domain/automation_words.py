@@ -81,3 +81,14 @@ def operation_sentence(params: Mapping[str, object]) -> str:
     title = params.get('rule_title')
     done = run_sentence(params)
     return f'Rule {title}: {done}' if isinstance(title, str) and title else f'Rule: {done}'
+
+
+def undo_sentence(params: Mapping[str, object]) -> str:
+    """The words of the undo of a run, true whether the run had ended or was still going (the undo stops it
+    before it withdraws what it wrote)."""
+    title = params.get('rule_title')
+    rule = f'rule {title}' if isinstance(title, str) and title else 'the rule'
+    return (
+        f'Undid this run of {rule}; it writes nothing more. The rule does not act on these photos again '
+        'and stays on for photos that reach it later; turn it off to stop it.'
+    )
