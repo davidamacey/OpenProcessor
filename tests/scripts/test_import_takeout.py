@@ -148,7 +148,11 @@ def test_an_empty_description_and_an_absent_flag_say_nothing() -> None:
         True,
         True,
     )
-    assert 'favourite' not in takeout.item_fields(_body(favorited=False))
+    stated_false = takeout.item_fields(_body(favorited=False, archived=False))
+    assert (stated_false['favourite'], stated_false['archived']) == (
+        False,
+        False,
+    )  # a decision, sent
 
 
 def test_a_field_the_note_does_not_list_is_never_read() -> None:

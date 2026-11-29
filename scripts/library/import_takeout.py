@@ -15,7 +15,7 @@ the same folder as the API container sees it (default: the same path). The folde
 API: mount it, or copy the export where the product's source folders are.
 
 What it reads (research note RN9c, docs/research/import_takeout_immich.md): ``photoTakenTime`` (never
-``creationTime``), ``geoDataExif`` then ``geoData``, ``description``, ``favorited``, ``archived``, ``trashed``
+``creationTime``), ``geoDataExif`` then ``geoData``, ``description``, ``favorited``, ``archived`` (when stated, true or false), ``trashed``
 and ``title`` (to pair), and an album folder's ``metadata.json`` title. Nothing else. A folder named like
 ``Photos from 2019`` is a year, not an album (pass ``--year-pattern`` for another language); ``Trash``,
 ``Bin`` and ``Locked Folder`` are skipped. Videos and the video half of a Live Photo are counted, not imported.
@@ -297,10 +297,11 @@ def item_fields(body: dict[str, Any]) -> dict[str, Any]:
     text = body.get('description')
     if isinstance(text, str) and text.strip():
         out['description'] = text.strip()[:5000]
-    if body.get('favorited') is True:
-        out['favourite'] = True
-    if body.get('archived') is True:
-        out['archived'] = True
+    for flag, name in (('favorited', 'favourite'), ('archived', 'archived')):
+        if isinstance(
+            body.get(flag), bool
+        ):  # absent is "not stated"; an explicit false is a decision
+            out[name] = body[flag]
     return out
 
 
