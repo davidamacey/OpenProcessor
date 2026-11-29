@@ -277,7 +277,7 @@ def test_entry_point_a_combined_change_that_switches_the_vlm_off_pairs_with_noth
         f'{SCOPED}/settings', json={'defaults': {'vlm': 'off', 'prompt_pack': 'mypack'}}
     )
     assert combined.status_code == 200, combined.text
-    assert vlm_api.active()['active'] == {'name': None, 'revision': None}
+    assert vlm_api.active()['active'] == {'name': None, 'revision': None, 'display_name': None}
 
 
 def test_entry_point_per_run_selection_only_warns_about_context(vlm_api) -> None:

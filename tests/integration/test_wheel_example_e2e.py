@@ -397,7 +397,11 @@ def test_wheel_example_end_to_end(
         assert made.status_code == 201, made.text
         act = client.post(f'{API}/{kind}/wheel_example/activate', json={'expected_active': None})
         assert act.status_code == 200, act.text
-        assert act.json()['active'] == {'name': 'wheel_example', 'revision': 1}
+        assert act.json()['active'] == {
+            'name': 'wheel_example',
+            'revision': 1,
+            'display_name': 'Wheel example',
+        }
     # a project calls no VLM until it activates one: opt in to the deployment's
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm.invalid:8000')
     on = client.post(f'{API}/vlm/endpoints/env/activate', json={'expected_active': None})
