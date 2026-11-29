@@ -26,7 +26,9 @@ COPY_POINTS = (
     'COPY geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) FROM STDIN'  # nosec B608  constants only
 )
 _DELETE_ALL = text('DELETE FROM geo_points')
-_VERSION = text('SELECT dataset_version FROM geo_points LIMIT 1')
+_VERSION = text('SELECT dataset_version FROM geo_points ORDER BY point_id LIMIT 1')
+"""By the primary key, not ``LIMIT 1`` over the heap: a reinstall leaves the old rows dead until autovacuum, and a
+sequential walk reads them all (about 350 MB) on every status call, job start and seed."""
 _WHICH = text('SELECT gers_id FROM geo_points WHERE gers_id = ANY(:ids)').bindparams(
     bindparam('ids', type_=ARRAY(UUID(as_uuid=True)))
 )
@@ -62,8 +64,9 @@ async def loaded_ids(session: AsyncSession, ids: Sequence[uuid.UUID]) -> set[uui
 
 
 async def estimated_rows(session: AsyncSession) -> int:
-    """The planner's row count of ``geo_points`` (replaced whole and analysed after the load: a count of
-    4 million rows is not made for a status page)."""
+    """The planner's row count of ``geo_points`` (a count of 4 million rows is not made for a status page). It
+    is the statistics of the last autovacuum analyse, so a freshly loaded set reads about 0 until that ran; the
+    application role may not ``ANALYZE`` a table it does not own."""
     return int((await session.execute(ESTIMATE)).scalar_one() or 0)
 
 

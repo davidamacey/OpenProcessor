@@ -416,3 +416,74 @@ def test_pl5_the_point_filter_and_the_point_list_read_photo_places_by_landmark(
     plan = _explain(conn, sql, {**built.params, 'place_limit': 201})
     assert 'ix_photo_places_point' in plan, plan
     assert 'Seq Scan on photo_places' not in plan, plan
+
+
+# --- stage-3 audit fixes (lane c9-fx5b) -------------------------------------------------------------------
+
+INSTALL_JOBS = 12
+OTHER_JOBS = 20_000
+
+
+@seeded('jobs')
+def _install_jobs(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The jobs of a deployment: a dozen installs of the points data set (no project, one a month), and per
+    project 20,000 jobs of another kind, so the install read must find its newest among a busy table."""
+    if base == 0:
+        conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, finished_at, '
+            'created_at) '
+            "SELECT NULL, 'library_points', 'library', 'completed', interval '1 hour', 'api', "
+            "now() - g * interval '30 days', now() - g * interval '30 days' "
+            'FROM generate_series(1, %(n)s) g',
+            {'n': INSTALL_JOBS},
+        )
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, finished_at, '
+        'created_at) '
+        "SELECT %(p)s, 'library_places', 'library', 'completed', interval '1 hour', 'system', "
+        "now() - g * interval '1 minute', now() - g * interval '1 minute' "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'n': OTHER_JOBS},
+    )
+
+
+def test_pl6_the_last_install_reads_the_newest_job_of_its_kind_by_index(planner) -> None:
+    """Statement PL6 (lane L-PL), as the application role: the newest ``library_points`` job of the
+    deployment (no project) walks ``ix_jobs_project_recent`` and holds no scan of ``jobs``."""
+    from src.db.repos import library_points
+
+    conn, _params = planner
+    plan = _explain(conn, str(library_points.LAST_INSTALL), {})
+    assert 'ix_jobs_project_recent' in plan, plan
+    assert 'Seq Scan on jobs' not in plan, plan
+
+
+def test_pl7_the_loaded_version_is_read_by_the_primary_key_not_by_a_heap_walk(
+    points_planner,
+) -> None:
+    """Statement PL7 (lane L-PL): the version read of every status call, job start and seed. ``LIMIT 1`` over
+    the heap walks the dead tuples a reinstall leaves (about 350 MB until autovacuum); the primary key does not."""
+    from src.db.repos import library_points
+
+    plan = _explain(points_planner, str(library_points._VERSION), {})
+    assert 'geo_points_pkey' in plan, plan
+    assert 'Seq Scan on geo_points' not in plan, plan
+
+
+def test_mp1_the_motion_photo_work_list_pages_photos_by_the_project_key_index(
+    library_planner,
+) -> None:
+    """Statement MP1 (lane L-MP): the extraction job's page of photos to look at, the work list the capture
+    walk shares, here for the ledger kind ``motion_photo`` (100 photos a page)."""
+    from src.db.repos import analysers
+
+    conn, project = library_planner
+    plan = explain(
+        conn,
+        _named(analysers._WORK_LIST),
+        {'kind': 'motion_photo', 'project': project, 'after': 0, 'analyser': 1, 'n': 100},
+        project=project,
+    )
+    assert 'ix_photos_project_photo' in plan, plan
+    for table in ('photos', 'analysis_ledger'):
+        assert f'Seq Scan on {table}' not in plan, plan
