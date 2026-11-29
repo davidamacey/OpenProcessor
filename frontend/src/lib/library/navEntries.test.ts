@@ -6,7 +6,12 @@ import {
   withoutClass,
   withStackTerms,
 } from '$lib/library/libraryUrl';
-import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
+import {
+  LIBRARY_NAV_GROUPS,
+  NAV_ENTRIES,
+  currentEntryId,
+  entryOf,
+} from '$lib/library/navEntries';
 
 describe('the library sidebar entries', () => {
   it('lists every gallery screen once, with a registered icon and a known group', () => {
@@ -133,5 +138,22 @@ describe('the library sidebar entries', () => {
     );
     expect(back.collapse_stacks).toBe(true);
     expect(back.quality).toBe('ok');
+  });
+});
+
+describe('the sidebar entry marked current', () => {
+  const CATCH_ALL = '/p/[project]/library/[...screen]';
+
+  it('marks nothing on an address no screen owns, not Photos', () => {
+    expect(currentEntryId('/library/nothing-here', CATCH_ALL)).toBe('');
+    expect(currentEntryId('/library/nothing-here', '/p/[project]/library/search')).toBe(
+      'photos',
+    );
+  });
+
+  it('keeps Photos for Photos, the viewer and every screen with an entry', () => {
+    expect(currentEntryId('/library', '/p/[project]/library')).toBe('photos');
+    expect(currentEntryId('/library/photo/abc', CATCH_ALL)).toBe('photos');
+    expect(currentEntryId('/library/places', CATCH_ALL)).toBe('places');
   });
 });
