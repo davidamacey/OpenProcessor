@@ -176,6 +176,13 @@ class TimeWish:
     offset_minutes: int | None
 
 
+def utc_wall(instant: dt.datetime) -> dt.datetime:
+    """``instant`` as a UTC wall clock with no zone: an aware time is converted, a naive one is taken as UTC."""
+    if instant.tzinfo is None:
+        return instant
+    return instant.astimezone(dt.UTC).replace(tzinfo=None)
+
+
 def _plausible_zone(minutes: float) -> bool:
     """``minutes`` is a whole time zone: a multiple of 15 minutes (a minute of slack) in the real range."""
     step = round(minutes / ZONE_STEP_MINUTES) * ZONE_STEP_MINUTES
@@ -191,7 +198,7 @@ def wanted_time(source: SourceValues, served: Served) -> TimeWish | bool | None:
         return _local_wish(source.taken_local, source.offset_minutes, served)
     if source.taken_utc is None:
         return None
-    naive = source.taken_utc.replace(tzinfo=None)
+    naive = utc_wall(source.taken_utc)
     offset = served.offset_minutes
     if offset is not None and served.taken_local is not None:
         return _local_wish(naive + dt.timedelta(minutes=offset), offset, served)
@@ -268,9 +275,9 @@ def plan_photo(
     kept: list[str] = []
     out: dict[str, Any] = {}
 
-    def settle(name: str, source_hash: str, wish: object, owner: Owner) -> bool:
+    def settle(name: str, source_hash: str, *, served_now: bool, owner: Owner) -> bool:
         """Apply the verdict of one field; ``True`` when it is to be written."""
-        found = verdict(stored.get(name), source_hash, served=wish is False, owner=owner)
+        found = verdict(stored.get(name), source_hash, served=served_now, owner=owner)
         if found is Verdict.WRITE:
             hashes[name] = source_hash
             written.append(name)
@@ -282,26 +289,32 @@ def plan_photo(
         return False
 
     time = wanted_time(source, served)
-    if time is not None and settle(TIME, _time_hash(source), time, owners.get(TIME, Owner.NONE)):
+    if time is not None and settle(
+        TIME, _time_hash(source), served_now=time is False, owner=owners.get(TIME, Owner.NONE)
+    ):
         out[TIME] = time
     place = wanted_place(source, served)
     if place is not None and settle(
-        PLACE, _place_hash(source), place, owners.get(PLACE, Owner.NONE)
+        PLACE, _place_hash(source), served_now=place is False, owner=owners.get(PLACE, Owner.NONE)
     ):
         out[PLACE] = (place[0], place[1], source.altitude_m) if isinstance(place, tuple) else None
     text = (source.description or '').strip() or None
-    if text is not None:
-        caption_wish: object = False if text == served.caption else text
-        if settle(CAPTION, value_hash(text), caption_wish, owners.get(CAPTION, Owner.NONE)):
-            out[CAPTION] = text
+    if text is not None and settle(
+        CAPTION,
+        value_hash(text),
+        served_now=text == served.caption,
+        owner=owners.get(CAPTION, Owner.NONE),
+    ):
+        out[CAPTION] = text
     for name, wanted, now in (
         (FAVOURITE, source.favourite, served.favourite),
         (ARCHIVED, source.archived, served.archived),
     ):
         if wanted is None:
             continue
-        flag_wish: object = False if wanted == now else wanted
-        if settle(name, value_hash(wanted), flag_wish, owners.get(name, Owner.NONE)):
+        if settle(
+            name, value_hash(wanted), served_now=wanted == now, owner=owners.get(name, Owner.NONE)
+        ):
             out[name] = wanted
     return FieldPlan(
         time=out.get(TIME),
@@ -319,7 +332,7 @@ def plan_photo(
 def _time_hash(source: SourceValues) -> str:
     if source.taken_local is not None:
         return value_hash(['local', source.taken_local.isoformat(), source.offset_minutes])
-    stamp = None if source.taken_utc is None else source.taken_utc.isoformat()
+    stamp = None if source.taken_utc is None else utc_wall(source.taken_utc).isoformat()
     return value_hash(['utc', stamp])
 
 

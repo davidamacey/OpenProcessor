@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bring a Google Photos Takeout into a library: the dates, albums, favourites, descriptions and places.
 
-Runs outside the product (Google's format changes), against the product's own routes: each photo goes in
-through ``POST /ingest/image``, then the details go in batches to ``POST .../library/imports/takeout/batch``.
+Runs outside the product (Google's format changes), against the product's own routes: the photos go in
+through ``POST /ingest/upload`` (bytes, in batches, from any machine), then the details go in batches to
+``POST .../library/imports/takeout/batch``.
 Running it again changes nothing; a field you changed in the product since is kept.
 
     python -m scripts.library.import_takeout --project holiday --folder /data/takeout/Takeout
@@ -10,12 +11,12 @@ Running it again changes nothing; a field you changed in the product since is ke
         --unpack-to /data/takeout-unpacked          # several archives, unpacked into one tree first
     python -m scripts.library.import_takeout --project holiday --folder ... --dry-run   # pair and report only
 
-``--folder`` is the unpacked export (``Takeout`` or the ``Google Photos`` folder inside it). ``--api-folder`` is
-the same folder as the API container sees it (default: the same path). The folder must be readable by the
-API: mount it, or copy the export where the product's source folders are.
+``--folder`` is the unpacked export (``Takeout`` or the ``Google Photos`` folder inside it); the script reads the
+files and uploads them, so the folder need not be visible to the API. A photo that sits in several album folders
+is read once and uploaded once.
 
 What it reads (research note RN9c, docs/research/import_takeout_immich.md): ``photoTakenTime`` (never
-``creationTime``), ``geoDataExif`` then ``geoData``, ``description``, ``favorited``, ``archived``, ``trashed``
+``creationTime``), ``geoDataExif`` then ``geoData``, ``description``, ``favorited``, ``archived`` (when stated, true or false), ``trashed``
 and ``title`` (to pair), and an album folder's ``metadata.json`` title. Nothing else. A folder named like
 ``Photos from 2019`` is a year, not an album (pass ``--year-pattern`` for another language); ``Trash``,
 ``Bin`` and ``Locked Folder`` are skipped. Videos and the video half of a Live Photo are counted, not imported.
@@ -29,6 +30,7 @@ import argparse
 import datetime as dt
 import json
 import re
+import shutil
 import sys
 import zipfile
 from dataclasses import dataclass, field
@@ -44,13 +46,12 @@ import contextlib
 
 from scripts.bench._eval_api import HttpApi
 from scripts.library import _import_common as common, _takeout_pairing as pairing
+from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
-
-    from scripts.bench._eval_api import Api
 
 SOURCE = 'takeout'
 INGEST_SOURCE = 'takeout-import'
@@ -61,11 +62,10 @@ PLAIN_FOLDERS = frozenset({'Archive'})
 VIDEO_EXTENSIONS = frozenset({'.mp4', '.mov', '.m4v', '.avi', '.mkv', '.3gp', '.webm', '.mpg'})
 ALBUM_FILE = 'metadata.json'
 ARCHIVE_NAME = re.compile(r'^(?P<stem>takeout-\d{8}T\d{6}Z)-(?P<n>\d{3})\.zip$')
+DEFAULT_MAX_UNPACKED_BYTES = 2 * 10**12
+"""The most an export may unpack to unless ``--max-unpacked-gb`` says otherwise (decimal, 2 TB)."""
 MAX_JSON_BYTES = 1_000_000
 """A metadata file is a few hundred bytes; a bigger one is not read."""
-EXIT_FAILED = 1
-EXIT_BAD_OPTION = 2
-EXIT_PRECONDITION = 3
 
 
 @dataclass
@@ -76,6 +76,7 @@ class Copy:
     folder: str
     album: str | None
     """The album folder's name, or ``None`` for a year or plain folder."""
+    path: Path | None = None
     sidecar: dict[str, Any] | None = None
     rule: str | None = None
     image_id: str | None = None
@@ -92,12 +93,40 @@ class Photo:
 # --- the archives -------------------------------------------------------------------------------
 
 
-def unpack_archives(zips: Path, dest: Path) -> list[str]:
+def _check_archives(found: list[Path], root: Path) -> tuple[int, list[str]]:
+    """Read every member of every archive without extracting: the bytes they hold, and what is wrong
+    (an archive that is no zip, a member that would land outside ``root``)."""
+    total = 0
+    for archive in found:
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                members = bundle.infolist()
+        except (zipfile.BadZipFile, OSError) as exc:
+            return total, [f'{archive.name}: not a readable zip archive ({exc})']
+        for member in members:
+            if not (root / member.filename).resolve().is_relative_to(root):
+                return total, [f'{archive.name}: {member.filename} would leave the folder']
+            total += member.file_size
+    return total, []
+
+
+def _free_bytes(dest: Path) -> int:
+    probe = dest
+    while not probe.exists():
+        probe = probe.parent
+    return shutil.disk_usage(probe).free
+
+
+def unpack_archives(
+    zips: Path, dest: Path, max_bytes: int = DEFAULT_MAX_UNPACKED_BYTES
+) -> list[str]:
     """Unpack every archive of one Takeout export into ``dest`` (a new, empty folder); the problems found.
 
     An export is split over ``takeout-<time>-001.zip``, ``-002``, ...: the numbers must run from 001 with no
-    gap, else an archive is missing and nothing is unpacked. A member that would land outside ``dest`` is
-    refused (zip slip)."""
+    gap, else an archive is missing and nothing is unpacked. Every member of every archive is checked before
+    the first is extracted: a member that would land outside ``dest`` (zip slip) or an archive that is no zip
+    refuses the whole export, and so does a total uncompressed size over ``max_bytes`` or over the free disk
+    (Python ``zipfile``, "Decompression pitfalls")."""
     found = sorted(p for p in zips.iterdir() if ARCHIVE_NAME.match(p.name))
     if not found:
         return [f'no takeout-<time>-NNN.zip archive in {zips}']
@@ -109,14 +138,20 @@ def unpack_archives(zips: Path, dest: Path) -> list[str]:
         return [f'an archive is missing: found numbers {numbers}, expected 1 to {len(numbers)}']
     if dest.exists() and any(dest.iterdir()):
         return [f'{dest} is not empty: unpack into a new folder']
-    dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
+    total, problems = _check_archives(found, root)
+    if problems:
+        return problems
+    if total > max_bytes:
+        return [
+            f'the export unpacks to {total:,} bytes, over the cap of {max_bytes:,} (--max-unpacked-gb)'
+        ]
+    free = _free_bytes(root)
+    if total > free:
+        return [f'the export unpacks to {total:,} bytes and {root} has {free:,} bytes free']
+    dest.mkdir(parents=True, exist_ok=True)
     for archive in found:
         with zipfile.ZipFile(archive) as bundle:
-            for member in bundle.infolist():
-                target = (root / member.filename).resolve()
-                if not target.is_relative_to(root):
-                    return [f'{archive.name}: {member.filename} would leave the folder']
             bundle.extractall(root)
     return []
 
@@ -262,10 +297,11 @@ def item_fields(body: dict[str, Any]) -> dict[str, Any]:
     text = body.get('description')
     if isinstance(text, str) and text.strip():
         out['description'] = text.strip()[:5000]
-    if body.get('favorited') is True:
-        out['favourite'] = True
-    if body.get('archived') is True:
-        out['archived'] = True
+    for flag, name in (('favorited', 'favourite'), ('archived', 'archived')):
+        if isinstance(
+            body.get(flag), bool
+        ):  # absent is "not stated"; an explicit false is a decision
+            out[name] = body[flag]
     return out
 
 
@@ -303,17 +339,10 @@ def build_items(
 
 
 def collect(
-    api: Api | None,
-    root: Path,
-    base: Path,
-    api_folder: Path,
-    year: re.Pattern[str],
-    report: common.Report,
+    api: common.ImportApi | None, root: Path, year: re.Pattern[str], report: common.Report
 ) -> tuple[dict[str, Photo], dict[str, str]]:
-    """Pair every file, ingest it (unless ``api`` is None: a dry run) and group the copies by content.
-
-    ``base`` is the folder the person named and ``api_folder`` the same folder as the API sees it."""
-    photos: dict[str, Photo] = {}
+    """Pair every file, upload them (unless ``api`` is None: a dry run) and group the copies by content."""
+    copies: list[Copy] = []
     albums: dict[str, str] = {}
     for folder, album, medias, jsons in walk(root, year, report):
         if album is not None:
@@ -322,19 +351,31 @@ def collect(
         for media in medias:
             body, rule = answers[media]
             report.count('photo files')
-            copy = Copy(
-                f'{folder.name}/{media}', folder.name, folder.name if album else None, body, rule
+            copies.append(
+                Copy(
+                    f'{folder.name}/{media}',
+                    folder.name,
+                    folder.name if album else None,
+                    folder / media,
+                    body,
+                    rule,
+                )
             )
-            if api is None:
-                photos.setdefault(copy.relpath, Photo(copy.relpath)).copies.append(copy)
-                continue
-            where = str(api_folder / (folder / media).relative_to(base))
-            image_id, why = common.ingest_file(api, where, INGEST_SOURCE)
-            if image_id is None:
-                report.count('ingest failed')
-                report.note('ingest failed', f'{copy.relpath}: {why}')
-                continue
-            photos.setdefault(image_id, Photo(image_id)).copies.append(copy)
+    photos: dict[str, Photo] = {}
+    outcomes = (
+        {}
+        if api is None
+        else common.ingest_files(
+            api, [(c.relpath, c.path) for c in copies if c.path], INGEST_SOURCE
+        )
+    )
+    for copy in copies:
+        image_id, why = outcomes.get(copy.relpath, (copy.relpath, None))
+        if image_id is None:
+            report.count('ingest failed')
+            report.note('ingest failed', f'{copy.relpath}: {why}')
+            continue
+        photos.setdefault(image_id, Photo(image_id)).copies.append(copy)
     report.count('photos (distinct content)', len(photos))
     return photos, albums
 
@@ -345,7 +386,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument('--folder', type=Path, help='the unpacked Takeout folder')
     parser.add_argument('--zips', type=Path, help='a folder of takeout-<time>-NNN.zip archives')
     parser.add_argument('--unpack-to', type=Path, help='a new, empty folder for --zips')
-    parser.add_argument('--api-folder', type=Path, help='the same folder as the API sees it')
+    parser.add_argument(
+        '--max-unpacked-gb',
+        type=float,
+        default=DEFAULT_MAX_UNPACKED_BYTES / 10**9,
+        help='the most --zips may unpack to',
+    )
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
     parser.add_argument(
         '--year-pattern', default=DEFAULT_YEAR_PATTERN, help='folders that are years, not albums'
@@ -359,7 +405,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def run(
-    argv: list[str] | None = None, *, api_factory: Callable[[str, str, float], Api] | None = None
+    argv: list[str] | None = None,
+    *,
+    api_factory: Callable[[str, str, float], common.ImportApi] | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     report = common.Report()
@@ -367,7 +415,7 @@ def run(
     if args.zips is not None:
         if args.unpack_to is None:
             return common.fail('--zips needs --unpack-to', EXIT_BAD_OPTION)
-        problems = unpack_archives(args.zips, args.unpack_to)
+        problems = unpack_archives(args.zips, args.unpack_to, int(args.max_unpacked_gb * 10**9))
         if problems:
             return common.fail('\n'.join(problems), EXIT_PRECONDITION)
         folder = args.unpack_to
@@ -383,11 +431,14 @@ def run(
             'Takeout holds several folders and none is Google Photos: pass --folder it',
             EXIT_PRECONDITION,
         )
-    api: Api | None = None
+    api: common.ImportApi | None = None
     if not args.dry_run:
         make = api_factory or HttpApi
         api = make(args.api_base, args.project, args.timeout)
-    photos, albums = collect(api, root, folder, args.api_folder or folder, year, report)
+    try:
+        photos, albums = collect(api, root, year, report)
+    except common.UploadError as exc:
+        return common.fail(str(exc), EXIT_PRECONDITION)
     items = build_items(photos, albums, report)
     sent = True
     if api is not None:

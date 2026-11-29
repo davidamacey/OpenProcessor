@@ -91,6 +91,12 @@ class HttpApi:
     def post(self, path: str, body: dict[str, Any]) -> Any:
         return self._send('POST', path, json=body)
 
+    def post_form(
+        self, path: str, data: dict[str, str], files: list[tuple[str, tuple[str, bytes]]]
+    ) -> Any:
+        """A multipart form: ``data`` fields and ``files`` as ``(field, (file name, bytes))``."""
+        return self._send('POST', path, data=data, files=files)
+
     def put(self, path: str, body: dict[str, Any]) -> Any:
         return self._send('PUT', path, json=body)
 

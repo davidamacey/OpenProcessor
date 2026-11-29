@@ -3,20 +3,22 @@ and a whole run over the EK9 Takeout set against a recorded product (no server, 
 
 from __future__ import annotations
 
+import collections
 import datetime as dt
-import hashlib
 import json
 import zipfile
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 
 from scripts.bench import _eval_sets_ch9 as sets, _eval_sets_import as imp
-from scripts.bench._eval_api import HttpApi
 from scripts.library import _takeout_pairing as pairing, import_takeout as takeout
+from tests.scripts._import_product import Product
 from tests.scripts.test_completeness_eval import SRC
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _pair(
@@ -147,7 +149,11 @@ def test_an_empty_description_and_an_absent_flag_say_nothing() -> None:
         True,
         True,
     )
-    assert 'favourite' not in takeout.item_fields(_body(favorited=False))
+    stated_false = takeout.item_fields(_body(favorited=False, archived=False))
+    assert (stated_false['favourite'], stated_false['archived']) == (
+        False,
+        False,
+    )  # a decision, sent
 
 
 def test_a_field_the_note_does_not_list_is_never_read() -> None:
@@ -204,42 +210,48 @@ def test_a_member_that_would_leave_the_folder_is_refused(tmp_path: Path) -> None
     assert not (tmp_path / 'escape.txt').exists()
 
 
+def test_a_bad_member_in_a_later_archive_stops_everything_before_any_archive_is_unpacked(
+    tmp_path: Path,
+) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'Takeout/a/1.jpg': b'1'})
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-002.zip', {'../escape.txt': b'x'})
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert problems
+    assert 'leave the folder' in problems[0]
+    assert not (tmp_path / 'out').exists()  # the first archive was not unpacked either
+
+
+def test_an_export_bigger_than_the_cap_is_refused_before_unpacking(tmp_path: Path) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'x' * 600})
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-002.zip', {'b': b'x' * 600})
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out', max_bytes=1000)
+    assert problems
+    assert '1,200 bytes' in problems[0]
+    assert not (tmp_path / 'out').exists()
+    assert takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out', max_bytes=1200) == []
+
+
+def test_an_export_bigger_than_the_free_disk_is_refused_before_unpacking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'x' * 600})
+    usage = collections.namedtuple('usage', 'total used free')
+    monkeypatch.setattr(takeout.shutil, 'disk_usage', lambda _p: usage(10_000, 9_700, 300))
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert problems
+    assert 'free' in problems[0]
+    assert not (tmp_path / 'out').exists()
+
+
+def test_an_archive_that_is_not_a_zip_is_named_and_nothing_is_unpacked(tmp_path: Path) -> None:
+    _zip(tmp_path / 'z', 'takeout-20241128T101010Z-001.zip', {'a': b'1'})
+    (tmp_path / 'z' / 'takeout-20241128T101010Z-002.zip').write_bytes(b'not a zip')
+    problems = takeout.unpack_archives(tmp_path / 'z', tmp_path / 'out')
+    assert 'takeout-20241128T101010Z-002.zip' in problems[0]
+    assert not (tmp_path / 'out').exists()
+
+
 # ------------------------------------------------------------------ a whole run over the EK9 set
-
-
-class Product:
-    """The two routes the script calls, recorded: ingest answers a content id and ``duplicate`` for equal bytes."""
-
-    def __init__(self) -> None:
-        self.ids: dict[str, str] = {}
-        self.batches: list[list[dict[str, Any]]] = []
-        self.ingested = 0
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        if request.url.path.endswith('/ingest/image'):
-            digest = hashlib.sha256(Path(body['path']).read_bytes()).hexdigest()[:32]
-            status = 'duplicate' if digest in self.ids else 'success'
-            self.ids.setdefault(digest, digest)
-            self.ingested += 1
-            return httpx.Response(200, json={'status': status, 'image_id': digest})
-        assert request.url.path.endswith('/library/imports/takeout/batch')
-        assert len(body['items']) <= 500
-        self.batches.append(body['items'])
-        return httpx.Response(
-            200,
-            json={
-                'written': len(body['items']),
-                'unchanged': 0,
-                'kept_person_change': 0,
-                'refused': 0,
-                'no_zone': 0,
-                'refusals': [],
-            },
-        )
-
-    def factory(self, base: str, project: str, timeout: float) -> HttpApi:
-        return HttpApi(base, project, timeout, transport=httpx.MockTransport(self.handler))
 
 
 @pytest.fixture(scope='module')
@@ -254,7 +266,7 @@ def test_the_set_comes_in_with_the_times_albums_favourites_descriptions_and_plac
     ek9: tuple[Path, dict[str, Any]], tmp_path: Path
 ) -> None:
     folder, truth = ek9
-    product = Product()
+    product = Product('takeout')
     report = tmp_path / 'report.json'
     code = takeout.run(
         ['--project', 'holiday', '--folder', str(folder), '--report', str(report)],
@@ -284,6 +296,8 @@ def test_the_set_comes_in_with_the_times_albums_favourites_descriptions_and_plac
     counts = json.loads(report.read_text())['counts']
     assert counts['photos (distinct content)'] == 600
     assert counts['photo files'] > 600  # the copies in album folders
+    assert len(product.ingested) == 600  # a copy in an album folder is not uploaded again
+    assert max(len(call) for call in product.uploads) <= product.max_images
     assert not counts.get('ingest failed')
 
 
@@ -291,7 +305,7 @@ def test_a_second_run_sends_the_same_details_so_the_product_can_find_nothing_to_
     ek9: tuple[Path, dict[str, Any]],
 ) -> None:
     folder, _truth = ek9
-    first, second = Product(), Product()
+    first, second = Product('takeout'), Product('takeout')
     args = ['--project', 'holiday', '--folder', str(folder)]
     assert takeout.run(args, api_factory=first.factory) == 0
     assert takeout.run(args, api_factory=second.factory) == 0
@@ -305,7 +319,7 @@ def test_an_unpaired_photo_is_still_ingested_and_listed(tmp_path: Path) -> None:
     (root / 'Photos from 2019' / 'p0000.jpg.supplemental-metadata.json').write_text(
         json.dumps(_body(favorited=True))
     )
-    product = Product()
+    product = Product('takeout')
     report = tmp_path / 'r.json'
     code = takeout.run(
         ['--project', 'p', '--folder', str(tmp_path / 'Takeout'), '--report', str(report)],
@@ -329,7 +343,7 @@ def test_a_trashed_photo_and_the_trash_folder_are_not_imported(tmp_path: Path) -
     jpegs(root / 'Photos from 2019', 1)
     jpegs(root / 'Trash', 1, prefix='t')
     (root / 'Photos from 2019' / 'p0000.jpg.json').write_text(json.dumps(_body(trashed=True)))
-    product = Product()
+    product = Product('takeout')
     assert (
         takeout.run(
             ['--project', 'p', '--folder', str(tmp_path / 'Takeout')], api_factory=product.factory
@@ -337,19 +351,31 @@ def test_a_trashed_photo_and_the_trash_folder_are_not_imported(tmp_path: Path) -
         == 0
     )
     assert not [i for b in product.batches for i in b if 'image_id' in i]
-    assert product.ingested == 1  # the photo is ingested, the trash folder is never read
+    assert len(product.ingested) == 1  # the photo is ingested, the trash folder is never read
+
+
+def test_a_product_that_takes_no_uploads_stops_the_run_with_exit_3(tmp_path: Path) -> None:
+    root = tmp_path / 'Takeout' / 'Google Photos' / 'Photos from 2019'
+    root.mkdir(parents=True)
+    jpegs(root, 1)
+    product = Product('takeout', max_images=0)
+    code = takeout.run(
+        ['--project', 'p', '--folder', str(tmp_path / 'Takeout')], api_factory=product.factory
+    )
+    assert code == takeout.EXIT_PRECONDITION
+    assert product.batches == []
 
 
 def test_a_dry_run_ingests_and_sends_nothing(ek9: tuple[Path, dict[str, Any]]) -> None:
     folder, _truth = ek9
-    product = Product()
+    product = Product('takeout')
     assert (
         takeout.run(
             ['--project', 'p', '--folder', str(folder), '--dry-run'], api_factory=product.factory
         )
         == 0
     )
-    assert (product.ingested, product.batches) == (0, [])
+    assert (product.ingested, product.batches) == ([], [])
 
 
 def test_a_batch_call_that_fails_stops_the_run_with_exit_1(tmp_path: Path) -> None:
@@ -357,16 +383,12 @@ def test_a_batch_call_that_fails_stops_the_run_with_exit_1(tmp_path: Path) -> No
     root.mkdir(parents=True)
     jpegs(root, 1)
 
-    def factory(base: str, project: str, timeout: float) -> HttpApi:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path.endswith('/ingest/image'):
-                return httpx.Response(200, json={'status': 'success', 'image_id': 'a' * 32})
-            return httpx.Response(500)
-
-        return HttpApi(base, project, timeout, transport=httpx.MockTransport(handler))
-
+    product = Product('takeout')
+    product.fail_batches = True
     assert (
-        takeout.run(['--project', 'p', '--folder', str(tmp_path / 'Takeout')], api_factory=factory)
+        takeout.run(
+            ['--project', 'p', '--folder', str(tmp_path / 'Takeout')], api_factory=product.factory
+        )
         == takeout.EXIT_FAILED
     )
 
