@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import sys
 from typing import TYPE_CHECKING, Any
@@ -551,3 +552,129 @@ def test_the_expected_files_cover_every_question_once() -> None:
         questions = sc.load(ask.SETS / f'questions_{name}.jsonl')
         want = sc.load(ask.SETS / f'questions_expected_{name}.jsonl')
         assert [q['id'] for q in questions] == [w['id'] for w in want]
+
+
+# ---------------------------------------------------------------- arm B of run RQ1 (sentences, the product's path today)
+
+
+def arm_b_record(text: str, vocab: dict[str, Any], ix: sp.Index) -> dict[str, Any]:
+    return ask.build_arm_b_record({'id': 'S1', 'text': text}, vocab, ix, use_dateparser=False)
+
+
+def test_arm_b_sends_the_sentence_as_typed_with_the_product_system_line_only(
+    vocab: dict[str, Any], ix: sp.Index
+) -> None:
+    rec = arm_b_record('Anna in Rome last summer', vocab, ix)
+    system, user = rec['messages']
+    assert user == {'role': 'user', 'content': 'Anna in Rome last summer'}
+    assert rec['placeholders'] == {}
+    assert rec['arm'] == 'B'
+    assert rec['response_format'] == {'type': 'json_object'}
+    assert system['content'] == ask._repository().rule_system(dt.date(2026, 7, 15))
+    assert '- person (' not in system['content']
+    assert '[person 1]' not in system['content']
+
+
+def test_build_sentences_writes_the_sentence_set_as_arm_b_requests(tmp_path: Path) -> None:
+    out = tmp_path / 'b.jsonl'
+    argv = ['build', '--sentences', '--set', 'tune', '--limit', '2', '--no-dateparser']
+    assert ask.main([*argv, '--out', str(out)]) == 0
+    rows = [json.loads(line) for line in out.read_text(encoding='utf-8').splitlines()]
+    assert [r['id'] for r in rows] == ['S001', 'S002']
+    assert rows[0]['messages'][1]['content'] == 'pizza in Italy 2019'
+    assert {r['arm'] for r in rows} == {'B'}
+
+
+def write_arm_b(tmp_path: Path, replies: dict[str, Any]) -> tuple[Path, Path]:
+    reqs, reps = tmp_path / 'req.jsonl', tmp_path / 'rep.jsonl'
+    ask.main(
+        [
+            'build',
+            '--sentences',
+            '--set',
+            'tune',
+            '--limit',
+            '3',
+            '--no-dateparser',
+            '--out',
+            str(reqs),
+        ]
+    )
+    reps.write_text(
+        ''.join(
+            json.dumps({'id': i, 'form': 'json_object', 'content': c, 'error': None}) + '\n'
+            for i, c in replies.items()
+        ),
+        encoding='utf-8',
+    )
+    return reqs, reps
+
+
+def test_arm_b_scores_the_model_chips_alone_in_rq1_terms(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # S001 "pizza in Italy 2019": expected keyword pizza, place country:IT, date 2019
+    right_part = reply(
+        rule(cond('keyword', 'contains_all', ['pizza']), cond('year', 'in', ['2019']))
+    )
+    reqs, reps = write_arm_b(
+        tmp_path, {'S001': right_part, 'S002': '{"rule": null}', 'S003': 'not json'}
+    )
+    out = tmp_path / 's.json'
+    assert (
+        sc.main(
+            [
+                'sentences',
+                '--set',
+                'tune',
+                '--requests',
+                str(reqs),
+                '--replies',
+                str(reps),
+                '--out',
+                str(out),
+            ]
+        )
+        == 0
+    )
+    summary = json.loads(out.read_text(encoding='utf-8'))['summary']
+    assert summary['arm'] == 'B'
+    assert summary['n'] == 3
+    assert summary['fully_right'] == 0
+    assert summary['wilson95'][0] == 0.0
+    kinds = summary['per_kind']
+    assert kinds['keyword']['tp'] == 1
+    assert kinds['date']['tp'] == 1
+    assert kinds['place']['recall'] == 0.0
+    assert kinds['person']['recall'] == 0.0
+    assert summary['empty'] == 1
+    assert summary['refused_by_reason'] == {'not_json_object': 1}
+    assert capsys.readouterr().out.startswith('{')
+
+
+def test_arm_b_accepts_what_the_product_accepts_and_counts_what_grounding_would_refuse(
+    tmp_path: Path,
+) -> None:
+    # the product's check (validate only) takes year 1999 that the sentence never names
+    wrong = reply(rule(cond('keyword', 'contains_all', ['pizza']), cond('year', 'in', ['1999'])))
+    person = reply(rule(cond('person', 'contains_all', ['Anna'])))
+    reqs, reps = write_arm_b(tmp_path, {'S001': wrong, 'S002': person, 'S003': '{"rule": null}'})
+    out = tmp_path / 's.json'
+    sc.main(
+        [
+            'sentences',
+            '--set',
+            'tune',
+            '--requests',
+            str(reqs),
+            '--replies',
+            str(reps),
+            '--out',
+            str(out),
+        ]
+    )
+    summary = json.loads(out.read_text(encoding='utf-8'))['summary']
+    assert summary['refused_by_reason'] == {'invalid': 1}
+    assert summary['would_be_refused_by_grounding'] == 1
+    rows = json.loads(out.read_text(encoding='utf-8'))['rows']
+    assert rows[0]['invented']

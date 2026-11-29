@@ -189,11 +189,13 @@ def rule_schema() -> dict[str, Any]:
     return create_model('Reply', rule=(LibraryRule | None, ...)).model_json_schema()
 
 
-def usable_fields() -> dict[str, Any]:
-    """The served rule fields a question reply may use, by name."""
+def usable_fields(*, arm_b: bool = False) -> dict[str, Any]:
+    """The served rule fields a reply may use, by name: the product's ``RULE_FIELDS``, and for a question
+    the person and place fields beside them (arm B of RQ1 is the product's path as it is)."""
     fp = _repository()
     served = fp.rule_fields()
-    return {name: served[name] for name in (*fp.RULE_FIELDS, *EXTRA_FIELDS) if name in served}
+    names = fp.RULE_FIELDS if arm_b else (*fp.RULE_FIELDS, *EXTRA_FIELDS)
+    return {name: served[name] for name in names if name in served}
 
 
 def system_prompt(today: dt.date, placeholders: dict[str, dict[str, str]]) -> str:
@@ -248,6 +250,31 @@ def build_record(
             {'role': 'user', 'content': masked},
         ],
         'response_format': response_format(form),
+    }
+
+
+def build_arm_b_record(
+    item: dict[str, Any], vocab: dict[str, Any], ix: sp.Index, *, use_dateparser: bool
+) -> dict[str, Any]:
+    """One sentence as the product's rule path sends it today: ``rule_system`` and the words as typed,
+    ``response_format: json_object``, no placeholder and no extra field. The parser's date ranges ride along
+    only so the scorer can count what grounding would refuse."""
+    parsed = sp.parse(item['text'], ix, use_dateparser=use_dateparser)
+    today = dt.date.fromisoformat(vocab['library_day'])
+    return {
+        'id': item['id'],
+        'form': 'json_object',
+        'arm': 'B',
+        'question': item['text'],
+        'masked': item['text'],
+        'placeholders': {},
+        'parser': {'chips': parsed['chips'], 'words': parsed['words']},
+        'date_ranges': [c['value'].split('..') for c in parsed['chips'] if c['kind'] == 'date'],
+        'messages': [
+            {'role': 'system', 'content': _repository().rule_system(today)},
+            {'role': 'user', 'content': item['text']},
+        ],
+        'response_format': response_format('json_object'),
     }
 
 
@@ -429,16 +456,20 @@ def load_requests(path: Path) -> list[dict[str, Any]]:
 def build(args: argparse.Namespace) -> int:
     vocab = json.loads((SETS / 'vocabulary.json').read_text(encoding='utf-8'))
     ix = sp.build_index(vocab)
+    source = 'sentences' if args.sentences else 'questions'
     items = [
         json.loads(line)
-        for line in (SETS / f'questions_{args.set}.jsonl').read_text(encoding='utf-8').splitlines()
+        for line in (SETS / f'{source}_{args.set}.jsonl').read_text(encoding='utf-8').splitlines()
         if line
     ]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open('w', encoding='utf-8') as sink:
         for item in items[: args.limit]:
-            rec = build_record(item, vocab, ix, form=args.form, use_dateparser=args.dateparser)
+            if args.sentences:
+                rec = build_arm_b_record(item, vocab, ix, use_dateparser=args.dateparser)
+            else:
+                rec = build_record(item, vocab, ix, form=args.form, use_dateparser=args.dateparser)
             sink.write(json.dumps({**rec, 'set': args.set}, ensure_ascii=False) + '\n')
     return 0
 
@@ -481,7 +512,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build', help='write the requests of a question set (no model needed)')
     b.add_argument('--set', required=True, choices=['tune', 'heldout'])
-    b.add_argument('--form', required=True, choices=FORMS)
+    b.add_argument('--form', default='json_object', choices=FORMS)
+    b.add_argument(
+        '--sentences',
+        action='store_true',
+        help="arm B of RQ1: the sentence set as the product's rule path sends it (json_object, no placeholders)",
+    )
     b.add_argument('--limit', type=int, default=100)
     b.add_argument('--dateparser', action=argparse.BooleanOptionalAction, default=True)
     b.add_argument('--out', required=True)

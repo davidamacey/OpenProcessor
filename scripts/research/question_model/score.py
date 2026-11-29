@@ -23,7 +23,7 @@ from typing import Any
 from scripts.research.photo_quality.score import paired_bootstrap
 from scripts.research.question_model import ask, ground
 from scripts.research.sentence_parser.parse import fold
-from scripts.research.sentence_parser.score import chip_key, wilson
+from scripts.research.sentence_parser.score import chip_key, per_kind, wilson
 
 
 SEED = 10
@@ -52,8 +52,11 @@ def keys(chips: list[dict[str, Any]]) -> Counter[str]:
 # ---------------------------------------------------------------- reading a reply
 
 
-def check_reply(content: str | None, ctx: ground.Context, fields: dict[str, Any]) -> Verdict:
-    """The product's reading of a reply text: object, rule, ``validate_rule``, grounding."""
+def check_reply(
+    content: str | None, ctx: ground.Context, fields: dict[str, Any], *, grounded: bool = True
+) -> Verdict:
+    """The product's reading of a reply text: object, rule, ``validate_rule``, grounding (arm B of RQ1
+    is today's path, which does not ground: ``grounded=False``)."""
     from src.domain.library_rules import RuleError, validate_rule
     from src.services.labeling.vlm_reply_parse import _strip_markdown_fences
 
@@ -72,7 +75,7 @@ def check_reply(content: str | None, ctx: ground.Context, fields: dict[str, Any]
         validate_rule(rule, fields, kind=ask._repository().RULE_KIND)
     except RuleError as exc:
         return Verdict('refused', 'invalid', path=exc.path)
-    bad = ground.ground(rule, ctx)
+    bad = ground.ground(rule, ctx) if grounded else None
     if bad is not None:
         return Verdict('refused', 'ungrounded', path=bad.path)
     return Verdict('ok', rule=rule)
@@ -303,6 +306,62 @@ def model(args: argparse.Namespace) -> int:
     return 0
 
 
+def sentences(args: argparse.Namespace) -> int:
+    """Arm B of RQ1: the model's chips alone on a sentence set, in RQ1's terms (fully-right rate with its Wilson
+    interval and per-kind precision and recall). The reply is read as ``from_prompt._checked`` reads it
+    (``validate_rule``, no grounding); a refused or empty reply shows no chip. The model returns no leftover
+    words, so ``fully right`` compares the chips only; ``would_be_refused_by_grounding`` counts the accepted
+    replies that ``ground.py`` would refuse."""
+    vocab = json.loads((ask.SETS / 'vocabulary.json').read_text(encoding='utf-8'))
+    fields = ask.usable_fields(arm_b=True)
+    expected = {e['id']: e for e in load(ask.SETS / f'sentences_{args.set}.jsonl')}
+    replies = ask.last_replies(Path(args.replies))
+    rows = []
+    for rec in ask.load_requests(Path(args.requests)):
+        got = replies.get((rec['id'], rec['form']))
+        content = got['content'] if got else None
+        ctx = _context(rec, vocab)
+        verdict = check_reply(content, ctx, fields, grounded=False)
+        chips = reply_chips(verdict.rule, {}) if verdict.rule is not None else []
+        exp = expected[rec['id']]
+        row = judge(exp, chips, verdict_kind=verdict.kind)
+        row.update(
+            {
+                'text': rec['question'],
+                'expected': {'chips': exp['chips']},
+                'judge': {'missed': row['missed'], 'invented': row['invented']},
+                'reason': verdict.reason,
+                'path': verdict.path,
+                'error': got['error'] if got else 'no_reply_row',
+                'would_be_refused': verdict.rule is not None
+                and ground.ground(verdict.rule, ctx) is not None,
+            }
+        )
+        rows.append(row)
+    n, right = len(rows), sum(r['right'] for r in rows)
+    reasons = Counter(r['reason'] for r in rows if r['verdict'] == 'refused')
+    summary = {
+        'set': args.set,
+        'arm': 'B',
+        'n': n,
+        'fully_right': right,
+        'fully_right_rate': right / n if n else None,
+        'wilson95': [round(x, 4) for x in wilson(right, n)],
+        'per_kind': per_kind(rows),
+        'refused_by_reason': dict(reasons),
+        'empty': sum(1 for r in rows if r['verdict'] == 'empty'),
+        'would_be_refused_by_grounding': sum(r['would_be_refused'] for r in rows),
+        'silent_drops': 'not defined: a model reply has no leftover words',
+        'request_errors': sum(1 for r in rows if r['error']),
+    }
+    sys.stdout.write(json.dumps({k: v for k, v in summary.items() if k != 'per_kind'}) + '\n')
+    if args.out:
+        Path(args.out).write_text(
+            json.dumps({'summary': summary, 'rows': rows}, indent=1), encoding='utf-8'
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -315,8 +374,13 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument('--requests', required=True)
     m.add_argument('--replies', required=True)
     m.add_argument('--out')
+    t = sub.add_parser('sentences', help='arm B of RQ1: the model alone on a sentence set')
+    t.add_argument('--set', required=True, choices=['tune', 'heldout'])
+    t.add_argument('--requests', required=True)
+    t.add_argument('--replies', required=True)
+    t.add_argument('--out')
     args = p.parse_args(argv)
-    return {'arm0': arm0, 'model': model}[args.cmd](args)
+    return {'arm0': arm0, 'model': model, 'sentences': sentences}[args.cmd](args)
 
 
 if __name__ == '__main__':

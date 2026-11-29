@@ -102,6 +102,32 @@ artifacts_local/speed_1113/tools/oplock.sh exclusive 600 timeout 540 \
 average and `nvidia-smi --query-compute-apps` (pid, process name, used MiB) per row; the time from container
 start to first answer is read from the container log by the coordinator.
 
+### Arm B of run RQ1 (sentences, the product's rule path as it is today)
+
+RQ1's arm B is "the `rule_system` path with the catalogue model" on the same two sentence sets, to know what a
+model adds to a rule parser. It runs in the same model window as the default row of the candidates above, one
+extra set of at most 200 requests. Each request is `rule_system` and the sentence as typed (no placeholder, no
+person or place field), `response_format: json_object`, greedy, thinking off as for the model. The reply is read as
+`from_prompt._checked` reads it (`validate_rule`, no grounding), and a refused or empty reply shows no chip. It
+is scored in RQ1's terms: the fully-right rate with its Wilson interval and per-kind precision and recall, on the
+model's chips alone (not merged with the parser). A model reply has no leftover words, so a fully-right sentence
+here means the chips equal the expected ones; RQ1's silent-drop count is not defined for a model and is written as
+such. The summary also counts the accepted replies that `ground.py` would refuse. Kinds the product's fields
+cannot express (person, place, album, camera, meaning and the `rule` readings of "or" and "not") score recall 0 by
+construction; that is the finding, not a defect.
+
+```bash
+for set in tune heldout; do
+  <venv>/bin/python -m scripts.research.question_model.ask build --sentences --set $set --out $A/requests_sentences_${set}.jsonl
+  artifacts_local/speed_1113/tools/oplock.sh shared 3600 nice -n 19 timeout 900 \
+    <venv>/bin/python -m scripts.research.question_model.ask send --requests $A/requests_sentences_${set}.jsonl \
+    --base-url BASE/v1 --model <served name of the catalogue default> --out $A/replies_<model>_sentences_${set}.jsonl
+  <venv>/bin/python -m scripts.research.question_model.score sentences --set $set \
+    --requests $A/requests_sentences_${set}.jsonl --replies $A/replies_<model>_sentences_${set}.jsonl \
+    --out $A/score_<model>_sentences_${set}.json
+done
+```
+
 ## Reader brief (the expected chips)
 
 The two readers read `sets/brief.md` (the library and the chip rules) and `sets/vocabulary.json`, plus this
