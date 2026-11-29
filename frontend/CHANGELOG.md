@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The config editors (region profiles, open vocabulary, ingest profiles, prompt packs, new endpoint, VLM endpoint, presets) put their Save column beside the form from 56rem of the editor's own width (a container query), not of the window, so a 768 px window no longer squeezes the form; the two inputs of a field pair in the open-vocabulary target card sit on one line.
 - A table that scrolls up and down says how many of its rows are in view ("11 of 41 rows in view, scroll for the rest", then "All 41 rows"); the coverage table no longer carries its own "scroll for the rest" sentence.
 - The VLM state on the models settings page is the one served sentence (`VlmHealth.summary`), not fragments the page joined.
 - A VLM endpoint's editor says "Active in projects: Alpha, Beta" instead of one bare slug chip per project; the preset list heading names the kind ("All serving profiles") instead of "Documents"; the class picker tooltip no longer cites `trainable_gap`; the dataset import report says "Unlabelled".

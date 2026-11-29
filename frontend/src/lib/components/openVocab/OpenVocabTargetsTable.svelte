@@ -147,9 +147,15 @@
                   {r.label}
                 </label>
                 {#if r.help}<p class="text-meta text-fg-2">{r.help}</p>{/if}
+                {#if (t.class_name ?? '') === ''}
+                  <p class="text-caption text-fg-3" data-testid="discovery-hint">
+                    Empty: discovery mode, hits are stored as unlabelled proposals named
+                    by the prompt.
+                  </p>
+                {/if}
                 <input
                   id="target-{i}-class-name"
-                  class="input input-sm max-w-md"
+                  class="input input-sm mt-auto max-w-md"
                   list="open-vocab-class-names"
                   value={t.class_name ?? ''}
                   {readonly}
@@ -160,12 +166,6 @@
                       (e.currentTarget as HTMLInputElement).value,
                     )}
                 />
-                {#if (t.class_name ?? '') === ''}
-                  <p class="text-caption text-fg-3" data-testid="discovery-hint">
-                    Empty: discovery mode, hits are stored as unlabeled proposals named by
-                    the prompt.
-                  </p>
-                {/if}
                 {#each issuesForTargetField(report, i, r.field) as iss (iss.id)}
                   <p
                     class="text-meta {iss.severity === 'error'
@@ -195,7 +195,7 @@
         {#if advanced.length > 0}
           <button
             type="button"
-            class="mt-2 inline-flex min-h-6 items-center text-meta text-accent-text hover:underline"
+            class="mt-2 inline-flex min-h-6 touch:min-h-11 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
           >

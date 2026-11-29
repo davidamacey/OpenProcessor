@@ -114,7 +114,7 @@
 </script>
 
 <div
-  class="flex flex-col gap-1.5 border-t border-line pt-3 first:border-0 first:pt-0 {applies ===
+  class="flex flex-col gap-1.5 border-t border-line pt-3 first:border-0 first:pt-0 [&>:is(input,select)]:mt-auto {applies ===
   false
     ? 'border-l-2 border-l-warn-line pl-3'
     : ''}"
@@ -125,7 +125,7 @@
 >
   <div class="flex flex-wrap items-baseline gap-2">
     <label
-      class="inline-flex min-h-6 items-center text-body font-medium text-fg-1"
+      class="inline-flex min-h-6 touch:min-h-11 items-center text-body font-medium text-fg-1"
       for={id}
     >
       {field.label}
