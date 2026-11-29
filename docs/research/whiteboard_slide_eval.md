@@ -97,5 +97,14 @@ positives in the tune half (half of 100); the 100 rule is checked when the rows 
 
 ## 2. Results
 
-Pending GPU run. The coordinator starts the judges on the candidate list, then the vectors step on GPU 0 or 2 under
-`oplock.sh shared`, then the fit (CPU).
+**Judged truth (29 Nov 2026).** Two judges (Haiku) answered every cell of the 118 contact sheets of the 1,882
+candidates (agreement 0.88, Cohen's kappa 0.80); a stronger reader (Sonnet) settled the 93 disagreements that named
+whiteboard or slide; the 134 "contains" against "neither" disagreements stay unsettled and are left out of the rows.
+Settled verdicts: whiteboard 386, slide 36, contains 962, neither 364.
+
+**Slide: stopped by the registered stop rule** (36 judged positives, fewer than 100); no GPU step runs for slide and
+the shipped slide phrases stay as they are. **Whiteboard: proceeds** (386 judged positives, 193 per half); the
+vectors step on GPU 0 or 2 under `oplock.sh shared`, then the fit (CPU), are pending the GPU window.
+
+Raw judge files, settlements and merged verdicts: `artifacts_local/research/ch10_judges/rq8/`; rows:
+`artifacts_local/research/ch10_RQ8/rows_{whiteboard,slide}.json` (`rows --kind slide` exits 3 with the STOP line).

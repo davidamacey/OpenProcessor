@@ -103,5 +103,30 @@ passes 20 GPU minutes.
 
 ## 2. Results
 
-Pending GPU run. The coordinator starts the vectors step on GPU 0 or 2 under `oplock.sh shared`, the judge agents
-on the hard negatives and the screenshot kinds, then the fit; the replay reads the stack window afterwards.
+**Stopped by the registered stop rule (29 Nov 2026, before any vector was computed).** The judged training half holds
+132 positives that may train a shipped weight, fewer than the 300 the card requires (section "Stop and report if").
+No GPU step ran and no score was read.
+
+How the count came about. Two judges (Haiku) answered every cell of 101 contact sheets of the Open Images
+"Screenshot" photos and the chapter 7 truth screenshots (agreement 0.95, Cohen's kappa 0.88), and 100 of 286 sheets
+of the hard negatives (agreement 0.99); a stronger reader (Sonnet) settled all 108 disagreements. Of the 1,616
+"Screenshot" photos judged, 1,221 are not screenshots (postcards, posters, magazine covers, camera photos); the
+cleaning rule of section 1.3 drops them. The rows after cleaning: tune half 2,421 rows with 132 trainable positives;
+held-out half 8,598 rows with 1,262 positives (RICO 1,000 numbers only, chapter 7 truth 130, Open Images 132).
+Hard negatives judged ordinary: 1,584; judged screenshot: 11.
+
+Outcome: the shipped screenshot phrases and cuts stay as they are. The run can resume only with a permissively
+licensed public screenshot set that adds at least 168 trainable positives to the tune half. Raw judge files, the
+settlements and the merged truth are in `artifacts_local/research/ch10_judges/rq10/` (merged/, settled.json); the
+rows file is `artifacts_local/research/ch10_RQ10/rows.json`.
+
+Reproduce the count (CPU):
+
+```
+export UTILITY_PROBE_DATA=<data root> UTILITY_PROBE_TRUTH=<truth root>
+python scripts/research/utility_probe/judge_utility.py merge --run rq10 --key <J>/rq10/key.json \
+  --judge-a <J>/rq10/judge_a --judge-b <J>/rq10/judge_b --settled <J>/rq10/settled.json --out <J>/rq10/merged
+python -I scripts/research/utility_probe/fit.py rows --kind screenshot --out rows.json \
+  --verdicts <J>/rq10/merged/verdicts.json --kinds <J>/rq10/merged/kinds.json --excluded <J>/rq10/merged/excluded.json
+python -I scripts/research/utility_probe/fit.py dry-run --rows rows.json --kind screenshot
+```
