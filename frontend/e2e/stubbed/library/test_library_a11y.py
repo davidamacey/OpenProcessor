@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
+from memories_stub import MEMORY_URL, serve_memories
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library, serve_writes
 
@@ -37,6 +38,8 @@ VIEWS = [
     ('timeline', LIBRARY_URL, _full, '[data-testid=photo-tile]', None),
     ('timeline-empty', LIBRARY_URL, _empty, '[data-testid=empty-state]', None),
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
+    # the start button's accessible name must contain its visible text (WCAG 2.5.3)
+    ('memory-start', f'{MEMORY_URL}/mem-1', serve_memories, '[data-testid=player-start]', None),
     ('no-such-page', f'{LIBRARY_URL}/no-such-page', _full, '[data-testid=empty-state]', None),
 ]
 
