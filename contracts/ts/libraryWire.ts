@@ -1080,6 +1080,7 @@ export interface ImportBatchResult {
   unchanged: number;
   kept_person_change: number;
   refused: number;
+  no_zone: number;
   refusals: string[];
   op_id: string | null;
   sentence: string;
@@ -1091,16 +1092,23 @@ export interface ImportItem {
   image_id: string | null;
   title: string | null;
   taken_local: string | null;
+  offset_minutes: number | null;
+  taken_utc: string | null;
   albums: string[] | null;
   favourite: boolean | null;
+  archived: boolean | null;
   description: string | null;
   latitude: number | null;
   longitude: number | null;
+  altitude_m: number | null;
+  place_is_estimate: boolean;
 }
 
 export interface ImportedItem {
   source_kind: string;
+  source_label: string;
   subject_kind: string;
+  subject_label: string;
   source_ref: string;
   image_id: string | null;
   album_id: string | null;

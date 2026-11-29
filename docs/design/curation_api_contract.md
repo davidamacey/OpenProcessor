@@ -3303,6 +3303,25 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 `min_photos` 12, `per_year` 60) and `surfacing.year_in_review_from` and `_to` (`MM-DD`, `12-20` and `01-06`); a stored document
 without them loads with these defaults.
 
+## Imports, chapter 9 (lane L-IM)
+
+`POST {L}/imports/{kind}/batch` (`kind` `takeout` or `immich`; body `ImportBatchRequest`, 1 to 500 `ImportItem`) answers
+`ImportBatchResult`: counts per outcome (`written`, `unchanged`, `kept_person_change`, `refused`, `no_zone`; one item can be
+both written and kept, when only some of its fields were kept), at most 50 served `refusals` (`<source_ref>: <sentence>`), the
+`op_id` of the operation `library_import` that wrote (null when nothing was written) and a served `sentence`. An item is a
+photo (`image_id` of a file already ingested), an album (`title`, the `source_ref` the photos name in `albums`) or a person
+(refused: people come in through face regions). A time is `taken_local` with its `offset_minutes`, or `taken_utc`
+(an instant; the server uses the offset it holds for the photo); a field left null was not in the source and is neither
+compared nor written. The batch is one transaction: the items' rows `library_import_items` are inserted
+`ON CONFLICT DO NOTHING` and locked `FOR UPDATE` in key order (a concurrent batch of the same item or album waits on the
+unique key), albums get an entity whose id derives from `(source kind, source_ref)`, and the claims are the import actor's
+(`import:<kind>`, rank below a person's). Per field the item's stored `fields` hold the SHA-256 of the last value sent; a
+field is written when the new hash differs, the library does not already serve the value, and the deciding live claim is the
+import's own or none. `GET {L}/imports` (`cursor`, `limit`) answers `Imports`: `ImportedItem`s with served `source_label` and
+`subject_label`, newest first on `ix_library_import_items_recent`, and a served `sentence`. Statements:
+`src/db/repos/library_imports.py`; plans: `tests/db/test_library9_plans.py` (I1, I2). Undo: `forget_batch` then the claim
+walk (`src/services/library/operations.py`).
+
 ## Clean-up page, chapter 9 (lane L-CU)
 
 `GET {L}/cleanup` answers `Cleanup`: one `CleanupCategory` per kind (`duplicate_files`, `near_copies`, `utility`, `blurry`,

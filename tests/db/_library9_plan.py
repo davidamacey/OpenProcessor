@@ -64,12 +64,14 @@ PARTIAL_INDEXES = {
     'ix_library_health_open', 'ix_library_health_closed', 'ix_library_videos_size',
     'ix_library_health_findings_photo_key', 'ix_library_health_findings_job_id',
     'ix_library_import_items_photo_key', 'ix_library_import_items_entity_key',
+    'ix_library_import_items_op',
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_photo_signals_colours', 'ix_photos_storage_key_c', 'ix_photos_checked',
     'uq_library_health_findings_target', 'ix_automation_runs_photo', 'ix_geo_points_point',
     # foreign keys that no key leads with: the project column of two tables keyed by the rule
     'ix_automation_runs_project_id', 'ix_automation_cursors_project_id',
+    'ix_library_import_items_recent',  # I2 the imports page, newest first
 }  # fmt: skip
 NULLS_NOT_DISTINCT: set[str] = set()
 

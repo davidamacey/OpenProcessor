@@ -1245,3 +1245,116 @@ def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planne
     named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
     plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
     assert 'Seq Scan on photos' not in plan, plan
+
+
+IMPORT_ITEMS = 30_000
+IMPORT_BATCH = 500
+"""Items of one import batch share an operation: the last operation of a batch is a few hundred rows."""
+
+
+@seeded('library_import_items')
+def _import_items(conn: Any, project: uuid.UUID, base: int) -> None:
+    """30,000 imported photos in batches of 500, one minute apart (a Takeout of a decade)."""
+    conn.execute(
+        'INSERT INTO library_import_items (project_id, source_kind, subject_kind, source_ref, photo_key, '
+        'fields, op_id, imported_at) '
+        "SELECT %(p)s, 'takeout', 'photo', 'Google Photos/IMG_' || g || '.JPG', %(base)s + g, "
+        "'{}'::jsonb, md5(%(base)s || '-' || (g / %(batch)s))::uuid, now() - g * interval '1 minute' "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': IMPORT_ITEMS, 'batch': IMPORT_BATCH},
+    )
+
+
+def test_i1_the_items_of_a_batch_are_locked_by_the_primary_key(planner) -> None:
+    """The statement is ``library_imports.LOCK_SQL`` with its recordset of keys written out (the planner needs
+    the shape, not 500 literals)."""
+    from src.db.repos.library_imports import LOCK_SQL
+
+    conn, params = planner
+    keys = ', '.join(f"('photo', 'Google Photos/IMG_{g}.JPG')" for g in range(1, 400))
+    statement = (
+        _named(LOCK_SQL)
+        .replace('jsonb_to_recordset(%(rows)s) AS t(s text, r text)', f'(VALUES {keys}) AS t(s, r)')
+        .replace('%(source)s', "'takeout'")
+        .replace('%(project)s', '%(p)s')
+    )
+    plan = explain(conn, statement, params, project=params['p'])
+    assert 'pk_library_import_items' in plan, plan
+    assert 'Seq Scan on library_import_items' not in plan, plan
+
+
+def test_i1_the_undo_of_a_batch_finds_its_items_by_operation(planner) -> None:
+    from src.db.repos.library_imports import FORGET_SQL
+
+    conn, params = planner
+    named = {**params, 'project': params['p'], 'op': uuid.uuid4()}
+    assert_plan(
+        conn, named, _named(FORGET_SQL), 'library_import_items', 'ix_library_import_items_op'
+    )
+
+
+def test_i2_the_first_page_walks_the_recent_index_backward_and_stops_at_the_limit(planner) -> None:
+    from src.db.repos.library_imports import PAGE_FIRST_SQL
+
+    conn, params = planner
+    named = {**params, 'project': params['p'], 'n': 101}
+    plan = explain(conn, _named(PAGE_FIRST_SQL), named, project=params['p'])
+    assert 'ix_library_import_items_recent' in plan, plan
+    assert 'Seq Scan on library_import_items' not in plan, plan
+    assert 'Sort' not in plan, plan
+
+
+def test_i2_a_later_page_starts_after_the_keyset_in_the_same_index(planner) -> None:
+    from src.db.repos.library_imports import PAGE_AFTER_SQL
+
+    conn, params = planner
+    named = {
+        **params,
+        'project': params['p'],
+        'at': dt.datetime.now(dt.UTC) - dt.timedelta(minutes=900),
+        'source': 'takeout',
+        'subject': 'photo',
+        'ref': 'Google Photos/IMG_900.JPG',
+        'n': 101,
+    }
+    plan = explain(conn, _named(PAGE_AFTER_SQL), named, project=params['p'])
+    assert 'ix_library_import_items_recent' in plan, plan
+    assert 'Seq Scan on library_import_items' not in plan, plan
+
+
+def test_i2_the_capped_count_reads_the_project_through_an_index(planner) -> None:
+    from src.db.repos.library_imports import COUNT_SQL
+
+    conn, params = planner
+    named = {**params, 'project': params['p'], 'cap': 10_001}
+    plan = explain(conn, _named(COUNT_SQL), named, project=params['p'])
+    assert 'library_import_items' in plan
+    assert 'Seq Scan on library_import_items' not in plan, plan
+
+
+@seeded('membership_state')
+def _album_members(conn: Any, project: uuid.UUID, base: int) -> None:
+    """20,000 album members over 100 albums (entities need no row: the foreign keys are off)."""
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT %(base)s + 1 + mod(g, 100), %(p)s, 'photo', %(base)s + g, 'human' "
+        'FROM generate_series(1, 20000) g',
+        {'p': project, 'base': base},
+    )
+
+
+def test_i1_the_albums_of_a_batch_are_probed_by_the_membership_primary_key(planner) -> None:
+    from src.db.repos.library_imports import MEMBERS_SQL
+
+    conn, params = planner
+    named = {**params, 'albums': list(range(1, 40)), 'photos': list(range(1, 400))}
+    plan = explain(conn, _named(MEMBERS_SQL), named, project=params['p'])
+    assert 'Seq Scan on membership_state' not in plan, plan
+
+
+def test_i1_what_the_library_serves_is_read_by_the_photo_state_primary_key(planner) -> None:
+    from src.db.repos.library_imports import SERVED_SQL
+
+    conn, params = planner
+    named = {**params, 'keys': list(range(1, 400))}
+    assert_plan(conn, named, _named(SERVED_SQL), 'photo_state', 'pk_photo_state')

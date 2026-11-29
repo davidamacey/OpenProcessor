@@ -126,6 +126,20 @@ class LibraryImportItem(Base):
         check('source_kind', in_list('source_kind', IMPORT_SOURCE_KINDS)),
         check('subject_kind', in_list('subject_kind', IMPORT_SUBJECT_KINDS)),
         check('one_subject', '(photo_key IS NULL) <> (entity_key IS NULL)'),
+        Index(
+            'ix_library_import_items_recent',
+            'project_id',
+            'imported_at',
+            'source_kind',
+            'subject_kind',
+            'source_ref',
+        ),
+        Index(
+            'ix_library_import_items_op',
+            'project_id',
+            'op_id',
+            postgresql_where=text('op_id IS NOT NULL'),
+        ),
         fk_index('library_import_items', 'photo_key', partial=True),
         fk_index('library_import_items', 'entity_key', partial=True),
     )

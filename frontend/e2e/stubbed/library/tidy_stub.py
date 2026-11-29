@@ -172,7 +172,9 @@ def imported_item(i: int) -> dict[str, Any]:
     return model(
         'ImportedItem',
         source_kind='takeout' if i % 2 else 'immich',
+        source_label='Google Takeout' if i % 2 else 'Immich',
         subject_kind='photo' if i % 4 else 'album',
+        subject_label='Photo' if i % 4 else 'Album',
         source_ref=f'Google Photos/Trip/IMG_{i:04d}.JPG',
         image_id=f'imp{i:03d}',
         album_id=None,

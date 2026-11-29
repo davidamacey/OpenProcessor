@@ -1893,6 +1893,34 @@ trash, as one operation one Undo takes back. A dry run says what it would do. A 
 a trained model used one of its photos, when one is in the test holdout, when you marked another photo of it as a pick,
 or when another change holds it.
 
+## Bring in a library
+
+Imports run as scripts, outside the product, because the formats they read change. A script puts each photo in through the
+product's own route (`POST /curation/projects/{project}/ingest/image`), then sends what the other service knows about it in
+batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout` or `immich`).
+`GET /curation/projects/{project}/library/imports` lists what earlier imports brought in, newest first.
+
+```bash
+.venv/bin/python -m scripts.library.import_takeout --project holiday --folder /data/takeout --dry-run   # pair and report only
+.venv/bin/python -m scripts.library.import_takeout --project holiday --folder /data/takeout --report takeout-report.json
+.venv/bin/python -m scripts.library.import_takeout --project holiday --zips /data/zips --unpack-to /data/unpacked
+```
+
+A Takeout comes in several archives; `--zips` refuses to start when one is missing. The script reads only the capture time
+(`photoTakenTime`, never the upload time), the position (`geoDataExif`, else `geoData`, marked as a guess), the description,
+and the favourite and archived marks, and takes albums from the folders (a folder named like `Photos from 2019` is a year,
+`Trash` is skipped). It prints what it could not pair with a metadata file; those photos are still ingested and keep their own
+dates, they just get no details.
+
+Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
+again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
+place or a favourite you set in the product stays; the batch answer counts it as "kept your change". A Takeout gives times in
+UTC and no time zone: the library turns them into the photo's own clock by the offset its file holds, and a photo with none
+shows the UTC clock as a floating time (the answer counts those). A position follows the project's location policy, and an
+estimated one never replaces a position the library has. People are not imported by name; a named person comes in through face
+regions. One batch is one operation (`library_import`) you can undo from the operations list; undoing it also forgets what it
+remembered, so a new run brings the details in again.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

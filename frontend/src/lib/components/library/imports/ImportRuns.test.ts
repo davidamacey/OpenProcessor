@@ -33,7 +33,9 @@ describe('ImportRuns', () => {
       page([
         {
           source_kind: 'takeout',
+          source_label: 'Google Takeout',
           subject_kind: 'album',
+          subject_label: 'Album',
           source_ref: 'Google Photos/Trip',
           image_id: null,
           album_id: 'a1',

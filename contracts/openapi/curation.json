@@ -22682,6 +22682,509 @@
         "title": "ImportActions",
         "type": "object"
       },
+      "ImportBatchRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/imports/{kind}/batch``: the source kind is in the path.",
+        "examples": [
+          {
+            "items": [
+              {
+                "albums": [
+                  "Google Photos/Trip to Lisbon"
+                ],
+                "description": "The first pastel de nata",
+                "favourite": true,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+                "subject_kind": "photo",
+                "taken_utc": "2019-06-14T17:22:05Z"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ImportBatchRequest",
+        "type": "object"
+      },
+      "ImportBatchResult": {
+        "additionalProperties": false,
+        "description": "What one batch did, one count per outcome of its items.",
+        "examples": [
+          {
+            "kept_person_change": 1,
+            "n_items": 3,
+            "no_zone": 0,
+            "op_id": "op-7",
+            "refusals": [],
+            "refused": 0,
+            "sentence": "1 changed, 1 already up to date, 1 kept your change.",
+            "unchanged": 1,
+            "written": 1
+          }
+        ],
+        "properties": {
+          "kept_person_change": {
+            "description": "Items where a person changed the field since: their change stands.",
+            "minimum": 0.0,
+            "title": "Kept Person Change",
+            "type": "integer"
+          },
+          "n_items": {
+            "minimum": 0.0,
+            "title": "N Items",
+            "type": "integer"
+          },
+          "no_zone": {
+            "description": "Photos whose time was written with no time zone.",
+            "minimum": 0.0,
+            "title": "No Zone",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation (undo it by id); null when none written.",
+            "title": "Op Id"
+          },
+          "refusals": {
+            "description": "Served: one sentence per refused item.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "array"
+          },
+          "refused": {
+            "minimum": 0.0,
+            "title": "Refused",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "Items whose source values were already imported.",
+            "minimum": 0.0,
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "written": {
+            "description": "Items with at least one claim written.",
+            "minimum": 0.0,
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n_items",
+          "written",
+          "unchanged",
+          "kept_person_change",
+          "refused",
+          "no_zone",
+          "refusals",
+          "op_id",
+          "sentence"
+        ],
+        "title": "ImportBatchResult",
+        "type": "object"
+      },
+      "ImportItem": {
+        "additionalProperties": false,
+        "description": "One item of an import batch. A field left null was not in the source and is never compared\nor written.\n\nA time comes one of two ways: ``taken_local`` (the wall clock of the photo, no zone, with the\n``offset_minutes`` the source knows, Immich) or ``taken_utc`` (an instant in UTC and no zone, Google\nTakeout): the server turns the instant into the photo's own wall clock by the offset it holds.",
+        "examples": [
+          {
+            "albums": [
+              "Google Photos/Trip to Lisbon"
+            ],
+            "description": "The first pastel de nata",
+            "favourite": true,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "latitude": 38.7223,
+            "longitude": -9.1393,
+            "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+            "subject_kind": "photo",
+            "taken_utc": "2019-06-14T17:22:05Z"
+          }
+        ],
+        "properties": {
+          "albums": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Album `source_ref`s.",
+            "title": "Albums"
+          },
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Altitude M"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id the product gave the file.",
+            "title": "Image Id"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "offset_minutes": {
+            "anyOf": [
+              {
+                "maximum": 840.0,
+                "minimum": -720.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The UTC offset of `taken_local`, when known.",
+            "title": "Offset Minutes"
+          },
+          "place_is_estimate": {
+            "default": false,
+            "description": "The source guessed the position (it is not the camera's): it never replaces one the library has.",
+            "title": "Place Is Estimate",
+            "type": "boolean"
+          },
+          "source_ref": {
+            "description": "The source's own id.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "subject_kind": {
+            "default": "photo",
+            "enum": [
+              "photo",
+              "album",
+              "person"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date-time, no zone.",
+            "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO instant in UTC, with `Z`.",
+            "title": "Taken Utc"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Album title or name.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "source_ref"
+        ],
+        "title": "ImportItem",
+        "type": "object"
+      },
+      "ImportedItem": {
+        "additionalProperties": false,
+        "description": "One item an earlier import brought in.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "imported_at": "2026-11-20T09:00:00Z",
+            "op_id": "op-7",
+            "source_kind": "takeout",
+            "source_label": "Google Takeout",
+            "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+            "subject_kind": "photo",
+            "subject_label": "Photo"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "imported_at": {
+            "title": "Imported At",
+            "type": "string"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op Id"
+          },
+          "source_kind": {
+            "enum": [
+              "takeout",
+              "immich"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_label": {
+            "description": "Served: the source in words.",
+            "title": "Source Label",
+            "type": "string"
+          },
+          "source_ref": {
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "subject_kind": {
+            "enum": [
+              "photo",
+              "album",
+              "person"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "subject_label": {
+            "description": "Served: what the item is, in words.",
+            "title": "Subject Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_kind",
+          "source_label",
+          "subject_kind",
+          "subject_label",
+          "source_ref",
+          "image_id",
+          "album_id",
+          "imported_at",
+          "op_id"
+        ],
+        "title": "ImportedItem",
+        "type": "object"
+      },
+      "Imports": {
+        "additionalProperties": false,
+        "description": "``GET {L}/imports``, newest first.",
+        "examples": [
+          {
+            "imports": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "imported_at": "2026-11-20T09:00:00Z",
+                "op_id": "op-7",
+                "source_kind": "takeout",
+                "source_label": "Google Takeout",
+                "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+                "subject_kind": "photo",
+                "subject_label": "Photo"
+              }
+            ],
+            "sentence": "Run the import script again to bring in changes.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedItem"
+            },
+            "title": "Imports",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "imports",
+          "sentence"
+        ],
+        "title": "Imports",
+        "type": "object"
+      },
       "InProgressStats": {
         "properties": {
           "region_drain_total_unfinished": {
@@ -89440,6 +89943,147 @@
         "tags": [
           "Curation",
           "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/imports": {
+      "get": {
+        "description": "The photos and albums earlier imports brought in, newest first, with a served line about running the\nimport again.",
+        "operationId": "list_library_imports_curation_projects__project__library_imports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imports"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Imports",
+        "tags": [
+          "Curation",
+          "Library imports"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/imports/{kind}/batch": {
+      "post": {
+        "description": "Apply up to 500 items of an import, in one transaction and one operation (`library_import`, undone by\nits id). The photos must be in the library already (ingest the files first). A field is written only\nwhen the source's value changed since the last import and no person decided the field since; a second\nidentical batch writes nothing.",
+        "operationId": "apply_library_import_batch_curation_projects__project__library_imports__kind__batch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "takeout",
+                "immich"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Library Import Batch",
+        "tags": [
+          "Curation",
+          "Library imports"
         ]
       }
     },

@@ -72,6 +72,16 @@ INDEXES: tuple[str, ...] = (
     'CREATE INDEX ix_automation_runs_photo ON automation_runs (photo_key)',
     # PL1 (lane L-PL): the nearest landmark of a position, ORDER BY point(lon, lat) <-> :position
     'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat))',
+    # I2 (lane L-IM): the imports page, newest first (scanned backward), keyset on the four key columns
+    (
+        'CREATE INDEX ix_library_import_items_recent ON library_import_items '
+        '(project_id, imported_at, source_kind, subject_kind, source_ref)'
+    ),
+    # I1 (lane L-IM): the undo of a batch forgets the items whose last operation it is
+    (
+        'CREATE INDEX ix_library_import_items_op ON library_import_items (project_id, op_id) '
+        'WHERE op_id IS NOT NULL'
+    ),
     # I1 (lane L-IM) reads by the primary key; these two serve the erasure of a photo and of a person
     (
         'CREATE INDEX ix_library_import_items_photo_key ON library_import_items (photo_key) '
