@@ -61,3 +61,83 @@ def test_a_region_canvas_is_not_a_control_to_press_by_its_role(page):
     assert 'landmark' in records['Map']['skipped']
     assert press_controls.press_failures(records['Map']) == []
     assert records['Zoom in']['skipped'] == ''
+
+
+def _controls(*kinds: tuple[str, str, int]) -> list[dict]:
+    out: list[dict] = []
+    for element, role, count in kinds:
+        for _ in range(count):
+            out.append(
+                {'audit_id': len(out), 'element': element, 'role': role, 'name': f'n{len(out)}'}
+            )
+    return out
+
+
+def test_repeats_of_one_kind_keep_the_first_three_and_the_last_to_press():
+    controls = _controls(('a[card]', 'link', 10))
+    sampled = press_controls.sampled_repeats(controls)
+    assert sorted(sampled) == [3, 4, 5, 6, 7, 8]
+    assert set(sampled.values()) == {0}
+
+
+def test_a_kind_of_four_or_fewer_is_all_pressed():
+    assert press_controls.sampled_repeats(_controls(('a[card]', 'link', 4))) == {}
+    assert sorted(press_controls.sampled_repeats(_controls(('a[card]', 'link', 5)))) == [3]
+
+
+def test_a_class_descriptor_or_another_role_makes_no_kind():
+    # a sidebar's links share a class name but go to different screens; none is a repeat
+    controls = _controls(('a.flex', 'link', 22), ('a[card]', 'link', 9), ('a[card]', 'button', 2))
+    sampled = press_controls.sampled_repeats(controls)
+    assert all(
+        controls[p]['element'] == 'a[card]' and controls[p]['role'] == 'link' for p in sampled
+    )
+    assert len(sampled) == 5
+    assert set(sampled.values()) == {22}
+
+
+def test_two_kinds_are_sampled_each_by_its_own_first():
+    controls = _controls(('a[card]', 'link', 6)) + _controls(('a[tile]', 'link', 6))
+    for i, c in enumerate(controls):
+        c['audit_id'] = i
+    sampled = press_controls.sampled_repeats(controls)
+    assert {sampled[p] for p in (3, 4)} == {0}
+    assert {sampled[p] for p in (9, 10)} == {6}
+
+
+LIST_PAGE = """
+<main>
+  <ul style="list-style:none;padding:0">
+    {cards}
+  </ul>
+  <button style="width:100px;height:32px" onclick="this.textContent='Pressed'">Act</button>
+</main>
+"""
+
+
+def test_a_long_list_is_sampled_in_the_records_never_dropped(page):
+    cards = ''.join(
+        f'<li><a data-testid="card" href="#c{i}" style="display:block;width:120px;height:32px">'
+        f'Card {i}</a></li>'
+        for i in range(10)
+    )
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(LIST_PAGE.format(cards=cards))
+    records = press_controls.press_all(page, collect_controls.PageLog(page))
+    assert len(records) == 11
+    by_name = {r['name']: r for r in records}
+    pressed = [n for n, r in by_name.items() if r['skipped'] == '']
+    assert pressed == ['Card 0', 'Card 1', 'Card 2', 'Card 9', 'Act']
+    assert by_name['Card 5']['skipped'] == 'sampled: same kind as 0'
+    assert press_controls.press_failures(by_name['Card 5']) == []
+    assert press_controls.budget_failures(records, 240) == []
+
+
+def test_the_sampled_count_reaches_the_progress_line_and_is_absent_when_none():
+    entry = {'view': 'v', 'state': 'full', 'width': 430, 'failures': [], 'sampled': 6}
+    assert (
+        collect_controls.progress_line(entry, 12.4)
+        == 'v/full at 430 px: 0 failures, 6 sampled, 12 s\n'
+    )
+    entry['sampled'] = 0
+    assert collect_controls.progress_line(entry, 12.4) == 'v/full at 430 px: 0 failures, 12 s\n'

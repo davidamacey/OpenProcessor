@@ -51,6 +51,15 @@ What the scripts do not count, so that every reported failure is a finding about
 - A press on a link that opens another screen is judged by that screen having loaded; the
   requests it makes belong to that screen's own view. A control behind an open dialog is skipped
   (`skipped: covered`), not timed out.
+- A landmark or group role (`region`, `navigation`, `group`, `toolbar` and the other landmarks of
+  WAI-ARIA 1.2) is not pressed: MapLibre's canvas is `role=region`, a surface to pan and zoom. The
+  press of a row that an earlier press has already chosen (`aria-pressed` read when it is pressed)
+  is skipped as `already chosen`.
+- Repeats of one kind (the cards of a list: the same role and test id, more than four of them)
+  are pressed for the first three and the last; the others are recorded as
+  `skipped: sampled: same kind as <audit_id>` and counted in the summary line ("N sampled"), so
+  a long list does not use the view state's press budget. A descriptor made of a class name
+  (`a.flex`) stands for no kind.
 
 What the pictures show (`collect_controls.py`):
 

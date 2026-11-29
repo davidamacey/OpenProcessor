@@ -43,6 +43,10 @@ MAX_CONTROLS = 80
 # the whole 90 minutes it was given and left nothing behind.
 STATE_BUDGET_S = 240.0
 BUDGET_SKIPPED = 'the time budget of this view state ran out'
+# Repeats of one kind (the cards of a list, each a link to its own page) are pressed for the first
+# SAMPLE_HEAD and the last; the others are recorded as sampled, never dropped.
+SAMPLE_HEAD = 3
+SAMPLED_PREFIX = 'sampled: same kind as '
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 # A landmark or grouping role names a part of the page, not an act: MapLibre's canvas is
 # role=region (maplibre-gl 6.20 `Map` constructor: aria-label "Map", tabindex 0) and is panned
@@ -421,6 +425,31 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
             fresh.remove(twin)
 
 
+def sampled_repeats(controls: list[dict[str, Any]]) -> dict[int, int]:
+    """The controls left unpressed as repeats of one kind: position in `controls` -> audit id of
+    the first of their kind.
+
+    A kind is the same role with the same test id (`element` is `tag[testid]`; a descriptor made
+    of a class name stands for no kind, since a sidebar's links share one). It needs more than
+    SAMPLE_HEAD + 1 members to be sampled: the first SAMPLE_HEAD and the last are always pressed.
+    """
+    kinds: dict[tuple[str, str], list[int]] = {}
+    for position, control in enumerate(controls):
+        if '[' in control['element']:
+            kinds.setdefault((control['element'], control['role']), []).append(position)
+    sampled: dict[int, int] = {}
+    for members in kinds.values():
+        if len(members) > SAMPLE_HEAD + 1:
+            first = controls[members[0]]['audit_id']
+            sampled |= dict.fromkeys(members[SAMPLE_HEAD:-1], first)
+    return sampled
+
+
+def _sampled(control: dict[str, Any], same_as: int) -> dict[str, Any]:
+    """The record of a repeat that was not pressed because others of its kind were."""
+    return _not_pressed(control) | {'skipped': f'{SAMPLED_PREFIX}{same_as}'}
+
+
 def _not_pressed(control: dict[str, Any]) -> dict[str, Any]:
     """The record of a control the view state's time budget ran out before."""
     return {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
@@ -461,11 +490,21 @@ def press_all(
     deadline = clock() + budget_s
     page.evaluate(WATCH_JS)
     start_url = page.url
-    controls = collect_controls.inspect_page(page, lean=True)['controls'][:max_controls]
+    controls = collect_controls.inspect_page(page, lean=True)['controls']
+    sampled = sampled_repeats(controls)
+    # The cap counts presses: a sampled repeat costs nothing and is still recorded.
+    to_press = [p for p in range(len(controls)) if p not in sampled][:max_controls]
+    controls = controls[: (to_press[-1] + 1) if to_press else 0]
     records = []
     for position, control in enumerate(controls):
+        if position in sampled:
+            records.append(_sampled(control, sampled[position]))
+            continue
         if clock() >= deadline:
-            records += [_not_pressed(c) for c in controls[position:]]
+            records += [
+                _sampled(c, sampled[i]) if i in sampled else _not_pressed(c)
+                for i, c in enumerate(controls[position:], start=position)
+            ]
             break
         if page.locator(f'[data-audit-id="{control["audit_id"]}"]').count() != 1:
             _retag(page, controls[position:])
@@ -498,6 +537,7 @@ def analyse_presses(session: Any) -> dict[str, Any]:
     records = press_all(session.page, session.log, reopen)
     return {
         'presses': records,
+        'sampled': sum(r['skipped'].startswith(SAMPLED_PREFIX) for r in records),
         'failures': [
             f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
         ]

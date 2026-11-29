@@ -800,6 +800,7 @@ def run_audit(
     results = [r for view_results in per_view for r in view_results]
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
+    sampled = sum(r.get('sampled', 0) for r in results)
     args.out.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {'results': results, 'uncovered_routes': uncovered}
     if live_routes is not None:
@@ -810,7 +811,8 @@ def run_audit(
         ]
     (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
     sys.stdout.write(
-        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps -> {args.out}\n'
+        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps'
+        f'{f", {sampled} controls sampled" if sampled else ""} -> {args.out}\n'
     )
     return 1 if failures else 0
 
@@ -990,9 +992,10 @@ def _audit_one(
 
 
 def progress_line(entry: dict[str, Any], seconds: float) -> str:
+    sampled = f', {entry["sampled"]} sampled' if entry.get('sampled') else ''
     return (
         f'{entry["view"]}/{entry["state"]} at {entry["width"]} px: '
-        f'{len(entry["failures"])} failures, {seconds:.0f} s\n'
+        f'{len(entry["failures"])} failures{sampled}, {seconds:.0f} s\n'
     )
 
 
