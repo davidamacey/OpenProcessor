@@ -81,6 +81,7 @@ async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpo
         description=endpoint.description,
         base_url=endpoint.body.base_url,
         model=endpoint.model_id,
+        model_label=endpoint.model_label,
         catalog_id=endpoint.body.catalog_id,
         locality=locality,
         sends_images_externally=sends,

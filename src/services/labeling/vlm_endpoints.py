@@ -158,6 +158,14 @@ class VlmEndpoint:
         return (self.last_probe.root if self.last_probe else None) or self.body.model
 
     @property
+    def model_label(self) -> str:
+        """The model by name: the catalog's name for a model it lists, else the id as set."""
+        from src.services.labeling.vlm_catalog import catalog_entry_for_root
+
+        entry = catalog_entry_for_root(self.model_id)
+        return entry.display_name if entry else self.model_id
+
+    @property
     def probe_marker(self) -> str | None:
         """Changes whenever a re-probe changes what a labeler is built from
         (``json_mode`` resolution, ``max_model_len``, the model root); part

@@ -16,6 +16,7 @@ class EmbeddingModelEntry(BaseModel):
     display_name: str = Field(description='The encoder by name, with its version.')
     modalities: list[str]
     native_dim: int
+    native_dim_label: str = Field(description='`native_dim` with its unit, e.g. "512 numbers".')
     matryoshka_dims: list[int]
     smaller_sizes_label: str = Field(
         description='The smaller sizes the encoder can also make, or that it has none.'
@@ -42,11 +43,17 @@ class EmbeddingSpaceView(BaseModel):
     model_key: str
     model_version: int
     dim: int
+    dim_label: str = Field(description='`dim` with its unit, e.g. "1,024 numbers".')
     role: Literal['primary', 'optional', 'candidate']
     role_label: str
     status: Literal['pending', 'building', 'ready', 'retiring', 'retired', 'failed']
     status_label: str
     ready_at: dt.datetime | None
+    ready_at_note: str | None = Field(
+        default=None,
+        description='Why `ready_at` is null, in words; null when the day is served. A space that '
+        'is ready but has no recorded day says so instead of "not yet".',
+    )
     docs_with_vector: int | None = Field(
         description='Documents holding a vector in this space; null when the index was not asked.'
     )

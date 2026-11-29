@@ -63,6 +63,20 @@ async function render(
 
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`);
 
+describe('ConfigActivePanel names what is active by its served words', () => {
+  it('shows the display name of the active, previous and applied refs, never the id', async () => {
+    await render(
+      profileActiveFixture({
+        active: { name: 'generic_item_v1', revision: 2, display_name: 'Generic item v1' },
+        previous: { name: 'env', revision: null, display_name: 'Built-in VLM' },
+      }),
+    );
+    expect(q('active-ref')?.textContent).toBe('Generic item v1 r2');
+    expect(target.textContent).toContain('Roll back to Built-in VLM');
+    expect(target.textContent).not.toContain('generic_item_v1');
+  });
+});
+
 describe('ConfigActivePanel (region-profile words)', () => {
   it('shows the active ref, the applied profile ref and the extra action', async () => {
     await render(profileActiveFixture());

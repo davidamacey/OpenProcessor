@@ -18,6 +18,7 @@ const space = (over: Partial<EmbeddingSpaceView> = {}): EmbeddingSpaceView => ({
   model_key: 'mobileclip2_s2',
   model_version: 1,
   dim: 512,
+  dim_label: '512 numbers',
   role: 'candidate',
   status: 'building',
   ready_at: null,

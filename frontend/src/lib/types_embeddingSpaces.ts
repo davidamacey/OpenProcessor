@@ -37,9 +37,13 @@ export interface EmbeddingSpaceView {
   model_key: string;
   model_version: number;
   dim: number;
+  /** `dim` with its unit, e.g. "1,024 numbers". */
+  dim_label: string;
   role: EmbeddingSpaceRole;
   status: EmbeddingSpaceStatus;
   ready_at: string | null;
+  /** Why `ready_at` is null, in words; null when the day is served. */
+  ready_at_note?: string | null;
   docs_with_vector: number | null;
   /** Why `docs_with_vector` is null, in words; null when the count is served. */
   docs_with_vector_note?: string | null;
@@ -84,6 +88,8 @@ export interface EmbeddingModelEntry {
   version: number;
   modalities: string[];
   native_dim: number;
+  /** `native_dim` with its unit, e.g. "512 numbers". */
+  native_dim_label: string;
   matryoshka_dims: number[];
   /** The smaller sizes the encoder can also make, or that it has none. */
   smaller_sizes_label: string;

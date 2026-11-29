@@ -21,6 +21,12 @@ SERVICE_STATUS_LABELS: dict[str, str] = {
     'not_installed': 'Not installed',
 }
 
+#: A VLM card's own statuses (`_models_vlm`), which are not the registry's endpoint statuses.
+_VLM_CARD_LABELS: dict[str, str] = {
+    'unknown': VLM_STATUS_LABELS['unprobed'],
+    'unavailable': SERVICE_STATUS_LABELS['unavailable'],
+}
+
 VLM_DOWN = 'Test the endpoint on Models and VLM, or switch to another one.'
 MODEL_LOADING = (
     'The model server is still loading it, or it failed to load. Check the model server log.'
@@ -30,8 +36,8 @@ SETTINGS_MODELS_PATH = '/settings/models'
 
 def _label(entry: dict[str, Any]) -> str:
     status = str(entry['status'])
-    if entry.get('kind') == 'vlm' and status in VLM_STATUS_LABELS:
-        return VLM_STATUS_LABELS[status]
+    if entry.get('kind') == 'vlm' and status in _VLM_CARD_LABELS | VLM_STATUS_LABELS:
+        return (_VLM_CARD_LABELS | VLM_STATUS_LABELS)[status]
     if status == 'not_installed' and entry.get('optional'):
         return 'Optional, not installed'
     return SERVICE_STATUS_LABELS.get(status, status.replace('_', ' ').capitalize())

@@ -150,6 +150,23 @@ def docs_count_note(status: str) -> str:
     return _NO_COUNT_NOTES.get(status, 'Count unavailable right now')
 
 
+def numbers_label(dim: int) -> str:
+    """A vector size with its unit: `1,024 numbers`."""
+    return f'{dim:,} number' if dim == 1 else f'{dim:,} numbers'
+
+
+_NO_READY_DAY_NOTES: dict[str, str] = {
+    'pending': 'Not ready yet',
+    'building': 'Not ready yet',
+    'failed': 'Never became ready',
+}
+
+
+def ready_at_note(status: str) -> str:
+    """Why a space shows no ready day: it is not ready, or it is but no day was recorded."""
+    return _NO_READY_DAY_NOTES.get(status, 'Day not recorded')
+
+
 def smaller_sizes_label(dims: Sequence[int]) -> str:
     """The smaller vector sizes an encoder can also make, or the plain fact that it has none."""
     return ', '.join(str(d) for d in dims) or 'None, one size only'
@@ -196,6 +213,8 @@ __all__ = [
     'label_of',
     'licence_label',
     'model_display_name',
+    'numbers_label',
     'pack_display_name',
+    'ready_at_note',
     'smaller_sizes_label',
 ]

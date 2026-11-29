@@ -14,6 +14,8 @@ from src.domain.display_names import (
     humanize_id,
     licence_label,
     model_display_name,
+    numbers_label,
+    ready_at_note,
     smaller_sizes_label,
 )
 
@@ -89,6 +91,27 @@ def test_the_built_in_endpoint_is_not_called_env() -> None:
 )
 def test_a_space_with_no_count_says_why(status: str, words: str) -> None:
     assert docs_count_note(status) == words
+
+
+@pytest.mark.parametrize(
+    ('dim', 'words'), [(1024, '1,024 numbers'), (512, '512 numbers'), (1, '1 number')]
+)
+def test_a_vector_size_has_its_unit(dim: int, words: str) -> None:
+    assert numbers_label(dim) == words
+
+
+@pytest.mark.parametrize(
+    ('status', 'words'),
+    [
+        ('pending', 'Not ready yet'),
+        ('building', 'Not ready yet'),
+        ('failed', 'Never became ready'),
+        ('ready', 'Day not recorded'),
+        ('retired', 'Day not recorded'),
+    ],
+)
+def test_a_space_with_no_ready_day_says_why_not_just_not_yet(status: str, words: str) -> None:
+    assert ready_at_note(status) == words
 
 
 def test_smaller_sizes_are_listed_or_the_lack_is_said() -> None:

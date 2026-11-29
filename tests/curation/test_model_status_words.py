@@ -25,6 +25,14 @@ def test_status_ids_become_words() -> None:
     ]
 
 
+def test_a_vlm_card_says_a_status_the_models_page_serves_in_words() -> None:
+    # the cards carry `unknown` for an endpoint nobody has tested and `unavailable` for one that
+    # does not answer (not the registry's own `unprobed` / `unreachable`)
+    cards = [_card('vlm', 'unknown'), _card('vlm', 'unavailable'), _card('vlm', 'ready')]
+    attach_status_words(cards)
+    assert [c['status_label'] for c in cards] == ['Not yet tested', 'Not reachable', 'Ready']
+
+
 def test_a_segmenter_that_is_not_set_up_names_who_can_fix_it() -> None:
     (card,) = [_card('external', 'not_configured')]
     attach_status_words([card])
