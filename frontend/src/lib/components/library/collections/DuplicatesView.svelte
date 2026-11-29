@@ -98,30 +98,35 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <ul class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="duplicate-groups">
-      {#each ctl.groups as g (g.group_id)}
-        <li>
-          <button
-            type="button"
-            class="group flex w-full flex-col gap-2 text-left"
-            aria-label="Open a group of {plural(g.size, 'photo')}"
-            title="Open the group to choose which photo to keep"
-            data-testid="duplicate-group"
-            onclick={() => (open = g)}
-          >
-            <img
-              src={resolveApiUrl(g.representative_thumbnail_url)}
-              alt=""
-              loading="lazy"
-              class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
-            />
-            <span class="text-body text-fg-1 tabular-nums">
-              {plural(g.size, 'photo')}
-            </span>
-          </button>
-        </li>
-      {/each}
-    </ul>
+    <div class="@container">
+      <ul
+        class="grid grid-cols-2 gap-4 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5"
+        data-testid="duplicate-groups"
+      >
+        {#each ctl.groups as g (g.group_id)}
+          <li>
+            <button
+              type="button"
+              class="group flex w-full flex-col gap-2 text-left"
+              aria-label="Open a group of {plural(g.size, 'photo')}"
+              title="Open the group to choose which photo to keep"
+              data-testid="duplicate-group"
+              onclick={() => (open = g)}
+            >
+              <img
+                src={resolveApiUrl(g.representative_thumbnail_url)}
+                alt=""
+                loading="lazy"
+                class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
+              />
+              <span class="text-body text-fg-1 tabular-nums">
+                {plural(g.size, 'photo')}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
     {#if ctl.hasMore}
       <div class="mt-4 flex justify-center">
         <Button

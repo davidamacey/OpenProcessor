@@ -52,8 +52,11 @@
   let zoom = $state(1);
   let showFaces = $state(false);
   const narrow = new MediaQuery('max-width: 767px');
+  // A 384 px information column beside the photo leaves a tablet window half a photo, so it
+  // sits beside the photo only from 1024 px; below that it opens as a drawer over it.
+  const infoBeside = new MediaQuery('min-width: 1024px');
   let infoOpen = $state<boolean | null>(null);
-  const infoShown = $derived(infoOpen ?? !narrow.current);
+  const infoShown = $derived(infoOpen ?? infoBeside.current);
 
   let stageW = $state(0);
   let stageH = $state(0);
@@ -464,7 +467,7 @@
         </div>
       {/if}
     </div>
-    {#if info && infoShown && !narrow.current}
+    {#if info && infoShown && infoBeside.current}
       <aside
         class="w-96 shrink-0 overflow-y-auto border-l border-line bg-surface-1"
         aria-label="Photo information"
@@ -476,7 +479,7 @@
   </div>
 </Modal>
 
-{#if info && infoShown && narrow.current}
+{#if info && infoShown && !infoBeside.current}
   <Drawer
     label="Photo information"
     side="right"

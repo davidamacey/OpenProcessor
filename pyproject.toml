@@ -73,7 +73,7 @@ dependencies = [
     "hdbscan==0.8.44",
     "joblib==1.6.0",
     "einops==0.8.2",
-    "cachetools==8.0.3",
+    "cachetools==7.3.4",
     "regex==2026.11.25",
     "docker==7.2.0",
     "SQLAlchemy[asyncio]==2.1.9",
@@ -105,7 +105,7 @@ dependencies = [
 # The engine-build toolchain: image-only (requirements-export.txt), installed on top of the
 # runtime set into the export image.
 export = [
-    "tensorrt-cu13==11.4.0.106",
+    "tensorrt-cu13==11.5.0.63",
     "nvidia-modelopt[onnx]==0.48.0",
     "polygraphy==0.53.6",
     "onnx-graphsurgeon==0.6.1",

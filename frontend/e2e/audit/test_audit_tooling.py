@@ -592,6 +592,48 @@ def test_failed_requests_of_a_state_that_expects_them_are_not_reported(page):
     assert press_controls.press_failures(record, expects_failures=True) == []
 
 
+class _Response:
+    def __init__(self, status, method='POST', url='http://app/curation/x/freeze'):
+        self.status = status
+        self.url = url
+        self.request = type('Request', (), {'method': method})()
+
+
+def _log_answered(refusals, *statuses):
+    class FakePage:
+        def on(self, name, handler):
+            if name == 'response':
+                self.handler = handler
+
+    fake = FakePage()
+    log = collect_controls.PageLog(fake, refusals=refusals)
+    for status in statuses:
+        fake.handler(_Response(status))
+    return log
+
+
+def test_a_refusal_the_view_declares_is_not_a_failed_request():
+    assert _log_answered((409,), 409).failures() == []
+
+
+def test_any_other_status_is_still_a_failed_request_in_a_view_that_declares_a_refusal():
+    (found,) = _log_answered((409,), 409, 500).failures()
+    assert found.endswith(' 500')
+    (found,) = _log_answered((409,), 404).failures()
+    assert found.endswith(' 404')
+
+
+def test_a_view_with_no_declared_refusal_fails_on_a_409():
+    assert _log_answered((), 409).failures()
+
+
+def test_the_stale_freeze_view_declares_its_served_409_and_no_other_view_declares_one_blanket():
+    by_id = {v.id: v for v in states.all_views()}
+    assert by_id['export-freeze-stale'].state('full').refusals == (409,)
+    assert by_id['export-freeze-stale'].state('full').quiet is False
+    assert not by_id['export-freeze-dialog'].state('full').refusals
+
+
 def test_the_states_that_show_a_failure_on_purpose_are_quiet():
     def serve(_stub):
         return None

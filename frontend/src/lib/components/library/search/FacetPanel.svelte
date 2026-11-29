@@ -5,6 +5,8 @@
    * toggle: pressing it narrows the search by it, pressing it again takes it out. Counts and
    * labels are the server's. A field with no values is left out.
    */
+  import { SvelteSet } from 'svelte/reactivity';
+  import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -13,6 +15,7 @@
   import {
     FACET_FIELDS,
     isFacetOn,
+    totalOf,
     valuesOf,
     type FacetFieldName,
   } from '$lib/library/facets';
@@ -27,13 +30,25 @@
   }
   let { facets, status, error, filter, ontoggle, onretry }: Props = $props();
 
+  /** The values a field shows before "Show more"; a value that is on always shows. */
+  const PREVIEW = 5;
+  const expanded = new SvelteSet<FacetFieldName>();
+
   const groups = $derived(
     facets
-      ? FACET_FIELDS.map((f) => ({ ...f, values: valuesOf(facets, f.field) })).filter(
-          (g) => g.values.length > 0,
-        )
+      ? FACET_FIELDS.map((f) => ({
+          ...f,
+          values: valuesOf(facets, f.field),
+          total: totalOf(facets, f.field),
+        })).filter((g) => g.values.length > 0)
       : [],
   );
+  const shownOf = <V extends { value: string }>(
+    field: FacetFieldName,
+    values: V[],
+    on: (value: string) => boolean,
+  ): V[] =>
+    expanded.has(field) ? values : values.filter((v, i) => i < PREVIEW || on(v.value));
 </script>
 
 <div data-testid="facet-panel" class="px-3 py-3 md:px-4">
@@ -47,7 +62,7 @@
     {#each groups as group (group.field)}
       <Section title={group.title}>
         <ul class="flex flex-col">
-          {#each group.values as v (v.value)}
+          {#each shownOf( group.field, group.values, (value) => isFacetOn(filter, group.field, value) ) as v (v.value)}
             {@const on = isFacetOn(filter, group.field, v.value)}
             <li>
               <button
@@ -73,6 +88,30 @@
             </li>
           {/each}
         </ul>
+        {#if group.values.length > PREVIEW}
+          <div class="mt-1 flex flex-col items-start gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="facet-more"
+              data-field={group.field}
+              aria-expanded={expanded.has(group.field)}
+              onclick={() =>
+                expanded.has(group.field)
+                  ? expanded.delete(group.field)
+                  : expanded.add(group.field)}
+            >
+              {expanded.has(group.field)
+                ? 'Show fewer'
+                : `Show ${group.values.length - PREVIEW} more`}
+            </Button>
+            {#if expanded.has(group.field) && group.total > group.values.length}
+              <p class="px-2 text-meta text-fg-2 tabular-nums" data-testid="facet-cut">
+                The {group.values.length} most common of {group.total.toLocaleString()}
+              </p>
+            {/if}
+          </div>
+        {/if}
       </Section>
     {/each}
   {/if}

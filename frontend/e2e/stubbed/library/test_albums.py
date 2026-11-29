@@ -182,13 +182,16 @@ def test_the_screens_fit_430_px(stub, page, app_url):
     _no_sideways_scroll(page)
 
 
-def test_a_list_with_only_favourites_still_offers_new_album_in_an_empty_state(stub, page, app_url):
+def test_a_list_with_only_favourites_offers_new_album_and_says_it_is_the_only_album(
+    stub, page, app_url
+):
     c = serve_collections(stub)
     c.albums[:] = [a for a in c.albums if a['kind'] == 'favourites']
     _open(page, app_url, ALBUMS, 'collections-grid')
     expect(page.get_by_test_id('favourites-card')).to_be_visible()
-    expect(page.get_by_test_id('empty-state')).to_contain_text('You have not made an album yet')
-    expect(page.get_by_test_id('new-album')).to_have_count(0)
-    expect(
-        page.get_by_test_id('empty-state').get_by_role('button', name='New album')
-    ).to_be_visible()
+    # No card says "you have none" above a card: a line says Favourites is the only album so far.
+    expect(page.get_by_test_id('empty-state')).to_have_count(0)
+    expect(page.get_by_test_id('albums-only-favourites')).to_contain_text(
+        'Favourites is your only album so far'
+    )
+    expect(page.get_by_test_id('new-album')).to_be_visible()

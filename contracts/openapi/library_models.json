@@ -2844,12 +2844,18 @@
         "additionalProperties": false,
         "examples": [
           {
+            "capped": false,
             "none": 9000,
             "pick": 40,
             "reject": 120
           }
         ],
         "properties": {
+          "capped": {
+            "description": "True when more suggestions follow this page, so the counts are the least there are: a screen shows \"100+\", not \"100\".",
+            "title": "Capped",
+            "type": "boolean"
+          },
           "none": {
             "title": "None",
             "type": "integer"
@@ -2866,7 +2872,8 @@
         "required": [
           "pick",
           "reject",
-          "none"
+          "none",
+          "capped"
         ],
         "title": "CullingCounts",
         "type": "object"
@@ -3191,6 +3198,7 @@
         "examples": [
           {
             "counts": {
+              "capped": false,
               "none": 9000,
               "pick": 40,
               "reject": 120
@@ -6104,6 +6112,9 @@
                   "value": "car"
                 }
               ]
+            },
+            "values_total": {
+              "class_name": 41
             }
           }
         ],
@@ -6128,10 +6139,30 @@
             },
             "title": "Fields",
             "type": "object"
+          },
+          "values_total": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many distinct values each field has in the list the filter keeps, before `limit` cut the values served in `fields`.",
+            "propertyNames": {
+              "enum": [
+                "year",
+                "class_name",
+                "place_country",
+                "camera_model",
+                "lens_model",
+                "keyword",
+                "person"
+              ]
+            },
+            "title": "Values Total",
+            "type": "object"
           }
         },
         "required": [
-          "fields"
+          "fields",
+          "values_total"
         ],
         "title": "Facets",
         "type": "object"
@@ -21899,8 +21930,9 @@
               }
             ],
             "source_kind": "gpx",
+            "source_label": "GPX file",
             "start_utc": "2019-06-14T08:00:00Z",
-            "title": "GPS track",
+            "title": "GPS track of June 14, 2019",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
             "video_id": null
           }
@@ -21972,12 +22004,17 @@
             "title": "Source Kind",
             "type": "string"
           },
+          "source_label": {
+            "description": "`source_kind` in words for a chip: \"GPX file\", \"Video\".",
+            "title": "Source Label",
+            "type": "string"
+          },
           "start_utc": {
             "title": "Start Utc",
             "type": "string"
           },
           "title": {
-            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "description": "What to call the track: \"GPS track of June 14, 2019\" for a GPX file, \"Track from a video of ...\" for one read from a video; the date is the day it starts. The file name is `file_name`, for a tooltip.",
             "title": "Title",
             "type": "string"
           },
@@ -22002,6 +22039,7 @@
           "track_id",
           "title",
           "source_kind",
+          "source_label",
           "device",
           "file_name",
           "start_utc",
@@ -22032,8 +22070,9 @@
             "file_name": "lisbon.gpx",
             "n_points": 2400,
             "source_kind": "gpx",
+            "source_label": "GPX file",
             "start_utc": "2019-06-14T08:00:00Z",
-            "title": "GPS track",
+            "title": "GPS track of June 14, 2019",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
             "video_id": null
           }
@@ -22077,12 +22116,17 @@
             "title": "Source Kind",
             "type": "string"
           },
+          "source_label": {
+            "description": "`source_kind` in words for a chip: \"GPX file\", \"Video\".",
+            "title": "Source Label",
+            "type": "string"
+          },
           "start_utc": {
             "title": "Start Utc",
             "type": "string"
           },
           "title": {
-            "description": "What to call the track: \"GPS track\" for a GPX file, \"Track from a video\" for one read from a video. The file name is `file_name`, for a tooltip.",
+            "description": "What to call the track: \"GPS track of June 14, 2019\" for a GPX file, \"Track from a video of ...\" for one read from a video; the date is the day it starts. The file name is `file_name`, for a tooltip.",
             "title": "Title",
             "type": "string"
           },
@@ -22107,6 +22151,7 @@
           "track_id",
           "title",
           "source_kind",
+          "source_label",
           "device",
           "file_name",
           "start_utc",
@@ -22372,8 +22417,9 @@
                 "file_name": "lisbon.gpx",
                 "n_points": 2400,
                 "source_kind": "gpx",
+                "source_label": "GPX file",
                 "start_utc": "2019-06-14T08:00:00Z",
-                "title": "GPS track",
+                "title": "GPS track of June 14, 2019",
                 "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
                 "video_id": null
               }

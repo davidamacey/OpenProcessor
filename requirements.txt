@@ -51,7 +51,7 @@ tabulate==0.10.0
 pyyaml==6.0.4
 
 # Structured Logging
-cachetools==8.0.3  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py)
+cachetools==7.3.4  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py); held on 7.x: mlflow-skinny 3.18.0 (the evaluator) requires cachetools<8
 structlog==26.1.0  # Structured logging with context and JSON output
 tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HTTP calls)
 

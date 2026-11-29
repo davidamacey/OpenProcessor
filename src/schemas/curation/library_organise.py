@@ -798,9 +798,15 @@ class FacetValue(LibraryResponse):
 
 
 class Facets(LibraryResponse):
-    model_config = example(fields={'class_name': [sample(FacetValue)]})
+    model_config = example(
+        fields={'class_name': [sample(FacetValue)]}, values_total={'class_name': 41}
+    )
 
     fields: dict[FacetField, list[FacetValue]]
+    values_total: dict[FacetField, int] = Field(
+        description='How many distinct values each field has in the list the filter keeps, before '
+        '`limit` cut the values served in `fields`.'
+    )
 
 
 class ByContentResponse(LibraryResponse):

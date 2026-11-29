@@ -33,6 +33,24 @@ describe('PageHeader', () => {
     expect(el.querySelector('button')!.textContent).toBe('Run');
   });
 
+  it('a back link names its destination and sits above the title', () => {
+    const el = mountUi(PageHeader, {
+      title: 'Region profiles',
+      back: { label: 'Settings', href: '/p/default/settings' },
+    });
+    const back = el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]')!;
+    expect(back.textContent!.trim()).toBe('Settings');
+    expect(back.getAttribute('href')).toContain('/p/default/settings');
+    expect(back.querySelector('svg')).not.toBeNull();
+    expect(
+      back.compareDocumentPosition(el.querySelector('h1')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      mountUi(PageHeader, { title: 'x' }).querySelector('[data-testid="page-back"]'),
+    ).toBeNull();
+  });
+
   it('has no description paragraph or action row when none is given', () => {
     const el = mountUi(PageHeader, { title: 'Train' });
     expect(el.querySelector('p')).toBeNull();

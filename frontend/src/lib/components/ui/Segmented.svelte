@@ -4,6 +4,7 @@
    * keyboard pattern (arrows move and select, Home and End jump; only the checked one is a tab
    * stop). The checked option is the accent. `orientation="vertical"` stacks it. `showLabel`
    * writes the group label beside the switch, so a screen with several groups names each one.
+   * It is as wide as its options, also inside a column that would stretch it (`self-start`).
    */
   import Icon from './Icon.svelte';
   import type { IconName } from './iconRegistry';
@@ -63,7 +64,7 @@
     <span id={labelId} class="text-meta font-medium text-fg-2">{label}</span>
   {/if}
   <div
-    class="inline-flex gap-0.5 rounded-control border border-line-strong bg-surface-2 p-0.5 {orientation ===
+    class="inline-flex max-w-full gap-0.5 self-start rounded-control border border-line-strong bg-surface-2 p-0.5 {orientation ===
     'vertical'
       ? 'flex-col'
       : ''}"

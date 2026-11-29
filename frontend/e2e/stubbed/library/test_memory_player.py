@@ -29,6 +29,15 @@ def _seek(page, seconds):
     page.get_by_test_id('player-position').fill(str(seconds))
 
 
+def test_the_start_button_is_named_by_the_words_it_shows(stub, page, app_url):
+    # WCAG 2.5.3 Label in Name: a voice-control user says what is on the button.
+    serve_memories(stub)
+    _open(page, app_url)
+    start = page.get_by_test_id('player-start')
+    expect(start).to_contain_text('Play preview')
+    expect(start).to_have_accessible_name('Play preview')
+
+
 def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_url):
     data = serve_memories(stub)
     _open(page, app_url)

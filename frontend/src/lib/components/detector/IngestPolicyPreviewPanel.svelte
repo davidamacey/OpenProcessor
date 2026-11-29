@@ -4,10 +4,27 @@
   ingests. Every number is the served one.
 -->
 <script lang="ts">
-  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
 
   let { editor }: { editor: IngestPolicyEditor } = $props();
+
+  type ClassRow = NonNullable<IngestPolicyEditor['preview']>['by_class'][number];
+  const columns: Column<ClassRow>[] = [
+    { id: 'class', label: 'Class', value: (c) => c.name },
+    {
+      id: 'embed',
+      label: 'Would embed',
+      numeric: true,
+      value: (c) => c.would_embed,
+    },
+    {
+      id: 'not',
+      label: 'Would not',
+      numeric: true,
+      value: (c) => c.would_not_embed,
+    },
+  ];
 
   const p = $derived(editor.preview);
   const summary = $derived(
@@ -52,34 +69,26 @@
       </p>
     {/if}
     {#if p.by_class.length > 0}
-      <ScrollRegion
-        label="Would embed, by class"
-        class="max-h-80"
-        data-testid="policy-preview-classes"
-      >
-        <table class="w-full text-left text-meta">
-          <thead class="sticky top-0 bg-surface-1 text-fg-3">
-            <tr>
-              <th class="pr-3">Class</th>
-              <th class="pr-3 text-right">Would embed</th>
-              <th class="text-right">Would not</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each p.by_class as c (c.name)}
-              <tr class="border-t border-line">
-                <td class="pr-3 text-fg-1">{c.name}</td>
-                <td class="pr-3 text-right tabular-nums text-fg-2">
-                  {c.would_embed.toLocaleString()}
-                </td>
-                <td class="text-right tabular-nums text-fg-2">
-                  {c.would_not_embed.toLocaleString()}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollRegion>
+      <div data-testid="policy-preview-classes">
+        <DataTable
+          {columns}
+          rows={p.by_class}
+          rowKey={(c) => c.name}
+          label="Would embed, by class"
+          maxHeightClass="max-h-80"
+          stack
+        >
+          {#snippet cell(row, col)}
+            {#if col.id === 'class'}
+              <span class="text-fg-1">{row.name}</span>
+            {:else if col.id === 'embed'}
+              {row.would_embed.toLocaleString()}
+            {:else}
+              {row.would_not_embed.toLocaleString()}
+            {/if}
+          {/snippet}
+        </DataTable>
+      </div>
     {/if}
   {:else if editor.previewing}
     <p class="text-meta text-fg-3">Estimating...</p>

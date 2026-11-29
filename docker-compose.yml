@@ -2330,7 +2330,7 @@ services:
 
   triton-sdk:
     init: true
-    image: nvcr.io/nvidia/tritonserver:26.10-py3-sdk
+    image: nvcr.io/nvidia/tritonserver:26.11-py3-sdk
     logging: *default-logging
     mem_reservation: 256m
     profiles:

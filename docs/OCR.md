@@ -110,7 +110,7 @@ The recognition model uses `ppocrv6_dict.txt` with 18708 characters:
 ### Software Requirements
 
 - Docker with NVIDIA Container Toolkit
-- NVIDIA GPU with TensorRT 11 support (Triton 26.10)
+- NVIDIA GPU with TensorRT 11 support (Triton 26.11)
 - Python 3.10+ with the following packages:
   - `onnx`, `onnxruntime-gpu`
 

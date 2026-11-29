@@ -26,7 +26,7 @@
 <div class="flex flex-wrap items-center gap-1">
   {#each keys as k (k)}
     <span
-      class="flex items-center gap-1 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-accent-text"
+      class="flex items-center gap-1 rounded border border-line-strong bg-surface-1 py-0.5 pl-1.5 pr-0.5 text-accent-text"
     >
       {formatShortcutKeyName(k)}
       <button

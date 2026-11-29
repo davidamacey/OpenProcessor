@@ -9,7 +9,7 @@ const names = (el: HTMLElement) =>
 describe('DataTable edge fade', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('shows the fade at every width while the frame has more to the right', () => {
+  it('shows the fade, with a chevron, while the frame has more to the right', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
     const el = mountUi(DataTableHarness);
@@ -17,6 +17,7 @@ describe('DataTable edge fade', () => {
     const fade = el.querySelector('[data-testid="data-table-fade"]');
     expect(fade).not.toBeNull();
     expect(fade!.className).not.toContain('md:hidden');
+    expect(fade!.querySelector('svg')).not.toBeNull();
   });
 });
 
@@ -96,8 +97,8 @@ describe('DataTable', () => {
   it('keeps the first column in view while a narrow screen scrolls sideways', () => {
     const el = mountUi(DataTableHarness);
     for (const c of el.querySelectorAll('thead th:first-child, tbody td:first-child')) {
-      expect(c.className, c.textContent ?? '').toContain('max-md:sticky');
-      expect(c.className).toContain('max-md:left-0');
+      expect(c.className, c.textContent ?? '').toContain('@max-4xl:sticky');
+      expect(c.className).toContain('@max-4xl:left-0');
     }
     expect(el.querySelector('tbody td:nth-child(2)')!.className).not.toContain('sticky');
   });
@@ -111,14 +112,14 @@ describe('DataTable', () => {
     expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
   });
 
-  it('a table with an acts column stacks below md: blocks, labelled cells, nothing pinned', () => {
+  it('a table with an acts column stacks in a narrow container: blocks, labelled cells, nothing pinned', () => {
     const el = mountUi(DataTableHarness, { withActs: true });
-    expect(el.querySelector('table')!.className).toContain('max-md:block');
-    expect(el.querySelector('thead')!.className).toContain('max-md:sr-only');
+    expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
+    expect(el.querySelector('thead')!.className).toContain('@max-4xl:sr-only');
     expect(el.querySelector('[data-testid="data-table"]')!.className).toContain(
-      'max-md:max-h-none',
+      '@max-4xl:max-h-none',
     );
-    expect(el.querySelector('tbody tr')!.className).toContain('max-md:block');
+    expect(el.querySelector('tbody tr')!.className).toContain('@max-4xl:block');
     const cells = [...el.querySelectorAll('tbody tr:first-child td')];
     expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
       'Class',
@@ -127,15 +128,36 @@ describe('DataTable', () => {
       'Long',
       null,
     ]);
-    expect(cells[0]!.className).toContain('max-md:flex');
+    expect(cells[0]!.className).toContain('@max-4xl:flex');
     expect(el.querySelector('tbody td:first-child')!.className).not.toContain(
-      'max-md:sticky',
+      '@max-4xl:sticky',
     );
+  });
+
+  it('a table with the stack prop stacks and labels every cell, none left bare', () => {
+    const el = mountUi(DataTableHarness, { stack: true });
+    expect(
+      el.querySelector('[data-testid="data-table"]')!.parentElement!.className,
+    ).toContain('@container');
+    expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
+    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
+      'Class',
+      'Items',
+      'Note',
+      'Long',
+    ]);
+  });
+
+  it('a sort header is a finger target on a touch screen', () => {
+    const el = mountUi(DataTableHarness);
+    for (const b of el.querySelectorAll('thead th button'))
+      expect(b.className).toContain('touch:min-h-11');
   });
 
   it('a table without an acts column keeps the pinned, sideways-scrolling layout', () => {
     const el = mountUi(DataTableHarness);
-    expect(el.querySelector('table')!.className).not.toContain('max-md:block');
+    expect(el.querySelector('table')!.className).not.toContain('@max-4xl:block');
     expect(el.querySelector('tbody td')!.hasAttribute('data-label')).toBe(false);
   });
 

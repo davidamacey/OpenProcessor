@@ -394,8 +394,9 @@ def serve_track_page(stub: Any, kind: str = 'video') -> None:
     if kind == 'video':
         card = {
             **track_card(TRACK_VIDEO_ID, 'drone-flight.webm', 'Mavic 3'),
-            'title': 'Track from a video',
+            'title': 'Track from a video of June 14, 2019',
             'source_kind': 'video',
+            'source_label': 'Video',
             'video_id': VIDEO_ID,
         }
         stub.on('GET', rf'/library/tracks/{TRACK_VIDEO_ID}$', {**track_detail(), **card})

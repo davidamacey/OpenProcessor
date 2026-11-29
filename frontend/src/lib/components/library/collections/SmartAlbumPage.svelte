@@ -280,14 +280,15 @@
           </Button>
         {:else}
           <a
-            class="btn"
+            class="btn btn-primary"
             href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
             data-testid="edit-rule"
           >
-            Edit rule
+            <Icon name="pencil" size={16} />Edit rule
           </a>
         {/if}
         <Button
+          variant="danger"
           icon="trash"
           onclick={() => (deleting = true)}
           data-testid="delete-smart-album"

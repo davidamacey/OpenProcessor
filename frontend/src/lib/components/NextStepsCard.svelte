@@ -78,7 +78,7 @@
           {:else}
             <a
               href={resolve(projectHref(path(step), slug))}
-              class="inline-flex min-h-6 items-center font-medium {step.done
+              class="inline-flex min-h-6 items-center font-medium touch:min-h-11 {step.done
                 ? 'text-fg-3'
                 : 'text-fg-1'}"
               aria-current={current ? 'step' : undefined}

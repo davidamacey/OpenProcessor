@@ -4,7 +4,8 @@
    * that opens a tooltip panel with the id and a Copy button. `what` names the id in words
    * ("Project address", "Metadata reader version"). The button's accessible name carries the id
    * itself ("Show Project address: street-cars"), so a column of them reads as different buttons
-   * to a screen reader; the tooltip stays the short "Show: <what>".
+   * to a screen reader; the tooltip stays the short "Show: <what>". It is inline, so it stays
+   * on the line of the label it follows instead of dropping onto its own.
    */
   import Button from './Button.svelte';
   import Popover from './Popover.svelte';
@@ -28,7 +29,7 @@
   }
 </script>
 
-<Popover label={what} panelClass="w-72 p-3">
+<Popover label={what} panelClass="w-72 p-3" rootClass="inline-block align-middle">
   {#snippet trigger({ attrs })}
     <button
       type="button"

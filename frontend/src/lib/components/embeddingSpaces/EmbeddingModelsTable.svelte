@@ -32,7 +32,7 @@
     {#snippet cell(m, col)}
       {#if col.id === 'encoder'}
         <span
-          class="inline-flex min-w-64 items-center gap-1 text-meta"
+          class="inline-flex min-w-32 items-center gap-1 text-meta"
           data-testid="model-row"
           data-model={m.model_key}
         >
@@ -44,12 +44,12 @@
       {:else if col.id === 'native'}
         <span class="text-meta">{m.native_dim}</span>
       {:else if col.id === 'smaller'}
-        <span class="text-meta tabular-nums">{m.matryoshka_dims.join(', ') || '—'}</span>
+        <span class="block min-w-24 text-meta tabular-nums">{m.smaller_sizes_label}</span>
       {:else if col.id === 'licence'}
-        <span class="block min-w-40 whitespace-normal text-meta">{m.licence_label}</span>
+        <span class="block min-w-28 whitespace-normal text-meta">{m.licence_label}</span>
       {:else if col.id === 'available'}
         <span
-          class="block min-w-40 whitespace-normal text-meta {m.available
+          class="block min-w-32 whitespace-normal text-meta {m.available
             ? ''
             : 'text-warn-text'}"
         >

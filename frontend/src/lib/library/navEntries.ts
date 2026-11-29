@@ -211,3 +211,20 @@ export function entryOf(path: string): LibraryNavEntry | null {
   }
   return best;
 }
+
+/** The route that answers a library address no screen owns. */
+const CATCH_ALL = '/library/[...screen]';
+
+/** The sidebar entry to mark current for a page. `entryOf` gives the photos entry to any address
+ *  under `/library/`, so an address that is no screen (the catch-all route answered it) marks
+ *  nothing: the page says "not found" and Photos is not where the person is. */
+export function currentEntryId(path: string, routeId: string | null): string {
+  const found = entryOf(path ?? '/library');
+  if (!found) return '';
+  const unknown =
+    found.path === '/library' &&
+    path !== '/library' &&
+    !path.startsWith('/library/photo/') &&
+    (routeId?.endsWith(CATCH_ALL) ?? false);
+  return unknown ? '' : found.id;
+}

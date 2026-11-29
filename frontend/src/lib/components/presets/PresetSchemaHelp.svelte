@@ -18,7 +18,14 @@
 </script>
 
 <section class="surface flex min-w-0 flex-col gap-2 p-4 text-body" aria-label="Fields">
-  <h2 class="text-title font-semibold">Fields</h2>
+  <div class="flex flex-wrap items-baseline gap-x-2">
+    <h2 class="text-title font-semibold">Fields</h2>
+    {#if schema && !error}
+      <span class="text-meta text-fg-3" data-testid="preset-schema-total">
+        {fields.length} in all, scroll to read them
+      </span>
+    {/if}
+  </div>
   {#if error}
     <p class="text-danger-text" data-testid="preset-schema-error">{error}</p>
   {:else if !schema}

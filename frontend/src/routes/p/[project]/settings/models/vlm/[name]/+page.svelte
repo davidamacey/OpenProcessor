@@ -87,14 +87,21 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title={ed.doc?.display_name ?? endpointName}>
+  <PageHeader
+    title={ed.doc?.display_name ?? endpointName}
+    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
+  >
     {#snippet meta()}
       {#if ed.doc}
         {@const d = ed.doc}
         <span class="text-body text-fg-2" data-testid="config-meta">
-          {ed.list?.labels.source[d.source] ?? d.source}{d.revision != null
-            ? ` · revision ${d.revision}`
-            : ''}{d.read_only ? ' · read-only' : ''}
+          {[
+            ed.list?.labels.source[d.source],
+            d.revision != null ? `revision ${d.revision}` : null,
+            d.read_only ? 'read-only' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
         {#if activeHere}
           <span
@@ -115,9 +122,6 @@
           </span>
         {/if}
       {/if}
-    {/snippet}
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
     {/snippet}
   </PageHeader>
 

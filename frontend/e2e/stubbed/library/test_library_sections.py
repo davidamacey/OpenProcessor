@@ -110,3 +110,18 @@ def test_the_bare_project_url_opens_a_library_on_its_photos(stub, page, app_url)
     serve_library(stub)
     page.goto(f'{app_url}/p/{LIBRARY_SLUG}')
     page.wait_for_url(re.compile(rf'{re.escape(LIBRARY_HOME)}$'), timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_library_address_no_screen_owns_marks_no_sidebar_entry_current(stub, page, app_url):
+    # Every address under /library belongs to Photos by prefix; the not-found page is not Photos.
+    serve_library(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_HOME}/nothing-here')
+    expect(page.get_by_role('heading', level=1)).to_have_text(
+        'Page not found', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('library-sidebar').locator('[aria-current=page]')).to_have_count(0)
+    page.goto(f'{app_url}{LIBRARY_HOME}')
+    expect(page.get_by_test_id('library-sidebar').locator('[aria-current=page]')).to_have_count(
+        1, timeout=ACTION_TIMEOUT_MS
+    )

@@ -26,9 +26,9 @@
   <header class="mb-2 flex flex-wrap items-center gap-3">
     <h2 class="text-body font-semibold text-fg-2">Test holdout</h2>
     <span class="text-meta text-fg-3">
-      The test set is a group of checked crops kept back so training never sees them. A
+      The test set is a group of checked objects kept back so training never sees them. A
       red badge marks a class with fewer than {holdout?.min_test_per_class ?? '…'} of them.
-      A class with no checked crops has none and is not marked.
+      A class with no checked objects has none and is not marked.
     </span>
     <span class="grow"></span>
     {#if !testFrozen}
@@ -39,13 +39,13 @@
       <span
         class="rounded-md border border-success/40 bg-success/10 px-2 py-1 text-meta text-success-text"
       >
-        frozen — {totalTestCrops.toLocaleString()} crops
+        frozen — {totalTestCrops.toLocaleString()} objects
       </span>
       <button
         class="btn"
         type="button"
         data-testid="refreeze-test-set"
-        title="Add crops validated since the last freeze to the test set"
+        title="Add objects validated since the last freeze to the test set"
         onclick={() => onFreeze({ refreeze: true })}
       >
         Refreeze test set
@@ -55,7 +55,7 @@
   {#if testFrozen}
     <div class="flex flex-wrap items-center gap-3 text-meta">
       <span class="text-fg-2">
-        {totalTestCrops.toLocaleString()} test crops across
+        {totalTestCrops.toLocaleString()} test objects across
         {classCount}
         {classCount === 1 ? 'class' : 'classes'}.
       </span>
@@ -64,7 +64,7 @@
           class="rounded-md border border-danger/40 bg-danger/10 px-2 py-0.5 text-danger-text"
         >
           {deficientClassCount} class{deficientClassCount === 1 ? '' : 'es'} below {holdout?.min_test_per_class ??
-            '…'} test crops
+            '…'} test objects
         </span>
       {/if}
     </div>
