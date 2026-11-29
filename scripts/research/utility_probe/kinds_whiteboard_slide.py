@@ -157,23 +157,6 @@ def check_judged_positives(
     return n
 
 
-# ------------------------------------------------------------------ the shared fit with this card's floor
-
-_SHARED_RUN_KIND = fit.run_kind
-
-
-def run_kind_with_card_floor(
-    rows: Sequence[fit.Row],
-    kind: str,
-    vectors: Any,
-    phrases: Any,
-    **kwargs: Any,
-) -> fit.KindResult:
-    """``fit.run_kind`` with the floor of this card (``fit.py fit`` has no option for it)."""
-    kwargs.setdefault('min_positives', MIN_TRAIN_POSITIVES)
-    return _SHARED_RUN_KIND(rows, kind, vectors, phrases, **kwargs)
-
-
 # ------------------------------------------------------------------ command line
 
 
@@ -206,7 +189,7 @@ def _own_parser() -> argparse.ArgumentParser:
 
 
 def _path(args: argparse.Namespace, key: str) -> Path:
-    return getattr(args, key) or fit._default_path(key)
+    return getattr(args, key) or fit.default_path(key)
 
 
 def _cmd_candidates(args: argparse.Namespace) -> int:
@@ -245,7 +228,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args and args[0] in ('candidates', 'rows'):
         parsed = _own_parser().parse_args(args)
         return int(parsed.func(parsed))
-    fit.run_kind = run_kind_with_card_floor
+    if args and args[0] == 'fit' and '--min-positives' not in args:
+        args += ['--min-positives', str(MIN_TRAIN_POSITIVES)]
     return fit.main(args)
 
 

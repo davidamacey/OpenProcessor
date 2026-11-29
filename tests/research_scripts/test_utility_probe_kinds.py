@@ -188,10 +188,11 @@ def test_the_rows_run_through_the_shared_fit_with_the_cards_floor(data):
         fit.run_kind(rows, 'whiteboard', vectors, phrases, shipped_cut=None)
     assert kws.MIN_TRAIN_POSITIVES == 50
     with pytest.raises(fit.TooFewPositivesError, match='fewer than 50'):  # 30 in the tune half
-        kws.run_kind_with_card_floor(rows, 'whiteboard', vectors, phrases, shipped_cut=None)
-    result = kws.run_kind_with_card_floor(
-        rows, 'whiteboard', vectors, phrases, shipped_cut=None, min_positives=20
-    )
+        fit.run_kind(
+            rows, 'whiteboard', vectors, phrases, shipped_cut=None,
+            min_positives=kws.MIN_TRAIN_POSITIVES,
+        )  # fmt: skip
+    result = fit.run_kind(rows, 'whiteboard', vectors, phrases, shipped_cut=None, min_positives=20)
     assert result.report['tune_positives'] == 30
     assert result.report['held_positives'] == 30
     assert result.report['arms']['probe']['held']['recall']['rate'] >= 0.9
@@ -223,7 +224,6 @@ def test_the_rows_command_writes_the_file_and_signals_a_short_stop(data, capsys)
 
 
 def test_the_fit_command_runs_with_the_cards_floor(data, monkeypatch):
-    monkeypatch.setattr(fit, 'run_kind', fit.run_kind)  # main() swaps it; the fixture restores it
     monkeypatch.setattr(kws, 'MIN_TRAIN_POSITIVES', 20)
     rng = np.random.default_rng(5)
     rows = _assemble(data, 'whiteboard', {f'w{i:03}': 'whiteboard' for i in range(60)}, coco_n=40)

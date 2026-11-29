@@ -392,3 +392,45 @@ def test_replay_arm_with_no_cut_keeps_nothing_out():
     assert out['phrases'].tolist() == [True, False]
     assert out['phrases_plus'].tolist() == [True, True]
     assert out['probe'].tolist() == [True, False]
+
+
+# ------------------------------------------------------------------ the command line
+
+
+def test_the_fit_command_floor_defaults_to_300_and_is_settable():
+    parse = fit.build_parser().parse_args
+    base = ['fit', '--rows', 'r.json', '--vectors-dir', 'v', '--out-dir', 'o']
+    assert parse(base).min_positives == fit.MIN_POSITIVES == 300
+    assert parse([*base, '--min-positives', '50']).min_positives == 50
+
+
+def test_the_fit_command_hands_its_floor_to_run_kind(tmp_path: Path, monkeypatch):
+    floors: list[int] = []
+
+    def stub(rows, kind, vectors, phrases, **kwargs):
+        floors.append(kwargs['min_positives'])
+        return fit.KindResult({}, fit.Probe(np.zeros(2), 0.0, 1.0, np.zeros(2)))
+
+    monkeypatch.setattr(fit, 'run_kind', stub)
+    fit.write_rows(tmp_path / 'rows.json', _rows())
+    for model in fit.MODELS:
+        np.savez(
+            fit.vector_path(tmp_path, model.key),
+            ids=np.array(['p0']),
+            vectors=np.zeros((1, 2), np.float32),
+        )
+        np.savez(
+            fit.phrase_path(tmp_path, model.key, 'screenshot'),
+            shipped=np.zeros((1, 2), np.float32),
+            added=np.zeros((0, 2), np.float32),
+        )
+    args = ['fit', '--rows', str(tmp_path / 'rows.json'), '--vectors-dir', str(tmp_path)]
+    args += ['--out-dir', str(tmp_path / 'out')]
+    assert fit.main(args) == 0
+    assert fit.main([*args, '--min-positives', '50']) == 0
+    assert floors == [300, 300, 50, 50]  # one call per encoder
+
+
+def test_the_default_path_helper_is_public_and_reads_the_pins():
+    assert fit.default_path('oi_pin').name == 'utility_kinds_openimages.json'
+    assert fit.default_path('rico_pin').name == 'utility_kinds_rico.json'
