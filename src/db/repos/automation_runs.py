@@ -7,8 +7,9 @@ Every statement runs inside ``project_tx`` (row security) and names the project 
   conflict target and the anti-join of the candidates.
 * A2, the cursor: ``automation_cursors`` read and written by its primary key ``rule_id``.
 * A3, the window: the keys after the cursor in order. The pipeline triggers read ``photo_state`` by
-  ``ix_photo_state_added`` and stop before the first open ledger row (``ix_analysis_ledger_open``); the
-  ``person_confirmed`` trigger reads ``face_confirmed`` claims by ``ix_claims_face_confirmed``.
+  ``ix_photo_state_added`` with each photo's ledger row of the trigger's kind (its primary key), and the
+  service cuts before the first photo whose row is missing or ``pending``; the ``person_confirmed``
+  trigger reads ``face_confirmed`` claims by ``ix_claims_face_confirmed``.
 * The candidates of one action of one rule among a window's keys (:func:`candidate_statement`): the filter, the
   rules that keep a photo out of anything the library makes, the trigger's state, the lock of the action (a
   person's earlier decision on the same thing), the frozen holdout and "not acted on yet".
@@ -150,10 +151,13 @@ KEYS_AFTER_SQL = text(
     'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project AND s.photo_key > :after '
     'ORDER BY s.photo_key LIMIT :n'
 )
-FIRST_OPEN_SQL = text(
-    'SELECT min(l.photo_key) FROM analysis_ledger l WHERE l.project_id = :project AND l.kind = :kind '
-    "AND l.state <> 'done' AND l.photo_key > :after AND l.photo_key <= :last"
+LEDGER_AFTER_SQL = text(
+    'SELECT s.photo_key, l.state FROM photo_state s LEFT JOIN analysis_ledger l '
+    'ON l.photo_key = s.photo_key AND l.kind = :kind '
+    'WHERE s.project_id = :project AND s.photo_key > :after ORDER BY s.photo_key LIMIT :n'
 )
+"""The keys after the cursor with the state of their ledger row of one kind (``NULL``: no row yet), by
+``ix_photo_state_added`` and the ledger's primary key ``(photo_key, kind)``."""
 CONFIRMED_AFTER_SQL = text(
     'SELECT c.claim_id, c.photo_key FROM claims c WHERE c.project_id = :project '
     "AND c.kind = 'face_confirmed' AND c.claim_id > :after AND c.photo_key IS NOT NULL "
@@ -167,15 +171,15 @@ async def keys_after(session: AsyncSession, project: uuid.UUID, after: int, n: i
     return [int(k) for k in found.scalars()]
 
 
-async def first_open(
-    session: AsyncSession, project: uuid.UUID, ledger_kind: str, after: int, last: int
-) -> int | None:
-    """The first photo in ``(after, last]`` whose ledger row of ``ledger_kind`` is not ``done``, or ``None``."""
+async def ledger_after(
+    session: AsyncSession, project: uuid.UUID, ledger_kind: str, after: int, n: int
+) -> list[tuple[int, str | None]]:
+    """Up to ``n`` ``(photo key, ledger state)`` after ``after``, ascending; the state of the photo's
+    ``ledger_kind`` row, ``None`` when it has none."""
     found = await session.execute(
-        FIRST_OPEN_SQL, {'project': project, 'kind': ledger_kind, 'after': after, 'last': last}
+        LEDGER_AFTER_SQL, {'project': project, 'kind': ledger_kind, 'after': after, 'n': n}
     )
-    value = found.scalar_one()
-    return None if value is None else int(value)
+    return [(int(k), state) for k, state in found.all()]
 
 
 async def confirmed_after(

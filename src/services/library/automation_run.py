@@ -25,6 +25,7 @@ are left alone by that action (the window counts as done, as for a run that ende
 
 from __future__ import annotations
 
+import itertools
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -112,20 +113,26 @@ class Window:
     next_after: int
 
 
+SETTLED: Final = frozenset({'done', 'failed', 'skipped'})
+"""Ledger states a trigger's stage has left for good: a photo whose row is missing or ``pending`` holds the
+cursor (its stage has not run yet), a ``failed`` or ``skipped`` one is passed and never fires."""
+
+
 async def window_of(session: AsyncSession, project: uuid.UUID, trigger: str, after: int) -> Window:
     """At most :data:`WINDOW_KEYS` photo keys after the cursor in order, cut before the first photo whose
-    trigger stage is still open; for ``person_confirmed`` the photos of the ``face_confirmed`` claims after it."""
+    trigger stage has not settled (no ledger row of its kind yet, or a ``pending`` one); for
+    ``person_confirmed`` the photos of the ``face_confirmed`` claims after it."""
     if trigger == 'person_confirmed':
         rows = await repo.confirmed_after(session, project, after, WINDOW_KEYS)
         return Window(sorted({p for _c, p in rows}), len(rows), rows[-1][0] if rows else after)
-    keys = await repo.keys_after(session, project, after, WINDOW_KEYS)
-    read = len(keys)
     ledger = LEDGER_KIND_OF_TRIGGER.get(trigger)
-    if ledger is not None and keys:
-        stop = await repo.first_open(session, project, ledger, after, keys[-1])
-        if stop is not None:
-            keys = [k for k in keys if k < stop]
-    return Window(keys, read, keys[-1] if keys else after)
+    if ledger is None:
+        keys = await repo.keys_after(session, project, after, WINDOW_KEYS)
+        return Window(keys, len(keys), keys[-1] if keys else after)
+    states = await repo.ledger_after(session, project, ledger, after, WINDOW_KEYS)
+    settled = list(itertools.takewhile(lambda r: r[1] in SETTLED, states))
+    keys = [k for k, _state in settled]
+    return Window(keys, len(states), keys[-1] if keys else after)
 
 
 @dataclass

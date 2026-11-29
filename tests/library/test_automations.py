@@ -27,16 +27,23 @@ PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
 
 
 class _Library:
-    """The key-ordered reads a window makes, over an in-memory library; ``rows_read`` is what a statement served."""
+    """The key-ordered reads a window makes, over an in-memory library; ``rows_read`` is what a statement served.
+    A photo's ledger row of the trigger's kind is ``done`` unless it is in ``open_keys`` (``pending``),
+    ``failed_keys`` (``failed``) or ``no_row`` (none yet)."""
 
     def __init__(
         self,
         keys: list[int],
         open_keys: frozenset[int] = frozenset(),
         claims: Sequence[tuple[int, int]] = (),
+        *,
+        no_row: frozenset[int] = frozenset(),
+        failed_keys: frozenset[int] = frozenset(),
     ) -> None:
         self.keys = keys
-        self.open_keys = open_keys
+        self.ledger: dict[int, str] = {k: 'done' for k in keys if k not in no_row}
+        self.ledger.update(dict.fromkeys(open_keys, 'pending'))
+        self.ledger.update(dict.fromkeys(failed_keys, 'failed'))
         self.claims = list(claims)
         self.rows_read = 0
 
@@ -46,8 +53,16 @@ class _Library:
         return found
 
     async def first_open(self, _s: Any, _p: Any, _kind: str, after: int, last: int) -> int | None:
-        found = [k for k in sorted(self.open_keys) if after < k <= last]
+        """The read the walk made before the audit (B1): the first EXISTING row that is not done."""
+        found = [k for k, v in sorted(self.ledger.items()) if after < k <= last and v != 'done']
         return found[0] if found else None
+
+    async def ledger_after(
+        self, _s: Any, _p: Any, _kind: str, after: int, n: int
+    ) -> list[tuple[int, str | None]]:
+        found = [(k, self.ledger.get(k)) for k in self.keys if k > after][:n]
+        self.rows_read += len(found)
+        return found
 
     async def confirmed_after(self, _s: Any, _p: Any, after: int, n: int) -> list[tuple[int, int]]:
         found = [c for c in self.claims if c[0] > after][:n]
@@ -55,9 +70,8 @@ class _Library:
         return found
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(repo, 'keys_after', self.keys_after)
-        monkeypatch.setattr(repo, 'first_open', self.first_open)
-        monkeypatch.setattr(repo, 'confirmed_after', self.confirmed_after)
+        for name in ('keys_after', 'first_open', 'ledger_after', 'confirmed_after'):
+            monkeypatch.setattr(repo, name, getattr(self, name), raising=False)
 
 
 def _walk(trigger: str, after: int = 0) -> Callable[[], Any]:
@@ -92,6 +106,28 @@ async def test_a_window_stops_before_the_first_photo_whose_text_is_not_read_yet(
     assert window.keys == list(range(1, 41))
     assert window.next_after == 40
     assert window.read == 100
+
+
+@pytest.mark.asyncio
+async def test_photos_added_after_the_last_meanings_build_hold_the_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit B1: photos 41 to 100 came in after the last meanings build, so they have no ``meanings`` row yet.
+    The window stops before 41; the old walk (cut only at an existing row that is not done) passed them all
+    and the rule never came back to them."""
+    _Library(list(range(1, 101)), no_row=frozenset(range(41, 101))).install(monkeypatch)
+    window = await automation_run.window_of(None, PROJECT, 'meanings_done', 0)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == (list(range(1, 41)), 40)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_or_skipped_stage_is_passed_and_does_not_stall_the_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit B1: a ``failed`` row is settled; the old walk stopped at it for ever."""
+    _Library(list(range(1, 21)), failed_keys=frozenset({5})).install(monkeypatch)
+    window = await automation_run.window_of(None, PROJECT, 'text_read', 0)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == (list(range(1, 21)), 20)
 
 
 @pytest.mark.asyncio
@@ -541,29 +577,43 @@ def _count_text(world: Any, sql: str, *args: Any) -> str:
     return str(row[0])
 
 
+async def _ingest_text(
+    project: uuid.UUID, keys: Sequence[int], *, failed: Sequence[int] = ()
+) -> None:
+    """The ``text_reader`` rows the library ingest writes for ``keys`` (``library_rows`` and ``record_ledger``,
+    the producer's own path): text read, or the ``ocr`` branch failed for the keys in ``failed``."""
+    from src.db.repos.analysers import record_ledger
+    from src.db.session import async_session_factory, project_tx
+    from src.services.curation import ingest_library as il
+
+    names = ('texts', 'boxes_normalized', 'boxes', 'det_scores', 'rec_scores')
+    empty: dict[str, Any] = {name: [] for name in names}
+
+    def answer(key: int) -> Any:
+        if key in failed:
+            return il.LibraryAnswer(None, None, 'skipped', None, None, 'model_error')
+        return il.LibraryAnswer(None, empty, 'skipped', None)
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        reader = await il.photo_text_analyser(session, il.ocr_spec())
+        photos = [il.LibraryPhoto(k, uuid.uuid4().hex, 64, 48, answer(k)) for k in keys]
+        rows = il.library_rows(photos, il.LibraryAnalysers(reader, reader, reader, None))
+        await record_ledger(session, project, [e for e in rows.ledger if e.kind == 'text_reader'])
+
+
 @db
 def test_the_text_trigger_fires_only_after_the_text_is_read(small: Any) -> None:
-    import psycopg
-    from _storage_seed import analyser
-
-    with psycopg.connect(small.conninfo, autocommit=True) as conn:
-        reader = analyser(conn, 'text_reader', 'ocr')
-        conn.execute(
-            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
-            "SELECT photo_key, project_id, 'text_reader', %s, CASE WHEN photo_key = %s THEN 'pending' ELSE 'done' END "
-            'FROM photos WHERE project_id = %s',
-            (reader, small.keys[6], small.project),
-        )
+    """Audit B1: the photos whose text the ingest has not read yet (no ``text_reader`` row) hold the window; a
+    photo whose reading failed is passed and never acted on."""
+    asyncio.run(_ingest_text(small.project, small.keys[:6], failed=[small.keys[3]]))
     asyncio.run(_save(small.project, _rule('text_read', {'kind': 'set_favourite'})))
     first = asyncio.run(_run(small.project))
-    assert [r.acted for r in first] == [6]  # the photos before the one still being read
+    assert [r.acted for r in first] == [5]  # the photos read before the first one still unread
+    assert small.state(small.keys[3])[0] is False
     assert small.state(small.keys[6])[0] is False
-    assert small.state(small.keys[9])[0] is False
-    with psycopg.connect(small.conninfo, autocommit=True) as conn:
-        conn.execute(
-            "UPDATE analysis_ledger SET state = 'done' WHERE project_id = %s", (small.project,)
-        )
+    asyncio.run(_ingest_text(small.project, small.keys[6:]))
     assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys) - 6]
+    assert small.state(small.keys[3])[0] is False
 
 
 @db
