@@ -97,8 +97,8 @@ describe('DataTable', () => {
   it('keeps the first column in view while a narrow screen scrolls sideways', () => {
     const el = mountUi(DataTableHarness);
     for (const c of el.querySelectorAll('thead th:first-child, tbody td:first-child')) {
-      expect(c.className, c.textContent ?? '').toContain('@max-2xl:sticky');
-      expect(c.className).toContain('@max-2xl:left-0');
+      expect(c.className, c.textContent ?? '').toContain('@max-4xl:sticky');
+      expect(c.className).toContain('@max-4xl:left-0');
     }
     expect(el.querySelector('tbody td:nth-child(2)')!.className).not.toContain('sticky');
   });
@@ -114,12 +114,12 @@ describe('DataTable', () => {
 
   it('a table with an acts column stacks in a narrow container: blocks, labelled cells, nothing pinned', () => {
     const el = mountUi(DataTableHarness, { withActs: true });
-    expect(el.querySelector('table')!.className).toContain('@max-2xl:block');
-    expect(el.querySelector('thead')!.className).toContain('@max-2xl:sr-only');
+    expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
+    expect(el.querySelector('thead')!.className).toContain('@max-4xl:sr-only');
     expect(el.querySelector('[data-testid="data-table"]')!.className).toContain(
-      '@max-2xl:max-h-none',
+      '@max-4xl:max-h-none',
     );
-    expect(el.querySelector('tbody tr')!.className).toContain('@max-2xl:block');
+    expect(el.querySelector('tbody tr')!.className).toContain('@max-4xl:block');
     const cells = [...el.querySelectorAll('tbody tr:first-child td')];
     expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
       'Class',
@@ -128,9 +128,9 @@ describe('DataTable', () => {
       'Long',
       null,
     ]);
-    expect(cells[0]!.className).toContain('@max-2xl:flex');
+    expect(cells[0]!.className).toContain('@max-4xl:flex');
     expect(el.querySelector('tbody td:first-child')!.className).not.toContain(
-      '@max-2xl:sticky',
+      '@max-4xl:sticky',
     );
   });
 
@@ -139,7 +139,7 @@ describe('DataTable', () => {
     expect(
       el.querySelector('[data-testid="data-table"]')!.parentElement!.className,
     ).toContain('@container');
-    expect(el.querySelector('table')!.className).toContain('@max-2xl:block');
+    expect(el.querySelector('table')!.className).toContain('@max-4xl:block');
     const cells = [...el.querySelectorAll('tbody tr:first-child td')];
     expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
       'Class',
@@ -157,7 +157,7 @@ describe('DataTable', () => {
 
   it('a table without an acts column keeps the pinned, sideways-scrolling layout', () => {
     const el = mountUi(DataTableHarness);
-    expect(el.querySelector('table')!.className).not.toContain('@max-2xl:block');
+    expect(el.querySelector('table')!.className).not.toContain('@max-4xl:block');
     expect(el.querySelector('tbody td')!.hasAttribute('data-label')).toBe(false);
   });
 

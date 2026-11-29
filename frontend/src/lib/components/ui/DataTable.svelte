@@ -123,16 +123,16 @@
 
   const stacked = $derived(stack || columns.some((c) => c.acts));
   const PINNED_HEAD =
-    '@max-2xl:sticky @max-2xl:left-0 @max-2xl:z-[1] @max-2xl:bg-surface-2';
+    '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-2';
   const PINNED_CELL =
-    '@max-2xl:sticky @max-2xl:left-0 @max-2xl:z-[1] @max-2xl:bg-surface-1 @max-2xl:group-hover:bg-surface-2';
+    '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-1 @max-4xl:group-hover:bg-surface-2';
   // Stacked in a narrow container: every table part is a block, the header is read out but not
   // drawn (the sort buttons are a wide-screen act), and a cell prints its column label before
   // its value.
-  const STACK_HEAD = '@max-2xl:sr-only';
-  const STACK_ROW = '@max-2xl:block @max-2xl:py-1.5';
+  const STACK_HEAD = '@max-4xl:sr-only';
+  const STACK_ROW = '@max-4xl:block @max-4xl:py-1.5';
   const STACK_CELL =
-    '@max-2xl:flex @max-2xl:items-center @max-2xl:justify-between @max-2xl:gap-3 @max-2xl:before:text-meta @max-2xl:before:text-fg-2 @max-2xl:before:content-[attr(data-label)]';
+    '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]';
 
   function toggle(col: Column<T>): void {
     if (serverSort) {
@@ -159,13 +159,13 @@
   <div
     bind:this={frame}
     class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
-      ? '@max-2xl:max-h-none'
+      ? '@max-4xl:max-h-none'
       : ''}"
     data-testid="data-table"
     onscroll={measure}
   >
     <table
-      class="w-full border-collapse text-body {stacked ? '@max-2xl:block' : ''}"
+      class="w-full border-collapse text-body {stacked ? '@max-4xl:block' : ''}"
       aria-label={label}
     >
       <thead
@@ -206,7 +206,7 @@
           {/each}
         </tr>
       </thead>
-      <tbody class={stacked ? '@max-2xl:block' : ''}>
+      <tbody class={stacked ? '@max-4xl:block' : ''}>
         {#each sorted as row (rowKey(row))}
           <tr
             class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
