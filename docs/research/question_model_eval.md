@@ -68,6 +68,40 @@ commit that adds them, before any model was run.
 Pending GPU run. Nothing has been scored. Arm 0 on the tune set can be scored on the CPU without a model; it is
 left to the same step so every number of the note comes from one registered scorer.
 
+## Reproduce
+
+Setup (once): `python3.12 -m venv <venv outside the repo>`, then
+`<venv>/bin/pip install -r requirements-test.txt -r scripts/research/question_model/requirements.txt`. Set
+`A=artifacts_local/research/ch10_RQ2` and `PYTHONPATH=.`; every command runs from the repository root.
+
+```bash
+# unit tests (CPU, no model)
+<venv>/bin/python -m pytest tests/research_scripts/test_question_model.py -q --no-cov
+# requests of both sets and both forms (CPU; sends nothing; dateparser is on by default, as registered)
+for set in tune heldout; do for form in json_object json_schema; do
+  <venv>/bin/python -m scripts.research.question_model.ask build --set $set --form $form --out $A/requests_${set}_${form}.jsonl
+done; done
+# arm 0, the parser alone (CPU)
+<venv>/bin/python -m scripts.research.question_model.score arm0 --set tune --out $A/arm0_tune.json
+# dry run of what would be sent (no server): the request bodies of one model
+<venv>/bin/python -m scripts.research.question_model.ask send --requests $A/requests_tune_json_schema.jsonl --model <served name> --dry-run --out $A/bodies_dry.jsonl
+# per candidate, with its vLLM container up at BASE (the `vlm` image, GPU 0 or 2), one set and form at a time;
+# add --no-thinking for the Qwen models; <=400 requests per candidate, resumable (rerun sends only the missing)
+artifacts_local/speed_1113/tools/oplock.sh shared 3600 nice -n 19 timeout 900 \
+  <venv>/bin/python -m scripts.research.question_model.ask send --requests $A/requests_${set}_${form}.jsonl \
+  --base-url BASE/v1 --model <served name> [--no-thinking] --out $A/replies_<model>_${set}_${form}.jsonl
+<venv>/bin/python -m scripts.research.question_model.score model --set $set --requests $A/requests_${set}_${form}.jsonl \
+  --replies $A/replies_<model>_${set}_${form}.jsonl --out $A/score_<model>_${set}_${form}.json
+# quiet hold for the best two (inside a window the coordinator opens; engine and Triton loaded)
+artifacts_local/speed_1113/tools/oplock.sh exclusive 600 timeout 540 \
+  <venv>/bin/python -m scripts.research.question_model.ask hold --requests $A/requests_heldout_<form>.jsonl \
+  --base-url BASE/v1 --model <served name> [--no-thinking] --gpu <0 or 2> --out $A/hold_<model>.jsonl
+```
+
+`hold` repeats 3 times at 1 and at 4 clients over the first 40 held-out questions and writes p50, p95, the load
+average and `nvidia-smi --query-compute-apps` (pid, process name, used MiB) per row; the time from container
+start to first answer is read from the container log by the coordinator.
+
 ## Reader brief (the expected chips)
 
 The two readers read `sets/brief.md` (the library and the chip rules) and `sets/vocabulary.json`, plus this
