@@ -59,7 +59,7 @@ export interface VlmHealth {
   last_error?: string | null;
   detail?: string | null;
   /** The state in one sentence, so a screen never joins fragments into a contradiction. */
-  summary?: string;
+  summary: string;
 }
 
 export interface GlobalHealth {

@@ -103,17 +103,7 @@
       />
       <p class="text-meta text-fg-2" data-testid="vlm-health">
         {#if health}
-          {#if health.reachable}
-            The VLM for this project is reachable{#if health.model}
-              (model <code>{health.model}</code>){/if}.
-          {:else}
-            The VLM for this project is not reachable.
-            {#if health.detail}{health.detail}.{/if}
-            {#if health.last_error}
-              <span class="text-danger-text">{health.last_error}</span>
-            {/if}
-            Add or fix an endpoint below, test it, then activate it for this project.
-          {/if}
+          {health.summary}
         {:else}
           No health read for this project yet.
         {/if}

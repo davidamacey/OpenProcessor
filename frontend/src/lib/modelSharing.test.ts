@@ -26,6 +26,7 @@ function model(over: Partial<ModelInfo>): ModelInfo {
     model_type: 't',
     status: 'ready',
     status_label: 'Ready',
+    kind_label: 'Model server',
     version: null,
     inference_count: 0,
     exec_count: 0,

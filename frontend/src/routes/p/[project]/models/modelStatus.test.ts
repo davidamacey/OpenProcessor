@@ -139,3 +139,26 @@ describe('/models next step', () => {
     ).toMatch(/\/settings\/models$/);
   });
 });
+
+describe('/models plain words', () => {
+  it('prints the served status word as served, the kind in words and plain stat labels', async () => {
+    await render([
+      {
+        ...BASE,
+        name: 'enc',
+        friendly_name: 'Encoder',
+        status: 'not_configured',
+        status_label: 'Not set up',
+        kind_label: 'Model server',
+        exec_count: 3,
+        is_region_protected: false,
+      },
+    ]);
+    const pill = target.querySelector('[data-testid="model-status-pill"]')!;
+    expect(pill.className).not.toContain('capitalize');
+    const kind = target.querySelector('[data-testid="model-kind"]')!;
+    expect(kind.textContent?.trim()).toBe('Model server');
+    expect(target.textContent).not.toContain('Batched execs');
+    expect(target.textContent).not.toContain('Inferences');
+  });
+});

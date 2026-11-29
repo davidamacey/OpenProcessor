@@ -33062,6 +33062,10 @@
             "title": "Kind",
             "type": "string"
           },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
           "last_error": {
             "anyOf": [
               {
@@ -33233,7 +33237,8 @@
           "kind",
           "model_type",
           "status",
-          "status_label"
+          "status_label",
+          "kind_label"
         ],
         "title": "ModelStatusEntry",
         "type": "object"
