@@ -124,12 +124,18 @@
           Contents
         </button>
       </div>
+    {:else}
+      <p class="text-meta text-fg-3" data-testid="export-no-downloads">
+        Nothing to download until a training set has been exported.
+      </p>
     {/if}
   </div>
 
+  <!-- Where there is no hover the Export button prints these same reasons under itself
+       (`Button` disabledReason), so the list is for the screens that have one. -->
   {#if run.exportBlocked && run.blockingReasons.length > 0}
     <ul
-      class="mt-2 list-inside list-disc text-meta text-warn-text"
+      class="mt-2 list-inside list-disc text-meta text-warn-text [@media(hover:none)]:hidden"
       data-testid="export-blocking-reasons"
     >
       {#each run.blockingReasons as reason, i (i)}
@@ -160,12 +166,6 @@
   {/if}
 
   <ExportItemFilter state={run.exportFilter} />
-
-  {#if !hasMulticlassExport}
-    <p class="mt-3 text-meta text-fg-3" data-testid="export-no-downloads">
-      Nothing to download until a training set has been exported.
-    </p>
-  {/if}
 
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
