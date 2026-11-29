@@ -373,6 +373,14 @@ repos:
         pass_filenames: false
         files: ^(native/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements\.txt|native/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
 
+      # The linear-light rendition goldens (native/frame_engine) are held to the float64 reference.
+      - id: frame-engine-pixel-goldens-drift
+        name: linear-light rendition goldens are in sync with their float64 reference
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_pixel_goldens.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(native/frame_engine/tests/golden/linear/.*|scripts/codegen/frame_engine_pixel_goldens\.py)$
+
       # The engine's quality sums (native/frame_engine, branch `signals`) are held to numpy's
       # integers over run R5's definitions; the generator imports numpy and R5's module, so it runs
       # under the project venv when one exists.
