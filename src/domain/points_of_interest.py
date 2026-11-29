@@ -32,7 +32,11 @@ MAX_ROWS: Final = 6_000_000
 """RN9a counted 4,417,512 landmark rows in release 2026-11-18.0; a file far above that is not this file."""
 MAX_UNPACKED_BYTES: Final = 1 << 30
 MAX_NAME_CHARS: Final = 300
-CSV_COLUMNS: Final = ('name', 'kind', 'lat', 'lon', 'country')
+CSV_COLUMNS: Final = ('id', 'name', 'kind', 'lat', 'lon', 'country')
+"""``id`` is Overture's own feature id: since release 2025-06-25.0 a GERS id, "a 128-bit random UUID" that the
+GERS registry keeps stable across releases for places (https://docs.overturemaps.org/gers/). It is the public
+key of a landmark (``point:<id>``); the row ordinal of a load is internal and is renumbered by every load."""
+GERS_ID_RE: Final = re.compile(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
 
 LANDMARK_KINDS: Final = frozenset(
     {
@@ -101,6 +105,13 @@ STATE_LABELS: Final[dict[str, str]] = {
     'interrupted': 'Interrupted',
 }
 NEAR: Final = 'Near {name}'
+DUPLICATE_ID: Final = (
+    'two rows of the data file carry one id (a GERS id names one landmark): the file is refused.'
+)
+POINT_NOT_LOADED: Final = (
+    'place: the landmark {key!r} is not in the places of interest now loaded (a newer data set may have '
+    'dropped it); choose the landmark again.'
+)
 UNKNOWN_POINT: Final = 'A place of the previous data set'
 """Said of a place-list entry whose landmark is no longer in the loaded data set (until the place job runs again)."""
 

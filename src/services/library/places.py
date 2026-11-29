@@ -9,7 +9,7 @@ positions read, the nearest towns found in one statement, ``photo_places`` writt
 ledger rows closed, so a position that changes meanwhile reopens its row and is not lost. When the
 points-of-interest data set is loaded (``geo_points``), the nearest landmark within
 :data:`src.domain.points_of_interest.MAX_DISTANCE_M` is found in the same batch (PL1) and kept as
-``photo_places.point_id``; a re-run after a new towns or points version replaces it.
+``photo_places.point_gers_id`` (the landmark's stable id, so a reinstalled data set keeps it); a re-run after a new towns or points version replaces it.
 
 The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
 ``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``, no landmark) and
@@ -51,7 +51,7 @@ def _country_row(photo_key: int, analyser_id: int, country: str) -> dict[str, An
         'admin1': None,
         'admin2': None,
         'locality': None,
-        'point_id': None,
+        'point_gers_id': None,
     }
 
 
@@ -69,11 +69,11 @@ def place_row(
     when no town is within :data:`MAX_KM`; ``point`` the nearest landmark, kept only under ``store``."""
     if policy == 'drop':
         return None
-    point_id = point.point_id if policy == 'store' and point is not None else None
+    point_gers_id = point.gers_id if policy == 'store' and point is not None else None
     if found is None or found.km > MAX_KM:
         if country is None:
             return None
-        return {**_country_row(photo_key, analyser_id, country), 'point_id': point_id}
+        return {**_country_row(photo_key, analyser_id, country), 'point_gers_id': point_gers_id}
     coarse = policy != 'store'
     return {
         'photo_key': photo_key,
@@ -83,7 +83,7 @@ def place_row(
         'admin1': found.admin1_code,
         'admin2': found.admin2_name,
         'locality': None if coarse else found.name,
-        'point_id': point_id,
+        'point_gers_id': point_gers_id,
     }
 
 

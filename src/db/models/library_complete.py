@@ -222,11 +222,16 @@ class StorageTreeLink(Base):
 
 class GeoPoint(Base):
     """Shared reference data (no project): a landmark a photo's place can name ("near the Eiffel Tower"),
-    replaced whole by each data release. PL1 reads the nearest point through ``ix_geo_points_point``."""
+    replaced whole by each data release. PL1 reads the nearest point through ``ix_geo_points_point``; a landmark is
+    found by its id through ``uq_geo_points_gers_id``."""
 
     __tablename__ = 'geo_points'
+    __table_args__ = (UniqueConstraint('gers_id', name='uq_geo_points_gers_id'),)
 
     point_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    """The row's ordinal in its load: internal, renumbered by every load, never stored elsewhere."""
+    gers_id: Mapped[uuid.UUID]
+    """Overture's stable GERS id: the landmark's public key (``point:<gers_id>``) and what ``photo_places`` keeps."""
     name: Mapped[str]
     kind: Mapped[str]
     lat: Mapped[float] = mapped_column(DOUBLE_PRECISION)

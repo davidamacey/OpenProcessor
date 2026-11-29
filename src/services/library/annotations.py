@@ -146,6 +146,7 @@ async def selection_scope(
         smart_albums=() if f is None or f.smart_album is None else (f.smart_album,),
         rules=() if f is None or f.rule is None else (filter_rule(f.rule),),
         persons=() if f is None else query.persons_of(f),
+        points=() if f is None else query.points_of(f),
     )
 
 

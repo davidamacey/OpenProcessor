@@ -75,17 +75,17 @@ NEAREST = text(
 )
 NEAREST_POINT = text(
     f"""
-    SELECT t.photo_key, g.point_id, g.name, g.kind, g.metres
+    SELECT t.photo_key, g.gers_id, g.name, g.kind, g.metres
     FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
     JOIN LATERAL (
-      SELECT x.point_id, x.name, x.kind, x.metres
+      SELECT x.gers_id, x.name, x.kind, x.metres
       FROM (
-        SELECT c.point_id, c.name, c.kind, {EARTH_RADIUS_KM * 1000} * 2 * asin(sqrt(least(1.0,
+        SELECT c.gers_id, c.name, c.kind, {EARTH_RADIUS_KM * 1000} * 2 * asin(sqrt(least(1.0,
             power(sin(radians(c.lat - t.lat) / 2), 2)
             + cos(radians(t.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - t.lon) / 2), 2)
           ))) AS metres
         FROM (
-          SELECT p.point_id, p.name, p.kind, p.lat, p.lon
+          SELECT p.gers_id, p.name, p.kind, p.lat, p.lon
           FROM geo_points p
           ORDER BY point(p.lon, p.lat) <-> point(t.lon, t.lat)
           LIMIT {CANDIDATES}
@@ -176,7 +176,7 @@ _DELETE_OTHER_VERSIONS = text('DELETE FROM geo_places WHERE dataset_version <> :
 
 @dataclass(frozen=True)
 class NearestPoint:
-    point_id: int
+    gers_id: uuid.UUID
     name: str
     kind: str
     metres: float
@@ -254,7 +254,7 @@ async def nearest_points(
             'max_m': max_m,
         },
     )
-    return {r.photo_key: NearestPoint(r.point_id, r.name, r.kind, r.metres) for r in rows}
+    return {r.photo_key: NearestPoint(r.gers_id, r.name, r.kind, r.metres) for r in rows}
 
 
 async def countries_at(

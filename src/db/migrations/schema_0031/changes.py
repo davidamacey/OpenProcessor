@@ -39,7 +39,7 @@ COLUMN_STATEMENTS: tuple[str, ...] = (
         'ALTER TABLE near_dup_groups ADD CONSTRAINT ck_near_dup_groups_reason '
         f'CHECK ({closed_set("reason", STACK_REASONS)})'
     ),
-    'ALTER TABLE photo_places ADD COLUMN point_id bigint NULL',
+    'ALTER TABLE photo_places ADD COLUMN point_gers_id uuid NULL',
 )
 
 # A face a person drew or a file named has no detection: both columns may be empty, together. A NULL passes
@@ -85,7 +85,7 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'DROP INDEX ix_library_videos_size',
     'DROP INDEX ix_claims_face_confirmed',
     'DROP INDEX ix_photo_places_point',
-    'ALTER TABLE photo_places DROP COLUMN point_id',
+    'ALTER TABLE photo_places DROP COLUMN point_gers_id',
     'ALTER TABLE near_dup_groups DROP COLUMN reason',
     'ALTER TABLE photo_capture DROP COLUMN projection',
     'ALTER TABLE photos DROP COLUMN checked_at',

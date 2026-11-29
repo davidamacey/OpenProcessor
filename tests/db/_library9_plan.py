@@ -40,7 +40,7 @@ COLUMNS = {
     ),
     'automation_cursors': ('rule_id', 'project_id', 'rule_revision', 'after_key', 'updated_at'),
     'storage_tree_links': ('photo_key', 'project_id', 'link_path', 'template_rev', 'written_at'),
-    'geo_points': ('point_id', 'name', 'kind', 'lat', 'lon', 'dataset_version'),
+    'geo_points': ('point_id', 'gers_id', 'name', 'kind', 'lat', 'lon', 'dataset_version'),
 }  # fmt: skip
 
 # columns the revision appends to tables that exist, in the order it adds them
@@ -51,10 +51,10 @@ ADDED_COLUMNS = {
     'photos': ('checked_at',),
     'photo_capture': ('projection',),
     'near_dup_groups': ('reason',),
-    'photo_places': ('point_id',),
+    'photo_places': ('point_gers_id',),
 }  # fmt: skip
 
-UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path'}
+UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path', 'uq_geo_points_gers_id'}
 
 # indexes with a WHERE (the statement each serves is in schema_0031/indexes.py)
 PARTIAL_INDEXES = {

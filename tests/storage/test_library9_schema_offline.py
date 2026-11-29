@@ -289,8 +289,8 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
         ),
         'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat));',
         (
-            'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_id) '
-            'WHERE point_id IS NOT NULL;'
+            'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_gers_id) '
+            'WHERE point_gers_id IS NOT NULL;'
         ),
     ):
         assert statement in sql, statement

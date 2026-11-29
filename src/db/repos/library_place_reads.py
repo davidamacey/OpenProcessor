@@ -7,8 +7,8 @@ first, ties by key, a keyset cursor on ``(n, key)`` (never ``OFFSET``); ``count(
 groups once, before the cursor cuts them. The cover is the photo most recently added to the group
 (``max(photo_key)``, one aggregate, no sort inside it). The first-level names come from ``geo_places``
 by ``(country_code, admin1_code)`` for the page's groups only (a hash join over the shared table of
-about 237,000 rows: that table has no index on the pair). A ``point`` group (``pp.point_id``) takes its
-name from ``geo_points`` by primary key for the page's groups only.
+about 237,000 rows: that table has no index on the pair). A ``point`` group (``pp.point_gers_id``) takes its
+name from ``geo_points`` by its unique stable id (``uq_geo_points_gers_id``) for the page's groups only.
 """
 
 from __future__ import annotations
@@ -16,10 +16,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
+from sqlalchemy import ARRAY, UUID, Text, bindparam, text
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +40,11 @@ _GROUPS: dict[str, tuple[str, str, str]] = {
         'pp.geonames_id',
         'pp.geonames_id IS NOT NULL',
     ),
-    'point': ("'point:' || pp.point_id", 'pp.point_id', 'pp.point_id IS NOT NULL'),
+    'point': (
+        "'point:' || pp.point_gers_id::text",
+        'pp.point_gers_id',
+        'pp.point_gers_id IS NOT NULL',
+    ),
 }
 _PARENT_TESTS = {
     'country': 'pp.country_code = :place_country',
@@ -53,8 +58,8 @@ _ADMIN1_NAMES = text(
 ).bindparams(bindparam('countries', type_=ARRAY(Text())), bindparam('codes', type_=ARRAY(Text())))
 
 
-_POINT_NAMES = text('SELECT point_id, name FROM geo_points WHERE point_id = ANY(:ids)').bindparams(
-    bindparam('ids', type_=ARRAY(BigInteger()))
+_POINT_NAMES = text('SELECT gers_id, name FROM geo_points WHERE gers_id = ANY(:ids)').bindparams(
+    bindparam('ids', type_=ARRAY(UUID(as_uuid=True)))
 )
 
 
@@ -124,12 +129,12 @@ async def admin1_names(
     return {(r.country_code, r.admin1_code): r.admin1_name for r in rows}
 
 
-async def point_names(session: AsyncSession, ids: Sequence[int]) -> dict[int, str]:
-    """The landmark name of each id the loaded ``geo_points`` still holds (primary key lookup)."""
+async def point_names(session: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """The landmark name of each stable id the loaded ``geo_points`` still holds (unique index lookup)."""
     if not ids:
         return {}
     rows = await session.execute(_POINT_NAMES, {'ids': sorted(set(ids))})
-    return {r.point_id: r.name for r in rows}
+    return {r.gers_id: r.name for r in rows}
 
 
 __all__ = ['Level', 'PlaceGroup', 'admin1_names', 'place_groups', 'places_sql', 'point_names']

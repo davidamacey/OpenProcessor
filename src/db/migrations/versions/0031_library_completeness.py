@@ -10,14 +10,15 @@ New tables (``schema_0031/tables.py``, each with ``project_id`` and the forced r
 ``automation_runs``, ``automation_cursors`` and ``storage_tree_links``. Two tables have no project:
 ``queue_controls`` (the paused queues of the deployment, in the pattern of ``gpu_devices``) and
 ``geo_points`` (the landmark data set of RN9a, replaced whole by each release, in the pattern of
-``geo_places``).
+``geo_places``; a landmark's public key is its unique ``gers_id``, Overture's stable id, and the row ordinal
+``point_id`` is internal).
 
 New columns, all null or with a constant default, so PostgreSQL changes the catalogue and rewrites no
 table (PostgreSQL 18 ALTER TABLE, "ADD COLUMN": https://www.postgresql.org/docs/18/sql-altertable.html; the
 pattern of ``0020a_utility_by_metadata``): ``person_details.pinned_at``; ``erased_originals.source_key``,
 ``quarantine_key``, ``quarantined_at``; ``photo_signals.colours``; ``photos.checked_at``;
 ``photo_capture.projection``; ``near_dup_groups.reason`` (``purpose`` is ``dedup`` or ``leak`` and tells
-nothing about how a stack was made, so the reason is a column of its own); ``photo_places.point_id``.
+nothing about how a stack was made, so the reason is a column of its own); ``photo_places.point_gers_id`` (the landmark's ``gers_id``, kept across reinstalls).
 ``faces.landmarks`` and ``faces.det_score`` lose NOT NULL: a face a person drew or a file named has no
 detection, and a CHECK alone cannot allow a NULL. The landmark check allows NULL, and a pair check says both
 are empty together. The closed lists of ``analysers.kind`` and ``config_documents.kind`` gain

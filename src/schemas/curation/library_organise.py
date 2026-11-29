@@ -372,7 +372,7 @@ class PlaceWire(LibraryResponse):
         country=sample(PlaceRef),
         admin1={'key': 'admin1:PT.14', 'name': 'Lisbon'},
         locality={'key': 'locality:2267057', 'name': 'Lisbon'},
-        point={'key': 'point:48211', 'name': 'Belém Tower'},
+        point={'key': 'point:fea28f69-7afa-460c-b270-61ef74cd340c', 'name': 'Belém Tower'},
         label='Near Belém Tower, Lisbon, Portugal',
     )
 
@@ -382,7 +382,8 @@ class PlaceWire(LibraryResponse):
     point: PlaceRef | None = Field(
         default=None,
         description='The landmark the photo was taken near (within 100 m), when the places-of-interest '
-        'data set is loaded and the location policy is `store`; its `key` is `point:<id>`.',
+        'data set is loaded and the location policy is `store`; its `key` is `point:<id>`, '
+        "the landmark's stable Overture id (a UUID): treat it as opaque.",
     )
     label: str
 

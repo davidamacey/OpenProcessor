@@ -121,10 +121,10 @@ TRACK_SQL = text(
     'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(
-    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name, pp.point_id, '
+    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name, pp.point_gers_id, '
     'gp.name AS point_name FROM photo_places pp '
     'LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
-    'LEFT JOIN geo_points gp ON gp.point_id = pp.point_id WHERE pp.photo_key = :key'
+    'LEFT JOIN geo_points gp ON gp.gers_id = pp.point_gers_id WHERE pp.photo_key = :key'
 )
 FACES_SQL = text(
     'SELECT f.face_id, f.bbox, fs.person_state, fs.person_entity_key '

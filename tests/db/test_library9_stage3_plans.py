@@ -303,8 +303,8 @@ def points_planner(pg):
     ) as conn:
         conn.execute('DELETE FROM geo_points')
         conn.execute(
-            'INSERT INTO geo_points (point_id, name, kind, lat, lon, dataset_version) '
-            "SELECT g, 'place ' || g, 'park', -60 + ((g * 7919) %% 14000) / 100.0, "
+            'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
+            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g * 7919) %% 14000) / 100.0, "
             "-180 + ((g * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
             'FROM generate_series(1, %(n)s) g',
             {'n': POINTS},
@@ -333,22 +333,23 @@ def test_pl1_the_nearest_landmark_walks_the_gist_index_per_position(points_plann
 
 
 def test_pl2_the_landmark_names_of_a_page_are_read_by_primary_key(points_planner) -> None:
-    """Statement PL2 (lane L-PL): the names of the landmarks of one places-list page."""
+    """Statement PL2 (lane L-PL): the names of the landmarks of one places-list page, by the unique stable id."""
     from src.db.repos import library_place_reads
 
-    plan = _explain(
-        points_planner, str(library_place_reads._POINT_NAMES), {'ids': list(range(1, 201))}
-    )
-    assert 'geo_points_pkey' in plan, plan
+    rows = points_planner.execute('SELECT md5(g::text)::uuid FROM generate_series(1, 200) g')
+    ids = [r[0] for r in rows.fetchall()]
+    plan = _explain(points_planner, str(library_place_reads._POINT_NAMES), {'ids': ids})
+    assert 'uq_geo_points_gers_id' in plan, plan
     assert 'Seq Scan on geo_points' not in plan, plan
 
 
 def test_pl3_the_photo_place_line_reads_the_landmark_by_primary_key(points_planner) -> None:
-    """Statement PL3 (lane L-PL): the photo's place with its town and its landmark, three primary keys."""
+    """Statement PL3 (lane L-PL): the photo's place with its town and its landmark: the ``photo_places`` and
+    ``geo_places`` primary keys and the landmark's unique stable id."""
     from src.db.repos import library_photo_reads
 
     plan = _explain(points_planner, str(library_photo_reads.PLACE_SQL), {'key': 1})
-    assert 'geo_points_pkey' in plan, plan
+    assert 'uq_geo_points_gers_id' in plan, plan
     assert 'Seq Scan on geo_points' not in plan, plan
 
 
@@ -375,7 +376,7 @@ def landmark_photos(library_planner):
     it; the column is cleared again when the test ends, the library is shared by the module."""
     conn, project = library_planner
     conn.execute(
-        'UPDATE photo_places SET point_id = photo_key %% 200 + 1 '
+        'UPDATE photo_places SET point_gers_id = md5((photo_key %% 200 + 1)::text)::uuid '
         'WHERE project_id = %(p)s AND photo_key %% 1000 = 0',
         {'p': project},
     )
@@ -384,7 +385,7 @@ def landmark_photos(library_planner):
         yield conn, project
     finally:
         conn.execute(
-            'UPDATE photo_places SET point_id = NULL WHERE project_id = %(p)s', {'p': project}
+            'UPDATE photo_places SET point_gers_id = NULL WHERE project_id = %(p)s', {'p': project}
         )
         analyse(conn, 'photo_places')
 
@@ -398,9 +399,12 @@ def test_pl5_the_point_filter_and_the_point_list_read_photo_places_by_landmark(
     from src.db.repos import library_place_reads
 
     conn, project = landmark_photos
-    scope = LibraryScope(project_id=project, location_policy='store')
+    gers = conn.execute('SELECT md5(42::text)::uuid').fetchone()[0]
+    scope = LibraryScope(
+        project_id=project, location_policy='store', loaded_points={str(gers): True}
+    )
     binder = Binder()
-    where = filter_conjuncts(LibraryFilterSpec(place=('point:42',)), scope, binder)
+    where = filter_conjuncts(LibraryFilterSpec(place=(f'point:{gers}',)), scope, binder)
     plan = _explain(
         conn, 'SELECT s.photo_key FROM photo_state s WHERE ' + ' AND '.join(where), binder.params
     )
