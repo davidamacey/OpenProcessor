@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Workspace title is a visible heading on a phone too (it was hidden under 768 px): it takes a line above the one row of view, filter, queue, AI and details controls.
 - `Tabs` (route and in-page) become a select under 768 px when the tabs do not all fit, so a tab is never drawn cut mid-word (Ingest at 360 px cut "Import dataset" to "Imp"); the strip stays in the page, inert, and returns when the room does.
 - The "All model choices" table, the Local model table and the Camera table of Library metadata stack on a narrow pane (one labelled block per row) instead of clipping or scrolling sideways; a stacked `DataTable` cuts a `full` cell with an ellipsis only where it is a table again.
 - Settings, Models and VLM: "Serving:" names the model by its served `model_label` instead of the alias and the catalog id (`VlmLocalServed.model_label`).
