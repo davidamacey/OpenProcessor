@@ -782,3 +782,19 @@ def test_a_built_in_endpoint_title_row_never_prints_its_id_as_a_source_word(stub
     meta = page.get_by_test_id('config-meta')
     expect(meta).to_have_text('read-only')
     shot(page, 'settings-models-vlm-name', widths=(360, 768, 1440, 2560), height=1800)
+
+
+def test_the_projects_an_endpoint_runs_in_are_one_labelled_sentence(stub, page, app_url):
+    serve_registry(stub)
+    shared = doc(
+        name='env', display_name='Built-in VLM', source='env', read_only=True, revision=None
+    )
+    shared['active_in'] = ['default', 'core']
+    stub.on('GET', r'/vlm/endpoints/env$', shared)
+    stub.on('GET', r'/vlm/endpoints/env/revisions$', {'name': 'env', 'revisions': []})
+    page.goto(f'{app_url}/p/default/settings/models/vlm/env')
+    meta = page.get_by_test_id('vlm-active-in')
+    expect(meta).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(meta).to_contain_text('Active in projects: ')
+    # a bare slug chip ("default", "core") said nothing about what it was
+    expect(page.locator('code', has_text='core')).to_have_count(0)

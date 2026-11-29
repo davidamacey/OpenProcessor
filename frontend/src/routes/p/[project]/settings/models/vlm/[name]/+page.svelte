@@ -28,6 +28,7 @@
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { setCrumbName } from '$stores/crumbName.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import type { VlmEndpointDoc } from '$lib/types_vlm';
 
@@ -60,6 +61,8 @@
       shownDoc?.sends_images_externally ??
       false,
   );
+  const projectName = (slug: string): string =>
+    projectsStore.list.find((p) => p.slug === slug)?.display_name ?? slug;
   const activeHere = $derived(ed.active.active?.active.name === endpointName);
   const lastProbe = $derived(ed.probeResult ?? ed.doc?.last_probe ?? null);
 
@@ -111,11 +114,11 @@
             active in this project
           </span>
         {/if}
-        {#each d.active_in ?? [] as slug (slug)}
-          <code class="rounded border border-line-strong px-1.5 text-meta text-fg-2">
-            {slug}
-          </code>
-        {/each}
+        {#if d.active_in?.length}
+          <span class="text-meta text-fg-2" data-testid="vlm-active-in">
+            Active in projects: {d.active_in.map(projectName).join(', ')}
+          </span>
+        {/if}
         {#if d.cloned_from}
           <span class="text-meta text-fg-3">
             cloned from <code>{d.cloned_from}</code>

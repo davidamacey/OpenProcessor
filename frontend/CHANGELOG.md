@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The VLM state on the models settings page is the one served sentence (`VlmHealth.summary`), not fragments the page joined.
+- A VLM endpoint's editor says "Active in projects: Alpha, Beta" instead of one bare slug chip per project; the preset list heading names the kind ("All serving profiles") instead of "Documents"; the class picker tooltip no longer cites `trainable_gap`; the dataset import report says "Unlabelled".
 - The models page names what kind of service a card is in words (`kind_label`: "Model server") instead of `triton`, its status pill keeps the served capitalisation ("Not set up"), and its counters read "Requests served" and "Batches run".
 - The ingest-policy cost preview names each class by its served display name ("Cell phone"), not its id.
 - `DataTable` stacks on the width of its own container (`@container`, `@max-4xl:`; Tailwind v4 container queries), not on the window: a library pane beside the sidebar is 544 px at a 768 px window and now stacks too. Every cell of a stacked row is labelled by its column except an `acts` column; a table whose count cells are buttons (the train cohorts) passes `stack` instead of flagging them `acts`. The edge cue of a sideways-scrolling table is a stronger fade with a chevron.
