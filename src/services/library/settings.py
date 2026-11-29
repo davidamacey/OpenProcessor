@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
 from src.config.faces import faces_enabled
+from src.config.storage import store_is_bucket
 from src.db.repos import (
     erasure_purges,
     library_calendar as calendar_repo,
@@ -31,6 +32,7 @@ from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
+from src.domain.storage_tree import BUCKET_REFUSAL
 from src.schemas.curation.library_create import (
     DEFAULT_TREE_TEMPLATE,
     LibrarySettings,
@@ -145,6 +147,8 @@ def _checked(name: str, value: Any) -> Any:
         _in_range(name, value, HEALTH_CHECK_SHARE)
     if name == 'storage_tree_template':
         _checked_template(value)
+    if name == 'storage_tree' and value and store_is_bucket():
+        raise rejection(409, 'invalid_request', BUCKET_REFUSAL)
     if name == 'home_place':
         try:
             parse_place_key(value)
