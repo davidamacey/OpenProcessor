@@ -9,7 +9,6 @@
   import { formatTotal } from '$lib/format/count';
   import SlotCard from '$components/SlotCard.svelte';
   import CropCard from '$components/CropCard.svelte';
-  import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
@@ -85,14 +84,6 @@
       />
       Hide empty
     </label>
-    <Button
-      size="sm"
-      icon="refresh-cw"
-      onclick={() => void ctl.load()}
-      loading={ctl.loading}
-    >
-      Refresh counts
-    </Button>
   </header>
 
   <div class="p-4">
