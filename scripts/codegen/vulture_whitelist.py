@@ -239,4 +239,3 @@ _.UnderstandQuery  # src/schemas/curation/library_understand.py: wire model of a
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
-_.QuestionsSetting  # src/schemas/curation/library_understand.py: the `questions` setting's choices: first caller is the settings fields of the same lane (next commit); entry removed there

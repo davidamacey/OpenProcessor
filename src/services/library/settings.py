@@ -68,6 +68,7 @@ class LibraryValues:
     holiday_subdivision: str | None = None
     memories_enabled: bool = True
     vlm_titles: str = 'off'
+    questions: str = 'off'
     calendar_store_descriptions: bool = False
     hide_low_quality: bool = False
     body_link: bool = False
@@ -232,6 +233,8 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         holiday_subdivision=values.holiday_subdivision,
         memories_enabled=values.memories_enabled,
         vlm_titles=values.vlm_titles,
+        questions=values.questions,
+        lookup_available=False,
         calendar_store_descriptions=values.calendar_store_descriptions,
         hide_low_quality=values.hide_low_quality,
         body_link=values.body_link,

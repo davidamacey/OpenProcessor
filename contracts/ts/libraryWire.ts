@@ -1361,6 +1361,8 @@ export interface LibrarySettings {
   holiday_subdivision: string | null;
   memories_enabled: boolean;
   vlm_titles: string;
+  questions: string;
+  lookup_available: boolean;
   calendar_store_descriptions: boolean;
   hide_low_quality: boolean;
   body_link: boolean;
@@ -1386,6 +1388,7 @@ export interface LibrarySettingsPatch {
   holiday_subdivision: string | null;
   memories_enabled: boolean | null;
   vlm_titles: string | null;
+  questions: string | null;
   calendar_store_descriptions: boolean | null;
   hide_low_quality: boolean | null;
   body_link: boolean | null;

@@ -12,6 +12,11 @@ from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
 from src.schemas.curation import library_understand as wire
+from src.schemas.curation.library_create import (
+    LibrarySettings,
+    LibrarySettingsPatch,
+    QuestionsSetting,
+)
 from src.schemas.curation.library_organise import LibraryFilter, LibraryResponse, sample
 from src.schemas.curation.library_understand import (
     WIRE_MODELS,
@@ -23,6 +28,7 @@ from src.schemas.curation.library_understand import (
     UnderstandQuery,
     Understood,
 )
+from src.services.library import settings
 
 
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
@@ -84,7 +90,7 @@ def test_the_literals_are_the_interface_words() -> None:
     assert get_args(wire.ChipSource) == ('parser', 'model')
     assert get_args(wire.AskState) == ('off', 'running', 'done', 'refused', 'failed')
     assert get_args(wire.LookUpState) == ('running', 'done', 'failed', 'unavailable')
-    assert get_args(wire.QuestionsSetting) == ('off', 'local', 'hosted_text_only')
+    assert get_args(QuestionsSetting) == ('off', 'local', 'hosted_text_only')
 
 
 # --- the understood sentence ----------------------------------------------------------------
@@ -232,6 +238,57 @@ def test_a_look_up_answer_is_at_most_400_characters_or_null() -> None:
 def test_a_look_up_state_outside_the_interface_is_refused() -> None:
     with pytest.raises(ValidationError):
         LookUpAnswer.model_validate({**_examples(LookUpAnswer)[0], 'state': 'queued'})
+
+
+# --- the settings fields --------------------------------------------------------------------
+
+
+def test_the_settings_answer_serves_questions_off_and_no_look_up() -> None:
+    row = sample(LibrarySettings)
+    assert row['questions'] == 'off'
+    assert row['lookup_available'] is False
+    served = LibrarySettings.model_validate(row)
+    assert (served.questions, served.lookup_available) == ('off', False)
+
+
+def test_a_settings_answer_of_chapter_9_still_validates_with_the_new_fields_at_their_defaults() -> (
+    None
+):
+    old = {
+        k: v
+        for k, v in sample(LibrarySettings).items()
+        if k not in ('questions', 'lookup_available')
+    }
+    served = LibrarySettings.model_validate(old)
+    assert (served.questions, served.lookup_available) == ('off', False)
+
+
+def test_a_library_never_set_reads_questions_off() -> None:
+    assert settings.values_of({}).questions == 'off'
+    assert LibrarySettings.model_fields['questions'].default == settings.values_of({}).questions
+
+
+@pytest.mark.parametrize('value', ['off', 'local', 'hosted_text_only'])
+def test_the_questions_patch_takes_the_three_choices(value: str) -> None:
+    body = {'questions': value, 'expected_revision': 1}
+    assert LibrarySettingsPatch.model_validate(body).questions == value
+    assert settings.patched({}, LibrarySettingsPatch.model_validate(body))['questions'] == value
+
+
+@pytest.mark.parametrize('value', ['hosted', 'on', 'text', ''])
+def test_an_unknown_questions_value_is_refused(value: str) -> None:
+    with pytest.raises(ValidationError):
+        LibrarySettingsPatch.model_validate({'questions': value, 'expected_revision': 1})
+
+
+def test_the_look_up_flag_is_read_only() -> None:
+    assert 'lookup_available' not in LibrarySettingsPatch.model_fields
+    with pytest.raises(ValidationError, match='extra_forbidden'):
+        LibrarySettingsPatch.model_validate({'lookup_available': True, 'expected_revision': 1})
+
+
+def test_a_stored_questions_value_is_read_back() -> None:
+    assert settings.values_of({'questions': 'local'}).questions == 'local'
 
 
 # --- the export -----------------------------------------------------------------------------

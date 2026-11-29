@@ -31,7 +31,6 @@ ChipKind = Literal[
 ChipSource = Literal['parser', 'model']
 AskState = Literal['off', 'running', 'done', 'refused', 'failed']
 LookUpState = Literal['running', 'done', 'failed', 'unavailable']
-QuestionsSetting = Literal['off', 'local', 'hosted_text_only']
 
 SENTENCE_MAX = 500
 QUESTION_MAX = 300
