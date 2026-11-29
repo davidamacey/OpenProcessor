@@ -103,3 +103,23 @@ its gap. The bar is never moved.
 ## Results
 
 Pending GPU run. Nothing has been scored.
+
+## Reproduce
+
+Scripts: `scripts/research/pet_reid/` (`crops.py`, `embed.py`, `score.py`; pins in `requirements.txt`). Tests:
+`tests/research_scripts/test_pet_reid.py`. Raw output goes under `artifacts_local/research/ch10_RQ3/` (never deleted).
+
+```bash
+# 1. dry run, CPU, no weights: counts per set and the split per seed (a set not on disk is reported as missing)
+.venv/bin/python -I scripts/research/pet_reid/crops.py plan --set dogfacenet=<dogfacenet dir> [--set cats=<dir>] [--set dogs_world=<dir>] --out <work>/items.jsonl
+# 2. detector boxes (whole-animal sets only), one GPU, PET_DETECTOR = YOLO11s weights
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 PET_DETECTOR=<yolo11s.pt> <venv>/bin/python -I scripts/research/pet_reid/crops.py detect --items <work>/items.jsonl --out <work>/crops.jsonl
+# 3. vectors per arm and input rule, one GPU, under the shared host lock
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 FG_MOBILECLIP_CKPT=<ckpt> <venv>/bin/python -I scripts/research/pet_reid/embed.py --crops <work>/crops.jsonl --out <work>/vectors
+# 4. scoring, CPU
+.venv/bin/python -I scripts/research/pet_reid/score.py run --crops <work>/crops.jsonl --vectors <work>/vectors --out <work>/results
+```
+
+Arm C's repository file list is read from the Hub at the pinned revision by step 3 (`embed_meta.json`,
+`arm_c_training_split_file`); a non-empty value means a split file appeared and the held-out identities must be re-chosen
+from it before scoring.
