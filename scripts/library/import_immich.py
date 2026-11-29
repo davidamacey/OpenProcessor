@@ -12,7 +12,7 @@ product since is kept.
     python -m scripts.library.import_immich --project holiday --url http://immich:2283 \\
         --key-file ~/.immich-key --external-path /mnt/photos=/data/photos      # an external library
 
-The key is an Immich API key (Account settings, API keys) with the permissions ``server.about``,
+The key is an Immich API key (the instance URL and key are what the Immich CLI docs call IMMICH_INSTANCE_URL and IMMICH_API_KEY) with the permissions ``server.about``,
 ``asset.read``, ``asset.download`` and ``album.read``. It is read from ``--key-file``, sent in the
 ``x-api-key`` header, and never printed, logged or put in a URL. Nothing is written to Immich.
 
