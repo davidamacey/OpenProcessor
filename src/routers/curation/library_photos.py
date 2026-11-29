@@ -3,6 +3,7 @@
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
 - ``GET {L}/photos/by_content/{image_id}``  whether this library holds the photo with that content id
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
+- ``GET {L}/photos/{image_id}/text``    the photo's lines of text with their boxes
 - ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
 - ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
 
@@ -30,12 +31,14 @@ from src.schemas.curation.library_organise import (
     FileRole,
     LibrarySummary,
     PhotoDetail,
+    PhotoTextLines,
 )
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library import query
 from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
+from src.services.library.photo_text import photo_text_lines
 from src.services.library.query import library_scope
 from src.services.library.scope import require_library
 from src.services.library.summary import library_summary
@@ -94,6 +97,22 @@ async def get_photo_detail(image_id: str, session: DbSessionDep) -> PhotoDetail:
     if detail is None:
         raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
     return detail
+
+
+@router.get(
+    '/library/photos/{image_id}/text',
+    response_model=PhotoTextLines,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_text_lines(image_id: str, session: DbSessionDep) -> PhotoTextLines:
+    """The lines of text read in the photo, in reading order, each with its box in the displayed
+    photo, so a person can pick one and copy it. Empty when no text was read. 404 for an id this
+    library does not hold."""
+    project = current_project_id()
+    found = await find_photo(session, project, image_id)
+    async with project_tx(session, project):
+        return await photo_text_lines(session, project, image_id, found.photo_key)
 
 
 @router.get(

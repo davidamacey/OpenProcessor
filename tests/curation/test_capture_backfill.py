@@ -237,6 +237,18 @@ def test_capture_row_carries_the_eight_version_two_columns() -> None:
     )
 
 
+def test_capture_row_carries_the_projection_of_a_360_photo() -> None:
+    meta = CaptureMetadata(exif_status='ok', projection='equirectangular')
+    assert (
+        capture.capture_row(meta, 'drop', photo_key=1, analyser_id=9)['projection']
+        == 'equirectangular'
+    )
+    plain = capture.capture_row(
+        CaptureMetadata(exif_status='ok'), 'store', photo_key=1, analyser_id=9
+    )
+    assert plain['projection'] is None
+
+
 def test_a_file_without_keywords_stores_null_not_an_empty_array() -> None:
     row = capture.capture_row(
         CaptureMetadata(exif_status='absent'), 'store', photo_key=1, analyser_id=9
@@ -253,8 +265,8 @@ def test_the_policy_keeps_no_speed_direction_reference_or_datum(policy: str) -> 
     assert row['has_location'] is True
 
 
-def test_the_stamp_is_version_two_and_a_new_version_is_a_new_analyser() -> None:
-    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '2')
+def test_the_stamp_is_version_four_and_a_new_version_is_a_new_analyser() -> None:
+    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '4')
 
 
 @pytest.mark.asyncio
@@ -268,7 +280,7 @@ async def test_the_reader_is_registered_under_its_version(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(capture, 'get_or_create_analyser', register)
     await capture.capture_analyser(cast('Any', object()))
-    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '2', 'params': {}}]
+    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '4', 'params': {}}]
 
 
 @pytest.mark.asyncio

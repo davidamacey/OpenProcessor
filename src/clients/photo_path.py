@@ -220,6 +220,25 @@ class LocationCopyItem:
 
 
 @dataclass(frozen=True)
+class MotionItem:
+    """One photo to read for a motion photo's video: its key and the wire id its clip is kept under."""
+
+    key: str
+    image_id: str
+
+
+@dataclass(frozen=True)
+class MotionAnswer:
+    """The answer for one photo: the clip's ``destination`` and ``size`` when one was kept, else the
+    ``reason`` code (a closed set, see ``src/domain/motion_photo.py``)."""
+
+    key: str
+    destination: str | None
+    size: int | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
 class LocationCopied:
     """One copy kept in the store; ``size`` is its byte count."""
 
@@ -850,6 +869,30 @@ class PhotoPathClient:
         return [
             _error_of(e, i.key)
             or LocationCopied(key=i.key, destination=i.destination, size=e['size'])
+            for e, i in zip(entries, items, strict=True)
+        ]
+
+    async def motion_photos(
+        self, project_key: int, items: Sequence[MotionItem], *, max_bytes: int
+    ) -> list[MotionAnswer | PhotoPathError]:
+        """Take the video out of each Android motion photo and keep it under the photo's derived
+        folder, in input order. The front checks the container's range against the file first; a file
+        that holds no clip answers with a ``reason`` code and nothing is kept, a clip longer than
+        ``max_bytes`` is refused (``too_large``). The original is read, never written."""
+        entries = await self._results(
+            'motion_photo',
+            {'project_key': project_key, 'max_bytes': max_bytes},
+            'items',
+            [{'key': rust_key(i.key), 'image_id': i.image_id} for i in items],
+        )
+        return [
+            _error_of(e, i.key)
+            or MotionAnswer(
+                key=i.key,
+                destination=python_key(e['destination']) if 'destination' in e else None,
+                size=e.get('size'),
+                reason=e.get('reason'),
+            )
             for e, i in zip(entries, items, strict=True)
         ]
 

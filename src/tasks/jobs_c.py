@@ -159,7 +159,7 @@ async def _start_after_library_run(ctx: JobContext) -> None:
     run end the third."""
     from src.core.exceptions import RequestRejectedError
     from src.services.library import stack_chain
-    from src.services.library.metadata import chain as metadata_chain, face_regions
+    from src.services.library.metadata import chain as metadata_chain, face_regions, motion_photos
     from src.services.library.people import chain as people_chain
 
     assert ctx.project_id is not None  # a project-scoped kind
@@ -168,6 +168,7 @@ async def _start_after_library_run(ctx: JobContext) -> None:
         ('library_people_group', people_chain.start_after_run),
         ('near_dup_score', stack_chain.start_after_run),
         ('library_face_regions', face_regions.start_after_run),
+        ('library_motion_photos', motion_photos.start_after_run),
     ):
         try:
             await start(ctx.project_id, ctx.job_id)

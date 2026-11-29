@@ -35,7 +35,7 @@ _KEYS = ARRAY(BigInteger())
 # ``box_state.bbox``; SQL arrays count from 1). The line goes when the area it shares with one box is
 # at least LINE_OVERLAP of its own area. Boxes of any state count: a rejected plate box still marks
 # where the text is. ix_text_lines_photo_key (photo), the items' primary key, uq_box_state_item_box.
-_OVERLAP = (
+LINE_ON_BOX = (
     'greatest(0, least(tl.box_norm[3], b.bbox[3]) - greatest(tl.box_norm[1], b.bbox[1])) '
     '* greatest(0, least(tl.box_norm[4], b.bbox[4]) - greatest(tl.box_norm[2], b.bbox[2])) '
     '>= :share * (tl.box_norm[3] - tl.box_norm[1]) * (tl.box_norm[4] - tl.box_norm[2]) '
@@ -45,7 +45,7 @@ DROP_OVERLAPPING_LINES: Final = text(
     'DELETE FROM text_lines tl USING items i, box_state b '  # nosec B608 constant fragments only
     'WHERE i.project_id = :project AND i.item_key = ANY(:items) AND b.item_key = i.item_key '
     'AND b.project_id = :project AND tl.project_id = :project AND tl.photo_key = i.photo_key '
-    f'AND tl.item_key IS NULL AND {_OVERLAP} RETURNING tl.photo_key'
+    f'AND tl.item_key IS NULL AND {LINE_ON_BOX} RETURNING tl.photo_key'
 ).bindparams(bindparam('items', type_=_KEYS))
 
 
@@ -155,7 +155,7 @@ CHUNK_COUNTS: Final = text(
     'JOIN box_state b ON b.item_key = i.item_key '
     'WHERE tl.project_id = :project AND i.project_id = :project AND b.project_id = :project '
     'AND tl.item_key IS NULL AND i.item_key = ANY(:items) '
-    f'AND {_OVERLAP}) AS lines'
+    f'AND {LINE_ON_BOX}) AS lines'
 ).bindparams(bindparam('items', type_=_KEYS), bindparam('photos', type_=_KEYS))
 
 SINKS: Final = (

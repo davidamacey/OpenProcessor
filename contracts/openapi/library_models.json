@@ -17574,6 +17574,7 @@
             "keywords": [
               "Travel/Portugal"
             ],
+            "motion_note": null,
             "near_dup_group_id": null,
             "objects": [
               {
@@ -17718,6 +17719,19 @@
             "title": "Keywords",
             "type": "array"
           },
+          "motion_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence saying why the clip of a motion photo was not taken out of the file (a clip that lies outside the file, is not a video, is too large or is in a form not supported yet); null for every other photo.",
+            "title": "Motion Note"
+          },
           "near_dup_group_id": {
             "anyOf": [
               {
@@ -17845,7 +17859,8 @@
           "faces",
           "excluded_by",
           "has_text_lines",
-          "panorama"
+          "panorama",
+          "motion_note"
         ],
         "title": "PhotoDetail",
         "type": "object"

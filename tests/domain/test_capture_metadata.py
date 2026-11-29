@@ -199,9 +199,9 @@ def test_a_file_exiftool_reports_an_error_for_is_malformed() -> None:
 # ---------------------------------------------------------------- version 2 (capture@2)
 
 
-def test_the_parser_stamp_is_version_three_and_keys_are_family_one() -> None:
-    # capture@3 added the named face regions
-    assert PARSER_VERSION == 'capture@3'
+def test_the_parser_stamp_is_version_four_and_keys_are_family_one() -> None:
+    # capture@3 added the named face regions, capture@4 the 360 projection
+    assert PARSER_VERSION == 'capture@4'
     assert all(':' in key for key in EXIFTOOL_TAGS)
     assert not any(key.startswith('EXIF:') for key in EXIFTOOL_TAGS)
 
@@ -528,3 +528,25 @@ def test_a_serial_stored_as_garbage_is_not_served_but_a_readable_one_is() -> Non
     assert serial_suffix('xx|.h?') is None
     assert serial_suffix('') is None
     assert serial_suffix(None) is None
+
+
+@pytest.mark.parametrize(
+    ('value', 'expected'),
+    [
+        ('equirectangular', 'equirectangular'),
+        (' equirectangular ', 'equirectangular'),
+        ('cylindrical', None),
+        ('Equirectangular', None),
+        ('', None),
+        (360, None),
+    ],
+)
+def test_only_the_equirectangular_projection_makes_a_360_photo(
+    value: object, expected: str | None
+) -> None:
+    cap = parse_capture({'XMP-GPano:ProjectionType': value, 'IFD0:Make': 'Acme'})
+    assert cap.projection == expected
+
+
+def test_a_file_with_no_projection_tag_has_none() -> None:
+    assert parse_capture({'IFD0:Make': 'Acme'}).projection is None

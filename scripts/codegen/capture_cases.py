@@ -682,6 +682,19 @@ def _region_cases() -> list[tuple[str, dict[str, Any]]]:
     ]  # fmt: skip
 
 
+def _projection_cases() -> list[tuple[str, dict[str, Any]]]:
+    """The GPano projection of a 360 photo: only ``equirectangular`` is a finding."""
+    tag = 'XMP-GPano:ProjectionType'
+    return [
+        ('projection_equirectangular', {MAKE: 'Acme', tag: 'equirectangular'}),
+        ('projection_padded', {MAKE: 'Acme', tag: ' equirectangular '}),
+        ('projection_cylindrical', {MAKE: 'Acme', tag: 'cylindrical'}),
+        ('projection_wrong_case', {MAKE: 'Acme', tag: 'Equirectangular'}),
+        ('projection_number', {MAKE: 'Acme', tag: 360}),
+        ('projection_alone', {tag: 'equirectangular'}),
+    ]
+
+
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
     cases: list[tuple[str, dict[str, Any]]] = [
         *_status_cases(),
@@ -697,6 +710,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_keyword_cases(),
         *_container_cases(),
         *_region_cases(),
+        *_projection_cases(),
         *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]

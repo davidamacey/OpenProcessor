@@ -1956,6 +1956,7 @@ export interface PhotoDetail {
   excluded_by: ExcludedBy[];
   has_text_lines: boolean;
   panorama: string | null;
+  motion_note: string | null;
 }
 
 export interface PhotoFaceDrawRequest {

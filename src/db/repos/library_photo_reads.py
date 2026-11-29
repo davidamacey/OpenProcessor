@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
+from src.db.repos.identity_text_purge import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
 
@@ -67,7 +68,7 @@ BASE_SQL = text(
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
     'c.focal_length_35mm, c.orientation, c.has_location, c.altitude_m, c.location_accuracy_m, '
     'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
-    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, '
+    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, '
     's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
     's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
@@ -82,12 +83,24 @@ OBJECTS_SQL = text(
     'AND COALESCE(pc.name, s.detector_class_name) IS NOT NULL '
     'GROUP BY 1 ORDER BY n DESC, class_name'
 )
-TEXT_SQL = text(
-    'SELECT text FROM text_lines WHERE photo_key = :key AND project_id = :project '
-    'AND item_key IS NULL ORDER BY seq'
+# CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
+# at most :cap. While text on objects is off for the marked regions (:hide) a line at least half
+# inside a region box is left out (the S5 rule of ``identity_text_purge``, as a read: ``items`` by
+# ``ix_items_photo_key``, ``box_state`` by ``uq_box_state_item_box``).
+TEXT_LINES_SQL = text(
+    'SELECT tl.seq, tl.text, tl.box_norm, tl.polygon, tl.rec_score FROM text_lines tl '  # nosec B608 constant fragments only
+    'WHERE tl.photo_key = :key AND tl.project_id = :project AND tl.item_key IS NULL '
+    'AND NOT (CAST(:hide AS boolean) AND EXISTS (SELECT 1 FROM items i JOIN box_state b '
+    'ON b.item_key = i.item_key WHERE i.photo_key = tl.photo_key AND i.project_id = :project '
+    f'AND b.project_id = :project AND {LINE_ON_BOX})) '
+    'ORDER BY tl.seq LIMIT :cap'
 )
 TEXT_READ_SQL = text(
     "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
+)
+MOTION_REASON_SQL = text(
+    "SELECT reason FROM analysis_ledger WHERE photo_key = :key AND kind = 'motion_photo' "
+    "AND state = 'done'"
 )
 COLLECTIONS_SQL = text(
     'SELECT es.kind, es.name, es.path, e.entity_id FROM membership_state m '
@@ -242,10 +255,34 @@ async def object_counts(
     return [(r.class_name, r.n) for r in rows]
 
 
-async def photo_text(session: AsyncSession, project_id: uuid.UUID, photo_key: int) -> str:
-    """The whole-photo text lines in reading order, joined by newlines (``ix_text_lines_photo_key``)."""
-    rows = await session.execute(TEXT_SQL, {'key': photo_key, 'project': project_id})
-    return '\n'.join(r.text for r in rows)
+async def photo_text_lines(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_key: int,
+    *,
+    hide_marked: bool,
+    cap: int,
+) -> list[Mapping[str, Any]]:
+    """The whole-photo lines of a photo in reading order (CT1), at most ``cap``; ``hide_marked`` leaves
+    out a line that lies on a box of a region marked as text on an object."""
+    rows = await session.execute(
+        TEXT_LINES_SQL,
+        {
+            'key': photo_key,
+            'project': project_id,
+            'hide': hide_marked,
+            'share': LINE_OVERLAP,
+            'cap': cap,
+        },
+    )
+    return [dict(r) for r in rows.mappings()]
+
+
+async def motion_reason(session: AsyncSession, photo_key: int) -> str | None:
+    """The code the motion-photo check ended with for the photo (``analysis_ledger`` primary key
+    ``(photo_key, kind)``); ``None`` when it has not run or kept a clip."""
+    result = await session.execute(MOTION_REASON_SQL, {'key': photo_key})
+    return result.scalar_one_or_none()
 
 
 async def text_read(session: AsyncSession, photo_key: int) -> bool:

@@ -28,7 +28,7 @@ pub use regions::{FaceRegion, REGION_FLAG_TAGS, REGION_TAGS, RegionSource};
 pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_candidates};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
-pub const PARSER_VERSION: &str = "capture@3";
+pub const PARSER_VERSION: &str = "capture@4";
 
 /// The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 /// specification calls BodySerialNumber; ExifTool names it `SerialNumber`, see
@@ -58,12 +58,14 @@ const CAPTION_TAGS: [&str; 3] = [
     "IFD0:ImageDescription",
 ];
 const FLAT_KEYWORD_TAGS: [&str; 2] = ["XMP-dc:Subject", "IPTC:Keywords"];
+/// The GPano tag of a 360 photo (<https://exiftool.org/TagNames/XMP.html#GPano>).
+pub const PROJECTION_TAG: &str = "XMP-GPano:ProjectionType";
 const HIERARCHY_TAG: &str = "XMP-lr:HierarchicalSubject";
 const MAKE_TAGS: [&str; 2] = ["IFD0:Make", "Keys:Make"];
 const MODEL_TAGS: [&str; 2] = ["IFD0:Model", "Keys:Model"];
 
 /// The tags a read asks ExifTool for, in the keys `-G1` prints them under.
-pub const EXIFTOOL_TAGS: [&str; 57] = [
+pub const EXIFTOOL_TAGS: [&str; 58] = [
     "ExifIFD:DateTimeOriginal",
     "ExifIFD:OffsetTimeOriginal",
     "ExifIFD:SubSecTimeOriginal",
@@ -121,14 +123,15 @@ pub const EXIFTOOL_TAGS: [&str; 57] = [
     "Keys:Model",
     "XMP-mwg-rs:RegionType",
     "XMP-MP:RegionPersonDisplayName",
+    PROJECTION_TAG,
 ];
 
 /// Set by ExifTool when it reports an error for the file itself (unreadable or corrupt).
 pub const FILE_ERROR_KEY: &str = "ExifTool:Error";
 
 /// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const READ_TAGS: [&str; 58] = {
-    let mut tags = [FILE_ERROR_KEY; 58];
+pub const READ_TAGS: [&str; 59] = {
+    let mut tags = [FILE_ERROR_KEY; 59];
     let mut i = 0;
     while i < EXIFTOOL_TAGS.len() {
         tags[i] = EXIFTOOL_TAGS[i];
@@ -295,6 +298,8 @@ pub struct CaptureMetadata {
     /// The named face regions the file (or its sidecar) carried, as it states them: against the
     /// stored image, before the EXIF orientation.
     pub face_regions: Vec<FaceRegion>,
+    /// `equirectangular` when the file says it is a 360 photo, else `None`.
+    pub projection: Option<&'static str>,
 }
 
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
@@ -332,6 +337,7 @@ fn empty(exif_status: ExifStatus) -> CaptureMetadata {
         keywords_read: Vec::new(),
         exported_edits: None,
         face_regions: Vec::new(),
+        projection: None,
     }
 }
 
@@ -407,6 +413,14 @@ fn keywords(tags: &Map<String, Value>) -> Vec<String> {
     kept
 }
 
+/// The one projection the viewer shows; any other value (`cylindrical`, `cubemap`) is not served.
+fn projection(value: Option<&Value>) -> Option<&'static str> {
+    match value {
+        Some(Value::String(s)) if s.trim() == "equirectangular" => Some("equirectangular"),
+        _ => None,
+    }
+}
+
 fn positive(value: Option<&Value>) -> Option<f64> {
     value.and_then(location::number).filter(|n| *n > 0.0)
 }
@@ -458,6 +472,7 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
         caption: first_text(tags, &CAPTION_TAGS, CAPTION_MAX, true),
         keywords_read: keywords(tags),
         face_regions: regions::parse_regions(tags),
+        projection: projection(tags.get(PROJECTION_TAG)),
         ..empty(ExifStatus::Ok)
     }
 }

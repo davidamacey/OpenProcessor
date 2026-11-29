@@ -1,0 +1,149 @@
+"""The job ``library_motion_photos``: what a page of the front's answers writes."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from src.clients.photo_path import MotionAnswer, PhotoPathError
+from src.services.library.metadata import motion_photos
+
+
+KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
+
+
+class _Client:
+    def __init__(self, answers: list[Any]) -> None:
+        self.answers = answers
+        self.asked: list[Any] = []
+
+    async def motion_photos(self, project_key: int, items: Any, *, max_bytes: int) -> list[Any]:
+        self.asked.append((project_key, [(i.key, i.image_id) for i in items], max_bytes))
+        return self.answers
+
+
+def _wire(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> dict[str, Any]:
+    wrote: dict[str, Any] = {}
+
+    @asynccontextmanager
+    async def tx(*_a: Any):
+        yield
+
+    class Factory:
+        def __call__(self) -> Any:
+            @asynccontextmanager
+            async def session():
+                yield object()
+
+            return session()
+
+    photos = [
+        SimpleNamespace(photo_key=k, storage_key=f'source/a/{k}.jpg', image_id=f'{k:032x}')
+        for k in (1, 2, 3, 4)
+    ]
+
+    async def needing(*_a: Any, **_k: Any) -> list[int]:
+        return [1, 2, 3, 4]
+
+    async def load(*_a: Any) -> list[Any]:
+        return photos
+
+    async def members(_s: Any, _p: Any, rows: Any) -> None:
+        wrote['members'] = list(rows)
+
+    async def ledger(_s: Any, _p: Any, rows: Any) -> None:
+        wrote['ledger'] = list(rows)
+
+    client = _Client(answers)
+    monkeypatch.setattr(motion_photos, 'project_tx', tx)
+    monkeypatch.setattr(motion_photos, 'async_session_factory', lambda: Factory())
+    monkeypatch.setattr(motion_photos, 'photos_needing', needing)
+    monkeypatch.setattr(motion_photos, 'load_photos', load)
+    monkeypatch.setattr(motion_photos, 'upsert_photo_files', members)
+    monkeypatch.setattr(motion_photos, 'record_ledger', ledger)
+    monkeypatch.setattr(motion_photos.photo_path, 'get_photo_path_client', lambda: client)
+    wrote['client'] = client
+    return wrote
+
+
+@pytest.mark.asyncio
+async def test_a_kept_clip_is_the_photos_motion_file_and_every_answer_is_in_the_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = [
+        MotionAnswer('k1', KEEP, 5000, None),
+        MotionAnswer('k2', None, None, 'not_motion'),
+        MotionAnswer('k3', None, None, 'no_ftyp'),
+        PhotoPathError('k4', 'not_found', ''),
+    ]
+    wrote = _wire(monkeypatch, answers)
+    done = await motion_photos.run_page(uuid.uuid4(), 7, 99, 0)
+    assert done is not None
+    last, tally = done
+    assert last == 4
+    assert tally.wire() == {'photos': 4, 'kept': 1, 'refused': 1, 'unreadable': 1}
+    assert [(m.photo_key, m.role, m.storage_key, m.size_bytes) for m in wrote['members']] == [
+        (1, 'motion', KEEP, 5000)
+    ]
+    assert [(e.photo_key, e.state, e.reason) for e in wrote['ledger']] == [
+        (1, 'done', None),
+        (2, 'done', 'not_motion'),
+        (3, 'done', 'no_ftyp'),
+        (4, 'failed', 'not_found'),
+    ]
+    assert wrote['client'].asked[0][0] == 7
+    assert wrote['client'].asked[0][2] == 64 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_a_reason_the_build_does_not_know_is_a_failed_read_never_a_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = [MotionAnswer(f'k{i}', None, None, 'made_up') for i in range(4)]
+    wrote = _wire(monkeypatch, answers)
+    done = await motion_photos.run_page(uuid.uuid4(), 7, 99, 0)
+    assert done is not None
+    assert {(e.state, e.reason) for e in wrote['ledger']} == {('failed', 'unknown_reason')}
+    assert wrote['members'] == []
+
+
+def test_the_job_kind_runs_one_at_a_time_on_the_library_queue_and_resumes() -> None:
+    from src.config.job_kinds import KINDS
+    from src.config.queue import TaskQueues
+    from src.config.task_routes.library_metadata import ROUTES
+
+    kind = KINDS[motion_photos.KIND]
+    assert kind.exclusive_group == motion_photos.KIND
+    assert kind.auto_resume
+    assert kind.pausable
+    assert ROUTES[kind.task_name] == TaskQueues.LIBRARY
+
+
+@pytest.mark.asyncio
+async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.library import stack_chain
+    from src.services.library.metadata import chain as metadata_chain, face_regions
+    from src.services.library.people import chain as people_chain
+    from src.tasks import jobs_c
+
+    async def nothing(*_a: Any) -> bool:
+        return False
+
+    started: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+    async def record(project: uuid.UUID, run: uuid.UUID) -> bool:
+        started.append((project, run))
+        return True
+
+    for chain in (metadata_chain, people_chain, stack_chain, face_regions):
+        monkeypatch.setattr(chain, 'start_after_run', nothing)
+    monkeypatch.setattr(motion_photos, 'start_after_run', record)
+    project, run = uuid.uuid4(), uuid.uuid4()
+    await jobs_c._start_after_library_run(SimpleNamespace(project_id=project, job_id=run))  # type: ignore[arg-type]
+    assert started == [(project, run)]

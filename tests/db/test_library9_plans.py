@@ -56,6 +56,7 @@ from src.db.repos import (
     jobs,
     jobs_reaper,
     library_people_reads as reads,
+    library_photo_reads as reads_photo,
     library_stage_runs,
     queue_controls,
 )
@@ -1249,3 +1250,52 @@ def test_c1_the_photos_without_colours_are_counted_from_the_project_index(planne
     assert 'pk_photo_signals' in found, found
     assert 'Seq Scan on photo_signals' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+# --- lane L-MP, part 1: the lines of a photo -----------------------------------------------------------
+
+TEXT_PHOTOS = 20_000
+
+
+@seeded('text_lines')
+def _text_lines(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Three whole-photo lines on each of 20,000 photos (keys ``base + 1`` up)."""
+    conn.execute(
+        'INSERT INTO text_lines (project_id, photo_key, item_key, analyser_id, seq, text, box_norm) '
+        "SELECT %(p)s, %(base)s + g, NULL, 1, s, 'line ' || s, ARRAY[0.1, 0.1 + s * 0.2, 0.5, 0.2 + s * 0.2]::real[] "
+        'FROM generate_series(1, %(n)s) g, generate_series(0, 2) s',
+        {'p': project, 'base': base, 'n': TEXT_PHOTOS},
+    )
+
+
+@seeded('items')
+def _text_items(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO items (item_key, project_id, photo_key, crop_id) OVERRIDING SYSTEM VALUE '
+        'SELECT %(base)s + 5000000 + g, %(p)s, %(base)s + g, gen_random_uuid() '
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': TEXT_PHOTOS},
+    )
+
+
+@seeded('box_state')
+def _text_boxes(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
+        "SELECT %(p)s, %(base)s + 5000000 + g, 'b0', ARRAY[0.4, 0.4, 0.9, 0.9]::real[], 'accepted', 0 "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': TEXT_PHOTOS},
+    )
+
+
+@pytest.mark.parametrize('hide', [False, True])
+def test_ct1_the_lines_of_a_photo_use_the_photo_index_and_the_boxes_of_its_items(
+    planner, hide: bool
+) -> None:
+    conn, params = planner
+    named = {'key': 1234, 'project': params['p'], 'hide': hide, 'share': 0.5, 'cap': 128}
+    plan = explain(conn, _named(reads_photo.TEXT_LINES_SQL), named, project=params['p'])
+    assert 'ix_text_lines_photo_key' in plan, plan
+    assert 'Seq Scan on text_lines' not in plan, plan
+    assert 'Seq Scan on items' not in plan, plan
+    assert 'Seq Scan on box_state' not in plan, plan

@@ -24,6 +24,7 @@ from src.domain.capture_metadata import CaptureLocation, CaptureMetadata, serial
 from src.domain.country_names import country_name
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
+from src.domain.motion_photo import motion_note
 from src.domain.person_age import age_on
 from src.domain.place_keys import point_key
 from src.domain.points_of_interest import near_label
@@ -45,6 +46,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.image_facts import file_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
+from src.services.library.photo_text import info_text
 
 
 if TYPE_CHECKING:
@@ -245,6 +247,11 @@ async def _people_and_faces(
     ], wire
 
 
+async def motion_note_of(session: AsyncSession, photo_key: int) -> str | None:
+    """The sentence for a motion photo whose clip was refused (the check's code, read from the ledger)."""
+    return motion_note(await reads.motion_reason(session, photo_key))
+
+
 async def read_photo_detail(
     session: AsyncSession, project: uuid.UUID, policy: str, photo_key: int
 ) -> PhotoDetail | None:
@@ -270,6 +277,7 @@ async def read_photo_detail(
         session, project, photo_key, None if local is None else local.date()
     )
     prefix = project_api_base()
+    ocr, has_text_lines = await info_text(session, project, photo_key)
     file_name = stored_file_name(base['source_identifier'], base['storage_key'])
     return PhotoDetail(
         image_id=image_id,
@@ -287,7 +295,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=PhotoText(
-            ocr=await reads.photo_text(session, project, photo_key),
+            ocr=ocr,
             available=await reads.text_read(session, photo_key),
         ),
         title=base['title'],
@@ -314,6 +322,9 @@ async def read_photo_detail(
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,
         excluded_by=await reasons_for_photo(session, project, photo_key),
+        has_text_lines=has_text_lines,
+        panorama=base['projection'],
+        motion_note=await motion_note_of(session, photo_key),
     )
 
 

@@ -40984,6 +40984,18 @@
             "title": "Keywords",
             "type": "array"
           },
+          "motion_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence saying why the clip of a motion photo was not taken out of the file (a clip that lies outside the file, is not a video, is too large or is in a form not supported yet); null for every other photo.",
+            "title": "Motion Note"
+          },
           "near_dup_group_id": {
             "anyOf": [
               {
@@ -41110,7 +41122,8 @@
           "faces",
           "excluded_by",
           "has_text_lines",
-          "panorama"
+          "panorama",
+          "motion_note"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -41615,6 +41628,162 @@
           "available"
         ],
         "title": "PhotoText",
+        "type": "object"
+      },
+      "PhotoTextLine": {
+        "additionalProperties": false,
+        "description": "One line of text read in a photo, in the displayed orientation.",
+        "examples": [
+          {
+            "box": [
+              0.12,
+              0.31,
+              0.48,
+              0.38
+            ],
+            "polygon": [
+              [
+                0.12,
+                0.31
+              ],
+              [
+                0.48,
+                0.31
+              ],
+              [
+                0.48,
+                0.38
+              ],
+              [
+                0.12,
+                0.38
+              ]
+            ],
+            "score": 0.97,
+            "seq": 0,
+            "text": "TAP Air Portugal"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "polygon": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line outline as normalized points; null when only the box is known.",
+            "title": "Polygon"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How sure the reader is; null when unscored.",
+            "title": "Score"
+          },
+          "seq": {
+            "description": "Reading order.",
+            "minimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "text": {
+            "description": "Plain text: show it escaped, never as markup.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "text",
+          "box",
+          "polygon",
+          "score"
+        ],
+        "title": "PhotoTextLine",
+        "type": "object"
+      },
+      "PhotoTextLines": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/{image_id}/text``: the lines in reading order; bounded, so not paged.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lines": [
+              {
+                "box": [
+                  0.12,
+                  0.31,
+                  0.48,
+                  0.38
+                ],
+                "polygon": [
+                  [
+                    0.12,
+                    0.31
+                  ],
+                  [
+                    0.48,
+                    0.31
+                  ],
+                  [
+                    0.48,
+                    0.38
+                  ],
+                  [
+                    0.12,
+                    0.38
+                  ]
+                ],
+                "score": 0.97,
+                "seq": 0,
+                "text": "TAP Air Portugal"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTextLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "lines"
+        ],
+        "title": "PhotoTextLines",
         "type": "object"
       },
       "PhotoTile": {
@@ -97319,6 +97488,59 @@
           }
         },
         "summary": "Get Photo Preview",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/text": {
+      "get": {
+        "description": "The lines of text read in the photo, in reading order, each with its box in the displayed\nphoto, so a person can pick one and copy it. Empty when no text was read. 404 for an id this\nlibrary does not hold.",
+        "operationId": "get_photo_text_lines_curation_projects__project__library_photos__image_id__text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoTextLines"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Text Lines",
         "tags": [
           "Curation",
           "Library"

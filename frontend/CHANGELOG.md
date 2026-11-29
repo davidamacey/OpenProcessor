@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A 360 photo (`panorama: "equirectangular"` on the photo) opens in the viewer as a sphere to look around in: drag or the arrow buttons turn it, the wheel or the plus and minus zoom, a button goes full screen (Photo Sphere Viewer 5.15.1, `PanoramaView.svelte`). A picture that cannot be shown as a sphere is shown flat. The detail's `motion_note` (why a motion photo's clip was not taken out) is served and not drawn yet.
 - The stack answers (`GET {L}/stacks`, `GET {L}/stacks/{group_id}`) carry `reason` (`near_copy` or `edited_copy`) and the served `reason_label`; an edit stacked with its original has the original on top. The stack screens do not show the label yet.
 - The audit has views of the folders, the timeline zoom levels, the new filters and chips, the presets, the map's "Show these photos", the command palette and the shortcut sheet (`e2e/audit/browse_views.py`), and a "Coming in a later update" view for each chapter 9 route whose screen is not built yet.
 - A command palette (Ctrl+K, Cmd+K, or the Commands button above the sidebar) lists every library screen and every served rule preset ("New smart album: Large files"); typing narrows it, the arrows move, Enter goes, Escape closes and returns the focus. `?` shows the keyboard shortcuts (the app's shortcut sheet, which now lists the timeline zoom keys and the palette).
