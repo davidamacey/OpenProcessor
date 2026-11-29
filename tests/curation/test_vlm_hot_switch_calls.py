@@ -130,7 +130,11 @@ def test_a_per_run_selection_uses_that_endpoint_for_that_call_only(stack) -> Non
     _label(stack, 'c1', vlm='ub')
     assert stack.upstream.calls == [('b.vlm.test', 'alias-b')]
     assert _answered_by(stack, 'c1')[0] == 'ub@1'
-    assert api.active()['active'] == {'name': 'ua', 'revision': 1}  # settings untouched
+    assert api.active()['active'] == {
+        'name': 'ua',
+        'revision': 1,
+        'display_name': 'Ua',
+    }  # settings untouched
     _label(stack, 'c2')
     assert stack.upstream.calls[-1] == ('a.vlm.test', 'alias-a')
 

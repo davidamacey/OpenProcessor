@@ -213,7 +213,7 @@ def test_the_active_response_is_the_shared_activation_shape(vlm_api) -> None:
     assert body['axis'] == 'vlm'
     assert set(body) >= {'active', 'source', 'previous', 'config_revision', 'applied', 'stale'}
     # never activated: no VLM is called, and the project says so
-    assert body['active'] == {'name': None, 'revision': None}
+    assert body['active'] == {'name': None, 'revision': None, 'display_name': None}
     assert body['source'] == 'off'
 
 

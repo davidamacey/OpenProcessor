@@ -391,4 +391,4 @@ def test_the_global_registry_routes_never_select_anything(vlm_api) -> None:
     )
     vlm_api.client.post(f'{GLOBAL_VLM}/alpha/clone', json={'new_name': 'copy'})
     assert memory_config.current().events == []
-    assert vlm_api.active()['active'] == {'name': None, 'revision': None}
+    assert vlm_api.active()['active'] == {'name': None, 'revision': None, 'display_name': None}
