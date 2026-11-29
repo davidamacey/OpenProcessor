@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from src.domain.cleanup import SkipReason
 
@@ -53,19 +53,23 @@ def size_words(n: int) -> str:
     return f'{value:.1f} {_UNITS[unit]}'
 
 
-def space_sentence(*, freed: int, moved: int, folders: int, quarantine: bool) -> str:
+def space_sentence(
+    *, freed: int, moved: int, folders: int, quarantine: bool, at_least: bool = False
+) -> str:
     """What emptying the trash does to the category's bytes. ``folders`` is the bytes of folder
     originals; with quarantine on they are ``moved`` (still on the same disk), with it off they stay
-    where they are and are neither freed nor moved."""
-    parts = [f'Emptying the trash frees {size_words(freed)}.']
+    where they are and are neither freed nor moved. ``at_least``: the category's count stopped at its cap,
+    so its bytes are a floor and every figure says so."""
+    floor = 'at least ' if at_least else ''
+    parts = [f'Emptying the trash frees {floor}{size_words(freed)}.']
     if quarantine and moved:
         parts.append(
-            f'{size_words(moved)} of originals on your folders only move to the quarantine folder; '
+            f'{floor.capitalize()}{size_words(moved)} of originals on your folders only move to the quarantine folder; '
             'they keep their space until you delete that folder.'
         )
     elif folders:
         parts.append(
-            f'{size_words(folders)} of originals on your folders stay where they are: the trash '
+            f'{floor.capitalize()}{size_words(folders)} of originals on your folders stay where they are: the trash '
             'never deletes a file on your folders (quarantine is off).'
         )
     return ' '.join(parts)
@@ -102,6 +106,22 @@ def merge_sentence(
     if n_skipped:
         head += f' {floor}{_stacks(n_skipped)} left as they are.'
     return head
+
+
+def undo_changed_sentence(names: Sequence[str], *, more: bool) -> str:
+    """The sentence of an undo of the merge when people changed stacks after it: what the merge wrote is
+    taken back, what they wrote since stays, and the stacks are named by a photo (``more``: the list is
+    cut)."""
+    listed = ', '.join(names) + (' and more' if more else '')
+    if len(names) == 1 and not more:
+        return (
+            'Everything the merge wrote is taken back. The stack of '
+            f'{listed} was changed after the merge; your later changes to it stay.'
+        )
+    return (
+        'Everything the merge wrote is taken back. These stacks were changed after the merge; '
+        f'your later changes to them stay: the stacks of {listed}.'
+    )
 
 
 def job_sentence() -> str:

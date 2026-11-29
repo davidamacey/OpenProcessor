@@ -123,3 +123,32 @@ async fn a_coarse_copy_keeps_the_city_and_rounds_the_position() {
     assert_eq!(tags["GPS:GPSLatitude"], 48.12);
     assert_eq!(tags["GPS:GPSLongitude"], 122.99);
 }
+
+/// A tag of the `Location` group that no hand-written list of ours names: the content location of IPTC.
+#[tokio::test]
+#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
+async fn a_drop_copy_loses_a_location_tag_no_list_of_ours_names() {
+    let pool = real_pool().await;
+    let dir = tempfile::tempdir().unwrap();
+    let full = full_file(&pool, dir.path()).await;
+    let more = dir.path().join("more.jpg");
+    pool.write_copy(
+        &full,
+        &more,
+        &[
+            "-IPTC:ContentLocationName=Lake".to_owned(),
+            "-IPTC:ContentLocationCode=USA".to_owned(),
+        ],
+    )
+    .await
+    .unwrap();
+    let out = dir.path().join("drop.jpg");
+    rewrite_copy(&pool, &more, &out, LocationChoice::Drop)
+        .await
+        .unwrap();
+    let left = pool.read(&out, &["Location:all"]).await.unwrap();
+    assert!(
+        left.keys().all(|k| k == "SourceFile"),
+        "left after a drop: {left:?}"
+    );
+}

@@ -188,9 +188,11 @@ class _Ctx:
         self.project_id = uuid.uuid4()
         self.pages = 0
         self.cancel_after = cancel_after
+        self.saved: Any = None
 
     async def checkpoint(self, value: Any) -> None:
         self.pages += 1
+        self.saved = value
 
     async def progress(self, *args: Any) -> None:
         return None
@@ -343,6 +345,86 @@ async def test_the_undo_of_an_abandoned_inline_merge_closes_it_and_runs_as_the_j
     assert closed == [row.id]
     assert started == [{'op_id': str(row.id), 'action': 'undo'}]
     assert answer.job_id is not None
+
+
+def test_the_undo_sentence_names_the_stacks_a_person_changed_after_the_merge() -> None:
+    from src.domain.cleanup_words import undo_changed_sentence
+
+    one = undo_changed_sentence(['IMG_1.jpg'], more=False)
+    assert 'The stack of IMG_1.jpg was changed after the merge' in one
+    assert 'taken back' in one
+    many = undo_changed_sentence(['IMG_1.jpg', 'IMG_2.jpg'], more=True)
+    assert 'the stacks of IMG_1.jpg, IMG_2.jpg and more' in many
+
+
+@pytest.mark.asyncio
+async def test_the_undo_of_a_merge_serves_the_sentence_that_names_the_changed_stack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    row = _op_row(status='written', created_at=dt.datetime.now(dt.UTC), params={'n_photos': 3})
+
+    async def operation(project: Any, op_id: str) -> Any:
+        return row
+
+    async def changed(project: Any, op_id: Any) -> str:
+        return 'The stack of IMG_7.jpg was changed after the merge.'
+
+    async def walk(project: Any, op_id: Any, **kw: Any) -> Any:
+        return SimpleNamespace(withdrawn=3)
+
+    async def nothing(*args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(operations, '_operation', operation)
+    monkeypatch.setattr(operations, '_undo_by_kind', nothing)
+    monkeypatch.setattr(operations.cleanup_merge, 'changed_after_sentence', changed)
+    monkeypatch.setattr(operations, 'undo_gallery_operation', walk)
+    answer = await operations.undo_operation(row.project_id, str(row.id))
+    assert (answer.n_media, answer.sentence) == (
+        3,
+        'The stack of IMG_7.jpg was changed after the merge.',
+    )
+
+    async def nobody(project: Any, op_id: Any) -> None:
+        return None
+
+    monkeypatch.setattr(operations.cleanup_merge, 'changed_after_sentence', nobody)
+    assert (await operations.undo_operation(row.project_id, str(row.id))).sentence is None
+
+
+class _Sent:
+    """A session that records each statement and the values bound to it, and answers no row."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
+        self.sent.append((str(statement), dict(params or {})))
+        return self
+
+    def first(self) -> None:
+        return None
+
+    def __iter__(self) -> Any:
+        return iter(())
+
+
+@pytest.mark.asyncio
+async def test_every_merge_read_names_the_project_and_does_not_rely_on_row_security_alone() -> None:
+    """Audit F11: the predicate and the bound project of each statement (row-level security stays on top)."""
+    project, run, group = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    session = _Sent()
+    where = ['s.trashed_at IS NULL']
+    await merge.repo.near_copy_groups(session, project, run, where, {}, None, 10)  # type: ignore[arg-type]
+    await merge.repo.groups_of_lineages(session, project, run, [uuid.uuid4()])  # type: ignore[arg-type]
+    await merge.repo.lock_group(session, project, group)  # type: ignore[arg-type]
+    await merge.repo.keys_kept(session, project, [1, 2], where, {})  # type: ignore[arg-type]
+    assert len(session.sent) == 4
+    for statement, params in session.sent:
+        assert 'project_id' in statement, statement
+        assert project in params.values(), params
 
 
 # --- database tests (pending the wave run) --------------------------------------------------
@@ -584,3 +666,97 @@ async def test_a_merge_job_cancelled_after_its_first_page_can_be_undone(
     assert status == [('written',)]
     await operations.undo_operation(world['project'], ctx.op_id)
     assert _state(world, every) == before
+
+
+# --- scripted merges at scale and the job's resume (pending the wave run) -------------------------
+
+
+async def _scripted_world(pg: Any, stacks: int) -> tuple[dict[str, Any], list[uuid.UUID]]:
+    """``stacks`` stacks of three photos in a library: the middle photo is each stack's top; the first
+    is a favourite in every even stack and the last has a caption in every third."""
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'cu-many')
+    keys = await library_photos(project, 3 * stacks)
+    world: dict[str, Any] = {'pg': pg, 'project': project, 'keys': keys}
+    lineages = seed_run(world, [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(stacks)])
+    _sql(
+        pg,
+        "UPDATE near_dup_groups g SET auto_top_key = u.top, reason = 'near_copy' "
+        'FROM unnest(%s::uuid[], %s::bigint[]) AS u(lin, top) WHERE g.lineage_id = u.lin',
+        lineages, [keys[3 * i + 1] for i in range(stacks)],
+    )  # fmt: skip
+    for i in range(stacks):
+        if i % 2 == 0:
+            _sql(pg, 'UPDATE photo_state SET favourite = true WHERE photo_key = %s', keys[3 * i])
+        if i % 3 == 0:
+            _sql(
+                pg,
+                'UPDATE photo_state SET caption = %s WHERE photo_key = %s',
+                f'cap {i}', keys[3 * i + 2],
+            )  # fmt: skip
+    return world, lineages
+
+
+def _all_state(world: dict[str, Any]) -> list[tuple[Any, ...]]:
+    return _state(world, list(world['keys']))
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_fifty_scripted_stacks_merge_as_scripted_and_one_undo_gives_the_state_before(
+    pg: Any, bound_async_engine: Any
+) -> None:
+    world, _ = await _scripted_world(pg, 50)
+    keys = world['keys']
+    before = _all_state(world)
+    done = await _merge(world, all_near_copies=True, dry_run=False)
+    assert (done.n_stacks, done.n_trashed, done.n_skipped) == (50, 100, 0)
+    after = {r[0]: r[1:] for r in _all_state(world)}
+    for i in range(50):
+        top = after[keys[3 * i + 1]]
+        assert top[0] is (i % 2 == 0), i
+        assert (top[1] == f'cap {i}') if i % 3 == 0 else top[1] is None, i
+        assert after[keys[3 * i]][2], i
+        assert after[keys[3 * i + 2]][2], i
+        assert not top[2], i
+    assert done.op_id is not None
+    await operations.undo_operation(world['project'], done.op_id)
+    assert _all_state(world) == before
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_merge_of_two_hundred_stacks_is_undone_in_one_call(
+    pg: Any, bound_async_engine: Any
+) -> None:
+    world, _ = await _scripted_world(pg, merge.INLINE_MAX_STACKS)
+    before = _all_state(world)
+    done = await _merge(world, all_near_copies=True, dry_run=False)
+    assert done.n_stacks == merge.INLINE_MAX_STACKS
+    assert done.op_id is not None
+    answer = await operations.undo_operation(world['project'], done.op_id)
+    if answer.job_id is not None:
+        # 400 trashed photos are over the inline undo size: the same walk runs as the bulk job
+        ctx = _Ctx()
+        ctx.project_id = world['project']
+        ctx.params = {'op_id': done.op_id, 'action': 'undo'}
+        out = await operations.run_bulk_job(ctx)  # type: ignore[arg-type]
+        assert out['complete'] is True
+    assert _all_state(world) == before
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_killed_merge_job_resumes_from_its_checkpoint_and_counts_every_stack_once(
+    pg: Any, bound_async_engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, _ = await _scripted_world(pg, 3)
+    ctx, first = await _cancelled_job(world, monkeypatch, cancel_after=1)
+    assert (first['complete'], first['n_stacks']) == (False, 1)
+    again = _Ctx()
+    again.project_id, again.op_id, again.params = world['project'], ctx.op_id, ctx.params
+    again.resume_from = ctx.saved
+    out = await merge.run_merge_job(again)  # type: ignore[arg-type]
+    assert (out['complete'], out['n_stacks'], out['n_trashed']) == (True, 3, 6)
+    assert sum(1 for r in _all_state(world) if r[3]) == 6

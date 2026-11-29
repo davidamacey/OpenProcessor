@@ -123,11 +123,15 @@ class Recorder:
         async def count(*_: Any) -> int:
             return len(self.photos)
 
-        async def next_to_check(_s: Any, _p: Any, skip: Any, limit: int) -> list[repo.CheckPhoto]:
+        async def next_to_check(
+            _s: Any, _p: Any, skip: Any, limit: int, *, away: Any = ()
+        ) -> list[repo.CheckPhoto]:
             rest = [
                 p
                 for p in self.photos
-                if p.photo_key not in self.checked and p.photo_key not in skip
+                if p.photo_key not in self.checked
+                and p.photo_key not in skip
+                and not p.storage_key.startswith(tuple(away))
             ]
             return rest[:limit]
 
@@ -182,6 +186,7 @@ class Front:
     """The fake front: hashes what its table says, counts the calls, and can move a clock."""
 
     def __init__(self, content: dict[str, bytes], clock: Clock | None = None) -> None:
+        self.asked: list[str] = []
         self.content = content
         self.clock = clock
         self.calls = 0
@@ -189,6 +194,7 @@ class Front:
 
     async def fingerprint(self, keys: list[str]) -> list[Any]:
         self.calls += 1
+        self.asked += keys
         if self.clock:
             self.clock.now += 60.0
         return [
@@ -224,7 +230,13 @@ def _photo(n: int, content: bytes | None, key: str | None = None) -> repo.CheckP
 
 
 async def _run(
-    front: Front, store: Store, *, minutes: int = 60, share: float = 1.0, clock: Any = None
+    front: Front,
+    store: Store,
+    *,
+    minutes: int = 60,
+    share: float = 1.0,
+    clock: Any = None,
+    unmounted: tuple[str, ...] = (),
 ) -> Any:
     return await hr.check_library(
         Ctx(),  # type: ignore[arg-type]
@@ -235,6 +247,7 @@ async def _run(
         minutes=minutes,
         share=share,
         clock=clock or Clock(),
+        unmounted=unmounted,
     )
 
 
@@ -261,6 +274,55 @@ async def test_a_flipped_byte_a_missing_file_and_a_sound_file_are_told_apart(
     assert result.result['checked'] == 3
     assert (result.result['changed'], result.result['missing']) == (1, 1)
     assert result.result['stopped_at_limit'] is False
+
+
+@pytest.mark.asyncio
+async def test_the_photos_of_an_unmounted_folder_make_no_missing_finding_and_wait_unchecked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One finding is the folder's (the scan writes it); the nightly check leaves the folder's files alone
+    and checks them once the folder is back."""
+    nas = [_photo(n, b'x', f'source/archive/Trips/{n}.jpg') for n in range(1, 6)]
+    rec = Recorder([*nas, _photo(9, b'y', 'source/photos/9.jpg')])
+    rec.install(monkeypatch)
+    front = Front({'source/photos/9.jpg': b'y'})
+
+    away = await _run(front, Store(), unmounted=('source/archive/Trips/',))
+    assert [f for f in rec.upserts if f.kind == 'missing_original'] == []
+    assert rec.checked == [9]
+    assert front.asked == ['source/photos/9.jpg']
+    assert away.result['missing'] == 0
+
+    back = Front({p.storage_key: b'x' for p in nas})
+    await _run(back, Store())
+    assert sorted(rec.checked) == [1, 2, 3, 4, 5, 9]
+    assert [f for f in rec.upserts if f.kind == 'missing_original'] == []
+
+
+@pytest.mark.asyncio
+async def test_the_unmounted_prefixes_are_the_folders_of_the_open_root_unmounted_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    async def open_paths(_s: Any, _p: Any, kind: str) -> list[str]:
+        assert kind == 'root_unmounted'
+        return ['Archive']
+
+    async def sources() -> list[Any]:
+        return [
+            SimpleNamespace(name='Archive', backend='folder', path='/mnt/archive/Trips'),
+            SimpleNamespace(name='Local', backend='folder', path='/mnt/local'),
+            SimpleNamespace(name='Archive', backend='s3', path=''),
+        ]
+
+    def key_of(path: str) -> str:
+        return f'source/{path.removeprefix("/mnt/").replace("/x", "/x")}'
+
+    monkeypatch.setattr(repo, 'open_paths', open_paths)
+    monkeypatch.setattr(hr, 'list_sources', sources)
+    monkeypatch.setattr(hr, 'file_key', key_of)
+    assert await hr._unmounted_prefixes(Ctx(), PROJECT) == ['source/archive/Trips/']  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

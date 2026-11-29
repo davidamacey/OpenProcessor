@@ -200,13 +200,27 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         )
     if photo_count(row.params) > INLINE_UNDO_MAX:
         return await _undo_as_job(project, key, photo_count(row.params), op_id)
+    sentence = await _undo_sentence(project, key, row.kind)
     try:
         tally = await undo_gallery_operation(project, key)
     except RecordNotFoundError as exc:
         raise OperationNotFoundError(op_id) from exc
     return MetadataOpResponse(
-        dry_run=False, n_media=tally.withdrawn, samples=[], op_id=op_id, job_id=None
+        dry_run=False,
+        n_media=tally.withdrawn,
+        samples=[],
+        op_id=op_id,
+        job_id=None,
+        sentence=sentence,
     )
+
+
+async def _undo_sentence(project: uuid.UUID, key: uuid.UUID, kind: str) -> str | None:
+    """The words of an undo that has something to say: the clean-up merge names the stacks a person changed
+    since (read before the walk; the walk withdraws only the merge's claims, so those changes stay)."""
+    if kind == cleanup_merge.MERGE_KIND:
+        return await cleanup_merge.changed_after_sentence(project, key)
+    return None
 
 
 async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
@@ -219,8 +233,15 @@ async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
     key = uuid.UUID(str(ctx.params['op_id']))
     async with bound_job_project(ctx):
         if ctx.params['action'] == 'undo':
+            sentence = await _undo_sentence(
+                project, key, (await _operation(project, str(key))).kind
+            )
             tally = await undo_gallery_operation(project, key, ctx=ctx)
-            return {'n_photos': tally.withdrawn, 'complete': not tally.cancelled}
+            return {
+                'n_photos': tally.withdrawn,
+                'complete': not tally.cancelled,
+                'sentence': sentence,
+            }
         outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
         return {
             'n_photos': outcome.n_photos,

@@ -33,6 +33,7 @@ from sqlalchemy import text
 
 from src.db.queries.totals import rows_in_budget
 from src.db.repos.library_statistics import FOLDER_PREFIX, UPLOADED_PREFIX
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -195,6 +196,7 @@ class MergeGroup:
 
 async def near_copy_groups(
     session: AsyncSession,
+    project: uuid.UUID,
     run_id: uuid.UUID,
     where: Sequence[str],
     params: Mapping[str, Any],
@@ -204,7 +206,7 @@ async def near_copy_groups(
     """``(member_count, lineage_id)`` of up to ``limit`` groups of the run, largest first after ``after``,
     that hold a photo ``where`` keeps (the near-copy category's conjuncts)."""
     keyset = ''
-    bound: dict[str, Any] = {**params, 'cu_run': run_id, 'cu_lim': limit}
+    bound: dict[str, Any] = {**params, 'cu_project': project, 'cu_run': run_id, 'cu_lim': limit}
     if after is not None:
         keyset = (
             'AND (g.member_count < :cu_mc OR (g.member_count = :cu_mc AND g.lineage_id > :cu_lid)) '
@@ -212,7 +214,7 @@ async def near_copy_groups(
         bound |= {'cu_mc': after[0], 'cu_lid': after[1]}
     sql = (
         'SELECT g.member_count, g.lineage_id FROM near_dup_groups g '  # nosec B608  constant fragments; values are bound
-        f"WHERE g.run_id = :cu_run AND g.purpose = 'dedup' {keyset}"
+        f"WHERE g.project_id = :cu_project AND g.run_id = :cu_run AND g.purpose = 'dedup' {keyset}"
         'AND EXISTS (SELECT 1 FROM near_dup_members nm JOIN photo_state s ON s.photo_key = nm.member_id '
         f'WHERE nm.group_id = g.id AND {" AND ".join(where)}) '
         'ORDER BY g.member_count DESC, g.lineage_id LIMIT :cu_lim'
@@ -224,39 +226,53 @@ _GROUPS = text(
     'SELECT g.id, g.lineage_id, g.reason, g.has_holdout, '
     'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
     'FROM near_dup_groups g JOIN near_dup_members nm ON nm.group_id = g.id '
-    "WHERE g.run_id = :run AND g.purpose = 'dedup' AND g.lineage_id = ANY(:lineages) "
+    "WHERE g.project_id = :project AND g.run_id = :run AND g.purpose = 'dedup' "
+    'AND g.lineage_id = ANY(:lineages) '
     'GROUP BY g.id, g.lineage_id, g.reason, g.has_holdout ORDER BY g.lineage_id'
 )
 
 
 async def groups_of_lineages(
-    session: AsyncSession, run_id: uuid.UUID, lineages: Sequence[uuid.UUID]
+    session: AsyncSession, project: uuid.UUID, run_id: uuid.UUID, lineages: Sequence[uuid.UUID]
 ) -> list[MergeGroup]:
     """The run's groups with these lineage ids (the stacks' wire ids), each with its members."""
     if not lineages:
         return []
-    found = await session.execute(_GROUPS, {'run': run_id, 'lineages': list(lineages)})
+    found = await session.execute(
+        _GROUPS, {'project': project, 'run': run_id, 'lineages': list(lineages)}
+    )
     return [MergeGroup(r[0], r[1], r[2], bool(r[3]), tuple(int(k) for k in r[4])) for r in found]
 
 
-_LOCK = text('SELECT id FROM near_dup_groups WHERE id = :g FOR UPDATE SKIP LOCKED')
+_LOCK = text(
+    'SELECT id FROM near_dup_groups WHERE id = :g AND project_id = :project FOR UPDATE SKIP LOCKED'
+)
 
 
-async def lock_group(session: AsyncSession, group_id: uuid.UUID) -> bool:
+async def lock_group(session: AsyncSession, project: uuid.UUID, group_id: uuid.UUID) -> bool:
     """Take the group's row for this transaction; ``False`` when another transaction holds it (or the
     group is gone): the stack is ``locked``
     (https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)."""
-    return (await session.execute(_LOCK, {'g': group_id})).first() is not None
+    return (await session.execute(_LOCK, {'g': group_id, 'project': project})).first() is not None
 
 
 async def keys_kept(
-    session: AsyncSession, keys: Sequence[int], where: Sequence[str], params: Mapping[str, Any]
+    session: AsyncSession,
+    project: uuid.UUID,
+    keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
 ) -> set[int]:
     """The photos among ``keys`` that ``where`` (a list's conjuncts over ``photo_state s``) keeps."""
     if not keys:
         return set()
-    sql = f'SELECT s.photo_key FROM photo_state s WHERE s.photo_key = ANY(:cu_keys) AND {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
-    found = await session.execute(text(sql), {**params, 'cu_keys': list(keys)})
+    sql = (
+        'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE s.project_id = :cu_project AND s.photo_key = ANY(:cu_keys) AND {" AND ".join(where)}'
+    )
+    found = await session.execute(
+        text(sql), {**params, 'cu_project': project, 'cu_keys': list(keys)}
+    )
     return {int(r[0]) for r in found}
 
 
@@ -310,12 +326,36 @@ async def member_collections(
     return {k: frozenset(v) for k, v in out.items()}
 
 
+_CHANGED_AFTER = text(
+    'SELECT p.source_identifier, p.image_id FROM photos p WHERE p.project_id = :project '
+    "AND p.photo_key IN (SELECT c.photo_key FROM claims c WHERE c.op_id = :op AND c.kind <> 'withdraw' "
+    'AND c.photo_key IS NOT NULL) '
+    "AND EXISTS (SELECT 1 FROM claims l WHERE l.photo_key = p.photo_key AND l.actor_kind = 'human' "
+    "AND l.kind <> 'withdraw' AND l.op_id IS DISTINCT FROM :op "
+    'AND l.claim_id > (SELECT max(m.claim_id) FROM claims m WHERE m.op_id = :op '
+    'AND m.photo_key = p.photo_key) '
+    'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = l.claim_id)) '
+    'ORDER BY p.photo_key LIMIT :n'
+)
+
+
+async def changed_after(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, limit: int
+) -> list[str]:
+    """The names (file name, else the wire id) of up to ``limit`` photos the operation wrote about and a
+    person has written about since, by photo key: a live human claim of another operation newer than the
+    operation's last claim on the photo."""
+    rows = await session.execute(_CHANGED_AFTER, {'project': project, 'op': op_id, 'n': limit})
+    return [r.source_identifier or to_wire(r.image_id) for r in rows]
+
+
 __all__ = [
     'DuplicateRow',
     'Marks',
     'MergeGroup',
     'Totals',
     'category_totals',
+    'changed_after',
     'duplicate_files_page',
     'duplicate_files_totals',
     'groups_of_lineages',

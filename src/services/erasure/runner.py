@@ -191,7 +191,7 @@ async def _erase_rows(
             ),
         )
     await lock_items(session, await item_keys_of_photos(session, keys))
-    links = files.link_entries(await storage_tree_links.paths_of(session, keys))
+    links = files.link_entries(await storage_tree_links.paths_of(session, project.id, keys))
     rows = await repo.chunk_rows(session, project.id, keys)
     spaces = await repo.vector_spaces(session, project.id)
     await repo.delete_vectors(

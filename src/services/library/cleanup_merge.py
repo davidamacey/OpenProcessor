@@ -50,7 +50,12 @@ from src.domain import cleanup as rules, edited_copies as edit_rule
 from src.domain.claim_builders_entity import member_added
 from src.domain.claim_builders_library_meta import place_corrected, text_set
 from src.domain.claim_builders_library_photo import favourite_set, trashed
-from src.domain.cleanup_words import SKIP_LABELS, job_sentence, merge_sentence
+from src.domain.cleanup_words import (
+    SKIP_LABELS,
+    job_sentence,
+    merge_sentence,
+    undo_changed_sentence,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_tidy import (
@@ -168,7 +173,9 @@ async def _plans(
         session, [g.group_id for g in candidates], lists.shown.where, lists.shown.params
     )
     members = sorted({k for g in candidates for k in g.members})
-    listed = await repo.keys_kept(session, members, lists.spares.where, lists.spares.params)
+    listed = await repo.keys_kept(
+        session, project, members, lists.spares.where, lists.spares.params
+    )
     marks = await repo.member_marks(session, project, members)
     collections = await repo.member_collections(session, project, members)
     protected = await kept.protected_keys(session, project, members)
@@ -300,11 +307,11 @@ async def _pages(
             else:
                 keyset = None if after is None else (int(after[0]), uuid.UUID(after[1]))
                 rows = await repo.near_copy_groups(
-                    session, run, lists.spares.where, lists.spares.params, keyset, PAGE
+                    session, project, run, lists.spares.where, lists.spares.params, keyset, PAGE
                 )
                 chunk = [lineage for _, lineage in rows]
                 nxt = None if not rows else [rows[-1][0], str(rows[-1][1])]
-            groups = await repo.groups_of_lineages(session, run, chunk)
+            groups = await repo.groups_of_lineages(session, project, run, chunk)
         if not chunk:
             return
         yield groups, nxt
@@ -333,7 +340,7 @@ async def _write_stack(
     subjects = GallerySubjects(planned.keys, tuple(sorted(planned.gains.collections)))
     async with async_session_factory()() as session, project_tx(session, project):
         await lock_gallery(session, project, subjects)
-        if not await repo.lock_group(session, planned.group.group_id):
+        if not await repo.lock_group(session, project, planned.group.group_id):
             return 'locked'
         again = await _plans(session, project, lists, [planned.group])
         if not again:
@@ -413,7 +420,13 @@ async def _too_many(project: uuid.UUID, lists: _Lists, params: dict[str, Any]) -
         return False
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await repo.near_copy_groups(
-            session, lists.run, lists.spares.where, lists.spares.params, None, INLINE_MAX_STACKS + 1
+            session,
+            project,
+            lists.run,
+            lists.spares.where,
+            lists.spares.params,
+            None,
+            INLINE_MAX_STACKS + 1,
         )
     return len(rows) > INLINE_MAX_STACKS
 
@@ -510,6 +523,20 @@ async def run_merge_job(ctx: JobContext) -> dict[str, Any]:
     return {**tally.to_json(), 'complete': done}
 
 
+UNDO_NAMED = 5
+"""Stacks the undo's sentence names; a longer list ends "and more"."""
+
+
+async def changed_after_sentence(project: uuid.UUID, op_id: uuid.UUID) -> str | None:
+    """What the undo says when a person changed a merged stack after the merge, naming it; ``None`` when
+    no one did. The undo withdraws only the merge's own claims, so those later changes stay."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        names = await repo.changed_after(session, project, op_id, UNDO_NAMED + 1)
+    if not names:
+        return None
+    return undo_changed_sentence(names[:UNDO_NAMED], more=len(names) > UNDO_NAMED)
+
+
 def abandoned(row: LabelOperationRow, now: dt.datetime) -> bool:
     """A request's merge whose worker died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
     return (
@@ -537,6 +564,7 @@ __all__ = [
     'JOB_KIND',
     'MERGE_KIND',
     'abandoned',
+    'changed_after_sentence',
     'close_abandoned',
     'merge',
     'run_merge_job',

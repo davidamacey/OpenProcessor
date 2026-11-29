@@ -680,6 +680,33 @@ def test_a_crash_between_the_move_and_the_tombstone_write_is_repaired_by_the_nex
     ] == f'source/photos/{QUARANTINE_DIR}/{world.slug}/trips/a.jpg'
 
 
+@pytest.mark.asyncio
+async def test_a_root_the_front_did_not_answer_for_is_not_taken_as_writable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from src.core.exceptions import RequestRejectedError
+
+    async def folders(_s: Any, _p: Any) -> list[Any]:
+        return [(SimpleNamespace(name='Trips'), 'source/photos/trips/')]
+
+    class Front:
+        def __init__(self, answers: dict[str, str | None]) -> None:
+            self.answers = answers
+
+        async def quarantine_writable(self, roots: Any) -> dict[str, str | None]:
+            return self.answers
+
+    monkeypatch.setattr(quarantine, '_folders', folders)
+    monkeypatch.setattr(quarantine, 'get_photo_path_client', lambda: Front({'photos': None}))
+    await quarantine.require_writable(None, uuid.uuid4())  # type: ignore[arg-type]
+    monkeypatch.setattr(quarantine, 'get_photo_path_client', lambda: Front({}))
+    with pytest.raises(RequestRejectedError) as refused:
+        await quarantine.require_writable(None, uuid.uuid4())  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
+
+
 @db
 @pytest.mark.usefixtures('bound_async_engine')
 def test_turning_the_setting_on_is_refused_with_the_overlay_sentence_while_a_source_is_read_only(

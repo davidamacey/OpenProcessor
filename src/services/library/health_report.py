@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import PhotoPathError, get_photo_path_client
+from src.clients.photo_path import PhotoPathError, file_key, get_photo_path_client
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
@@ -48,6 +48,7 @@ from src.domain.storage_keys import STORE_ROOT, make_key
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
+from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.photo_path import PhotoPathClient
+    from src.services.curation.bulk_ingest.sources import IngestSource
     from src.tasks.runtime.context import JobContext
 
 JOB_KIND: Final = 'library_health'
@@ -101,6 +103,15 @@ class RootReading:
     source_id: str
     unknown: set[str] = field(default_factory=set)
     missing: list[MissingPhoto] = field(default_factory=list)
+
+
+def source_prefix(source: IngestSource) -> str | None:
+    """The key prefix of a folder source (``source/<root name>/<folder path>/``); ``None`` for a folder
+    outside every configured root."""
+    try:
+        return file_key(str(Path(source.path) / 'x')).removesuffix('x')
+    except ValueError:
+        return None
 
 
 def _abs_path(root: RootReading, key: str) -> str:
@@ -307,6 +318,20 @@ async def _check_derived(
         await repo.resolve_unseen(session, project, 'orphan_derived', '', ctx.job_id)
 
 
+async def _unmounted_prefixes(ctx: JobContext, project: uuid.UUID) -> list[str]:
+    """The key prefixes of the folder sources the last scan found not connected (their open
+    ``root_unmounted`` findings): a photo under one is not asked of the front, whose answer for a folder
+    that is not there is ``not_found`` for every file."""
+    async with ctx.session() as session:
+        names = set(await repo.open_paths(session, project, 'root_unmounted'))
+    if not names:
+        return []
+    prefixes = (
+        source_prefix(s) for s in await list_sources() if s.backend == 'folder' and s.name in names
+    )
+    return [p for p in prefixes if p is not None]
+
+
 async def _check_content(
     ctx: JobContext,
     client: PhotoPathClient,
@@ -314,8 +339,11 @@ async def _check_content(
     share: float,
     deadline: Deadline,
     tally: Tally,
+    unmounted: Sequence[str] = (),
 ) -> None:
-    """Hash the next ``share`` of the photos, the longest unchecked first, and compare with the stored SHA-256."""
+    """Hash the next ``share`` of the photos, the longest unchecked first, and compare with the stored SHA-256.
+    A photo under an ``unmounted`` folder is not read at all and stays unchecked (its one finding is the
+    folder's, not a file's); it is checked once the scan sees the folder again."""
     async with ctx.session() as session:
         total = await repo.photo_count(session, project)
     want = math.ceil(total * share)
@@ -326,7 +354,7 @@ async def _check_content(
             return
         async with ctx.session() as session:
             batch = await repo.next_to_check(
-                session, project, skip, min(HASH_BATCH, want - tally.checked)
+                session, project, skip, min(HASH_BATCH, want - tally.checked), away=unmounted
             )
         if not batch:
             return
@@ -379,6 +407,7 @@ async def check_library(
     minutes: int,
     share: float,
     clock: Callable[[], float] = time.monotonic,
+    unmounted: Sequence[str] = (),
 ) -> JobResult:
     """One run of the check inside ``minutes``. The cheap steps come first, so the limit can only cut short
     the hashing, which the next night continues from ``checked_at``."""
@@ -386,7 +415,7 @@ async def check_library(
     tally = Tally()
     await _check_uploaded(ctx, client, project, project_key, deadline, tally)
     await _check_derived(ctx, store, project, project_key, deadline, tally)
-    await _check_content(ctx, client, project, share, deadline, tally)
+    await _check_content(ctx, client, project, share, deadline, tally, unmounted)
     if ctx.cancelled():
         return JobResult({'cancelled': True})
     async with ctx.session() as session:
@@ -423,6 +452,7 @@ async def run_health_job(ctx: JobContext) -> JobResult:
             project_key=record.lock_key,
             minutes=values.health_check_minutes,
             share=values.health_check_share,
+            unmounted=await _unmounted_prefixes(ctx, project),
         )
 
 
