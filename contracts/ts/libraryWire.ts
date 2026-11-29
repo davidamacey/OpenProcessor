@@ -71,6 +71,17 @@ export interface AnnualDateSubject {
   holiday: string | null;
 }
 
+export interface AskAnswer {
+  state: string;
+  understood: Understood | null;
+  note: string;
+  model_label: string | null;
+}
+
+export interface AskRequest {
+  question: string;
+}
+
 export interface AuditRow {
   run_at: string;
   n_photos_excluded: number;
@@ -379,6 +390,11 @@ export interface CaptureWire {
   title: string | null;
   caption: string | null;
   keywords_read: string[];
+}
+
+export interface ChipAlternative {
+  chip_id: string;
+  label: string;
 }
 
 export interface ClassSubject {
@@ -1420,6 +1436,13 @@ export interface LocationRequest {
   dry_run: boolean;
 }
 
+export interface LookUpAnswer {
+  state: string;
+  answer: string | null;
+  caveat: string;
+  model_label: string | null;
+}
+
 export interface MeaningGroup {
   group: string;
   label: string;
@@ -2239,6 +2262,16 @@ export interface QuarantineItem {
 
 export interface QuarantineRestoreRequest {
   item_ids: string[];
+}
+
+export interface QueryChip {
+  chip_id: string;
+  kind: string;
+  label: string;
+  typed: string;
+  filter: LibraryFilter;
+  source: string;
+  alternatives: ChipAlternative[];
 }
 
 export interface QueueStage {
@@ -3086,6 +3119,21 @@ export interface TrashVideoTile {
   duration_s: number | null;
   trashed_at: string;
   days_left: number;
+}
+
+export interface UnderstandQuery {
+  q: string;
+  drop: string[];
+  pick: string[];
+}
+
+export interface Understood {
+  sentence: string;
+  chips: QueryChip[];
+  words: string | null;
+  filter: LibraryFilter;
+  unsure: boolean;
+  note: string | null;
 }
 
 export interface VideoAlong {
