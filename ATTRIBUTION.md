@@ -175,6 +175,22 @@ Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through
 
 ---
 
+## Photo Sphere Viewer and three.js (Cropwright frontend)
+
+Cropwright (`frontend/`) opens a 360 photo as a sphere with Photo Sphere Viewer, which draws it with
+three.js (a dependency of the viewer, installed by npm).
+
+### Repository Information
+- **Packages:** `@photo-sphere-viewer/core` 5.15.1 and `three` (the version the viewer's lock entry pins)
+- **Repositories:** https://github.com/mistic100/Photo-Sphere-Viewer and https://github.com/mrdoob/three.js
+- **License:** MIT for both (the package `LICENSE` files).
+
+### Usage in This Project
+- `frontend/src/lib/components/library/viewer/PanoramaView.svelte` creates and destroys the viewer;
+  nothing is vendored or modified.
+
+---
+
 ## Inter and JetBrains Mono fonts (Cropwright frontend)
 
 Cropwright (`frontend/`) bundles two variable fonts through Fontsource, so the static build serves
@@ -580,6 +596,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | Meta SAM 3 (code) | SAM License (custom; not Apache 2.0) | ✓ Yes, with the license attached (this file + `docker/segmenter/NOTICE`) |
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes (this file + `docker/segmenter/NOTICE`) |
 | Lucide icons (`@lucide/svelte` 1.72.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
+| Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |
 | Inter and JetBrains Mono (`@fontsource-variable/*` 5.3.0, Cropwright frontend) | OFL-1.1 | ✓ Yes (this file) |
 | COCO 2017 (annotations) | CC BY 4.0 (COCO Consortium) | ✓ Yes (this file) |
 | COCO 2017 (images) | Per-image Flickr license, filtered to BY/BY-SA/no-known/US-Gov | ✓ Yes (`ATTRIBUTION.csv` written alongside the fetched sample) |

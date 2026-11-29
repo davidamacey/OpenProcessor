@@ -16,6 +16,7 @@
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
+  import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
@@ -77,6 +78,8 @@
   let stageW = $state(0);
   let stageH = $state(0);
   let loaded = $state(false);
+  // A 360 photo opens as a sphere; one the viewer cannot load as a sphere is shown flat.
+  let panoramaFailed = $state(false);
   const picture = new PictureLoad();
   // The edited version shows first; the choice is this photo's and is not stored.
   let showOriginal = $state(false);
@@ -104,6 +107,7 @@
     drawn = null;
     showOriginal = false;
     loaded = false;
+    panoramaFailed = false;
     picture.reset();
   });
   // The other version of the photo is another picture: a failure of the first is not its.
@@ -425,6 +429,15 @@
           >
             <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
           </div>
+        {:else if detail.panorama && !panoramaFailed}
+          {#key detail.image_id}
+            <div
+              class="absolute inset-0 bg-surface-2"
+              data-testid="viewer-panorama-stage"
+            >
+              <PanoramaView url={pictureUrl} onerror={() => (panoramaFailed = true)} />
+            </div>
+          {/key}
         {:else}
           <div class="flex min-h-full min-w-full">
             <div
