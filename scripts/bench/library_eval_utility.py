@@ -60,7 +60,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +69,10 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import utility_rule as ur
 from scripts.bench._eval_api import HttpApi, Reader, paged
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 
 SEARCH_DEPTH = 500  # ``src.services.library.search.SEARCH_DEPTH``: a test pins the two together
@@ -297,6 +301,7 @@ def _variant_report(
     tuning: set[str],
     held: set[str],
     recall: float,
+    at: Mapping[str, Sequence[float]] | None = None,
 ) -> dict[str, Any]:
     union_positives = {p.image_id for p in photos if p.classes}
     by_class = {c: {p.image_id for p in photos if c in p.classes} for c in ur.UTILITY_CLASSES}
@@ -324,10 +329,11 @@ def _variant_report(
         if not by_class.get(name):
             meanings[name] = {'status': 'no_truth', 'phrases': words}
             continue
+        scores = ur.best_scores(phrase_scores, words, cuts)
         meanings[name] = {
             'phrases': words,
             **ur.fit_report(
-                ur.best_scores(phrase_scores, words, cuts),
+                scores,
                 by_class[name],
                 tuning,
                 held,
@@ -335,6 +341,17 @@ def _variant_report(
                 extra_positives=union_positives,
             ),
         }
+        if at and name in at:
+            ids = {p.image_id for p in photos}
+            meanings[name]['at'] = {
+                f'at_{t}': {
+                    half: ur.measure(
+                        scores, members, by_class[name], t, extra_positives=union_positives
+                    )
+                    for half, members in (('tuning', tuning), ('heldout', held), ('all', ids))
+                }
+                for t in at[name]
+            }
     return {'name': variant.name, 'phrases': variant.phrases, 'union': union, 'meanings': meanings}
 
 
@@ -344,8 +361,14 @@ def run_score(
     profiles: dict[str, dict[str, dict[str, Any]]],
     seed: int = ur.SEED,
     recall: float = ur.RECALL,
+    at: Mapping[str, Sequence[float]] | None = None,
 ) -> dict[str, Any]:
-    """The report of every variant of ``profiles`` over the photos of the truth file."""
+    """The report of every variant of ``profiles`` over the photos of the truth file.
+
+    ``at`` asks for extra thresholds per meaning (``--at``); each lands in that meaning's ``at`` block."""
+    unknown = sorted(set(at or {}) - set(ur.UTILITY_CLASSES))
+    if unknown:
+        raise EvalInputError(f'--at: not a utility meaning: {", ".join(unknown)}')
     tuning, held = ur.split_photos(photos, seed)
     known = {p.image_id for p in photos}
     variants = [v for name, profile in profiles.items() for v in variants_of(name, profile)]
@@ -377,7 +400,8 @@ def run_score(
         'phrases': {ph: {'hits': len(phrase_scores[ph]), 'cut_at': cuts.get(ph)} for ph in phrases},
         'ignored_hits': len(ignored),
         'variants': [
-            _variant_report(v, phrase_scores, cuts, photos, tuning, held, recall) for v in variants
+            _variant_report(v, phrase_scores, cuts, photos, tuning, held, recall, at)
+            for v in variants
         ],
     }
 
@@ -439,6 +463,13 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
     score.add_argument('--seed', type=int, default=ur.SEED)
     score.add_argument(
+        '--at',
+        action='append',
+        default=[],
+        metavar='MEANING=THRESHOLD',
+        help='also measure that meaning at this threshold (tuning, held-out and all photos); repeatable',
+    )
+    score.add_argument(
         '--recall',
         type=float,
         default=ur.RECALL,
@@ -454,6 +485,22 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument('--unverified-whiteboards', choices=('drop', 'negative'), default='drop')
     score.add_argument('--out', type=Path)
     return ap
+
+
+def split_spec(spec: str, option: str) -> tuple[str, str]:
+    name, _, value = spec.partition('=')
+    if not name or not value:
+        raise EvalInputError(f'{option} {spec!r}: expected NAME=VALUE')
+    return name, value
+
+
+def at_values(specs: list[str]) -> dict[str, list[float]]:
+    """``--at MEANING=THRESHOLD`` options as the thresholds asked per meaning."""
+    at: dict[str, list[float]] = {}
+    for spec in specs:
+        name, value = split_spec(spec, '--at')
+        at.setdefault(name, []).append(float(value))
+    return at
 
 
 def _profiles(specs: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
@@ -498,6 +545,7 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
             _profiles(args.profile),
             args.seed,
             args.recall,
+            at_values(args.at),
         )
         if whiteboards:
             report['whiteboard_truth'] = whiteboards

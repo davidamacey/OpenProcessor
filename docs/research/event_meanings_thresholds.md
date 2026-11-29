@@ -43,8 +43,8 @@ holds MobileCLIP entries for screenshot (0.25, keep_out 0.178), receipt (0.2447,
 whiteboard (0.33, no keep_out); slide has none on MobileCLIP. The run measures the card's list as written; where an
 entry exists the result is a re-measurement and L-MF decides whether to replace it. Floor baseline: each
 `score` call passes `--at <meaning>=<phrase floor>`, which measures the same held-out photos at the floor.
-`library_eval_utility.py` has no such option, so the utility meanings' floor precision is read from the tool's
-`measure` blocks at the floor only if a later pass adds it (recorded as a gap, not worked around).
+`library_eval_utility.py score` takes the same `--at <meaning>=<floor>` option; each meaning's `at` block holds the
+tuning, held-out and all-photo measure at that floor.
 
 **Part E, event meanings (new scorer).** The 12 event meanings with no entry on either encoder: beach_day,
 winter_sport, dinner, graduation, christmas, fireworks, festival, picnic, swimming, party, sports_match,
@@ -171,6 +171,7 @@ python -I scripts/bench/library_eval_meaning_threshold.py score --api <api> --pr
   --meaning nature --meaning indoor [--meaning sunset --meaning forest --meaning water on MobileCLIP] \
   --at <meaning>=<phrase floor of the model> --out $R/part_p_themes_<encoder>.json
 python -I scripts/bench/library_eval_utility.py score --api <api> --project <slug> --truth <utility truth.json> \
-  --profile now=examples/meanings/default.json --out $R/part_p_utility_mobileclip.json
+  --profile now=examples/meanings/default.json --at <utility meaning>=<phrase floor of the model> \
+  --out $R/part_p_utility_mobileclip.json
 python -I scripts/research/event_meanings/score_groups.py table --report $R/report.json --part-p $R/part_p_*.json
 ```
