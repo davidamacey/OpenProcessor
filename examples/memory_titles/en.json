@@ -45,7 +45,7 @@
     },
     "event": {
       "-": {
-        "plain": "{month} {year}",
+        "plain": "{month} {day}, {year}",
         "place": "{place}, {month} {year}",
         "two_places": "{place_a} and {place_b}",
         "home": "Close to home, {month}"

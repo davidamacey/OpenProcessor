@@ -114,6 +114,6 @@ describe('ClassRegistryTable at a glance', () => {
     const a = row(1, 'apple', 3, 'ok');
     render([a], [a]);
     expect(target!.querySelector('[data-testid="data-table"]')).not.toBeNull();
-    expect(target!.querySelector('table')!.className).toContain('max-md:block');
+    expect(target!.querySelector('table')!.className).toContain('@max-4xl:block');
   });
 });

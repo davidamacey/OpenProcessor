@@ -7,7 +7,7 @@
   import CopyId from '$components/ui/CopyId.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import ReindexRunProgress from '$components/embeddingSpaces/ReindexRunProgress.svelte';
-  import { formatInstant } from '$lib/format/date';
+  import { formatDay, formatInstant } from '$lib/format/date';
   import type {
     EmbeddingSpacesState,
     SpaceAction,
@@ -44,7 +44,8 @@
     { id: 'ready', label: 'Ready', value: (s) => s.ready_at ?? '' },
     {
       id: 'docs',
-      label: 'Documents with a vector',
+      label: 'Vectors',
+      title: 'Documents holding a vector in this space',
       numeric: true,
       value: (s) => s.docs_with_vector ?? -1,
     },
@@ -52,14 +53,14 @@
     { id: 'actions', label: 'Actions', acts: true },
   ];
   const WIDTH: Record<string, string> = {
-    space: 'min-w-56',
-    encoder: 'min-w-64',
+    space: 'min-w-20',
+    encoder: 'min-w-20',
     size: 'min-w-12',
-    role: 'min-w-24',
-    status: 'min-w-24',
-    ready: 'min-w-36',
-    docs: 'min-w-28',
-    build: 'min-w-40',
+    role: 'min-w-20',
+    status: 'min-w-16',
+    ready: 'min-w-24',
+    docs: 'block min-w-20 whitespace-normal',
+    build: 'min-w-14',
   };
 </script>
 
@@ -95,7 +96,7 @@
       {:else if col.id === 'size'}
         <span class="text-meta {WIDTH.size}">{s.dim}</span>
       {:else if col.id === 'role'}
-        <span class="text-meta {WIDTH.role}" data-testid="space-role">
+        <span class="block text-meta {WIDTH.role}" data-testid="space-role">
           {s.role_label}
         </span>
       {:else if col.id === 'status'}
@@ -103,11 +104,16 @@
           {s.status_label}
         </span>
       {:else if col.id === 'ready'}
-        <span class="text-meta text-fg-2 {WIDTH.ready}">
-          {s.ready_at ? formatInstant(s.ready_at) : 'Not yet'}
+        <span
+          class="text-meta text-fg-2 {WIDTH.ready}"
+          title={s.ready_at ? formatInstant(s.ready_at) : undefined}
+        >
+          {s.ready_at ? formatDay(s.ready_at) : 'Not yet'}
         </span>
       {:else if col.id === 'docs'}
-        <span class="text-meta {WIDTH.docs}">{s.docs_with_vector ?? '—'}</span>
+        <span class="text-meta {WIDTH.docs}">
+          {s.docs_with_vector ?? s.docs_with_vector_note}
+        </span>
       {:else if col.id === 'build'}
         <span class="block {WIDTH.build}">
           {#if run}
@@ -130,10 +136,10 @@
           {/if}
         </span>
       {:else if col.id === 'actions'}
-        <div class="flex flex-nowrap justify-end gap-1">
+        <div class="flex min-w-36 flex-wrap justify-end gap-1">
           <button
             type="button"
-            class="btn btn-sm whitespace-nowrap"
+            class="btn btn-sm"
             aria-label="Restart or backfill {s.display_name}"
             onclick={() => onaction('build', s)}
           >
@@ -142,7 +148,7 @@
           {#if st.isFollowing(s)}
             <button
               type="button"
-              class="btn btn-sm whitespace-nowrap"
+              class="btn btn-sm"
               aria-label="Cancel build of {s.display_name}"
               onclick={() => onaction('cancel', s)}
             >

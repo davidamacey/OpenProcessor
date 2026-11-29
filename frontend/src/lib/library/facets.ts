@@ -36,6 +36,12 @@ export function valuesOf(facets: Facets, field: FacetFieldName): FacetValue[] {
   return (facets.fields[field] as FacetValue[] | undefined) ?? [];
 }
 
+/** How many values a field has in all, as the server counted them before it cut the list; the
+ *  served values when the answer carries no count. */
+export function totalOf(facets: Facets, field: FacetFieldName): number {
+  return facets.values_total[field] ?? valuesOf(facets, field).length;
+}
+
 const yearStart = (year: string): string => `${year}-01-01`;
 const yearEnd = (year: string): string => `${year}-12-31`;
 

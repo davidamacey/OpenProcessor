@@ -41,6 +41,8 @@ export interface EmbeddingSpaceView {
   status: EmbeddingSpaceStatus;
   ready_at: string | null;
   docs_with_vector: number | null;
+  /** Why `docs_with_vector` is null, in words; null when the count is served. */
+  docs_with_vector_note?: string | null;
   /** The newest re-index run of the space, whoever started it; null when it never had one. */
   run_id: string | null;
   run_mode: string | null;
@@ -83,6 +85,8 @@ export interface EmbeddingModelEntry {
   modalities: string[];
   native_dim: number;
   matryoshka_dims: number[];
+  /** The smaller sizes the encoder can also make, or that it has none. */
+  smaller_sizes_label: string;
   licence: string;
   /** The encoder by name, with its version. */
   display_name: string;

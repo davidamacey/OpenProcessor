@@ -15,9 +15,11 @@
   interface Props {
     ctl: TrainRunsController;
     actions: TrainActionsController;
+    /** A run can be started on this page (there is an exported training set). */
+    canStart: boolean;
   }
 
-  let { ctl, actions }: Props = $props();
+  let { ctl, actions, canStart }: Props = $props();
 
   // The newest run a probe can start from: the one just trained and promoted, so "find where
   // it disagrees with my labels" is one click from the Promote button, not inside Results.
@@ -38,11 +40,15 @@
       Past runs fetch failed: {ctl.runsError}
     </p>
   {/if}
-  <div class="max-h-[40rem] overflow-auto">
+  <div class="scroll-cue-y relative max-h-[40rem] overflow-auto">
     {#if ctl.runsLoading && ctl.runs.length === 0}
       <p class="px-3 py-3 text-meta text-fg-3">Loading…</p>
     {:else if ctl.runs.length === 0}
-      <p class="px-3 py-3 text-meta text-fg-3">No runs yet. Start one above.</p>
+      <p class="px-3 py-3 text-meta text-fg-3">
+        {canStart
+          ? 'No runs yet. Start one with the form above.'
+          : 'No runs yet. Export a training set first, then come back to start one.'}
+      </p>
     {:else}
       <table class="w-full min-w-[42rem] table-fixed text-body">
         <thead class="sticky top-0 bg-surface-1 text-meta text-fg-2 font-medium">

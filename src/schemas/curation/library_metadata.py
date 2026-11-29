@@ -351,8 +351,9 @@ class TracksQuery(PageQuery):
 class TrackCard(LibraryResponse):
     model_config = example(
         track_id=TRACK_ID,
-        title='GPS track',
+        title='GPS track of June 14, 2019',
         source_kind='gpx',
+        source_label='GPX file',
         device='Garmin',
         file_name='lisbon.gpx',
         start_utc='2019-06-14T08:00:00Z',
@@ -364,10 +365,12 @@ class TrackCard(LibraryResponse):
 
     track_id: str
     title: str = Field(
-        description='What to call the track: "GPS track" for a GPX file, "Track from a video" for one '
-        'read from a video. The file name is `file_name`, for a tooltip.'
+        description='What to call the track: "GPS track of June 14, 2019" for a GPX file, "Track from a '
+        'video of ..." for one read from a video; the date is the day it starts. The file name is '
+        '`file_name`, for a tooltip.'
     )
     source_kind: str = Field(description='Where the track came from: a GPX file, a video, ...')
+    source_label: str = Field(description='`source_kind` in words for a chip: "GPX file", "Video".')
     device: str | None
     file_name: str
     start_utc: str

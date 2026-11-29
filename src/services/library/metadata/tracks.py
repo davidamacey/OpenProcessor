@@ -42,6 +42,7 @@ from src.db.repos.library_tracks import (
 )
 from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
+from src.domain.date_words import day_words
 from src.domain.gps_track import TrackFix, apply_track_policy, as_utc, parse_gpx, summarise
 from src.domain.list_totals import Total
 from src.schemas.curation.library_metadata import (
@@ -251,15 +252,18 @@ def parse_bound(text: str | None, *, end: bool) -> dt.datetime | None:
 
 
 TRACK_TITLE: Final[dict[str, str]] = {'gpx': 'GPS track', 'video': 'Track from a video'}
-"""``TrackCard.title`` for each wire source kind: a person is shown this, never a file name."""
+"""The start of ``TrackCard.title`` for each wire source kind: a person is shown this, never a file name."""
+SOURCE_LABEL: Final[dict[str, str]] = {'gpx': 'GPX file', 'video': 'Video'}
+"""``TrackCard.source_label`` for each wire source kind: what a chip says about where the track came from."""
 
 
 def _card(row: Mapping[str, Any]) -> TrackCard:
     kind = WIRE_SOURCE_KIND[row['source_kind']]
     return TrackCard(
         track_id=str(row['track_id']),
-        title=TRACK_TITLE[kind],
+        title=f'{TRACK_TITLE[kind]} of {day_words(row["start_utc"])}',
         source_kind=kind,
+        source_label=SOURCE_LABEL[kind],
         device=row['device'],
         file_name=row['file_name'],
         start_utc=_iso_z(row['start_utc']),

@@ -67,11 +67,10 @@
     </p>
     <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
   {:else}
-    <PageHeader title={kind.title}>
-      {#snippet actions()}
-        <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-      {/snippet}
-    </PageHeader>
+    <PageHeader
+      title={kind.title}
+      back={{ label: 'Settings', href: projectHref('/settings') }}
+    />
     <p class="text-body text-fg-2">{kind.blurb} {activationReach(kind)}</p>
 
     <PresetActiveSummary active={list.active} />

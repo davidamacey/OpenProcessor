@@ -80,7 +80,7 @@
     title={ed.doc?.profile_display_name}
     doc={ed.doc}
     listPath="/settings/region-profiles"
-    listLabel="All region profiles"
+    listLabel="Region profiles"
     lineage
   />
 

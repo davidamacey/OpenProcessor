@@ -51,7 +51,7 @@
     data-testid="vlm-menu-toggle"
     onclick={() => (open = !open)}
   >
-    AI labeling
+    AI labelling
     {#if active && loop.loop}
       <span class="chip font-normal text-fg-2" data-testid="vlm-menu-loop-status">
         {loop.loop.status}

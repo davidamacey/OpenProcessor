@@ -260,7 +260,7 @@
       {#each SIZES as s (s)}
         <button
           type="button"
-          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition {modelSize ===
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition touch:min-h-11 touch:min-w-11 {modelSize ===
           s
             ? 'border-accent bg-accent/15 text-white'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
@@ -278,7 +278,7 @@
         {@const desc = profiles.find((x) => x.name === p)?.description ?? ''}
         <button
           type="button"
-          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition {profileName ===
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition touch:min-h-11 touch:min-w-11 {profileName ===
           p
             ? 'border-accent bg-accent/15 text-white'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
@@ -387,7 +387,9 @@
       {#each SIZES as s (s)}
         <button
           type="button"
-          class="rounded-md border px-2 py-0.5 text-meta {campaignSizes.includes(s)
+          class="rounded-md border px-2 py-0.5 text-meta touch:min-h-11 touch:min-w-11 {campaignSizes.includes(
+            s,
+          )
             ? 'border-accent bg-accent/15 text-white'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => toggleCampaignSize(s)}

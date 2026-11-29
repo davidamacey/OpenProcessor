@@ -50,11 +50,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="New VLM endpoint">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="New VLM endpoint"
+    back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
+  />
 
   <ConfigGate
     store={vlmAvailability}
@@ -88,7 +87,7 @@
           <label class="flex flex-col gap-1 text-meta text-fg-2">
             Description
             <input
-              class="input input-sm text-body"
+              class="input input-sm max-w-md text-body"
               value={creator.description}
               oninput={(e) =>
                 creator.setDescription((e.currentTarget as HTMLInputElement).value)}

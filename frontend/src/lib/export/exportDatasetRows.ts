@@ -130,11 +130,11 @@ export function splitExportClasses<
 
 /** Header tooltip for the Gap column: the served `trainable_gap`. */
 export const GAP_COLUMN_TITLE =
-  'Trainable crops still needed to reach the per-class minimum (served trainable_gap)';
+  'Usable objects still needed to reach the per-class minimum';
 
 /** Header tooltip for the Trainable column: the served `trainable`. */
 export const TRAINABLE_COLUMN_TITLE =
-  'Validated crops training can use: the frozen test holdout and excluded crops are left out (served trainable)';
+  'Validated objects training can use: the frozen test set and excluded objects are left out';
 
 /**
  * Per-cell tooltip for the served `trainable_gap`: the shortfall of
@@ -145,5 +145,5 @@ export function gapCellTitle(gap: number, minimum: number | null): string {
   const floor = minimum != null ? ` of ${minimum}` : '';
   return gap <= 0
     ? `meets the per-class minimum${floor}`
-    : `${gap} more trainable crops needed to reach the per-class minimum${floor}`;
+    : `${gap} more usable objects needed to reach the per-class minimum${floor}`;
 }

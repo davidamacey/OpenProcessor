@@ -104,9 +104,16 @@ describe('Button', () => {
       const { host } = mountReason({ disabled: true, disabledReason: 'Why' });
       expect(host.firstElementChild!.tagName).toBe('BUTTON');
       expect(host.firstElementChild!.nextSibling).toBe(
-        host.querySelector('span.sr-only'),
+        host.querySelector('span.btn-reason'),
       );
       expect(mountReason({}).host.textContent).toMatch(/Save$/);
+    });
+
+    it('the reason is also a caption class that a screen without hover draws (UX rule 3.5)', () => {
+      const { b, host } = mountReason({ disabled: true, disabledReason: 'Why' });
+      const caption = host.querySelector('span.btn-reason')!;
+      expect(caption.textContent).toBe('Why');
+      expect(b.getAttribute('aria-describedby')).toBe(caption.id);
     });
 
     it('a disabled button without a reason stays natively disabled', () => {

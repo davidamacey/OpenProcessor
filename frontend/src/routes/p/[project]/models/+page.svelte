@@ -189,16 +189,18 @@
         <li class="rounded-md border border-line bg-surface-1 p-4">
           <div class="mb-2 flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <h2
-                class="min-w-0 break-words text-title font-semibold text-white"
-                title={m.friendly_name}
-              >
-                {m.friendly_name}
-              </h2>
-              <CopyId
-                what="Model id"
-                value="{m.name}{m.version ? ` (v${m.version})` : ''}"
-              />
+              <div class="flex items-start gap-1">
+                <h2
+                  class="min-w-0 break-words text-title font-semibold text-white"
+                  title={m.friendly_name}
+                >
+                  {m.friendly_name}
+                </h2>
+                <CopyId
+                  what="Model id"
+                  value="{m.name}{m.version ? ` (v${m.version})` : ''}"
+                />
+              </div>
             </div>
             <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
               <span
@@ -337,7 +339,7 @@
             <div class="mt-3 flex justify-end border-t border-line pt-3">
               <button
                 type="button"
-                class="rounded border px-2 py-1 text-meta transition {unloadButtonState(
+                class="rounded border px-2 py-1 text-meta transition touch:min-h-11 touch:min-w-11 {unloadButtonState(
                   m,
                 ) === 'force-required'
                   ? 'border-danger-line bg-danger-soft text-danger-text hover:bg-danger-soft'

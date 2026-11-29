@@ -5,9 +5,12 @@
    * primary action; it goes in `actions`. While the count line is still being read,
    * `describing` draws a bar where it will be, and `titleLoading` one for a title that is
    * not known yet (the h1 then reads `title` to assistive tech only), so the page below does
-   * not move.
+   * not move. A page one level below a list has `back`: one link above the title that names
+   * where it goes ("Settings", "Region profiles"), the same on every such page.
    */
   import type { Snippet } from 'svelte';
+  import { resolve } from '$app/paths';
+  import Icon from './Icon.svelte';
 
   interface Props {
     title: string;
@@ -16,6 +19,8 @@
     /** Bars the description skeleton draws on a narrow screen, where the line wraps. */
     describingLines?: number;
     titleLoading?: boolean;
+    /** The page this one hangs under: its name, and its path (already through `projectHref`). */
+    back?: { label: string; href: string };
     meta?: Snippet;
     actions?: Snippet;
   }
@@ -25,6 +30,7 @@
     describing = false,
     describingLines = 1,
     titleLoading = false,
+    back,
     meta,
     actions,
   }: Props = $props();
@@ -32,6 +38,15 @@
 
 <header class="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
   <div class="min-w-0">
+    {#if back}
+      <a
+        class="link-meta mb-1 gap-1"
+        href={resolve(back.href as '/')}
+        data-testid="page-back"
+      >
+        <Icon name="arrow-left" size={14} />{back.label}
+      </a>
+    {/if}
     <div class="flex flex-wrap items-center gap-2">
       {#if titleLoading}
         <h1 class="sr-only">{title}</h1>

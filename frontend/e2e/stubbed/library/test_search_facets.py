@@ -47,8 +47,9 @@ def _search(page, words):
     box.press('Enter')
 
 
-def test_the_placeholder_fits_the_search_box_at_430(stub, page, app_url):
-    _open(stub, page, app_url, viewport=NARROW)
+@pytest.mark.parametrize('width', [360, 430])
+def test_the_placeholder_fits_the_search_box_on_a_phone(stub, page, app_url, width):
+    _open(stub, page, app_url, viewport={'width': width, 'height': 900})
     box = page.get_by_test_id('search-input')
     expect(box).to_be_visible()
     needed = box.evaluate(
@@ -56,7 +57,11 @@ def test_the_placeholder_fits_the_search_box_at_430(stub, page, app_url):
           const s = getComputedStyle(el);
           const c = document.createElement('canvas').getContext('2d');
           c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-          const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+          // Not clientWidth: Chromium reports an input's clientWidth as its content box, so the
+          // paddings came off twice and a placeholder that fits read as cut.
+          const edge = (a, b) => parseFloat(s[a]) + parseFloat(s[b]);
+          const room =
+            el.offsetWidth - edge('borderLeftWidth', 'borderRightWidth') - edge('paddingLeft', 'paddingRight');
           return [c.measureText(el.placeholder).width, room];
         }"""
     )
@@ -166,6 +171,22 @@ def test_words_with_no_suggestion_say_so_and_still_search(stub, page, app_url):
     expect(page.get_by_test_id('search-suggestions')).to_contain_text(
         'No suggestions', timeout=ACTION_TIMEOUT_MS
     )
+
+
+def test_a_field_with_many_values_shows_a_few_and_opens_to_the_rest_with_its_total(
+    stub, page, app_url
+):
+    _open(stub, page, app_url, '?q=beach', many_keywords=True)
+    values = page.locator('[data-testid=facet-value][data-field=keyword]')
+    expect(values).to_have_count(5)
+    more = page.get_by_test_id('facet-more')
+    expect(more).to_have_count(1)
+    expect(more).to_have_text('Show 7 more')
+    more.click()
+    expect(values).to_have_count(12)
+    expect(page.get_by_test_id('facet-cut')).to_have_text('The 12 most common of 36')
+    more.click()
+    expect(values).to_have_count(5)
 
 
 def test_facets_narrow_the_search_and_a_second_press_takes_them_out(stub, page, app_url):

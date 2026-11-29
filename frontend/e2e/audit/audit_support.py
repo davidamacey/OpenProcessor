@@ -1,4 +1,4 @@
-"""Helpers the audit tooling's tests share: a clean fixture page, the failures of a fixture page at
+"""Helpers the audit tooling's tests share: a clean fixture page, a fixture origin that answers set pages, the failures of a fixture page at
 a width, a media query as the audit's browser answers it, and a call run off the event loop."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 collect_controls = importlib.import_module('collect_controls')
 
+SITE = 'http://fixture.test'
 ICON = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 0h12v12z"/></svg>'
 
 CLEAN = f"""
@@ -43,3 +44,16 @@ def media_matches(page, width: int, query: str) -> bool:
         return bool(context.new_page().evaluate('(q) => matchMedia(q).matches', query))
     finally:
         context.close()
+
+
+def serve_site(page, pages: dict[str, str]) -> None:
+    """Answers `http://fixture.test/<path>` from `pages`; any other path is a 404."""
+
+    def handle(route):
+        path = route.request.url.removeprefix(SITE).split('?')[0]
+        if path in pages:
+            route.fulfill(status=200, content_type='text/html', body=pages[path])
+        else:
+            route.fulfill(status=404, content_type='application/json', body='{}')
+
+    page.route(f'{SITE}/**', handle)

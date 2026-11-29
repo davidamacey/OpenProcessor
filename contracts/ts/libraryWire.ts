@@ -462,6 +462,7 @@ export interface CullingCounts {
   pick: number;
   reject: number;
   none: number;
+  capped: boolean;
 }
 
 export interface CullingProfile {
@@ -836,6 +837,7 @@ export interface FacetValue {
 
 export interface Facets {
   fields: Partial<Record<"year" | "class_name" | "place_country" | "camera_model" | "lens_model" | "keyword" | "person", FacetValue[]>>;
+  values_total: Partial<Record<"year" | "class_name" | "place_country" | "camera_model" | "lens_model" | "keyword" | "person", number>>;
 }
 
 export interface FacetsQuery {
@@ -2868,6 +2870,7 @@ export interface Track {
   track_id: string;
   title: string;
   source_kind: string;
+  source_label: string;
   device: string | null;
   file_name: string;
   start_utc: string;
@@ -2885,6 +2888,7 @@ export interface TrackCard {
   track_id: string;
   title: string;
   source_kind: string;
+  source_label: string;
   device: string | null;
   file_name: string;
   start_utc: string;

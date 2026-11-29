@@ -22,21 +22,21 @@
       data-testid="freeze-warning"
     >
       {#if freeze.freezeForce}
-        A test set already exists. Refreezing adds a per-class sample of the crops
-        validated since the last freeze; crops already frozen stay in the test set. It is
-        recorded as a new freeze, and runs trained before it were scored on the smaller
+        A test set already exists. Refreezing adds a per-class sample of the objects
+        validated since the last freeze; objects already frozen stay in the test set. It
+        is recorded as a new freeze, and runs trained before it were scored on the smaller
         set.
       {:else}
-        Sets aside a sample of the validated crops of each class as the test set. They are
-        never used for training. The same crops are picked every time, and you can add
-        newly validated crops to the set later.
+        Sets aside a sample of the validated objects of each class as the test set. They
+        are never used for training. The same objects are picked every time, and you can
+        add newly validated objects to the set later.
       {/if}
     </div>
     <NearDupStalePanel refresh={freeze.nearDup} />
     <label class="mb-3 block text-body">
-      <span class="mb-1 block text-fg-2">Percent of validated crops</span>
+      <span class="mb-1 block text-fg-2">Percent of validated objects</span>
       <span class="mb-1 block text-meta text-fg-3" data-testid="freeze-percent-help">
-        The share of each class's validated crops to set aside, from 1 to 50 percent.
+        The share of each class's validated objects to set aside, from 1 to 50 percent.
       </span>
       <input
         type="number"

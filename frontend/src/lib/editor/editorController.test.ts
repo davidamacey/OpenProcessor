@@ -99,6 +99,20 @@ describe('boxes', () => {
     expect(c.boxes).toEqual(after.boxes);
   });
 
+  it('names each object row by the served row name, not by the shared label', async () => {
+    const { c } = await setup(
+      where(),
+      imageDetail({
+        items: [editorItem({ crop_id: 'c1' }), editorItem({ crop_id: 'c2' })],
+        boxes: [
+          imageBox({ crop_id: 'c1', label: 'person', row_name: 'person 1' }),
+          imageBox({ crop_id: 'c2', label: 'person', row_name: 'person 2' }),
+        ],
+      }),
+    );
+    expect(c.objects.map((o) => o.name)).toEqual(['person 1', 'person 2']);
+  });
+
   it('lists the item objects with the served lock and deleted marks', async () => {
     const { c } = await setup(
       where(),

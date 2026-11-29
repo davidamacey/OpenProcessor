@@ -37,6 +37,9 @@
     return () => store.dispose();
   });
 
+  // A page with more behind it counts the least there are ("100+"), never the page size as the total.
+  const countText = (n: number): string =>
+    `${formatCount(n)}${store.counts.capped ? '+' : ''}`;
   const nothingToApply = $derived(store.counts.pick + store.counts.reject === 0);
 </script>
 
@@ -86,8 +89,8 @@
       aria-label="Suggestions"
       data-testid="culling-counts"
     >
-      <Chip tone="success">{formatCount(store.counts.pick)} suggested picks</Chip>
-      <Chip tone="danger">{formatCount(store.counts.reject)} suggested rejects</Chip>
+      <Chip tone="success">{countText(store.counts.pick)} suggested picks</Chip>
+      <Chip tone="danger">{countText(store.counts.reject)} suggested rejects</Chip>
       <Chip>{formatCount(store.counts.none)} with no suggestion</Chip>
     </div>
 
@@ -113,11 +116,11 @@
           disabled={nothingToApply}
           title={nothingToApply
             ? 'There is nothing to mark'
-            : 'Count the photos this would mark before anything changes'}
+            : 'Shows how many photos this would mark, and marks nothing until you confirm'}
           data-testid="culling-apply"
           onclick={() => void store.askPreview()}
         >
-          Count the photos to mark
+          Mark the suggestions
         </Button>
       {:else}
         <span class="text-body text-fg-1" role="status" data-testid="culling-preview">
@@ -152,46 +155,51 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <ul
-        class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4"
-        data-testid="culling-suggestions"
-      >
-        {#each store.suggestions as s (s.image_id)}
-          <li
-            class="flex flex-col gap-2 rounded-card border border-line bg-surface-1 p-3"
-            data-testid="culling-suggestion"
-            data-suggest={s.suggest}
-          >
-            <a
-              href={resolve(
-                libraryHref(`/library/photo/${encodeURIComponent(s.image_id)}`) as '/',
-              )}
-              class="block overflow-hidden rounded-card bg-surface-2"
-              aria-label="Open {s.alt}"
-              data-testid="culling-photo"
-              data-image-id={s.image_id}
-              title="Open {s.alt}"
+      <div class="@container">
+        <ul
+          class="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @2xl:gap-4 @4xl:grid-cols-4"
+          data-testid="culling-suggestions"
+        >
+          {#each store.suggestions as s (s.image_id)}
+            <li
+              class="flex flex-col gap-2 rounded-card border border-line bg-surface-1 p-3"
+              data-testid="culling-suggestion"
+              data-suggest={s.suggest}
             >
-              <img
-                src={resolveApiUrl(s.thumbnail_url)}
-                alt={s.alt}
-                loading="lazy"
-                class="aspect-[4/3] w-full object-cover"
-              />
-            </a>
-            <div>
-              <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}>
-                {SUGGEST_LABEL[s.suggest] ?? s.suggest}
-              </Chip>
-            </div>
-            <ul class="text-meta text-fg-2" data-testid="culling-reasons">
-              {#each s.reasons as r (r.label)}
-                <li>{r.text}</li>
-              {/each}
-            </ul>
-          </li>
-        {/each}
-      </ul>
+              <a
+                href={resolve(
+                  libraryHref(`/library/photo/${encodeURIComponent(s.image_id)}`) as '/',
+                )}
+                class="block overflow-hidden rounded-card bg-surface-2"
+                aria-label="Open {s.alt}"
+                data-testid="culling-photo"
+                data-image-id={s.image_id}
+                title="Open {s.alt}"
+              >
+                <img
+                  src={resolveApiUrl(s.thumbnail_url)}
+                  alt={s.alt}
+                  loading="lazy"
+                  class="aspect-[4/3] w-full object-cover"
+                />
+              </a>
+              <div>
+                <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}>
+                  {SUGGEST_LABEL[s.suggest] ?? s.suggest}
+                </Chip>
+              </div>
+              <ul
+                class="flex flex-col gap-1.5 text-meta text-fg-2"
+                data-testid="culling-reasons"
+              >
+                {#each s.reasons as r (r.label)}
+                  <li class="border-l-2 border-line pl-2">{r.text}</li>
+                {/each}
+              </ul>
+            </li>
+          {/each}
+        </ul>
+      </div>
       {#if store.nextCursor}
         <ShowMore
           shown={store.suggestions.length}

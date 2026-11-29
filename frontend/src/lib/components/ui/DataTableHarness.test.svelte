@@ -15,7 +15,11 @@
     onSort: (column: string) => void;
   }
   // `server` set: the table is sorted by its caller (only Class and Note are orderable there, whatever the columns' own `value`).
-  let { withActs = false, server }: { withActs?: boolean; server?: Server } = $props();
+  let {
+    withActs = false,
+    stack = false,
+    server,
+  }: { withActs?: boolean; stack?: boolean; server?: Server } = $props();
   const base: Column<Row>[] = [
     { id: 'name', label: 'Class', value: (r) => r.name },
     { id: 'n', label: 'Items', value: (r) => r.n, numeric: true },
@@ -33,6 +37,7 @@
   rowKey={(r) => r.name}
   rowTestId={(r) => `row-${r.name}`}
   label="Test table"
+  {stack}
   serverSort={server && {
     applied: server.applied,
     sortable: (c) => c.id === 'name' || c.id === 'note',

@@ -273,7 +273,11 @@ def _serve_draw(stub: Any, v: Viewer9) -> None:
                 'face': wire,
                 'person': {**people_card(person), 'pinned': person.id in v.pinned},
                 'has_vector': found,
-                'sentence': None if found else SENTENCE_NO_VECTOR.format(name=person.name),
+                'sentence': (
+                    f'Face added to {person.name}.'
+                    if found
+                    else SENTENCE_NO_VECTOR.format(name=person.name)
+                ),
                 'op_id': op_id,
             },
         )
@@ -285,7 +289,14 @@ def _serve_draw(stub: Any, v: Viewer9) -> None:
             f for f in v.viewer.faces[gone['image_id']] if f['face_id'] != gone['face_id']
         ]
         v.drawn.remove(gone)
-        return {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None}
+        return {
+            'dry_run': False,
+            'n_media': 0,
+            'samples': [],
+            'op_id': None,
+            'job_id': None,
+            'sentence': 'Face removed.',
+        }
 
     stub.on('POST', r'/library/photos/([^/]+)/faces$', draw)
     stub.on('POST', r'/library/operations/(op-draw-[0-9]+)/undo$', undo)

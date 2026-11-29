@@ -78,11 +78,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Models and VLM">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="Models and VLM"
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
   <p class="text-body text-fg-2">
     The VLM reads crops and proposes labels. Register the endpoints it can run on, test
     them, and choose which one this project uses.

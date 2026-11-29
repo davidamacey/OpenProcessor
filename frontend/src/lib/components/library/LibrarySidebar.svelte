@@ -11,7 +11,11 @@
   import type { LibrarySummary } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
-  import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
+  import {
+    LIBRARY_NAV_GROUPS,
+    NAV_ENTRIES,
+    currentEntryId,
+  } from '$lib/library/navEntries';
 
   interface Props {
     /** The served totals; null until they load (no count is shown then). */
@@ -34,7 +38,7 @@
     })),
   );
   const current = $derived(
-    entryOf(libraryPathOf(page.url.pathname) ?? '/library')?.id ?? '',
+    currentEntryId(libraryPathOf(page.url.pathname) ?? '/library', page.route.id),
   );
 </script>
 

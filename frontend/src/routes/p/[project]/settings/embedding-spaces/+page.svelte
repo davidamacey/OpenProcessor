@@ -6,7 +6,6 @@
    * cancel. Every build, wherever it was started, is followed through the served re-index run. The
    * comparison of a space with the primary is the served evaluation; this page computes none.
    */
-  import { resolve } from '$app/paths';
   import EmbeddingModelsTable from '$components/embeddingSpaces/EmbeddingModelsTable.svelte';
   import EmbeddingSpacesTable from '$components/embeddingSpaces/EmbeddingSpacesTable.svelte';
   import SpaceActionDialog from '$components/embeddingSpaces/SpaceActionDialog.svelte';
@@ -45,6 +44,7 @@
 
 <div class="flex flex-col gap-4">
   <PageHeader
+    back={{ label: 'Settings', href: projectHref('/settings') }}
     title="Embedding spaces"
     description="A space is one set of vectors for a target made by one encoder version. A project always has a primary space; register a candidate to build another, then promote it when the server allows."
   >
@@ -63,7 +63,6 @@
       >
         Register a space
       </button>
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
   </PageHeader>
 

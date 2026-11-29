@@ -90,7 +90,7 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
     async def execute(statement: Any, params: Any) -> Any:
         statements.append((str(statement), params))
         result = MagicMock()
-        result.all.return_value = [('2021', '2021', 3)]
+        result.all.return_value = [('2021', '2021', 3, 7)]
         return result
 
     session.execute = execute
@@ -102,6 +102,7 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
         session, PROJECT, FacetsQuery(fields=['year', 'camera_model', 'year'], limit=5)
     )
     assert list(answer.fields) == ['year', 'camera_model']
+    assert answer.values_total == {'year': 7, 'camera_model': 7}
     assert len(statements) == 2
     assert all(p['facet_lim'] == 5 for _s, p in statements)
     monkeypatch.setattr(

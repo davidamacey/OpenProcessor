@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The app's top bar: 48px (taller by the 44px finger targets on a touch screen), on the nav surface with elevation e2 and a backdrop blur. Left to
+   * The app's top bar: 48px (at least 48px on a touch screen, where a control is 44px), on the nav surface with elevation e2 and a backdrop blur. Left to
    * right: the menu button (below 768px), the logo, the space switch (Library | Workspace; in the
    * drawer below 768px), the project switcher, the breadcrumb, the
    * grouped nav in the order of the loop (Dashboard | Data | Workspace | Data quality | Model | Settings; a group with several pages is a
@@ -81,7 +81,7 @@
 </script>
 
 <header
-  class="relative z-40 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
+  class="relative z-40 flex h-12 shrink-0 touch:h-auto touch:min-h-12 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
 >
   <div class="md:hidden">
     <Button
@@ -150,14 +150,14 @@
         {#if crumb.href}
           <a
             href={resolve(crumb.href as '/')}
-            class="inline-flex min-h-6 min-w-6 items-center truncate rounded-chip px-1.5 py-0.5 touch:min-h-11 hover:bg-surface-2 hover:text-fg-1 {k ===
+            class="inline-flex min-h-6 min-w-6 items-center rounded-chip px-1.5 py-0.5 touch:min-h-11 hover:bg-surface-2 hover:text-fg-1 {k ===
             shownCrumbs.length - 1
               ? 'shrink-0 text-fg-1'
-              : 'text-fg-2'}"
+              : 'min-w-0 text-fg-2'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
             title={crumb.label}
           >
-            {crumb.label}
+            <span class="block truncate">{crumb.label}</span>
           </a>
         {:else}
           <span
