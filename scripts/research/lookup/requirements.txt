@@ -2,5 +2,5 @@
 #   python3.12 -m venv $SCRATCH/venvs/ch10-rq12
 #   $SCRATCH/venvs/ch10-rq12/bin/pip install -r scripts/research/lookup/requirements.txt
 # score.py needs only the standard library; ask.py needs pillow (picture resize) and openai (the request).
-openai==2.54.0
+openai==3.60.0
 pillow==13.0.0
