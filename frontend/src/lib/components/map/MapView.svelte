@@ -379,6 +379,23 @@
     text-decoration: underline;
   }
 
+  /* A finger target is 44px (UX rule 7.3; the kit's `touch:` query, see app.css): MapLibre's
+     zoom buttons are 29px and the attribution button 24px. */
+  @media (pointer: coarse), (width < 48rem) {
+    :global(.maplibregl-ctrl-group button) {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+    :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
+      min-height: 2.75rem;
+      padding-right: 2.75rem;
+    }
+    :global(.maplibregl-ctrl-attrib-button) {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+  }
+
   /* The popup box is white (MapLibre's stylesheet); the page's light text colour is unreadable on it. */
   :global(.maplibregl-popup-content) {
     color: #18181b;

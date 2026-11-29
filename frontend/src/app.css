@@ -507,6 +507,34 @@ button {
     margin: 0.125rem;
     min-height: 1.5rem;
   }
+  /* Why a button is disabled (ui/Button.svelte `disabledReason`): read out by assistive tech
+     always, drawn as a caption only where there is no hover to show the tooltip. */
+  .btn-reason {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @media (hover: none) {
+    .btn-reason {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0.25rem 0 0;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+      max-width: 24rem;
+      font-size: var(--text-meta);
+      line-height: var(--text-meta--line-height);
+      color: var(--color-fg-2);
+    }
+  }
   /* A standalone text link in a header or toolbar: a 24px target (WCAG 2.2, 2.5.8). */
   .link-meta {
     display: inline-flex;
@@ -592,6 +620,28 @@ button {
     .btn:has(> svg:only-child),
     .btn-sm:has(> svg:only-child) {
       justify-content: center;
+    }
+    /* A disclosure heading, a checkbox or switch row and a text link are finger targets too. */
+    summary,
+    label:has(
+      input[type='checkbox'],
+      input[type='radio'],
+      input[type='range'],
+      input[type='file']
+    ),
+    .link-meta {
+      min-height: 2.75rem;
+    }
+    summary {
+      align-items: center;
+    }
+    .touch-hit {
+      position: relative;
+    }
+    .touch-hit::after {
+      content: '';
+      position: absolute;
+      inset: -0.75rem;
     }
     button.chip,
     a.chip,
