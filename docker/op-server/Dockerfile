@@ -28,6 +28,8 @@ ENV RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
 COPY native /repo/native
+# the table of accepted file types `op_config` embeds (`native/op_config/src/formats.rs`)
+COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # the contract files the binary embeds (the retired-variable list, the QuickTime per-make time
 # table), from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out
 # of the main context; hadolint cannot know a build context)

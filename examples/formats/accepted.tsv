@@ -1,0 +1,64 @@
+# The one list of the file types OpenProcessor accepts (chapter 9, row A2). Tab separated; lines that
+# start with # are comments. Python reads it as src/domain/accepted_formats.py, Rust as
+# native/op_config/src/formats.rs (embedded at build time); no other list of extensions exists.
+# kind: photo (decoded by the engine, by content), video, track, member (a sidecar of a photo) or raw
+# (a camera RAW candidate). decoder: the library that reads the content (none for non-photos).
+# media_type is the IANA type, "-" where none exists.
+extension	media_type	kind	decoder	note
+.jpg	image/jpeg	photo	jpeg	JPEG by content; nvJPEG on the GPU, libjpeg-turbo on the CPU
+.jpeg	image/jpeg	photo	jpeg	JPEG, the long suffix
+.png	image/png	photo	png	PNG by content
+.heic	image/heic	photo	heif	libheif; primary image only
+.heif	image/heif	photo	heif	HEIF stills; same path as .heic
+.avif	image/avif	photo	heif	libheif with the dav1d plugin; primary image only, 8-bit RGB
+.jfif	image/jpeg	photo	jpeg	JPEG file interchange suffix
+.jpe	image/jpeg	photo	jpeg	JPEG, the old three-letter suffix
+.mpo	image/jpeg	photo	jpeg	Multi-Picture Object: the first frame through the JPEG path; no IANA type, stored as JPEG
+.insp	image/jpeg	photo	jpeg	Insta360 picture: a JPEG with a trailer; the first picture, not stitched
+.gif	image/gif	photo	image	first frame
+.bmp	image/bmp	photo	image	BMP by content
+.webp	image/webp	photo	image	WebP by content
+.tif	image/tiff	photo	tiff	a TIFF may be a camera RAW: the front decides by content
+.tiff	image/tiff	photo	tiff	TIFF, the long suffix
+.sti	image/tiff	photo	tiff	Sinar back: a TIFF by content; refused by name when its sample sizes are unreadable
+.jxl	image/jxl	photo	jxl-oxide	JPEG XL, pure Rust, behind a panic guard
+.jp2	image/jp2	photo	jpeg2k	JPEG 2000 file format
+.j2k	image/j2c	photo	jpeg2k	JPEG 2000 raw codestream
+.psd	image/vnd.adobe.photoshop	photo	psd	composite image only; 8-bit RGB and grey; CMYK, 16-bit, PSB and a file without a composite are refused by name
+.svg	image/svg+xml	photo	resvg	rasterised once at the largest rendition side; no scripts, no external references, no fonts
+.mov	video/quicktime	video	none	listed by the library media pass; never a photo
+.mp4	video/mp4	video	none	listed by the library media pass; never a photo
+.m4v	video/x-m4v	video	none	listed by the library media pass; never a photo
+.3gp	video/3gpp	video	none	listed by the library media pass; never a photo
+.gpx	application/gpx+xml	track	none	GPS track for the geotag pass
+.aae	-	member	none	Apple edit sidecar: a member of its photo
+.xmp	application/rdf+xml	member	none	XMP sidecar: a member of its photo
+.3fr	-	raw	exiftool	camera RAW by ExifTool FileType; the front decides by content and reads the embedded JPEG
+.ari	-	raw	exiftool	camera RAW suffix
+.arw	-	raw	exiftool	camera RAW suffix
+.cr2	-	raw	exiftool	camera RAW suffix
+.cr3	-	raw	exiftool	camera RAW suffix
+.crw	-	raw	exiftool	camera RAW suffix
+.dcr	-	raw	exiftool	camera RAW suffix
+.dng	-	raw	exiftool	camera RAW suffix
+.erf	-	raw	exiftool	camera RAW suffix
+.fff	-	raw	exiftool	camera RAW suffix
+.gpr	-	raw	exiftool	camera RAW suffix
+.iiq	-	raw	exiftool	camera RAW suffix
+.kdc	-	raw	exiftool	camera RAW suffix
+.mef	-	raw	exiftool	camera RAW suffix
+.mos	-	raw	exiftool	camera RAW suffix
+.mrw	-	raw	exiftool	camera RAW suffix
+.nef	-	raw	exiftool	camera RAW suffix
+.nrw	-	raw	exiftool	camera RAW suffix
+.orf	-	raw	exiftool	camera RAW suffix
+.ori	-	raw	exiftool	camera RAW suffix
+.pef	-	raw	exiftool	camera RAW suffix
+.raf	-	raw	exiftool	camera RAW suffix
+.raw	-	raw	exiftool	camera RAW suffix
+.rw2	-	raw	exiftool	camera RAW suffix
+.rwl	-	raw	exiftool	camera RAW suffix
+.sr2	-	raw	exiftool	camera RAW suffix
+.srf	-	raw	exiftool	camera RAW suffix
+.srw	-	raw	exiftool	camera RAW suffix
+.x3f	-	raw	exiftool	camera RAW suffix

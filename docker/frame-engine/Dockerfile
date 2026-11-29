@@ -84,6 +84,8 @@ ENV TURBOJPEG_SOURCE=explicit \
 
 WORKDIR /repo
 COPY native /repo/native
+# the table of accepted file types `op_config` embeds (`native/op_config/src/formats.rs`)
+COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # the contract files the engine's crates embed, from the named build context `contracts_json` (the
 # root .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build
 # context): the wire contract, and the retired-variable list `op_config` embeds

@@ -4,6 +4,7 @@
 //! dependency every crate that speaks TLS already has.
 #![forbid(unsafe_code)]
 
+pub mod formats;
 pub mod retired;
 mod tls;
 

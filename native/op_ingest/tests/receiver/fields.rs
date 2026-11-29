@@ -11,10 +11,10 @@ async fn a_photo_refused_for_its_extension_is_listed_first_and_the_rest_go_throu
     let rig = rig(&[]);
     let (a, b, c) = (pattern(1, 900), pattern(2, 900), pattern(3, 900));
     let (content_type, body) = form(&[
-        ("image_paths", None, br#"["a.jpg","b.gif","c.png"]"#),
+        ("image_paths", None, br#"["a.jpg","b.docx","c.png"]"#),
         ("source", None, b"camera"),
         ("images", Some("a.jpg"), &a),
-        ("images", Some("b.gif"), &b),
+        ("images", Some("b.docx"), &b),
         ("images", Some("c.png"), &c),
     ]);
     let got = answer(
@@ -31,7 +31,7 @@ async fn a_photo_refused_for_its_extension_is_listed_first_and_the_rest_go_throu
         .iter()
         .map(|r| r["source_identifier"].as_str().unwrap())
         .collect();
-    assert_eq!(order, ["b.gif", "a.jpg", "c.png"]);
+    assert_eq!(order, ["b.docx", "a.jpg", "c.png"]);
     assert_eq!(results[0]["error_kind"], "unsupported_type");
     let seen = rig.sink.seen.lock().unwrap().clone();
     assert_eq!(seen.iter().map(|s| s.index).collect::<Vec<_>>(), [0, 2]);

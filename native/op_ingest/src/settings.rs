@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use op_config::{Env, EnvError};
+use op_config::{Env, EnvError, formats};
 
 use crate::disk_space::DiskThresholds;
 
@@ -17,7 +17,8 @@ use crate::disk_space::DiskThresholds;
 pub const MAX_IMAGES_KEY: &str = "OP_UPLOAD_MAX_IMAGES_PER_REQUEST";
 /// Largest accepted bytes per request (default 512 MiB).
 pub const MAX_BYTES_KEY: &str = "OP_UPLOAD_MAX_BYTES_PER_REQUEST";
-/// The accepted extensions, comma separated (default `.jpg,.jpeg,.png,.heic,.heif`).
+/// The accepted extensions, comma separated (default: the photo types of the table of accepted
+/// formats, `examples/formats/accepted.tsv`; the setting may only narrow it).
 pub const EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 /// Largest single file in MB (default 50). Python's name has no `OP_` prefix.
 pub const MAX_FILE_MB_KEY: &str = "MAX_FILE_SIZE_MB";
@@ -173,20 +174,19 @@ where
 }
 
 /// `OP_UPLOAD_ACCEPTED_EXTENSIONS` as Python reads it: split on commas, each trimmed and lower
-/// cased, empty entries dropped. An empty list refuses every photo, so it is refused here.
+/// cased, empty entries dropped. An empty list refuses every photo, and a type the table of
+/// accepted formats lacks would widen it, so both are refused here.
 fn extensions(env: &Env) -> Result<Vec<String>, SettingsError> {
-    let raw: String = env.get(EXTENSIONS_KEY, ".jpg,.jpeg,.png,.heic,.heif".to_string())?;
+    let raw: String = env.get(EXTENSIONS_KEY, formats::photo_extensions().join(","))?;
     let list: Vec<String> = raw
         .split(',')
         .map(|e| e.trim().to_lowercase())
         .filter(|e| !e.is_empty())
         .collect();
-    if list.is_empty() {
-        return Err(SettingsError::Invalid {
-            key: EXTENSIONS_KEY,
-            reason: "lists no extension, so every photo would be refused".into(),
-        });
-    }
+    formats::narrowed_upload_extensions(&list).map_err(|reason| SettingsError::Invalid {
+        key: EXTENSIONS_KEY,
+        reason,
+    })?;
     Ok(list)
 }
 
@@ -206,10 +206,7 @@ mod tests {
         assert_eq!(s.max_images, 128);
         assert_eq!(s.max_total_bytes, 512 * 1024 * 1024);
         assert_eq!(s.max_file_bytes, 50 * 1024 * 1024);
-        assert_eq!(
-            s.accepted_extensions,
-            [".jpg", ".jpeg", ".png", ".heic", ".heif"]
-        );
+        assert_eq!(s.accepted_extensions, formats::photo_extensions());
         assert_eq!(s.body_ceiling(), 512 * 1024 * 1024 + 1024 * 1024);
         assert_eq!(s.max_file_mb(), 50);
     }
@@ -224,6 +221,19 @@ mod tests {
     fn extensions_are_trimmed_lower_cased_and_empty_entries_dropped() {
         let s = read(&[(EXTENSIONS_KEY, " .JPG , ,.Png ")]).unwrap();
         assert_eq!(s.accepted_extensions, [".jpg", ".png"]);
+    }
+
+    #[test]
+    fn a_setting_may_narrow_the_table_and_a_type_it_lacks_is_refused() {
+        let s = read(&[(EXTENSIONS_KEY, ".avif,.jxl")]).unwrap();
+        assert_eq!(s.accepted_extensions, [".avif", ".jxl"]);
+        let message = read(&[(EXTENSIONS_KEY, ".jpg,.docx")])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains(EXTENSIONS_KEY) && message.contains(".docx"),
+            "{message}"
+        );
     }
 
     #[test]

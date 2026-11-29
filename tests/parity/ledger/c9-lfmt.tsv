@@ -1,0 +1,3 @@
+# Lane L-FMT (chapter 9): the raw-formats contract file is deleted (the table of accepted formats is the one list), so its two tests are replaced by tests of the table.
+tests/domain/test_raw_formats.py::test_the_contract_the_front_is_held_to_is_the_python_list	python: tests/domain/test_accepted_formats.py::test_the_raw_names_are_the_tables_raw_rows
+tests/domain/test_raw_formats.py::test_a_file_of_every_contract_type_is_a_candidate_in_either_case	python: tests/domain/test_raw_formats.py::test_a_file_of_every_raw_type_is_a_candidate_in_either_case
