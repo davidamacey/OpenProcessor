@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Culling no longer reads "0+ suggested picks": the cap marker shows only on a count the server marks as capped (`counts.pick_capped`, `counts.reject_capped`, never on a zero).
 - Controls under 44 px on a touch screen now use the kit's `touch:` sizes: the editor toolbar, Objects bar and back link, the CropCard hover buttons, the projects and combine screens, sortable headers, the config list links and the review inputs. The reason a disabled button gives, drawn on a touch screen, takes its own line below a row of buttons instead of sitting beside one (`:has(> .btn-reason)` wraps the row). The image editor lays out by its own width (`@container`, `@3xl:`): at 768 px its objects list sits beside the photo and the tool rail is 44 px wide.
 - The dashboard draws "Cluster items" once: when the stepper's current step is clustering, the Clusters card no longer repeats it as a second button in another style (`ClusterRunPanel` `hideStart`).
 - On a phone the library's section select is one 44 px row with its label beside it, not a label above it, so less of the screen is pinned above the photos (`SidebarNav` `inlineLabel`).
