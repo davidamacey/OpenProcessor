@@ -54314,7 +54314,7 @@
             "type": "string"
           },
           "key": {
-            "description": "Stable name of the service: database, queue, inference, library, models, faces or disk.",
+            "description": "Stable name of the service: api, database, queue, inference, library, models, faces, disk or vlm.",
             "title": "Key",
             "type": "string"
           },
@@ -54324,11 +54324,12 @@
             "type": "string"
           },
           "level": {
-            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical.",
+            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical, `off` is a service this deployment does not use (no labelling model set up), which is not a fault.",
             "enum": [
               "ok",
               "warning",
-              "error"
+              "error",
+              "off"
             ],
             "title": "Level",
             "type": "string"
@@ -54359,7 +54360,7 @@
         "description": "The readiness of the deployment: the same probes as ``GET /ready``, always answered 200.",
         "properties": {
           "services": {
-            "description": "In the order to show: database, queue, inference server, library store, models, faces, disk. The library store and the models appear once the services they need answer.",
+            "description": "In the order to show: API, database, queue, inference server, library store, models, faces, disk, labelling model. The library store and the models appear once the services they need answer.",
             "items": {
               "$ref": "#/components/schemas/SystemServiceRow"
             },
@@ -114314,7 +114315,7 @@
     },
     "/curation/system/status": {
       "get": {
-        "description": "The services readiness judges, one row each: database, task queue, inference server, library\nstore, models, faces and disk space, with what each probe said. Always 200: a service that is\ndown is a row with `ok` false (`GET /ready` answers 503 for the same state).",
+        "description": "The API, the services readiness judges (database, task queue, inference server, library\nstore, models, faces and disk space) and the labelling model, one row each with one word for a\nhealthy state and what each probe said. Always 200: a service that is down is a row with `ok`\nfalse (`GET /ready` answers 503 for the same state).",
         "operationId": "global_system_status_curation_system_status_get",
         "responses": {
           "200": {

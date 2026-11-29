@@ -56,9 +56,7 @@ def _disk_detail(entry: dict[str, Any]) -> str:
     parts = [
         f'{v["free_ratio"] * 100:.1f}% of the {name} volume is free' for name, v in volumes.items()
     ]
-    return (
-        f'{_DISK_LEVELS[entry["status"]][1]}: {", ".join(parts)}' if parts else str(entry['status'])
-    )
+    return ', '.join(parts) if parts else str(entry['status'])
 
 
 def _faces_detail(entry: dict[str, Any]) -> str:
@@ -67,12 +65,56 @@ def _faces_detail(entry: dict[str, Any]) -> str:
     return str(entry.get('detail', 'Face recognition is off.'))
 
 
-def system_status(payload: dict[str, Any]) -> SystemStatus:
-    """The page's rows for a readiness ``payload``. A service the payload lacks has no row: the
-    library store and the models are only judged once the database and the inference server answer.
-    Faces only inform, so their row is never down."""
+_VLM_OFF_DETAIL = 'Needed only for labelling in projects; turn on the vlm tier to use it.'
+
+
+def _api_row(version: str) -> SystemServiceRow:
+    return SystemServiceRow(
+        key='api',
+        label='API',
+        ok=True,
+        level='ok',
+        level_label='OK',
+        detail=f'Version {version}',
+    )
+
+
+def _vlm_row(vlm: dict[str, Any]) -> SystemServiceRow:
+    """The labelling model's row from ``vlm_status``: a deployment with none set up is off by
+    design, not a fault; "Not reachable" is for a configured endpoint that does not answer."""
+    label = 'Labelling model (VLM)'
+    if vlm.get('configured') is False:
+        return SystemServiceRow(
+            key='vlm',
+            label=label,
+            ok=True,
+            level='off',
+            level_label='Not set up',
+            detail=_VLM_OFF_DETAIL,
+        )
+    reachable = bool(vlm.get('reachable'))
+    said = ': '.join(
+        str(part) for part in (vlm.get('model'), vlm.get('last_error') or vlm.get('detail')) if part
+    )
+    return SystemServiceRow(
+        key='vlm',
+        label=label,
+        ok=reachable,
+        level='ok' if reachable else 'error',
+        level_label='OK' if reachable else 'Not reachable',
+        detail=said or ('The labelling model answers.' if reachable else 'It does not answer.'),
+    )
+
+
+def system_status(payload: dict[str, Any], vlm: dict[str, Any]) -> SystemStatus:
+    """The page's rows for a readiness ``payload`` and the deployment's ``vlm`` status: the API
+    first (the answer itself proves it is up), the probed services, then the labelling model. A
+    service the payload lacks has no row: the library store and the models are only judged once
+    the database and the inference server answer. Faces only inform, so their row is never down."""
     services = payload['services']
-    rows = [
+    version = str(payload['version'])
+    rows = [_api_row(version)]
+    rows += [
         SystemServiceRow(
             key=key,
             label=label,
@@ -106,4 +148,5 @@ def system_status(payload: dict[str, Any]) -> SystemStatus:
             detail=_disk_detail(disk),
         )
     )
-    return SystemStatus(status=payload['status'], version=str(payload['version']), services=rows)
+    rows.append(_vlm_row(vlm))
+    return SystemStatus(status=payload['status'], version=version, services=rows)

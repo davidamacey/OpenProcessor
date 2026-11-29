@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- System status shows the rows the API serves, one word for a healthy service ("OK", not "Online" for two rows and "OK" for seven); `systemRows.ts` no longer builds the API and VLM rows.
 - The top bar is 48 px high again on a screen with a mouse (the `min-h-12` that came with the 44 px finger targets let the 48 px nav items plus the 1 px border make it 49 px); on a touch screen it is at least 48 px.
 - Embedding spaces: every column of the three tables shows in full at 1440 and 2560 px (the long Space and Encoder columns wrap, the row's acts wrap, the ready day is one served-style date with its time in a tooltip, the documents column is headed "Vectors" with an explaining tooltip). An unavailable encoder's reason starts with a capital (`availability_words`).
 - The audit collectors take a per-state `refusals` (statuses the stub answers on purpose, e.g. the stale-freeze view's 409): a request answered with one is not a failed request, any other status still is. No blanket 4xx allowance.
