@@ -644,6 +644,32 @@ async def test_a_failed_text_branch_writes_no_text_row(
     assert not [c for c in record_rows.calls if c[0] == 'put_photo_text']
 
 
+def _rows_of(answer: LibraryAnswer) -> Any:
+    from src.services.curation.ingest_library import LibraryAnalysers, LibraryPhoto, library_rows
+
+    return library_rows([LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4))
+
+
+def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_counted() -> None:
+    """A photo with no ``photo_signals`` row at all is invisible to the partial index of the photos without
+    colours (``ix_photo_signals_no_colours``), so a failed branch leaves a row with NULL values."""
+    answer = _library_answer(failed='signals')
+    assert (answer.signals, answer.signals_failed) == (None, True)
+    [row] = _rows_of(answer).signals
+    assert (row['analyser_id'], row['sharpness'], row['exposure'], row['colours']) == (
+        4, None, None, None,
+    )  # fmt: skip
+
+
+def test_a_signals_branch_that_ran_or_was_not_asked_for_writes_no_failure_row() -> None:
+    ran = _library_answer()
+    assert ran.signals is not None
+    assert not ran.signals_failed
+    assert [r['photo_key'] for r in _rows_of(ran).signals] == [7]
+    not_asked = LibraryAnswer(None, None, 'skipped')
+    assert _rows_of(not_asked).signals == []
+
+
 def test_face_ids_are_stable_for_the_same_photo_and_place() -> None:
     image_id = 'ab' * 16
     assert face_id_of(image_id, 0) == face_id_of(image_id, 0)

@@ -266,6 +266,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             "(project_id, person_entity_key, face_key) WHERE person_state = 'suggested';"
         ),
         'CREATE INDEX ix_photo_signals_colours ON photo_signals USING gin (project_id, colours);',
+        (
+            'CREATE INDEX ix_photo_signals_no_colours ON photo_signals (project_id, photo_key) '
+            'WHERE colours IS NULL;'
+        ),
         'CREATE INDEX ix_photos_checked ON photos (project_id, checked_at NULLS FIRST, photo_key);',
         (
             'CREATE UNIQUE INDEX uq_library_health_findings_target ON library_health_findings '

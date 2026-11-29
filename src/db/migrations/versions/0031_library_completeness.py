@@ -41,7 +41,8 @@ people screens, a partial index over the faces in review); ``ix_erased_originals
 quarantine list); ``ix_erased_originals_refused`` (R1 the files whose quarantine move was refused);
 ``ix_photo_signals_colours`` (C1 photos of a colour: a GIN index over the project and the
 colour array, the uuid operator class from ``btree_gin``, https://www.postgresql.org/docs/18/gin.html and
-https://www.postgresql.org/docs/18/btree-gin.html); ``ix_library_videos_size`` (CU3 large videos); ``ix_library_import_items_recent`` (I2 the imports page,
+https://www.postgresql.org/docs/18/btree-gin.html); ``ix_photo_signals_no_colours`` (C2 the photos whose colours are not read yet: a partial index over
+the NULL rows, what ``GET colours`` counts, https://www.postgresql.org/docs/18/indexes-partial.html); ``ix_library_videos_size`` (CU3 large videos); ``ix_library_import_items_recent`` (I2 the imports page,
 newest first), ``ix_library_import_items_op`` (I1 the undo of a batch, partial);
 ``ix_geo_points_point`` (PL1 the nearest landmark); ``ix_photo_places_point`` (PL1 the photos of a
 landmark); ``ix_claims_face_confirmed`` (A3 the ``person_confirmed`` trigger's cursor walk); the primary keys of ``library_import_items`` (I1), of

@@ -154,11 +154,17 @@ def test_the_route_is_a_library_only_get_of_the_colours() -> None:
 
 
 def test_the_count_statement_stops_after_the_cap_and_probes_the_signals_by_key() -> None:
+    """The partial index ``ix_photo_signals_no_colours`` holds only the rows whose colours are NULL, so the
+    count reads those, joined to ``photo_state`` for the bin, and stops at the cap. An anti-join over every photo
+    of the project (``NOT EXISTS`` per ``photo_state`` row) would walk the whole library on every load."""
     sql = library_colours.WITHOUT_COLOURS_SQL
     assert 'LIMIT :col_cap' in sql
-    assert 'g.photo_key = s.photo_key' in sql
-    assert 's.project_id = :col_project' in sql
-    assert 'trashed_at IS NULL' in sql
+    assert 'FROM photo_signals g' in sql
+    assert 'g.colours IS NULL' in sql
+    assert 'g.project_id = :col_project' in sql
+    assert 's.photo_key = g.photo_key' in sql
+    assert 's.trashed_at IS NULL' in sql
+    assert 'NOT EXISTS' not in sql
 
 
 # -- the database tier (pending the wave run) -----------------------------------------------------

@@ -346,6 +346,13 @@ class PhotoSignal(Base):
         ),
         # C1 (chapter 9, lane L-COL): the photos of a colour, ``colours && :wanted`` under the project
         Index('ix_photo_signals_colours', 'project_id', 'colours', postgresql_using='gin'),
+        # C2 (audit F1): the rare set of photos whose colours are not read yet, what ``GET colours`` counts
+        Index(
+            'ix_photo_signals_no_colours',
+            'project_id',
+            'photo_key',
+            postgresql_where=text('colours IS NULL'),
+        ),
     )
 
     photo_key: Mapped[int] = _photo_key()

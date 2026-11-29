@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
 
 #: The engine branches a library photo tolerates failing: the photo is still stored, the face
-#: ledger row says ``failed``, no text rows are written and no ``photo_signals`` row is made.
+#: ledger row says ``failed``, no text rows are written and the ``photo_signals`` row holds NULL values.
 LIBRARY_BRANCHES = frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
 FaceStatus = Literal['done', 'failed', 'skipped']
@@ -75,6 +75,9 @@ class LibraryAnswer:
     signals: QualityValues | None = None
     """The photo's sharpness and exposure; ``None`` when the plan did not ask for the ``signals``
     branch or it failed."""
+    signals_failed: bool = False
+    """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
+    every value NULL, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
 
 
 def is_library() -> bool:
@@ -110,7 +113,9 @@ def library_answer(
         if not text_on or eng.branch_error('ocr')
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
-    return LibraryAnswer(faces, text, status, reason, _signals(eng))
+    return LibraryAnswer(
+        faces, text, status, reason, _signals(eng), eng.branch_error('signals') is not None
+    )
 
 
 def _signals(eng: Engine) -> QualityValues | None:
@@ -163,7 +168,7 @@ class LibraryRows:
     text: dict[int, list[dict[str, Any]]]
     """Photo key to its whole-photo lines; absent when the text branch did not run."""
     signals: list[dict[str, Any]]
-    """One ``photo_signals`` row per photo whose answer carries the signals."""
+    """One ``photo_signals`` row per photo whose answer carries the signals, or whose signals branch failed (NULLs)."""
     ledger: list[LedgerEntry]
 
 
@@ -248,16 +253,18 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         if photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
         values = photo.answer.signals
-        if values is not None:
+        if values is not None or photo.answer.signals_failed:
             if analysers.signals is None:
                 raise ValueError('a photo carries signals but the group has no signals analyser')
             signals.append(
                 {
                     'photo_key': photo.photo_key,
                     'analyser_id': analysers.signals,
-                    'sharpness': values.sharpness,
-                    'exposure': values.exposure,
-                    'colours': None if values.colours is None else list(values.colours),
+                    'sharpness': None if values is None else values.sharpness,
+                    'exposure': None if values is None else values.exposure,
+                    'colours': None
+                    if values is None or values.colours is None
+                    else list(values.colours),
                 }
             )
         status = photo.answer.faces_status
@@ -308,7 +315,9 @@ async def store_library(
         await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
         await photo_text_analyser(session, ocr_spec()),
         await face_grouping_analyser(session),
-        await signals_analyser(session) if any(p.answer.signals for p in photos) else None,
+        await signals_analyser(session)
+        if any(p.answer.signals or p.answer.signals_failed for p in photos)
+        else None,
     )
     rows = library_rows(photos, analysers)
     await upsert_results(
