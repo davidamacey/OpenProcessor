@@ -226,7 +226,10 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if control.get('scroll_region'):
         record['skipped'] = 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
         return record
-    if (control['role'] in CHOSEN_ROLES or control.get('pressed')) and target.evaluate(CHOSEN_JS):
+    # Pressed now, not when the controls were collected: an earlier press (a box on the photo)
+    # can have chosen this row since.
+    pressed_now = target.get_attribute('aria-pressed') == 'true'
+    if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
         record['skipped'] = 'already chosen'
         return record
     if target.evaluate(COVERED_JS):
