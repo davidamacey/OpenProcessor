@@ -104,6 +104,13 @@ def vocabulary(**over: Any) -> qs.Vocabulary:
     return qs.Vocabulary(**(base | over))
 
 
+def album_vocabulary() -> qs.Vocabulary:
+    wedding = read('album', 'a-wed', 'Wedding', 4, album='a-wed')
+    return vocabulary(
+        names={**vocabulary().names, 'album': names('album', ('wedding', wedding))},
+    )
+
+
 def parsed(text: str, vocab: qs.Vocabulary | None = None, ctx: qs.Context = CTX, **kw: Any):
     return qs.parse(text, vocab or vocabulary(), ctx, **kw)
 
@@ -255,6 +262,40 @@ def test_a_camera_with_no_photo_in_view_is_left_out_by_the_caller():
     assert r.words == ('Fuji',)
 
 
+def _everyday_cameras() -> qs.Vocabulary:
+    base = vocabulary()
+    cams = [*base.cameras, ('Google', 'Pixel 7'), ('samsung', 'Galaxy S21')]
+    classes = {
+        **base.names['class'],
+        'apple': [read('class', 'apple', 'apple', class_name=['apple'])],
+    }
+    return vocabulary(cameras=cams, names={**base.names, 'class': classes})
+
+
+def test_an_everyday_word_that_is_also_a_camera_is_the_object_unless_a_camera_cue_stands_by_it():
+    vocab = _everyday_cameras()
+    r = parsed('apple picking last autumn', vocab)
+    assert [c.kind for c in r.chips] == ['class', 'date']
+    assert r.chips[0].chip_id == 'class:apple'
+    assert [a.chip_id for a in r.chips[0].alternatives] == [
+        'camera-make:apple'
+    ]  # beside, not first
+    assert parsed('galaxy photos', vocab).chips == ()
+    r = parsed('pixel art', vocab)
+    assert r.chips == ()
+    assert r.words == ('pixel', 'art')
+
+
+def test_a_cue_or_a_model_word_makes_an_everyday_camera_word_a_camera():
+    vocab = _everyday_cameras()
+    assert parsed('my pixel', vocab).chips[0].chip_id == 'camera:pixel'
+    assert parsed('shot on apple', vocab).chips[0].chip_id == 'camera-make:apple'
+    assert parsed('pixel 7', vocab).chips[0].chip_id == 'camera:pixel 7'
+    assert parsed('galaxy s21', vocab).chips[0].chip_id == 'camera:galaxy s21'
+    picked = parsed('apple', vocab, pick=['camera-make:apple'])
+    assert picked.chips[0].chip_id == 'camera-make:apple'  # the person chose it
+
+
 # ------------------------------------------------------------------ or, not, without
 
 
@@ -307,12 +348,38 @@ def test_not_and_without_make_a_none_rule():
 
 
 def test_or_over_a_part_no_rule_can_hold_is_not_built_and_the_words_stay():
-    r = parsed('dogs or Summer in Rome')  # an album has no rule field
-    assert [c.kind for c in r.chips] == ['class', 'album']
-    assert r.words == ('or',)
+    # an album has no rule field and a meaning is refused in a rule (a smart album's rules hold none)
+    r = parsed('dogs or Summer in Rome')
+    assert r.chips == ()
+    assert r.words == ('dogs', 'or', 'Summer', 'Rome')
     r = parsed('not Summer in Rome')
-    assert [c.kind for c in r.chips] == ['album']
-    assert r.words == ('not',)
+    assert r.chips == ()
+    assert r.words == ('not', 'Summer', 'Rome')
+
+
+def test_a_not_before_an_album_or_a_meaning_never_becomes_a_positive_chip():
+    r = parsed('Anna not in the Wedding album', album_vocabulary())
+    assert shape(r) == [('person', 'person:p-anna')]
+    assert r.words == ('not', 'Wedding', 'album')
+    r = parsed('not at the beach day')  # a meaning
+    assert r.chips == ()
+    assert r.words == ('not', 'beach', 'day')
+    r = parsed('wedding or pizza', album_vocabulary())  # an album or a keyword
+    assert r.chips == ()
+    assert r.words == ('wedding', 'or', 'pizza')
+
+
+def test_a_part_a_not_precedes_is_never_a_flat_chip():
+    cases = {
+        'Anna not in the Wedding album': 'album:a-wed',
+        'not pizza': 'keyword:pizza',
+        'not Italy': 'place:country:IT',
+        'Italy without Anna': 'person:p-anna',
+        'Anna without my Fuji': 'camera-make:fujifilm',
+    }
+    for text, negated in cases.items():
+        flat = [c.chip_id for c in parsed(text, album_vocabulary()).chips if c.kind != 'rule']
+        assert negated not in flat, text
 
 
 def test_every_rule_this_builds_is_one_the_rule_validator_takes():
@@ -322,14 +389,25 @@ def test_every_rule_this_builds_is_one_the_rule_validator_takes():
     for text in ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji'):
         for chip in parsed(text).chips:
             if chip.rule is not None:
-                validate_rule(chip.rule, rule_fields(), kind='saved_search')
+                validate_rule(chip.rule, rule_fields(), kind='smart_album')
 
 
 def test_a_removed_rule_chip_puts_all_its_words_back():
     chip_id = parsed('cats or dogs').chips[0].chip_id
     r = parsed('cats or dogs', drop=[chip_id])
     assert r.chips == ()
-    assert r.words == ('cats', 'dogs')
+    assert r.words == ('cats', 'or', 'dogs')  # the connector is a word too, never lost
+
+
+def test_a_removed_not_or_or_chip_keeps_its_connecting_word():
+    rule = parsed('not pizza').chips[0].chip_id
+    assert parsed('not pizza', drop=[rule]).words == ('not', 'pizza')
+    anyone = parsed('Anna or Ben').chips[0].chip_id
+    assert parsed('Anna or Ben', drop=[anyone]).words == ('Anna', 'or', 'Ben')
+    r = parsed('Italy or France', drop=['place:country:IT'])
+    assert shape(r) == [('place', 'place:country:FR')]
+    assert r.chips[0].typed == 'or France'
+    assert r.words == ('Italy',)
 
 
 # ------------------------------------------------------------------ albums, dates twice, plurals
@@ -475,6 +553,18 @@ def test_dateparser_time_of_day_and_the_future_are_refused(real_dates):
 # ------------------------------------------------------------------ the property
 
 
+def _accounted(text: str, r: qs.Parsed) -> None:
+    """Every word of ``text`` but the little ones is in a chip's typed words or in the leftover words,
+    ``or``, ``not`` and ``without`` included."""
+    bag = [t.word for chip in r.chips for t in qs.split(chip.typed)]
+    bag += [t.word for t in qs.split(' '.join(r.words))]
+    for token in qs.split(text):
+        if token.word in WORDS.little:
+            continue
+        assert token.word in bag, (text, token.word, r)
+        bag.remove(token.word)
+
+
 def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
     pool = [
         *WORDS.little,
@@ -488,13 +578,6 @@ def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
         words = [rng.choice(pool) for _ in range(rng.randint(1, 14))]
         text = ' '.join(words)
         r = parsed(text)
-        taken: list[str] = []
+        _accounted(text, r)
         for chip in r.chips:
-            taken += [t.word for t in qs.split(chip.typed)]
-        accounted = [*taken, *(t.word for t in qs.split(' '.join(r.words)))]
-        bag = list(accounted)
-        for token in qs.split(text):
-            if token.word in WORDS.little or token.word in WORDS.any_words | WORDS.none_words:
-                continue
-            assert token.word in bag, (text, token.word, r)
-            bag.remove(token.word)
+            _accounted(text, parsed(text, drop=[chip.chip_id]))

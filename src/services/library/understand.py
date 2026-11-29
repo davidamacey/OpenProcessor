@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_search_reads as search_reads, library_vocabulary_reads as reads
 from src.db.session import project_tx
 from src.domain import query_sentence as qs
+from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.understand_words import WORDS
@@ -56,7 +57,7 @@ def _by_name(items: Sequence[tuple[str, qs.Reading]]) -> dict[str, list[qs.Readi
     return out
 
 
-async def _hemisphere(session: AsyncSession, home_place: str | None, words: qs.Words) -> bool:
+async def _hemisphere(session: AsyncSession, home_place: str | None) -> bool:
     """Whether the library's home is south of the equator: a town by its latitude, a region or a
     country by the country's capital."""
     if home_place is None:
@@ -65,7 +66,7 @@ async def _hemisphere(session: AsyncSession, home_place: str | None, words: qs.W
     if key.level == 'locality':
         latitude = await reads.home_latitude(session, key.geonames_id or 0)
         return latitude is not None and latitude < 0
-    return (key.country or '') in words.southern_countries
+    return (key.country or '') in SOUTHERN_COUNTRIES
 
 
 async def _places(
@@ -260,7 +261,7 @@ async def understand(
         ctx = qs.Context(
             settings.day_of(values),
             words,
-            southern=await _hemisphere(session, values.home_place, words),
+            southern=await _hemisphere(session, values.home_place),
             first_year=FIRST_YEAR,
         )
         vocab = qs.Vocabulary(names_by_kind, pairs, _meaning_reader(loaded, values.language))
