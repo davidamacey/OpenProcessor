@@ -1,5 +1,6 @@
 """The value of the library's ``place`` filter and of a place list entry: ``country:PT``,
-``admin1:PT.14`` or ``locality:<geonames_id>``.
+``admin1:PT.14``, ``locality:<geonames_id>`` or, in the place filter and the place list only,
+``point:<geo_points id>`` (:func:`parse_point_key`).
 
 One parser for the filter, the place lists and the suggestions, so a key a list serves is a value
 the filter takes. A first-level code is the GeoNames ``admin1`` code (``geo_places.admin1_code``).
@@ -49,6 +50,28 @@ def locality_key(geonames_id: int) -> str:
     return f'locality:{geonames_id}'
 
 
+POINT_PREFIX = 'point:'
+_MAX_POINT_ID = 2**63 - 1
+
+
+def point_key(point_id: int) -> str:
+    return f'{POINT_PREFIX}{point_id}'
+
+
+def parse_point_key(key: str) -> int | None:
+    """The ``geo_points`` id of a ``point:<id>`` key, ``None`` when ``key`` is another kind of place key.
+    A point key is a filter value and a place-list key only: it is not a level of :func:`parse_place_key`,
+    so a setting or an exclusion that takes a place key still refuses it. Raises ``ValueError`` for
+    ``point:`` followed by anything but a positive number."""
+    if not key.startswith(POINT_PREFIX):
+        return None
+    rest = key[len(POINT_PREFIX) :]
+    if rest.isascii() and rest.isdigit() and 0 < int(rest) <= _MAX_POINT_ID:
+        return int(rest)
+    msg = f'place: {key!r} is not point:<id>'
+    raise ValueError(msg)
+
+
 def parse_place_key(key: str) -> PlaceKey:
     """The parts of ``key``. Raises ``ValueError`` naming the field for anything else."""
     level, _, rest = key.partition(':')
@@ -73,4 +96,6 @@ __all__ = [
     'country_key',
     'locality_key',
     'parse_place_key',
+    'parse_point_key',
+    'point_key',
 ]

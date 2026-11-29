@@ -10,6 +10,7 @@ import asyncio
 import gzip
 import hashlib
 import json
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -17,10 +18,14 @@ from library import test_places_job as places_world
 
 from scripts.datasets._common import FetchError
 from scripts.library import fetch_points
-from src.db.repos import library_places as places_repo
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter import LibraryScope, place as place_family
+from src.db.repos import library_place_reads as place_reads, library_places as places_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.domain import points_of_interest as poi
-from src.services.library import places, points_load
+from src.domain.place_keys import parse_place_key, parse_point_key, point_key
+from src.schemas.curation.library_organise import PlacesQuery
+from src.services.library import photo_detail, place_list, places, points_load
 
 
 if TYPE_CHECKING:
@@ -461,3 +466,110 @@ def test_a_landmark_far_from_every_town_still_names_a_photo_under_store() -> Non
     quiet = places.place_row(7, 9, None, 'store_coarse', country='AQ', point=_near())
     assert quiet is not None
     assert quiet['point_id'] is None
+
+
+# --- reads: the point key, the place filter, the place line, the places list ------------------------------
+
+
+def test_the_point_key_is_a_filter_and_list_value_but_no_place_level_of_a_setting() -> None:
+    assert point_key(42) == 'point:42'
+    assert parse_point_key('point:42') == 42
+    assert parse_point_key('country:FR') is None
+    for bad in ('point:', 'point:0', 'point:-1', 'point:abc', 'point:1.5', f'point:{2**63}'):
+        with pytest.raises(ValueError, match='point:<id>'):
+            parse_point_key(bad)
+    with pytest.raises(ValueError, match='is not country'):
+        parse_place_key('point:42')
+
+
+def test_the_place_filter_takes_a_point_and_binds_it() -> None:
+    binder = Binder()
+    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    sql = place_family.condition('place', 'contains_any', ['point:42', 'country:FR'], scope, binder)
+    assert 'pp.point_id = CAST(:' in sql
+    assert 42 in binder.params.values()
+
+
+def test_the_place_filter_refuses_a_malformed_point_and_a_dropped_policy_matches_nothing() -> None:
+    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    with pytest.raises(ValueError, match='point:<id>'):
+        place_family.condition('place', 'contains_any', ['point:x'], scope, Binder())
+    dropped = LibraryScope(project_id=uuid.uuid4(), location_policy='drop')
+    assert (
+        place_family.condition('place', 'contains_any', ['point:42'], dropped, Binder()) == 'FALSE'
+    )
+
+
+def test_the_point_level_groups_by_the_point_and_leaves_the_name_to_the_page_lookup() -> None:
+    sql = place_reads.places_sql('point', ['s.project_id = :project'], parent=None, after=False)
+    assert "'point:' || pp.point_id AS key" in sql
+    assert 'pp.point_id IS NOT NULL' in sql
+    assert 'GROUP BY pp.point_id' in sql
+
+
+async def _place_line(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any]) -> Any:
+    async def place_row(_session: Any, _key: int) -> dict[str, Any]:
+        return row
+
+    monkeypatch.setattr(photo_detail.reads, 'place_row', place_row)
+    return await photo_detail.place_of(None, 1)  # type: ignore[arg-type]  # the read is replaced
+
+
+BASE_ROW: dict[str, Any] = {
+    'country_code': 'FR', 'admin1': '11', 'locality': 'Paris', 'geonames_id': 2988507,
+    'admin1_name': 'Ile-de-France', 'point_id': None, 'point_name': None,
+}  # fmt: skip
+
+
+def test_a_photo_with_a_landmark_says_near_and_keeps_every_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    place = asyncio.run(
+        _place_line(monkeypatch, {**BASE_ROW, 'point_id': 7, 'point_name': 'Louvre Museum'})
+    )
+    assert place.label == 'Near Louvre Museum, Paris, France'
+    assert (place.point.key, place.point.name) == ('point:7', 'Louvre Museum')
+    assert place.locality.key == 'locality:2988507'
+
+
+def test_a_photo_without_a_landmark_or_with_one_the_data_set_dropped_has_the_old_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plain = asyncio.run(_place_line(monkeypatch, BASE_ROW))
+    assert (plain.label, plain.point) == ('Paris, France', None)
+    gone = asyncio.run(_place_line(monkeypatch, {**BASE_ROW, 'point_id': 7, 'point_name': None}))
+    assert (gone.label, gone.point) == ('Paris, France', None)
+
+
+def test_the_near_label_never_loses_the_town() -> None:
+    assert poi.near_label('Eiffel Tower', 'Paris, France') == 'Near Eiffel Tower, Paris, France'
+    assert poi.near_label('Eiffel Tower', '') == 'Near Eiffel Tower'
+
+
+@pytest.mark.db
+def test_the_places_list_lists_the_landmarks_with_their_names_and_the_filter_takes_the_key(
+    w,
+) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE, (3, 'Pyramide du Louvre', 'monument', 48.8610, 2.3381))
+    keys = [_located(w, n, 48.8610, 2.3380) for n in (1, 2, 3)]
+    _batch(w, keys, 'store', POINT_VERSION)
+    w.sql('UPDATE photo_places SET point_id = 3 WHERE photo_key = %s', keys[0])
+    found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
+    assert [(p.key, p.name, p.photo_count) for p in found.places] == [
+        ('point:7', 'Louvre Museum', 2),
+        ('point:3', 'Pyramide du Louvre', 1),
+    ]
+    inside = w.run(
+        lambda s: place_list.places(s, w.project, PlacesQuery(level='point', parent='country:FR'))
+    )
+    assert {p.key for p in inside.places} == {'point:3', 'point:7'}
+
+
+@pytest.mark.db
+def test_a_listed_landmark_the_data_set_no_longer_holds_gets_the_served_unknown_word(w) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    key = _located(w, 1, 48.8610, 2.3380)
+    _batch(w, [key], 'store', POINT_VERSION)
+    _put_points(w, 'overture-2026-12-16.0')
+    found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
+    assert [p.name for p in found.places] == [poi.UNKNOWN_POINT]

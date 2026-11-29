@@ -37,7 +37,7 @@ Granularity = Literal['year', 'month', 'day']
 TimelineOrder = Literal['taken', 'added']
 AlbumKind = Literal['manual', 'favourites']
 AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
-PlaceLevel = Literal['country', 'admin1', 'locality']
+PlaceLevel = Literal['country', 'admin1', 'locality', 'point']
 FacetField = Literal[
     'year', 'class_name', 'place_country', 'camera_model', 'lens_model', 'keyword', 'person'
 ]
@@ -370,6 +370,11 @@ class PlaceWire(LibraryResponse):
     country: PlaceRef | None
     admin1: PlaceRef | None
     locality: PlaceRef | None
+    point: PlaceRef | None = Field(
+        default=None,
+        description='The landmark the photo was taken near (within 100 m), when the places-of-interest '
+        'data set is loaded and the location policy is `store`; its `key` is `point:<id>`.',
+    )
     label: str
 
 

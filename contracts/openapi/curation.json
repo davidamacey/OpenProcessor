@@ -40735,12 +40735,24 @@
                 "type": "null"
               }
             ]
+          },
+          "point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The landmark the photo was taken near (within 100 m), when the places-of-interest data set is loaded and the location policy is `store`; its `key` is `point:<id>`."
           }
         },
         "required": [
           "country",
           "admin1",
           "locality",
+          "point",
           "label"
         ],
         "title": "PlaceWire",
@@ -40769,7 +40781,8 @@
             "enum": [
               "country",
               "admin1",
-              "locality"
+              "locality",
+              "point"
             ],
             "title": "Level",
             "type": "string"
@@ -95908,7 +95921,8 @@
               "enum": [
                 "country",
                 "admin1",
-                "locality"
+                "locality",
+                "point"
               ],
               "title": "Level",
               "type": "string"

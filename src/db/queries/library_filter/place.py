@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
-from src.domain.place_keys import parse_place_key
+from src.domain.place_keys import parse_place_key, parse_point_key
 
 
 if TYPE_CHECKING:
@@ -37,6 +37,9 @@ FACETS = {
 
 
 def _one(key: str, b: Binder) -> str:
+    point = parse_point_key(key)
+    if point is not None:
+        return f'pp.point_id = {b.bind(point, cast="bigint")}'
     parsed = parse_place_key(key)
     if parsed.level == 'country':
         return f'pp.country_code = {b.bind(parsed.country)}'

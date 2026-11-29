@@ -1287,3 +1287,40 @@ def test_pl1_the_nearest_landmark_walks_the_gist_index_per_position(points_plann
     assert 'Index Scan using ix_geo_points_point' in plan, plan
     assert 'Order By: (point(' in plan, plan
     assert 'Seq Scan on geo_points' not in plan, plan
+
+
+def test_pl2_the_landmark_names_of_a_page_are_read_by_primary_key(points_planner) -> None:
+    """Statement PL2 (lane L-PL): the names of the landmarks of one places-list page."""
+    from src.db.repos import library_place_reads
+
+    plan = _explain(
+        points_planner, str(library_place_reads._POINT_NAMES), {'ids': list(range(1, 201))}
+    )
+    assert 'geo_points_pkey' in plan, plan
+    assert 'Seq Scan on geo_points' not in plan, plan
+
+
+def test_pl3_the_photo_place_line_reads_the_landmark_by_primary_key(points_planner) -> None:
+    """Statement PL3 (lane L-PL): the photo's place with its town and its landmark, three primary keys."""
+    from src.db.repos import library_photo_reads
+
+    plan = _explain(points_planner, str(library_photo_reads.PLACE_SQL), {'key': 1})
+    assert 'geo_points_pkey' in plan, plan
+    assert 'Seq Scan on geo_points' not in plan, plan
+
+
+def test_pl4_the_landmark_list_of_a_selective_filter_probes_photo_places_by_key(
+    library_planner,
+) -> None:
+    """Statement PL4 (lane L-PL): the places list at level ``point``, under a filter that keeps few photos
+    (the favourites): it walks the photos' index and probes ``photo_places`` by primary key."""
+    from src.db.repos import library_place_reads
+
+    conn, project = library_planner
+    scope = LibraryScope(project_id=project, location_policy='store')
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(favourite=True)))
+    sql = library_place_reads.places_sql('point', built.where, parent=None, after=False)
+    plan = _explain(conn, sql, {**built.params, 'place_limit': 201})
+    assert 'ix_photo_state_favourite' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on photo_places' not in plan, plan

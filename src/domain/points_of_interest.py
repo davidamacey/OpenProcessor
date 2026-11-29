@@ -50,6 +50,11 @@ LANDMARK_SUFFIXES: Final = ('museum', 'place_of_worship')
 """RN9a, finding 3: the listed classes plus every class ending in one of these."""
 
 
+NEAR: Final = 'Near {name}'
+UNKNOWN_POINT: Final = 'A place of the previous data set'
+"""Said of a place-list entry whose landmark is no longer in the loaded data set (until the place job runs again)."""
+
+
 def is_landmark(kind: str) -> bool:
     return kind in LANDMARK_KINDS or kind.endswith(LANDMARK_SUFFIXES)
 
@@ -76,6 +81,12 @@ def countries_of(version: str) -> tuple[str, ...] | None:
     assert found is not None  # release_of checked it
     subset = found.group('countries')
     return tuple(subset.split(',')) if subset else None
+
+
+def near_label(name: str, base: str) -> str:
+    """The place line with the landmark: ``Near <name>, <town>, <country>`` (never the subject of the photo)."""
+    head = NEAR.format(name=name)
+    return f'{head}, {base}' if base else head
 
 
 def analysed_version(towns: str, points: str | None) -> str:

@@ -2065,6 +2065,7 @@ export interface PlaceWire {
   country: PlaceRef | null;
   admin1: PlaceRef | null;
   locality: PlaceRef | null;
+  point: PlaceRef | null;
   label: string;
 }
 
