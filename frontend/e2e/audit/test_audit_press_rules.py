@@ -43,3 +43,21 @@ def test_a_row_chosen_by_an_earlier_press_is_skipped_as_already_chosen(page):
     assert records['Pick it on the photo']['changed'] is True
     assert 'already chosen' in records['Two']['skipped']
     assert press_controls.press_failures(records['Two']) == []
+
+
+MAP_PAGE = """
+<main>
+  <canvas role="region" aria-label="Map" tabindex="0" width="300" height="120"
+    style="display:block;width:300px;height:120px"></canvas>
+  <button style="width:100px;height:32px">Zoom in</button>
+</main>
+"""
+
+
+def test_a_region_canvas_is_not_a_control_to_press_by_its_role(page):
+    # MapLibre's canvas is role=region with tabindex 0: a surface to pan and zoom, so a press that
+    # changes nothing is no finding. The rule is the role, not the screen.
+    records = press(page, MAP_PAGE)
+    assert 'landmark' in records['Map']['skipped']
+    assert press_controls.press_failures(records['Map']) == []
+    assert records['Zoom in']['skipped'] == ''

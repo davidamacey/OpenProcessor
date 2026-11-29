@@ -44,6 +44,24 @@ MAX_CONTROLS = 80
 STATE_BUDGET_S = 240.0
 BUDGET_SKIPPED = 'the time budget of this view state ran out'
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
+# A landmark or grouping role names a part of the page, not an act: MapLibre's canvas is
+# role=region (maplibre-gl 6.20 `Map` constructor: aria-label "Map", tabindex 0) and is panned
+# and zoomed, which a press does not do. WAI-ARIA 1.2, landmark roles
+# (w3.org/TR/wai-aria-1.2/#landmark_roles) and `group`/`toolbar`.
+LANDMARK_ROLES = frozenset(
+    {
+        'region',
+        'main',
+        'navigation',
+        'banner',
+        'complementary',
+        'contentinfo',
+        'form',
+        'search',
+        'group',
+        'toolbar',
+    }
+)
 
 WATCH_JS = """
 () => {
@@ -222,6 +240,9 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         and urlparse(href).netloc != urlparse(page.url).netloc
     ):
         record['skipped'] = 'leaves the app'
+        return record
+    if control['role'] in LANDMARK_ROLES:
+        record['skipped'] = 'a landmark or group: a surface to pan or read, not a control to press'
         return record
     if control.get('scroll_region'):
         record['skipped'] = 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
