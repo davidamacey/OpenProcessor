@@ -1118,3 +1118,78 @@ def test_h5_the_ingest_records_of_listed_files_are_read_by_the_primary_key(plann
     ).fetchone()[0]
     statement = _health(H5_INGEST_KNOWN_SQL, source=f"'{source}'", keys="'{/photos/1\\x1f1:1}'")
     assert_plan(conn, params, statement, 'ingest_source_files', 'pk_ingest_source_files')
+
+
+# --- lane L-FR: face regions of files (the library of ``seed_people``) -------------------------------
+
+
+def _photo_keys(conn: Any, project: uuid.UUID, n: int = 200) -> list[int]:
+    rows = conn.execute(
+        'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+        (project, n),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def test_f1_the_regions_walk_reads_the_next_photos_by_key_and_probes_each_ledger_row(
+    people_planner,
+) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'after': 0, 'limit': 200}
+    plan = explain(conn, _named(face_regions.PHOTOS_PAGE), named, project=params['p'])
+    assert 'Seq Scan on photos' not in plan, plan
+    assert 'Seq Scan on analysis_ledger' not in plan, plan
+    assert 'Limit' in plan, plan
+
+
+def test_f2_the_faces_of_a_page_of_photos_use_the_photo_index(people_planner) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'])}
+    plan = explain(conn, _named(face_regions.FACES), named, project=params['p'])
+    assert 'ix_faces_photo_key' in plan, plan
+    assert 'Seq Scan on faces' not in plan, plan
+
+
+def test_f3_the_people_of_a_page_of_names_read_the_people_list_index_not_the_table(
+    people_planner,
+) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'names': ['ada', 'bea', 'cyd']}
+    plan = explain(conn, _named(face_regions.PEOPLE_BY_NAME), named, project=params['p'])
+    assert 'ix_entity_state_list' in plan, plan
+    assert 'Seq Scan on entity_state' not in plan, plan
+
+
+def test_f4_the_walk_of_named_photos_pages_by_key_over_the_photo_index(people_planner) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'after': 0, 'limit': 512}
+    plan = explain(conn, _named(face_regions.NAMED_PHOTOS), named, project=params['p'])
+    assert 'ix_faces_photo_key' in plan, plan
+    assert 'Seq Scan on faces' not in plan, plan
+
+
+def test_f5_the_named_faces_of_a_chunk_of_photos_use_the_photo_index(people_planner) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
+    plan = explain(conn, _named(face_regions.NAMED_FACES), named, project=params['p'])
+    assert 'ix_faces_photo_key' in plan, plan
+    assert 'Seq Scan on faces' not in plan, plan
+
+
+def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planner) -> None:
+    from src.db.repos import face_regions
+
+    conn, params = people_planner
+    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
+    plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
+    assert 'Seq Scan on photos' not in plan, plan

@@ -1486,6 +1486,40 @@ one `library_erasure` job of subject `faces_all` and answers its `job_id`; the r
 audit row. It is refused with `409 faces_on` while recognition is on, and with `409 confirm_mismatch` when the
 count is not the number of faces now.
 
+## People: names from photo files
+
+Lightroom, digiKam and Picasa write the name of a person and the area of the face into the photo, or into the
+`.xmp` sidecar beside it, as a Metadata Working Group region list
+([ExifTool MWG tags](https://exiftool.org/TagNames/MWG.html): `RegionInfo`, `AppliedToDimensions`, and per region
+`Area` (centre and size, normalised), `Name`, `Type`); Windows Photo Gallery writes Microsoft's
+`RegionInfoMP`, which is read only from a file that has no MWG list. The library setting `face_regions_import`
+(off by default) brings those names in:
+
+- Only regions of `Type` `Face` with a name and a valid area are read. ExifTool is asked for the structure
+  (`-struct`, [ExifTool structures](https://exiftool.org/struct.html)): printed flat, an unnamed region drops out
+  of the list of names and every later name would sit on the wrong area.
+- MWG states the area against the stored image, before the EXIF orientation. The library compares
+  `AppliedToDimensions` with the photo's stored size: equal, the spec; transposed on a photo turned by
+  orientation 5 to 8 (a writer that used the displayed size, as Lightroom does), the area is taken as displayed;
+  any other size, or no size on a photo that needs an orientation, imports **no** region of that file and is
+  counted ("region size does not match the photo"). A face in the wrong place is worse than a face not imported.
+- A region goes to the detected face it overlaps best (at least 0.3 intersection over union); a region over no
+  face becomes a face of its own (analyser `face_region_import`, no landmarks and no score, so it is never
+  grouped). The person is the live person with that name (compared by name key), else a new named person. The
+  face is confirmed with a claim of the `import` actor, so grouping never moves it and a person's own decision
+  (a rejection, a move, a rename) outranks it; a face the library already confirmed is left alone.
+- The job `library_face_regions` (one at a time per library) starts after each photo run of a library that has the
+  setting on and walks the photos above its mark, stopping before a photo the face detector has not answered for.
+  `POST .../library/people/import_regions` reads every photo again (409 `validation_failed`, saying the
+  setting is off, while it is off; 409 `job_busy` while a read runs) and answers the job. Each page is one
+  operation of kind `face_confirm` that Undo takes back; a second run over the same files writes nothing.
+
+The setting `face_regions_export` (off by default) writes the other way: the sidecar export (`POST
+.../library/sidecars/export`) adds the photo's confirmed, named faces as one MWG region list (areas against the
+stored image, `AppliedToDimensions` the original's stored size), and a photo with a named face is exported even when
+nothing else about it was edited. Sidecars are made by ExifTool and kept under the library, for photos read from a
+source folder; an original is never written.
+
 ## Events and trips
 
 The library groups its photos into events (a birthday afternoon, a hike) and trips (several days away from

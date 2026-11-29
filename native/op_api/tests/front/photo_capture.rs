@@ -97,7 +97,7 @@ async fn order_is_kept_and_bad_keys_and_missing_files_are_error_values() {
         }
         for i in [0, 2, 5] {
             assert_eq!(got[i]["capture"]["exif_status"], "absent", "{}", got[i]);
-            assert_eq!(got[i]["capture"]["parser"], "capture@2");
+            assert_eq!(got[i]["capture"]["parser"], "capture@3");
         }
         assert_eq!(kind(&got[1]), "bad_key");
         assert_eq!(kind(&got[3]), "not_found");

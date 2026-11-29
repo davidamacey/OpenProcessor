@@ -5,7 +5,7 @@
 ``GET {L}/faces/{face_id}/thumbnail`` serves a face crop. ``PATCH`` a person names, hides and sets its
 cover, ``POST .../merge``, ``.../split``, ``.../faces/confirm`` and ``.../faces/reject`` change who is
 who; each is one operation the library's undo takes back. ``POST .../forget`` counts and starts the
-erasure job of a person. Thin adapters over
+erasure job of a person. ``POST .../people/import_regions`` reads the names photo files gave their faces. Thin adapters over
 :mod:`src.services.library.people`; every route needs a library project (409 ``project_not_library``).
 A person merged into another answers as the person it was merged into; a forgotten one is 404.
 """
@@ -49,6 +49,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
+from src.services.library.metadata import face_regions
 from src.services.library.people import (
     edits,
     face_purge,
@@ -163,6 +164,18 @@ async def purge_faces(body: ForgetRequest) -> ForgetResponse:
     `job_id` of the erasure job (subject `faces_all`, this library only). 409 `faces_on` while face
     recognition is on, 409 `confirm_mismatch` when the faces are not the number confirmed."""
     return await face_purge.purge_faces(current_project_id(), body)
+
+
+@router.post(
+    '/library/people/import_regions', response_model=JobRefWire, tags=[TAG], dependencies=FACES_ON
+)
+async def import_face_regions(session: DbSessionDep) -> JobRefWire:
+    """Read the names photo files gave their faces (Metadata Working Group regions of the file or its
+    sidecar) for every photo of the library and turn them into people: a region matched to a detected
+    face confirms it to the person of that name, an unmatched one becomes a face of its own. Answers
+    the job; 409 `validation_failed` (the sentence says the setting is off) while the library setting
+    `face_regions_import` is off, 409 `job_busy` while a read runs. A second run changes nothing."""
+    return await face_regions.start_import(session, current_project_id())
 
 
 @router.post(

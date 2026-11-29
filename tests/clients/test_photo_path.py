@@ -36,7 +36,7 @@ from src.clients.storage.roots import RootNotConfiguredError
 from src.config import curation_accessors
 from src.config.curation import CurationConfig
 from src.config.env import EnvError
-from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.capture_metadata import PARSER_VERSION, CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.gps_track import (
     TRACKS_READER_VERSION,
@@ -380,11 +380,17 @@ async def test_a_long_list_is_sent_in_calls_of_at_most_512() -> None:
     assert len(got) == 1030
 
 
+REGION = {
+    'name': 'Ann', 'source': 'mwg', 'x': 0.25, 'y': 0.3, 'w': 0.1, 'h': 0.2,
+    'applied_w': 4000, 'applied_h': 3000,
+}  # fmt: skip
+
+
 @pytest.mark.asyncio
 async def test_capture_builds_the_stored_document() -> None:
     document = {
         'exif_status': 'ok',
-        'parser': 'capture@2',
+        'parser': PARSER_VERSION,
         'taken_local': '2024-07-14T18:03:27',
         'taken_utc': None,
         'offset_minutes': None,
@@ -414,6 +420,7 @@ async def test_capture_builds_the_stored_document() -> None:
         'title': 'A title',
         'caption': 'A caption',
         'keywords_read': ['cat', 'dog'],
+        'face_regions': [REGION],
     }
     got = await _client(
         _echo(lambda b: [{'key': k, 'capture': document} for k in b['keys']])
@@ -436,6 +443,7 @@ async def test_capture_builds_the_stored_document() -> None:
             title='A title',
             caption='A caption',
             keywords_read=('cat', 'dog'),
+            face_regions=[REGION],
         )
     ]
 
