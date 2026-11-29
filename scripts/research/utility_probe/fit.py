@@ -8,6 +8,7 @@ One script for every utility label (run RQ8 reuses it for ``whiteboard`` and ``s
     fit.py dry-run --rows rows.json --kind screenshot       # counts and missing files; no model, no GPU
     fit.py vectors --rows rows.json --out-dir D --device cuda:0   # image vectors per encoder (cached)
     fit.py phrases --kind screenshot --out-dir D --device cuda:0   # phrase vectors per encoder
+    fit.py phrases --meanings document,screenshot,whiteboard,receipt --out-dir D --device cuda:0   # RQ9's union
     fit.py fit --rows rows.json --vectors-dir D --kind screenshot --out-dir D2
 
 Method (registered in the note before any score was read): ``LogisticRegressionCV`` (L2, stratified 5-fold
@@ -604,6 +605,9 @@ def vector_path(directory: Path, model_key: str) -> Path:
     return directory / f'vectors_{model_key.replace("@", "_at_")}.npz'
 
 
+UNION_LABEL = 'union'
+
+
 def phrase_path(directory: Path, model_key: str, kind: str) -> Path:
     return directory / f'phrases_{kind}_{model_key.replace("@", "_at_")}.npz'
 
@@ -731,7 +735,25 @@ def _cmd_vectors(args: argparse.Namespace) -> int:
     return 0
 
 
+def union_phrases(meanings: Sequence[str], path: Path = DEFAULT_MEANINGS) -> list[str]:
+    """The shipped phrases of every named meaning, in order, each phrase once."""
+    return list(dict.fromkeys(p for m in meanings for p in shipped_meaning(m, path)['phrases']))
+
+
+def _cmd_union_phrases(args: argparse.Namespace) -> int:
+    """RQ9's input: one ``shipped`` array holding the phrases of all the named meanings, per encoder."""
+    phrases = union_phrases([m for m in args.meanings.split(',') if m])
+    for model in MODELS:
+        out = phrase_path(args.out_dir, model.key, UNION_LABEL)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(out, shipped=encode_phrases(model.key, phrases, args.device))
+        sys.stdout.write(f'{model.key}: {len(phrases)} phrases of {args.meanings} -> {out}\n')
+    return 0
+
+
 def _cmd_phrases(args: argparse.Namespace) -> int:
+    if args.meanings:
+        return _cmd_union_phrases(args)
     spec = KINDS[args.kind]
     shipped = list(shipped_meaning(spec.meaning)['phrases'])
     for model in MODELS:
@@ -821,6 +843,11 @@ def build_parser() -> argparse.ArgumentParser:
     common(p, rows=False)
     p.add_argument('--out-dir', type=Path, required=True)
     p.add_argument('--device', default='cuda')
+    p.add_argument(
+        '--meanings',
+        help=f"comma list: write the union of these shipped meanings' phrases as 'shipped' "
+        f"(phrases_{UNION_LABEL}_<model>.npz, RQ9's --phrases) instead of one kind's file",
+    )
     p.set_defaults(func=_cmd_phrases)
 
     p = sub.add_parser('fit', help='fit, cut, score every arm, write the report (CPU)')

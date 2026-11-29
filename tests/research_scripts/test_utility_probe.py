@@ -434,3 +434,34 @@ def test_the_fit_command_hands_its_floor_to_run_kind(tmp_path: Path, monkeypatch
 def test_the_default_path_helper_is_public_and_reads_the_pins():
     assert fit.default_path('oi_pin').name == 'utility_kinds_openimages.json'
     assert fit.default_path('rico_pin').name == 'utility_kinds_rico.json'
+
+
+def test_the_union_of_meanings_is_every_shipped_phrase_once_in_order():
+    union = fit.union_phrases(['document', 'screenshot', 'whiteboard', 'receipt'])
+    expect = [
+        p
+        for m in ('document', 'screenshot', 'whiteboard', 'receipt')
+        for p in fit.shipped_meaning(m)['phrases']
+    ]
+    assert union == list(dict.fromkeys(expect))
+    assert len(union) > len(fit.shipped_meaning('screenshot')['phrases'])
+
+
+def test_phrases_with_meanings_writes_the_union_as_shipped_per_encoder(tmp_path: Path, monkeypatch):
+    encoded: list[list[str]] = []
+
+    def stub(model_key, phrases, device):
+        encoded.append(list(phrases))
+        return np.ones((len(phrases), 2), np.float32)
+
+    monkeypatch.setattr(fit, 'encode_phrases', stub)
+    args = fit.build_parser().parse_args(
+        ['phrases', '--meanings', 'document,receipt', '--out-dir', str(tmp_path)]
+    )
+    assert args.func(args) == 0
+    union = fit.union_phrases(['document', 'receipt'])
+    assert encoded == [union] * len(fit.MODELS)
+    for model in fit.MODELS:
+        with np.load(fit.phrase_path(tmp_path, model.key, fit.UNION_LABEL)) as f:
+            assert list(f.files) == ['shipped']
+            assert f['shipped'].shape == (len(union), 2)
