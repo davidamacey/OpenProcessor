@@ -51,6 +51,18 @@ filter, better than the parser alone, within the model's catalogue memory budget
 * The strict right rate (the bar's) counts a refused reply as not right. The as-shown rate, reported beside it,
   counts a refused reply as the parser's chips alone, which is what the product shows with the served note.
 
+## Expected chips: readers and settlement
+
+Two independent Haiku readers each labelled all 200 questions from the reader brief below (neither had seen the
+parser or any model). They agreed on 97 of 100 tune questions and 96 of 100 held-out questions (7 disagreements of
+200, each a slip against the vocabulary or the brief's `not X` rule, none a different reading of the brief). The
+coordinator-side settlement checked each against the vocabulary and the brief: reader 2 was right on QT009 (the
+person "Ben"), QT036 (the key of Tokyo), QH008 (the album "Garden") and QH044 (the key of Rome and the make
+"Nikon"); reader 1 was right on QT028 (`not` the album "Japan trip": a `rule` chip), QH027 (the key of New York and
+"without dog" as a `rule` chip) and QH031 (`not` "Catalonia" as a `rule` chip). The two raw files per set and the
+reader brief are kept under `artifacts_local/research/ch10_RQ2/readers/`. The settled files are frozen at the
+commit that adds them, before any model was run.
+
 ## Results
 
 Pending GPU run. Nothing has been scored. Arm 0 on the tune set can be scored on the CPU without a model; it is
