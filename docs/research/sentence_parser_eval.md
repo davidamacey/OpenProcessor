@@ -128,6 +128,9 @@ lane L-Q2 to sentences is not raised by this run.
 average about 13). They carry no expected parse; RQ2 writes `questions_expected_*.jsonl` under the chip rules of
 INTERFACE sections 3 and 4. Some questions are short or hold a person the vocabulary lacks by design (a nickname,
 a misspelling, an unknown person), as the plan asked.
+Correction (29 Nov, before RQ2 wrote any expected parse): QH045 and QH057 named Zaha Hadid and Vera Rubin, whom
+the evaluation kit's public photo set cannot form into persons; they now name Tina Fey and Carrie Lam, two people the
+sentence sets already use. No scored result changed.
 
 ## Reproduce
 
