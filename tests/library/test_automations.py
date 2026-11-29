@@ -281,7 +281,7 @@ def _automation_routes() -> list[Any]:
     return [r for r in curation_router.routes if '/library/automations' in getattr(r, 'path', '')]
 
 
-def test_the_five_routes_exist_and_the_preview_writes_nothing() -> None:
+def test_the_six_routes_exist_and_the_preview_writes_nothing() -> None:
     routes = _automation_routes()
     found = {
         (method, route.path.removeprefix('/projects/{project}'))
@@ -294,7 +294,10 @@ def test_the_five_routes_exist_and_the_preview_writes_nothing() -> None:
         ('DELETE', '/library/automations/{rule_id}'),
         ('POST', '/library/automations/{rule_id}/preview'),
         ('GET', '/library/automations/{rule_id}/runs'),
+        ('POST', '/library/automations/{rule_id}/run'),
     }
+    run = next(r for r in routes if r.path.endswith('/run'))
+    assert run.status_code == 202
     preview = next(r for r in routes if r.path.endswith('/preview'))
     assert preview.openapi_extra == {'x-op-read-only': True}
 
@@ -316,6 +319,148 @@ def test_a_request_with_an_unknown_action_or_trigger_is_refused_by_the_wire() ->
         Automation.model_validate({**body, 'trigger': {'kind': 'on_a_whim'}})
     with pytest.raises(ValidationError):
         Automation.model_validate({**body, 'actions': []})
+
+
+# --- run now (audit F7) --------------------------------------------------------------------------
+
+
+class _Started:
+    def __init__(self) -> None:
+        self.job = type('Job', (), {'id': uuid.UUID(int=42)})()
+
+
+def _run_now(
+    monkeypatch: pytest.MonkeyPatch, doc: Any, start: Callable[..., Any]
+) -> list[dict[str, Any]]:
+    """Wire ``automations.start_run`` to a stored rule ``doc`` (``None``: none) and a job start ``start``;
+    the starts it asked for."""
+    from contextlib import asynccontextmanager
+
+    from src.services.library import automations
+
+    asked: list[dict[str, Any]] = []
+
+    @asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield None
+
+    async def previous(*_a: Any) -> tuple[Any, dict[str, Any]]:
+        return doc, {}
+
+    async def started(_s: Any, kind: str, project: uuid.UUID, **kw: Any) -> Any:
+        asked.append({'kind': kind, 'project': project, **kw})
+        return await start()
+
+    monkeypatch.setattr(automations, 'project_tx', tx)
+    monkeypatch.setattr(automations, '_previous', previous)
+    monkeypatch.setattr(automations, 'start_job', started, raising=False)
+    return asked
+
+
+def _doc(enabled: bool = True) -> Any:
+    return type(
+        'Doc', (), {'id': uuid.UUID(int=7), 'body': {'title': 'Receipts', 'enabled': enabled}}
+    )()
+
+
+@pytest.mark.asyncio
+async def test_run_now_starts_the_rule_through_the_one_run_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.library import automations
+
+    async def ok() -> _Started:
+        return _Started()
+
+    asked = _run_now(monkeypatch, _doc(), ok)
+    ref = await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+    assert asked == [
+        {
+            'kind': 'library_automation',
+            'project': PROJECT,
+            'params': {'rule_id': str(uuid.UUID(int=7))},
+            'requested_by': 'api',
+        }
+    ]
+    assert (ref.kind, ref.id) == ('library_automation', str(uuid.UUID(int=42)))
+    assert ref.kind_label
+    assert ref.label
+
+
+@pytest.mark.asyncio
+async def test_run_now_answers_a_run_in_flight_with_the_served_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.domain import automation_words as words
+    from src.services.jobs.service import rejection
+    from src.services.library import automations
+
+    async def busy() -> Any:
+        raise rejection(
+            409, 'job_busy', 'another library_automation job is already active', active_job_id='j1'
+        )
+
+    _run_now(monkeypatch, _doc(), busy)
+    with pytest.raises(RequestRejectedError) as refused:
+        await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+    assert refused.value.status_code == 409
+    assert refused.value.detail == {
+        'error': 'job_busy', 'message': words.RUN_BUSY, 'active_job_id': 'j1'
+    }  # fmt: skip
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('doc', 'status'), [(None, 404), (_doc(enabled=False), 422)])
+async def test_run_now_refuses_an_unknown_rule_and_a_rule_that_is_off(
+    monkeypatch: pytest.MonkeyPatch, doc: Any, status: int
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.services.library import automations
+
+    async def never() -> Any:
+        raise AssertionError('no job is started')
+
+    _run_now(monkeypatch, doc, never)
+    with pytest.raises(RequestRejectedError) as refused:
+        await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+    assert refused.value.status_code == status
+    with pytest.raises(RequestRejectedError) as garbage:
+        await automations.start_run(None, PROJECT, 'not-a-rule')  # type: ignore[arg-type]
+    assert garbage.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_run_started_for_one_rule_runs_that_rule_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield None
+
+    docs = [
+        type('Doc', (), {'id': uuid.UUID(int=i), 'body': {'enabled': True}})() for i in (1, 2, 3)
+    ]
+
+    async def listed(*_a: Any, **_k: Any) -> list[Any]:
+        return docs
+
+    ran: list[uuid.UUID] = []
+
+    async def run_rule(_p: Any, doc: Any, _c: Any) -> automation_run.RuleSummary:
+        ran.append(doc.id)
+        return automation_run.RuleSummary(str(doc.id))
+
+    monkeypatch.setattr(automation_run, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(automation_run, 'project_tx', tx)
+    monkeypatch.setattr(automation_run.config_repo, 'list_configs', listed)
+    monkeypatch.setattr(automation_run, '_run_rule', run_rule)
+    await automation_run.run_project(PROJECT, lambda: False, only=uuid.UUID(int=2))
+    assert ran == [uuid.UUID(int=2)]
+    await automation_run.run_project(PROJECT, lambda: False)
+    assert ran == [uuid.UUID(int=i) for i in (2, 1, 2, 3)]
 
 
 # --- the rules acting (database tier) ------------------------------------------------------------

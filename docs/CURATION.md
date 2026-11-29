@@ -1982,12 +1982,14 @@ There is no webhook and no code, and nothing happens that the rule does not say.
 - `GET /curation/projects/{project}/library/automations` lists the rules and, with every page, the triggers and actions with
   their words; `PUT .../automations/{rule_id}` saves a rule as its next revision (an id the library does not hold creates
   it); `DELETE` removes it; `POST .../automations/{rule_id}/preview` counts the photos the rule in the body would act on now
-  and writes nothing; `GET .../automations/{rule_id}/runs` lists what it did.
+  and writes nothing; `GET .../automations/{rule_id}/runs` lists what it did; `POST .../automations/{rule_id}/run` runs
+  the rule now (one run at a time per library: while one goes on the answer is 409 and says so).
 - A library holds at most 200 rules. A filter may not hold a search by meaning, and an action may not name the Favourites album.
 
 A job (`library_automation`, one at a time per library) starts every five minutes for a library with an enabled rule. For
-each rule it reads at most 10,000 photos after the rule's cursor: the photos in the order they were added, up to the first
-whose trigger stage is still open, so a settled prefix is never read again; for `person_confirmed`, the confirmed faces
+each rule it reads at most 10,000 photos after the rule's cursor: the photos in the order they were stored, only those
+whose storing has finished before every transaction still running (so a photo whose ingest commits late is not
+passed), up to the first whose trigger stage is still open, so a settled prefix is never read again; for `person_confirmed`, the confirmed faces
 after the cursor. A rule acts once on a photo, and never on a photo that is trashed, excluded from what the library
 makes, in the frozen test holdout, or one a person already decided the same thing for (a mark a person set, an album or
 keyword a person took the photo out of). The actions are written by the same code a person's own act uses, as one

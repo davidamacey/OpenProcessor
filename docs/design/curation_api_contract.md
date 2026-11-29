@@ -3403,6 +3403,12 @@ the library lacks or the Favourites album, 409 at 200 rules or for an id that be
 photos that match the filter, have reached the trigger, are not kept out of a created output, trashed, held out or decided
 by a person, and that at least one action has not acted on; capped at 10,000 and `n_photos_unknown` over 1.5 s.
 `GET {L}/automations/{rule_id}/runs` lists the `automation_run` operations of the rule (`op_id` goes to the library
-operations undo). The run is job `library_automation` (exclusive group `library_automation`), started by
-`op.periodic.library_automation` every five minutes (advisory class `LIBRARY_AUTOMATION_TICK` = 92, held only for the tick).
+operations undo). `POST {L}/automations/{rule_id}/run` starts the rule now and answers 202 `JobRefWire` (`kind`
+`library_automation`, its `id` is the job's); 404 `not_found` for a rule the library does not hold, 422 `validation_failed`
+for a rule that is off, 409 `job_busy` with a served `message` and `active_job_id` while a run of the library's rules
+goes on. The run is job `library_automation` (exclusive group `library_automation`, params `rule_id` for a run started
+by that route), started by `op.periodic.library_automation` every five minutes (advisory class `LIBRARY_AUTOMATION_TICK`
+= 92, held only for the tick). A rule's cursor is `(after_xid, after_key)`: the window walks photos (and, for
+`person_confirmed`, `face_confirmed` claims) by `(added_xid, key)` below `pg_snapshot_xmin(pg_current_snapshot())`, so
+a row whose transaction commits after a later one is not passed.
 

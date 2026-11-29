@@ -380,16 +380,18 @@ async def _run_rule(
     return summary
 
 
-async def run_project(project: uuid.UUID, cancelled: Callable[[], bool]) -> list[RuleSummary]:
-    """Every enabled rule of the library, one after the other; a rule that cannot run is reported and does not stop
-    the others."""
+async def run_project(
+    project: uuid.UUID, cancelled: Callable[[], bool], *, only: uuid.UUID | None = None
+) -> list[RuleSummary]:
+    """Every enabled rule of the library (or the rule ``only``, when a person started it), one after the other; a
+    rule that cannot run is reported and does not stop the others."""
     async with async_session_factory()() as session, project_tx(session, project):
         docs = await config_repo.list_configs(session, project_id=project, kind=KIND)
     out = []
     for doc in docs:
         if cancelled():
             break
-        if doc.body.get('enabled') is not True:
+        if doc.body.get('enabled') is not True or (only is not None and doc.id != only):
             continue
         try:
             out.append(await _run_rule(project, doc, cancelled))
@@ -400,9 +402,13 @@ async def run_project(project: uuid.UUID, cancelled: Callable[[], bool]) -> list
 
 
 async def run_automation_job(ctx: JobContext) -> dict[str, Any]:
-    """``library_automation``: run every enabled rule of the job's library once."""
+    """``library_automation``: run every enabled rule of the job's library once (the tick), or the one rule
+    ``params.rule_id`` names (a person's run now)."""
+    only = ctx.params.get('rule_id')
     async with bound_job_project(ctx) as project:
-        rules = await run_project(project, ctx.cancelled)
+        rules = await run_project(
+            project, ctx.cancelled, only=None if only is None else uuid.UUID(str(only))
+        )
     return {
         'rules': len(rules),
         'acted': sum(r.acted for r in rules),
