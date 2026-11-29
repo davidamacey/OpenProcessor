@@ -44,7 +44,7 @@ from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
 
-from src.db.queries.library_filter import LibraryScope
+from src.db.queries.library_filter import LibraryScope, filter_conjuncts
 from src.db.repos import (
     jobs,
     jobs_reaper,
@@ -1323,4 +1323,49 @@ def test_pl4_the_landmark_list_of_a_selective_filter_probes_photo_places_by_key(
     plan = _explain(conn, sql, {**built.params, 'place_limit': 201})
     assert 'ix_photo_state_favourite' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on photo_places' not in plan, plan
+
+
+@pytest.fixture
+def landmark_photos(library_planner):
+    """Every thousandth located photo of the library names one of 200 landmarks, as the place job leaves
+    it; the column is cleared again when the test ends, the library is shared by the module."""
+    conn, project = library_planner
+    conn.execute(
+        'UPDATE photo_places SET point_id = photo_key %% 200 + 1 '
+        'WHERE project_id = %(p)s AND photo_key %% 1000 = 0',
+        {'p': project},
+    )
+    analyse(conn, 'photo_places')
+    try:
+        yield conn, project
+    finally:
+        conn.execute(
+            'UPDATE photo_places SET point_id = NULL WHERE project_id = %(p)s', {'p': project}
+        )
+        analyse(conn, 'photo_places')
+
+
+def test_pl5_the_point_filter_and_the_point_list_read_photo_places_by_landmark(
+    landmark_photos,
+) -> None:
+    """Statement PL5 (lane L-PL), as the application role: the ``point`` place filter walks
+    ``ix_photo_places_point`` and so does the landmark list; neither scans ``photo_places``."""
+    from src.db.queries.item_filter.scope import Binder
+    from src.db.repos import library_place_reads
+
+    conn, project = landmark_photos
+    scope = LibraryScope(project_id=project, location_policy='store')
+    binder = Binder()
+    where = filter_conjuncts(LibraryFilterSpec(place=('point:42',)), scope, binder)
+    plan = _explain(
+        conn, 'SELECT s.photo_key FROM photo_state s WHERE ' + ' AND '.join(where), binder.params
+    )
+    assert 'ix_photo_places_point' in plan, plan
+    assert 'Seq Scan on photo_places' not in plan, plan
+
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+    sql = library_place_reads.places_sql('point', built.where, parent=None, after=False)
+    plan = _explain(conn, sql, {**built.params, 'place_limit': 201})
+    assert 'ix_photo_places_point' in plan, plan
     assert 'Seq Scan on photo_places' not in plan, plan

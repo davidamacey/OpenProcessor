@@ -72,6 +72,11 @@ INDEXES: tuple[str, ...] = (
     'CREATE INDEX ix_automation_runs_photo ON automation_runs (photo_key)',
     # PL1 (lane L-PL): the nearest landmark of a position, ORDER BY point(lon, lat) <-> :position
     'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat))',
+    # PL1 (lane L-PL): the ``point`` place filter and the landmark list, photos by their landmark
+    (
+        'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_id) '
+        'WHERE point_id IS NOT NULL'
+    ),
     # I1 (lane L-IM) reads by the primary key; these two serve the erasure of a photo and of a person
     (
         'CREATE INDEX ix_library_import_items_photo_key ON library_import_items (photo_key) '
