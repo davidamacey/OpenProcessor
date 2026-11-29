@@ -363,6 +363,7 @@ export function localFixture(over: Partial<VlmLocalStatus> = {}): VlmLocalStatus
     endpoint: 'local_vlm',
     served: {
       model: 'example/vision-7b',
+      model_label: 'Vision 7B',
       root: 'example/vision-7b',
       catalog_id: 'vision-7b',
       max_model_len: 32768,

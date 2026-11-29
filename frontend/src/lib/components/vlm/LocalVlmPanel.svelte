@@ -96,10 +96,7 @@
   {:else}
     <p class="text-meta text-fg-2" data-testid="local-vlm-served">
       Serving:
-      <code class="text-fg-1">{local.served?.model ?? '—'}</code>
-      {#if local.served?.catalog_id}
-        (catalog <code>{local.served.catalog_id}</code>)
-      {/if}
+      <span class="text-fg-1">{local.served?.model_label ?? '—'}</span>
       {#if local.gpu_total_gb != null}
         · GPU memory {local.gpu_total_gb} GB
       {/if}
@@ -156,6 +153,7 @@
         rows={catalog.entries}
         rowKey={(e) => e.id}
         label="Local models"
+        stack
         maxHeightClass="max-h-none"
       >
         {#snippet cell(e, col)}

@@ -60490,6 +60490,18 @@
             ],
             "title": "Model"
           },
+          "model_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model by name (`model` is the alias the server answers to): the catalog name, else the repo the server reports, else the service name while it has not been tested.",
+            "title": "Model Label"
+          },
           "root": {
             "anyOf": [
               {
@@ -60504,6 +60516,7 @@
         },
         "required": [
           "model",
+          "model_label",
           "root",
           "catalog_id",
           "max_model_len"

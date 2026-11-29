@@ -136,7 +136,8 @@ def test_an_endpoint_names_its_model_by_the_catalog_name_once_the_model_is_known
         rows = local_api.client.get(GLOBAL_VLM).json()['endpoints']
         return next(r['model_label'] for r in rows if r['name'] == 'env')
 
-    assert label() == 'local-vlm'
+    # never tested: the served alias is no model name
+    assert label() == 'Local VLM'
     qwen = catalog_entry('qwen3-vl-4b')
     assert qwen is not None
     _probe_env(local_api, root=qwen.hf_repo)

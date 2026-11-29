@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from harness.waits import expect_handled
@@ -277,6 +278,7 @@ def local(**over: Any) -> dict[str, Any]:
         'endpoint': 'local_vlm',
         'served': {
             'model': 'example/vision-7b',
+            'model_label': 'Vision 7B',
             'root': 'example/vision-7b',
             'catalog_id': 'vision-7b',
             'max_model_len': 32768,
@@ -725,6 +727,7 @@ def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, 
     state['local'] = local(
         served={
             'model': 'example/vision-30b',
+            'model_label': 'Vision 30B',
             'root': 'example/vision-30b',
             'catalog_id': 'vision-30b',
             'max_model_len': 32768,
@@ -798,3 +801,17 @@ def test_the_projects_an_endpoint_runs_in_are_one_labelled_sentence(stub, page, 
     expect(meta).to_contain_text('Active in projects: ')
     # a bare slug chip ("default", "core") said nothing about what it was
     expect(page.locator('code', has_text='core')).to_have_count(0)
+
+
+@pytest.mark.parametrize('width', [360, 768, 1440])
+def test_the_model_tables_stack_instead_of_clipping_in_a_narrow_pane(stub, page, app_url, width):
+    serve_registry(stub)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(f'{app_url}/p/default/settings/models')
+    expect(page.get_by_test_id('model-choices')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    for name in ('Model choices', 'Local models'):
+        table = page.get_by_role('table', name=name)
+        assert table.evaluate('el => getComputedStyle(el).display') == 'block', name
+    # a stacked table is never wider than its pane
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    expect(page.get_by_test_id('local-vlm-served')).to_contain_text('Serving: Vision 7B')

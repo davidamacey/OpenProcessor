@@ -239,6 +239,8 @@ export interface VlmCatalogLabels {
 
 export interface VlmLocalServed {
   model: string | null;
+  /** The model by name (`model` is the alias the server answers to). */
+  model_label: string | null;
   root: string | null;
   catalog_id: string | null;
   max_model_len: number | null;

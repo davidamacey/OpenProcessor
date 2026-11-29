@@ -275,6 +275,10 @@ class VlmCatalogEntry(BaseModel):
 
 class VlmLocalServed(BaseModel):
     model: str | None
+    model_label: str | None = Field(
+        description='The model by name (`model` is the alias the server answers to): the catalog '
+        'name, else the repo the server reports, else the service name while it has not been tested.'
+    )
     root: str | None
     catalog_id: str | None
     max_model_len: int | None
