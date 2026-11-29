@@ -66,7 +66,7 @@ def test_one_frozen_class_reads_as_one_class(stub, page, app_url):
         'min_test_per_class': 5,
     }
     _open(stub, page, app_url, holdout=holdout)
-    expect(page.get_by_text('5 test crops across 1 class.', exact=False)).to_be_visible()
+    expect(page.get_by_text('5 test objects across 1 class.', exact=False)).to_be_visible()
 
 
 def test_a_training_set_card_offers_no_button_that_does_nothing(stub, page, app_url):

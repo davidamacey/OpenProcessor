@@ -52,11 +52,10 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Region profiles">
-    {#snippet actions()}
-      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
-    {/snippet}
-  </PageHeader>
+  <PageHeader
+    title="Region profiles"
+    back={{ label: 'Settings', href: projectHref('/settings') }}
+  />
   <p class="text-body text-fg-2">
     A region profile says which part of an item to find (and whether to read text on it):
     which item classes to search, the detector and segmenter that propose boxes, and how
@@ -217,7 +216,7 @@
             Starting points. Clone one to get a profile you can edit and activate.
           </p>
           <ul class="space-y-1 text-body" data-testid="profile-templates">
-            {#each l.templates ?? [] as t, i (t.name + t.path)}
+            {#each l.templates ?? [] as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
                 <span class="font-medium text-fg-1" title={t.name}>
                   {t.display_name ?? humanizeId(t.name)}
@@ -227,7 +226,7 @@
                 </span>
                 <button
                   type="button"
-                  class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
+                  class="btn btn-sm"
                   aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
                 >

@@ -6,7 +6,9 @@
   validated < total, not a threshold: the backend serves no total floor.
 -->
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { formatCount } from '$lib/format/count';
+  import { projectHref } from '$lib/projectPaths';
 
   interface Props {
     validated: number;
@@ -29,15 +31,24 @@
     <span class="font-semibold tabular-nums" data-testid="validated-ratio-counts">
       {formatCount(validated)} of {formatCount(total)}
     </span>
-    crops are validated.
+    objects are validated.
     {#if none}
       Nothing is exportable yet: VLM and detector labels are suggestions until a human
       validates them.
     {:else if partial}
-      Only validated crops are exported; the rest are machine labels (VLM or detector
+      Only validated objects are exported; the rest are machine labels (VLM or detector
       suggestions) that no human has confirmed.
     {:else}
-      Every crop is validated.
+      Every object is validated.
+    {/if}
+    {#if partial}
+      <a
+        class="underline"
+        href={resolve(projectHref('/workspace'))}
+        data-testid="validated-ratio-check"
+      >
+        Check labels in the Workspace
+      </a>
     {/if}
   </p>
 </section>

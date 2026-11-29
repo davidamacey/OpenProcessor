@@ -10,9 +10,8 @@
     full?: (row: R) => string;
     title?: string;
     /**
-     * The column holds the row's own acts (buttons, a menu). A table with such a column stacks
-     * below `md`: each row becomes a block, each cell labelled by its column, so no act sits off
-     * the edge of a phone screen.
+     * The column holds only the row's own acts (buttons, a menu), so it needs no label of its
+     * own. A table with such a column stacks when its container is narrow (see `stack`).
      */
     acts?: boolean;
   }
@@ -24,13 +23,18 @@
    * headers (`aria-sort`, ascending then descending), and one `cell` snippet that renders each
    * body cell. Sorting is by the column's `value(row)`; filtering and what a row is are the
    * caller's. Every sortable header shows a sort cue (the arrow of the current sort, a
-   * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
-   * wide matrix never widens the page; below `md` the first column stays pinned while the rest
-   * scrolls, and a fade at the right edge says there is more (at any width: a tablet or a page with a
-   * sidebar holds a wide table too). A `numeric` column is right-aligned
-   * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
-   * below `md` instead (one block per row, cells labelled by their column, no height cap, so a
-   * phone scrolls the page and not a box inside it).
+   * neutral up-down mark on the others) and is a 24px target (44px on a touch screen). The
+   * frame scrolls both ways, so a wide matrix never widens the page; in a narrow container the
+   * first column stays pinned while the rest scrolls, and a fade with a chevron at the right
+   * edge says there is more. A `numeric` column is right-aligned with tabular figures so digits
+   * line up.
+   *
+   * It stacks when its own container is narrow, not when the window is (a library pane beside
+   * a sidebar is 544px wide at a 768px window): one block per row, every cell labelled by its
+   * column except an `acts` column, no height cap, so a phone scrolls the page and not a box
+   * inside it. A table stacks when a column is flagged `acts` or when `stack` is set (a table
+   * whose count cells are themselves the acts).
+   * https://tailwindcss.com/docs/responsive-design#container-queries
    *
    * `serverSort` hands the order to the caller (a list the server sorts): the rows render as
    * given, a header click calls `onSort` and `aria-sort` follows `applied`. Without it the table
@@ -57,6 +61,8 @@
     };
     /** A `data-testid` for each body row, for a test or a stub to find one row. */
     rowTestId?: (row: T) => string;
+    /** Stack in a narrow container even with no `acts` column. */
+    stack?: boolean;
   }
   let {
     columns,
@@ -68,6 +74,7 @@
     initialSort,
     serverSort,
     rowTestId,
+    stack = false,
   }: Props = $props();
 
   // The starting sort only; the user's clicks own it afterwards.
@@ -114,16 +121,18 @@
     return () => watch.disconnect();
   });
 
-  const stacked = $derived(columns.some((c) => c.acts));
-  const PINNED_HEAD = 'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-2';
+  const stacked = $derived(stack || columns.some((c) => c.acts));
+  const PINNED_HEAD =
+    '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-2';
   const PINNED_CELL =
-    'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-1 max-md:group-hover:bg-surface-2';
-  // Stacked below md: every table part is a block, the header is read out but not drawn (the
-  // sort buttons are a desktop act), and a cell prints its column label before its value.
-  const STACK_HEAD = 'max-md:sr-only';
-  const STACK_ROW = 'max-md:block max-md:py-1.5';
+    '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-1 @max-4xl:group-hover:bg-surface-2';
+  // Stacked in a narrow container: every table part is a block, the header is read out but not
+  // drawn (the sort buttons are a wide-screen act), and a cell prints its column label before
+  // its value.
+  const STACK_HEAD = '@max-4xl:sr-only';
+  const STACK_ROW = '@max-4xl:block @max-4xl:py-1.5';
   const STACK_CELL =
-    'max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:before:text-meta max-md:before:text-fg-2 max-md:before:content-[attr(data-label)]';
+    '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]';
 
   function toggle(col: Column<T>): void {
     if (serverSort) {
@@ -146,17 +155,17 @@
         : undefined;
 </script>
 
-<div class="relative min-w-0">
+<div class="@container relative min-w-0">
   <div
     bind:this={frame}
     class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
-      ? 'max-md:max-h-none'
+      ? '@max-4xl:max-h-none'
       : ''}"
     data-testid="data-table"
     onscroll={measure}
   >
     <table
-      class="w-full border-collapse text-body {stacked ? 'max-md:block' : ''}"
+      class="w-full border-collapse text-body {stacked ? '@max-4xl:block' : ''}"
       aria-label={label}
     >
       <thead
@@ -177,7 +186,7 @@
               {#if sortable(col)}
                 <button
                   type="button"
-                  class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1"
+                  class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1 touch:min-h-11"
                   onclick={() => toggle(col)}
                 >
                   {col.label}
@@ -197,7 +206,7 @@
           {/each}
         </tr>
       </thead>
-      <tbody class={stacked ? 'max-md:block' : ''}>
+      <tbody class={stacked ? '@max-4xl:block' : ''}>
         {#each sorted as row (rowKey(row))}
           <tr
             class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
@@ -225,9 +234,11 @@
   </div>
   {#if moreRight}
     <div
-      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1"
+      class="pointer-events-none absolute inset-y-px right-px flex w-12 items-center justify-end rounded-r-card bg-gradient-to-l from-surface-1 from-25% to-transparent pr-1 text-fg-2"
       aria-hidden="true"
       data-testid="data-table-fade"
-    ></div>
+    >
+      <Icon name="chevron-right" size={16} />
+    </div>
   {/if}
 </div>

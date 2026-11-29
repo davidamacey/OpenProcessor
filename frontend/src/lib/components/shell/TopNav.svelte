@@ -150,14 +150,14 @@
         {#if crumb.href}
           <a
             href={resolve(crumb.href as '/')}
-            class="inline-flex min-h-6 min-w-6 items-center truncate rounded-chip px-1.5 py-0.5 touch:min-h-11 hover:bg-surface-2 hover:text-fg-1 {k ===
+            class="inline-flex min-h-6 min-w-6 items-center rounded-chip px-1.5 py-0.5 touch:min-h-11 hover:bg-surface-2 hover:text-fg-1 {k ===
             shownCrumbs.length - 1
               ? 'shrink-0 text-fg-1'
-              : 'text-fg-2'}"
+              : 'min-w-0 text-fg-2'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
             title={crumb.label}
           >
-            {crumb.label}
+            <span class="block truncate">{crumb.label}</span>
           </a>
         {:else}
           <span

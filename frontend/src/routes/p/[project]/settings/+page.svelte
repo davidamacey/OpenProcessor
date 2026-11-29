@@ -120,8 +120,8 @@
     </div>
   {:else}
     <section class="surface flex flex-col gap-5 p-5">
-      <div class="flex items-center justify-between">
-        <h2 class="text-title font-semibold">Active defaults</h2>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 class="text-title font-semibold whitespace-nowrap">Active defaults</h2>
         {#if curationSettingsStore.settings.updated_at}
           <span
             class="text-meta text-fg-3"
@@ -153,7 +153,7 @@
               <span class="text-body text-fg-3">no options advertised</span>
             {:else}
               <select
-                class="select max-sm:w-full"
+                class="select w-72 max-w-full max-sm:w-full"
                 aria-label={copy.label}
                 value={selected ?? ''}
                 onchange={(e) =>
@@ -200,7 +200,7 @@
                   0 coverage — pinning this sorts by tie-break only
                 </span>
               {/if}
-              <div class="flex gap-2">
+              <div class="flex shrink-0 gap-2">
                 <Button
                   disabled={selected == null ||
                     selected === effective ||

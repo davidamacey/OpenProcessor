@@ -1,7 +1,7 @@
 <script lang="ts">
   /*
    * Pipeline dashboard route: the app's single home page. Top to bottom: the Next steps
-   * stepper (served, in loop order), four headline numbers, Labeled by source, the clustering card beside the
+   * stepper (served, in loop order), four headline numbers, Labelled by source, the clustering card beside the
    * Data quality card, the class balance, then "Pipeline details" and "Recent labels" as
    * collapsed disclosures. Refresh is the header action; the YOLO export lives on Model >
    * Export and VLM activation in Next steps and Settings.

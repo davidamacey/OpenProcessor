@@ -9,7 +9,9 @@
    * `disabledReason` says why a disabled button is disabled. A natively disabled button shows
    * no tooltip in every browser and cannot be focused, so with a reason the button is
    * `aria-disabled` instead (still focusable and hoverable), the press does nothing, and the
-   * reason is its tooltip and its accessible description.
+   * reason is its tooltip and its accessible description. A finger has no hover, so on a
+   * screen without one (`hover: none`) the reason is also drawn as a caption after the button
+   * (`.btn-reason` in app.css; UX rule 3.5).
    */
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -83,4 +85,6 @@
     <Icon name={icon} size={size === 'sm' ? 14 : 16} />
   {/if}
   {@render children?.()}
-</button>{#if explained}<span id={reasonId} class="sr-only">{disabledReason}</span>{/if}
+</button>{#if explained}<span id={reasonId} class="btn-reason">
+    {disabledReason}
+  </span>{/if}

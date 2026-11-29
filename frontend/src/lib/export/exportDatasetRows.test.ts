@@ -197,14 +197,14 @@ describe('E1/E2 (visual audit 2026-09-24): served trainable, classes with object
 describe('gapCellTitle', () => {
   it('names the served per-class minimum when known', () => {
     expect(gapCellTitle(8, 20)).toBe(
-      '8 more trainable crops needed to reach the per-class minimum of 20',
+      '8 more usable objects needed to reach the per-class minimum of 20',
     );
     expect(gapCellTitle(0, 20)).toBe('meets the per-class minimum of 20');
   });
 
   it('omits the number when the minimum was not served', () => {
     expect(gapCellTitle(3, null)).toBe(
-      '3 more trainable crops needed to reach the per-class minimum',
+      '3 more usable objects needed to reach the per-class minimum',
     );
   });
 });

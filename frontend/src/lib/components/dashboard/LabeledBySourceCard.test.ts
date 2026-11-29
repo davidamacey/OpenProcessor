@@ -13,7 +13,7 @@ describe('LabeledBySourceCard', () => {
     expect(el.querySelectorAll('li').length).toBe(stats.labeled.rows.length);
     expect(
       el.querySelector('[data-testid="labeled-not-ground-truth"]')?.textContent,
-    ).toContain('102 of 937 crops are validated');
+    ).toContain('102 of 937 objects are validated');
   });
 
   it('renders nothing until the stats arrive', () => {

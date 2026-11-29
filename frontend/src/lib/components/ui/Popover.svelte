@@ -25,6 +25,8 @@
     align?: 'start' | 'end';
     /** Panel box classes (width, padding). */
     panelClass?: string;
+    /** Classes for the anchor box; it is a block by default (`inline-block` keeps it in a line of text). */
+    rootClass?: string;
     open?: boolean;
   }
   let {
@@ -33,6 +35,7 @@
     label,
     align = 'start',
     panelClass = 'w-64 py-1',
+    rootClass = '',
     open = $bindable(false),
   }: Props = $props();
 
@@ -73,7 +76,7 @@
 
 <svelte:window onpointerdown={onWindowPointer} />
 
-<div class="relative shrink-0" bind:this={root}>
+<div class="relative shrink-0 {rootClass}" bind:this={root}>
   {@render trigger({
     open,
     toggle,
