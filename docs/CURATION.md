@@ -1670,7 +1670,7 @@ sentence and the same filter set by hand give the same list.
   or one advanced rule. A person a hide rule names, and a place, album or keyword no photo in view holds, is never a
   chip; a camera is a chip only while a photo of it is in view (not trashed, hidden or archived).
 - **Dates.** A year (1900 to the year of the library's day), a month (with or without a year), a season
-  (meteorological; in the southern hemisphere when the library's home place is south of the equator), "yesterday",
+  (meteorological; in the southern hemisphere when the library's home place is south of the equator: a town by its latitude, a region or a country by its country's capital, from `src/domain/country_hemisphere.py`), "yesterday",
   "last week", "last weekend", "last month", "last year", "3 weeks ago". Days are the library's own day (its time
   zone), never the clock of the host. Other phrases ("dec 25", "last tuesday") are read by `dateparser` and taken only
   when it is confident (a digit, a month or a relative word, no time of day, a span that does not start after the

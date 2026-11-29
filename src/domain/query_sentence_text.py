@@ -47,7 +47,6 @@ class Words:
     camera_needs_cue: frozenset[str]
     camera_cue_before: tuple[tuple[str, ...], ...]
     plural_suffixes: tuple[str, ...]
-    southern_countries: frozenset[str]
 
 
 @lru_cache(maxsize=8)
@@ -74,7 +73,6 @@ def load_words(language: str) -> Words:
         camera_needs_cue=frozenset(raw['camera_needs_cue']),
         camera_cue_before=tuple(tuple(p) for p in raw['camera_cue_before']),
         plural_suffixes=tuple(raw['plural_suffixes']),
-        southern_countries=frozenset(raw['southern_hemisphere_countries']),
     )
 
 

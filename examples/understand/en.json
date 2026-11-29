@@ -43,10 +43,5 @@
     ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"]
   ],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
-  "plural_suffixes": ["es", "s"],
-  "southern_hemisphere_countries": [
-    "AO", "AR", "AU", "BI", "BO", "BR", "BW", "CD", "CG", "CL", "EC", "FJ", "ID", "KE", "KM", "LS", "MG",
-    "MU", "MW", "MZ", "NA", "NR", "NZ", "PE", "PG", "PY", "RW", "SB", "SC", "SZ", "TL", "TO", "TV", "TZ",
-    "UY", "VU", "WS", "ZA", "ZM", "ZW"
-  ]
+  "plural_suffixes": ["es", "s"]
 }
