@@ -253,9 +253,14 @@ async def record_runs(
 # --- A2: the cursor -----------------------------------------------------------------------------
 
 READ_CURSOR_SQL = text(
-    'SELECT rule_revision, after_xid::text AS after_xid, after_key FROM automation_cursors '
+    'SELECT rule_revision, after_xid::text AS after_xid, after_key, '
+    'after_xid >= pg_snapshot_xmax(pg_current_snapshot()) AS ahead FROM automation_cursors '
     'WHERE rule_id = CAST(:rule AS uuid)'
 )
+"""``ahead``: the cursor names a transaction this cluster has not assigned yet. xid8 values are data, so a logical
+restore (pg_dump and pg_restore into a new cluster) keeps them while the new counter starts lower; pg_upgrade keeps
+the counter. ``pg_snapshot_xmax`` is the first id not yet assigned (PostgreSQL 18, 9.27.5), so no cursor this
+cluster wrote can reach it; reading it assigns no id, unlike ``pg_current_xact_id()``."""
 WRITE_CURSOR_SQL = text(
     'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
     'VALUES (CAST(:rule AS uuid), :project, :revision, CAST(:after_xid AS xid8), :after_key) '
@@ -265,10 +270,11 @@ WRITE_CURSOR_SQL = text(
 
 
 async def read_cursor(session: AsyncSession, rule: uuid.UUID, revision: int) -> Cursor:
-    """Where the rule's next run starts: its cursor, or :data:`START` when it has none or was saved again since
-    (a new revision reads from the start; "not acted on yet" keeps it from acting twice)."""
+    """Where the rule's next run starts: its cursor, or :data:`START` when it has none, was saved again since, or
+    is ahead of this cluster's transactions (a restore into a new cluster, where every new photo would sort below
+    it). Reading from the start is safe: "not acted on yet" keeps it from acting twice."""
     found = (await session.execute(READ_CURSOR_SQL, {'rule': str(rule)})).one_or_none()
-    if found is None or found.rule_revision != revision:
+    if found is None or found.rule_revision != revision or found.ahead:
         return START
     return int(found.after_xid), int(found.after_key)
 

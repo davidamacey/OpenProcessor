@@ -212,6 +212,35 @@ async def test_a_confirm_chunk_that_commits_after_a_later_confirm_is_still_read(
     assert (then.keys, then.next_after) == ([50, 60, 70], (301, 12))
 
 
+class _CursorRead:
+    """The answer of ``READ_CURSOR_SQL``: one stored cursor."""
+
+    def __init__(self, revision: int, xid: str, key: int, *, ahead: bool) -> None:
+        self.row = type(
+            'Row',
+            (),
+            {'rule_revision': revision, 'after_xid': xid, 'after_key': key, 'ahead': ahead},
+        )()
+
+    async def execute(self, *_a: Any) -> Any:
+        return self
+
+    def one_or_none(self) -> Any:
+        return self.row
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_ahead_of_this_clusters_transactions_restarts_the_window() -> None:
+    """A logical restore (pg_dump, pg_restore) into a new cluster keeps the stored xids while the new counter
+    starts lower: a saved cursor is then ahead of every transaction this cluster has assigned, and every new photo
+    would sort below it for ever. Such a cursor restarts the rule's window; "not acted on yet" keeps a photo from
+    being acted on twice."""
+    ahead = _CursorRead(1, '9000000', 500, ahead=True)
+    assert await repo.read_cursor(ahead, uuid.uuid4(), 1) == repo.START  # type: ignore[arg-type]
+    behind = _CursorRead(1, '900', 500, ahead=False)
+    assert await repo.read_cursor(behind, uuid.uuid4(), 1) == (900, 500)  # type: ignore[arg-type]
+
+
 class _Session:
     async def __aenter__(self) -> _Session:
         return self
@@ -839,6 +868,28 @@ def test_photos_stored_after_a_transaction_still_running_wait_until_it_ends(smal
         assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys)]
         assert not any(small.state(k)[0] for k in late)
         early.rollback()
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [3]
+    assert all(small.state(k)[0] for k in late)
+
+
+@db
+def test_a_cursor_restored_ahead_of_the_clusters_counter_restarts_and_acts_once(small: Any) -> None:
+    """A restore into a new cluster: the saved cursor is ahead of the counter, so the photos stored after it get
+    lower xids. The rule restarts its window, acts on the new photos and acts on none of the old ones again."""
+    from _library_gf_seed import library_photos
+
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys)]
+    import psycopg
+
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        conn.execute(
+            'UPDATE automation_cursors SET after_xid = '
+            '((pg_snapshot_xmax(pg_current_snapshot())::text::bigint + 1000000)::text)::xid8 '
+            'WHERE project_id = %s',
+            (small.project,),
+        )
+    late = asyncio.run(library_photos(small.project, 3))
     assert [r.acted for r in asyncio.run(_run(small.project))] == [3]
     assert all(small.state(k)[0] for k in late)
 
