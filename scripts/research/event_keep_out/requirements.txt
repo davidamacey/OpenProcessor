@@ -1,0 +1,9 @@
+# Run RQ11 (event keep-out). Install into a venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/ch10-rq11
+#   $SCRATCH/venvs/ch10-rq11/bin/pip install -r requirements-test.txt -r scripts/research/event_keep_out/requirements.txt
+# `read` imports the application (src/): the stack window runs it where the product's packages are installed.
+# `leak-prep` needs the exiftool program (Debian package libimage-exiftool-perl) for the capture times.
+scipy==1.18.1
+pillow==13.0.0
+pyexiftool==0.5.6
+httpx==0.29.0
