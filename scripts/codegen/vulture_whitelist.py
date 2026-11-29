@@ -235,7 +235,6 @@ _.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chap
 _.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane
 _.named_modules  # src/domain/outbound.py: the registry's module list, read by tests/domain/test_outbound_registry.py (vulture scans without tests)
 _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test looks for, read by tests/domain/test_outbound_registry.py
-_.UnderstandQuery  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q1 (chapter 10); entry removed by that lane
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane

@@ -1655,6 +1655,39 @@ erasure of the collection erases it.
 - The note is kept in the record only. An operation row holds the collection's id and whether the note was set or
   cleared, never the text; the text is in no model request, log line, job row, event payload, sidecar or export.
 
+## Search in a sentence
+
+A person types what they remember ("pizza in Italy 2019", "Anna at the beach last summer") and the search
+understands it by rules, without a model. `GET /curation/projects/{project}/library/search/understand` takes `q`
+(1 to 500 characters), `drop` and `pick` (each repeatable, at most 20) and answers `Understood`: the chips a person
+can see and remove, the `words` no chip took, the merged `filter` and, when nothing matched, `unsure` with a
+served `note`. The photos are the ordinary `GET .../library/search` with that `filter` and those `words`, so a
+sentence and the same filter set by hand give the same list.
+
+- **What a chip can be.** A person (a named, visible person with a photo), a place the library holds (a country,
+  a first-level region or a town), a date, a camera (a make such as "Canon" or "my Fuji", or a model such as
+  "iPhone 14"), an album, a keyword, an object class, a meaning of the library (it adds its words and no filter),
+  or one advanced rule. A person a hide rule names, and a place, album or keyword no photo in view holds, is never a
+  chip; a camera is a chip only while a photo of it is in view (not trashed, hidden or archived).
+- **Dates.** A year (1900 to the year of the library's day), a month (with or without a year), a season
+  (meteorological; in the southern hemisphere when the library's home place is south of the equator), "yesterday",
+  "last week", "last weekend", "last month", "last year", "3 weeks ago". Days are the library's own day (its time
+  zone), never the clock of the host. Other phrases ("dec 25", "last tuesday") are read by `dateparser` and taken only
+  when it is confident (a digit, a month or a relative word, no time of day, a span that does not start after the
+  library's day).
+- **Claims and ties.** Every run of one to four words is tried, longest first, over the first 60 words. A word is
+  taken once. When one run has several readings (a person and a town both called Paris) the first in the order date,
+  person, place, camera, album, keyword, class, meaning is the chip and the others are its `alternatives`; `pick=<chip_id>`
+  chooses one. A second date or album chip is an alternative of the first.
+- **Or, not, without.** "Anna or Ben" is one chip with `person_any`. "Italy or France" is two place chips. Any other
+  "or" ("cats or dogs"), and "not" or "without" before a chip, is one chip of kind `rule` whose filter is a
+  `library_rule/1` in `filter.rule`. A part with no rule field (an album, a meaning) is not joined: its words
+  stay words.
+- **Removing a chip.** `drop=<chip_id>` takes it out; its words go back into `words` and nothing else takes its place.
+- **Little words** ("in", "at", "photos of") stay with the chip they introduce and are never searched; the lists are
+  the language file `examples/understand/<language>.json`.
+- The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
+
 ## Things in a photo library
 
 A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The
