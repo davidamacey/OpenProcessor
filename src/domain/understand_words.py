@@ -6,3 +6,42 @@ languages append their own sentences; the frontend shows these as served and fix
 """
 
 from __future__ import annotations
+
+
+WORDS: dict[str, dict[str, object]] = {
+    'en': {
+        'unsure_note': (
+            'Nothing here matched a person, place or date, so the words were searched as typed.'
+        ),
+        'or': ' or ',
+        'rule_any': 'Advanced rule: {parts}',
+        'rule_none': 'Advanced rule: without {parts}',
+        'alternative': '{label} ({kind})',
+        'kinds': {
+            'person': 'person',
+            'place': 'place',
+            'date': 'date',
+            'camera': 'camera',
+            'album': 'album',
+            'keyword': 'keyword',
+            'class': 'object',
+            'meaning': 'meaning',
+            'rule': 'advanced rule',
+        },
+        'to': ' to ',
+        'months': [
+            'Jan',
+            'Feb',
+            'Mar',
+            'Apr',
+            'May',
+            'Jun',
+            'Jul',
+            'Aug',
+            'Sep',
+            'Oct',
+            'Nov',
+            'Dec',
+        ],
+    },
+}

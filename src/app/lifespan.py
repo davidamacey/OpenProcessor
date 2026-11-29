@@ -20,6 +20,7 @@ from src.config.direct_upload import check_direct_upload_config
 from src.core.dependencies import TritonClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
+from src.domain.query_sentence import warm_dates
 from src.utils.cpu_pool import shutdown_cpu_executor
 from src.utils.metrics_processes import forget_process
 
@@ -347,6 +348,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await _start_background_tasks()
     await _start_event_listener()
     _warm_pe_encoder(app)
+    await asyncio.to_thread(warm_dates)
     await _warm_routes(app)
 
     logger.info(

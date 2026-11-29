@@ -144,6 +144,14 @@ recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1
 
+# One typed sentence into chips (src/domain/query_sentence.py): dateparser reads the date phrases the own
+# rules do not cover (BSD-3-Clause, https://dateparser.readthedocs.io/en/latest/, search_dates and its
+# RELATIVE_BASE and PREFER_DATES_FROM settings). Its regex and tzdata pins are above; python-dateutil comes
+# with the other packages that need it.
+dateparser==1.5.1
+pytz==2026.6
+tzlocal==5.4.5
+
 # CalDAV accounts (src/services/library/calendar/caldav.py). 3.7.0a0 is the alpha of release 3.7.0 that the
 # project publishes WITHOUT the niquests dependency, the way its own page on HTTP libraries
 # (https://caldav.readthedocs.io/stable/http-libraries.html) says to pin in a virtual environment; sync calls

@@ -84,9 +84,7 @@ def test_taking_a_chip_out_searches_again_and_its_words_go_back(stub, page, app_
     page.get_by_role('button', name='Remove Italy').click()
     expect(page).to_have_url(re.compile(r'drop=place%3Acountry%3AIT'))
     expect(_chips(page)).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('understood-words')).to_have_text(
-        'Also searching for: pizza in Italy'
-    )
+    expect(page.get_by_test_id('understood-words')).to_have_text('Also searching for: pizza Italy')
     assert seen['understand'][-1]['drop'] == ['place:country:IT']
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 

@@ -7,8 +7,12 @@ sequential scan of a large table.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from _app_plan import app_explain, as_app
+
+from src.db.repos import library_vocabulary_reads as vocabulary
 
 
 pytestmark = pytest.mark.db
@@ -22,19 +26,21 @@ CAPTURE_ROWS = 500_000
 JOB_ROWS = 200_000
 JOBS_WITH_RESULT = 2_000
 
-# the statement as L-Q1 runs it (U4): a loose index scan over the library's (make, model) pairs
-CAMERA_PAIRS = (
-    'WITH RECURSIVE pairs AS ('
-    '(SELECT camera_make, camera_model FROM photo_capture '
-    'WHERE project_id = %(p)s AND camera_model IS NOT NULL ORDER BY camera_make, camera_model LIMIT 1) '
-    'UNION ALL '
-    'SELECT n.camera_make, n.camera_model FROM pairs, LATERAL ('
-    'SELECT camera_make, camera_model FROM photo_capture '
-    'WHERE project_id = %(p)s AND camera_model IS NOT NULL '
-    'AND (camera_make, camera_model) > (pairs.camera_make, pairs.camera_model) '
-    'ORDER BY camera_make, camera_model LIMIT 1) n) '
-    'SELECT camera_make, camera_model FROM pairs'
-)
+PEOPLE = 2_000
+ALBUMS = 200
+KEYWORDS = 600
+TOWNS = 500
+GEO_ROWS = 200_000
+GEO_BASE = 80_000_000
+CLASSES = 20_000
+NAMES = ['anna', 'person 7', 'summer in rome', 'beach', 'town 12', 'region 3', 'class_9']
+
+
+def _psycopg(statement: str) -> str:
+    """A repository statement (``:name`` binds) in the form the plan connection takes (``%(name)s``)."""
+    return re.sub(r'(?<![:\[]):([a-z_]+)\b', r'%(\1)s', statement)
+
+
 # the statement as L-J2 runs it (clear_short_lived_results), deployment-wide
 CLEAR_RESULTS = (
     'SELECT id FROM jobs WHERE kind = ANY(%(kinds)s) AND status = ANY(%(terminal)s) '
@@ -65,6 +71,48 @@ def seeded_conn(pg):
                 "'MAKE-' || (g %% 12), 'MODEL-' || (g %% 40) FROM generate_series(1, %(n)s) g",
                 {'p': owner, 'b': base, 'a': det, 's': 'ok', 'n': CAPTURE_ROWS // 2},
             )
+            conn.execute(
+                'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+                'SELECT %(b)s + g, %(p)s, 1, now() FROM generate_series(1, %(n)s) g',
+                {'p': owner, 'b': base, 'n': CAPTURE_ROWS // 2},
+            )
+            conn.execute(
+                'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, '
+                'country_code, admin1) SELECT %(b)s + g, %(p)s, %(a)s, %(geo)s + (g %% %(t)s), '
+                "CASE WHEN g %% 2 = 0 THEN 'IT' ELSE 'FR' END, 'R' || (g %% 20) "
+                'FROM generate_series(1, %(n)s) g',
+                {
+                    'p': owner,
+                    'b': base,
+                    'a': det,
+                    'geo': GEO_BASE,
+                    't': TOWNS,
+                    'n': CAPTURE_ROWS // 2,
+                },
+            )
+            conn.execute(
+                'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+                "SELECT %(p)s, g, 'class_' || g, 'class_' || g FROM generate_series(1, %(n)s) g",
+                {'p': owner, 'n': CLASSES},
+            )
+            for kind, count in (('person', PEOPLE), ('album', ALBUMS), ('keyword', KEYWORDS)):
+                conn.execute(
+                    'WITH e AS (INSERT INTO entities (project_id, kind, analyser_id) '
+                    'SELECT %(p)s, %(k)s, %(a)s FROM generate_series(1, %(n)s) RETURNING entity_key) '
+                    'INSERT INTO entity_state (entity_key, project_id, kind, name, path, state, '
+                    'member_count, revision, updated_at) SELECT entity_key, %(p)s, %(k)s, '
+                    "%(k)s || ' ' || entity_key, CASE WHEN %(k)s = 'keyword' THEN 'group/' || entity_key END, "
+                    "'active', 1 + entity_key %% 50, 1, now() FROM e",
+                    {'p': owner, 'k': kind, 'a': det, 'n': count},
+                )
+        conn.execute(
+            'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, '
+            "admin1_name, lat, lon, population, dataset_version) SELECT %(base)s + g, 'Town ' || g, "
+            "'Town ' || g, CASE WHEN g %% 2 = 0 THEN 'IT' ELSE 'FR' END, 'R' || (g %% 20), "
+            "'Region ' || (g %% 20), 40, 10, g, 'plan-test' FROM generate_series(1, %(n)s) g "
+            'ON CONFLICT DO NOTHING',
+            {'base': GEO_BASE, 'n': GEO_ROWS},
+        )
         conn.execute(
             'INSERT INTO jobs (kind, queue, status, max_queue_wait, requested_by, finished_at, result) '
             "SELECT 'kind-' || (g %% 8), 'jobs', 'completed', interval '1 hour', 'test', "
@@ -75,7 +123,10 @@ def seeded_conn(pg):
         conn.execute('RESET session_replication_role')
         conn.execute('VACUUM (ANALYZE) photo_capture')
         conn.execute('VACUUM (ANALYZE) jobs')
-        analyse(conn, 'photo_capture', 'jobs')
+        analyse(
+            conn, 'photo_capture', 'photo_state', 'photo_places', 'geo_places', 'entities',
+            'entity_state', 'project_classes', 'jobs',
+        )  # fmt: skip
         yield conn, project
 
 
@@ -84,11 +135,97 @@ def _plan(conn, statement, params, project):
     return '\n'.join(r[0] for r in rows.fetchall())
 
 
-def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_conn) -> None:
+def _explained(seeded_conn, statement: str, extra: dict, *, view=()) -> str:
     conn, project = seeded_conn
-    found = _plan(conn, CAMERA_PAIRS, {'p': project}, project)
+    return _plan(conn, _psycopg(statement), {'project': project, **extra}, project)
+
+
+def _no_scan_of(found: str, *tables: str) -> None:
+    for table in tables:
+        assert f'Seq Scan on {table}' not in found, found
+
+
+def test_u1_the_named_people_walk_the_people_list_index(seeded_conn) -> None:
+    found = _explained(
+        seeded_conn,
+        vocabulary.people_sql(()),
+        {'names': NAMES, 'exclude': [], 'n': vocabulary.NAME_LIMIT},
+    )
+    assert 'ix_entity_state_list' in found, found
+    _no_scan_of(found, 'entity_state')
+
+
+def test_u1_the_people_under_a_hide_rule_keep_the_index(seeded_conn) -> None:
+    found = _explained(
+        seeded_conn,
+        vocabulary.people_sql(('s.trashed_at IS NULL',)),
+        {'names': NAMES, 'exclude': [1], 'n': 40, 'owning': ['assigned', 'confirmed']},
+    )
+    assert 'ix_entity_state_list' in found, found
+    _no_scan_of(found, 'entity_state')
+
+
+def test_u2_the_towns_come_from_the_projects_places_to_the_town_table_by_key(seeded_conn) -> None:
+    found = _explained(seeded_conn, vocabulary.towns_sql(()), {'names': NAMES, 'n': 40})
+    assert 'ix_photo_places_filter' in found, found
+    assert 'pk_geo_places' in found, found
+    _no_scan_of(found, 'photo_places', 'geo_places')
+
+
+def test_u2_the_towns_under_a_hide_rule_read_the_photo_state_by_key(seeded_conn) -> None:
+    found = _explained(
+        seeded_conn, vocabulary.towns_sql(('s.trashed_at IS NULL',)), {'names': NAMES, 'n': 40}
+    )
+    assert 'pk_geo_places' in found, found
+    assert 'pk_photo_state' in found, found
+    _no_scan_of(found, 'geo_places', 'photo_state')
+
+
+def test_u3_the_regions_come_from_the_projects_places_to_the_town_table_by_key(seeded_conn) -> None:
+    found = _explained(seeded_conn, vocabulary.regions_sql(()), {'names': NAMES, 'n': 40})
+    assert 'ix_photo_places_filter' in found, found
+    assert 'pk_geo_places' in found, found
+    _no_scan_of(found, 'photo_places', 'geo_places')
+
+
+def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_conn) -> None:
+    found = _explained(seeded_conn, vocabulary._CAMERA_PAIRS.text, {'cap': 2_000})
     assert 'Index Only Scan using ix_photo_capture_camera on photo_capture' in found, found
-    assert 'Seq Scan on photo_capture' not in found, found
+    _no_scan_of(found, 'photo_capture')
+
+
+def test_u4b_the_pairs_in_view_probe_the_camera_index_and_the_photo_state_by_key(
+    seeded_conn,
+) -> None:
+    found = _explained(
+        seeded_conn,
+        vocabulary.cameras_in_view_sql(()),
+        {'makes': ['MAKE-1', 'MAKE-2'], 'models': ['MODEL-1', 'MODEL-2']},
+    )
+    assert 'ix_photo_capture_camera' in found, found
+    assert 'pk_photo_state' in found, found
+    _no_scan_of(found, 'photo_capture', 'photo_state')
+
+
+def test_u5_the_albums_and_the_keywords_walk_the_list_index(seeded_conn) -> None:
+    for statement in (vocabulary.albums_sql(()), vocabulary.keywords_sql(())):
+        found = _explained(seeded_conn, statement, {'names': NAMES, 'n': 40})
+        assert 'ix_entity_state_list' in found, found
+        _no_scan_of(found, 'entity_state')
+
+
+def test_u6_the_classes_are_read_by_their_project_key(seeded_conn) -> None:
+    found = _explained(
+        seeded_conn, vocabulary._CLASSES.text, {'names': NAMES, 'hidden': [], 'n': 40}
+    )
+    assert 'pk_project_classes' in found, found
+    _no_scan_of(found, 'project_classes')
+
+
+def test_h1_the_home_latitude_is_read_by_the_towns_key(seeded_conn) -> None:
+    conn, project = seeded_conn
+    found = _plan(conn, _psycopg(vocabulary._HOME_LATITUDE.text), {'id': GEO_BASE + 5}, project)
+    assert 'pk_geo_places' in found, found
 
 
 def test_j2_the_clear_of_short_lived_results_reads_the_result_age_index(seeded_conn) -> None:

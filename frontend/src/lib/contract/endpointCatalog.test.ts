@@ -639,7 +639,6 @@ const FRONT_ROUTES = new Set<string>(
 const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
   { route: 'POST /library/photos/*/lookup', lane: 'L-J2', chapter: 10 },
   { route: 'GET /library/photos/*/lookup/*', lane: 'L-J2', chapter: 10 },
-  { route: 'GET /library/search/understand', lane: 'L-Q1', chapter: 10 },
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
 ];

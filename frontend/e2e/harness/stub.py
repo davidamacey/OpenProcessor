@@ -74,6 +74,9 @@ DOCS_RESOURCE_LINKS = [
 ]
 
 
+UNDERSTOOD_NOTHING_NOTE = (
+    'Nothing here matched a person, place or date, so the words were searched as typed.'
+)
 ADEQUACY_WORDS = {'block': 'Too few', 'warn': 'Borderline', 'ok': 'Enough'}
 
 
@@ -453,8 +456,9 @@ class Stub:
         )
         self.on('GET', r'/library/storage_tree$', library_model('StorageTree', enabled=False))
 
-        # The search page reads what a sentence means on every search; by default a sentence is
-        # plain words (no chips, no note). A test that checks chips registers its own.
+        # The search page reads what a sentence means on every search. By default nothing in it is
+        # understood, as the route answers a sentence that names nothing of the library: `unsure`, the
+        # sentence as typed and the served note. A test that checks chips registers its own.
         self.on('GET', r'/library/search/understand$', self._plain_sentence)
 
         page.route(f'**{api_prefix}/**', self._dispatch)
@@ -466,7 +470,13 @@ class Stub:
     def _plain_sentence(request: Any, _match: re.Match[str]) -> HandlerResult:
         q = parse_qs(urlparse(request.url).query).get('q', [''])[0]
         return library_model(
-            'Understood', sentence=q, chips=[], words=q, filter={}, unsure=False, note=None
+            'Understood',
+            sentence=q,
+            chips=[],
+            words=q.strip() or None,
+            filter={},
+            unsure=True,
+            note=UNDERSTOOD_NOTHING_NOTE,
         )
 
     @staticmethod

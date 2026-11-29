@@ -8107,6 +8107,32 @@
         "title": "CaptureWire",
         "type": "object"
       },
+      "ChipAlternative": {
+        "additionalProperties": false,
+        "description": "Another reading of the same words (a person \"Paris\" and the city); chosen with `pick`.",
+        "examples": [
+          {
+            "chip_id": "person:9a3f6e21-4c7d-4b58-8e10-2d5a7c9e1f64",
+            "label": "Paris (person)"
+          }
+        ],
+        "properties": {
+          "chip_id": {
+            "title": "Chip Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chip_id",
+          "label"
+        ],
+        "title": "ChipAlternative",
+        "type": "object"
+      },
       "ClassCount": {
         "properties": {
           "class_name": {
@@ -46045,6 +46071,138 @@
         "title": "QuarantineRestoreRequest",
         "type": "object"
       },
+      "QueryChip": {
+        "additionalProperties": false,
+        "description": "One piece of a sentence the parser understood, shown as a chip the person can remove.",
+        "examples": [
+          {
+            "alternatives": [],
+            "chip_id": "place:country:IT",
+            "filter": {
+              "place": [
+                "country:IT"
+              ]
+            },
+            "kind": "place",
+            "label": "Italy",
+            "source": "parser",
+            "typed": "in Italy"
+          },
+          {
+            "alternatives": [],
+            "chip_id": "date:2019-01-01..2019-12-31",
+            "filter": {
+              "taken_from": "2019-01-01",
+              "taken_to": "2019-12-31"
+            },
+            "kind": "date",
+            "label": "2019",
+            "source": "parser",
+            "typed": "2019"
+          },
+          {
+            "alternatives": [],
+            "chip_id": "meaning:4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "filter": {},
+            "kind": "meaning",
+            "label": "Sunset",
+            "source": "parser",
+            "typed": "sunset"
+          },
+          {
+            "alternatives": [],
+            "chip_id": "rule:d7c152451df0",
+            "filter": {
+              "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
+            },
+            "kind": "rule",
+            "label": "Advanced rule: Objects: cat or dog",
+            "source": "parser",
+            "typed": "cats or dogs"
+          },
+          {
+            "alternatives": [
+              {
+                "chip_id": "person:9a3f6e21-4c7d-4b58-8e10-2d5a7c9e1f64",
+                "label": "Paris (person)"
+              }
+            ],
+            "chip_id": "place:locality:2988507",
+            "filter": {
+              "place": [
+                "locality:2988507"
+              ]
+            },
+            "kind": "place",
+            "label": "Paris",
+            "source": "parser",
+            "typed": "Paris"
+          }
+        ],
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/ChipAlternative"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "chip_id": {
+            "description": "`<kind>:<value>`, stable for the same sentence and library.",
+            "title": "Chip Id",
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/LibraryFilter",
+            "description": "The chip's own terms: empty for `meaning`; only `rule` set for a `rule` chip."
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "place",
+              "date",
+              "camera",
+              "album",
+              "keyword",
+              "class",
+              "meaning",
+              "rule",
+              "pet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words in the library language.",
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "parser",
+              "model"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "typed": {
+            "description": "The words of the sentence this chip came from.",
+            "title": "Typed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chip_id",
+          "kind",
+          "label",
+          "typed",
+          "filter",
+          "source",
+          "alternatives"
+        ],
+        "title": "QueryChip",
+        "type": "object"
+      },
       "QueueStage": {
         "additionalProperties": false,
         "description": "A library stage that can run again, and the job kind it starts.",
@@ -63999,6 +64157,128 @@
           "refit"
         ],
         "title": "UmapRebuildResponse",
+        "type": "object"
+      },
+      "Understood": {
+        "additionalProperties": false,
+        "description": "A sentence split into chips, the words left over and the merged filter of the chips.",
+        "examples": [
+          {
+            "chips": [
+              {
+                "alternatives": [],
+                "chip_id": "place:country:IT",
+                "filter": {
+                  "place": [
+                    "country:IT"
+                  ]
+                },
+                "kind": "place",
+                "label": "Italy",
+                "source": "parser",
+                "typed": "in Italy"
+              },
+              {
+                "alternatives": [],
+                "chip_id": "date:2019-01-01..2019-12-31",
+                "filter": {
+                  "taken_from": "2019-01-01",
+                  "taken_to": "2019-12-31"
+                },
+                "kind": "date",
+                "label": "2019",
+                "source": "parser",
+                "typed": "2019"
+              }
+            ],
+            "filter": {
+              "place": [
+                "country:IT"
+              ],
+              "taken_from": "2019-01-01",
+              "taken_to": "2019-12-31"
+            },
+            "sentence": "pizza in Italy 2019",
+            "unsure": false,
+            "words": "pizza"
+          },
+          {
+            "chips": [
+              {
+                "alternatives": [],
+                "chip_id": "rule:d7c152451df0",
+                "filter": {
+                  "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
+                },
+                "kind": "rule",
+                "label": "Advanced rule: Objects: cat or dog",
+                "source": "parser",
+                "typed": "cats or dogs"
+              }
+            ],
+            "filter": {
+              "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
+            },
+            "sentence": "cats or dogs",
+            "unsure": false
+          }
+        ],
+        "properties": {
+          "chips": {
+            "items": {
+              "$ref": "#/components/schemas/QueryChip"
+            },
+            "title": "Chips",
+            "type": "array"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/LibraryFilter",
+            "description": "The chips' terms merged; pass it to the search."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A served sentence, or null.",
+            "title": "Note"
+          },
+          "sentence": {
+            "description": "The sentence as typed.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "Nothing was matched: the sentence is searched as typed.",
+            "title": "Unsure",
+            "type": "boolean"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words no chip took: the `q` of the search.",
+            "title": "Words"
+          }
+        },
+        "required": [
+          "sentence",
+          "chips",
+          "words",
+          "filter",
+          "unsure",
+          "note"
+        ],
+        "title": "Understood",
         "type": "object"
       },
       "UnknownDetectorNamesDetail": {
@@ -99739,6 +100019,95 @@
           }
         },
         "summary": "Get Search Suggest",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/search/understand": {
+      "get": {
+        "description": "A typed sentence as the chips it names (people, places, dates, cameras, albums, keywords,\nobjects, meanings) and the words left for the search; `drop` removes chips (their words return),\n`pick` chooses an alternative. The photos are `GET .../library/search` with the served filter and\nwords.",
+        "operationId": "get_library_understand_curation_projects__project__library_search_understand_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chips taken away: their typed words go back into the search words.",
+            "in": "query",
+            "name": "drop",
+            "required": false,
+            "schema": {
+              "description": "Chips taken away: their typed words go back into the search words.",
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "title": "Drop",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Alternatives chosen in place of a chip first read.",
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "description": "Alternatives chosen in place of a chip first read.",
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "title": "Pick",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Understood"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Understand",
         "tags": [
           "Curation",
           "Library search"

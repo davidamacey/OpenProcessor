@@ -2986,6 +2986,11 @@ reached and the total is `total_capped` when a list stopped at that bound. A `sc
 photo only the words found. With neither `q` nor `example_image_id` the answer is an empty page (the filter is still checked).
 `GET {L}/search/suggest` (`SuggestQuery`) answers `SearchSuggest`: places the library holds, keywords, albums, classes and the
 typed words as a `text` item, each with the filter to apply; people are a slot of lane L-P2.
+`GET {L}/search/understand` (`UnderstandQuery`: `q` of 1 to 500 characters, `drop` and `pick`, each at most 20 chip ids) answers
+`Understood`: `chips` (`QueryChip`: `chip_id`, `kind`, a served `label`, the words as `typed`, its own `filter`, `source`,
+`alternatives`), the leftover `words`, the merged `filter` (person, class and keyword are all-of; place and camera any-of;
+a date or an album one value; rule chips ANDed), `unsure` and a served `note`. Rules and reads only: no model, no job. The
+photos are `GET {L}/search` with the served `filter` and `words`. See [Search in a sentence](../CURATION.md#search-in-a-sentence).
 
 ### Library map (lane L-A6)
 

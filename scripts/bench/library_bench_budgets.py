@@ -89,6 +89,16 @@ BUDGETS: Final = (
         needs=('word', 'since'),
     ),
     Budget(
+        'understand', '{L}/search/understand (the towns the sentence names: its widest read)', 100, 250,
+        'WITH held AS (SELECT pp.geonames_id, count(*) AS n FROM photo_places pp '
+        'WHERE pp.project_id = :p AND pp.geonames_id IS NOT NULL GROUP BY pp.geonames_id) '
+        'SELECT g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin1_name, held.n '
+        'FROM held JOIN geo_places g ON g.geonames_id = held.geonames_id '
+        "WHERE btrim(regexp_replace(lower(public.unaccent(g.name)), '[^[:alnum:]]+', ' ', 'g')) "
+        '= ANY(ARRAY[CAST(:word AS text)]) ORDER BY held.n DESC, g.geonames_id LIMIT 40',
+        needs=('word',),
+    ),
+    Budget(
         'smart_album_preview', '{L}/smart_albums/preview', 300, 800,
         'SELECT count(*) AS n FROM photo_state WHERE project_id = :p AND favourite AND taken_local >= :since',
         needs=('since',),

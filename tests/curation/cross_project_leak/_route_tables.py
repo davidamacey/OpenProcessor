@@ -578,6 +578,7 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     # lane L-A6: the library map and search suggestions
     ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
+    ('GET', '/library/search/understand'): lambda _p: {'params': {'q': 'photos in lisbon 2019'}},
     # the memory's own hand adds: the fifth photo of the world is processed and not yet in it
     ('POST', '/library/memories/{memory_id}/photos'): lambda p: {
         'json': {'image_ids': [p['new_stack_image_id']]}
