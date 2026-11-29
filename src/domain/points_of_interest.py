@@ -1,0 +1,143 @@
+"""The points-of-interest data set: what the loader accepts and the words the product serves for it.
+
+Decision of research note RN9a (``docs/research/offline_points_of_interest.md``): Overture Maps places,
+landmark classes only, ``confidence`` 0.5 or more, not permanently closed, released as one file a person
+chooses to download. The file is built outside the app (a maintainer step), so every rule it must obey is
+checked again here: a file whose licence line is not one of the three permissive licences, whose version is
+not an Overture release or whose rows name a class outside the landmark list is refused before anything is
+written.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Final
+
+
+NAME: Final = 'Places of interest'
+CANDIDATES: Final = 8
+"""The nearest points by the index's planar order that are re-ordered by great-circle distance."""
+
+ACCEPTED_LICENCES: Final = frozenset({'CDLA-Permissive-2.0', 'Apache-2.0', 'CC0-1.0'})
+"""The licences of the Overture places sources RN9a measured (no ODbL, so no share-alike)."""
+SOURCE_NAME: Final = 'Overture Maps Foundation'
+VERSION_PREFIX: Final = 'overture-'
+VERSION_RE: Final = re.compile(
+    r'^overture-(?P<release>\d{4}-\d{2}-\d{2}\.\d{1,3})(?::(?P<countries>[A-Z]{2}(?:,[A-Z]{2})*))?$'
+)
+COUNTRY_RE: Final = re.compile(r'^[A-Z]{2}$')
+MAX_ROWS: Final = 6_000_000
+"""RN9a counted 4,417,512 landmark rows in release 2026-11-18.0; a file far above that is not this file."""
+MAX_UNPACKED_BYTES: Final = 1 << 30
+MAX_NAME_CHARS: Final = 300
+CSV_COLUMNS: Final = ('name', 'kind', 'lat', 'lon', 'country')
+
+LANDMARK_KINDS: Final = frozenset(
+    {
+        'historic_site', 'park', 'national_park', 'beach', 'monument', 'mountain', 'lake',
+        'waterfall', 'bridge', 'botanical_garden', 'zoo', 'aquarium', 'amusement_park',
+        'public_plaza', 'train_station', 'metro_station', 'airport', 'stadium_arena',
+        'soccer_stadium', 'island', 'pier', 'marina', 'nature_reserve', 'hiking_trail',
+        'art_gallery', 'theatre_venue', 'castle', 'lighthouse', 'observation_deck',
+        'landmark_and_historical_building',
+    }
+)  # fmt: skip
+LANDMARK_SUFFIXES: Final = ('museum', 'place_of_worship')
+"""RN9a, finding 3: the listed classes plus every class ending in one of these."""
+
+
+def is_landmark(kind: str) -> bool:
+    return kind in LANDMARK_KINDS or kind.endswith(LANDMARK_SUFFIXES)
+
+
+def version_of(release: str, countries: tuple[str, ...] | None) -> str:
+    """``overture-<release>``, with the sorted country subset after a colon."""
+    base = f'{VERSION_PREFIX}{release}'
+    return base if not countries else f'{base}:{",".join(sorted(set(countries)))}'
+
+
+def release_of(version: str) -> str:
+    """The release a ``dataset_version`` names; raises ``ValueError`` for anything else."""
+    found = VERSION_RE.match(version)
+    if found is None:
+        msg = f'{version!r} is not an Overture places version (overture-YYYY-MM-DD.N[:CC,..])'
+        raise ValueError(msg)
+    return found.group('release')
+
+
+def countries_of(version: str) -> tuple[str, ...] | None:
+    """The country subset a version names, ``None`` for the whole world."""
+    release_of(version)
+    found = VERSION_RE.match(version)
+    assert found is not None  # release_of checked it
+    subset = found.group('countries')
+    return tuple(subset.split(',')) if subset else None
+
+
+def analysed_version(towns: str, points: str | None) -> str:
+    """The version the place job's analyser carries: the towns' version, and the points' when loaded, so a new
+    data set of either reopens every located photo."""
+    return towns if points is None else f'{towns}+{points}'
+
+
+class PointsDataError(ValueError):
+    """A data set file or manifest that is not what the note adopted."""
+
+
+@dataclass(frozen=True)
+class Manifest:
+    dataset_version: str
+    release: str
+    countries: tuple[str, ...] | None
+    rows: int
+    data_file: str
+    sha256: str
+    notice_file: str
+    licences: tuple[str, ...]
+    files: Mapping[str, Mapping[str, Any]]
+
+
+def parse_manifest(raw: Mapping[str, Any]) -> Manifest:
+    """The manifest of a delivered data set; anything the note did not adopt raises :class:`PointsDataError`:
+    another source, a licence outside :data:`ACCEPTED_LICENCES` (ODbL is share-alike), a version that is not
+    an Overture release, no data file or no notice file (Apache 2.0 asks for Foursquare's NOTICE to travel
+    with the data)."""
+    if raw.get('source') != SOURCE_NAME or raw.get('theme') != 'places':
+        raise PointsDataError(f'the data set is not {SOURCE_NAME} places: {raw.get("source")!r}')
+    licences = raw.get('licences')
+    if (
+        not isinstance(licences, list)
+        or not licences
+        or not all(isinstance(x, str) and x in ACCEPTED_LICENCES for x in licences)
+    ):
+        raise PointsDataError(
+            f'the licences {licences!r} are not all among {sorted(ACCEPTED_LICENCES)}: refused'
+        )
+    version = str(raw.get('dataset_version', ''))
+    try:
+        release = release_of(version)
+        subset = countries_of(version)
+    except ValueError as exc:
+        raise PointsDataError(str(exc)) from exc
+    rows, data_file, notice = raw.get('rows'), raw.get('data_file'), raw.get('notice_file')
+    files = raw.get('files')
+    if not isinstance(rows, int) or isinstance(rows, bool) or not 0 < rows <= MAX_ROWS:
+        raise PointsDataError(f'rows {rows!r} is not a count up to {MAX_ROWS}')
+    if not isinstance(files, dict) or data_file not in files or notice not in files:
+        raise PointsDataError('the manifest names no data file or no notice file')
+    sha = files[data_file].get('sha256')
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+        raise PointsDataError('the data file has no SHA-256 in the manifest')
+    return Manifest(
+        version,
+        release,
+        subset,
+        rows,
+        str(data_file),
+        sha,
+        str(notice),
+        tuple(sorted(set(licences))),
+        files,
+    )
