@@ -39,6 +39,9 @@ jxl-oxide = { version = "=0.12.6", default-features = false }
 # dynamically so a user can replace it; ATTRIBUTION.md). `v1_17` is the lowest libheif the code
 # needs; the image carries 1.23.x and a development host may carry 1.17.
 libheif-rs = { version = "=3.0.0", default-features = false, features = ["v1_17"] }
+# Reads the size of an embedded `data:` raster from its header before resvg decodes it (`host/svg.rs`);
+# already in the lock through `usvg` (MIT).
+imagesize = "=0.15.0"
 memchr = "=2.8.3"
 # the SVD, determinant, rank and inverse of the face alignment (plan 17 section 3)
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
