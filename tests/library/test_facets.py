@@ -77,6 +77,7 @@ def test_each_statement_groups_one_field_most_photos_first() -> None:
         sql = facet_sql(field, where, limit_param='lim')
         assert sql.endswith('GROUP BY 1, 2 ORDER BY n DESC, value LIMIT :lim'), sql
         assert 'FROM photo_state s' in sql
+        assert 'count(*) OVER () AS total' in sql
 
 
 @pytest.mark.asyncio
@@ -90,7 +91,7 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
     async def execute(statement: Any, params: Any) -> Any:
         statements.append((str(statement), params))
         result = MagicMock()
-        result.all.return_value = [('2021', '2021', 3)]
+        result.all.return_value = [('2021', '2021', 3, 7)]
         return result
 
     session.execute = execute
@@ -102,6 +103,7 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
         session, PROJECT, FacetsQuery(fields=['year', 'camera_model', 'year'], limit=5)
     )
     assert list(answer.fields) == ['year', 'camera_model']
+    assert answer.totals == {'year': 7, 'camera_model': 7}
     assert len(statements) == 2
     assert all(p['facet_lim'] == 5 for _s, p in statements)
     monkeypatch.setattr(
@@ -143,3 +145,4 @@ async def test_facet_counts_follow_the_filter(pg: Any, bound_async_engine: Any) 
         )
     top = max(expected, key=lambda y: (expected[y], -int(y)))
     assert [(v.value, v.count) for v in answer.fields['year']] == [(top, expected[top])]
+    assert answer.totals['year'] == len(expected)

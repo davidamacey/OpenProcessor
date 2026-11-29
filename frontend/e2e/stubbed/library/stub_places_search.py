@@ -419,7 +419,8 @@ def serve_search(
             'fields': {
                 field: [{'value': v, 'label': label, 'count': n} for v, label, n in rows]
                 for field, rows in FACETS.items()
-            }
+            },
+            'totals': {field: len(rows) for field, rows in FACETS.items()},
         }
 
     stub.on('GET', r'/library/search$', search)

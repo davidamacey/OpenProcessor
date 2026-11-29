@@ -1,7 +1,8 @@
 """Facets: how many photos each value of a field would leave in the list the filter keeps.
 
 ``GET {L}/facets`` runs one grouped statement per asked field over the photos :func:`query.build`
-keeps, most photos first and ties by value, at most ``limit`` values per field. Each family names
+keeps, most photos first and ties by value, at most ``limit`` values per field, and says how many
+values the field has in all (``totals``), so a screen can offer the rest. Each family names
 the facets it serves (``FacetSpec``); a facet whose family has not landed refuses with
 ``FilterNotMovedError`` (400). A value is the one the filter field takes, so the screen toggles it
 into the filter as it is; the facet name equals the rule field name.
@@ -49,6 +50,7 @@ async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -
     refuse_pending_facets(asked)
     f = timeline.filter_of(q)
     out: dict[FacetField, list[FacetValue]] = {}
+    totals: dict[FacetField, int] = {}
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
         built = query.build(scope, query.ListSpec(f))
@@ -58,9 +60,10 @@ async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -
             rows = (await session.execute(text(sql), params)).all()
             out[field] = [
                 FacetValue(value=str(v), label=_NAMED.get(field, str)(str(lb)), count=int(n))
-                for v, lb, n in rows
+                for v, lb, n, _total in rows
             ]
-    return Facets(fields=out)
+            totals[field] = int(rows[0][3]) if rows else 0
+    return Facets(fields=out, totals=totals)
 
 
 __all__ = ['facets']

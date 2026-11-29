@@ -5,6 +5,7 @@ import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
 const served = (n: number): Facets => ({
   fields: { class_name: [{ value: 'tree', label: 'tree', count: n }] },
+  totals: { class_name: 1 },
 });
 
 describe('the facets store', () => {

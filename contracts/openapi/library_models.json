@@ -5523,6 +5523,9 @@
                   "value": "car"
                 }
               ]
+            },
+            "totals": {
+              "class_name": 87
             }
           }
         ],
@@ -5547,10 +5550,30 @@
             },
             "title": "Fields",
             "type": "object"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many values each field has in all, before `limit` cut the list: more than the values served when the list is cut.",
+            "propertyNames": {
+              "enum": [
+                "year",
+                "class_name",
+                "place_country",
+                "camera_model",
+                "lens_model",
+                "keyword",
+                "person"
+              ]
+            },
+            "title": "Totals",
+            "type": "object"
           }
         },
         "required": [
-          "fields"
+          "fields",
+          "totals"
         ],
         "title": "Facets",
         "type": "object"

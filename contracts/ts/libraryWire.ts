@@ -632,6 +632,7 @@ export interface FacetValue {
 
 export interface Facets {
   fields: Partial<Record<"year" | "class_name" | "place_country" | "camera_model" | "lens_model" | "keyword" | "person", FacetValue[]>>;
+  totals: Partial<Record<"year" | "class_name" | "place_country" | "camera_model" | "lens_model" | "keyword" | "person", number>>;
 }
 
 export interface FacetsQuery {

@@ -793,9 +793,13 @@ class FacetValue(LibraryResponse):
 
 
 class Facets(LibraryResponse):
-    model_config = example(fields={'class_name': [sample(FacetValue)]})
+    model_config = example(fields={'class_name': [sample(FacetValue)]}, totals={'class_name': 87})
 
     fields: dict[FacetField, list[FacetValue]]
+    totals: dict[FacetField, int] = Field(
+        description='How many values each field has in all, before `limit` cut the list: more '
+        'than the values served when the list is cut.'
+    )
 
 
 class ByContentResponse(LibraryResponse):

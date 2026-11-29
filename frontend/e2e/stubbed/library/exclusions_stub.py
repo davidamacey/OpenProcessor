@@ -463,7 +463,7 @@ def serve_pickers(stub: Any, data: ExclusionData) -> None:
 
     def facets(_request: Any, _match: Any) -> Any:
         values = [{'value': c, 'label': c, 'count': n} for c, n in CLASSES]
-        return {'fields': {'class_name': values}}
+        return {'fields': {'class_name': values}, 'totals': {'class_name': len(values)}}
 
     stub.on('GET', r'/library/facets$', facets)
 

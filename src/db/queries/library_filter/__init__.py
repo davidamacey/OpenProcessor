@@ -136,7 +136,8 @@ def refuse_pending_facets(names: Sequence[str]) -> None:
 
 def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
     """The values of the facet ``name`` over the photos ``where`` keeps with their photo counts,
-    most photos first, ties by value, at most ``:limit_param`` rows: ``(value, label, n)``.
+    most photos first, ties by value, at most ``:limit_param`` rows: ``(value, label, n, total)``,
+    where ``total`` is how many values the facet has before the limit (the same on every row).
 
     Raises:
         FilterNotMovedError: a pending facet (400).
@@ -150,7 +151,8 @@ def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
     counted = 'count(DISTINCT s.photo_key)' if spec.distinct else 'count(*)'
     joins = f' {spec.joins}' if spec.joins else ''
     return (
-        f'SELECT {spec.value} AS value, {spec.label} AS label, {counted} AS n '  # nosec B608  constant fragments; values are bound
+        f'SELECT {spec.value} AS value, {spec.label} AS label, {counted} AS n, '  # nosec B608  constant fragments; values are bound
+        'count(*) OVER () AS total '
         f'FROM photo_state s{joins} WHERE {" AND ".join([*where, spec.test])} '
         f'GROUP BY 1, 2 ORDER BY n DESC, value LIMIT :{limit_param}'
     )

@@ -368,7 +368,8 @@ def serve_collections(
                     {'value': name, 'label': name, 'count': n}
                     for name, n in (('car', 340), ('van', 80), ('bicycle', 12))
                 ]
-            }
+            },
+            'totals': {'class_name': 3},
         },
     )
 
