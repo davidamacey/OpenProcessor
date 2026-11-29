@@ -23,6 +23,7 @@
   import CollectionHits from '$components/library/search/CollectionHits.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
+  import UnderstoodChips from '$components/library/search/UnderstoodChips.svelte';
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -34,10 +35,13 @@
   import type {
     LibraryFilter,
     LibraryRule,
+    QueryChip,
     SearchTile,
     SuggestItem,
+    Understood,
   } from '$contracts/ts/libraryWire';
-  import { getSearch } from '$lib/api_libraryPlaces';
+  import { ask, askAnswer, getSearch, understand } from '$lib/api_libraryPlaces';
+  import { getLibrarySettings } from '$lib/api_librarySettings';
   import { saveSearch } from '$lib/api_libraryBrowse';
   import { deleteSmartAlbum } from '$lib/api_libraryCollections';
   import { apiErrorText } from '$lib/api_errors';
@@ -58,7 +62,12 @@
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
-  import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
+  import {
+    mergeUnderstood,
+    searchHref,
+    searchStateOf,
+    type SearchState,
+  } from '$lib/library/searchUrl';
   import { photoHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
@@ -72,8 +81,41 @@
     place: 'place_country',
     person: 'person',
   };
+  /** A question is read again this often while its job runs, and given up on after this long. */
+  const ASK_POLL_MS = 1000;
+  const ASK_WAIT_MS = 100_000;
 
   const search = $derived(searchStateOf(page.url));
+
+  // What the sentence in the box was read as. It answers one address (`key`: the words, the chips
+  // taken out, the readings chosen, question or not); a facet press keeps it, a new sentence
+  // replaces it.
+  interface Reading {
+    key: string;
+    understood: Understood | null;
+    note: string | null;
+    modelLabel: string | null;
+  }
+  const readKey = $derived(
+    JSON.stringify([search.q, search.drop, search.pick, search.ask]),
+  );
+  let reading = $state.raw<Reading | null>(null);
+  const current = $derived(reading?.key === readKey ? reading : null);
+  // The words and the filter that are searched: the address's filter with the sentence's added.
+  // Null while a sentence is still being read. A sentence that could not be read, or a question
+  // the model did not answer, is searched as typed.
+  const effective = $derived.by((): { q: string; filter: LibraryFilter } | null => {
+    if (search.q === '') return { q: '', filter: search.filter };
+    if (!current) return null;
+    const read = current.understood;
+    if (!read) return { q: search.q, filter: search.filter };
+    return { q: read.words ?? '', filter: mergeUnderstood(search.filter, read.filter) };
+  });
+  const asked = $derived(effective ?? { q: search.q, filter: search.filter });
+  // The served `questions` setting; null until read (the question switch stays away).
+  let questions = $state<string | null>(null);
+  let asking = $state(false);
+  let ruleChip = $state.raw<QueryChip | null>(null);
 
   // The box starts from the address and follows it; typing overwrites it until the next search.
   let words = $derived(search.q);
@@ -100,7 +142,11 @@
     return served?.label ?? picked.get(`${field}:${value}`);
   }
   const terms = $derived(filterTerms(search.filter, labelOf));
-  const searching = $derived(search.q !== '' || terms.length > 0);
+  const searching = $derived(
+    effective === null ||
+      effective.q !== '' ||
+      filterTerms(effective.filter, () => undefined).length > 0,
+  );
 
   let echo = $state<string | null>(null);
   // The collections whose words match, served with the first page only.
@@ -110,7 +156,7 @@
   const results = createPager<SearchTile>({
     onReset: () => (mismatch = null),
     fetchPage: async (cursor) => {
-      const state = search;
+      const state = effective ?? search;
       const res = await getSearch({
         ...state.filter,
         q: state.q || null,
@@ -152,8 +198,8 @@
       resolve(
         photoHref(photo.image_id, {
           context: 'search',
-          filter: search.filter,
-          ...(search.q ? { q: search.q } : {}),
+          filter: asked.filter,
+          ...(asked.q ? { q: asked.q } : {}),
         }) as '/',
       ),
     );
@@ -161,7 +207,7 @@
 
   const list = new FlatPhotoList(
     SEARCH_SCOPE,
-    () => search.filter,
+    () => asked.filter,
     () => void results.loadFirst(),
     open,
   );
@@ -171,7 +217,11 @@
 
   /** What "Save this search" keeps, in the words the chips already use. */
   const savedSummary = $derived(
-    [search.q ? `Words: ${search.q}` : null, ...terms.map(termText)]
+    [
+      asked.q ? `Words: ${asked.q}` : null,
+      ...(current?.understood?.chips.map((c) => c.label) ?? []),
+      ...terms.map(termText),
+    ]
       .filter((part) => part !== null)
       .join(' · '),
   );
@@ -179,9 +229,9 @@
   async function saveThisSearch(title: string): Promise<void> {
     const saved = await saveSearch({
       title,
-      q: search.q || null,
+      q: asked.q || null,
       example_image_id: null,
-      filter: search.filter,
+      filter: asked.filter,
     });
     savingSearch = false;
     toastStore.push({
@@ -201,19 +251,122 @@
 
   // Only the address starts a read; what the reads themselves touch must not restart them.
   $effect(() => {
-    const state = search;
+    const state = effective;
     const run = searching;
     untrack(() => {
+      if (!state) return;
       list.selection.clear();
       void facets.show(state.filter);
       if (run) void results.loadFirst();
     });
   });
 
+  const delay = (ms: number, signal: AbortSignal): Promise<void> =>
+    new Promise((done) => {
+      const timer = setTimeout(done, ms);
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          done();
+        },
+        { once: true },
+      );
+    });
+
+  // A question is a job: start it, then read its answer until it is no longer running.
+  async function readQuestion(key: string, signal: AbortSignal): Promise<Reading> {
+    const job = await ask(search.q, signal);
+    const deadline = Date.now() + ASK_WAIT_MS;
+    for (;;) {
+      const answer = await askAnswer(job.id, signal);
+      if (answer.state !== 'running') {
+        return {
+          key,
+          understood: answer.understood,
+          note: answer.note,
+          modelLabel: answer.model_label,
+        };
+      }
+      if (signal.aborted || Date.now() > deadline) {
+        return {
+          key,
+          understood: null,
+          note: 'The model is taking too long to answer.',
+          modelLabel: null,
+        };
+      }
+      await delay(ASK_POLL_MS, signal);
+    }
+  }
+
+  async function read(key: string, signal: AbortSignal): Promise<void> {
+    try {
+      const answer = search.ask
+        ? await readQuestion(key, signal)
+        : {
+            key,
+            understood: await understand(
+              { q: search.q, drop: search.drop, pick: search.pick },
+              signal,
+            ),
+            note: null,
+            modelLabel: null,
+          };
+      if (!signal.aborted) reading = answer;
+    } catch (e) {
+      if (!signal.aborted) {
+        reading = { key, understood: null, note: apiErrorText(e), modelLabel: null };
+      }
+    }
+  }
+
+  // Only a new sentence, chip taken out or reading chosen reads again.
+  $effect(() => {
+    const key = readKey;
+    if (untrack(() => search.q) === '') return;
+    const ctrl = new AbortController();
+    untrack(() => void read(key, ctrl.signal));
+    return () => ctrl.abort();
+  });
+
+  $effect(() => {
+    if (search.ask) asking = true;
+  });
+
+  $effect(() => {
+    const ctrl = new AbortController();
+    getLibrarySettings(ctrl.signal).then(
+      (s) => (questions = s.questions),
+      () => (questions = null),
+    );
+    return () => ctrl.abort();
+  });
+
   function go(state: SearchState): void {
     void goto(resolve(searchHref(state) as '/'));
   }
-  const withFilter = (filter: LibraryFilter): SearchState => ({ q: search.q, filter });
+  const withFilter = (filter: LibraryFilter): SearchState => ({ ...search, filter });
+
+  // A chip taken out or a reading chosen asks the rules again; a question's chips are not
+  // the rules' to give back, so that search is the sentence read by the rules.
+  function removeChip(chip: QueryChip): void {
+    go({ ...search, drop: [...search.drop, chip.chip_id], ask: false });
+  }
+  function chooseReading(chip: QueryChip, chipId: string): void {
+    const same = [chip.chip_id, ...chip.alternatives.map((a) => a.chip_id)];
+    const pick = [...search.pick.filter((id) => !same.includes(id)), chipId];
+    go({ ...search, pick, ask: false });
+  }
+  function applyChipRule(chip: QueryChip, rule: LibraryRule): void {
+    ruleChip = null;
+    go({
+      ...search,
+      filter: { ...search.filter, rule: JSON.stringify(rule) },
+      drop: [...search.drop, chip.chip_id],
+      ask: false,
+    });
+  }
 
   function onpick(item: SuggestItem): void {
     for (const key of ['place', 'person'] as const) {
@@ -312,10 +465,27 @@
     <SearchBar
       bind:value={words}
       {suggest}
-      onsearch={(q) => go({ q, filter: search.filter })}
+      onsearch={(q) => go({ q, filter: search.filter, drop: [], pick: [], ask: asking })}
       {onpick}
+      {questions}
+      {asking}
+      onasking={(on) => (asking = on)}
     />
   </div>
+
+  {#if search.q !== ''}
+    <div class="px-4 pb-3 md:px-gutter">
+      <UnderstoodChips
+        understood={current?.understood ?? null}
+        busy={current ? null : search.ask ? 'Asking the model' : 'Reading your words'}
+        modelLabel={current?.modelLabel ?? null}
+        note={current?.note ?? null}
+        onremove={removeChip}
+        onpick={chooseReading}
+        onopenrule={(chip) => (ruleChip = chip)}
+      />
+    </div>
+  {/if}
 
   <FilterBar filter={search.filter}>
     {#each terms as term (term.id)}
@@ -327,7 +497,7 @@
     {/each}
     <FilterClearAll
       count={terms.length}
-      onclear={() => go({ q: search.q, filter: NO_FILTER })}
+      onclear={() => go({ ...search, filter: NO_FILTER })}
     />
   </FilterBar>
 
@@ -347,7 +517,7 @@
           title="Search your photos"
           description="Type words such as a place or an object, or pick a filter beside the box. Suggestions appear as you type."
         />
-      {:else if results.loading}
+      {:else if effective === null || results.loading}
         <div data-testid="search-loading"><PhotoGridSkeleton /></div>
       {:else if results.error && mismatch}
         <EncoderMismatchNotice title="The search did not finish" message={mismatch} />
@@ -434,7 +604,7 @@
           disabled={terms.length === 0}
           title={terms.length === 0 ? 'No filters are on' : 'Remove every filter'}
           data-testid="facets-clear-all"
-          onclick={() => go({ q: search.q, filter: NO_FILTER })}
+          onclick={() => go({ ...search, filter: NO_FILTER })}
         >
           Clear all
         </Button>
@@ -448,6 +618,19 @@
     summary={savedSummary}
     onsave={saveThisSearch}
     onclose={() => (savingSearch = false)}
+  />
+{/if}
+
+{#if ruleChip}
+  {@const chip = ruleChip}
+  <GroupedFilterDialog
+    current={chip.filter.rule ?? null}
+    onapply={(rule) => applyChipRule(chip, rule)}
+    onremove={() => {
+      ruleChip = null;
+      removeChip(chip);
+    }}
+    onclose={() => (ruleChip = null)}
   />
 {/if}
 
