@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "seed": 10,
+  "max_depth": 4,
+  "max_categories_per_kind": 200,
+  "max_files_per_kind": 4000,
+  "kinds": {
+    "birthday": ["Birthday parties", "Birthday cakes"],
+    "wedding": ["Weddings by country", "Weddings", "Wedding photography"],
+    "christmas": ["Christmas markets", "Christmas markets in Germany", "Christmas decorations"],
+    "graduation": ["Graduation ceremonies by country", "Graduations"],
+    "fireworks": ["Fireworks by country", "Fireworks by city", "Fireworks in Germany"],
+    "festival": ["Festivals by country", "Music festivals"],
+    "concert": ["Concerts by country", "Concerts by city", "Concerts in Germany"],
+    "parade": ["Parades by country", "Parades in Germany", "Parades"],
+    "picnic": ["Picnics", "Picnics in Germany"],
+    "dinner": ["Dinners", "Banquets"],
+    "party": ["Parties"],
+    "sports_match": ["Association football matches by country", "Sports events"],
+    "swimming": ["Swimming by country", "Swimming pools"],
+    "beach_day": ["Beaches of Germany", "Beach volleyball", "People at beaches"],
+    "winter_sport": ["Skiing by country", "Winter sports", "Cross-country skiing"],
+    "hiking": ["Hiking by country", "Hiking in Germany"],
+    "camping": ["Camping by country", "Camping"],
+    "sightseeing": ["Sightseeing", "Tourists"]
+  },
+  "min_group_photos": 6,
+  "max_groups_per_kind": 60,
+  "max_groups_per_uploader_per_kind": 10,
+  "max_photos_per_group": 12,
+  "leak": {
+    "identities_file": "commons_faces_identities.json",
+    "identities": 8,
+    "candidate_pool": 60,
+    "person_depth": 2,
+    "person_max_categories": 60,
+    "min_group_photos": 8,
+    "max_photos_per_group": 15,
+    "max_groups_per_identity": 8,
+    "min_groups_per_identity": 4
+  }
+}

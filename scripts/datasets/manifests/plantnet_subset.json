@@ -1,0 +1,1607 @@
+{
+  "photos": [
+    {
+      "author": "Get\u00falio Falc\u00e3o Get\u00falio Falc\u00e3o",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/0678b9205e0e18d48d63679ae06321fa2660dac2.jpg",
+      "sha256": "1084f5b3724c63099f8fc1dc46f4b32e7e07b21a78894967eb6648f141208bda",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "osmelgr1977 Gr",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/08775139b9b65a82bc148fc9b97866f9d748e90e.jpg",
+      "sha256": "22950088ed4e65049b7760b284b246db8e057a982e87257e13b60e8286ac9c6e",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Dr Ashwathanarayana Rao",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/41a1ab1b18c4a9898760f50b1f7b43987e6e693a.jpg",
+      "sha256": "0657e6868ef1173264b9aa008853f6eebcd32026b6254e80aa36056d95e2a6ef",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "kavoi Timothy",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/6300d9ed60afa8150d33ab2be702ba7a62be096b.jpg",
+      "sha256": "cdc108078aa60d6012712bb20f080f9c20c3219048cc3d4cbed54980481ba4af",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "minchiaminchia",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/a5a7e6f8c4608d77948bb3c20bda5985c2dde74a.jpg",
+      "sha256": "b3be5be8b661dea336a5750dc039a267f9d1aa09dedf3a4f1ca4d1bf78a9bc9f",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Gileno Gustavo",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/b9dd1d9b17f64b3a6586c34ac4d3ca69606f31f3.jpg",
+      "sha256": "b0bd04415367506461dcec3289dd449d51c12ebea22e73e915f85c5d3534c84d",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Get\u00falio Falc\u00e3o Get\u00falio Falc\u00e3o",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/bb16935874f529420e59be069ff70643dd2cb826.jpg",
+      "sha256": "96c960fd44263aff34e9c3c7d0dc54017bebbeb70e56fe90ed9456541dc03ec5",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Abdul Lubis",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/bc82c3b1846f856e24c84407db4ce74a2d6cc3ac.jpg",
+      "sha256": "b814b64be8f2e1fdf675b34459767b208c4da4c4f88b3e4bd0d1d66f4963529e",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Corentin Loisel",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/d9495340950829090835e822e32d464c9beb1d8e.jpg",
+      "sha256": "14e124987f04306a87d8b108493ab88057ddcb28693a1c155dc7193f1b073385",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Duarte Kathleen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356003/ef8afe8071ce9675234f68458c5296069a3796e1.jpg",
+      "sha256": "45ffbb086989dbb7c2d56c19affebec82e9b9e8397e3401c3de2f3f33a512631",
+      "species": "Phyllanthus_tenellus",
+      "species_id": "1356003"
+    },
+    {
+      "author": "Na Tal",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/07ee02f7765fe3e56cc909f3d669fe11b0eb1874.jpg",
+      "sha256": "fdd78ba2612a0a81f9a500a6cd98d5a31a4b73c3ee31efc0723bb2ae9526b72b",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "Lucas Vanegas",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/14f36769e5029697f47b98e465daf48151ccadd9.jpg",
+      "sha256": "913a8d945a4b07a2536f4f2b5ae85a963b9856fc39fa920224cc062c7f08b310",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "I.G javier",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/5ea5d1cab945e7f8185f2ab2916240604d725517.jpg",
+      "sha256": "0e847d5f8baffe58b67b74a980493a79e827e0d0c961c17c9e85d06871d81476",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "K\u00e0tia",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/7ca6f5069e2843adc4e58c3ef49bc8a383f724bc.jpg",
+      "sha256": "b38e020f0a99ea34b5df8693a54aa4f9c5b2dcc22726f026d36da8ea09117068",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "Ruiz Monica",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/c13f7675d30dd13497bef7ed9d15f7e2ead3bf1b.jpg",
+      "sha256": "09b36f8ee9f55001b0669e06f0e1ec8e2873d4db55fcd56bc5ff92b90bce9a50",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "keli keli",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/d0260006f4638c2a189db407145f2a9ce91a83ca.jpg",
+      "sha256": "f6d72c9e934fbed10630b3fdd03bc7cbbba7f3b1d188dde044a5fc0808111602",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "barquero macias carmen barquero macias",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/db09b6de2ff575d26184af06d0b2960626f98048.jpg",
+      "sha256": "b25661ade65d4d8e5a50076e5bc3ec8fb734669c6a38e3bfd3b98a6ebe48dfae",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "BlandineMouss",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/dfa73cdcabcbe23b471c9504c0c5a7d91f0e7679.jpg",
+      "sha256": "cec8dcb947360227b1d2a061d0efb01f34fc516aa75261f0255dc08c99238725",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "S. Laura",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/fc985831ecec4b4bdae66fbd1a50cf9e2481de4b.jpg",
+      "sha256": "81c2dae991b1e59e6b313a32b165dbb7203a0bb453d1c79342a01f2028e8fb95",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "Mora-Fallas Ad\u00e1n",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356420/fd32d85a60ec80c8c1f1f9615d5f35e3221e533b.jpg",
+      "sha256": "f555b9cf3a572b6299ea22b997e97f66a0f127b03052affc1a6cc0b8e9062fcc",
+      "species": "Nephrolepis_cordifolia",
+      "species_id": "1356420"
+    },
+    {
+      "author": "Helen Plant",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/0455cdcf53b269531b864081b752f9cb99d92efd.jpg",
+      "sha256": "e7efe722e08e979c8248a588e20ba706d91b9c5160e9738f445c61d23a91faa0",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Bressan Carol",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/0be2cfc0d656ce307c4f5b87d62978ec1d0b0239.jpg",
+      "sha256": "d26e0be7be10d8ef9bca9532f9e9a83fbaa5baee27dad7c4d309b005401b34dd",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Sette Blu",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/0d47dc4807919eca33a8f41a236004ab7d7b4967.jpg",
+      "sha256": "70d3f2fbfe464cf18c4ccb013ebe5f84f2a666d0d80cab3ede632238f44da923",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "villalpando America",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/4e4f83b4637ec0bb17ea9e5a3572568398a8ad65.jpg",
+      "sha256": "54d933d54d0009d0f6a741c0a8eb5bce3567afb202db3cf31e94310aacbb5e4f",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "FERREIRA DIEGO C\u00c9SAR",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/67952b650f5721a65e74ad5f36867ef609884540.jpg",
+      "sha256": "497a9851bd983b65c4f8c5308a725f6b478beb963a7adc36dc0e7312ac03321a",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Rosa debora",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/82523b60a810999d72a451a918dba2e60ff6f1fa.jpg",
+      "sha256": "3eb6903b30c3ae34eb622269c81004a14d2427388e235356606abbaf82c686a9",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Vorname Name",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/cc0542e8f3156bb79a90f43cdea8ac3ea23f4797.jpg",
+      "sha256": "bc67824dae1798e25d194ea52dc3f34acf3134359c993771c63b91ad4e9af846",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "zamora Villarreal brayan",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/d9a19dad77be6e90ecd2838942043a4dbbed9245.jpg",
+      "sha256": "b4e52adb12aeb02dfc09fd628c5ea195ff3dd787992358dbad132e28edfffc2a",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Ronald Dump",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/e8b42fa8132e304296ed133176ae4b2e4e6bc1ec.jpg",
+      "sha256": "5dc579311be1bf47f051efc301b1bbe004a20de82249a6ff8b24825591f10f78",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "Suzan Lopes Suzan Lopes",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1356421/eb280fb23648e722d8a1f8f6134df947eb9f5953.jpg",
+      "sha256": "a5a08a8f789b3c92b22f49488cad14f4f537256f49bb2630bfbd8fe65129449e",
+      "species": "Nephrolepis_exaltata",
+      "species_id": "1356421"
+    },
+    {
+      "author": "ein kasra",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/030602ef9daa6605ce990517b08f9a2909369f85.jpg",
+      "sha256": "30a7c830e6f7ef4a71c87ea3c1bf29558ad0f666849b7c02dc8e63724713bad1",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Na\u00efma Dup\u00e9-Lahaye",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/09b355108c5da83fa2695ce73943bb78acf9da7e.jpg",
+      "sha256": "2ebd90530583843767dab5b66358502c0de0c6d370bd4938f6a997eec73b76c2",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "bobrazowski",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/42e0ab49b003c66192c8727de18719f750291ec7.jpg",
+      "sha256": "43f537bb4688ae1b8f1b316699828ee1e9ab0c86a7aab9643a6dd21f898ed482",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "rheanna",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/5a5c49e1721f7577694358ca4ce18d25d3005dba.jpg",
+      "sha256": "76af689a6567979ed7f7d32d08cc0cad444c72880a07f53d2f525e27c229f1d2",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Philip Davis",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/8f1fcba41a0cd53b4c7a8c5bcb7a8953ebd8e177.jpg",
+      "sha256": "12ecb297c1e97688e3d328c466bb7d3c48888127587a89aa6adfb17763bad76c",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Omar De La Plata",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/a0ac5ceb9d96633567fb73197774c4a7a3038ace.jpg",
+      "sha256": "d44159b4cf75daa4fe0ede3b93e4ae97a59f0ed3461f84c8025a427b1a581764",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "suarez victor",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/a77ac07f4dd79946dfecadd6c2769eae2b07db45.jpg",
+      "sha256": "a577c2ce15f747263b30a2e8be1e0e194af7920487c83b5a9565a53992e24b67",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Maya Petrova",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/a95ef7424ede84ca2236bc00df2d9a8704163ce6.jpg",
+      "sha256": "7f5ece27d2c26293394c05e5c9acecbfdc164c5799326c2342b90cfcef10f8ff",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Isabelle Saffrey",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/c7bdc886d928bdabf18da223302ef3d6fb0841a1.jpg",
+      "sha256": "d8dfac2e0c0569683b620e1219f3ac24dba49386180a06bf976d3d2520f080d3",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "Isabelle Bellin",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1358108/cd4354f2948624d2849b2262b81d13686c4a07bc.jpg",
+      "sha256": "29e7b4730829d42b725caf3d94c1924536fd3f6b167f4eaea316b949f527f91b",
+      "species": "Sedum_forsterianum",
+      "species_id": "1358108"
+    },
+    {
+      "author": "\u00d3scar Menc\u00eda",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/063e95be845ce317bed06b3340b23e5291efc4cb.jpg",
+      "sha256": "d28a9d30ee0b48ae3055fdb53c082f042b4b15425148096682eac1f4ca9da43e",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "C\u00e9sar Gonzalez",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/0cec2c9a468a8edd796252ae32e614f7f3198d05.jpg",
+      "sha256": "59c70c40565f89058722b618cd1ef95d2b4a321813501821eaf06034d1fcbbc5",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Diego Alex",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/2db42c4d728b7462b4d6b9b5872fd8c03d6d96db.jpg",
+      "sha256": "ffc0aa20beac3bc05f0f5f8117b7609b388800eebabebd3141f05f187e087687",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Celso Alves",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/6c33442c05ecfe379a28cdc5f2bf904516a9500d.jpg",
+      "sha256": "efc60e931e2489aa117413969fa3bda3c2eeee9e80847fd6e42cbdcacfb4e079",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "fabrice bloch",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/7530c5eb6f2c8a7688a6ce3e6ae9103b09a07cef.jpg",
+      "sha256": "d0895756ed3389ddaf3b9a64eae26ca71074b7758fd2c588dcb455274877144d",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Antoine josse",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/796ff2f6fe665b9a0b84c71b736e992626938dfa.jpg",
+      "sha256": "80a92c0d22f0534d3e47fbdb903dabc1c4b5f12787a7bbc8b0952972a0da8df1",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "C\u00e9sar Gonzalez",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/7af7c0b5fe4ad5414baf3b887c6c2c0895370447.jpg",
+      "sha256": "39048516a4257f7738a7088e94d1298cd07e3fcd5551270666614c091fbd96f6",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Su\u00e1rez Posadilla Ana Piedad Su\u00e1rez Posadilla",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/8f0cebf55712b6cbe81ee2bd223de8eaebc52375.jpg",
+      "sha256": "345fc8ea213d199c76c2c3aff639674bf3e8eae3059fccac530891b8e62f264a",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Javier Rodriguez",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/8ffe8128cfcd9d3930b221e1715a306ee09a89f1.jpg",
+      "sha256": "bd91edff277ff1760dc2d3e56d44ac67e6bd512ccd4c9e96328277a0300ac588",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Victoria Carde\u00f1osa",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1360811/d93ac049f1c41a3775cb3864515e4c6f34dfe768.jpg",
+      "sha256": "5e97810f34b6fa27c0844df48b3b7dacd9caf54d9862d3a1582513e1ddc5c689",
+      "species": "Thapsia_villosa",
+      "species_id": "1360811"
+    },
+    {
+      "author": "Winfried Meyer",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/03074ceff47db188ab55dc9b03c35c229ac72267.jpg",
+      "sha256": "493bb44a9c743a09d22451d35848a0a1d6443e5c24804b6b1a1ba662e57f1979",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Patrick Jansen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/059fedc726e9a925978502162719035c62be2f85.jpg",
+      "sha256": "0e05684af5c76201e57451d820d0044786f1dd28ae9d328770f65b7be2ac82b5",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Renaud Brochiero",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/364a370cef2882aa17abe13d01eaa6c4c42e186c.jpg",
+      "sha256": "7c93dd17e759aeff17190359a45dde4dad3d770d2b6e5219dd0473308e90e832",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Ren\u00e9 Burkhard",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/506be6d6947322b444cd96d2abf965a332b7eb80.jpg",
+      "sha256": "18e294fa27463b3e28b82a4cb6ec17bc473d9fd9a97ca3f27c75cd4de4dd2c30",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Kabilan Nadarajah",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/880f78b60483afb1ee255cc184dcd8b3b7111362.jpg",
+      "sha256": "6bbce617c8c748c4f11307cf088d5550a75b4a051e83fb53f6438ec4821658e5",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Christophe Ingrand",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/96344a4f27188dddc611313e6589b985a8769500.jpg",
+      "sha256": "92d650c4200825ae32905ef0fe37200e1467a13777aa5d480c9dab6a1ba6776a",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Mich\u00e8le testu",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/99068a921c1e07bd449efc96e0d1b4311ff94157.jpg",
+      "sha256": "acc016c19ac88216e49e426d1569ace3d7bb75df81917677190e0cf2f3072b56",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Nicolas Lagarrigue",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/99e831660ee3c87944f99c33285b27624b4d1eaf.jpg",
+      "sha256": "a1bd18485d44f0a68ca4e22cbcbc7a19af427f79ee530a66e2d48c7e84d82487",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Fabienne Doron",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/b148fb892800484cdc2a11125393a38b42440ab2.jpg",
+      "sha256": "8f95da7969242b8746584898ec613ebfb0dea5f30521b690648380b25099f3c2",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Rolf Brown",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1362516/b3c7eb6868f0e26b517536c379af6a41cb4c321b.jpg",
+      "sha256": "78c6ca719c7e6a234ae7c0f6185faf2b956d4c7b7fad89bbec80d5ad99b33908",
+      "species": "Ophrys_insectifera",
+      "species_id": "1362516"
+    },
+    {
+      "author": "Abellan N\u00faria",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/045d8cf5bf55c8e09cffdc0031d95aa067fc97ea.jpg",
+      "sha256": "28f4f7d0d4d8da4dab529d12d6210b76fc9fe4698a825d138cbe3f4b6cc72dfd",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "tone lofi",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/0a2378e55b875940bd389f5b428b37f670ed5254.jpg",
+      "sha256": "90675c5ffc0ad06f94312dce2fffaa1665d39cf50c089c86af236f794e04e558",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "aurore aurore daniel",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/40edfda305ba2e3ea2ad934854fbce9d52ba0c3f.jpg",
+      "sha256": "32209ce160cdc2f807a108ba610796397041e4f52701283ac597d1b400152080",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "basketball_jones",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/86f0cadf1038eb72b1872bbb93f4e7db0c742787.jpg",
+      "sha256": "fb8b7719d625b0a10465c55be9c63ff4cb68e494dd95fd598a993f319c3d3461",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "Marcela De Lindent\u0101le",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/90edf3853f3c1ad4db9687b6abf1f145301bfb9c.jpg",
+      "sha256": "4af90ca8f248c5410e77994a95eccf14eb0813f51726e31d4d2e530265a0d06e",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "Ren\u00e9 Burkhard",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/966b4f8c140c62ae6a0f1ecd0d76ee69d4ea8624.jpg",
+      "sha256": "c0d2449af17c5e81580b75828b6e25db2d60c479937fa6d75450bc10e07c6f8d",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "victoria williams",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/999dad9458f63dbe957a430b82ce6feee904ec07.jpg",
+      "sha256": "505c7ea99581a543eb7e0da4ea625d3812a8a2b17769193fa557b67990771a20",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "Adrian Solli",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/b27c31aebe8a41a186597693bde22f012ebdadb1.jpg",
+      "sha256": "644006cfec886120b69f03657b650bebd320a5cac1a232919874eeace4e74828",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "Lucie Vidal",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/b3d31ba73e3025c4c4bb59b1f9c477273c44b1ac.jpg",
+      "sha256": "1e2c2fe6a2dc5356808ac149bd70f39ba4ac6f0c40c1fdda239866073468f483",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "rodi patrascu",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1363740/feade35b81926f6fa1275b2460f503f674999e3c.jpg",
+      "sha256": "0003be09a7e523d26f69a59272c20eecde90a09f1a28ae078930b6bb18e3f39f",
+      "species": "Trifolium_repens",
+      "species_id": "1363740"
+    },
+    {
+      "author": "christine maciuch",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/05cc7d2b3894f760d5ecc6991902f3b68b34ab38.jpg",
+      "sha256": "ddcfc5fe327f12375b85e3f5dd00eb616aec73fd86dbc0a24d5981cb5f55e499",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Carolin Schmidt",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/0b799470804c8cd3694b45a78eceab2013de42e4.jpg",
+      "sha256": "012c6c35d794248b8510cf2fc6806cbf0225eecacb466c2eab95d683179944ee",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "cnc0010",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/4ab69d81a8eb08e6a0d591d592918c777cebbfa9.jpg",
+      "sha256": "80eb6d8967a4b85d7fcdc4f60802f2cb8ae0e770cd26b13ff7d52671d95965c6",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Sev sil Vero",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/69d557dfc12ea1f72a861ac4d8340b59c2ccacc9.jpg",
+      "sha256": "8ee4daafa877b877fecfd56bc9eb571f54196c3a1a1167c17c902767b30a9a97",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Charles Huff",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/aa6c2105e120a0d3079be344ce5c039db4234e2f.jpg",
+      "sha256": "4097eef8de375e7ca206946fa652b795077c15d3909ab932567e70aec696881e",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Can Saborit",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/afde9bcf0f83ec2ecc43ec6b7d5dfda7443e388c.jpg",
+      "sha256": "be36af49c432255827f9d73d79f5e5e51f2e6649ea5056c0b6101e0092e55e33",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Sergei Yermolin",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/b65ef724fbcec02b41794ee99351fe795fc378ec.jpg",
+      "sha256": "927e2c1844bcdf11a4a0c9b26cf6644d7b393e4a103b838185f7561cc4e62228",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Vincent Tresserra",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/b9663bc1aea6b3091716b4faae22f5b8476448e3.jpg",
+      "sha256": "826ae3f5942c67c839f721e9076ba3e20efa1c33c0e714b2f10684dcc64c1674",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "Esco Chuck",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/cb5c3a16feef50309a841e2a1fe40c2e3b64cb20.jpg",
+      "sha256": "a7bac28f4ded0a6477ccb838f69c38fcfa721d53561ae5b47611e3beb5810560",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "chaoticcarlie",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1364165/cc03cf679f56ce32e7808141207ebe8e1065bc97.jpg",
+      "sha256": "bbd533e825d8298f6902f69e95cb1be1267506ae95084e9f6fe69bea0246bc9d",
+      "species": "Carthamus_tinctorius",
+      "species_id": "1364165"
+    },
+    {
+      "author": "melanie denizot",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/05e136d3d2379ec5a3e974f0e427663627ff2e41.jpg",
+      "sha256": "caf45e07e252379e28dbb0d9079f3e3273c3e05439f0d626de59d51743a3320b",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Patrick LEMOINE",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/0e757790f59b73b4f98810cfb0d09a9e69770e9d.jpg",
+      "sha256": "59ad7bb3b9c8d72dc9fb1c1a8572bccb303ffede1e8c04ad64df84b86663378e",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Kampf Robert",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/3f978ddee9386250318a1f71cb5698022fbc879c.jpg",
+      "sha256": "c01a1a11918c4f4332efdea7d180b30662c02781fe367f8e533c5f606547098f",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Fricke Petra",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/6fe6f113fa843c5925eb80203bf8928c0214042f.jpg",
+      "sha256": "2f6800843bbc82fd25557853e8b08a39bb1991e00a5a57899d96f829656baf75",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Jitendra Kumar Sahoo",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/76e4edd8e00fadcce04d7a89b3ac31ad5941a734.jpg",
+      "sha256": "b5f43267528b564fddb48abbae56f6d8f1a1de9153e367195b9a2714e031cd43",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Elisabeth Ahlers",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/820b16ef53c97a0c2adbee549987fee97ac199fe.jpg",
+      "sha256": "00a084cbfc791de9a84d8e4dae00090fee236bf5251e0f879bd0ee4138690e8b",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Chris",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/cf52c9cbc8081507e8425b2a7f1a3b2a4d498c8c.jpg",
+      "sha256": "0b23f6cc8d19c007f811a13e4a52d46e9a94bfd52323d7d23eb704514cfc919a",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Roberto Alonso Mendoza",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/d902095229824ac09e32f946c5ac999838bb774a.jpg",
+      "sha256": "141db6a7436dcd1ae95e9e9fc5104cccdfd0b5066d4ddb28d4c1ac340f39fc82",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "sandre",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/e59be680ecdd888c64375db13cb65df3e52b26a7.jpg",
+      "sha256": "c106400432898cbde546743a3ee8e8815bb41705822bc21a33abc296890c62fa",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "Michael Borko",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1389492/f13bca0a6c9083b881f98af6d303edde408009c8.jpg",
+      "sha256": "00f4a2b3fe2d36f437b7a48b6987ac7c2c36a149c5f5682ef0e9ab7c2842f308",
+      "species": "Tagetes_tenuifolia",
+      "species_id": "1389492"
+    },
+    {
+      "author": "candy Bellon",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/0da8b3b5a04383e3821382ec7d56e30977a48563.jpg",
+      "sha256": "f977e60af5e081afca26023a5f665c56bed1de9d2f3919c445f6cd94fb5e0708",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "brigitte sampieri",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/10f76d5db93242c932329b22e9bd9b544c33624a.jpg",
+      "sha256": "05e358db388bfea0eafbe1c089cba6588f5f1976faab9880cb89400638f14ec9",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Yasemin",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/4012ced37fe68e98f637172a40caac87171d1e47.jpg",
+      "sha256": "3bc5b83061839cc0b01c098bcf168c27e42baa4049c020e34fa6576ac1a8e3aa",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Sacchetti Patrizia",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/520f59d0bbbc9749cbd8e13c3732f235278a2234.jpg",
+      "sha256": "b7113c102c5549a7a46587e845680ac76d2ce29c7f162ff11b14ac85978bc1a6",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "exulans",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/8c17ffeec8daacd8e5815e9134a93cd7c58ba552.jpg",
+      "sha256": "ffc22dd9116ab4c4967bd727a4730d43d0c5992b09d710e7e3df580e4d75aee5",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "jean claude Bonnin",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/9296cd03a1ea199e58d1e82b86065797990634b7.jpg",
+      "sha256": "8290aa671d3064a2502942a79df076237c4f2a615c531828881bc3ddb6449ee8",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Diego Nieto Lugilde",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/97361af40debd80c106f45b7e6fa0b8cd1ef974c.jpg",
+      "sha256": "137329f1a396eac137d9b80cbcb83b73c474d9f630c5aaee86cba84d03158413",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Antonio Jes\u00fas Reina Pacheco",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/9a91e5496a255913024c19a86de1b491defaebd7.jpg",
+      "sha256": "6f8644ddef0457a3ed98db9c7274ddb397d91708d06b90f5d9326477fb281f2b",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "michel jossen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/dd2966b49d6850936449fdaf7194ef531f33e72e.jpg",
+      "sha256": "19b01f86e8582e3ead9dbab19092707c1a837f4ceaf11ddd7be08fc57dc086ba",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Mireille Delmas",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1391530/ff69fda239c51b9bb6eb287fde3631b0c1c2f909.jpg",
+      "sha256": "a57a1e2715eafaf9b0f8a7ef8d13f72090acc6682f35153d4b587a1e1f9183a3",
+      "species": "Cytinus_ruber",
+      "species_id": "1391530"
+    },
+    {
+      "author": "Jo Nad",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/0a0a21f01e9642adfcd5475315451f10e29c94e0.jpg",
+      "sha256": "b5b15c8b8e7221310fd3c7573a3fd82153ac1166ba853b767471d6d03d9bf29b",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "philippe",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/0bae4d14924c86257230fc2212656c92a6a926c5.jpg",
+      "sha256": "2f0d46271dd41c62889b70f93143276739e31c3d60190f539067cd8c2a04fab6",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "Hugo Rande",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/51dff24472c88b6293ce1a095ad9dce45f546a01.jpg",
+      "sha256": "4e0d63da1ade88170990f567961df623c10cec1b05bb168c110b67659a034295",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "juliette zen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/680249710df1a54f9769a4d402cf0e5f40ea45f2.jpg",
+      "sha256": "b98d159953543e35da1d5e015c0e7f50c0355519f93e2ce6ab49127e2c01c8d7",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "Patrick Jansen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/a990feb6fdb729942c57ad69287932d0045e7fda.jpg",
+      "sha256": "6787c24243d15230bb0a675088cef22bd209fc75047d9915d7c72fed0df369fd",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "\u00c9lisabeth luquet",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/bc1ae2269ef249850414f03ad719eb138c19061c.jpg",
+      "sha256": "481ba127bccc0f39e31eab01801aac25e1c173a69c471b3a8b200bb7939d6e0a",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "epoqueepique",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/c10ee3ac2e9763e58df2c1011c851b046487e3c4.jpg",
+      "sha256": "ad266206672e28da2dd6a310a90bc243c935503e2ac907c8deaaaf497549dd3d",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "Anaelle tlm",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/c3bf5fdaa2e6ddad0c3f2d8c08496862bf706068.jpg",
+      "sha256": "54e5350b364c98956e01a323fed6660fe9a16cd2517b2ed71d57cc87fdd7758d",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "Patrice Simon",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/e9e0a513df3e8fd7cc3e287e5bc8953d3008258a.jpg",
+      "sha256": "dab8dcab4943bca363f07a0edade02c9110144570c3a6367045c733ef422a079",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "ludovic riche",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1393846/eb75f451e3ac0781a4719ae056ef2c2471e823ae.jpg",
+      "sha256": "3bb858961d8352de0b352c9df030de4bbf445863b77e5bac878086b03d22253c",
+      "species": "Moehringia_ciliata",
+      "species_id": "1393846"
+    },
+    {
+      "author": "Dieter Albrecht",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/063debd087ab2d1c662b9e5e9c6fd2934ee34b07.jpg",
+      "sha256": "5373f7e9c318d21f78b071be1ac7b66cf27e766aec4f7f451f2a1ff77f084a8d",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Frida Romero",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/0cf745cb8a2511ee9cf7647e24a8ab4ba8f16658.jpg",
+      "sha256": "0ca73d64e8afb4e7a6aeb4c6e01c8bebb68d7720a0d66968f2c93d730d0e991c",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Oihana Casas",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/473fb9803af3c744be5414a3042e86e03706c34e.jpg",
+      "sha256": "c7795ceb4dcb0f63b2918065a47d17f0cb267e3015fcab44456a1859f1a130ee",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Leiticia Dimba",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/697960e48c3fd363b2f7acc15ed81af335a0d7bb.jpg",
+      "sha256": "5df605d54f12f67e2af39cefec09fb473173d7b1ceb5e10fc13acbaeca0766be",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Doris witte",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/983e78fef2383cd8c03fc8780a18766e08871e8d.jpg",
+      "sha256": "aa8e5e5a3f284ef3297cf54da8d61fbe6fa2d4a8b0929f9786b8a6b4205223f3",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Enrique Garcia",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/a842e2f693da942a65262574dc4e86e0bd8edf27.jpg",
+      "sha256": "5b33ff960ffc6af0d74f268967608828050a22acb226b344f393ccf480f88824",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Miguel Emoovie",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/b12078dfb98dd2f73832de06e2038ad9d6c7f803.jpg",
+      "sha256": "31f852c0b2c3faece8b26b2a33647953b2b4bbbfef8e4e9453a1d937d6217c41",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "bosla75",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/b343dec0b2ad0aa036c865677bb0f8bb248eb88f.jpg",
+      "sha256": "29ef66b540fbb009addcaca8534c79ae3a95e5ddfc95e038384474e6c02e925f",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Taylor Blair",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/d933ef51bf4e658a22dbc111ba61bd4c1e277496.jpg",
+      "sha256": "0e5803aadb500a9ead3d658222602f260f59a823ab888e032c1ae0b86886303f",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "kseibi haduan",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1394453/e158680e19352d776df149e14a0b423a228b2edb.jpg",
+      "sha256": "56d421d87c589a8c8168201bf2418ece1d2b14c0bacdf20b28886eff96d83013",
+      "species": "Pelargonium_x_hybridum",
+      "species_id": "1394453"
+    },
+    {
+      "author": "Liz Pucket",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/03af5fffd1295a29e61938ab493ddf0d40decc8d.jpg",
+      "sha256": "9c59944c2ba18f98d297f9aa90a84aab042452df26614f757a666f6b675cc114",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Antonio S\u00e1nchez Morales",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/09a4b36fe8ec4e82667b38dac28016470d341559.jpg",
+      "sha256": "5d0e1cec190f2ec0cdedaed5c5f880fc805a10b52150e4138cd95fab8a16b5ad",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Chantell Bertollini",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/2c0c9298ff28214928d3eb9b75f4c10caa9ac2a4.jpg",
+      "sha256": "eadf605491206b462f61e38eb35847a99797abd41cf56018de3d249a92f56148",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Chaitali Saqcena",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/65503596a8fa11b24272fe6ce9bb2dc71f987eca.jpg",
+      "sha256": "b6ae910fe849b36d63b3992e042bbbee16865eadc6ffad66f32de5b79c218694",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Vicky Vicky Temperton",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/71f18be4d6c70ff3cd7f8d30c7cf7033442791be.jpg",
+      "sha256": "704138d6adcf6e067643f4419b20390ac3b5f405e5fd90ac27af652c5ea2f19b",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Nicole Nicole",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/76c4c80ba18f57fd172ee09bf96c1ecb0a8b9dd6.jpg",
+      "sha256": "46f314e8837c7609e9ec12e291af60e07ce95f24255e05f99958f62283cac732",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Jean-Pierre glaux",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/778f86e0d140f201ed511348bc9be6a13d56167b.jpg",
+      "sha256": "b4d5d096b02e133d87bec4f345c818b213590235a50dab0a8305ebf9921bf767",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Javi",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/8c185c07a19354e5f26f277f1ec5f446d526b789.jpg",
+      "sha256": "3d87b3ce3df4224ba19e296420edd3a02d339f4f017b8567e901833eacab5193",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "chris green",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/d637a907383f34c8bb741cacc06911fa9ed73ce3.jpg",
+      "sha256": "dee17ef6b21996ef25ead846dfb27a7177e9556ed983c9b9aada28225c9f0a33",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "Bertrand Aucouturier",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1395391/d921cc1f5f27c09335cff571a5980aa12a890725.jpg",
+      "sha256": "cf57631e0833f2da0a6d97eeb4125a274a1a900b807c630de186cb83d35319c4",
+      "species": "Holodiscus_discolor",
+      "species_id": "1395391"
+    },
+    {
+      "author": "darcie stott",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/03846e656cc52661621c6e2bdab30e6d02fc2db9.jpg",
+      "sha256": "322542d534d4480001ad10b4fba2cbf374953cd34708c66bfbf456f1d83d0b1f",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Louis Van Rompaye",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/136f38c45ea1264ab85258493a9fb40181f3e06a.jpg",
+      "sha256": "c23eae7b01c91bd0860c69a1a4583ed3ad8101ef4cd094bdceae9d87d92549f5",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Jelle Hof",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/404318515f0efd7411b33e2ce640227261be3ed7.jpg",
+      "sha256": "4543ede84e95413febe635a4226c51d6fff12a239dbe10da3d60cf19c87161cd",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Karl-josef Schug",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/7f5159de9064fe314861afb8696f76de6fe2fba2.jpg",
+      "sha256": "68f13801173609e944828a1c3015228490c2147f38b1d8cc6735246b8086b5e4",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "V\u00e9ro Van Oekel",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/8e214b166677797cd8fd0e8ac854d8213e6a1f47.jpg",
+      "sha256": "9b9f3f030b8b8b95373cb2a06fc2cb69f98102c9516e4c17099c92e060b9d43f",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Ste Blo",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/95036eea48de554a76111b57ec2c26434fcbde8e.jpg",
+      "sha256": "297d31a855c72a5ec2e557f66d1b5cacc99894f3c93c20e55ae805f042142036",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Bill Bill Dennington",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/95e8108616d9c73c6a6f4aae1159c6c9b987a7e9.jpg",
+      "sha256": "d53be5427b64f84098aa37f140458f47c2add8facb2ba6e5c182a3c59e11a984",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Pierre Sall\u00e9",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/a5da98bc97c6b23fb040787b5cb9a97366c33366.jpg",
+      "sha256": "c8a7189546701e7e4a7fdf6d64a429550ad11bf7a380e4d06deadbe1a3da3ce8",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "symi",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/efc3948b5d99386d9857608993a44fb0a470de2d.jpg",
+      "sha256": "bfccb0c9c87491a0ac2d1694f6eb300a400cc7164b5c6098f107e34efd81294d",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Anneke van der Ende",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396133/f0f968986dbeddd46d48057cd7ef67bca722ceef.jpg",
+      "sha256": "b8f187b0e7086e514e5aa4c90e60ef2197a1d8de24ba8259a17ff4db3158d03a",
+      "species": "Diascia_rigescens",
+      "species_id": "1396133"
+    },
+    {
+      "author": "Caitlin K",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/0c50d44416760f41ab53497f04b02176830c5ee4.jpg",
+      "sha256": "0e9e483536400bbb9414de4c9cca2b7fff91bc88b73ab80d0268c401f1b75d28",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Dev C",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/0fd7cf7ad6887937fdf57c29d82b75e10b1308b3.jpg",
+      "sha256": "216a5780080ab54d4db7f5d72b3fae3e1c21adeaff74b3055eb5672e78a98c61",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Shayna Lowndes",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/3f50329c9df6e7b8aa65f6f9a2312c8306c53628.jpg",
+      "sha256": "3bc0e0d5ee5a8872eac5bd9008c698ebbd65bc9118d9f6dbda7785a40337229a",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Kirsten Bragg",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/4e34b3c110c153e02a9c724fcfd2dc753a50c5e1.jpg",
+      "sha256": "35fa52e1fb1119db72e61096b2a3aedb458522cf953c0953d9d9a950d1c05f1a",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Aly",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/8c40512bb58bb2f39600c3699b696691356b07bf.jpg",
+      "sha256": "d4bd2a6daaa86daf2146ed8566962e177836026bd60cfb51827f45d106638e3a",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "ryan frahm",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/936a393fef4467391478a8214e6cdc1f451b0882.jpg",
+      "sha256": "240991ab6fda0200b3ad723e2113172ca640e004130d77b4c4e7b9860cab78b3",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Katrina Balling",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/98a1772153c141c86f9a1af3fe7c06694879e7d6.jpg",
+      "sha256": "9bc5a57536c7a45ddd201e89ef79e83b5da10da2585472f820a59dfbbdd91240",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "msfabulousnyc",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/9ac599dce8d47c1173bd24c45e1bf2702f940480.jpg",
+      "sha256": "a00e189a6c161c69e5fc78fef7d596a359606b1240b827b1f9555fca56cb46b2",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Susan Carey",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/bc1a32ef75eff0f25249125085c84a8de4b5da9a.jpg",
+      "sha256": "eff7345cdad56b9e934897ef13cd9026fe430e5e53b0004b74731b97fba5c444",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Ioana Stirbu",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1396143/d3d1c68bc7b3e5232d435a2e4eee6eabb0db12b5.jpg",
+      "sha256": "eb3f98815f491216c044a8598cf5e5f43066560b90a16daeeba47b26412c832d",
+      "species": "Sedum_sarmentosum",
+      "species_id": "1396143"
+    },
+    {
+      "author": "Swantje J\u00f6rdening",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/04e4fd63cc26029a51beb3975f2593ff48d065d5.jpg",
+      "sha256": "8acb1b57f5fd21d0bbaee2f2d000bbbeac6c6584cef5faeefd42ac11cadbccad",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Marieta Stefania Mihali",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/0980d2c3360ca4f95f6fda82a08430996a1f71cc.jpg",
+      "sha256": "f2f7041003c1e29fa81666b982d41688be0672b547d139d844d845f1b96bc639",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "koumon atsu",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/2fae2b80551de90982e7de61e209b636a050a73e.jpg",
+      "sha256": "d57a1c09831f0730d7c09b82bd7c201ae7de2369bb77cb3bbea192fd0134a529",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Martin Allan",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/6e4d250884b6f04fab5c129ea8fe3ba2a6b818b5.jpg",
+      "sha256": "6315832032db5f3199281be1a583814e2320f3340d21bcc45be45a40b71a031d",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Miroslav Hochel",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/7b2973daef41f0f60ccf2e856e20d3c05942e47d.jpg",
+      "sha256": "1deb8e20aa0699cb52cf342fd0f2ae2f3212387994cb7f8341dc9bfb09e9e185",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Fred Erik",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/80cd2ff1a7162a3ded8909477b317d0dbd5cbdc9.jpg",
+      "sha256": "0c368647e0a7be8686219e6e93bc7b55f055d042f46f82cf0dd0f148f2b4612e",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "manfred schartner",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/82fa090fc8088adcfa184aa38c1df1594aafb375.jpg",
+      "sha256": "039f64f675588c6cfe43be31dd0d8ecacd30bf724a3fbe82af3dcd89128c0c13",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Angelika Thuille",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/9e76a76e02d80a050159c6f093a223d039a97478.jpg",
+      "sha256": "106bbaf41ea1035c5e9dcaff209f3b5baac38ae7774dd72a38ff18c0d3ff9968",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Catherine CH",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/9f6d866645ed6bee2fca4e7a6a1b695d8b8a7619.jpg",
+      "sha256": "3f584fdae6a0952c8a95073e00db8d4c09312c77a502d7c6ed06ce1c72491fd0",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "Stefanie Koban",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1397312/d6f4748a7219be9d855ff6a6f7df2a0c1f8cc1ec.jpg",
+      "sha256": "bc044e27a6540dac0101e13c4e23d9487ec6d7ec47b113cdcb35a9ef0b068bea",
+      "species": "Anemone_ranunculoides",
+      "species_id": "1397312"
+    },
+    {
+      "author": "didier payet",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/051348c85ddc4921834d317f8faf6a5658d0bda3.jpg",
+      "sha256": "e8fa26613b7aaaf07489e3353cecea3468c685e964f67f25a607ba4390f14e55",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Fra Mey",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/0964265ea2d6400a09806dd6943c769e81fd4d8e.jpg",
+      "sha256": "8293477414af0ba654e6b356caaadd3e6547922c33b45c5fb3c6e190579eae7a",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Annette Haagen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/40f706a09df96ced06fbc2a8f86c907d4495759f.jpg",
+      "sha256": "80dbde0e59e76186ae4f20079a5617b2bf1a96c76206b5411521b7a9d4e60a0b",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "jean-marc stockman",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/84b3302362c0a4a259e7bfd17f702632d32fc93c.jpg",
+      "sha256": "cc4cbdaa7c35c594050c40f2c2ddb14f4ff753e6f63200a6b59177693401eb73",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Eric Malgarini",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/8e2abf1f81d28b55f9ea02bd0e2b9650b0b11bf9.jpg",
+      "sha256": "8b4d6766f00ee7d33293df8ef3236b9622463b5083c2db9557f8c3509ec13cee",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "fal marco",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/95d4d75bab242c88cb1f05adf5229c08640f945a.jpg",
+      "sha256": "3e680cb58c70fb5c12c2c11221d30c035695f3fd49ac6431daa5919d729eb45d",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Denis Goletto",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/9934843b8188cc911b9f37c77c28fcca60a6934b.jpg",
+      "sha256": "3a9823b2efc44f595853b18848aa48584c9cf6d79d63bbb95859887d29005a9e",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "G Schwarz",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/b5dbb86c93cd9c601a4768566987ddceca009cf2.jpg",
+      "sha256": "b8c62075a3172a2a0289c700505f2f9326e466c5eb391ed40c9283682903365d",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Jackie Cremoux",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/b6a8dcd215b9b3f915167202b6a060d593d31b0f.jpg",
+      "sha256": "29ecfc7cb4e6a53c51367c41c64decb67304d3758768e61790739f582140a552",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "estelle devroute",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1398515/fee2d6aa56391891f684fd93e22b7f6b8eea8a7c.jpg",
+      "sha256": "04b2bb26cb4ad4c26f485ed1d909d26c0ca7bf59548227ff920ea0421bdc2067",
+      "species": "Hypericum_x_hidcoteense",
+      "species_id": "1398515"
+    },
+    {
+      "author": "Hatem Klouz",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/04ea17d384cd5935b0f9ddd4b5b504a355b99c17.jpg",
+      "sha256": "3556e1dfeb0065d71a33a32b8f14f91646b295366cdd81b41f0deb4ede25b09b",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "sara dias",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/0bb221bb006cbae8bc158a5983160e3e21ebc41c.jpg",
+      "sha256": "28460c1f783c8a0578b59b66bbeea95713d2674c3484593cdecb0fbc5a7e5503",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Trixie EA",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/4af5787b90b97dda9b6746d0ec9556b09121a01c.jpg",
+      "sha256": "432584cec4716c250314cf7c9e12937420b5782c06464b3ef2856ef4f6e146dc",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Noelle Vanuxem",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/6f516ce782ab853717deac2d7c3730791fb09d53.jpg",
+      "sha256": "e344e182d1eed56474d2b3eb3d2a53635938aeb0c56f0d73342805973c1a976c",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Rod\u00e9 L",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/afad01b824b818fb506b807c646246e0683f63a1.jpg",
+      "sha256": "d1db95f12f35f1ea5747b70feff8cf3749783c0ed904eaf1044178f5c13486e6",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Chantal R\u00c9AU",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/bd3861b5cfec9f9aadcd723c23e67c32cf68adae.jpg",
+      "sha256": "8a6983f6c446c50181aaebdccd73c12475fe9db810adac3cd68d31121f60ad90",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Francis Rebequita",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/c36c1cba4283bd049744b76aaf78bb77406e14e1.jpg",
+      "sha256": "040237ab828aba30665941662c9bf0841167879dea1dd0eace993116ce4fc245",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "Alex Anta",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/c6d0b286a8ce3b627330b6f0ad378c1e342ce01c.jpg",
+      "sha256": "8308f3dc87ec57dab5487a965bd23e0d7c32b182c2f5aed39858981a46179268",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "genaro raul",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/e8f75b4f2db6ef6b62739482cee77daa24042565.jpg",
+      "sha256": "2691abf47bb5e6453a55f1897a9537241d4c3f7ea67f3f21f13ba04a54be6a55",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "PANJU BORKAKATY",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1399145/eac9fe2004a2817669a5e549fb20a8b60785ac87.jpg",
+      "sha256": "8eea24c6204afd714e88cc38ef916f71861e640a0d3aaf51c03b52e25e1adeff",
+      "species": "Cucurbita_moschata",
+      "species_id": "1399145"
+    },
+    {
+      "author": "vmalzone",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/03089d646c7e64e8403805b8d7b8567ccee7fa2d.jpg",
+      "sha256": "72bc5b196b7ed12c036a5158bf160ebe5ed5559324d982483ca047bebe762c22",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Ian Wick",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/0c0eaa74cdb849ef4053bccb30138e25ae6accf5.jpg",
+      "sha256": "bd06fac0ebe0e4317de66ee1722daaf36af5bd6e25d66cecccbcf281fed81a44",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Rachel Walker",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/37990a54eb32b6428baf77b8a9a574dd8c1d7323.jpg",
+      "sha256": "b4caddd37841419ea904a189ce84dfa6024ad5839769f30385f0ff8d5614ad83",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Draw Draw Vador",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/4db0214d621d355caf97709d464a9c77b347f1c1.jpg",
+      "sha256": "5d7ac80c44cc571c2a8b53b54be19745dc6a62837a87da950aced2d8fea716df",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Caroline Bowen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/76f051832f1e20fee2e42d8f11cad750b3ca8262.jpg",
+      "sha256": "17b15a8925baa0cbdfc2e3cca05600e42daf260567cd2021e4dc9800dda7b380",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Rose",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/b763fff33d55b00f97a18d0ac699131457263e1e.jpg",
+      "sha256": "499af04e95881ac2115ec8b51f6c77580f2f9083c6d22b2914d8e0137d03c6e1",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "donna umema",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/c1ef12dbbbef26411f2faae059f6ebc8da4abac8.jpg",
+      "sha256": "08c3906b46308f2c66328fa5ac1ffcffd4aa9e2527fecb0d5b87de2e4fe568c9",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Alexis Dixon",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/cca9ebd4575efcec9fa89284ef22e885bab6e97e.jpg",
+      "sha256": "c89852f44b8362e3c1d16df886d646f5833d828d8c8a438484b5094eef9d6b51",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Naba Barkakati",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/ce41e4d902d3a344716b5a797e2bc85a34f1fd1a.jpg",
+      "sha256": "f981ec214b9c962d65fb33b0ab7227ff2714462719720252933687ce401fa5bd",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Jeremie Crawford",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1411524/dadab93c81122d378af944d8ab453fbf74ca2d8c.jpg",
+      "sha256": "2366ae7f3f1ae7fd16d1f010e40b34b2a16c526d82bd6507534d09dc99419aad",
+      "species": "Conoclinium_coelestinum",
+      "species_id": "1411524"
+    },
+    {
+      "author": "Rosa debora",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/0a40d6036ccb4a98f0884d8ea7dcb4ae2c5a9550.jpg",
+      "sha256": "4e7a4b90593c19846da536ff7d3ffdf41655353d8cd7fc7cdb17e9b1132f3802",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "carneiro jhosy helen",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/24e913c78ce4339d117d7e5984c82c359fa217b5.jpg",
+      "sha256": "28fde4f2ee0c13fbf3a353d1aa09d133dd404abb81a9e37721b825429c5152f4",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "Corr\u00eaa de oliveira Aline",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/506fb144b8565b4ed1b3610f5fe5c135c779ab88.jpg",
+      "sha256": "ad6f276cd56d0c71d8a24786f6c60a3606d1aea0c1e25efaa4eccb13234811d0",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "jc joselaine",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/7927a3bdf2c32b6b4ae04a04721917c8f4c3d7a9.jpg",
+      "sha256": "52c6f1f7d480bfec161d43dcb161031c33f9c44fd59b0f0b148c38747a53a0c1",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "Gardes Erika",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/b97e8df915d1021ec4211bd82d85abb3c5953444.jpg",
+      "sha256": "cba912022ad015b3bd6b7d41cabe1591c09e4da60898696e5dbab2e2ec9b13a3",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "valentina salvador",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/c4d725f77d3e5021280e4ff43b0235e46ab74b4a.jpg",
+      "sha256": "776be61bb75631f004597b60efd8bb1795d32b0b555b0da7b0ef108741b5a629",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "Moya G Carla A",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/c77f396148df15eb71e030cf1cc2af0eb5e49081.jpg",
+      "sha256": "b5ff9cd7e8cdfb59408df992b6ff6e0b572d2a9d65d3231d00bdf4bef124903f",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "S\u00e1nchez Alma",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/c8a816f4b2f8ba979458afbfe6a8ab63eef40819.jpg",
+      "sha256": "34b2c520e01c26429402a4a874d69af20e759465e6fb138b61949a7800d214bb",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "Am\u00e9rico Andr\u00e9",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/ef9dc70f4de8afb12cd30f4103432e063f8d6d08.jpg",
+      "sha256": "de677cc7fc317f571980c258c52696d05e4c89192153ddf44eed7704fce23b12",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    },
+    {
+      "author": "Bonancio Luciana",
+      "licence": "cc-by-sa",
+      "member": "plantnet_300K/images_train/1516297/fd99704e2c888b0929bb0ddf8c878e58aa15edcb.jpg",
+      "sha256": "d072513173f1be2aa3638ec053391dfbcd49128acf0bd0c85ba3bd32f477c1f9",
+      "species": "Othonna_capensis",
+      "species_id": "1516297"
+    }
+  ],
+  "schema": 1,
+  "seed": 10,
+  "source": "zenodo_4726653_remotezip"
+}

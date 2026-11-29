@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "read_on": "2026-11-29",
+  "sets": [
+    {"name": "xm3600", "labels": "CC BY 4.0 (captions, Google)", "pictures": "CC BY 2.0 (Open Images, attribution file)", "source": "https://google.github.io/crossmodal-3600/", "use": "may_fit"},
+    {"name": "utility_kinds_openimages", "labels": "CC BY 4.0 (Open Images V7 human image-level labels)", "pictures": "CC BY 2.0", "source": "https://storage.googleapis.com/openimages/web/factsfigures_v7.html", "use": "may_fit"},
+    {"name": "utility_kinds_rico", "labels": "CC BY 4.0 (Voxel51 card); commercial redistribution out of scope; screenshots of third-party apps", "pictures": "third-party app screens", "source": "https://huggingface.co/datasets/Voxel51/rico", "use": "numbers_only"},
+    {"name": "plantnet_subset", "labels": "CC BY 4.0 (Zenodo record 4726653)", "pictures": "CC BY 4.0 as the record states; per-image licence field recorded in the pin", "source": "https://zenodo.org/records/4726653", "use": "may_fit"},
+    {"name": "gldv2_subset", "labels": "CC BY 4.0 (cvdfoundation/google-landmark)", "pictures": "per photo: CC0, public domain, CC BY, CC BY-SA (Commons), kept by the filter", "source": "https://github.com/cvdfoundation/google-landmark", "use": "may_fit"},
+    {"name": "commons_events", "labels": "none (grouping by uploader and EXIF day)", "pictures": "per file: CC0, public domain, CC BY, CC BY-SA (Commons extmetadata LicenseShortName)", "source": "https://commons.wikimedia.org/", "use": "may_fit"},
+    {"name": "commons_leak", "labels": "none (identity from the category of a public person)", "pictures": "per file: CC0, public domain, CC BY, CC BY-SA (Commons)", "source": "https://commons.wikimedia.org/", "use": "may_fit"},
+    {"name": "dogfacenet", "labels": "CC BY 4.0 (Zenodo record 12578449), code MIT", "pictures": "retrieved from the web by the authors: picture terms unclear", "source": "https://zenodo.org/records/12578449", "use": "numbers_only"},
+    {"name": "pec_subset", "labels": "authors' licence agreement: non-commercial research and education only, no commercial use of images or derived data", "pictures": "Flickr owners", "source": "https://data.vision.ee.ethz.ch/cvl/datasets_extra/pec/", "use": "numbers_only"},
+    {"name": "dogs_world", "labels": "CC0 (Kaggle page)", "pictures": "CC0", "source": "https://www.kaggle.com/datasets/lextoumbourou/dogs-world", "use": "may_fit"},
+    {"name": "cat_individual_images", "labels": "CC BY 4.0 (Kaggle page)", "pictures": "CC BY 4.0", "source": "https://www.kaggle.com/datasets/timost1234/cat-individuals", "use": "may_fit"}
+  ]
+}
