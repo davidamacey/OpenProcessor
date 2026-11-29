@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from src.domain.display_names import class_display_name
 
 
 ReadinessSeverity = Literal['ok', 'warn', 'block']
@@ -34,6 +36,11 @@ class ReadinessClassRow(BaseModel):
     ci_low: float | None = Field(default=None, description='Wilson 95% interval, lower bound.')
     ci_high: float | None = Field(default=None, description='Wilson 95% interval, upper bound.')
 
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def display_name(self) -> str:
+        return class_display_name(self.class_name)
+
 
 class ReadinessCheck(BaseModel):
     id: str
@@ -59,6 +66,11 @@ class ClassCoverage(BaseModel):
     machine_only: int = Field(description='A machine set the class (VLM, classifier), unchecked.')
     detector_only: int = Field(description='Only the detector named the class, unchecked.')
     test: int = Field(description='In the frozen test holdout.')
+
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def display_name(self) -> str:
+        return class_display_name(self.class_name)
 
 
 class DatasetReadiness(BaseModel):

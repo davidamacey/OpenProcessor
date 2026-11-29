@@ -6,7 +6,7 @@
   let { coverage }: { coverage: ClassCoverage[] } = $props();
 
   const columns: Column<ClassCoverage>[] = [
-    { id: 'class_name', label: 'Class', value: (r) => r.class_name },
+    { id: 'class_name', label: 'Class', value: (r) => r.display_name },
     { id: 'validated', label: 'Checked', value: (r) => r.validated, numeric: true },
     {
       id: 'machine_only',
@@ -24,7 +24,7 @@
   ];
   const cellText = (r: ClassCoverage, id: string): string =>
     id === 'class_name'
-      ? r.class_name
+      ? r.display_name
       : (
           r[id as 'validated' | 'machine_only' | 'detector_only' | 'test'] ?? 0
         ).toLocaleString();

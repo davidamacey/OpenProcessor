@@ -114,7 +114,9 @@ def test_the_catalog_serves_its_own_labels_and_choices(local_api) -> None:
     body = local_api.client.get(CATALOG).json()
     assert set(body['labels']['status']) == {'tested', 'to_verify'}
     for entry in body['entries']:
-        assert entry['choice'] == {'id': entry['id'], 'label': entry['hf_repo']}
+        named = catalog_entry(entry['id'])
+        assert named is not None
+        assert entry['choice'] == {'id': entry['id'], 'label': named.display_name}
         assert entry['license_url'].startswith('https://huggingface.co/')
         assert entry['status'] in body['labels']['status']
 
@@ -127,3 +129,15 @@ def test_the_desire_survives_a_cold_process(local_api) -> None:
     assert local_api.client.post(SELECT, json={'catalog_id': 'qwen3-vl-4b'}).status_code == 202
     reset_global_config_store()
     assert local_api.client.get(LOCAL).json()['desired']['catalog_id'] == 'qwen3-vl-4b'
+
+
+def test_an_endpoint_names_its_model_by_the_catalog_name_once_the_model_is_known(local_api) -> None:
+    def label() -> str:
+        rows = local_api.client.get(GLOBAL_VLM).json()['endpoints']
+        return next(r['model_label'] for r in rows if r['name'] == 'env')
+
+    assert label() == 'local-vlm'
+    qwen = catalog_entry('qwen3-vl-4b')
+    assert qwen is not None
+    _probe_env(local_api, root=qwen.hf_repo)
+    assert label() == 'Qwen3-VL 4B'

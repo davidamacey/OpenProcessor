@@ -95,6 +95,11 @@
   }
 
   const hasDefault = $derived(!isEmptyValue(field.default));
+  /** A choice's default is said by the choice's label, not by the id it is stored under. */
+  const defaultText = $derived(
+    (field.enum ?? choices ?? []).find((c) => c.id === field.default)?.label ??
+      valueText(field.default),
+  );
   const rangeText = $derived(
     field.min != null && field.max != null
       ? `${field.min} to ${field.max}`
@@ -135,7 +140,7 @@
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
   {#if hasDefault || rangeText}
     <p class="text-caption text-fg-3" data-testid="field-facts">
-      {#if hasDefault}default: <code>{valueText(field.default)}</code>{/if}
+      {#if hasDefault}default: <code>{defaultText}</code>{/if}
       {#if rangeText}{hasDefault ? '· ' : ''}{rangeText}{/if}
     </p>
   {/if}

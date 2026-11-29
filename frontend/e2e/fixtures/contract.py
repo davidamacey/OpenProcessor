@@ -225,6 +225,8 @@ def embedding_space(space_key: str = 'pe_core', **over: Any) -> dict[str, Any]:
     base.setdefault('status_label', words.get(base['status'], base['status']))
     base.setdefault('target_label', str(base.get('target', 'item')).capitalize())
     base.setdefault('display_name', f'{space_key} (space)')
+    if 'dim' in base:
+        base.setdefault('dim_label', f'{base["dim"]:,} numbers')
     base.setdefault('encoder_name', f'{base["model_key"]}, version {base["model_version"]}')
     return fill('EmbeddingSpaceView', space_key=space_key, **base)
 

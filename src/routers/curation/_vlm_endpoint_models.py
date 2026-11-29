@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.curation.config_common import (
     ActiveConfigResponse,
@@ -70,6 +70,10 @@ class VlmEndpointSummary(BaseModel):
     description: str
     base_url: str
     model: str
+    model_label: str = Field(
+        description='The model by name (`model` is the id): the catalog name when it lists the '
+        'model, else the id as set.'
+    )
     catalog_id: str | None
     locality: LocalityWire | None
     sends_images_externally: bool

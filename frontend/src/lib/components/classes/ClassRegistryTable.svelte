@@ -50,7 +50,7 @@
     adequacyChipClass((cls.validated_count ?? 0) > 0 ? cls.adequacy : null);
 
   const columns: Column<RegistryClass>[] = [
-    { id: 'name', label: 'Name', value: (c) => c.name },
+    { id: 'name', label: 'Name', value: (c) => c.display_name },
     {
       id: 'group',
       label: 'Group',
@@ -62,14 +62,14 @@
       id: 'validated',
       label: 'Validated',
       title:
-        'Human-validated crops, including any frozen as test holdout (shown as N in test)',
+        'Human-validated objects, including any frozen as test holdout (shown as N in test)',
       numeric: true,
       value: (c) => c.validated_count ?? 0,
     },
     {
       id: 'items',
-      label: 'Items',
-      title: 'Items carrying this class. Not the same as the Total column on Export.',
+      label: 'Objects',
+      title: 'Objects carrying this class. Not the same as the Total column on Export.',
       numeric: true,
       value: (c) => c.count,
     },
@@ -106,15 +106,15 @@
           onclick={() => startEdit(cls)}
           title="Click to rename"
         >
-          {cls.name}
+          {cls.display_name}
         </button>
-        <CopyId what="Class number" value={String(cls.id)} />
+        <CopyId what="Class id" value={cls.name} />
       </span>
     {/if}
   {:else if col.id === 'group'}
     <select
       class="min-h-6 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta focus:border-accent focus:outline-none"
-      aria-label="Group for {cls.name}"
+      aria-label="Group for {cls.display_name}"
       value={cls.group ?? ''}
       onchange={(e) =>
         void changeGroup(cls, (e.currentTarget as HTMLSelectElement).value)}
@@ -133,7 +133,7 @@
       maxlength="1"
       value={cls.hotkey_letter ?? ''}
       placeholder="—"
-      aria-label="Hotkey for {cls.name}"
+      aria-label="Hotkey for {cls.display_name}"
       title="Single char keyboard shortcut for this class. Empty to clear."
       class="min-h-6 w-10 rounded border border-line-strong bg-surface-1 px-1 py-0.5 text-center text-meta focus:border-accent focus:outline-none"
       onchange={(e) => void setHotkey(cls, (e.currentTarget as HTMLInputElement).value)}
@@ -165,7 +165,7 @@
       <button
         type="button"
         class="btn"
-        aria-label="Save the new name of {cls.name}"
+        aria-label="Save the new name of {cls.display_name}"
         onclick={() => void commitRename(cls)}
         disabled={busy}
       >
@@ -174,7 +174,7 @@
       <button
         type="button"
         class="btn"
-        aria-label="Cancel renaming {cls.name}"
+        aria-label="Cancel renaming {cls.display_name}"
         onclick={cancelEdit}
         disabled={busy}
       >
@@ -182,7 +182,7 @@
       </button>
     {:else}
       <Menu
-        label="More actions for {cls.name}"
+        label="More actions for {cls.display_name}"
         triggerIcon="ellipsis"
         align="end"
         triggerClass="btn btn-sm"

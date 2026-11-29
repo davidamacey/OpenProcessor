@@ -99,7 +99,7 @@
     {#each targets as t, i (i)}
       <li class="rounded border border-line p-3" data-testid="target-row" data-index={i}>
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-meta text-fg-3 tabular-nums">#{i}</span>
+          <span class="text-meta text-fg-3 tabular-nums">Target {i + 1}</span>
           <span class="truncate text-body text-fg-1">
             {t.prompt || 'untitled target'}
           </span>
@@ -107,7 +107,7 @@
           {#if !readonly}
             <Button
               size="sm"
-              aria-label="Move target {i} up"
+              aria-label="Move target {i + 1} up"
               disabled={i === 0}
               disabledReason="This is the first target."
               data-testid="target-up"
@@ -117,7 +117,7 @@
             </Button>
             <Button
               size="sm"
-              aria-label="Move target {i} down"
+              aria-label="Move target {i + 1} down"
               disabled={i === targets.length - 1}
               disabledReason="This is the last target."
               data-testid="target-down"

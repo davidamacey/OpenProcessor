@@ -17,6 +17,14 @@ const SERVED: ServedStatus = {
   version: '0.7.0',
   services: [
     {
+      key: 'api',
+      label: 'API',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'Version 0.7.0',
+    },
+    {
       key: 'database',
       label: 'Database',
       ok: true,
@@ -70,7 +78,15 @@ const SERVED: ServedStatus = {
       ok: true,
       level: 'ok',
       level_label: 'OK',
-      detail: 'ok: data volume 62.0% free',
+      detail: '62.0% of the data volume is free',
+    },
+    {
+      key: 'vlm',
+      label: 'Labelling model (VLM)',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'qwen-vl',
     },
   ],
 };
@@ -108,15 +124,23 @@ describe('System status', () => {
     serve();
     const el = mountUi(SystemStatus);
     await vi.waitFor(() => expect(rowOf(el, 'disk')).not.toBeNull());
-    expect(rowOf(el, 'api')?.textContent).toContain('Version 0.7.0');
-    expect(rowOf(el, 'api')?.textContent).toContain('Online');
     for (const row of SERVED.services) {
       const shown = rowOf(el, row.key)!;
       expect(shown.textContent).toContain(row.label);
       expect(shown.textContent).toContain(row.detail);
-      expect(shown.textContent).toContain('OK');
     }
-    expect(rowOf(el, 'vlm')?.textContent).toContain('qwen-vl');
+  });
+
+  it('gives every healthy service the one word the API serves', async () => {
+    serve();
+    const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'vlm')).not.toBeNull());
+    const words = [...el.querySelectorAll('[data-service] .chip')].map((c) =>
+      c.textContent?.trim(),
+    );
+    expect(words).toHaveLength(SERVED.services.length);
+    expect(new Set(words)).toEqual(new Set(['OK']));
+    expect(el.textContent).not.toContain('Online');
   });
 
   it('marks a service that is down, with what the API said about it', async () => {
@@ -135,32 +159,19 @@ describe('System status', () => {
           : s,
       ),
     });
-    serve({
-      health: {
-        status: 'degraded',
-        triton: { reachable: true },
-        vlm: {
-          reachable: false,
-          configured: true,
-          last_error: 'no VLM endpoint is configured',
-        },
-      },
-    });
+    serve();
     const el = mountUi(SystemStatus);
     await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
     const database = rowOf(el, 'database')!;
     expect(database.textContent).toContain('Problem');
     expect(database.textContent).toContain('timeout after 2.0s');
     expect(rowOf(el, 'queue')!.textContent).toContain('OK');
-    expect(rowOf(el, 'vlm')!.textContent).toContain('Not reachable');
-    expect(rowOf(el, 'vlm')!.textContent).toContain('no VLM endpoint is configured');
-    expect(rowOf(el, 'api')!.textContent).toContain('Online');
   });
 
   it.each([
     ['ok', 'ok', 'OK', 'OK'],
-    ['warning', 'low', 'Low', 'low: data volume 6.4% free'],
-    ['error', 'critical', 'Critical', 'critical: data volume 2.0% free'],
+    ['warning', 'low', 'Low', '6.4% of the data volume is free'],
+    ['error', 'critical', 'Critical', '2.0% of the data volume is free'],
   ] as const)('shows the disk row at level %s as %s', async (level, _s, word, detail) => {
     vi.mocked(getSystemStatus).mockResolvedValue({
       ...SERVED,
@@ -181,19 +192,23 @@ describe('System status', () => {
   });
 
   it('shows a VLM that is not set up as neutral, with what it is for', async () => {
-    serve({
-      health: {
-        status: 'degraded',
-        triton: { reachable: true },
-        vlm: {
-          reachable: false,
-          configured: false,
-          detail: 'no VLM endpoint is configured',
-        },
-      },
+    vi.mocked(getSystemStatus).mockResolvedValue({
+      ...SERVED,
+      services: SERVED.services.map((r) =>
+        r.key === 'vlm'
+          ? {
+              ...r,
+              level: 'off' as const,
+              level_label: 'Not set up',
+              detail:
+                'Needed only for labelling in projects; turn on the vlm tier to use it.',
+            }
+          : r,
+      ),
     });
+    serve();
     const el = mountUi(SystemStatus);
-    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
+    await vi.waitFor(() => expect(rowOf(el, 'vlm')).not.toBeNull());
     const vlm = rowOf(el, 'vlm')!;
     expect(vlm.textContent).toContain('Not set up');
     expect(vlm.textContent).not.toContain('Not reachable');
@@ -201,35 +216,36 @@ describe('System status', () => {
     expect(vlm.querySelector('.chip')!.className).not.toContain('danger');
   });
 
-  it('keeps Not reachable for a configured VLM that does not answer', async () => {
-    serve({
-      health: {
-        status: 'degraded',
-        triton: { reachable: true },
-        vlm: {
-          reachable: false,
-          configured: true,
-          model: 'qwen-vl',
-          last_error: 'timeout',
-        },
-      },
+  it('shows a configured VLM that does not answer as a problem', async () => {
+    vi.mocked(getSystemStatus).mockResolvedValue({
+      ...SERVED,
+      services: SERVED.services.map((r) =>
+        r.key === 'vlm'
+          ? {
+              ...r,
+              ok: false,
+              level: 'error' as const,
+              level_label: 'Not reachable',
+              detail: 'qwen-vl: timeout',
+            }
+          : r,
+      ),
     });
+    serve();
     const el = mountUi(SystemStatus);
-    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
+    await vi.waitFor(() => expect(rowOf(el, 'vlm')).not.toBeNull());
     expect(rowOf(el, 'vlm')!.textContent).toContain('Not reachable');
     expect(rowOf(el, 'vlm')!.querySelector('.chip')!.className).toContain('danger');
   });
 
-  it('says the service list did not load, keeps the rows it has, and reads again on request', async () => {
+  it('says the service list did not load, shows no invented rows, and reads again on request', async () => {
     vi.mocked(getSystemStatus).mockRejectedValueOnce(new Error('Server error'));
     serve();
     const el = mountUi(SystemStatus);
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="system-services-failed"]')).not.toBeNull(),
     );
-    expect(rowOf(el, 'api')).not.toBeNull();
-    expect(rowOf(el, 'vlm')).not.toBeNull();
-    expect(rowOf(el, 'database')).toBeNull();
+    expect(el.querySelector('[data-service]')).toBeNull();
     [...el.querySelectorAll('button')]
       .find((b) => b.textContent?.includes('Retry'))!
       .click();
@@ -271,7 +287,6 @@ describe('System status', () => {
     serve();
     const el = mountUi(SystemPage);
     expect(el.querySelector('h1')?.textContent).toBe('System status');
-    expect(rowOf(el, 'api')).not.toBeNull();
     await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
   });
 });

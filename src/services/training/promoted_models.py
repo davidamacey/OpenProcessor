@@ -100,7 +100,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
         (
             TritonModelConfig.CLIP_IMAGE_MODEL,
             'CLIP Image Encoder',
-            'Generates image embeddings for visual search and clustering.',
+            'Turns each photo into numbers, so similar photos can be found and grouped.',
             'TensorRT/ONNX encoder',
         )
     )
@@ -108,7 +108,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
         (
             PE_IMAGE_MODEL,
             'PE-Core-L14-336 Image Encoder',
-            'Generates 1024-d unit-norm embeddings of whole frames.',
+            'Turns each whole photo into 1,024 numbers, so similar photos can be found and grouped.',
             'ONNX Runtime encoder',
         )
     )
@@ -116,7 +116,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
         (
             PE_CROP_MODEL,
             'PE-Core Crop Encoder',
-            'Generates 1024-d unit-norm embeddings of object crops (letterboxed).',
+            'Turns each cut-out object into 1,024 numbers, so similar objects can be found and grouped.',
             'TensorRT encoder',
         )
     )

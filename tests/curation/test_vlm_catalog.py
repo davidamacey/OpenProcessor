@@ -84,13 +84,20 @@ def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str)
 
 def test_licence_and_gating_agree() -> None:
     for entry in load_catalog():
-        assert _bash(f'vlm_catalog_field {entry.id} licence').strip().lower() == entry.license
+        assert _bash(f'vlm_catalog_field {entry.id} licence').strip() == entry.license
         assert (_bash(f'vlm_catalog_field {entry.id} gated').strip() == 'true') is entry.gated
+
+
+def test_every_entry_has_a_name_a_person_can_read_and_no_two_share_one() -> None:
+    names = [e.display_name for e in load_catalog()]
+    assert all(n and '_' not in n and n != n.lower() for n in names)
+    assert len(set(names)) == len(names)
+    assert catalog_entry('qwen3-vl-8b-fp8').display_name == 'Qwen3-VL 8B (FP8)'  # type: ignore[union-attr]
 
 
 def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured() -> None:
     entries = load_catalog()
-    assert all(e.license == 'apache-2.0' for e in entries)
+    assert all(e.license == 'Apache-2.0' for e in entries)
     assert not any(e.gated for e in entries)
     tested = {e.id for e in entries if e.status == 'tested'}
     assert 'gemma-4-e4b' in tested

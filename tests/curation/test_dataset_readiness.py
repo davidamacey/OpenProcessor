@@ -131,6 +131,18 @@ def test_the_class_balance_counts_what_the_export_writes_not_the_validated_total
     ]
 
 
+def test_a_class_is_named_by_its_words_in_the_sentence_and_by_its_id_in_the_row() -> None:
+    coverage = [_row('dining_table', 5, 9)]
+    check = _check(
+        build_readiness(_facts(coverage=coverage, class_ids={'dining_table': 1})), 'class_balance'
+    )
+    assert 'Dining table (5)' in check.message
+    assert 'dining_table' not in check.message
+    assert [(r.class_name, r.display_name) for r in check.classes] == [
+        ('dining_table', 'Dining table')
+    ]
+
+
 def test_a_class_between_the_floors_only_warns() -> None:
     coverage = [_row('car', HARD_MIN_CROPS_PER_CLASS, 9)]
     readiness = build_readiness(_facts(coverage=coverage, class_ids={'car': 1}))
@@ -165,17 +177,23 @@ def test_a_class_with_no_test_examples_blocks_and_a_thin_one_warns() -> None:
 
 def test_machine_labels_are_counted_per_class_worst_first() -> None:
     coverage = [
-        _row('car', 999, 9, machine=10, detector=402),
+        _row('dining_table', 999, 9, machine=10, detector=402),
         _row('person', 999, 9, detector=380),
         _row('bus', 999, 9),
     ]
     readiness = build_readiness(
-        _facts(coverage=coverage, class_ids={'car': 1, 'person': 2, 'bus': 3})
+        _facts(coverage=coverage, class_ids={'dining_table': 1, 'person': 2, 'bus': 3})
     )
     check = _check(readiness, 'machine_labels')
     assert (check.severity, check.count) == ('warn', 792)
-    assert [(r.class_name, r.count) for r in check.classes] == [('car', 412), ('person', 380)]
-    assert check.message.startswith('792 machine labels are not checked (car 412, person 380)')
+    assert [(r.class_name, r.display_name, r.count) for r in check.classes] == [
+        ('dining_table', 'Dining table', 412),
+        ('person', 'Person', 380),
+    ]
+    assert check.message.startswith(
+        '792 machine labels are not checked (Dining table 412, Person 380)'
+    )
+    assert 'dining_table' not in check.message
     assert 'Use the link to check them' in check.message
 
 
@@ -406,6 +424,7 @@ def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None
     assert body['checks'][0]['id'] == 'class_balance'
     assert body['coverage'][0] == {
         'class_name': 'car',
+        'display_name': 'Car',
         'validated': 500,
         'machine_only': 0,
         'detector_only': 0,

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `VlmHealth.summary`: the served one-sentence state of the VLM (`GET /health`), for the screens that explain it.
 - The kit has a `touch:` variant (a phone, or a tablet at any width: `(pointer: coarse), (width < 48rem)`), and the 44 px finger targets of buttons, selects, inputs, menu items, tabs, the segmented switch, the settings sidebar, the top bar, the breadcrumb, the project list and the drawer links now apply on a tablet as well as a phone.
 - `.auto-grid` (app.css): a grid that adds columns as the room grows and never stretches a card past 24rem. `max-w-page-wide` (1920 px) is the widest a page body gets: `PageShell width="full"` stops there, and a page description stops at 65 characters, so a 2560 px screen shows margins instead of edge-to-edge lines.
 - The audit collectors take `--widths` (default 360, 430, 768, 1024, 1440, 1920 and 2560 px); the page may not scroll sideways at any of them and a button, select or input under 44 px fails on a phone or tablet.
@@ -40,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Segmented` is as wide as its options inside a column (the privacy switch no longer runs edge to edge); the settings default rows use one select width so Save and Clear line up; config description inputs share the other inputs' width; the template Clone buttons are all secondary (one was filled by position).
 - The memory page's start button is named by its visible text ("Play preview", WCAG 2.5.3).
 - On a touch screen the Workspace view tabs, the train model-size and profile buttons, Unload and the dashboard step links are 44 px targets; the dashboard names the duplicates link by the screen it opens.
+- The embedding space tables keep every column in view at 1440 px with the size shown as "1,024 numbers" (the Actions column may shrink and wrap), and the stubbed tests of the classes page use the served display names.
+- Classes (the column, the merge dialog, the new-class proposals and their confirmations) and the cohort descriptions say "objects" instead of "items" and "crops".
+- "Needs labelling" (cohorts) and "No VLM labelling runs for this project" use the product's British spelling.
+- Open vocabulary numbers its targets from 1 ("Target 1: blue widget", not "#0 blue widget"), and a prompt-pack field the editor cannot edit says so without naming its internal kind.
+- The active-config panel, the endpoints table, the local-model table, the embedding space tables and a profile field's default say a thing by its served words (display name, model label, size with its unit, the choice's label) instead of its id.
+- Classes (the table, the merge dialog, deprecated classes, new-class proposals) and Quality (the coverage table and the check chips) show a class by its served `display_name`; the copy button on a class row copies the class id instead of an internal number.
+- System status shows the rows the API serves, one word for a healthy service ("OK", not "Online" for two rows and "OK" for seven); `systemRows.ts` no longer builds the API and VLM rows.
 - The top bar is 48 px high again on a screen with a mouse (the `min-h-12` that came with the 44 px finger targets let the 48 px nav items plus the 1 px border make it 49 px); on a touch screen it is at least 48 px.
 - Embedding spaces: every column of the three tables shows in full at 1440 and 2560 px (the long Space and Encoder columns wrap, the row's acts wrap, the ready day is one served-style date with its time in a tooltip, the documents column is headed "Vectors" with an explaining tooltip). An unavailable encoder's reason starts with a capital (`availability_words`).
 - The audit collectors take a per-state `refusals` (statuses the stub answers on purpose, e.g. the stale-freeze view's 409): a request answered with one is not a failed request, any other status still is. No blanket 4xx allowance.

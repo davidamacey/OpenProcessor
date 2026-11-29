@@ -101,7 +101,9 @@ def test_a_row_whose_triton_model_is_missing_is_unavailable() -> None:
     del engines['pe_text_encoder']
     state = availability(_version(), engines)
     assert not state.available
-    assert 'pe_text_encoder' in (state.reason or '')
+    assert (
+        state.reason == 'The Perception Encoder (text) model has no ready engine; install it first'
+    )
     assert not availability(_version(), {}).available
 
 
@@ -111,8 +113,8 @@ def test_an_input_spec_that_differs_from_the_engine_contract_is_refused() -> Non
     state = availability(_version(), engines)
     assert not state.available
     assert state.reason == (
-        "The installed engine for 'pe_image_encoder' was built for a different image input than "
-        'this model expects. Rebuild the engine to use it.'
+        'The installed engine for Perception Encoder (photos) was built for a different image '
+        'input than this model expects. Rebuild the engine to use it.'
     )
 
 

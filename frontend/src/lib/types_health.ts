@@ -58,6 +58,8 @@ export interface VlmHealth {
   model?: string | null;
   last_error?: string | null;
   detail?: string | null;
+  /** The state in one sentence, so a screen never joins fragments into a contradiction. */
+  summary?: string;
 }
 
 export interface GlobalHealth {
@@ -70,13 +72,14 @@ export interface GlobalHealth {
 
 /** One service of `GET {globalApi()}/system/status` (the readiness probes, one row each). */
 export interface SystemServiceRow {
-  /** `database`, `queue`, `inference`, `library`, `models`, `faces` or `disk`. */
+  /** `api`, `database`, `queue`, `inference`, `library`, `models`, `faces`, `disk` or `vlm`. */
   key: string;
   label: string;
   /** False when the service is down; a service that only informs (faces) is always true. */
   ok: boolean;
-  /** How the row reads: `warning` still works (low disk space), `error` is down or critical. */
-  level: 'ok' | 'warning' | 'error';
+  /** How the row reads: `warning` still works (low disk space), `error` is down or critical,
+   *  `off` is a service this deployment does not use (not a fault). */
+  level: 'ok' | 'warning' | 'error' | 'off';
   /** The word for the level to show on the row. */
   level_label: string;
   /** What the probe said, in words. */

@@ -29,7 +29,14 @@ const PREVIEW = {
   would_not_embed: 60,
   embedded_because_labeled: 7,
   estimated_vector_mb: 1.5,
-  by_class: [{ name: 'blue widget', would_embed: 40, would_not_embed: 60 }],
+  by_class: [
+    {
+      name: 'blue widget',
+      display_name: 'Blue widget',
+      would_embed: 40,
+      would_not_embed: 60,
+    },
+  ],
 };
 
 let requests: { method: string; url: string; body: unknown }[];

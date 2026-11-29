@@ -109,6 +109,16 @@ describe('ProfileFieldEditor', () => {
     );
   });
 
+  it("says a choice field's default by the choice's label, not the id it is stored under", () => {
+    render({
+      field: { ...field('text_reader'), default: 'ocr' },
+      value: 'ocr',
+    });
+    const facts = q('[data-testid="field-facts"]')!.textContent;
+    expect(facts).toMatch(/default:\s*OCR/);
+    expect(facts).not.toContain('default: ocr');
+  });
+
   it('shows no facts line for a field with no default and no range', () => {
     render({
       field: { ...field('max_regions_per_item'), default: null, min: null, max: null },

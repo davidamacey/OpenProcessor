@@ -48,6 +48,7 @@ COLUMNS = (
     'multi_box_verified',
     'text_reading_verified',
     'revision',
+    'display_name',
 )
 
 _REVISION = re.compile(r'[0-9a-f]{40}')
@@ -76,6 +77,7 @@ class CatalogEntry:
     multi_box_verified: bool | None
     text_reading_verified: bool | None
     revision: str
+    display_name: str
 
     @property
     def license_url(self) -> str:
@@ -107,7 +109,7 @@ def _entry(row: dict[str, str]) -> CatalogEntry:
         id=row['id'].strip(),
         hf_repo=row['hf_repo'].strip(),
         family=row['family'].strip(),
-        license=row['licence'].strip().lower(),
+        license=row['licence'].strip(),
         gated=row['gated'].strip().lower() == 'true',
         params_b=_opt_float(row['params_b']),
         quantization=row['quantization'].strip() or None,
@@ -125,6 +127,7 @@ def _entry(row: dict[str, str]) -> CatalogEntry:
         multi_box_verified=_opt_bool(row['multi_box_verified']),
         text_reading_verified=_opt_bool(row['text_reading_verified']),
         revision=_revision(row),
+        display_name=row['display_name'].strip(),
     )
 
 

@@ -67,6 +67,8 @@ export interface VlmEndpointSummary {
   description: string;
   base_url: string;
   model: string;
+  /** The model by name (`model` is the id): the catalog name when it lists the model. */
+  model_label: string;
   catalog_id: string | null;
   locality: VlmLocality | null;
   sends_images_externally: boolean;
