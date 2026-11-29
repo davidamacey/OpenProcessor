@@ -64,7 +64,7 @@ _KEYWORDS = (
     'AND es.path ILIKE :pattern{kept} ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
 
-# Under an exclusion rule's view (conjuncts over ``photo_state s``, see :func:`_kept`) a name is
+# Under an exclusion rule's view (conjuncts over ``photo_state s``, see :func:`kept_sql`) a name is
 # suggested only while a photo in view holds it: an album or a place whose photos are all hidden, or a
 # person with no photo in view, would tell that the hidden photos exist. An empty album stays.
 _ALBUMS = (
@@ -73,7 +73,7 @@ _ALBUMS = (
     "AND es.state = 'active' AND es.name ILIKE :pattern{kept} "
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
-_ALBUM_IN_VIEW = (
+ALBUM_IN_VIEW = (
     ' AND (es.member_count = 0 OR EXISTS (SELECT 1 FROM membership_state m '
     'JOIN photo_state s ON s.photo_key = m.subject_key WHERE m.entity_key = es.entity_key '
     "AND m.subject_kind = 'photo' AND {tests}))"
@@ -88,17 +88,17 @@ _PEOPLE = (
     'AND es.entity_key <> ALL(CAST(:exclude AS bigint[])){kept} '
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
-_PERSON_IN_VIEW = (
+PERSON_IN_VIEW = (
     ' AND EXISTS (SELECT 1 FROM face_state vfs JOIN faces vf ON vf.face_key = vfs.face_key '
     'JOIN photo_state s ON s.photo_key = vf.photo_key WHERE vfs.person_entity_key = es.entity_key '
     'AND vfs.person_state = ANY(CAST(:owning AS text[])) AND {tests})'
 )
-_PLACE_IN_VIEW = (
+PLACE_IN_VIEW = (
     ' AND EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = pp.photo_key AND {tests})'
 )
 
 
-def _kept(template: str, probe: str, view: Sequence[str]) -> str:
+def kept_sql(template: str, probe: str, view: Sequence[str]) -> str:
     """``template`` with ``probe`` filled by the view's conjuncts (nothing while no rule hides)."""
     return template.format(kept=probe.format(tests=' AND '.join(view)) if view else '')
 
@@ -150,7 +150,7 @@ class SuggestView:
 NO_VIEW = SuggestView()
 
 
-async def _names(
+async def named_rows(
     session: AsyncSession, statement: str, view: SuggestView, binds: Mapping[str, Any]
 ) -> Sequence[Any]:
     rows = await session.execute(text(statement), {**view.params, **binds})
@@ -160,7 +160,7 @@ async def _names(
 def keywords_sql(view: Sequence[str]) -> str:
     """The keyword suggestions; under a view a keyword no photo in view holds is left out, as an
     album (an unused keyword stays)."""
-    return _kept(_KEYWORDS, _ALBUM_IN_VIEW, view)
+    return kept_sql(_KEYWORDS, ALBUM_IN_VIEW, view)
 
 
 async def suggest_keywords(
@@ -169,7 +169,7 @@ async def suggest_keywords(
     """The keyword paths whose path starts with ``prefix``, most photos first; never a keyword whose
     photos ``view`` all hides."""
     binds = {'project': project, 'kind': 'keyword', 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    return [str(r[0]) for r in await _names(session, keywords_sql(view.where), view, binds)]
+    return [str(r[0]) for r in await named_rows(session, keywords_sql(view.where), view, binds)]
 
 
 async def suggest_albums(
@@ -177,9 +177,9 @@ async def suggest_albums(
 ) -> list[tuple[uuid.UUID, str]]:
     """``(album uuid, title)`` of the albums whose title starts with ``prefix``, but an album whose
     photos ``view`` all hides."""
-    statement = _kept(_ALBUMS, _ALBUM_IN_VIEW, view.where)
+    statement = kept_sql(_ALBUMS, ALBUM_IN_VIEW, view.where)
     binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    return [(r[0], str(r[1])) for r in await _names(session, statement, view, binds)]
+    return [(r[0], str(r[1])) for r in await named_rows(session, statement, view, binds)]
 
 
 async def suggest_people(
@@ -187,7 +187,7 @@ async def suggest_people(
 ) -> list[tuple[uuid.UUID, str]]:
     """``(person uuid, name)`` of the named, visible people with a photo whose name starts with
     ``prefix``, most photos first; never a person a hide rule names or with no photo in ``view``."""
-    statement = _kept(_PEOPLE, _PERSON_IN_VIEW, view.where)
+    statement = kept_sql(_PEOPLE, PERSON_IN_VIEW, view.where)
     binds = {
         'project': project,
         'pattern': _like(prefix),
@@ -195,7 +195,7 @@ async def suggest_people(
         'exclude': sorted(view.exclude_keys),
         'owning': list(OWNING),
     }
-    return [(r[0], str(r[1])) for r in await _names(session, statement, view, binds)]
+    return [(r[0], str(r[1])) for r in await named_rows(session, statement, view, binds)]
 
 
 async def suggest_classes(
@@ -215,9 +215,9 @@ async def suggest_towns(
 ) -> list[tuple[int, str, str, str | None, str | None]]:
     """``(geonames_id, name, country, admin1 code, admin1 name)`` of the towns that start with
     ``prefix`` and hold photos of the library in ``view``, the largest first."""
-    statement = _kept(_PLACES, _PLACE_IN_VIEW, view.where)
+    statement = kept_sql(_PLACES, PLACE_IN_VIEW, view.where)
     binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    rows = await _names(session, statement, view, binds)
+    rows = await named_rows(session, statement, view, binds)
     return [(int(r[0]), str(r[1]), str(r[2]), r[3], r[4]) for r in rows]
 
 
@@ -226,10 +226,10 @@ async def suggest_regions(
 ) -> list[tuple[str, str, str]]:
     """``(country, admin1 code, admin1 name)`` of the first-level regions that start with ``prefix``
     and hold photos of the library in ``view``."""
-    statement = _kept(_ADMIN1, _PLACE_IN_VIEW, view.where)
+    statement = kept_sql(_ADMIN1, PLACE_IN_VIEW, view.where)
     binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
     return [
-        (str(r[0]), str(r[1]), str(r[2])) for r in await _names(session, statement, view, binds)
+        (str(r[0]), str(r[1]), str(r[2])) for r in await named_rows(session, statement, view, binds)
     ]
 
 
@@ -240,6 +240,6 @@ async def countries_held(
     (``ix_photo_places_filter``)."""
     if not codes:
         return set()
-    statement = _kept(_COUNTRIES, _PLACE_IN_VIEW, view.where)
+    statement = kept_sql(_COUNTRIES, PLACE_IN_VIEW, view.where)
     binds = {'project': project, 'codes': sorted(set(codes))}
-    return {str(r[0]) for r in await _names(session, statement, view, binds)}
+    return {str(r[0]) for r in await named_rows(session, statement, view, binds)}

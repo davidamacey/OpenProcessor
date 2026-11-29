@@ -155,27 +155,27 @@ _HOME_LATITUDE = text('SELECT g.lat FROM geo_places g WHERE g.geonames_id = :id'
 
 def people_sql(view: Sequence[str]) -> str:
     """U1 under the view conjuncts ``view`` (none while no rule hides)."""
-    return reads._kept(_PEOPLE, reads._PERSON_IN_VIEW, view)
+    return reads.kept_sql(_PEOPLE, reads.PERSON_IN_VIEW, view)
 
 
 def albums_sql(view: Sequence[str]) -> str:
     """U5, albums."""
-    return reads._kept(_ALBUMS, reads._ALBUM_IN_VIEW, view)
+    return reads.kept_sql(_ALBUMS, reads.ALBUM_IN_VIEW, view)
 
 
 def keywords_sql(view: Sequence[str]) -> str:
     """U5, keywords."""
-    return reads._kept(_KEYWORDS, reads._ALBUM_IN_VIEW, view)
+    return reads.kept_sql(_KEYWORDS, reads.ALBUM_IN_VIEW, view)
 
 
 def towns_sql(view: Sequence[str]) -> str:
     """U2."""
-    return reads._kept(_TOWNS, reads._PLACE_IN_VIEW, view)
+    return reads.kept_sql(_TOWNS, reads.PLACE_IN_VIEW, view)
 
 
 def regions_sql(view: Sequence[str]) -> str:
     """U3."""
-    return reads._kept(_REGIONS, reads._PLACE_IN_VIEW, view)
+    return reads.kept_sql(_REGIONS, reads.PLACE_IN_VIEW, view)
 
 
 def cameras_in_view_sql(view: Sequence[str]) -> str:
@@ -187,7 +187,7 @@ def cameras_in_view_sql(view: Sequence[str]) -> str:
 async def _rows(
     session: AsyncSession, statement: str, view: reads.SuggestView, binds: dict[str, Any]
 ) -> Sequence[Any]:
-    return await reads._names(session, statement, view, {**binds, 'n': NAME_LIMIT})
+    return await reads.named_rows(session, statement, view, {**binds, 'n': NAME_LIMIT})
 
 
 async def people(
