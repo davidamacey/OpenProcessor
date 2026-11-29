@@ -4,14 +4,13 @@
 //! the source as it is (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>); nothing here edits an
 //! original. Two choices:
 //!
-//! * [`LocationChoice::Drop`] deletes every tag that says where a photo was taken: the EXIF `GPS`
-//!   group (<https://exiftool.org/TagNames/GPS.html>), the `GPS*` tags of `XMP-exif`, the place
-//!   names of `XMP-iptcCore` (`Location`, `CountryCode`), `XMP-iptcExt` (`LocationShown`,
-//!   `LocationCreated`), `XMP-photoshop` (`City`, `State`, `Country`) and `IPTC` (`City`,
-//!   `Sub-location`, `Province-State`, `Country-PrimaryLocationName`,
-//!   `Country-PrimaryLocationCode`) (<https://exiftool.org/TagNames/XMP.html>,
-//!   <https://exiftool.org/TagNames/IPTC.html>). Deleting a group or a tag by assigning it nothing
-//!   is the documented way (<https://exiftool.org/exiftool_pod.html>, "-TAG=").
+//! * [`LocationChoice::Drop`] deletes every tag ExifTool files under its family-2 group `Location`
+//!   (`-Location:all=`; the EXIF `GPS` group, the place tags of `XMP-exif`, `XMP-iptcCore`,
+//!   `XMP-iptcExt`, `XMP-photoshop` and `IPTC`, and the others it knows of;
+//!   <https://exiftool.org/exiftool_pod.html>, "Family 2 groups" and "-TAG=": a group is deleted by
+//!   assigning it nothing). ExifTool cannot write every format or every maker note, so the copy is
+//!   then read back and [`rewrite_copy`] refuses it ([`LocationError::LocationRemains`]) while
+//!   any `Location` tag, a derived `Composite:GPS*` one included, is still in it.
 //! * [`LocationChoice::Coarse`] removes the same GPS tags and the sublocation and location names
 //!   (`XMP-iptcCore:Location`, the `Sublocation`, `LocationName` and `LocationId` of the shown and
 //!   created locations, `IPTC:Sub-location`), keeps city, state and country, and writes the
@@ -57,6 +56,8 @@ impl LocationChoice {
 pub enum LocationError {
     /// A position the file holds is not a number.
     BadPosition,
+    /// The copy of a `drop` still holds these tags (family 1 name, as ExifTool lists them).
+    LocationRemains(Vec<String>),
     /// ExifTool did not make the file.
     ExifTool(ExifToolError),
 }
@@ -65,6 +66,9 @@ impl std::fmt::Display for LocationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::BadPosition => write!(f, "the file's position is not a number"),
+            Self::LocationRemains(tags) => {
+                write!(f, "the copy still holds a place: {}", tags.join(", "))
+            }
             Self::ExifTool(e) => write!(f, "{e}"),
         }
     }
@@ -92,20 +96,12 @@ const REMOVED_BY_BOTH: [&str; 9] = [
     "-XMP-iptcExt:LocationCreatedLocationId=",
 ];
 
-/// The tags only `drop` removes: the sublocation of `IPTC` is removed by both, the city, state and
-/// country names and codes only here.
-const REMOVED_BY_DROP: [&str; 10] = [
-    "-XMP-iptcCore:CountryCode=",
-    "-XMP-iptcExt:LocationShown=",
-    "-XMP-iptcExt:LocationCreated=",
-    "-XMP-photoshop:City=",
-    "-XMP-photoshop:State=",
-    "-XMP-photoshop:Country=",
-    "-IPTC:City=",
-    "-IPTC:Province-State=",
-    "-IPTC:Country-PrimaryLocationName=",
-    "-IPTC:Country-PrimaryLocationCode=",
-];
+/// What only `drop` removes: every tag of ExifTool's family-2 group `Location`, which holds the city,
+/// state and country names too (the sublocation names are removed by both).
+const REMOVED_BY_DROP: &str = "-Location:all=";
+
+/// What the read-back of a `drop` copy asks for: the same group, derived `Composite` tags included.
+const LOCATION_GROUP: [&str; 1] = ["Location:all"];
 
 /// `-IPTC:Sub-location=`, removed by both choices.
 const IPTC_SUBLOCATION: &str = "-IPTC:Sub-location=";
@@ -147,7 +143,7 @@ pub fn assignments(
     let mut out: Vec<String> = REMOVED_BY_BOTH.iter().map(|t| (*t).to_owned()).collect();
     out.push(IPTC_SUBLOCATION.to_owned());
     match choice {
-        LocationChoice::Drop => out.extend(REMOVED_BY_DROP.iter().map(|t| (*t).to_owned())),
+        LocationChoice::Drop => out.push(REMOVED_BY_DROP.to_owned()),
         LocationChoice::Coarse => {
             let rounded = match position {
                 Some((lat, lon)) => round_position(lat, lon)?,
@@ -196,7 +192,8 @@ async fn read_position(
 ///
 /// [`LocationError::BadPosition`] for a position the file holds that is not a number;
 /// [`LocationError::ExifTool`] when ExifTool could not read the position or did not make the
-/// copy (a format it cannot write).
+/// copy (a format it cannot write); [`LocationError::LocationRemains`] when a `drop` copy still
+/// holds a place (the file at `out` is left for the caller to remove).
 pub async fn rewrite_copy(
     pool: &ExifToolPool,
     source: &Path,
@@ -209,28 +206,29 @@ pub async fn rewrite_copy(
     };
     let assignments = assignments(choice, position)?;
     pool.write_copy(source, out, &assignments).await?;
+    if choice == LocationChoice::Drop {
+        let left = remaining(&pool.read(out, &LOCATION_GROUP).await?);
+        if !left.is_empty() {
+            return Err(LocationError::LocationRemains(left));
+        }
+    }
     Ok(())
+}
+
+/// The tag names a read-back of [`LOCATION_GROUP`] answered, sorted (`SourceFile` is not a tag).
+fn remaining(tags: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let mut names: Vec<String> = tags
+        .keys()
+        .filter(|k| k.as_str() != "SourceFile")
+        .cloned()
+        .collect();
+    names.sort();
+    names
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const GROUPS_OF_A_DROP: [&str; 13] = [
-        "-GPS:all=",
-        "-XMP-exif:GPS*=",
-        "-XMP-iptcCore:Location=",
-        "-XMP-iptcExt:LocationShown=",
-        "-XMP-iptcExt:LocationCreated=",
-        "-XMP-photoshop:City=",
-        "-XMP-photoshop:State=",
-        "-XMP-photoshop:Country=",
-        "-IPTC:City=",
-        "-IPTC:Sub-location=",
-        "-IPTC:Province-State=",
-        "-IPTC:Country-PrimaryLocationName=",
-        "-XMP-iptcCore:CountryCode=",
-    ];
 
     #[test]
     fn only_coarse_and_drop_are_rewrites() {
@@ -245,15 +243,43 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_removes_every_group_that_locates_a_photo_and_writes_nothing() {
+    fn a_drop_removes_the_whole_location_group_and_writes_nothing() {
         let got = assignments(LocationChoice::Drop, Some((48.123, -122.987))).unwrap();
-        for tag in GROUPS_OF_A_DROP {
+        for tag in [
+            "-Location:all=",
+            "-GPS:all=",
+            "-XMP-exif:GPS*=",
+            "-IPTC:Sub-location=",
+        ] {
             assert!(got.iter().any(|a| a == tag), "{tag} is not removed");
         }
         assert!(
             got.iter().all(|a| a.ends_with('=')),
             "a drop assigns no value: {got:?}"
         );
+    }
+
+    #[test]
+    fn a_coarse_copy_does_not_remove_the_whole_location_group() {
+        let got = assignments(LocationChoice::Coarse, None).unwrap();
+        assert!(!got.iter().any(|a| a == "-Location:all="), "{got:?}");
+    }
+
+    #[test]
+    fn the_read_back_names_every_tag_left_and_not_the_source_file() {
+        let none: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(r#"{"SourceFile": "x.jpg"}"#).unwrap();
+        assert!(remaining(&none).is_empty());
+        let some: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{"SourceFile": "x.jpg", "IPTC:ContentLocationName": "Lake", "GPS:GPSLatitude": 1.0}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            remaining(&some),
+            ["GPS:GPSLatitude", "IPTC:ContentLocationName"]
+        );
+        let shown = LocationError::LocationRemains(remaining(&some)).to_string();
+        assert!(shown.contains("IPTC:ContentLocationName"), "{shown}");
     }
 
     #[test]

@@ -327,6 +327,10 @@ fn location_failure(error: &LocationError) -> ItemError {
         LocationError::BadPosition => {
             ItemError::new(ErrorKind::Failed, "the file's position is not a number")
         }
+        LocationError::LocationRemains(_) => ItemError::new(
+            ErrorKind::Failed,
+            "the copy still holds a place that could not be removed",
+        ),
         LocationError::ExifTool(e) => pool_failure(e, "location copy"),
     }
 }
