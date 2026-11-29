@@ -5,10 +5,19 @@ Every statement runs inside ``project_tx`` (row security) and names the project 
 
 * A1, "acted once": the primary key ``(rule_id, action_id, photo_key)`` of ``automation_runs`` is both the insert's
   conflict target and the anti-join of the candidates.
-* A2, the cursor: ``automation_cursors`` read and written by its primary key ``rule_id``.
-* A3, the window: the keys after the cursor in order. The pipeline triggers read ``photo_state`` by
-  ``ix_photo_state_added`` and stop before the first open ledger row (``ix_analysis_ledger_open``); the
-  ``person_confirmed`` trigger reads ``face_confirmed`` claims by ``ix_claims_face_confirmed``.
+* A2, the cursor: ``automation_cursors`` read and written by its primary key ``rule_id``. It is a pair
+  ``(after_xid, after_key)``: the transaction that wrote the last row walked and that row's key.
+* A3, the window: the rows after the cursor in ``(xid, key)`` order, only below the horizon
+  ``pg_snapshot_xmin(pg_current_snapshot())``, the oldest transaction still running. Photo keys and claim ids
+  are taken before their transaction commits and ingest groups run in parallel, so a lower key can commit after
+  a higher one: a walk by key would pass it for ever. Every transaction below the horizon has ended, so no row
+  can appear behind the cursor (PostgreSQL 18, 9.27.5 "Transaction ID and Snapshot Information Functions",
+  https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT; the pattern of
+  :mod:`src.db.repos.events`). The xid is ``added_xid``, set by its default ``pg_current_xact_id()`` (the
+  top-level transaction's id, the same for every row it writes). The pipeline triggers read ``photos`` by
+  ``ix_photos_added_xid`` with each photo's ledger row of the trigger's kind (its primary key), and the service
+  cuts before the first photo whose row is missing or ``pending``; the ``person_confirmed`` trigger reads
+  ``face_confirmed`` claims by ``ix_claims_face_confirmed``.
 * The candidates of one action of one rule among a window's keys (:func:`candidate_statement`): the filter, the
   rules that keep a photo out of anything the library makes, the trigger's state, the lock of the action (a
   person's earlier decision on the same thing), the frozen holdout and "not acted on yet".
@@ -146,44 +155,64 @@ async def any_enabled(session: AsyncSession, project: uuid.UUID) -> bool:
 
 # --- A3: the window -----------------------------------------------------------------------------
 
+Cursor = tuple[int, int]
+"""``(xid, key)``: the transaction that wrote the last row a window walked, and that row's photo key or claim id."""
+START: Final[Cursor] = (0, 0)
+
+_HORIZON = 'pg_snapshot_xmin(pg_current_snapshot())'
+# ``added_xid::text AS xid`` reads the xid8 as text (no driver type); ORDER BY names the qualified xid8 column.
 KEYS_AFTER_SQL = text(
-    'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project AND s.photo_key > :after '
-    'ORDER BY s.photo_key LIMIT :n'
+    'SELECT p.added_xid::text AS xid, p.photo_key FROM photos p WHERE p.project_id = :project '  # nosec B608
+    'AND (p.added_xid, p.photo_key) > (CAST(:after_xid AS xid8), :after_key) '
+    f'AND p.added_xid < {_HORIZON} ORDER BY p.added_xid, p.photo_key LIMIT :n'
 )
-FIRST_OPEN_SQL = text(
-    'SELECT min(l.photo_key) FROM analysis_ledger l WHERE l.project_id = :project AND l.kind = :kind '
-    "AND l.state <> 'done' AND l.photo_key > :after AND l.photo_key <= :last"
+LEDGER_AFTER_SQL = text(
+    'SELECT p.added_xid::text AS xid, p.photo_key, l.state FROM photos p '  # nosec B608
+    'LEFT JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind '
+    'WHERE p.project_id = :project AND (p.added_xid, p.photo_key) > (CAST(:after_xid AS xid8), :after_key) '
+    f'AND p.added_xid < {_HORIZON} ORDER BY p.added_xid, p.photo_key LIMIT :n'
 )
+"""The photos after the cursor with the state of their ledger row of one kind (``NULL``: no row yet), by
+``ix_photos_added_xid`` and the ledger's primary key ``(photo_key, kind)``."""
 CONFIRMED_AFTER_SQL = text(
-    'SELECT c.claim_id, c.photo_key FROM claims c WHERE c.project_id = :project '
-    "AND c.kind = 'face_confirmed' AND c.claim_id > :after AND c.photo_key IS NOT NULL "
-    'ORDER BY c.claim_id LIMIT :n'
+    'SELECT c.added_xid::text AS xid, c.claim_id, c.photo_key FROM claims c '  # nosec B608
+    "WHERE c.project_id = :project AND c.kind = 'face_confirmed' "
+    'AND (c.added_xid, c.claim_id) > (CAST(:after_xid AS xid8), :after_key) '
+    f'AND c.added_xid < {_HORIZON} AND c.photo_key IS NOT NULL '
+    'ORDER BY c.added_xid, c.claim_id LIMIT :n'
 )
 
 
-async def keys_after(session: AsyncSession, project: uuid.UUID, after: int, n: int) -> list[int]:
-    """Up to ``n`` photo keys after ``after``, ascending (the library's photos in the order they were added)."""
-    found = await session.execute(KEYS_AFTER_SQL, {'project': project, 'after': after, 'n': n})
-    return [int(k) for k in found.scalars()]
+def _after(project: uuid.UUID, after: Cursor, n: int) -> dict[str, Any]:
+    return {'project': project, 'after_xid': str(after[0]), 'after_key': after[1], 'n': n}
 
 
-async def first_open(
-    session: AsyncSession, project: uuid.UUID, ledger_kind: str, after: int, last: int
-) -> int | None:
-    """The first photo in ``(after, last]`` whose ledger row of ``ledger_kind`` is not ``done``, or ``None``."""
+async def keys_after(
+    session: AsyncSession, project: uuid.UUID, after: Cursor, n: int
+) -> list[tuple[int, int]]:
+    """Up to ``n`` ``(xid, photo key)`` after ``after`` in that order, below the horizon."""
+    found = await session.execute(KEYS_AFTER_SQL, _after(project, after, n))
+    return [(int(x), int(k)) for x, k in found.all()]
+
+
+async def ledger_after(
+    session: AsyncSession, project: uuid.UUID, ledger_kind: str, after: Cursor, n: int
+) -> list[tuple[int, int, str | None]]:
+    """Up to ``n`` ``(xid, photo key, ledger state)`` after ``after`` in that order, below the horizon; the state
+    of the photo's ``ledger_kind`` row, ``None`` when it has none."""
     found = await session.execute(
-        FIRST_OPEN_SQL, {'project': project, 'kind': ledger_kind, 'after': after, 'last': last}
+        LEDGER_AFTER_SQL, {**_after(project, after, n), 'kind': ledger_kind}
     )
-    value = found.scalar_one()
-    return None if value is None else int(value)
+    return [(int(x), int(k), state) for x, k, state in found.all()]
 
 
 async def confirmed_after(
-    session: AsyncSession, project: uuid.UUID, after: int, n: int
-) -> list[tuple[int, int]]:
-    """Up to ``n`` ``(claim id, photo key)`` of ``face_confirmed`` claims after the claim ``after``, in order."""
-    found = await session.execute(CONFIRMED_AFTER_SQL, {'project': project, 'after': after, 'n': n})
-    return [(int(c), int(p)) for c, p in found.all()]
+    session: AsyncSession, project: uuid.UUID, after: Cursor, n: int
+) -> list[tuple[int, int, int]]:
+    """Up to ``n`` ``(xid, claim id, photo key)`` of ``face_confirmed`` claims after ``after``, below the
+    horizon."""
+    found = await session.execute(CONFIRMED_AFTER_SQL, _after(project, after, n))
+    return [(int(x), int(c), int(p)) for x, c, p in found.all()]
 
 
 # --- A1: acted once -----------------------------------------------------------------------------
@@ -224,29 +253,44 @@ async def record_runs(
 # --- A2: the cursor -----------------------------------------------------------------------------
 
 READ_CURSOR_SQL = text(
-    'SELECT rule_revision, after_key FROM automation_cursors WHERE rule_id = CAST(:rule AS uuid)'
+    'SELECT rule_revision, after_xid::text AS after_xid, after_key, '
+    'after_xid >= pg_snapshot_xmax(pg_current_snapshot()) AS ahead FROM automation_cursors '
+    'WHERE rule_id = CAST(:rule AS uuid)'
 )
+"""``ahead``: the cursor names a transaction this cluster has not assigned yet. xid8 values are data, so a logical
+restore (pg_dump and pg_restore into a new cluster) keeps them while the new counter starts lower; pg_upgrade keeps
+the counter. ``pg_snapshot_xmax`` is the first id not yet assigned (PostgreSQL 18, 9.27.5), so no cursor this
+cluster wrote can reach it; reading it assigns no id, unlike ``pg_current_xact_id()``."""
 WRITE_CURSOR_SQL = text(
-    'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_key) '
-    'VALUES (CAST(:rule AS uuid), :project, :revision, :after) '
+    'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
+    'VALUES (CAST(:rule AS uuid), :project, :revision, CAST(:after_xid AS xid8), :after_key) '
     'ON CONFLICT (rule_id) DO UPDATE SET rule_revision = EXCLUDED.rule_revision, '
-    'after_key = EXCLUDED.after_key, updated_at = now()'
+    'after_xid = EXCLUDED.after_xid, after_key = EXCLUDED.after_key, updated_at = now()'
 )
 
 
-async def read_cursor(session: AsyncSession, rule: uuid.UUID, revision: int) -> int:
-    """Where the rule's next run starts: its cursor, or 0 when it has none or was saved again since (a new
-    revision reads from the start; "not acted on yet" keeps it from acting twice)."""
+async def read_cursor(session: AsyncSession, rule: uuid.UUID, revision: int) -> Cursor:
+    """Where the rule's next run starts: its cursor, or :data:`START` when it has none, was saved again since, or
+    is ahead of this cluster's transactions (a restore into a new cluster, where every new photo would sort below
+    it). Reading from the start is safe: "not acted on yet" keeps it from acting twice."""
     found = (await session.execute(READ_CURSOR_SQL, {'rule': str(rule)})).one_or_none()
-    return int(found.after_key) if found is not None and found.rule_revision == revision else 0
+    if found is None or found.rule_revision != revision or found.ahead:
+        return START
+    return int(found.after_xid), int(found.after_key)
 
 
 async def write_cursor(
-    session: AsyncSession, project: uuid.UUID, rule: uuid.UUID, revision: int, after: int
+    session: AsyncSession, project: uuid.UUID, rule: uuid.UUID, revision: int, after: Cursor
 ) -> None:
     await session.execute(
         WRITE_CURSOR_SQL,
-        {'rule': str(rule), 'project': project, 'revision': revision, 'after': after},
+        {
+            'rule': str(rule),
+            'project': project,
+            'revision': revision,
+            'after_xid': str(after[0]),
+            'after_key': after[1],
+        },
     )
 
 

@@ -4,7 +4,8 @@
 with their words); ``PUT {L}/automations/{rule_id}`` saves a rule as its next revision (a new id creates it);
 ``DELETE`` removes it (what it did stays done); ``POST {L}/automations/{rule_id}/preview`` counts the photos an
 unsaved rule would act on now and writes nothing; ``GET {L}/automations/{rule_id}/runs`` lists what the rule did,
-each run one operation the person undoes with the library operations undo. Thin adapters over
+each run one operation the person undoes with the library operations undo; ``POST {L}/automations/{rule_id}/run``
+starts the rule now (202 with the job) through the tick's job and its one-at-a-time group. Thin adapters over
 :mod:`src.services.library.automations`; every route needs a library project (409 ``project_not_library``).
 """
 
@@ -20,6 +21,7 @@ from src.domain.library_rules import RuleError
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
 from src.schemas.curation.library_rules import RuleInvalidDetail
 from src.schemas.curation.library_tidy import (
@@ -130,3 +132,23 @@ async def list_automation_runs(
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
+
+
+@router.post(
+    '/library/automations/{rule_id}/run',
+    response_model=JobRefWire,
+    status_code=202,
+    responses={
+        404: {'description': '`not_found`: the library holds no such rule.'},
+        409: {
+            'description': "`job_busy`: a run of the library's rules is going on (`active_job_id`)."
+        },
+        422: {'description': '`validation_failed`: the rule is off.'},
+    },
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def run_automation(session: DbSessionDep, rule_id: str) -> JobRefWire:
+    """Run the rule now: the same job the five-minute tick starts, for this rule only, one run at a time per
+    library. The answer is the job; its runs list shows what it did, each run undoable."""
+    return await automations.start_run(session, current_project_id(), rule_id)

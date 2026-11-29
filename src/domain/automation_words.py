@@ -32,6 +32,11 @@ NO_RULE: Final = 'There is no such rule in this library.'
 RULE_CHANGED: Final = 'The rule was saved by another request meanwhile; reload it and save again.'
 RULE_ID_TAKEN: Final = 'That rule id belongs to something else.'
 NO_ALBUM: Final = 'An action names an album this library does not have.'
+RULE_OFF: Final = 'This rule is off; turn it on before you run it.'
+RUN_BUSY: Final = (
+    "This library's rules are running now; run this one again when they have finished."
+)
+RUN_KIND_LABEL: Final = 'Run of a rule'
 FAVOURITES_ALBUM: Final = (
     'The Favourites album is kept by the favourite mark; use the Make a favourite action.'
 )
@@ -81,3 +86,19 @@ def operation_sentence(params: Mapping[str, object]) -> str:
     title = params.get('rule_title')
     done = run_sentence(params)
     return f'Rule {title}: {done}' if isinstance(title, str) and title else f'Rule: {done}'
+
+
+def undo_sentence(params: Mapping[str, object]) -> str:
+    """The words of the undo of a run, true whether the run had ended or was still going (the undo stops it
+    before it withdraws what it wrote)."""
+    title = params.get('rule_title')
+    rule = f'rule {title}' if isinstance(title, str) and title else 'the rule'
+    return (
+        f'Undid this run of {rule}; it writes nothing more. The rule does not act on these photos again '
+        'and stays on for photos that reach it later; turn it off to stop it.'
+    )
+
+
+def run_now_label(title: str) -> str:
+    """The label of a run a person started for one rule."""
+    return f'Run of the rule {title}' if title else RUN_KIND_LABEL

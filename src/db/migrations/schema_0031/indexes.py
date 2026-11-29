@@ -63,9 +63,12 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_library_health_closed ON library_health_findings (project_id, finding_key DESC) '
         'WHERE dismissed_at IS NOT NULL OR resolved_at IS NOT NULL'
     ),
-    # A3 (lane L-RU): the ``person_confirmed`` trigger's cursor walk, claim ids after a cursor in order
+    # A3 (lane L-RU): the pipeline triggers' cursor walk, photos after an ``(added_xid, photo_key)`` cursor
+    'CREATE INDEX ix_photos_added_xid ON photos (project_id, added_xid, photo_key)',
+    # A3 (lane L-RU): the ``person_confirmed`` trigger's cursor walk, claims after an ``(added_xid, claim_id)``
+    # cursor; partial, so only the confirmed faces pay for it
     (
-        'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, claim_id) '
+        'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, added_xid, claim_id) '
         "WHERE kind = 'face_confirmed'"
     ),
     # CU3 (lane L-CU): large videos, biggest first

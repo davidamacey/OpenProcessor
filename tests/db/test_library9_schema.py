@@ -165,8 +165,12 @@ def test_a_rule_run_is_acted_once_and_goes_with_its_photo_and_its_rule(conn, wor
         (rule, world['a']),
     )
     assert conn.execute(
-        'SELECT after_key FROM automation_cursors WHERE rule_id = %s', (rule,)
-    ).fetchone() == (0,)
+        'SELECT after_xid::text, after_key FROM automation_cursors WHERE rule_id = %s', (rule,)
+    ).fetchone() == ('0', 0)
+    # a new photo carries the transaction that stored it (the rows from before 0031 read '1')
+    assert conn.execute(
+        "SELECT added_xid::text <> '1' FROM photos WHERE photo_key = %s", (key,)
+    ).fetchone() == (True,)
     conn.execute('DELETE FROM config_documents WHERE id = %s', (rule,))
     for table in ('automation_runs', 'automation_cursors'):
         assert conn.execute(

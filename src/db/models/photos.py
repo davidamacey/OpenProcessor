@@ -29,7 +29,7 @@ from sqlalchemy.types import REAL
 
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
-from src.db.types import EMPTY_ARRAY, NOW, check, in_list
+from src.db.types import EMPTY_ARRAY, NOW, Xid8, check, in_list
 
 
 SOURCE_STATES = ('present', 'moved', 'missing')
@@ -85,6 +85,8 @@ class Photo(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     checked_at: Mapped[dt.datetime | None]
     """The last checksum check of the original (the nightly health job); ``NULL``: never checked."""
+    added_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
+    """The transaction that stored the photo: the rules walk photos by ``(added_xid, photo_key)``."""
 
 
 Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
@@ -103,6 +105,8 @@ Index('ix_photos_storage_key', Photo.project_id, Photo.storage_key, Photo.photo_
 # reflection returns a collated column as its plain name and would report the collation as a difference;
 # ``tests/db/test_library9_schema.py`` reads ``pg_index.indcollation`` instead.
 Index('ix_photos_storage_key_c', Photo.project_id, Photo.storage_key, Photo.photo_key)
+# A3 (lane L-RU): the pipeline triggers' cursor walk, photos after an ``(added_xid, photo_key)`` cursor
+Index('ix_photos_added_xid', Photo.project_id, Photo.added_xid, Photo.photo_key)
 # H1 (lane L-HR): the next photos to check, never-checked first
 Index(
     'ix_photos_checked',

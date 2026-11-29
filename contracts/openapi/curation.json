@@ -86516,6 +86516,58 @@
         "x-op-read-only": true
       }
     },
+    "/curation/projects/{project}/library/automations/{rule_id}/run": {
+      "post": {
+        "description": "Run the rule now: the same job the five-minute tick starts, for this rule only, one run at a time per\nlibrary. The answer is the job; its runs list shows what it did, each run undoable.",
+        "operationId": "run_automation_curation_projects__project__library_automations__rule_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "`not_found`: the library holds no such rule."
+          },
+          "409": {
+            "description": "`job_busy`: a run of the library's rules is going on (`active_job_id`)."
+          },
+          "422": {
+            "description": "`validation_failed`: the rule is off."
+          }
+        },
+        "summary": "Run Automation",
+        "tags": [
+          "Curation",
+          "Library rules"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/automations/{rule_id}/runs": {
       "get": {
         "description": "What the rule did, newest first: one operation per action per run, each with its Undo (the library\noperations undo with `op_id`). 404 for a rule the library does not hold.",

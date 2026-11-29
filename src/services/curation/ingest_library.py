@@ -75,6 +75,9 @@ class LibraryAnswer:
     signals: QualityValues | None = None
     """The photo's sharpness and exposure; ``None`` when the plan did not ask for the ``signals``
     branch or it failed."""
+    text_reason: str | None = None
+    """The engine's reason when the ``ocr`` branch was asked for and failed; ``None`` otherwise (``text``
+    is then the lines, or ``None`` because no text branch was asked for)."""
     signals_failed: bool = False
     """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
     every value NULL, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
@@ -108,13 +111,20 @@ def library_answer(
         status = 'failed' if reason else 'done'
         if not reason:
             faces = face_result(eng, embedded=True)
+    text_reason = eng.branch_error('ocr') if text_on else None
     text = (
         None
-        if not text_on or eng.branch_error('ocr')
+        if not text_on or text_reason
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
     return LibraryAnswer(
-        faces, text, status, reason, _signals(eng), eng.branch_error('signals') is not None
+        faces,
+        text,
+        status,
+        reason,
+        _signals(eng),
+        text_reason=text_reason or None,
+        signals_failed=eng.branch_error('signals') is not None,
     )
 
 
@@ -236,11 +246,24 @@ def _text_rows(text: dict[str, Any], width: int, height: int) -> list[dict[str, 
     ]
 
 
+def _text_entry(photo: LibraryPhoto, analyser: int) -> LedgerEntry:
+    """The ``text_reader`` row of a photo: what became of its whole-photo text in this ingest."""
+    if photo.answer.text is not None:
+        return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'done')
+    if photo.answer.text_reason:
+        return LedgerEntry(
+            photo.photo_key, 'text_reader', analyser, 'failed', photo.answer.text_reason
+        )
+    return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'skipped', 'text_disabled')
+
+
 def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) -> LibraryRows:
     """The rows of the new photos of a library group: one face row and vector per face, the
-    whole-photo text lines, and two ledger entries per photo: ``face_detector`` (``done``,
-    ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``) and
-    ``face_grouping`` ``pending``, the work list of the people service."""
+    whole-photo text lines, and three ledger entries per photo: ``face_detector`` (``done``,
+    ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
+    ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
+    when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
+    text reading off): the state the ``text_read`` trigger of a rule waits for."""
     faces: list[dict[str, Any]] = []
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}
@@ -273,6 +296,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
             reason = 'faces_disabled'
         ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
         ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
+        ledger.append(_text_entry(photo, analysers.text))
     return LibraryRows(faces, vectors, text, signals, ledger)
 
 

@@ -38,7 +38,9 @@ COLUMNS = {
     'automation_runs': (
         'project_id', 'rule_id', 'action_id', 'action', 'photo_key', 'op_id', 'ran_at',
     ),
-    'automation_cursors': ('rule_id', 'project_id', 'rule_revision', 'after_key', 'updated_at'),
+    'automation_cursors': (
+        'rule_id', 'project_id', 'rule_revision', 'after_xid', 'after_key', 'updated_at',
+    ),
     'storage_tree_links': ('photo_key', 'project_id', 'link_path', 'template_rev', 'written_at'),
     'geo_points': ('point_id', 'gers_id', 'name', 'kind', 'lat', 'lon', 'dataset_version'),
 }  # fmt: skip
@@ -48,7 +50,8 @@ ADDED_COLUMNS = {
     'person_details': ('pinned_at',),
     'erased_originals': ('source_key', 'quarantine_key', 'quarantined_at'),
     'photo_signals': ('colours',),
-    'photos': ('checked_at',),
+    'photos': ('checked_at', 'added_xid'),
+    'claims': ('added_xid',),
     'photo_capture': ('projection',),
     'near_dup_groups': ('reason',),
     'photo_places': ('point_gers_id',),
@@ -67,7 +70,7 @@ PARTIAL_INDEXES = {
     'ix_library_import_items_op',
 }  # fmt: skip
 PLAIN_INDEXES = {
-    'ix_photo_signals_colours', 'ix_photos_storage_key_c', 'ix_photos_checked',
+    'ix_photo_signals_colours', 'ix_photos_storage_key_c', 'ix_photos_checked', 'ix_photos_added_xid',
     'uq_library_health_findings_target', 'ix_automation_runs_photo', 'ix_geo_points_point',
     # foreign keys that no key leads with: the project column of two tables keyed by the rule
     'ix_automation_runs_project_id', 'ix_automation_cursors_project_id',

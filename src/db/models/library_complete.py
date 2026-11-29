@@ -28,7 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.config.queue import TaskQueues
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
-from src.db.types import EMPTY_OBJECT, NOW, check, in_list
+from src.db.types import EMPTY_OBJECT, NOW, Xid8, check, in_list
 
 
 HEALTH_KINDS = (
@@ -187,8 +187,8 @@ class AutomationRun(Base):
 
 
 class AutomationCursor(Base):
-    """Where a rule's next run starts. A2 reads and writes it by the primary key; it goes with the rule's
-    document."""
+    """Where a rule's next run starts: ``(after_xid, after_key)``, the transaction and the key of the last row
+    walked. A2 reads and writes it by the primary key; it goes with the rule's document."""
 
     __tablename__ = 'automation_cursors'
     __table_args__ = (fk_index('automation_cursors', 'project_id'),)
@@ -198,6 +198,7 @@ class AutomationCursor(Base):
     )
     project_id: Mapped[uuid.UUID] = project_column()
     rule_revision: Mapped[int] = mapped_column(Integer)
+    after_xid: Mapped[int] = mapped_column(Xid8(), server_default=text("'0'"))
     after_key: Mapped[int] = mapped_column(BigInteger, server_default=text('0'))
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 

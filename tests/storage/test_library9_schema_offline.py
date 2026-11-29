@@ -97,8 +97,19 @@ def test_the_existing_tables_gain_exactly_the_planned_columns_with_constant_defa
         for body in re.findall(r'ADD COLUMN [^;]*;', sql)
         for d in re.findall(r'DEFAULT ([^,;]*)', body)
     ]
-    assert defaults == ["'near_copy'"]
+    assert defaults == ["'1'", "'1'", "'near_copy'"]
     assert 'DROP COLUMN' not in sql
+
+
+def test_the_transaction_ids_take_their_volatile_default_after_a_constant_one() -> None:
+    """Audit B2: ``added_xid`` is added with the constant ``'1'`` (no rewrite of ``photos`` or ``claims``), and
+    ``pg_current_xact_id()`` becomes the default afterwards, for the rows inserted from then on."""
+    sql = upgrade_sql()
+    for table in ('photos', 'claims'):
+        added = f"ALTER TABLE {table} ADD COLUMN added_xid xid8 NOT NULL DEFAULT '1';"
+        volatile = f'ALTER TABLE {table} ALTER COLUMN added_xid SET DEFAULT pg_current_xact_id();'
+        assert sql.index(added) < sql.index(volatile), table
+    assert 'ALTER TABLE claims DROP COLUMN added_xid;' in downgrade_sql()
 
 
 @pytest.mark.parametrize('table', sorted(plan.TABLES - plan.UNPROTECTED))
@@ -228,6 +239,7 @@ def test_the_primary_keys_and_the_unique_keys_are_the_interfaces() -> None:
         'CONSTRAINT uq_storage_tree_links_link_path UNIQUE (project_id, link_path)'
         in created['storage_tree_links']
     )
+    assert "after_xid xid8 NOT NULL DEFAULT '0'" in created['automation_cursors']
     assert 'after_key bigint NOT NULL DEFAULT 0' in created['automation_cursors']
 
 
@@ -288,9 +300,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             'WHERE trashed_at IS NULL;'
         ),
         (
-            'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, claim_id) '
+            'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, added_xid, claim_id) '
             "WHERE kind = 'face_confirmed';"
         ),
+        'CREATE INDEX ix_photos_added_xid ON photos (project_id, added_xid, photo_key);',
         'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat));',
         (
             'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_gers_id) '

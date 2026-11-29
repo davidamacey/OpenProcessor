@@ -25,7 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.storage_common import RealArray, bbox_check, fk_index, project_column
-from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
+from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain.claim_kinds import ActorKind, SubjectKind
 
 
@@ -86,10 +86,12 @@ class Claim(Base):
                 "subject_kind = 'entity' AND kind NOT IN ('member_added', 'member_removed')"
             ),
         ),
-        # A3 (chapter 9, lane L-RU): the ``person_confirmed`` trigger's cursor walk over confirmed faces
+        # A3 (chapter 9, lane L-RU): the ``person_confirmed`` trigger's cursor walk over confirmed faces,
+        # ``(added_xid, claim_id)`` after the cursor
         Index(
             'ix_claims_face_confirmed',
             'project_id',
+            'added_xid',
             'claim_id',
             postgresql_where=text("kind = 'face_confirmed'"),
         ),
@@ -168,6 +170,8 @@ class Claim(Base):
     payload: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     # revision 0017c: who decided a carried claim in its source project (a combine claim only)
     carried_actor_kind: Mapped[str | None]
+    # revision 0031: the transaction that wrote the claim (the rules walk confirmed faces by it)
+    added_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
 
 
 class ErasureJob(Base):

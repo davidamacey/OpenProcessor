@@ -17,6 +17,11 @@ New columns, all null or with a constant default, so PostgreSQL changes the cata
 table (PostgreSQL 18 ALTER TABLE, "ADD COLUMN": https://www.postgresql.org/docs/18/sql-altertable.html; the
 pattern of ``0020a_utility_by_metadata``): ``person_details.pinned_at``; ``erased_originals.source_key``,
 ``quarantine_key``, ``quarantined_at``; ``photo_signals.colours``; ``photos.checked_at``;
+``photos.added_xid`` and ``claims.added_xid`` (``xid8``, the transaction that wrote the row: the rules walk
+photos and confirmed faces by ``(added_xid, key)`` below ``pg_snapshot_xmin(pg_current_snapshot())``, so a row
+whose transaction commits late is not passed; PostgreSQL 18, 9.27.5 "Transaction ID and Snapshot Information
+Functions", https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT; added with the
+constant ``'1'``, then ``SET DEFAULT pg_current_xact_id()``, so no table is rewritten);
 ``photo_capture.projection``; ``near_dup_groups.reason`` (``purpose`` is ``dedup`` or ``leak`` and tells
 nothing about how a stack was made, so the reason is a column of its own); ``photo_places.point_gers_id`` (the landmark's ``gers_id``, kept across reinstalls).
 ``faces.landmarks`` and ``faces.det_score`` lose NOT NULL: a face a person drew or a file named has no
@@ -45,7 +50,8 @@ https://www.postgresql.org/docs/18/btree-gin.html); ``ix_photo_signals_no_colour
 the NULL rows, what ``GET colours`` counts, https://www.postgresql.org/docs/18/indexes-partial.html); ``ix_library_videos_size`` (CU3 large videos); ``ix_library_import_items_recent`` (I2 the imports page,
 newest first), ``ix_library_import_items_op`` (I1 the undo of a batch, partial);
 ``ix_geo_points_point`` (PL1 the nearest landmark); ``ix_photo_places_point`` (PL1 the photos of a
-landmark); ``ix_claims_face_confirmed`` (A3 the ``person_confirmed`` trigger's cursor walk); the primary keys of ``library_import_items`` (I1), of
+landmark); ``ix_photos_added_xid`` (A3 the pipeline triggers' cursor walk); ``ix_claims_face_confirmed`` (A3 the
+``person_confirmed`` trigger's cursor walk, partial: only confirmed faces); the primary keys of ``library_import_items`` (I1), of
 ``automation_runs`` (A1 "acted once"), of ``automation_cursors`` (A2), of ``library_statistics`` (S1), of
 ``queue_controls`` (J1) and the unique ``uq_storage_tree_links_link_path`` (T1 collisions and the rebuild).
 Seven more are foreign-key indexes no statement reads (15a section 1): the cascade of an erased photo

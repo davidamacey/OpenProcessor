@@ -51,6 +51,7 @@ from src.db.repos.records import (
     RecordNotFoundError,
     create_label_operation,
     get_label_operation,
+    lock_label_operation_status,
     new_label_operation_id,
     prune_label_operations,
     save_label_operation,
@@ -65,6 +66,7 @@ from src.domain.library_operations import (
     LIBRARY_BULK_OPS_KEEP,
     LIBRARY_OPERATION_KINDS,
     LIBRARY_SINGLE_OPS_KEEP,
+    MACHINE_WRITER_CAPS,
     PERSON_OPERATION_KINDS,
 )
 from src.services.record.apply import (
@@ -208,7 +210,8 @@ async def open_operation(
 ) -> uuid.UUID:
     """Write the operation's row (status ``writing``) before any claim, and prune the oldest rows
     beyond the caps of the opened kind's family (the library's own caps, or labelling's: neither
-    family evicts the other). The claims carry its id as ``op_id``; the id is taken first when the
+    family evicts the other; in the library a rule's runs and an import's batches are capped apart
+    from a person's acts by their writer, :data:`MACHINE_WRITER_CAPS`). The claims carry its id as ``op_id``; the id is taken first when the
     caller needs it to build them (``new_label_operation_id``)."""
     key = op_id if op_id is not None else await new_label_operation_id(session)
     await create_label_operation(
@@ -229,6 +232,7 @@ async def open_operation(
             single_keep=LIBRARY_SINGLE_OPS_KEEP,
             single_writers=SINGLE_ACT_WRITERS,
             kinds=LIBRARY_OPERATION_KINDS,
+            machine_caps=MACHINE_WRITER_CAPS,
         )
     else:
         await prune_label_operations(
@@ -821,8 +825,11 @@ async def run_gallery_one(
 
 
 async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> str:
-    """Mark the operation ``undoing``; its kind."""
+    """Mark the operation ``undoing`` under its row lock; its kind. A rule's run that is still writing takes the
+    same lock before each chunk, so it either commits its chunk first (the walk then withdraws it) or reads
+    ``undoing`` and stops."""
     async with async_session_factory()() as session, project_tx(session, project):
+        await lock_label_operation_status(session, project, op_id)
         row = await get_label_operation(session, project, op_id)
         if row is None:
             msg = f'no label operation {op_id}'

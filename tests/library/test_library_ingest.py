@@ -582,6 +582,30 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
 
 
 @pytest.mark.asyncio
+async def test_every_new_library_photo_gets_its_text_reader_row(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    """Audit B1: the ``text_read`` trigger of a rule waits for this row. Text read (with or without a line) is
+    ``done``, a failed ``ocr`` branch is ``failed`` with the engine's reason, text reading off is ``skipped``."""
+    lines = _photo('lines', _library_answer())
+    blank = _photo('blank', _library_answer(faces=0, lines=0))
+    broken = _photo('broken', _library_answer(failed='ocr'))
+    off = _photo('off', replace(_library_answer(), text=None))
+    await commit_group(_service(), [lines, blank, broken, off])
+    k = {n: record_rows.photo_keys[p.ctx.image_id] for n, p in (('l', lines), ('b', blank), ('x', broken), ('o', off))}  # fmt: skip
+    assert _ledger(record_rows, 'text_reader') == {
+        k['l']: ('done', None),
+        k['b']: ('done', None),
+        k['x']: ('failed', wire.MODEL_ERROR),
+        k['o']: ('skipped', 'text_disabled'),
+    }
+    reader = record_rows.analysers[
+        ('text_reader', 'frame_engine_photo_text', str(wire.PROTOCOL_VERSION))
+    ]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'text_reader'} == {reader}
+
+
+@pytest.mark.asyncio
 async def test_a_new_library_photo_with_no_library_answer_has_both_face_rows_pending(
     record_rows: Any, writes: LibraryWrites, bound_library
 ) -> None:

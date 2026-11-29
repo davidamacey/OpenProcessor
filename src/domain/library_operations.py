@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.domain.automation_words import operation_sentence as automation_sentence
+from src.domain.claim_builders_library_import import ACTOR_PREFIX as IMPORT_ACTOR_PREFIX
 from src.domain.cleanup_words import operation_sentence
 
 
@@ -122,6 +123,23 @@ LIBRARY_SINGLE_OPS_KEEP = 5_000
 LIBRARY_BULK_OPS_KEEP = 1_000
 """Multi-photo library operations kept per project. Both caps are the library's own: labelling
 batches never evict a 50,000-photo archive, and hearts never evict a bulk act."""
+
+RULE_WRITER_PREFIX = 'rule:'
+"""``created_by`` of a rule's run: ``rule:<rule id>`` (:func:`rule_writer`)."""
+
+IMPORT_WRITER_PREFIX = IMPORT_ACTOR_PREFIX
+"""``created_by`` of an import batch: the import actor of its claims, ``import:<source>``."""
+
+MACHINE_WRITER_CAPS: Mapping[str, int] = {RULE_WRITER_PREFIX: 1_000, IMPORT_WRITER_PREFIX: 2_000}
+"""The library operations a machine writes, kept per project by the ``created_by`` prefix of their writer, each
+family by its own count. A rule's runs and an import's batches never evict a person's bulk act, nor each other;
+2,000 import batches of 500 items hold the undo of a 1,000,000-item import."""
+
+
+def rule_writer(rule_id: str) -> str:
+    """The ``created_by`` of the operations a rule's runs open."""
+    return f'{RULE_WRITER_PREFIX}{rule_id}'
+
 
 type Sentence = Callable[[Mapping[str, Any]], str]
 

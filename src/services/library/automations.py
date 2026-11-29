@@ -36,6 +36,7 @@ from src.domain.automations import (
 )
 from src.domain.library_rules import RuleError, holds_meaning
 from src.domain.list_totals import TOTAL_CAP
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import (
     MAX_AUTOMATION_ACTIONS,
     Automation,
@@ -46,12 +47,15 @@ from src.schemas.curation.library_tidy import (
     Automations,
 )
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.service import rejection as job_rejection, start_job
 from src.services.library import albums, automation_run, smart_albums
 from src.services.library.metadata import keywords
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _LOG = logging.getLogger(__name__)
@@ -282,6 +286,25 @@ async def _resolved_actions(
     return out
 
 
+def preview_branches(
+    acting: Sequence[tuple[Action, int | None]],
+) -> tuple[list[str], dict[str, Any]]:
+    """One branch per action of a preview (its lock, and "not acted on yet" for an action the rule already holds)
+    and the values the branches bind besides ``:rule``."""
+    branches: list[str] = []
+    params: dict[str, Any] = {}
+    for i, (action, entity) in enumerate(acting):
+        lock = runs_repo.lock_clause(action.kind, entity_param=f'pve{i}' if entity else None)
+        if entity:
+            params[f'pve{i}'] = entity
+        if action.action_id.startswith('new:'):
+            branches.append(lock)
+        else:
+            params[f'pva{i}'] = action.action_id
+            branches.append(f'{lock} AND {runs_repo.not_acted_clause("rule", f"pva{i}")}')
+    return branches, params
+
+
 async def preview(
     session: AsyncSession, project: uuid.UUID, rule_id: str, body: Automation
 ) -> AutomationPreview:
@@ -298,17 +321,8 @@ async def preview(
     async with project_tx(session, project):
         acting = await _resolved_actions(session, project, rid, body)
         elig = await automation_run.eligibility(session, project, plain)
-        params: dict[str, Any] = {**elig.params, 'cap': TOTAL_CAP + 1, 'rule': str(rid)}
-        branches = []
-        for i, (action, entity) in enumerate(acting):
-            lock = runs_repo.lock_clause(action.kind, entity_param=f'pve{i}' if entity else None)
-            if entity:
-                params[f'pve{i}'] = entity
-            if action.action_id.startswith('new:'):
-                branches.append(lock)
-            else:
-                params[f'pva{i}'] = action.action_id
-                branches.append(f'{lock} AND {runs_repo.not_acted_clause("rule", f"pva{i}")}')
+        branches, bound = preview_branches(acting)
+        params: dict[str, Any] = {**elig.params, **bound, 'cap': TOTAL_CAP + 1, 'rule': str(rid)}
         sql = runs_repo.preview_statement(elig.where, trigger=body.trigger.kind, branches=branches)
         n = await scalar_in_budget(session, text(sql), params, COUNT_BUDGET_MS)
     if n is None:
@@ -362,4 +376,37 @@ async def list_runs(
             else None
         ),
         total=total,
+    )
+
+
+async def start_run(session: AsyncSession, project: uuid.UUID, rule_id: str) -> JobRefWire:
+    """``POST {L}/automations/{rule_id}/run``: start the run job for this rule now, through the same job kind and
+    exclusive group as the five-minute tick, so one run at a time goes on in a library.
+
+    Raises:
+        RequestRejectedError: no such rule (404), the rule is off (422 ``validation_failed``), a run of the
+            library's rules is going on (409 ``job_busy`` with the served sentence and the running job's id).
+    """
+    rid = _rule_id(rule_id)
+    async with project_tx(session, project):
+        existing, _ = await _previous(session, project, rid)
+    if existing is None:
+        raise rejection(404, 'not_found', words.NO_RULE)
+    if existing.body.get('enabled') is not True:
+        raise rejection(422, 'validation_failed', words.RULE_OFF)
+    try:
+        started = await start_job(
+            session, automation_run.KIND, project, params={'rule_id': str(rid)}, requested_by='api'
+        )
+    except RequestRejectedError as exc:
+        if exc.status_code != 409 or exc.detail.get('error') != 'job_busy':
+            raise
+        raise job_rejection(
+            409, 'job_busy', words.RUN_BUSY, active_job_id=exc.detail.get('active_job_id')
+        ) from exc
+    return JobRefWire(
+        kind=automation_run.KIND,
+        kind_label=words.RUN_KIND_LABEL,
+        id=str(started.job.id),
+        label=words.run_now_label(str(existing.body.get('title', ''))),
     )
