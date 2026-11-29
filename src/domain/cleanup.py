@@ -109,6 +109,9 @@ def skip_reason(
         'locked': locked,
         'edited_copy': holds_edit,
         'model_used': any(m.photo_key in protected for m in members),
+        # ``near_dup_groups.has_holdout`` is written by no code today, so this never holds: a library
+        # has no holdout (its routes refuse the workspace holdout), so no library photo is in one.
+        # Kept fail-closed for the day a library holdout exists; that change must write the column.
         'in_holdout': stack.has_holdout,
         'person_pick': any(m.pick == PERSON_PICK for m in stack.spares),
     }
