@@ -58,7 +58,12 @@ from src.domain.sidecar_tags import sidecar_relative
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 from src.services.jobs.bound import bound_job_project
-from src.services.library.health_report import MissingPhoto, RootReading, record_scan_findings
+from src.services.library.health_report import (
+    MissingPhoto,
+    RootReading,
+    record_scan_findings,
+    source_prefix,
+)
 from src.tasks.runtime.context import JobResult
 
 
@@ -194,9 +199,7 @@ def _under(key: str, prefixes: Sequence[str]) -> bool:
 
 def root_of(source: IngestSource) -> Root | None:
     """The root of a folder source, ``None`` when its path is outside every configured root."""
-    try:
-        prefix = file_key(str(Path(source.path) / 'x')).removesuffix('x')
-    except UnservablePathError:
+    if (prefix := source_prefix(source)) is None:
         return None
     return Root(
         source.name, Path(source.path), prefix, frozenset(e.lower() for e in source.extensions)

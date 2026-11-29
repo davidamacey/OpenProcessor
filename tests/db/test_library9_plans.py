@@ -1001,9 +1001,20 @@ def test_h1_the_next_photos_to_check_walk_the_checked_index_in_its_own_order(pla
     from src.db.repos.library_health import H1_NEXT_TO_CHECK_SQL
 
     conn, params = planner
-    statement = _health(H1_NEXT_TO_CHECK_SQL, skip="'{}'", n='500')
-    assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
-    assert 'Sort' not in explain(conn, statement, params, project=params['p'])
+    for away in ("'{}'", "'{source/archive/Trips/}'"):
+        statement = _health(H1_NEXT_TO_CHECK_SQL, skip="'{}'", n='500', away=away)
+        assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
+        assert 'Sort' not in explain(conn, statement, params, project=params['p'])
+
+
+def test_h3_the_open_paths_of_one_kind_read_the_target_index(planner) -> None:
+    from src.db.repos.library_health import H3_OPEN_PATHS_SQL
+
+    conn, params = planner
+    statement = _health(H3_OPEN_PATHS_SQL, kind="'root_unmounted'")
+    assert_plan(
+        conn, params, statement, 'library_health_findings', 'uq_library_health_findings_target'
+    )
 
 
 def test_h1_the_photos_checked_lately_are_a_range_of_the_checked_index(planner) -> None:

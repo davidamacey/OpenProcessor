@@ -4,12 +4,14 @@ records the scan's findings step reads.
 Every function takes a session already inside the project's transaction and never commits. Each statement
 is a module constant so the plan test reads the very text the code sends; the index each one uses:
 
-* ``H1_NEXT_TO_CHECK_SQL``, ``H1_CHECKED_SINCE_SQL``: the next photos to check, never-checked first, and how many were
-  checked lately: ``ix_photos_checked``.
+* ``H1_NEXT_TO_CHECK_SQL``, ``H1_CHECKED_SINCE_SQL``: the next photos to check, never-checked first (a photo
+  under a folder that is not connected is left out by key prefix), and how many were checked lately:
+  ``ix_photos_checked``.
 * ``H2_OPEN_SQL``, ``H2B_CLOSED_SQL``: the open findings and the dismissed or resolved ones, newest first, by
   keyset on ``finding_key``: ``ix_library_health_open`` and ``ix_library_health_closed`` (partial). ``closed``
   asks for all of them, so it is two ordered reads merged.
-* ``H3_UPSERT_SQL`` and the resolve statements: ``uq_library_health_findings_target`` (project, kind, ...).
+* ``H3_UPSERT_SQL``, the resolve statements and ``H3_OPEN_PATHS_SQL`` (the open findings of one kind):
+  ``uq_library_health_findings_target`` (project, kind, ...).
 * ``H4_UPLOADED_SQL``: the photos whose original the product kept, by ``photo_key``: ``ix_photos_project_photo``.
 * ``H5_INGEST_KNOWN_SQL``: the folder files an ingest source has a row for: ``pk_ingest_source_files``.
 
@@ -43,6 +45,8 @@ FIRST_PAGE: Final = 2**63 - 1
 H1_NEXT_TO_CHECK_SQL = text(
     'SELECT photo_key, storage_key, content_sha256, source_identifier FROM photos '
     'WHERE project_id = :project AND photo_key <> ALL(CAST(:skip AS bigint[])) '
+    'AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:away AS text[])) a(prefix) '
+    'WHERE starts_with(storage_key, a.prefix)) '
     'ORDER BY checked_at ASC NULLS FIRST, photo_key LIMIT :n'
 )
 H1_COUNT_SQL = text('SELECT count(*)::bigint FROM photos WHERE project_id = :project')
@@ -116,6 +120,10 @@ H3_RESOLVE_PATHS_SQL = text(
     'UPDATE library_health_findings SET resolved_at = now() '
     'WHERE project_id = :project AND kind = :kind AND resolved_at IS NULL '
     'AND path = ANY(CAST(:paths AS text[]))'
+)
+H3_OPEN_PATHS_SQL = text(
+    'SELECT path FROM library_health_findings '
+    'WHERE project_id = :project AND kind = :kind AND resolved_at IS NULL ORDER BY path'
 )
 H4_UPLOADED_SQL = text(
     'SELECT photo_key, storage_key, source_identifier FROM photos '
@@ -233,6 +241,12 @@ async def resolve_paths(
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
+async def open_paths(session: AsyncSession, project: uuid.UUID, kind: str) -> list[str]:
+    """The paths of the open (not resolved) findings of ``kind``; a dismissed one is still open here."""
+    rows = await session.execute(H3_OPEN_PATHS_SQL, {'project': project, 'kind': kind})
+    return [r.path for r in rows]
+
+
 def _row(r: Any) -> FindingRow:
     return FindingRow(
         r.finding_key, r.kind, r.photo_key, r.path, dict(r.detail or {}), r.found_at,
@@ -285,11 +299,18 @@ async def checked_since(session: AsyncSession, project: uuid.UUID, since: dt.dat
 
 
 async def next_to_check(
-    session: AsyncSession, project: uuid.UUID, skip: Sequence[int], limit: int
+    session: AsyncSession,
+    project: uuid.UUID,
+    skip: Sequence[int],
+    limit: int,
+    *,
+    away: Sequence[str] = (),
 ) -> list[CheckPhoto]:
-    """The photos checked longest ago (never-checked first), leaving out ``skip``."""
+    """The photos checked longest ago (never-checked first), leaving out ``skip`` and every photo whose
+    storage key starts with one of the ``away`` prefixes (folders that are not connected)."""
     rows = await session.execute(
-        H1_NEXT_TO_CHECK_SQL, {'project': project, 'skip': sorted(skip), 'n': limit}
+        H1_NEXT_TO_CHECK_SQL,
+        {'project': project, 'skip': sorted(skip), 'n': limit, 'away': list(away)},
     )
     return [
         CheckPhoto(r.photo_key, r.storage_key, r.content_sha256, r.source_identifier) for r in rows
