@@ -235,6 +235,8 @@ def default_settings() -> dict[str, Any]:
         'holiday_subdivision': None,
         'memories_enabled': True,
         'vlm_titles': 'off',
+        'questions': 'off',
+        'lookup_available': False,
         'calendar_store_descriptions': False,
         'hide_low_quality': False,
         'body_link': False,

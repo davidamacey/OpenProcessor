@@ -55,6 +55,8 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     holiday_subdivision: null,
     memories_enabled: true,
     vlm_titles: 'templates',
+    questions: 'off',
+    lookup_available: false,
     calendar_store_descriptions: false,
     hide_low_quality: false,
     body_link: false,

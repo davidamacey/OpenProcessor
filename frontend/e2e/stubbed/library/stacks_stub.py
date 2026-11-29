@@ -379,6 +379,8 @@ def serve_stacks(
             'holiday_subdivision': None,
             'memories_enabled': False,
             'vlm_titles': 'off',
+            'questions': 'off',
+            'lookup_available': False,
             'calendar_store_descriptions': False,
             'body_link': False,
             **data.settings,
