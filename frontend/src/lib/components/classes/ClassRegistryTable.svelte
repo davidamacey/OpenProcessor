@@ -102,7 +102,7 @@
       <span class="inline-flex items-center gap-1">
         <button
           type="button"
-          class="inline-flex min-h-6 min-w-6 items-center rounded px-1 py-0.5 text-left hover:bg-surface-2"
+          class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center rounded px-1 py-0.5 text-left hover:bg-surface-2"
           onclick={() => startEdit(cls)}
           title="Click to rename"
         >
@@ -113,7 +113,7 @@
     {/if}
   {:else if col.id === 'group'}
     <select
-      class="min-h-6 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta focus:border-accent focus:outline-none"
+      class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta focus:border-accent focus:outline-none"
       aria-label="Group for {cls.display_name}"
       value={cls.group ?? ''}
       onchange={(e) =>
@@ -135,7 +135,7 @@
       placeholder="—"
       aria-label="Hotkey for {cls.display_name}"
       title="Single char keyboard shortcut for this class. Empty to clear."
-      class="min-h-6 w-10 rounded border border-line-strong bg-surface-1 px-1 py-0.5 text-center text-meta focus:border-accent focus:outline-none"
+      class="min-h-6 touch:min-h-11 w-10 rounded border border-line-strong bg-surface-1 px-1 py-0.5 text-center text-meta focus:border-accent focus:outline-none"
       onchange={(e) => void setHotkey(cls, (e.currentTarget as HTMLInputElement).value)}
       disabled={busy}
     />

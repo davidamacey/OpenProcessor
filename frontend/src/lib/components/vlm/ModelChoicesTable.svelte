@@ -58,7 +58,7 @@
           <span data-testid="model-choice-row" data-role={c.role}>
             {#if link}
               <a
-                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                 href={resolve(projectHref(link))}
               >
                 {c.label}

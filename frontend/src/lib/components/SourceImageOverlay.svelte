@@ -154,7 +154,7 @@
     <div class="flex shrink-0 justify-end gap-1 pb-1">
       <button
         type="button"
-        class="min-h-6 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
         onclick={() => (showBoxes = !showBoxes)}
       >
         {showBoxes ? 'hide boxes' : 'show boxes'}
@@ -162,7 +162,7 @@
       {#if showBoxes}
         <button
           type="button"
-          class="min-h-6 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
+          class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
           aria-pressed={allRegions}
           data-testid="overlay-all-regions"
           onclick={() => (allRegions = !allRegions)}

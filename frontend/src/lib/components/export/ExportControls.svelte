@@ -52,7 +52,7 @@
       />
     </label>
     <label
-      class="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg-2"
+      class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
       title="Drop any exported image that still has an unvalidated or otherwise unlabelled object on it, instead of letting the detector learn that object as background."
     >
       <input
@@ -63,7 +63,7 @@
       Only images whose every object is labelled
     </label>
     <label
-      class="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg-2"
+      class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
       title="Keep one item per near-duplicate group. Needs a current near-duplicate run."
     >
       <input

@@ -144,3 +144,52 @@ def test_the_chosen_object_row_says_it_is_pressed_inside_a_named_group(stub, pag
     expect(rows.first).to_have_attribute('aria-pressed', 'true')
     pressed = group.locator('[data-testid=object-list] li > button[aria-pressed=true]')
     expect(pressed).to_have_count(1)
+
+
+@at(430)
+def test_a_reason_caption_never_sits_beside_a_button_in_a_row(stub, page, app_url, width):
+    # the Save panel keeps Save and Discard in one row: the caption of the off Save belongs on the
+    # line below that row, where a finger sees it, not squeezed beside the buttons
+    serve_profiles(stub)
+    open_editor(page, app_url)
+    beside = page.evaluate(
+        """() => [...document.querySelectorAll('.btn-reason')]
+          .filter((r) => r.checkVisibility())
+          .map((r) => {
+            const b = r.previousElementSibling.getBoundingClientRect();
+            const c = r.getBoundingClientRect();
+            return { text: r.textContent.trim(), beside: c.top < b.bottom - 1 };
+          })
+          .filter((x) => x.beside)"""
+    )
+    assert beside == []
+
+
+@at(360, 768)
+def test_the_editor_and_card_controls_are_finger_sized_on_touch(stub, page, app_url, width):
+    Editor(stub).open(page, app_url)
+    expect(page.get_by_test_id('tool-strip')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    small = page.evaluate(
+        """(finger) => [...document.querySelectorAll(
+            '[data-testid=tool-strip] button, [data-testid=objects-toggle], [data-testid=editor-back]')]
+          .filter((el) => el.checkVisibility())
+          .map((el) => ({ n: el.getAttribute('aria-label') || el.textContent.trim().slice(0, 20),
+                          h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width }))
+          .filter((c) => c.h < finger || c.w < finger)""",
+        FINGER_PX,
+    )
+    assert small == []
+
+
+@at(768, 1440)
+def test_the_editor_lists_its_objects_beside_the_photo_once_it_is_wide_enough(
+    stub, page, app_url, width
+):
+    # the layout follows the editor's own width, 768 px here: the objects list is not folded behind
+    # a bar at a tablet width that has room for it
+    Editor(stub).open(page, app_url)
+    expect(page.get_by_test_id('tool-strip')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('objects-toggle')).to_be_hidden()
+    expect(page.locator('[data-testid=object-list]')).to_be_visible()
+    rail = page.get_by_test_id('tool-strip').locator('xpath=..')
+    assert rail.evaluate('el => el.getBoundingClientRect().width') >= 56
