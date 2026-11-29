@@ -9,8 +9,9 @@ sentence its key, every statement returns the keys of its rows, and the service 
 a person a hide rule names, and a place, album or keyword no photo in view holds, is never read.
 
 * U1 people: the named, visible people with a photo, through ``ix_entity_state_list``.
-* U2 towns and U3 first-level regions: the library's distinct towns from ``photo_places``
-  (``ix_photo_places_filter``) to ``geo_places`` by its primary key, never a scan of ``geo_places``.
+* U2 towns and U3 first-level regions, one statement: a loose index scan over ``ix_photo_places_filter``
+  (a recursive common table expression, one probe per held town, never a group over the photos), the
+  towns to ``geo_places`` by its primary key, never a scan of it; counts are capped.
 * U4 the library's distinct (make, model) pairs by a loose index scan over ``ix_photo_capture_camera``
   (a recursive common table expression; PostgreSQL wiki, "Loose indexscan"); U4b which of the pairs the
   sentence named have a photo in view.
@@ -37,6 +38,10 @@ if TYPE_CHECKING:
 
 NAME_LIMIT = 40
 """The most rows one kind returns for one sentence (a sentence names few things)."""
+HELD_TOWN_CAP = 20_000
+"""The most distinct held towns one request walks (a library holds hundreds to a few thousand)."""
+COUNT_CAP = 1_000
+"""A town's or region's photo count stops here: it only orders the alternatives of a name."""
 CAMERA_PAIR_LIMIT = 2_000
 """The most (make, model) pairs read: a library holds a few hundred."""
 CAMERA_CHECK_LIMIT = 400
@@ -106,27 +111,79 @@ _CLASSES = text(
     f'AND pc.merged_into IS NULL AND {_folded("pc.name")} = ANY(CAST(:names AS text[])) '
     'AND pc.name <> ALL(CAST(:hidden AS text[])) ORDER BY pc.name LIMIT :n'
 ).bindparams(bindparam('names', type_=ARRAY(Text())), bindparam('hidden', type_=ARRAY(Text())))
-# the project's towns with a photo, each once, then their rows of geo_places by primary key
-_HELD_TOWNS = (
-    'WITH held AS (SELECT pp.geonames_id, count(*) AS n FROM photo_places pp '
-    'WHERE pp.project_id = :project AND pp.geonames_id IS NOT NULL{kept} GROUP BY pp.geonames_id) '
+# U2 and U3 in one statement: the held places are WALKED, not grouped. A loose index scan of
+# ix_photo_places_filter (project, country_code, admin1, geonames_id) probes the index once per distinct
+# held town instead of reading every photo's entry (a recursive CTE; PostgreSQL wiki "Loose indexscan",
+# https://wiki.postgresql.org/wiki/Loose_indexscan). A row comparison with a NULL admin1 is unknown, so
+# the towns with an admin1 are walked by the three columns (as the camera pairs below) and the towns
+# without one by country, a sentinel row (geonames_id -1) opening each country. The walk is cut at :cap
+# towns. Only the towns and regions whose folded name is asked for are counted, each count cut at
+# :count_cap photos (it only orders alternatives); under a view a count probes photo_state for its own
+# capped rows, and a town or region with none in view is left out.
+_WALK = (
+    'WITH RECURSIVE by_region AS ('
+    '(SELECT country_code, admin1, geonames_id FROM photo_places WHERE project_id = :project '
+    'AND country_code IS NOT NULL AND admin1 IS NOT NULL AND geonames_id IS NOT NULL '
+    'ORDER BY country_code, admin1, geonames_id LIMIT 1) '
+    'UNION ALL '
+    'SELECT n.country_code, n.admin1, n.geonames_id FROM by_region w, LATERAL ('
+    'SELECT country_code, admin1, geonames_id FROM photo_places WHERE project_id = :project '
+    'AND country_code IS NOT NULL AND admin1 IS NOT NULL AND geonames_id IS NOT NULL '
+    'AND (country_code, admin1, geonames_id) > (w.country_code, w.admin1, w.geonames_id) '
+    'ORDER BY country_code, admin1, geonames_id LIMIT 1) n), '
+    'unregioned AS ('
+    '(SELECT country_code, -1 AS geonames_id FROM photo_places WHERE project_id = :project '
+    'AND country_code IS NOT NULL ORDER BY country_code LIMIT 1) '
+    'UNION ALL '
+    'SELECT n.country_code, n.geonames_id FROM unregioned w, LATERAL ('
+    '(SELECT p.country_code, p.geonames_id, 0 AS step FROM photo_places p WHERE p.project_id = :project '
+    'AND p.country_code = w.country_code AND p.admin1 IS NULL AND p.geonames_id > w.geonames_id '
+    'ORDER BY p.geonames_id LIMIT 1) '
+    'UNION ALL '
+    '(SELECT p.country_code, -1, 1 FROM photo_places p WHERE p.project_id = :project '
+    'AND p.country_code > w.country_code ORDER BY p.country_code LIMIT 1) '
+    'ORDER BY step LIMIT 1) n), '
+    'held AS (SELECT country_code, admin1, geonames_id FROM ('
+    'SELECT country_code, admin1, geonames_id FROM by_region '
+    'UNION ALL SELECT country_code, CAST(NULL AS text), geonames_id FROM unregioned '
+    'WHERE geonames_id > 0) h LIMIT :cap), '
 )
-_TOWNS = (
-    _HELD_TOWNS
-    + f'SELECT g.geonames_id, g.name, g.ascii_name, g.country_code, g.admin1_code, g.admin1_name, held.n, '  # nosec B608  constant fragments; values are bound
-    f'{_folded("g.name")}, {_folded("g.ascii_name")} '
-    'FROM held JOIN geo_places g ON g.geonames_id = held.geonames_id '
-    f'WHERE {_folded("g.name")} = ANY(CAST(:names AS text[])) '
-    f'OR {_folded("g.ascii_name")} = ANY(CAST(:names AS text[])) '
-    'ORDER BY held.n DESC, g.geonames_id LIMIT :n'
+_COUNT = (
+    'SELECT count(*) FROM (SELECT 1 FROM photo_places pp WHERE pp.project_id = :project '
+    'AND pp.country_code = {place}.country_code AND {admin1} AND {tail}{{kept}} LIMIT :count_cap) counted'
 )
-_REGIONS = (
-    _HELD_TOWNS + f'SELECT g.country_code, g.admin1_code, g.admin1_name, sum(held.n) AS photos, '  # nosec B608  constant fragments; values are bound
-    f'{_folded("g.admin1_name")} '
-    'FROM held JOIN geo_places g ON g.geonames_id = held.geonames_id '
-    f'WHERE g.admin1_code IS NOT NULL AND {_folded("g.admin1_name")} = ANY(CAST(:names AS text[])) '
-    'GROUP BY g.country_code, g.admin1_code, g.admin1_name ORDER BY photos DESC, g.country_code, '
-    'g.admin1_code LIMIT :n'
+_TOWN_COUNT = (
+    '(SELECT ('
+    + _COUNT.format(place='t', admin1='pp.admin1 = t.admin1', tail='pp.geonames_id = t.geonames_id')
+    + ') + ('
+    + _COUNT.format(
+        place='t',
+        admin1='t.admin1 IS NULL AND pp.admin1 IS NULL',
+        tail='pp.geonames_id = t.geonames_id',
+    )
+    + ')) '
+)
+_PLACES = (
+    _WALK + 'named AS (SELECT h.country_code, h.admin1, g.geonames_id, g.name, g.ascii_name, '  # nosec B608  constant fragments; values are bound
+    f'g.admin1_code, g.admin1_name, {_folded("g.name")} AS key_name, '
+    f'{_folded("g.ascii_name")} AS key_ascii '
+    'FROM held h CROSS JOIN LATERAL (SELECT geonames_id, name, ascii_name, admin1_code, admin1_name '
+    'FROM geo_places WHERE geonames_id = h.geonames_id LIMIT 1) g), '
+    'matched_towns AS (SELECT * FROM named WHERE key_name = ANY(CAST(:names AS text[])) '
+    'OR key_ascii = ANY(CAST(:names AS text[])) ORDER BY geonames_id LIMIT :n), '
+    'matched_regions AS (SELECT * FROM (SELECT DISTINCT ON (country_code, admin1) country_code, '
+    f'admin1, admin1_name, {_folded("admin1_name")} AS key_region FROM named '
+    'WHERE admin1 IS NOT NULL ORDER BY country_code, admin1, geonames_id) r '
+    'WHERE key_region = ANY(CAST(:names AS text[])) LIMIT :n) '
+    "SELECT 'town' AS kind, t.geonames_id, t.name, t.ascii_name, t.country_code, t.admin1_code, "
+    't.admin1_name, c.n, t.key_name AS key_a, t.key_ascii AS key_b '
+    'FROM matched_towns t, LATERAL (SELECT ' + _TOWN_COUNT + 'AS n) c WHERE c.n > 0 '
+    'UNION ALL '
+    "SELECT 'region', CAST(NULL AS integer), CAST(NULL AS text), CAST(NULL AS text), r.country_code, "
+    'r.admin1, r.admin1_name, c.n, r.key_region, CAST(NULL AS text) '
+    'FROM matched_regions r, LATERAL (SELECT ('
+    + _COUNT.format(place='r', admin1='pp.admin1 = r.admin1', tail='TRUE')
+    + ') AS n) c WHERE c.n > 0'
 )
 # A row comparison with a NULL make is unknown, so the pairs of a camera that wrote no make are
 # walked apart (by model, make IS NULL).
@@ -180,14 +237,9 @@ def keywords_sql(view: Sequence[str]) -> str:
     return reads.kept_sql(_KEYWORDS, reads.ALBUM_IN_VIEW, view)
 
 
-def towns_sql(view: Sequence[str]) -> str:
-    """U2."""
-    return reads.kept_sql(_TOWNS, reads.PLACE_IN_VIEW, view)
-
-
-def regions_sql(view: Sequence[str]) -> str:
-    """U3."""
-    return reads.kept_sql(_REGIONS, reads.PLACE_IN_VIEW, view)
+def places_sql(view: Sequence[str]) -> str:
+    """U2 and U3 under the view conjuncts ``view`` (none while no rule hides)."""
+    return reads.kept_sql(_PLACES, reads.PLACE_IN_VIEW, view)
 
 
 def cameras_in_view_sql(view: Sequence[str]) -> str:
@@ -255,35 +307,41 @@ async def classes(
     return [Named(str(r[0]), str(r[0]), 0, (str(r[1]),)) for r in rows]
 
 
-async def towns(
+async def places(
     session: AsyncSession, project: uuid.UUID, names: Sequence[str], view: reads.SuggestView
-) -> list[Town]:
-    """U2: the towns the library holds whose name or ascii name is folded into ``names``, most
-    photos first."""
-    statement = towns_sql(view.where)
-    rows = await _rows(session, statement, view, {'project': project, 'names': list(names)})
-    return [
+) -> tuple[list[Town], list[Region]]:
+    """U2 and U3: the towns the library holds whose name or ascii name, and the first-level regions
+    whose name, is in ``names``, most photos first (counts are capped, see ``COUNT_CAP``)."""
+    binds = {
+        'project': project,
+        'names': list(names),
+        'cap': HELD_TOWN_CAP,
+        'count_cap': COUNT_CAP,
+    }
+    rows = await _rows(session, places_sql(view.where), view, binds)
+    towns = [
         Town(
-            int(r[0]),
-            str(r[1]),
+            int(r[1]),
             str(r[2]),
             str(r[3]),
-            r[4],
+            str(r[4]),
             r[5],
-            int(r[6]),
-            (str(r[7]), str(r[8])),
+            r[6],
+            int(r[7]),
+            (str(r[8]), str(r[9])),
         )
         for r in rows
+        if r[0] == 'town'
     ]
-
-
-async def regions(
-    session: AsyncSession, project: uuid.UUID, names: Sequence[str], view: reads.SuggestView
-) -> list[Region]:
-    """U3: the first-level regions of the towns the library holds whose name is in ``names``."""
-    statement = regions_sql(view.where)
-    rows = await _rows(session, statement, view, {'project': project, 'names': list(names)})
-    return [Region(str(r[0]), str(r[1]), str(r[2]), int(r[3]), (str(r[4]),)) for r in rows]
+    regions = [
+        Region(str(r[4]), str(r[5]), str(r[6]), int(r[7]), (str(r[8]),))
+        for r in rows
+        if r[0] == 'region'
+    ]
+    return (
+        sorted(towns, key=lambda t: (-t.photos, t.geonames_id)),
+        sorted(regions, key=lambda r: (-r.photos, r.country, r.admin1_code)),
+    )
 
 
 async def candidate_keys(session: AsyncSession, names: Sequence[str]) -> dict[str, str]:

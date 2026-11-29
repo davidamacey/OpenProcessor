@@ -47,9 +47,11 @@ def _the_database_as_the_sql_fold(monkeypatch: pytest.MonkeyPatch) -> None:
             if sql_fold(name) in keys
         ]
 
-    async def towns(_session: Any, _project: Any, keys: Any, _view: Any) -> list[reads.Town]:
+    async def places(
+        _session: Any, _project: Any, keys: Any, _view: Any
+    ) -> tuple[list[reads.Town], list[reads.Region]]:
         row = reads.Town(7, 'Tromsø', 'Tromso', 'NO', '19', 'Troms', 5, ('tromso', 'tromso'))
-        return [row] if set(row.keys) & set(keys) else []
+        return ([row] if set(row.keys) & set(keys) else []), []
 
     async def none(*_a: Any, **_k: Any) -> list[Any]:
         return []
@@ -59,8 +61,8 @@ def _the_database_as_the_sql_fold(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(reads, 'candidate_keys', candidate_keys)
     monkeypatch.setattr(reads, 'people', people)
-    monkeypatch.setattr(reads, 'towns', towns)
-    for name in ('albums', 'keywords', 'classes', 'regions'):
+    monkeypatch.setattr(reads, 'places', places)
+    for name in ('albums', 'keywords', 'classes'):
         monkeypatch.setattr(reads, name, none)
     monkeypatch.setattr(search_reads, 'countries_held', no_countries)
     monkeypatch.setattr(qs, 'dateparser_dates', lambda _text, _ctx: [])

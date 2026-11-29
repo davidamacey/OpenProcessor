@@ -99,11 +99,12 @@ async def _places(
         reading = qs.Reading('place', key, country_name(code), 0, {'place': [key]})
         out.setdefault(codes[code], []).append(reading)
     found: list[tuple[Iterable[str], qs.Reading]] = []
-    for r in await reads.regions(session, project_id, list(by_key), view):
+    towns, regions = await reads.places(session, project_id, list(by_key), view)
+    for r in regions:
         key = admin1_key(r.country, r.admin1_code)
         label = f'{r.name}, {country_name(r.country)}'
         found.append((r.keys, qs.Reading('place', key, label, r.photos, {'place': [key]})))
-    for t in await reads.towns(session, project_id, list(by_key), view):
+    for t in towns:
         key = locality_key(t.geonames_id)
         found.append((t.keys, qs.Reading('place', key, t.name, t.photos, {'place': [key]})))
     for candidate, readings in _keyed(found, by_key).items():

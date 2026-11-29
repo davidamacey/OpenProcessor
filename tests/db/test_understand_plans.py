@@ -33,6 +33,8 @@ TOWNS = 500
 GEO_ROWS = 200_000
 GEO_BASE = 80_000_000
 CLASSES = 20_000
+NO_ADMIN1_FIRST = 1_000
+NO_ADMIN1_PHOTOS = 700
 NAMES = ['anna', 'person 7', 'summer in rome', 'beach', 'town 12', 'region 3', 'class_9']
 
 
@@ -88,6 +90,20 @@ def seeded_conn(pg):
                     'geo': GEO_BASE,
                     't': TOWNS,
                     'n': CAPTURE_ROWS // 2,
+                },
+            )
+            conn.execute(  # towns without an admin1: walked apart from the others
+                'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, '
+                'country_code, admin1) SELECT %(b)s + %(extra)s + g, %(p)s, %(a)s, %(geo)s + %(t)s + (g %% 7), '
+                "'IT', NULL FROM generate_series(1, %(n)s) g",
+                {
+                    'p': owner,
+                    'b': base,
+                    'a': det,
+                    'geo': GEO_BASE,
+                    't': NO_ADMIN1_FIRST,
+                    'extra': 1_000_000,
+                    'n': NO_ADMIN1_PHOTOS,
                 },
             )
             conn.execute(
@@ -165,27 +181,81 @@ def test_u1_the_people_under_a_hide_rule_keep_the_index(seeded_conn) -> None:
     _no_scan_of(found, 'entity_state')
 
 
+PLACE_BINDS = {
+    'names': NAMES,
+    'n': vocabulary.NAME_LIMIT,
+    'cap': vocabulary.HELD_TOWN_CAP,
+    'count_cap': vocabulary.COUNT_CAP,
+}
+PHOTOS_PER_PROJECT = CAPTURE_ROWS // 2
+
+
+def _photo_places_rows_read(found: str) -> int:
+    """The rows the plan's nodes on ``photo_places`` really returned or threw away, over all loops."""
+    total, loops = 0, 0
+    for line in found.splitlines():
+        if '(cost=' in line:
+            loops = 0
+            if ' on photo_places' in line:
+                actual = re.search(r'actual[^)]*rows=([\d.]+) loops=(\d+)', line)
+                assert actual, line
+                loops = int(actual.group(2))
+                total += round(float(actual.group(1)) * loops)
+        elif loops and (removed := re.search(r'Rows Removed by [A-Za-z ]+: (\d+)', line)):
+            total += int(removed.group(1)) * loops
+    return total
+
+
+def _analysed(seeded_conn, view=()) -> str:
+    conn, project = seeded_conn
+    rows = app_explain(
+        conn,
+        'EXPLAIN (ANALYZE, TIMING OFF) ' + _psycopg(vocabulary.places_sql(view)),
+        {'project': project, **PLACE_BINDS},
+        project=project,
+    )
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
 def test_u2_the_towns_come_from_the_projects_places_to_the_town_table_by_key(seeded_conn) -> None:
-    found = _explained(seeded_conn, vocabulary.towns_sql(()), {'names': NAMES, 'n': 40})
+    """Audit F4: a group over the photos reads every one of the project's 250,000 entries; the walk reads
+    one per held town (500, plus a few countries) and the capped counts of the matched names."""
+    found = _analysed(seeded_conn)
     assert 'ix_photo_places_filter' in found, found
     assert 'pk_geo_places' in found, found
     _no_scan_of(found, 'photo_places', 'geo_places')
+    for aggregate in ('HashAggregate', 'GroupAggregate'):
+        assert aggregate not in found, found
+    read = _photo_places_rows_read(found)
+    assert read < PHOTOS_PER_PROJECT // 20, (read, found)
 
 
 def test_u2_the_towns_under_a_hide_rule_read_the_photo_state_by_key(seeded_conn) -> None:
-    found = _explained(
-        seeded_conn, vocabulary.towns_sql(('s.trashed_at IS NULL',)), {'names': NAMES, 'n': 40}
-    )
-    assert 'pk_geo_places' in found, found
+    found = _analysed(seeded_conn, ('s.trashed_at IS NULL',))
     assert 'pk_photo_state' in found, found
-    _no_scan_of(found, 'geo_places', 'photo_state')
+    _no_scan_of(found, 'photo_places', 'geo_places', 'photo_state')
+    read = _photo_places_rows_read(found)
+    assert read < PHOTOS_PER_PROJECT // 20, (read, found)
 
 
 def test_u3_the_regions_come_from_the_projects_places_to_the_town_table_by_key(seeded_conn) -> None:
-    found = _explained(seeded_conn, vocabulary.regions_sql(()), {'names': NAMES, 'n': 40})
-    assert 'ix_photo_places_filter' in found, found
-    assert 'pk_geo_places' in found, found
-    _no_scan_of(found, 'photo_places', 'geo_places')
+    """A town with an admin1, a town without one, a region (capped), and nothing for a name unheld."""
+    from _app_plan import as_app
+
+    conn, project = seeded_conn
+    binds = {
+        **PLACE_BINDS,
+        'project': project,
+        'names': ['town 12', 'town 1003', 'region 3', 'nowhere'],
+    }
+    with as_app(conn, project) as app:
+        rows = app.execute(_psycopg(vocabulary.places_sql(())), binds).fetchall()
+    found = {(r[0], r[1] or (r[4], r[5])): r[7] for r in rows}
+    assert found == {
+        ('town', GEO_BASE + 12): PHOTOS_PER_PROJECT // TOWNS,
+        ('town', GEO_BASE + NO_ADMIN1_FIRST + 3): NO_ADMIN1_PHOTOS // 7,
+        ('region', ('FR', 'R3')): vocabulary.COUNT_CAP,
+    }, rows
 
 
 def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_conn) -> None:
