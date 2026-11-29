@@ -27,9 +27,13 @@ PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
 
 
 class _Library:
-    """The key-ordered reads a window makes, over an in-memory library; ``rows_read`` is what a statement served.
-    A photo's ledger row of the trigger's kind is ``done`` unless it is in ``open_keys`` (``pending``),
-    ``failed_keys`` (``failed``) or ``no_row`` (none yet)."""
+    """The reads a window makes, over an in-memory library; ``rows_read`` is what a statement served.
+
+    Each photo and claim carries the id of the transaction that wrote it (``xids``, by default its key) and
+    ``running`` holds the transactions still open. A read sees what the database lets it: the rows in
+    ``(xid, key)`` order below the horizon (the oldest running transaction), as
+    ``pg_snapshot_xmin(pg_current_snapshot())`` gives it. A photo's ledger row of the trigger's kind is ``done``
+    unless it is in ``open_keys`` (``pending``), ``failed_keys`` (``failed``) or ``no_row`` (none yet)."""
 
     def __init__(
         self,
@@ -39,39 +43,46 @@ class _Library:
         *,
         no_row: frozenset[int] = frozenset(),
         failed_keys: frozenset[int] = frozenset(),
+        xids: dict[int, int] | None = None,
+        running: frozenset[int] = frozenset(),
     ) -> None:
         self.keys = keys
+        self.xids = xids or {}
+        self.running = set(running)
         self.ledger: dict[int, str] = {k: 'done' for k in keys if k not in no_row}
         self.ledger.update(dict.fromkeys(open_keys, 'pending'))
         self.ledger.update(dict.fromkeys(failed_keys, 'failed'))
         self.claims = list(claims)
         self.rows_read = 0
 
-    async def keys_after(self, _s: Any, _p: Any, after: int, n: int) -> list[int]:
-        found = [k for k in self.keys if k > after][:n]
+    def _below_horizon(
+        self, keys: Sequence[int], after: tuple[int, int], n: int
+    ) -> list[tuple[int, int]]:
+        horizon = min(self.running, default=sys.maxsize)
+        rows = sorted((self.xids.get(k, k), k) for k in keys)
+        found = [r for r in rows if r > after and r[0] < horizon][:n]
         self.rows_read += len(found)
         return found
 
-    async def first_open(self, _s: Any, _p: Any, _kind: str, after: int, last: int) -> int | None:
-        """The read the walk made before the audit (B1): the first EXISTING row that is not done."""
-        found = [k for k, v in sorted(self.ledger.items()) if after < k <= last and v != 'done']
-        return found[0] if found else None
+    async def keys_after(
+        self, _s: Any, _p: Any, after: tuple[int, int], n: int
+    ) -> list[tuple[int, int]]:
+        return self._below_horizon(self.keys, after, n)
 
     async def ledger_after(
-        self, _s: Any, _p: Any, _kind: str, after: int, n: int
-    ) -> list[tuple[int, str | None]]:
-        found = [(k, self.ledger.get(k)) for k in self.keys if k > after][:n]
-        self.rows_read += len(found)
-        return found
+        self, _s: Any, _p: Any, _kind: str, after: tuple[int, int], n: int
+    ) -> list[tuple[int, int, str | None]]:
+        return [(x, k, self.ledger.get(k)) for x, k in self._below_horizon(self.keys, after, n)]
 
-    async def confirmed_after(self, _s: Any, _p: Any, after: int, n: int) -> list[tuple[int, int]]:
-        found = [c for c in self.claims if c[0] > after][:n]
-        self.rows_read += len(found)
-        return found
+    async def confirmed_after(
+        self, _s: Any, _p: Any, after: tuple[int, int], n: int
+    ) -> list[tuple[int, int, int]]:
+        photo_of = dict(self.claims)
+        return [(x, c, photo_of[c]) for x, c in self._below_horizon(list(photo_of), after, n)]
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        for name in ('keys_after', 'first_open', 'ledger_after', 'confirmed_after'):
-            monkeypatch.setattr(repo, name, getattr(self, name), raising=False)
+        for name in ('keys_after', 'ledger_after', 'confirmed_after'):
+            monkeypatch.setattr(repo, name, getattr(self, name))
 
 
 def _walk(trigger: str, after: int = 0) -> Callable[[], Any]:
@@ -87,14 +98,14 @@ async def test_a_settled_prefix_is_never_read_twice(monkeypatch: pytest.MonkeyPa
     "not acted on" anti-join) would read 10,000 + 10,000 + 10,000 keys again each run."""
     library = _Library(list(range(1, 25_001)))
     library.install(monkeypatch)
-    after, served = 0, []
+    after, served = repo.START, []
     for _ in range(4):
         window = await automation_run.window_of(None, PROJECT, 'ingested', after)  # type: ignore[arg-type]
         served.append(len(window.keys))
         after = window.next_after
     assert served == [WINDOW_KEYS, WINDOW_KEYS, 5_000, 0]
     assert library.rows_read == 25_000
-    assert after == 25_000
+    assert after == (25_000, 25_000)
 
 
 @pytest.mark.asyncio
@@ -102,9 +113,9 @@ async def test_a_window_stops_before_the_first_photo_whose_text_is_not_read_yet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 101)), open_keys=frozenset({41, 90})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', 0)  # type: ignore[arg-type]
+    window = await automation_run.window_of(None, PROJECT, 'text_read', repo.START)  # type: ignore[arg-type]
     assert window.keys == list(range(1, 41))
-    assert window.next_after == 40
+    assert window.next_after == (40, 40)
     assert window.read == 100
 
 
@@ -116,8 +127,8 @@ async def test_photos_added_after_the_last_meanings_build_hold_the_cursor(
     The window stops before 41; the old walk (cut only at an existing row that is not done) passed them all
     and the rule never came back to them."""
     _Library(list(range(1, 101)), no_row=frozenset(range(41, 101))).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'meanings_done', 0)  # type: ignore[arg-type]
-    assert (window.keys, window.next_after) == (list(range(1, 41)), 40)
+    window = await automation_run.window_of(None, PROJECT, 'meanings_done', repo.START)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == (list(range(1, 41)), (40, 40))
 
 
 @pytest.mark.asyncio
@@ -126,8 +137,8 @@ async def test_a_failed_or_skipped_stage_is_passed_and_does_not_stall_the_rule(
 ) -> None:
     """Audit B1: a ``failed`` row is settled; the old walk stopped at it for ever."""
     _Library(list(range(1, 21)), failed_keys=frozenset({5})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', 0)  # type: ignore[arg-type]
-    assert (window.keys, window.next_after) == (list(range(1, 21)), 20)
+    window = await automation_run.window_of(None, PROJECT, 'text_read', repo.START)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == (list(range(1, 21)), (20, 20))
 
 
 @pytest.mark.asyncio
@@ -135,8 +146,8 @@ async def test_the_first_photo_still_open_holds_the_cursor_where_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 11)), open_keys=frozenset({1})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'meanings_done', 0)  # type: ignore[arg-type]
-    assert (window.keys, window.next_after) == ([], 0)
+    window = await automation_run.window_of(None, PROJECT, 'meanings_done', repo.START)  # type: ignore[arg-type]
+    assert (window.keys, window.next_after) == ([], repo.START)
 
 
 @pytest.mark.asyncio
@@ -144,7 +155,7 @@ async def test_a_pipeline_trigger_with_no_open_photo_reads_every_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 51))).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', 10)  # type: ignore[arg-type]
+    window = await automation_run.window_of(None, PROJECT, 'text_read', (10, 10))  # type: ignore[arg-type]
     assert window.keys == list(range(11, 51))
 
 
@@ -154,11 +165,51 @@ async def test_a_confirmed_person_is_read_by_claim_and_the_cursor_is_the_last_cl
 ) -> None:
     library = _Library([], claims=[(5, 100), (6, 100), (9, 40), (12, 7)])
     library.install(monkeypatch)
-    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', 0)  # type: ignore[arg-type]
+    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', repo.START)  # type: ignore[arg-type]
     assert first.keys == [7, 40, 100]  # one photo once, in key order
-    assert first.next_after == 12
-    again = await automation_run.window_of(None, PROJECT, 'person_confirmed', 12)  # type: ignore[arg-type]
-    assert (again.keys, again.next_after, library.rows_read) == ([], 12, 4)
+    assert first.next_after == (12, 12)
+    again = await automation_run.window_of(None, PROJECT, 'person_confirmed', (12, 12))  # type: ignore[arg-type]
+    assert (again.keys, again.next_after, library.rows_read) == ([], (12, 12), 4)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_ingest_commits_late_is_read_when_it_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit B2: ingest groups run in parallel and take their keys before they commit. Group A (xid 101) holds
+    keys 3 and 4 and is still writing when group B (xid 102, key 5) has committed. The window stops below the
+    oldest running transaction, so the cursor waits at the last photo of xid 100; when A commits the next run
+    reads 3, 4 and 5. A walk by key alone moved its cursor to 5 and passed 3 and 4 for ever."""
+    library = _Library(
+        [1, 2, 3, 4, 5], xids={1: 100, 2: 100, 3: 101, 4: 101, 5: 102}, running=frozenset({101})
+    )
+    library.install(monkeypatch)
+    first = await automation_run.window_of(None, PROJECT, 'ingested', repo.START)  # type: ignore[arg-type]
+    assert (first.keys, first.next_after) == ([1, 2], (100, 2))
+    library.running.clear()
+    then = await automation_run.window_of(None, PROJECT, 'ingested', first.next_after)  # type: ignore[arg-type]
+    assert (then.keys, then.next_after) == ([3, 4, 5], (102, 5))
+
+
+@pytest.mark.asyncio
+async def test_a_confirm_chunk_that_commits_after_a_later_confirm_is_still_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit B2: a person's confirm chunk (claims 10 and 11, xid 300) commits after a single confirm with a
+    higher claim id (claim 12, xid 301). The window walks the claims by ``(xid, claim id)`` and the late chunk's
+    photos come in on the run after it commits, in key order."""
+    library = _Library(
+        [],
+        claims=[(10, 70), (11, 60), (12, 50)],
+        xids={10: 300, 11: 300, 12: 301},
+        running=frozenset({300}),
+    )
+    library.install(monkeypatch)
+    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', repo.START)  # type: ignore[arg-type]
+    assert (first.keys, first.next_after) == ([], repo.START)
+    library.running.clear()
+    then = await automation_run.window_of(None, PROJECT, 'person_confirmed', first.next_after)  # type: ignore[arg-type]
+    assert (then.keys, then.next_after) == ([50, 60, 70], (301, 12))
 
 
 class _Session:
@@ -270,6 +321,17 @@ def test_a_request_with_an_unknown_action_or_trigger_is_refused_by_the_wire() ->
 # --- the rules acting (database tier) ------------------------------------------------------------
 
 db = pytest.mark.db
+
+
+@pytest.fixture(scope='module')
+def pg(pg_events: Any) -> Any:
+    """A run walks photos and claims only below the oldest transaction running in the CLUSTER
+    (``pg_snapshot_xmin``), so on the shared server another xdist worker's open transaction would hold the
+    rules back: these tests get a server of their own (``-m events_server -p no:xdist``,
+    ``tests/fixtures/postgres_events.py``)."""
+    return pg_events
+
+
 FILTER = {'match': 'all', 'rules': [{'field': 'archived', 'op': 'is', 'value': False}]}
 
 
@@ -614,6 +676,26 @@ def test_the_text_trigger_fires_only_after_the_text_is_read(small: Any) -> None:
     asyncio.run(_ingest_text(small.project, small.keys[6:]))
     assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys) - 6]
     assert small.state(small.keys[3])[0] is False
+
+
+@db
+def test_photos_stored_after_a_transaction_still_running_wait_until_it_ends(small: Any) -> None:
+    """Audit B2: a transaction that began before three photos were stored is still open (an ingest group that
+    took its keys earlier and is still writing). The run acts on the photos stored before it and leaves the three
+    for later; when it ends, the next run acts on them. The walk by key acted on all and moved past whatever the
+    open transaction would commit."""
+    import psycopg
+    from _library_gf_seed import library_photos
+
+    asyncio.run(_save(small.project, _rule('ingested', {'kind': 'set_favourite'})))
+    with psycopg.connect(small.conninfo) as early:
+        early.execute('SELECT pg_current_xact_id()')  # takes a transaction id and keeps it open
+        late = asyncio.run(library_photos(small.project, 3))
+        assert [r.acted for r in asyncio.run(_run(small.project))] == [len(small.keys)]
+        assert not any(small.state(k)[0] for k in late)
+        early.rollback()
+    assert [r.acted for r in asyncio.run(_run(small.project))] == [3]
+    assert all(small.state(k)[0] for k in late)
 
 
 @db

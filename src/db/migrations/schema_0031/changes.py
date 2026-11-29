@@ -3,7 +3,10 @@
 The new closed lists are read from the model constants, so a check and its model cannot differ; the ``*_0020``
 and ``*_0026`` lists are what the revisions before left, for the downgrade. Every added column with a
 default has a constant default, so PostgreSQL changes the catalogue and rewrites no table (PostgreSQL 18
-ALTER TABLE, "ADD COLUMN").
+ALTER TABLE, "ADD COLUMN"). ``added_xid`` (the rules' cursor walk, PostgreSQL 18, 9.27.5 "Transaction ID and
+Snapshot Information Functions") is added the same way with the constant ``'1'``, which every existing row reads
+(their transactions ended long ago, so a rule walks them first); the volatile ``pg_current_xact_id()`` is set as
+the default afterwards, which changes the catalogue only and applies to rows inserted from then on.
 """
 
 from __future__ import annotations
@@ -29,6 +32,10 @@ COLUMN_STATEMENTS: tuple[str, ...] = (
     ),
     'ALTER TABLE photo_signals ADD COLUMN colours smallint[] NULL',
     'ALTER TABLE photos ADD COLUMN checked_at timestamptz NULL',
+    "ALTER TABLE photos ADD COLUMN added_xid xid8 NOT NULL DEFAULT '1'",
+    'ALTER TABLE photos ALTER COLUMN added_xid SET DEFAULT pg_current_xact_id()',
+    "ALTER TABLE claims ADD COLUMN added_xid xid8 NOT NULL DEFAULT '1'",
+    'ALTER TABLE claims ALTER COLUMN added_xid SET DEFAULT pg_current_xact_id()',
     'ALTER TABLE photo_capture ADD COLUMN projection text NULL',
     (
         'ALTER TABLE photo_capture ADD CONSTRAINT ck_photo_capture_projection '
@@ -87,7 +94,8 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'ALTER TABLE photo_places DROP COLUMN point_id',
     'ALTER TABLE near_dup_groups DROP COLUMN reason',
     'ALTER TABLE photo_capture DROP COLUMN projection',
-    'ALTER TABLE photos DROP COLUMN checked_at',
+    'ALTER TABLE claims DROP COLUMN added_xid',
+    'ALTER TABLE photos DROP COLUMN checked_at, DROP COLUMN added_xid',
     'ALTER TABLE photo_signals DROP COLUMN colours',
     (
         'ALTER TABLE erased_originals DROP COLUMN source_key, DROP COLUMN quarantine_key, '

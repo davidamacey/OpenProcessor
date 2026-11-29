@@ -69,6 +69,19 @@ def _photo_state(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('photos')
+def _photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The catalogue rows of the same photos, stored by ingest groups of 100 (one transaction id each, as
+    ``added_xid``), so the rules' walk has the shape of a real library."""
+    conn.execute(
+        'INSERT INTO photos (photo_key, project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        'frame, decode_route, source, added_xid) OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, '
+        "gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'p/' || g, 10, 640, 480, 1, 'gpu', 'test', "
+        '(10000 + %(base)s + g / 100)::text::xid8 FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': PHOTOS},
+    )
+
+
 # --- lane L-RU: rules with actions (statements A1, A2, A3 and the runs list) --------------------
 
 AUTOMATION_RULE = uuid.UUID('3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45')
@@ -89,8 +102,8 @@ def _automation_runs(conn: Any, project: uuid.UUID, base: int) -> None:
 @seeded('automation_cursors')
 def _automation_cursors(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
-        'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_key) '
-        'VALUES (%(rule)s, %(p)s, 1, %(after)s)',
+        'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
+        'VALUES (%(rule)s, %(p)s, 1, (10500 + %(after)s)::text::xid8, %(after)s)',
         {'rule': uuid.uuid4() if base else AUTOMATION_RULE, 'p': project, 'after': base + 50_000},
     )
 
@@ -110,8 +123,9 @@ def _text_ledger(conn: Any, project: uuid.UUID, base: int) -> None:
 def _confirmed_faces(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-        "subject_face_id, subject_entity_key) SELECT %(p)s, 'human', 'human', 'face_confirmed', 'face', "
-        '%(base)s + g, gen_random_uuid(), %(base)s + 1 FROM generate_series(1, %(n)s) g',
+        "subject_face_id, subject_entity_key, added_xid) SELECT %(p)s, 'human', 'human', 'face_confirmed', "
+        "'face', %(base)s + g, gen_random_uuid(), %(base)s + 1, (20000 + %(base)s + g / 1000)::text::xid8 "
+        'FROM generate_series(1, %(n)s) g',
         {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
     )
 
@@ -135,8 +149,8 @@ def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[s
         'lim': 1000,
         'rule': str(AUTOMATION_RULE),
         'action_id': 'act-1',
-        'after': 50_000,
-        'last': 60_000,
+        'after_xid': '10500',
+        'after_key': 50_000,
         'kind': 'text_reader',
         'n': 10_000,
     }
@@ -173,34 +187,44 @@ def test_a2_the_cursor_is_read_by_its_primary_key(planner) -> None:
     assert 'pk_automation_cursors' in plan, plan
 
 
-def test_a3_the_window_reads_the_added_index_and_stops_at_its_limit(planner) -> None:
+def test_a3_the_window_walks_the_photos_by_transaction_and_key_and_stops_at_its_limit(
+    planner,
+) -> None:
+    """Audit B2: the window reads ``photos`` after the ``(added_xid, photo_key)`` cursor on
+    ``ix_photos_added_xid`` in index order (no sort), below the snapshot horizon."""
     from src.db.repos import automation_runs as repo
 
     plan = _automation_plan(planner, repo.KEYS_AFTER_SQL.text)
-    assert 'ix_photo_state_added' in plan, plan
+    assert 'ix_photos_added_xid' in plan, plan
     assert 'Limit' in plan, plan
-    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+    assert 'Sort' not in plan, plan
 
 
 def test_a3_the_window_reads_each_photos_ledger_row_by_its_primary_key(planner) -> None:
-    """Audit B1: the pipeline triggers' window joins each key's ledger row of the trigger's kind (missing or
-    ``pending`` holds the cursor) by ``pk_analysis_ledger (photo_key, kind)``, never a scan of the ledger."""
+    """Audits B1 and B2: the pipeline triggers' window joins each photo's ledger row of the trigger's kind
+    (missing or ``pending`` holds the cursor) by ``pk_analysis_ledger (photo_key, kind)``, never a scan of the
+    ledger, while it walks ``ix_photos_added_xid``."""
     from src.db.repos import automation_runs as repo
 
     plan = _automation_plan(planner, repo.LEDGER_AFTER_SQL.text)
     assert 'pk_analysis_ledger' in plan, plan
+    assert 'ix_photos_added_xid' in plan, plan
     assert 'Limit' in plan, plan
-    for table in ('analysis_ledger', 'photo_state'):
+    for table in ('analysis_ledger', 'photos'):
         assert f'Seq Scan on {table}' not in plan, plan
 
 
 def test_a3_the_confirmed_faces_walk_their_partial_index_in_order(planner) -> None:
+    """Audit B2: the ``face_confirmed`` claims after the ``(added_xid, claim_id)`` cursor, on the partial
+    index in its order."""
     from src.db.repos import automation_runs as repo
 
     plan = _automation_plan(planner, repo.CONFIRMED_AFTER_SQL.text)
     assert 'ix_claims_face_confirmed' in plan, plan
     assert 'Limit' in plan, plan
     assert 'Seq Scan on claims' not in plan, plan
+    assert 'Sort' not in plan, plan
 
 
 def test_ru_the_runs_of_a_rule_walk_the_recent_operations_index(planner) -> None:

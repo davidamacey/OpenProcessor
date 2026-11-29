@@ -3,8 +3,9 @@
 ``run_automation_job`` (job kind ``library_automation``, one at a time per library by its exclusive group) is started
 by the five-minute tick (:mod:`src.services.periodic.library_automation`). For each enabled rule it reads a window of
 at most :data:`~src.domain.automations.WINDOW_KEYS` keys after the rule's cursor (``automation_cursors``): the
-photos in key order up to the first whose trigger stage is still open (so a settled prefix is never read again), or
-the ``face_confirmed`` claims after the cursor. Of those photos each action acts on the ones that pass
+photos in the order their transactions wrote them, below the oldest transaction still running (so a photo whose
+ingest commits late is not passed), up to the first whose trigger stage is still open (so a settled prefix is never
+read again), or the ``face_confirmed`` claims after the cursor in the same order. Of those photos each action acts on the ones that pass
 :func:`~src.db.repos.automation_runs.candidate_statement`: the rule's filter through the one list builder, the rules
 that keep a photo out of anything the library makes, the trigger's state, the lock of the action (a person's earlier
 decision on the same thing), no item in the frozen holdout, not trashed, and no ``automation_runs`` row for this rule
@@ -108,9 +109,10 @@ class Window:
     """The keys one run reads for a rule and where its cursor goes when they are done."""
 
     keys: list[int]
+    """Photo keys, ascending (the chunks are cut from it)."""
     read: int
-    """Rows read to make it (photo keys, or claims)."""
-    next_after: int
+    """Rows read to make it (photos, or claims)."""
+    next_after: repo.Cursor
 
 
 SETTLED: Final = frozenset({'done', 'failed', 'skipped'})
@@ -118,21 +120,24 @@ SETTLED: Final = frozenset({'done', 'failed', 'skipped'})
 cursor (its stage has not run yet), a ``failed`` or ``skipped`` one is passed and never fires."""
 
 
-async def window_of(session: AsyncSession, project: uuid.UUID, trigger: str, after: int) -> Window:
-    """At most :data:`WINDOW_KEYS` photo keys after the cursor in order, cut before the first photo whose
-    trigger stage has not settled (no ledger row of its kind yet, or a ``pending`` one); for
-    ``person_confirmed`` the photos of the ``face_confirmed`` claims after it."""
+async def window_of(
+    session: AsyncSession, project: uuid.UUID, trigger: str, after: repo.Cursor
+) -> Window:
+    """At most :data:`WINDOW_KEYS` photos after the cursor in ``(xid, key)`` order below the oldest running
+    transaction, cut before the first photo whose trigger stage has not settled (no ledger row of its kind yet,
+    or a ``pending`` one); for ``person_confirmed`` the photos of the ``face_confirmed`` claims after it."""
     if trigger == 'person_confirmed':
-        rows = await repo.confirmed_after(session, project, after, WINDOW_KEYS)
-        return Window(sorted({p for _c, p in rows}), len(rows), rows[-1][0] if rows else after)
+        claims = await repo.confirmed_after(session, project, after, WINDOW_KEYS)
+        last = (claims[-1][0], claims[-1][1]) if claims else after
+        return Window(sorted({p for _x, _c, p in claims}), len(claims), last)
     ledger = LEDGER_KIND_OF_TRIGGER.get(trigger)
     if ledger is None:
-        keys = await repo.keys_after(session, project, after, WINDOW_KEYS)
-        return Window(keys, len(keys), keys[-1] if keys else after)
+        rows = await repo.keys_after(session, project, after, WINDOW_KEYS)
+        return Window(sorted(k for _x, k in rows), len(rows), rows[-1] if rows else after)
     states = await repo.ledger_after(session, project, ledger, after, WINDOW_KEYS)
-    settled = list(itertools.takewhile(lambda r: r[1] in SETTLED, states))
-    keys = [k for k, _state in settled]
-    return Window(keys, len(states), keys[-1] if keys else after)
+    settled = list(itertools.takewhile(lambda r: r[2] in SETTLED, states))
+    last = (settled[-1][0], settled[-1][1]) if settled else after
+    return Window(sorted(k for _x, k, _state in settled), len(states), last)
 
 
 @dataclass

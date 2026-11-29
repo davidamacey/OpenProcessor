@@ -97,6 +97,7 @@ AUTOMATION_CURSORS = Table(
         'rule_id uuid NOT NULL -> config_documents(id) CASCADE',
         PROJECT,
         'rule_revision integer NOT NULL',
+        "after_xid xid8 NOT NULL DEFAULT '0'",
         'after_key bigint NOT NULL DEFAULT 0',
         'updated_at timestamptz NOT NULL DEFAULT now()',
     ),
