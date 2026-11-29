@@ -301,3 +301,54 @@ def test_the_builders_make_one_capture_claim_for_time_and_place_together() -> No
     assert place_corrected(1, lat=1.0, lon=2.0, op_id='x').actor != ACTOR
     assert time_corrected(1, taken_local=WALL, offset_minutes=0, op_id='x').actor != ACTOR
     assert archived_set(1, value=True, op_id='x').actor != ACTOR
+
+
+@pytest.mark.parametrize(('field', 'name'), [('favourite', f.FAVOURITE), ('archived', f.ARCHIVED)])
+def test_a_mark_taken_off_at_the_source_is_taken_off_in_the_library(field: str, name: str) -> None:
+    def source(value: bool) -> f.SourceValues:
+        return (
+            f.SourceValues(favourite=value)
+            if field == 'favourite'
+            else f.SourceValues(archived=value)
+        )
+
+    first = f.plan_photo(source(True), {}, f.Served(), NO_OWNERS)
+    assert first.written == (name,)
+    served = _served_after(first, f.Served())
+    owners = {**NO_OWNERS, name: f.Owner.IMPORT}
+    again = f.plan_photo(source(False), dict(first.fields or {}), served, owners)
+    assert again.written == (name,)
+    assert getattr(again, field) is False
+    assert (again.fields or {})[name] == f.value_hash(False)
+
+
+def test_a_mark_a_person_set_stays_when_the_source_says_the_opposite() -> None:
+    served = f.Served(favourite=True)
+    owners = {**NO_OWNERS, f.FAVOURITE: f.Owner.OTHER}
+    plan = f.plan_photo(f.SourceValues(favourite=False), {}, served, owners)
+    assert (plan.written, plan.kept) == ((), (f.FAVOURITE,))
+
+
+@pytest.mark.parametrize(
+    'instant',
+    [
+        dt.datetime(2019, 6, 14, 19, 22, 5, tzinfo=dt.timezone(dt.timedelta(hours=2))),
+        dt.datetime(2019, 6, 14, 12, 22, 5, tzinfo=dt.timezone(dt.timedelta(hours=-5))),
+        UTC_TIME,
+    ],
+)
+def test_an_instant_with_any_offset_is_the_instant_of_its_utc_form(instant: dt.datetime) -> None:
+    served = f.Served(
+        wall(2019, 6, 14, 19, 22, 5), wall(2019, 6, 14, 17, 22, 5)
+    )  # +120 at 17:22:05Z
+    assert f.wanted_time(f.SourceValues(taken_utc=instant), served) is False
+    moved = f.Served(wall(2019, 6, 14, 19, 0, 0), wall(2019, 6, 14, 17, 0, 0))
+    wish = f.wanted_time(f.SourceValues(taken_utc=instant), moved)
+    assert wish == f.TimeWish(wall(2019, 6, 14, 19, 22, 5), 120)
+
+
+def test_the_same_instant_in_two_offsets_has_one_hash() -> None:
+    plus_two = dt.datetime(2019, 6, 14, 19, 22, 5, tzinfo=dt.timezone(dt.timedelta(hours=2)))
+    one = f.plan_photo(f.SourceValues(taken_utc=plus_two), {}, f.Served(), NO_OWNERS)
+    two = f.plan_photo(f.SourceValues(taken_utc=UTC_TIME), {}, f.Served(), NO_OWNERS)
+    assert (one.fields or {})[f.TIME] == (two.fields or {})[f.TIME]
