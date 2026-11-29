@@ -682,7 +682,7 @@ PATH_KEYS = (
 )
 
 
-def _default_path(key: str) -> Path:
+def default_path(key: str) -> Path:
     """The default of one path argument: the pins sit in the repo; the files and the truth come from the
     environment (``UTILITY_PROBE_DATA``: the folder of the fetched sets, ``UTILITY_PROBE_TRUTH``: the folder of the
     chapter 7 judged truth), so the tree holds no machine path."""
@@ -707,7 +707,7 @@ def _default_path(key: str) -> Path:
 def _cmd_rows(args: argparse.Namespace) -> int:
     if args.kind != 'screenshot':
         raise SystemExit(f'{args.kind}: rows for this kind come from its own module (run RQ8)')
-    paths = {k: getattr(args, k) or _default_path(k) for k in PATH_KEYS}
+    paths = {k: getattr(args, k) or default_path(k) for k in PATH_KEYS}
     rows = assemble_screenshot(
         **paths, verdicts=args.verdicts, coco_n=args.coco_n, seed=args.seed, kinds=args.kinds
     )
@@ -761,6 +761,7 @@ def _cmd_fit(args: argparse.Namespace) -> int:
             usable, args.kind, vectors, phrases,
             shipped_cut=thresholds.get(model.key, {}).get('keep_out'),
             seed=args.seed,
+            min_positives=args.min_positives,
             phrase_cut=float(overrides[model.key]) if model.key in overrides else None,
         )  # fmt: skip
         report['models'][model.key] = {
@@ -829,6 +830,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         '--phrase-cut', action='append', metavar='MODEL_KEY=CUT',
         help="RQ7's Part P cut for the phrase arm of that encoder (otherwise fitted here)",
+    )  # fmt: skip
+    p.add_argument(
+        '--min-positives', type=int, default=MIN_POSITIVES,
+        help='stop if the tune half holds fewer trainable positives (the card of each run sets it)',
     )  # fmt: skip
     p.set_defaults(func=_cmd_fit)
     return ap
