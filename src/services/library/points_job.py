@@ -33,6 +33,7 @@ from src.schemas.curation.library_points import (
     PointsOffer,
     PointsStatus,
 )
+from src.services.curation.latest_job import ACTIVE_STATUSES
 from src.services.jobs.service import rejection, start_job
 from src.services.library import points_load
 
@@ -53,6 +54,10 @@ def _bytes_in(directory: Path) -> int:
 async def run_points_job(ctx: JobContext) -> dict[str, Any]:
     """``library_points``: download, check and load the data set named by the job's parameters."""
     countries = ctx.params.get('countries') or []
+    wanted = poi.version_of(fetch_points.RELEASE, tuple(countries) or None)
+    if await points_load.loaded_version() == wanted:
+        # a second click that started before the first finished: nothing to download, load or reopen
+        return {'version': wanted, 'already_loaded': True}
     argv = ['--release', fetch_points.RELEASE]
     if countries:
         argv += ['--countries', ','.join(countries)]
@@ -151,13 +156,22 @@ async def status(session: AsyncSession) -> PointsStatus:
 
 
 async def start(session: AsyncSession, body: PointsInstallRequest) -> PointsStatus:
-    """``POST {L}/points/install``: start the job, deployment-wide (the table is shared by every library).
+    """``POST {L}/points/install``: start the job, deployment-wide (the table is shared by every library); the
+    status at once when the release and countries asked for are what is loaded and no install runs.
 
     Raises:
         ValueError: a country that is not a two-letter code.
         RequestRejectedError: 409 ``job_busy`` with a served sentence while an install runs.
     """
     countries = _countries(body.countries)
+    async with deployment_tx(session, 'points of interest: is this version loaded'):
+        loaded = await repo.loaded_version(session)
+        last = await repo.last_install(session)
+    running = last is not None and last.status in ACTIVE_STATUSES
+    if loaded == poi.version_of(fetch_points.RELEASE, countries or None) and not running:
+        return await status(
+            session
+        )  # already installed: no download, no reload, no ledger reopened
     try:
         await start_job(
             session, JOB_KIND, None, params={'countries': list(countries)}, requested_by='api'
