@@ -881,3 +881,17 @@ async def test_remove_links_sends_paths_and_a_whole_call_refusal_carries_its_cod
     with pytest.raises(PhotoPathRefusedError) as refused:
         await client.remove_links(12, 'bucket', ['a.jpg'])
     assert refused.value.code == 'store_not_local'
+
+
+@pytest.mark.asyncio
+async def test_remove_tree_sends_the_whole_tree_form_and_a_missing_tree_is_false() -> None:
+    sent: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'results': [{'removed': len(sent) == 1}]})
+
+    client = _client(handler)
+    assert await client.remove_tree(12, 'lib') is True
+    assert await client.remove_tree(12, 'lib') is False
+    assert sent[0] == {'project_key': 12, 'slug': 'lib', 'remove_tree': True}

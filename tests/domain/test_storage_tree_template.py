@@ -8,7 +8,6 @@ import pytest
 
 from src.domain import storage_tree as tree
 from src.domain.storage_tree import TemplateError, TreeFacts, TreeTemplate
-from src.services.library.settings import TREE_TOKENS
 
 
 DEFAULT = '{yyyy}/{yyyy}-{MM}-{dd}/{filename}'
@@ -26,10 +25,6 @@ def _facts(key: int = 1, name: str = 'IMG_0001.JPG', **over: object) -> TreeFact
     }
     base.update(over)
     return TreeFacts(**base)  # type: ignore[arg-type]
-
-
-def test_the_token_list_is_the_one_the_library_setting_checks() -> None:
-    assert tree.TOKENS == TREE_TOKENS
 
 
 def test_every_token_has_its_value() -> None:

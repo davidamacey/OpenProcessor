@@ -30,7 +30,7 @@ from src.db.repos import storage_tree_links as repo
 from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
 from src.domain.storage_keys import original_sha
-from src.domain.storage_tree import TemplateError, TreeFacts, TreeTemplate, assign
+from src.domain.storage_tree import BUCKET_REFUSAL, TemplateError, TreeFacts, TreeTemplate, assign
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import StorageTree
 from src.services.jobs.bound import bound_job_project
@@ -57,10 +57,6 @@ SENTENCE: Final = (
     'Share the tree read-only: its files are the originals, so a change made through it would change '
     'them. Other tools can reach it only when the store is a folder on this host (OP_DATA_DIR), shared '
     'read-only.'
-)
-BUCKET_REFUSAL: Final = (
-    'The readable folder tree needs the store in a folder on this host. Your store is a bucket, which '
-    'has no folders to link.'
 )
 ONE_MOUNT_REFUSAL: Final = (
     'The readable folder tree is on another disk than the originals, so it cannot link to them. Keep the '

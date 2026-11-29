@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 
 TOKENS = ('{yyyy}', '{MM}', '{dd}', '{filename}', '{camera}', '{album}')
 """The closed list of tokens (the library setting's check reads the same list)."""
+BUCKET_REFUSAL = (
+    'The readable folder tree needs the store in a folder on this host. Your store is a bucket, which '
+    'has no folders to link.'
+)
+"""The served sentence for a bucket store (the setting and the build both refuse with it)."""
 _DATE_TOKENS = frozenset({'{yyyy}', '{MM}', '{dd}'})
 UNDATED = 'undated'
 """A photo with no capture date goes to this folder, whatever the template says about dates."""

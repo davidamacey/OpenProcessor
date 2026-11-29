@@ -112,3 +112,17 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
 def test_the_deployment_flag_is_read_only() -> None:
     assert 'faces_available' in LibrarySettings.model_fields
     assert 'faces_available' not in LibrarySettingsPatch.model_fields
+
+
+def test_the_tree_cannot_be_turned_on_for_a_bucket_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, 'store_is_bucket', lambda: True)
+    with pytest.raises(RequestRejectedError) as raised:
+        settings.patched({}, _patch(storage_tree=True))
+    assert raised.value.status_code == 409
+    assert 'bucket' in str(raised.value)
+    assert settings.patched({}, _patch(storage_tree=False))['storage_tree'] is False
+
+
+def test_the_tree_can_be_turned_on_for_a_folder_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, 'store_is_bucket', lambda: False)
+    assert settings.patched({}, _patch(storage_tree=True))['storage_tree'] is True
