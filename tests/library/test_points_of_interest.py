@@ -7,6 +7,7 @@ data set version, the install job) are the ``db`` tests at the end of this file,
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gzip
 import hashlib
 import io
@@ -42,13 +43,19 @@ from src.services.library import photo_detail, place_list, places, points_job, p
 if TYPE_CHECKING:
     from db._library_people_seed import PeopleWorld
 
-HEADER = 'name,kind,lat,lon,country\n'
+
+def gid(n: int) -> uuid.UUID:
+    """The stable id (a GERS id is a UUID, https://docs.overturemaps.org/gers/) of the test landmark ``n``."""
+    return uuid.UUID(int=n)
+
+
+HEADER = 'id,name,kind,lat,lon,country\n'
 ROWS = (
-    'Café Central,historic_site,48.2104,16.3655,AT\n'
-    '"Parc, Monceau",park,48.8796,2.3089,FR\n'
-    'Louvre Museum,art_museum,48.8606,2.3376,FR\n'
-    'Gare du Nord,train_station,48.8809,2.3553,FR\n'
-    'Nowhere Hut,mountain,-75.0,120.0,\n'
+    f'{gid(1)},Café Central,historic_site,48.2104,16.3655,AT\n'
+    f'{gid(2)},"Parc, Monceau",park,48.8796,2.3089,FR\n'
+    f'{gid(3)},Louvre Museum,art_museum,48.8606,2.3376,FR\n'
+    f'{gid(4)},Gare du Nord,train_station,48.8809,2.3553,FR\n'
+    f'{gid(5)},Nowhere Hut,mountain,-75.0,120.0,\n'
 )
 
 
@@ -86,13 +93,29 @@ def test_every_row_of_the_file_becomes_a_numbered_point() -> None:
     out, counts = rows_of(HEADER + ROWS)
     assert counts.read == 5
     assert [r[0] for r in out] == [1, 2, 3, 4, 5]
-    assert out[1][1:5] == ('Parc, Monceau', 'park', 48.8796, 2.3089)
-    assert out[2][2] == 'art_museum'
+    assert [r[1] for r in out] == [str(gid(n)) for n in (1, 2, 3, 4, 5)]
+    assert out[1][2:6] == ('Parc, Monceau', 'park', 48.8796, 2.3089)
+    assert out[2][3] == 'art_museum'
+
+
+def test_the_stable_id_is_the_files_own_and_survives_a_reordered_file() -> None:
+    forward, _ = rows_of(HEADER + ROWS)
+    backward, _ = rows_of(HEADER + ''.join(reversed(ROWS.splitlines(keepends=True))))
+    assert {r[2]: r[1] for r in backward} == {r[2]: r[1] for r in forward}
+    assert {r[2]: r[0] for r in backward} != {
+        r[2]: r[0] for r in forward
+    }  # the ordinal moves, the id does not
+
+
+def test_an_id_is_stored_in_its_one_canonical_spelling() -> None:
+    upper = str(gid(9)).upper()
+    out, _ = rows_of(HEADER + f'{upper},Pier,pier,1,1,FR\n')
+    assert out[0][1] == str(gid(9))
 
 
 def test_a_country_subset_keeps_only_those_countries_and_still_counts_the_file() -> None:
     out, counts = rows_of(HEADER + ROWS, 'overture-2026-11-18.0:FR', ('FR',))
-    assert [r[1] for r in out] == ['Parc, Monceau', 'Louvre Museum', 'Gare du Nord']
+    assert [r[2] for r in out] == ['Parc, Monceau', 'Louvre Museum', 'Gare du Nord']
     assert [r[0] for r in out] == [1, 2, 3]
     assert counts.read == 5
 
@@ -112,7 +135,15 @@ def test_a_country_subset_keeps_only_those_countries_and_still_counts_the_file()
 )
 def test_a_bad_row_refuses_the_whole_file(row: str, why: str) -> None:
     with pytest.raises(poi.PointsDataError, match=why):
-        rows_of(HEADER + ROWS + row)
+        rows_of(HEADER + ROWS + f'{gid(99)},{row}')
+
+
+@pytest.mark.parametrize(
+    'bad_id', ['', '08f2a008', 'not-a-uuid', f'{gid(9)}0', '{' + str(gid(9)) + '}', gid(9).hex]
+)
+def test_a_row_without_a_stable_id_refuses_the_whole_file(bad_id: str) -> None:
+    with pytest.raises(poi.PointsDataError, match='GERS id'):
+        rows_of(HEADER + ROWS + f'{bad_id},X,park,1,1,FR\n')
 
 
 def test_a_file_with_another_header_is_refused() -> None:
@@ -425,6 +456,10 @@ def batch_world(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     async def nothing(*_a: Any, **_k: Any) -> int:
         return 0
 
+    async def loaded_version(_session: Any) -> str:
+        return POINT_VERSION
+
+    monkeypatch.setattr(places.points_repo, 'loaded_version', loaded_version)
     monkeypatch.setattr(places, 'lock_photos', lock)
     monkeypatch.setattr(places, 'record_ledger', nothing)
     monkeypatch.setattr(places_repo, 'positions', positions)
@@ -444,7 +479,7 @@ def test_the_place_batch_asks_for_landmarks_within_100_metres_and_only_under_sto
 ) -> None:
     asyncio.run(
         places.place_batch(
-            None, uuid.uuid4(), [1, 2], policy=policy, analyser_id=9, points_loaded=True
+            None, uuid.uuid4(), [1, 2], policy=policy, analyser_id=9, points_version=POINT_VERSION
         )
     )
     assert batch_world.max_m == asked
@@ -514,16 +549,19 @@ w = places_world.w
 _ledger, _located, _place = places_world._ledger, places_world._located, places_world._place
 TOWN_VERSION = 'test-1'
 POINT_VERSION = 'overture-2026-11-18.0'
-LOUVRE = (7, 'Louvre Museum', 'art_museum', 48.8606, 2.3376)
+LOUVRE = (7, gid(7), 'Louvre Museum', 'art_museum', 48.8606, 2.3376)
+PYRAMIDE = (3, gid(3), 'Pyramide du Louvre', 'monument', 48.8610, 2.3381)
 
 
-def _put_points(w: PeopleWorld, version: str, *points: tuple[int, str, str, float, float]) -> None:
+def _put_points(
+    w: PeopleWorld, version: str, *points: tuple[int, uuid.UUID, str, str, float, float]
+) -> None:
     w.sql('DELETE FROM geo_points')
-    for point_id, name, kind, lat, lon in points:
+    for point_id, gers, name, kind, lat, lon in points:
         w.sql(
-            'INSERT INTO geo_points (point_id, name, kind, lat, lon, dataset_version) '
-            'VALUES (%s, %s, %s, %s, %s, %s)',
-            point_id, name, kind, lat, lon, version,
+            'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            point_id, gers, name, kind, lat, lon, version,
         )  # fmt: skip
 
 
@@ -538,14 +576,14 @@ def _batch(w: PeopleWorld, keys: list[int], policy: str, points_version: str | N
             keys,
             policy=policy,
             analyser_id=analyser,
-            points_loaded=points_version is not None,
+            points_version=points_version,
         )
 
     return w.run(go)
 
 
-def _point_id(w: PeopleWorld, key: int) -> int | None:
-    rows = w.sql('SELECT point_id FROM photo_places WHERE photo_key = %s', key)
+def _point_id(w: PeopleWorld, key: int) -> uuid.UUID | None:
+    rows = w.sql('SELECT point_gers_id FROM photo_places WHERE photo_key = %s', key)
     return rows[0][0] if rows else None
 
 
@@ -569,7 +607,7 @@ def test_a_photo_within_100_metres_of_a_landmark_names_it_and_one_beyond_does_no
     near = _located(w, 1, 48.8610, 2.3380)  # about 55 m
     far = _located(w, 2, 48.8620, 2.3400)  # about 270 m
     _batch(w, [near, far], 'store', POINT_VERSION)
-    assert (_point_id(w, near), _point_id(w, far)) == (7, None)
+    assert (_point_id(w, near), _point_id(w, far)) == (gid(7), None)
     assert _place(w, near) is not None
     assert _place(w, far) is not None
 
@@ -579,11 +617,11 @@ def test_the_distance_bound_is_exact_in_metres_not_degrees(w) -> None:
     _put_points(w, POINT_VERSION, LOUVRE)
     # 0.0013 degrees of latitude is 144 m, 0.0008 is 89 m
     over, under = (
-        _located(w, 1, LOUVRE[3] + 0.0013, LOUVRE[4]),
-        _located(w, 2, LOUVRE[3] + 0.0008, LOUVRE[4]),
+        _located(w, 1, LOUVRE[4] + 0.0013, LOUVRE[5]),
+        _located(w, 2, LOUVRE[4] + 0.0008, LOUVRE[5]),
     )
     _batch(w, [over, under], 'store', POINT_VERSION)
-    assert (_point_id(w, over), _point_id(w, under)) == (None, 7)
+    assert (_point_id(w, over), _point_id(w, under)) == (None, gid(7))
 
 
 @pytest.mark.db
@@ -602,10 +640,10 @@ def test_a_second_run_changes_nothing(w) -> None:
     _put_points(w, POINT_VERSION, LOUVRE)
     key = _located(w, 1, 48.8610, 2.3380)
     _batch(w, [key], 'store', POINT_VERSION)
-    first = w.sql('SELECT point_id, locality, geonames_id FROM photo_places')
+    first = w.sql('SELECT point_gers_id, locality, geonames_id FROM photo_places')
     _batch(w, [key], 'store', POINT_VERSION)
-    assert w.sql('SELECT point_id, locality, geonames_id FROM photo_places') == first
-    assert first[0][0] == 7
+    assert w.sql('SELECT point_gers_id, locality, geonames_id FROM photo_places') == first
+    assert first[0][0] == gid(7)
 
 
 @pytest.mark.db
@@ -613,11 +651,11 @@ def test_a_new_data_set_version_replaces_the_points_and_a_policy_change_removes_
     key = _located(w, 1, 48.8610, 2.3380)
     _put_points(w, POINT_VERSION, LOUVRE)
     _batch(w, [key], 'store', POINT_VERSION)
-    assert _point_id(w, key) == 7
-    _put_points(w, 'overture-2026-12-16.0', (3, 'Pyramide du Louvre', 'monument', 48.8610, 2.3381))
+    assert _point_id(w, key) == gid(7)
+    _put_points(w, 'overture-2026-12-16.0', PYRAMIDE)
     _batch(w, [key], 'store', 'overture-2026-12-16.0')
-    assert _point_id(w, key) == 3
-    _put_points(w, 'overture-2027-01-20.0', (9, 'Far away', 'park', 10.0, 10.0))
+    assert _point_id(w, key) == gid(3)
+    _put_points(w, 'overture-2027-01-20.0', (9, gid(9), 'Far away', 'park', 10.0, 10.0))
     _batch(w, [key], 'store', 'overture-2027-01-20.0')
     assert _point_id(w, key) is None
     _batch(w, [key], 'store_coarse', 'overture-2027-01-20.0')
@@ -633,34 +671,72 @@ def test_loading_a_data_set_replaces_the_points_and_reopens_the_places_of_every_
     assert _ledger(w, key) == 'done'
     _data_set(
         tmp_path,
-        'Louvre Museum,art_museum,48.8606,2.3376,FR\nPyramide,monument,48.8610,2.3381,FR\n',
+        f'{gid(7)},Louvre Museum,art_museum,48.8606,2.3376,FR\n'
+        f'{gid(3)},Pyramide,monument,48.8610,2.3381,FR\n',
     )
     done = asyncio.run(points_load.load(tmp_path))
     assert (done['version'], done['loaded']) == (POINT_VERSION, 2)
-    assert w.sql('SELECT point_id, name FROM geo_points ORDER BY point_id') == [
-        (1, 'Louvre Museum'),
-        (2, 'Pyramide'),
+    assert w.sql('SELECT point_id, gers_id, name FROM geo_points ORDER BY point_id') == [
+        (1, gid(7), 'Louvre Museum'),
+        (2, gid(3), 'Pyramide'),
     ]
     assert _ledger(w, key) == 'pending'
 
 
 @pytest.mark.db
+def test_a_reinstall_with_a_reordered_file_keeps_every_photos_landmark(w, tmp_path: Path) -> None:
+    """B1: the row ordinal changes with the file's order, the photo's landmark (its stable id) does not."""
+    rows = (
+        f'{gid(7)},Louvre Museum,art_museum,48.8606,2.3376,FR\n'
+        f'{gid(3)},Pyramide du Louvre,monument,48.8610,2.3381,FR\n'
+    )
+    _data_set(tmp_path, rows)
+    asyncio.run(points_load.load(tmp_path))
+    key = _located(w, 1, 48.8610, 2.3380)
+    _batch(w, [key], 'store', POINT_VERSION)
+    named = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
+    again = tmp_path / 'again'
+    again.mkdir()
+    _data_set(again, ''.join(reversed(rows.splitlines(keepends=True))))
+    asyncio.run(points_load.load(again))
+    ordinals = dict(w.sql('SELECT gers_id, point_id FROM geo_points'))
+    assert (ordinals[gid(3)], ordinals[gid(7)]) == (1, 2)  # renumbered
+    assert named.places
+    after = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
+    assert [(p.key, p.name) for p in after.places] == [(p.key, p.name) for p in named.places]
+    assert after.places[0].name != poi.UNKNOWN_POINT
+
+
+@pytest.mark.db
+def test_two_rows_with_one_id_refuse_the_file_and_keep_the_loaded_set(w, tmp_path: Path) -> None:
+    _put_points(w, POINT_VERSION, LOUVRE)
+    _data_set(
+        tmp_path,
+        f'{gid(3)},A,monument,48.8610,2.3381,FR\n{gid(3)},B,monument,48.8611,2.3381,FR\n',
+    )
+    with pytest.raises(poi.PointsDataError, match='one id'):
+        asyncio.run(points_load.load(tmp_path))
+    assert w.sql('SELECT gers_id FROM geo_points') == [(gid(7),)]
+
+
+@pytest.mark.db
 def test_a_file_with_a_wrong_row_count_leaves_the_loaded_set_in_place(w, tmp_path: Path) -> None:
     _put_points(w, POINT_VERSION, LOUVRE)
-    _data_set(tmp_path, 'Pyramide,monument,48.8610,2.3381,FR\n')
+    _data_set(tmp_path, f'{gid(3)},Pyramide,monument,48.8610,2.3381,FR\n')
     manifest_path = tmp_path / 'manifest.json'
     body = json.loads(manifest_path.read_text(encoding='utf-8'))
     manifest_path.write_text(json.dumps({**body, 'rows': 5}), encoding='utf-8')
     with pytest.raises(poi.PointsDataError, match='manifest says 5'):
         asyncio.run(points_load.load(tmp_path))
-    assert w.sql('SELECT point_id FROM geo_points') == [(7,)]
+    assert w.sql('SELECT gers_id FROM geo_points') == [(gid(7),)]
 
 
 @pytest.mark.db
 def test_a_country_subset_loads_only_those_countries(w, tmp_path: Path) -> None:
     _data_set(
         tmp_path,
-        'Louvre Museum,art_museum,48.8606,2.3376,FR\nCafé Central,historic_site,48.2104,16.3655,AT\n',
+        f'{gid(7)},Louvre Museum,art_museum,48.8606,2.3376,FR\n'
+        f'{gid(1)},Café Central,historic_site,48.2104,16.3655,AT\n',
         POINT_VERSION + ':AT',
     )
     done = asyncio.run(points_load.load(tmp_path))
@@ -676,7 +752,7 @@ def test_the_nearest_point_statement_has_one_bound_per_input() -> None:
 
 def _near(**over: Any) -> places_repo.NearestPoint:
     return places_repo.NearestPoint(
-        **{'point_id': 7, 'name': 'Louvre Museum', 'kind': 'art_museum', 'metres': 55.0, **over}
+        **{'gers_id': gid(7), 'name': 'Louvre Museum', 'kind': 'art_museum', 'metres': 55.0, **over}
     )
 
 
@@ -687,59 +763,93 @@ def _town() -> places_repo.NearestPlace:
 def test_only_the_store_policy_keeps_the_landmark_and_a_drop_keeps_nothing() -> None:
     kept = places.place_row(7, 9, _town(), 'store', point=_near())
     assert kept is not None
-    assert kept['point_id'] == 7
+    assert kept['point_gers_id'] == gid(7)
     coarse = places.place_row(7, 9, _town(), 'store_coarse', point=_near())
     assert coarse is not None
-    assert coarse['point_id'] is None
+    assert coarse['point_gers_id'] is None
     assert places.place_row(7, 9, _town(), 'drop', point=_near()) is None
 
 
 def test_a_landmark_far_from_every_town_still_names_a_photo_under_store() -> None:
     row = places.place_row(7, 9, None, 'store', country='AQ', point=_near(name='Station'))
     assert row is not None
-    assert (row['country_code'], row['point_id']) == ('AQ', 7)
+    assert (row['country_code'], row['point_gers_id']) == ('AQ', gid(7))
     quiet = places.place_row(7, 9, None, 'store_coarse', country='AQ', point=_near())
     assert quiet is not None
-    assert quiet['point_id'] is None
+    assert quiet['point_gers_id'] is None
 
 
 # --- reads: the point key, the place filter, the place line, the places list ------------------------------
 
 
 def test_the_point_key_is_a_filter_and_list_value_but_no_place_level_of_a_setting() -> None:
-    assert point_key(42) == 'point:42'
-    assert parse_point_key('point:42') == 42
+    assert point_key(gid(42)) == f'point:{gid(42)}'
+    assert parse_point_key(f'point:{gid(42)}') == gid(42)
     assert parse_point_key('country:FR') is None
-    for bad in ('point:', 'point:0', 'point:-1', 'point:abc', 'point:1.5', f'point:{2**63}'):
-        with pytest.raises(ValueError, match='point:<id>'):
+    for bad in (
+        'point:', 'point:0', 'point:42', 'point:abc', 'point:1.5', f'point:{gid(42).hex}',
+        f'point:{str(gid(42)).upper()}', f'point:{{{gid(42)}}}', f'point:{gid(42)} ',
+    ):  # fmt: skip
+        with pytest.raises(ValueError, match='point:<'):
             parse_point_key(bad)
     with pytest.raises(ValueError, match='is not country'):
-        parse_place_key('point:42')
+        parse_place_key(f'point:{gid(42)}')
 
 
 def test_the_place_filter_takes_a_point_and_binds_it() -> None:
     binder = Binder()
-    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
-    sql = place_family.condition('place', 'contains_any', ['point:42', 'country:FR'], scope, binder)
-    assert 'pp.point_id = CAST(:' in sql
-    assert 42 in binder.params.values()
+    scope = LibraryScope(
+        project_id=uuid.uuid4(), location_policy='store', loaded_points={str(gid(42)): True}
+    )
+    sql = place_family.condition(
+        'place', 'contains_any', [f'point:{gid(42)}', 'country:FR'], scope, binder
+    )
+    assert 'pp.point_gers_id = CAST(:' in sql
+    assert gid(42) in binder.params.values()
+
+
+def test_the_place_filter_refuses_a_landmark_the_loaded_set_lacks_and_one_nobody_resolved() -> None:
+    key = f'point:{gid(42)}'
+    gone = LibraryScope(
+        project_id=uuid.uuid4(), location_policy='store', loaded_points={str(gid(42)): False}
+    )
+    with pytest.raises(ValueError, match='not in the places of interest now loaded'):
+        place_family.condition('place', 'contains_any', [key], gone, Binder())
+    unresolved = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    with pytest.raises(ValueError, match='was not resolved for this request'):
+        place_family.condition('place', 'contains_none', [key], unresolved, Binder())
+
+
+def test_the_landmark_keys_of_a_filter_and_a_rule_are_what_the_request_resolves() -> None:
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.services.library import query
+
+    a, b = f'point:{gid(1)}', f'point:{gid(2)}'
+    spec = LibraryFilterSpec(place=(b, 'country:FR', a, a))
+    assert query.points_of(spec) == (str(gid(1)), str(gid(2)))
+    rule = {
+        'match': 'all',
+        'rules': [{'field': 'place', 'op': 'contains_any', 'value': [b, 'country:FR']}],
+    }
+    assert query.points_in_rules([rule]) == [str(gid(2))]
 
 
 def test_the_place_filter_refuses_a_malformed_point_and_a_dropped_policy_matches_nothing() -> None:
     scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
-    with pytest.raises(ValueError, match='point:<id>'):
+    with pytest.raises(ValueError, match='point:<'):
         place_family.condition('place', 'contains_any', ['point:x'], scope, Binder())
     dropped = LibraryScope(project_id=uuid.uuid4(), location_policy='drop')
     assert (
-        place_family.condition('place', 'contains_any', ['point:42'], dropped, Binder()) == 'FALSE'
+        place_family.condition('place', 'contains_any', [f'point:{gid(42)}'], dropped, Binder())
+        == 'FALSE'
     )
 
 
 def test_the_point_level_groups_by_the_point_and_leaves_the_name_to_the_page_lookup() -> None:
     sql = place_reads.places_sql('point', ['s.project_id = :project'], parent=None, after=False)
-    assert "'point:' || pp.point_id AS key" in sql
-    assert 'pp.point_id IS NOT NULL' in sql
-    assert 'GROUP BY pp.point_id' in sql
+    assert "'point:' || pp.point_gers_id::text AS key" in sql
+    assert 'pp.point_gers_id IS NOT NULL' in sql
+    assert 'GROUP BY pp.point_gers_id' in sql
 
 
 async def _place_line(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any]) -> Any:
@@ -752,7 +862,7 @@ async def _place_line(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any]) -> A
 
 BASE_ROW: dict[str, Any] = {
     'country_code': 'FR', 'admin1': '11', 'locality': 'Paris', 'geonames_id': 2988507,
-    'admin1_name': 'Ile-de-France', 'point_id': None, 'point_name': None,
+    'admin1_name': 'Ile-de-France', 'point_gers_id': None, 'point_name': None,
 }  # fmt: skip
 
 
@@ -760,10 +870,12 @@ def test_a_photo_with_a_landmark_says_near_and_keeps_every_level(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     place = asyncio.run(
-        _place_line(monkeypatch, {**BASE_ROW, 'point_id': 7, 'point_name': 'Louvre Museum'})
+        _place_line(
+            monkeypatch, {**BASE_ROW, 'point_gers_id': gid(7), 'point_name': 'Louvre Museum'}
+        )
     )
     assert place.label == 'Near Louvre Museum, Paris, France'
-    assert (place.point.key, place.point.name) == ('point:7', 'Louvre Museum')
+    assert (place.point.key, place.point.name) == (f'point:{gid(7)}', 'Louvre Museum')
     assert place.locality.key == 'locality:2988507'
 
 
@@ -772,7 +884,9 @@ def test_a_photo_without_a_landmark_or_with_one_the_data_set_dropped_has_the_old
 ) -> None:
     plain = asyncio.run(_place_line(monkeypatch, BASE_ROW))
     assert (plain.label, plain.point) == ('Paris, France', None)
-    gone = asyncio.run(_place_line(monkeypatch, {**BASE_ROW, 'point_id': 7, 'point_name': None}))
+    gone = asyncio.run(
+        _place_line(monkeypatch, {**BASE_ROW, 'point_gers_id': gid(7), 'point_name': None})
+    )
     assert (gone.label, gone.point) == ('Paris, France', None)
 
 
@@ -785,19 +899,19 @@ def test_the_near_label_never_loses_the_town() -> None:
 def test_the_places_list_lists_the_landmarks_with_their_names_and_the_filter_takes_the_key(
     w,
 ) -> None:
-    _put_points(w, POINT_VERSION, LOUVRE, (3, 'Pyramide du Louvre', 'monument', 48.8610, 2.3381))
+    _put_points(w, POINT_VERSION, LOUVRE, PYRAMIDE)
     keys = [_located(w, n, 48.8610, 2.3380) for n in (1, 2, 3)]
     _batch(w, keys, 'store', POINT_VERSION)
-    w.sql('UPDATE photo_places SET point_id = 3 WHERE photo_key = %s', keys[0])
+    w.sql('UPDATE photo_places SET point_gers_id = %s WHERE photo_key = %s', gid(3), keys[0])
     found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
     assert [(p.key, p.name, p.photo_count) for p in found.places] == [
-        ('point:7', 'Louvre Museum', 2),
-        ('point:3', 'Pyramide du Louvre', 1),
+        (f'point:{gid(7)}', 'Louvre Museum', 2),
+        (f'point:{gid(3)}', 'Pyramide du Louvre', 1),
     ]
     inside = w.run(
         lambda s: place_list.places(s, w.project, PlacesQuery(level='point', parent='country:FR'))
     )
-    assert {p.key for p in inside.places} == {'point:3', 'point:7'}
+    assert {p.key for p in inside.places} == {f'point:{gid(3)}', f'point:{gid(7)}'}
 
 
 @pytest.mark.db
@@ -847,8 +961,12 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         await progress('load', 5, 5)
         return {'version': POINT_VERSION, 'loaded': 5, 'opened': 2}
 
+    async def nothing_loaded() -> None:
+        return None
+
     monkeypatch.setattr(points_job.fetch_points, 'main', fetch)
     monkeypatch.setattr(points_job.points_load, 'load', load)
+    monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     return asked
 
 
@@ -885,8 +1003,12 @@ def test_a_refused_download_fails_the_job_with_the_sentence_and_loads_nothing(
         loaded.append(directory)
         return {}
 
+    async def nothing_loaded() -> None:
+        return None
+
     monkeypatch.setattr(points_job.fetch_points, 'main', refused)
     monkeypatch.setattr(points_job.points_load, 'load', load)
+    monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     with pytest.raises(JobFailedError) as raised:
         asyncio.run(points_job.run_points_job(FakeJob({})))  # type: ignore[arg-type]
     assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
@@ -944,7 +1066,17 @@ def test_a_second_install_while_one_runs_is_refused_with_a_served_sentence(
         started.append({'kind': kind, 'project': project, 'params': params})
         raise RequestRejectedError(409, {'error': 'job_busy', 'active_job_id': 'x'})
 
+    async def nothing_loaded(_session: Any) -> None:
+        return None
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: Any, _reason: str) -> Any:
+        yield None
+
     monkeypatch.setattr(points_job, 'start_job', busy)
+    monkeypatch.setattr(points_job, 'deployment_tx', tx)
+    monkeypatch.setattr(points_job.repo, 'loaded_version', nothing_loaded)
+    monkeypatch.setattr(points_job.repo, 'last_install', nothing_loaded)
     body = PointsInstallRequest(countries=['fr'])
     with pytest.raises(RequestRejectedError) as raised:
         asyncio.run(points_job.start(None, body))  # type: ignore[arg-type]

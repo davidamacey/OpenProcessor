@@ -92,6 +92,7 @@ async def scope_for(
         smart_albums=() if f.smart_album is None else (f.smart_album,),
         rules=() if f.rule is None else (filter_rule(f.rule),),
         persons=query.persons_of(f),
+        points=query.points_of(f),
     )
 
 

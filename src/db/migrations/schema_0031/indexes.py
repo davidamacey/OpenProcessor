@@ -34,6 +34,11 @@ INDEXES: tuple[str, ...] = (
     ),
     # C1 (lane L-COL): the photos of a colour, project_id = :p AND colours && :wanted (btree_gin gives uuid)
     'CREATE INDEX ix_photo_signals_colours ON photo_signals USING gin (project_id, colours)',
+    # C2 (lane L-COL, audit F1): the photos whose colours are not read yet, the rare set the ``GET colours`` count walks
+    (
+        'CREATE INDEX ix_photo_signals_no_colours ON photo_signals (project_id, photo_key) '
+        'WHERE colours IS NULL'
+    ),
     # F1 loose index scan of one level, F2 the counts of a page of child folders, F3 the folders of a small
     # folder (lane L-FT): ``storage_key COLLATE "C"`` as a collated column, not an expression, so a count is
     # an index-only scan. PostgreSQL 18, 11.10 operator classes and 23.2 collation support; CREATE INDEX.
@@ -84,8 +89,8 @@ INDEXES: tuple[str, ...] = (
     ),
     # PL1 (lane L-PL): the ``point`` place filter and the landmark list, photos by their landmark
     (
-        'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_id) '
-        'WHERE point_id IS NOT NULL'
+        'CREATE INDEX ix_photo_places_point ON photo_places (project_id, point_gers_id) '
+        'WHERE point_gers_id IS NOT NULL'
     ),
     # I1 (lane L-IM) reads by the primary key; these two serve the erasure of a photo and of a person
     (

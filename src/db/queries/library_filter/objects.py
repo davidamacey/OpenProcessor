@@ -88,6 +88,9 @@ class LibraryScope(FilterScope):
     or not a person)."""
     calendar_albums: Mapping[str, CalendarAlbumScope] = dataclasses.field(default_factory=dict)
     """The smart albums of kind ``calendar_album`` a filter names, by the id it names them with."""
+    loaded_points: Mapping[str, bool] = dataclasses.field(default_factory=dict)
+    """Each landmark id (``point:<GERS id>``) a filter or rule names, by its canonical id: whether the loaded
+    places-of-interest set holds it. One that it lacks is refused (fail closed), never matched."""
     exclusion_rules: tuple[ActiveRule, ...] = ()
     """The library's enabled exclusion rules, each person rule bound to the live end of its person's
     merge chain: what the view and created clause sets of :mod:`src.domain.library_visibility` apply

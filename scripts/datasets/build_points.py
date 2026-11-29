@@ -6,7 +6,9 @@ public bucket (about 12 GB over the network, no account) with DuckDB, keeps the 
 ``src/domain/points_of_interest.py`` (the same list and confidence floor the loader enforces), and writes into
 ``--out`` (a new, empty directory):
 
-* ``points-<release>.csv.gz``: ``name,kind,lat,lon,country``;
+* ``points-<release>.csv.gz``: ``id,name,kind,lat,lon,country``, where ``id`` is Overture's feature id, a GERS id
+  (a UUID that the GERS registry keeps stable for places across releases, https://docs.overturemaps.org/gers/);
+  it is the landmark's public key, so a reordered or newer file never moves a photo to another landmark;
 * ``points-<release>.manifest.json``: version, licences, row count and SHA-256 of each file (what
   ``scripts/library/fetch_points.py`` checks);
 * ``NOTICE.txt``: Foursquare's notice with the Apache-2.0 and CDLA-Permissive-2.0 texts, which the data must carry
@@ -71,7 +73,7 @@ def landmarks_sql(release: str, countries: tuple[str, ...] | None = None) -> str
     if countries:
         where.append(f'{country} IN ({_quoted(list(countries))})')
     return (
-        f'SELECT trim(names.primary) AS name, taxonomy.primary AS kind, bbox.ymin AS lat, bbox.xmin AS lon, '  # nosec B608  constants of the domain
+        f'SELECT id::varchar AS id, trim(names.primary) AS name, taxonomy.primary AS kind, bbox.ymin AS lat, bbox.xmin AS lon, '  # nosec B608  constants of the domain
         f"coalesce({country}, '') AS country, "
         'list_distinct(list_transform(sources, x -> x.license)) AS licences '
         f"FROM read_parquet('{BUCKET.format(release=release)}', hive_partitioning = 1) "

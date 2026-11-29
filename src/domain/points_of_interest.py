@@ -32,7 +32,11 @@ MAX_ROWS: Final = 6_000_000
 """RN9a counted 4,417,512 landmark rows in release 2026-11-18.0; a file far above that is not this file."""
 MAX_UNPACKED_BYTES: Final = 1 << 30
 MAX_NAME_CHARS: Final = 300
-CSV_COLUMNS: Final = ('name', 'kind', 'lat', 'lon', 'country')
+CSV_COLUMNS: Final = ('id', 'name', 'kind', 'lat', 'lon', 'country')
+"""``id`` is Overture's own feature id: since release 2025-06-25.0 a GERS id, "a 128-bit random UUID" that the
+GERS registry keeps stable across releases for places (https://docs.overturemaps.org/gers/). It is the public
+key of a landmark (``point:<id>``); the row ordinal of a load is internal and is renumbered by every load."""
+GERS_ID_RE: Final = re.compile(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
 
 LANDMARK_KINDS: Final = frozenset(
     {
@@ -61,6 +65,8 @@ ATTRIBUTION_SENTENCE: Final = (
     'from Meta, Microsoft, Foursquare and other sources. Foursquare data is licensed under Apache 2.0, '
     'transformed to the Overture schema and filtered to landmarks; its notice is kept with the data.'
 )
+MAX_DOWNLOAD_BYTES: Final = 2 * 375_000_000
+"""The most any data file may be when the manifest declares no size (twice the expected size)."""
 DOWNLOAD_BYTES: Final = 375_000_000
 """An upper bound: the unpacked CSV of 4.42 million rows at about 85 bytes a row (RN9a; the packed size was not measured)."""
 LOADED_BYTES: Final = 730_000_000
@@ -77,6 +83,10 @@ INSTALL_BUSY: Final = (
 )
 NOT_PUBLISHED: Final = (
     'The places-of-interest file for release {release} is not published yet, so nothing was downloaded. '
+    'The places already loaded are unchanged.'
+)
+DOWNLOAD_TOO_LARGE: Final = (
+    '{name} is larger than the places-of-interest manifest says, so the download was stopped. '
     'The places already loaded are unchanged.'
 )
 CHECKSUM_REFUSED: Final = (
@@ -101,6 +111,13 @@ STATE_LABELS: Final[dict[str, str]] = {
     'interrupted': 'Interrupted',
 }
 NEAR: Final = 'Near {name}'
+DUPLICATE_ID: Final = (
+    'two rows of the data file carry one id (a GERS id names one landmark): the file is refused.'
+)
+POINT_NOT_LOADED: Final = (
+    'place: the landmark {key!r} is not in the places of interest now loaded (a newer data set may have '
+    'dropped it); choose the landmark again.'
+)
 UNKNOWN_POINT: Final = 'A place of the previous data set'
 """Said of a place-list entry whose landmark is no longer in the loaded data set (until the place job runs again)."""
 
@@ -195,8 +212,11 @@ def parse_manifest(raw: Mapping[str, Any]) -> Manifest:
     if not isinstance(files, dict) or data_file not in files or notice not in files:
         raise PointsDataError('the manifest names no data file or no notice file')
     sha = files[data_file].get('sha256')
-    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
-        raise PointsDataError('the data file has no SHA-256 in the manifest')
+    for name in (data_file, notice):
+        sha = files[name].get('sha256')
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+            raise PointsDataError(f'{name} has no SHA-256 in the manifest')
+    sha = files[data_file]['sha256']
     return Manifest(
         version,
         release,

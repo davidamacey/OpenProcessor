@@ -1195,11 +1195,12 @@ more in three, the rest of the photos grey."""
 
 @seeded('photo_signals')
 def _coloured_photos(conn: Any, project: uuid.UUID, base: int) -> None:
-    """A colour row for each of the 100,000 photos ``_located_photos`` writes (keys ``base + g``)."""
+    """A colour row for each of the 100,000 photos ``_located_photos`` writes (keys ``base + g``); every
+    5,000th has NULL colours, the photos not read yet (20 a project: the rare set the count walks)."""
     conn.execute(
         'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours) '
         'SELECT %(base)s + g, %(p)s, %(a)s, 30, CASE '
-        'WHEN g %% 200 = 0 THEN ARRAY[10]::smallint[] WHEN g %% 10 = 0 THEN ARRAY[3, 7]::smallint[] '
+        'WHEN g %% 5000 = 0 THEN NULL::smallint[] WHEN g %% 200 = 0 THEN ARRAY[10]::smallint[] WHEN g %% 10 = 0 THEN ARRAY[3, 7]::smallint[] '
         'WHEN g %% 3 = 0 THEN ARRAY[7]::smallint[] ELSE ARRAY[2]::smallint[] END '
         'FROM generate_series(1, %(n)s) g',
         {'p': project, 'base': base, 'n': COLOUR_PHOTOS, 'a': analyser(conn)},
@@ -1239,17 +1240,29 @@ def test_c1_the_list_of_a_colour_reads_the_signals_by_index_never_by_scan(planne
 
 
 def test_c1_the_photos_without_colours_are_counted_from_the_project_index(planner) -> None:
-    """The count behind ``GET {L}/colours`` stops at its cap and probes the signals by primary key."""
+    """The count behind ``GET {L}/colours`` at the cap production sends (100,001): it walks
+    ``ix_photo_signals_no_colours`` (the rare NULL rows) and probes ``photo_state`` by primary key. The rows
+    it reads are the handful that lack colours, never the project's 100,000 photos (audit F1, F2)."""
+    import re as _re
+
     from src.db.repos import library_colours
+    from src.services.library.colours import WITHOUT_COLOURS_CAP
 
     conn, params = planner
     statement = re.sub(r'(?<!:):(\w+)', r'%(\1)s', library_colours.WITHOUT_COLOURS_SQL)
     found = explain(
-        conn, statement, {'col_project': params['p'], 'col_cap': 1_001}, project=params['p']
+        conn,
+        statement,
+        {'col_project': params['p'], 'col_cap': WITHOUT_COLOURS_CAP + 1},
+        project=params['p'],
     )
-    assert 'pk_photo_signals' in found, found
+    assert 'ix_photo_signals_no_colours' in found, found
     assert 'Seq Scan on photo_signals' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
+    assert 'pk_photo_signals' not in found, found
+    read = _re.search(r'ix_photo_signals_no_colours[^\n]*rows=(\d+)', found)
+    assert read, found
+    assert int(read.group(1)) <= 1_000, found
 
 
 # --- lane L-MP, part 1: the lines of a photo -----------------------------------------------------------

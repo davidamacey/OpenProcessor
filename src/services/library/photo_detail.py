@@ -130,7 +130,7 @@ def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -
 async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     """Where the photo was taken, level by level, from its ``photo_places`` row (``None`` when it has
     none). The country is named from the GeoNames country names; a first-level name needs the town
-    (``geonames_id``), so a coarse place shows the code. A landmark within 100 m (``point_id``, under the
+    (``geonames_id``), so a coarse place shows the code. A landmark within 100 m (``point_gers_id``, under the
     ``store`` policy only) is the ``point`` and puts "Near <name>" in front of the label; a point the
     loaded data set no longer holds is not named."""
     row = await reads.place_row(session, photo_key)
@@ -151,8 +151,8 @@ async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     label = ', '.join(p.name for p in (town or first, country) if p is not None)
     landmark = (
         None
-        if row['point_id'] is None or row['point_name'] is None
-        else PlaceRef(key=point_key(row['point_id']), name=row['point_name'])
+        if row['point_gers_id'] is None or row['point_name'] is None
+        else PlaceRef(key=point_key(row['point_gers_id']), name=row['point_name'])
     )
     if landmark is not None:
         label = near_label(landmark.name, label)

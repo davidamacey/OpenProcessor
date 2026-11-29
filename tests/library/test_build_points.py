@@ -36,6 +36,8 @@ def test_the_query_names_exactly_the_landmark_classes_and_the_confidence_floor_o
     assert f"<> '{poi.CLOSED_STATUS}'" in sql
     assert 'theme=places/type=place' in sql
     assert 'release/2026-11-18.0/' in sql
+    assert 'id::varchar AS id' in sql  # the GERS id is the landmark's stable key
+    assert sql.index('AS id') < sql.index('AS name')  # the column order of poi.CSV_COLUMNS
 
 
 def test_a_country_subset_is_part_of_the_where_clause_only_when_asked() -> None:

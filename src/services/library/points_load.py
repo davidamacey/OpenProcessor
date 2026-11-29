@@ -24,11 +24,14 @@ import gzip
 import json
 import math
 import sys
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from psycopg.errors import UniqueViolation
 
 from scripts.datasets._common import sha256_file
 from src.db.repos import library_places as places_repo, library_points as repo
@@ -40,7 +43,8 @@ from src.services.library import places_load
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-PointRow = tuple[int, str, str, float, float, str]
+PointRow = tuple[int, str, str, str, float, float, str]
+"""``(ordinal, stable id, name, kind, lat, lon, version)``."""
 Progress = Callable[[str, int, int | None], Awaitable[None]]
 """``(phase, done, total)``: the install job's way to serve progress."""
 CHUNK = 20_000
@@ -69,12 +73,16 @@ def _lines(path: Path) -> Iterator[str]:
             yield line
 
 
-def _row(number: int, fields: list[str]) -> tuple[str, str, float, float, str]:
+def _row(number: int, fields: list[str]) -> tuple[str, str, str, float, float, str]:
     if len(fields) != len(poi.CSV_COLUMNS):
         raise poi.PointsDataError(
             f'line {number}: {len(fields)} columns, not {len(poi.CSV_COLUMNS)}'
         )
-    name, kind, lat_text, lon_text, country = fields
+    gers, name, kind, lat_text, lon_text, country = fields
+    if not poi.GERS_ID_RE.match(gers):
+        raise poi.PointsDataError(
+            f'line {number}: {gers!r} is not a GERS id (a UUID; an older release used another form)'
+        )
     try:
         lat, lon = float(lat_text), float(lon_text)
     except ValueError as exc:
@@ -87,14 +95,14 @@ def _row(number: int, fields: list[str]) -> tuple[str, str, float, float, str]:
         raise poi.PointsDataError(f'line {number}: class {kind!r} is not a landmark class')
     if country and not poi.COUNTRY_RE.match(country):
         raise poi.PointsDataError(f'line {number}: country {country!r} is not an ISO code')
-    return name.strip(), kind, lat, lon, country
+    return str(uuid.UUID(gers)), name.strip(), kind, lat, lon, country
 
 
 def parse_rows(
     lines: Iterator[str], version: str, countries: tuple[str, ...] | None, counts: Counts
 ) -> Iterator[PointRow]:
-    """The ``geo_points`` rows of the CSV ``lines`` (header first), numbered from 1 over the rows kept. A
-    bad row raises :class:`poi.PointsDataError`; nothing is skipped silently."""
+    """The ``geo_points`` rows of the CSV ``lines`` (header first), numbered from 1 over the rows kept (the
+    ordinal is internal; the row's id is the file's own, the landmark's stable key). A bad row raises :class:`poi.PointsDataError`; nothing is skipped silently."""
     reader = csv.reader(lines)
     header = next(reader, None)
     if tuple(header or ()) != poi.CSV_COLUMNS:
@@ -107,11 +115,11 @@ def parse_rows(
         counts.read += 1
         if counts.read > poi.MAX_ROWS:
             raise poi.PointsDataError(f'more than {poi.MAX_ROWS} rows: not the adopted file')
-        name, kind, lat, lon, country = _row(number, fields)
+        gers, name, kind, lat, lon, country = _row(number, fields)
         if wanted is not None and country not in wanted:
             continue
         point_id += 1
-        yield point_id, name, kind, lat, lon, version
+        yield point_id, gers, name, kind, lat, lon, version
 
 
 def read_manifest(directory: Path) -> poi.Manifest:
@@ -171,7 +179,10 @@ async def load(directory: Path, progress: Progress = _quiet) -> dict[str, int | 
     counts = Counts()
     async with async_session_factory()() as session:
         async with deployment_tx(session, 'replace geo_points') as tx:
-            loaded = await repo.replace_all(tx, _stream(data, manifest, counts, progress))
+            try:
+                loaded = await repo.replace_all(tx, _stream(data, manifest, counts, progress))
+            except UniqueViolation as exc:
+                raise poi.PointsDataError(poi.DUPLICATE_ID) from exc
             if counts.read != manifest.rows:
                 msg = f'the file has {counts.read} rows, the manifest says {manifest.rows}'
                 raise poi.PointsDataError(msg)

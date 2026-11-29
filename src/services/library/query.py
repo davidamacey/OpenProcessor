@@ -54,6 +54,7 @@ from src.db.queries.totals import scalar_in_budget
 from src.db.repos import (
     calendar_albums as calendar_albums_repo,
     library_people_reads,
+    library_points as points_repo,
     library_smart_albums as smart_album_repo,
     near_dup as near_dup_repo,
     settings as settings_repo,
@@ -73,6 +74,7 @@ from src.domain.library_rules import FORGOTTEN, values_of
 from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.place_keys import parse_point_key
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
@@ -88,7 +90,7 @@ from src.services.library.meanings import document as meanings_document, status 
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -189,6 +191,7 @@ async def library_scope(
     smart_albums: Sequence[str] = (),
     rules: Sequence[Mapping[str, Any]] = (),
     persons: Sequence[str] = (),
+    points: Sequence[str] = (),
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -198,7 +201,9 @@ async def library_scope(
     each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
     all); and the library's enabled exclusion rules (one read), each person rule's person resolved in
     that same read of merge chains, each class rule's class with the others; its current image-level
-    near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter).
+    near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter); and
+    whether the loaded places-of-interest set holds each landmark id of ``points`` and of the rules (one
+    read; a filter that names a landmark the set lacks is refused, never read as another one).
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
@@ -213,7 +218,11 @@ async def library_scope(
     stored, calendar_rows = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
     named_persons = set(persons)
-    for rule in (*rules, *(r for r in stored.values() if r is not None)):
+    named_rules = [*rules, *(r for r in stored.values() if r is not None)]
+    wanted_points = {uuid.UUID(p) for p in points} | {
+        uuid.UUID(p) for p in points_in_rules(named_rules)
+    }
+    for rule in named_rules:
         names.update(values_of(rule, 'class_name'))
         named_persons.update(v for v in values_of(rule, 'person') if v != FORGOTTEN)
     for r in exclusion_rows:
@@ -227,6 +236,7 @@ async def library_scope(
         families[name] = resolved.class_family
     person_keys = await _person_keys(session, project_id, sorted(named_persons))
     run = await near_dup_repo.current_run(session, project_id, 'image')
+    held = await points_repo.loaded_ids(session, sorted(wanted_points))
     return LibraryScope(
         location_policy=policy,
         project_id=project_id,
@@ -234,12 +244,36 @@ async def library_scope(
         smart_album_rules=stored,
         calendar_albums=await _calendar_albums(session, project_id, calendar_rows),
         person_keys=person_keys,
+        loaded_points={str(p): p in held for p in wanted_points},
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
     )
+
+
+def _point_ids(values: Iterable[str]) -> set[uuid.UUID]:
+    """The landmark ids among place keys; a malformed ``point:`` key is left out (the filter refuses it by name)."""
+    found: set[uuid.UUID] = set()
+    for value in values:
+        try:
+            point = parse_point_key(value)
+        except ValueError:
+            continue
+        if point is not None:
+            found.add(point)
+    return found
+
+
+def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
+    """The landmark ids (``point:<GERS id>``) a filter's ``place`` names: what :func:`library_scope` resolves."""
+    return tuple(sorted(str(p) for p in _point_ids(f.place or ())))
+
+
+def points_in_rules(rules: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The landmark ids the ``place`` conditions of valid ``rules`` name."""
+    return sorted({str(p) for r in rules for p in _point_ids(values_of(r, 'place'))})
 
 
 def persons_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

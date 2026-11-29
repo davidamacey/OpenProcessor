@@ -1,9 +1,12 @@
 """The read behind ``GET {L}/colours``: how many photos have no colours yet.
 
-``photos_without_colours``: ``photo_state`` of the project through its project index, each photo probed in
-``photo_signals`` by its primary key; the count stops at ``cap`` + 1 photos, so a library that has none yet
-is not walked to the end. A photo counts when it is in the library (not in the bin) and has no signals row
-or one whose ``colours`` is NULL (not counted).
+``photos_without_colours``: the partial index ``ix_photo_signals_no_colours`` holds only the ``photo_signals``
+rows whose ``colours`` is NULL (the pattern of ``ix_photo_signals_blur``; PostgreSQL 18, "Partial Indexes",
+https://www.postgresql.org/docs/18/indexes-partial.html), so the count reads those rows, each joined to its
+``photo_state`` by primary key for the bin, and stops at ``cap`` + 1. Its cost follows the photos still
+lacking colours (about none in the steady state, at most the cap), not the size of the library. A photo counts
+when it is in the library (not in the bin) and its row holds NULL: the engine's ``signals`` branch writes the
+row even when it fails (:mod:`src.services.curation.ingest_library`), so no photo is without a row.
 """
 
 from __future__ import annotations
@@ -19,10 +22,10 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 WITHOUT_COLOURS_SQL = (
-    'SELECT count(*) FROM (SELECT 1 FROM photo_state s '
-    'WHERE s.project_id = :col_project AND s.trashed_at IS NULL '
-    'AND NOT EXISTS (SELECT 1 FROM photo_signals g WHERE g.photo_key = s.photo_key '
-    'AND g.colours IS NOT NULL) LIMIT :col_cap) t'
+    'SELECT count(*) FROM (SELECT 1 FROM photo_signals g '
+    'JOIN photo_state s ON s.photo_key = g.photo_key '
+    'WHERE g.project_id = :col_project AND g.colours IS NULL AND s.trashed_at IS NULL '
+    'LIMIT :col_cap) t'
 )
 
 

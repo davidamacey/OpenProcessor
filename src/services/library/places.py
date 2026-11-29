@@ -9,7 +9,7 @@ positions read, the nearest towns found in one statement, ``photo_places`` writt
 ledger rows closed, so a position that changes meanwhile reopens its row and is not lost. When the
 points-of-interest data set is loaded (``geo_points``), the nearest landmark within
 :data:`src.domain.points_of_interest.MAX_DISTANCE_M` is found in the same batch (PL1) and kept as
-``photo_places.point_id``; a re-run after a new towns or points version replaces it.
+``photo_places.point_gers_id`` (the landmark's stable id, so a reinstalled data set keeps it); a re-run after a new towns or points version replaces it.
 
 The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
 ``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``, no landmark) and
@@ -38,8 +38,16 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 BATCH = 1_000
+MAX_RESTARTS = 3
+"""How often one run starts again because the points data set was replaced under it, before it ends and leaves
+the rows open for the next tick."""
 MAX_KM = 100.0
 """How far the nearest town may be: beyond it the position names no place."""
+
+
+class PointsChangedError(Exception):
+    """The points-of-interest data set was replaced (or first loaded) while a batch ran: its reads are of
+    another set than the analyser it would close its ledger rows under, so it wrote nothing."""
 
 
 def _country_row(photo_key: int, analyser_id: int, country: str) -> dict[str, Any]:
@@ -51,7 +59,7 @@ def _country_row(photo_key: int, analyser_id: int, country: str) -> dict[str, An
         'admin1': None,
         'admin2': None,
         'locality': None,
-        'point_id': None,
+        'point_gers_id': None,
     }
 
 
@@ -69,11 +77,11 @@ def place_row(
     when no town is within :data:`MAX_KM`; ``point`` the nearest landmark, kept only under ``store``."""
     if policy == 'drop':
         return None
-    point_id = point.point_id if policy == 'store' and point is not None else None
+    point_gers_id = point.gers_id if policy == 'store' and point is not None else None
     if found is None or found.km > MAX_KM:
         if country is None:
             return None
-        return {**_country_row(photo_key, analyser_id, country), 'point_id': point_id}
+        return {**_country_row(photo_key, analyser_id, country), 'point_gers_id': point_gers_id}
     coarse = policy != 'store'
     return {
         'photo_key': photo_key,
@@ -83,7 +91,7 @@ def place_row(
         'admin1': found.admin1_code,
         'admin2': found.admin2_name,
         'locality': None if coarse else found.name,
-        'point_id': point_id,
+        'point_gers_id': point_gers_id,
     }
 
 
@@ -94,18 +102,25 @@ async def place_batch(
     *,
     policy: str,
     analyser_id: int,
-    points_loaded: bool = False,
+    points_version: str | None = None,
 ) -> Mapping[str, int]:
     """Compute and write the places of ``keys`` in the caller's transaction and close their ledger
-    rows; the counts of rows ``placed`` and ``cleared``."""
+    rows; the counts of rows ``placed`` and ``cleared``. ``points_version`` is the points data set the job
+    started with (``None``: none loaded): the loaded version is read again after the reads and before the
+    writes, and a different one raises :class:`PointsChangedError` with nothing written, so a batch on the old
+    set never closes the ledger rows an install just reopened (the install's ``seed`` runs after it commits).
+    A batch that read the old set within the few milliseconds between that check and its commit is reopened by
+    the seed, which reopens every ``done`` row of another analyser."""
     held = await lock_photos(session, keys)
     located = {} if policy == 'drop' else await repo.positions(session, held)
     nearest = await repo.nearest_places(session, located)
     points = (
         await repo.nearest_points(session, located, max_m=poi.MAX_DISTANCE_M)
-        if points_loaded and policy == 'store'
+        if points_version is not None and policy == 'store'
         else {}
     )
+    if await points_repo.loaded_version(session) != points_version:
+        raise PointsChangedError
     no_town = {k: at for k, at in located.items() if (n := nearest.get(k)) is None or n.km > MAX_KM}
     countries = await repo.countries_at(session, no_town)
     rows = [
@@ -127,34 +142,54 @@ async def place_batch(
     return {'placed': len(placed), 'cleared': cleared}
 
 
+async def _versions(ctx: JobContext) -> tuple[str | None, int] | None:
+    """The points version loaded now and the analyser of the combined data sets (``None``: no towns data set)."""
+    async with ctx.session() as session:
+        version = await repo.dataset_version(session)
+        if version is None:
+            return None
+        points_version = await points_repo.loaded_version(session)
+        analyser_id = await geocoder_analyser(
+            session, poi.analysed_version(version, points_version)
+        )
+    return points_version, analyser_id
+
+
 async def run_places_job(ctx: JobContext) -> dict[str, Any]:
     """``library_places``: the open ``geocoder`` rows of the bound library, 1,000 per transaction in
-    key order. With no data set loaded it ends at once and leaves the rows open."""
+    key order. With no data set loaded it ends at once and leaves the rows open. A batch that finds the
+    points data set replaced under it is rolled back and run again with the new versions, at most
+    :data:`MAX_RESTARTS` times in one run (then the run ends with ``reason: points_changing``, rows open)."""
     totals: dict[str, Any] = {'photos': 0, 'placed': 0, 'cleared': 0}
     after = 0
+    restarts = 0
     async with bound_job_project(ctx) as project:
         policy, _revision = await read_location_policy(fresh=True)
-        async with ctx.session() as session:
-            version = await repo.dataset_version(session)
-            if version is None:
-                return {**totals, 'reason': 'no_dataset'}
-            points_version = await points_repo.loaded_version(session)
-            analyser_id = await geocoder_analyser(
-                session, poi.analysed_version(version, points_version)
-            )
+        current = await _versions(ctx)
+        if current is None:
+            return {**totals, 'reason': 'no_dataset'}
+        points_version, analyser_id = current
         while not ctx.cancelled():
-            async with ctx.session() as session:
-                keys = await repo.pending_photos(session, project, after=after, limit=BATCH)
-                if not keys:
-                    break
-                counts = await place_batch(
-                    session,
-                    project,
-                    keys,
-                    policy=policy,
-                    analyser_id=analyser_id,
-                    points_loaded=points_version is not None,
-                )
+            try:
+                async with ctx.session() as session:
+                    keys = await repo.pending_photos(session, project, after=after, limit=BATCH)
+                    if not keys:
+                        break
+                    counts = await place_batch(
+                        session,
+                        project,
+                        keys,
+                        policy=policy,
+                        analyser_id=analyser_id,
+                        points_version=points_version,
+                    )
+            except PointsChangedError:
+                restarts += 1
+                renewed = await _versions(ctx)
+                if restarts > MAX_RESTARTS or renewed is None:
+                    return {**totals, 'reason': 'points_changing'}
+                points_version, analyser_id = renewed
+                continue
             after = keys[-1]
             totals['photos'] += len(keys)
             totals['placed'] += counts['placed']

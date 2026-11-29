@@ -119,13 +119,14 @@ GEO_POINTS = Table(
     'geo_points',
     (
         'point_id bigint NOT NULL',
+        'gers_id uuid NOT NULL',
         'name text NOT NULL',
         'kind text NOT NULL',
         'lat double precision NOT NULL',
         'lon double precision NOT NULL',
         'dataset_version text NOT NULL',
     ),
-    (pk('point_id'),),
+    (pk('point_id'), uq('uq_geo_points_gers_id', 'gers_id')),
 )
 
 TABLES: tuple[Table, ...] = (

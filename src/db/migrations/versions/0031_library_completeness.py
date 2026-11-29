@@ -10,14 +10,15 @@ New tables (``schema_0031/tables.py``, each with ``project_id`` and the forced r
 ``automation_runs``, ``automation_cursors`` and ``storage_tree_links``. Two tables have no project:
 ``queue_controls`` (the paused queues of the deployment, in the pattern of ``gpu_devices``) and
 ``geo_points`` (the landmark data set of RN9a, replaced whole by each release, in the pattern of
-``geo_places``).
+``geo_places``; a landmark's public key is its unique ``gers_id``, Overture's stable id, and the row ordinal
+``point_id`` is internal).
 
 New columns, all null or with a constant default, so PostgreSQL changes the catalogue and rewrites no
 table (PostgreSQL 18 ALTER TABLE, "ADD COLUMN": https://www.postgresql.org/docs/18/sql-altertable.html; the
 pattern of ``0020a_utility_by_metadata``): ``person_details.pinned_at``; ``erased_originals.source_key``,
 ``quarantine_key``, ``quarantined_at``; ``photo_signals.colours``; ``photos.checked_at``;
 ``photo_capture.projection``; ``near_dup_groups.reason`` (``purpose`` is ``dedup`` or ``leak`` and tells
-nothing about how a stack was made, so the reason is a column of its own); ``photo_places.point_id``.
+nothing about how a stack was made, so the reason is a column of its own); ``photo_places.point_gers_id`` (the landmark's ``gers_id``, kept across reinstalls).
 ``faces.landmarks`` and ``faces.det_score`` lose NOT NULL: a face a person drew or a file named has no
 detection, and a CHECK alone cannot allow a NULL. The landmark check allows NULL, and a pair check says both
 are empty together. The closed lists of ``analysers.kind`` and ``config_documents.kind`` gain
@@ -40,7 +41,8 @@ people screens, a partial index over the faces in review); ``ix_erased_originals
 quarantine list); ``ix_erased_originals_refused`` (R1 the files whose quarantine move was refused);
 ``ix_photo_signals_colours`` (C1 photos of a colour: a GIN index over the project and the
 colour array, the uuid operator class from ``btree_gin``, https://www.postgresql.org/docs/18/gin.html and
-https://www.postgresql.org/docs/18/btree-gin.html); ``ix_library_videos_size`` (CU3 large videos); ``ix_library_import_items_recent`` (I2 the imports page,
+https://www.postgresql.org/docs/18/btree-gin.html); ``ix_photo_signals_no_colours`` (C2 the photos whose colours are not read yet: a partial index over
+the NULL rows, what ``GET colours`` counts, https://www.postgresql.org/docs/18/indexes-partial.html); ``ix_library_videos_size`` (CU3 large videos); ``ix_library_import_items_recent`` (I2 the imports page,
 newest first), ``ix_library_import_items_op`` (I1 the undo of a batch, partial);
 ``ix_geo_points_point`` (PL1 the nearest landmark); ``ix_photo_places_point`` (PL1 the photos of a
 landmark); ``ix_claims_face_confirmed`` (A3 the ``person_confirmed`` trigger's cursor walk); the primary keys of ``library_import_items`` (I1), of

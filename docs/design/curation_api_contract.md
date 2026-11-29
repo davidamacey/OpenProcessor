@@ -3371,7 +3371,7 @@ and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calen
 `state_label`, `phase`, `phase_label`, `done`, `total`, `error`; readable also at `GET /jobs/{id}`) and the served
 `licence_sentence` and `attribution_sentence`. `POST {L}/points/install` (`PointsInstallRequest` of `countries`) answers 202
 with the same status; the job is deployment-wide (one install at a time for every library), so a second start while one runs answers 409 `job_busy` with a served `message` and the `active_job_id`. `PlaceWire.point` is the landmark within 100 m (key
-`point:<id>`), `PlacesQuery.level` takes `point`, and the `place` filter takes `point:<id>`; `point:` is no level of a
+`point:<GERS id>`, Overture's stable feature id, a UUID, never a row number; a filter naming a landmark the loaded set lacks is refused), `PlacesQuery.level` takes `point`, and the `place` filter takes `point:<GERS id>`; `point:` is no level of a
 settings or exclusion place key.
 
 ## Zip export, chapter 9 (lane L-ZX)

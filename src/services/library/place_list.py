@@ -1,6 +1,6 @@
 """``GET {L}/places``: the places of the library as a drill-down, country then region then town.
 
-The level ``point`` lists the landmarks (``point:<id>``) the photos were taken near.
+The level ``point`` lists the landmarks (``point:<GERS id>``) the photos were taken near.
 Each entry says how many of the photos the library filter keeps were taken there and shows the most
 recently added of them as its cover. The key is the value the ``place`` filter takes, so a tap on an
 entry is a filter. Under the project's ``drop`` policy there are no places. ``total`` is the number
@@ -125,14 +125,14 @@ def _admin1_pairs(page: list[reads.PlaceGroup]) -> list[tuple[str, str]]:
     return [(k.country, k.admin1) for k in parsed if k.country and k.admin1]
 
 
-def _point_id(key: str) -> int:
+def _point_id(key: str) -> uuid.UUID:
     found = parse_point_key(key)
     assert found is not None  # the point level builds only point keys
     return found
 
 
 def _name(
-    group: reads.PlaceGroup, admin1: dict[tuple[str, str], str], points: dict[int, str]
+    group: reads.PlaceGroup, admin1: dict[tuple[str, str], str], points: dict[uuid.UUID, str]
 ) -> str:
     if group.key.startswith(POINT_PREFIX):
         return points.get(_point_id(group.key), UNKNOWN_POINT)

@@ -866,7 +866,7 @@ carries a licence outside the three permissive ones. Publishing the three files 
 
 The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
 `drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
-filter takes `point:<id>`. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
+filter takes `point:<id>`, where `<id>` is the landmark's stable Overture id (a GERS id, a UUID: [Overture GERS](https://docs.overturemaps.org/gers/)), never a row number, so a saved search or a smart album that names a landmark keeps meaning that landmark after the data set is installed again or replaced by a newer release. A filter that names a landmark the loaded data set lacks is refused with a sentence. Treat the key as opaque. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
 landmark was right for 14, wrong for 8 and not verifiable from the picture for 28. House numbers are not part of this
 data. Credit: Overture Maps Foundation, with Meta, Microsoft, Foursquare and other sources (see `ATTRIBUTION.md`).
 
@@ -1936,7 +1936,7 @@ from the source scan, which already holds the listing; the job `library_health` 
 leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
 never-checked first), stopping at `health_check_minutes` and carrying on the next night. An hourly beat starts it once a day
 from the library's local 02:00 (after the source scan has read the folders). A second run adds no duplicate.
-`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; while one runs the
+`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
 answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
 true}` hides a finding, or with `false` shows it again; either answers the open list.
 

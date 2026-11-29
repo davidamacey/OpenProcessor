@@ -40,7 +40,7 @@ COLUMNS = {
     ),
     'automation_cursors': ('rule_id', 'project_id', 'rule_revision', 'after_key', 'updated_at'),
     'storage_tree_links': ('photo_key', 'project_id', 'link_path', 'template_rev', 'written_at'),
-    'geo_points': ('point_id', 'name', 'kind', 'lat', 'lon', 'dataset_version'),
+    'geo_points': ('point_id', 'gers_id', 'name', 'kind', 'lat', 'lon', 'dataset_version'),
 }  # fmt: skip
 
 # columns the revision appends to tables that exist, in the order it adds them
@@ -51,16 +51,16 @@ ADDED_COLUMNS = {
     'photos': ('checked_at',),
     'photo_capture': ('projection',),
     'near_dup_groups': ('reason',),
-    'photo_places': ('point_id',),
+    'photo_places': ('point_gers_id',),
 }  # fmt: skip
 
-UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path'}
+UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path', 'uq_geo_points_gers_id'}
 
 # indexes with a WHERE (the statement each serves is in schema_0031/indexes.py)
 PARTIAL_INDEXES = {
     'ix_person_details_pinned', 'ix_erased_originals_quarantine', 'ix_erased_originals_refused',
     'ix_claims_face_confirmed',
-    'ix_face_state_review', 'ix_photo_places_point',
+    'ix_face_state_review', 'ix_photo_places_point', 'ix_photo_signals_no_colours',
     'ix_library_health_open', 'ix_library_health_closed', 'ix_library_videos_size',
     'ix_library_health_findings_photo_key', 'ix_library_health_findings_job_id',
     'ix_library_import_items_photo_key', 'ix_library_import_items_entity_key',

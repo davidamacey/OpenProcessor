@@ -346,6 +346,13 @@ class PhotoSignal(Base):
         ),
         # C1 (chapter 9, lane L-COL): the photos of a colour, ``colours && :wanted`` under the project
         Index('ix_photo_signals_colours', 'project_id', 'colours', postgresql_using='gin'),
+        # C2 (audit F1): the rare set of photos whose colours are not read yet, what ``GET colours`` counts
+        Index(
+            'ix_photo_signals_no_colours',
+            'project_id',
+            'photo_key',
+            postgresql_where=text('colours IS NULL'),
+        ),
     )
 
     photo_key: Mapped[int] = _photo_key()
@@ -369,8 +376,8 @@ class PhotoPlace(Base):
         Index(
             'ix_photo_places_point',
             'project_id',
-            'point_id',
-            postgresql_where=text('point_id IS NOT NULL'),
+            'point_gers_id',
+            postgresql_where=text('point_gers_id IS NOT NULL'),
         ),
     )
 
@@ -382,5 +389,7 @@ class PhotoPlace(Base):
     admin1: Mapped[str | None]
     admin2: Mapped[str | None]
     locality: Mapped[str | None]
-    point_id: Mapped[int | None] = mapped_column(BigInteger)
-    """The nearest ``geo_points`` landmark within 100 m (no foreign key: the table is replaced whole)."""
+    point_gers_id: Mapped[uuid.UUID | None]
+    """The stable id (Overture's GERS id) of the nearest ``geo_points`` landmark within 100 m. No foreign key:
+    the table is replaced whole, and an id a later release drops names nothing until the place job runs again;
+    the row ordinal of ``geo_points`` is never kept, it is renumbered by every load."""
