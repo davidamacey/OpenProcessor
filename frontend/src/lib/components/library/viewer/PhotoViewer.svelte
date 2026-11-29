@@ -61,9 +61,9 @@
   let drawn = $state<Box | null>(null);
   const narrow = new MediaQuery('max-width: 767px');
 
-  /** Ends the drawing (cancelled, or its dialog closed). The layer and its "Name this face"
-   *  button are gone, so focus goes to what began the drawing: the toolbar's "Add a face", or the
-   *  More menu that holds it on a phone. */
+  /** Ends the drawing (cancelled, or the face saved). The layer and its "Name this face" button
+   *  are gone, so focus goes to what began the drawing: the toolbar's "Add a face", or the More
+   *  menu that holds it on a phone. */
   async function stopDrawing(): Promise<void> {
     drawing = false;
     drawn = null;
@@ -467,7 +467,7 @@
               {#if showText}
                 <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
               {/if}
-              {#if drawing && !drawn}
+              {#if drawing}
                 <DrawFace
                   onconfirm={(box) => (drawn = box)}
                   oncancel={() => void stopDrawing()}
@@ -555,8 +555,14 @@
   <DrawFaceDialog
     imageId={detail.image_id}
     box={drawn}
-    onclose={() => void stopDrawing()}
+    onclose={() => {
+      drawn = null;
+      // Closed without saving: back to the box, whose "Name this face" button the dialog's
+      // own focus return finds. After a save the drawing is over.
+      if (!drawing) void stopDrawing();
+    }}
     onsaved={async () => {
+      drawing = false;
       // Reading the detail again resets the view; the faces are shown once it has the new one.
       await viewer.refresh();
       showFaces = true;
