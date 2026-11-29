@@ -200,7 +200,7 @@ class MetadataOpResponse(LibraryResponse):
     """The answer of an edit: what a dry run would change, or the recorded operation."""
 
     model_config = example(
-        dry_run=True, n_media=40, samples=[sample(OpSample)], op_id=None, job_id=None
+        dry_run=True, n_media=40, samples=[sample(OpSample)], op_id=None, job_id=None, sentence=None
     )
 
     dry_run: bool

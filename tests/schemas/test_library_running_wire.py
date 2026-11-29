@@ -21,6 +21,7 @@ EXPECTED = {
     'QueueStage',
     'StageRunRequest',
     'ClearFailedRequest',
+    'HealthDismissRequest',
     'LibraryStatistics',
     'StatisticsDay',
     'Outbound',

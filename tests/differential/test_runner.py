@@ -439,7 +439,7 @@ def test_the_real_contract_runs_end_to_end_for_one_family_over_fake_stacks() -> 
         options=settings(families=('jobs',), max_examples=3),
     )
     assert summary.ok
-    assert summary.total('operations') == 3
+    assert summary.total('operations') == 4
     assert len(case_lines(lines)) == summary.total('cases') >= 3
 
 
@@ -453,7 +453,7 @@ def test_the_command_line_writes_json_lines_and_a_short_summary(
     assert code == 0
     lines = [json.loads(line) for line in out.read_text().splitlines()]
     assert lines[-1]['type'] == 'summary'
-    assert lines[-1]['operations']['in_scope'] == 3
+    assert lines[-1]['operations']['in_scope'] == 4
     shown = capsys.readouterr().out
     assert 'RESULT: OK' in shown
     assert str(out) in shown
