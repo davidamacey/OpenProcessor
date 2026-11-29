@@ -44,6 +44,7 @@ LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_EXCLUSION_MINUTE = 0
 LIBRARY_STATISTICS_MINUTE = 15
+LIBRARY_AUTOMATION_INTERVAL_S = 300
 LIBRARY_ZIP_EXPIRE_MINUTE = 45
 LIBRARY_HEALTH_MINUTE = 45
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
@@ -139,6 +140,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.library_zip_expire', LIBRARY_ZIP_EXPIRE_MINUTE
     )
     schedule['library_health'] = _hourly_at('op.periodic.library_health', LIBRARY_HEALTH_MINUTE)
+    schedule['library_automation'] = _every(
+        'op.periodic.library_automation', LIBRARY_AUTOMATION_INTERVAL_S
+    )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
     )

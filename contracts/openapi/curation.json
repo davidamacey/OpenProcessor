@@ -3225,6 +3225,647 @@
         "title": "AutoLabelRunSummary",
         "type": "object"
       },
+      "Automation-Input": {
+        "additionalProperties": false,
+        "description": "A rule: a trigger, a filter in the rule grammar and actions from the closed list. It is the\nbody of the revisioned document of kind ``library_automation``; an answer also names the rule\nand its revision (a request leaves them out: the path names the rule).",
+        "examples": [
+          {
+            "actions": [
+              {
+                "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "kind": "add_to_album"
+              }
+            ],
+            "enabled": true,
+            "filter": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "taken_at",
+                  "op": "between",
+                  "value": [
+                    "2019-06-01",
+                    "2019-08-31"
+                  ]
+                },
+                {
+                  "field": "favourite",
+                  "op": "is",
+                  "value": true
+                }
+              ]
+            },
+            "revision": 2,
+            "rule_id": "3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45",
+            "title": "Receipts to the Receipts album",
+            "trigger": {
+              "kind": "text_read"
+            }
+          }
+        ],
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/LibraryRule-Input"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set in an answer only.",
+            "title": "Revision"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set in an answer only.",
+            "title": "Rule Id"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": [
+          "title",
+          "trigger",
+          "filter",
+          "actions"
+        ],
+        "title": "Automation",
+        "type": "object"
+      },
+      "Automation-Output": {
+        "additionalProperties": false,
+        "description": "A rule: a trigger, a filter in the rule grammar and actions from the closed list. It is the\nbody of the revisioned document of kind ``library_automation``; an answer also names the rule\nand its revision (a request leaves them out: the path names the rule).",
+        "examples": [
+          {
+            "actions": [
+              {
+                "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "kind": "add_to_album"
+              }
+            ],
+            "enabled": true,
+            "filter": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "taken_at",
+                  "op": "between",
+                  "value": [
+                    "2019-06-01",
+                    "2019-08-31"
+                  ]
+                },
+                {
+                  "field": "favourite",
+                  "op": "is",
+                  "value": true
+                }
+              ]
+            },
+            "revision": 2,
+            "rule_id": "3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45",
+            "title": "Receipts to the Receipts album",
+            "trigger": {
+              "kind": "text_read"
+            }
+          }
+        ],
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/LibraryRule-Output"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set in an answer only.",
+            "title": "Revision"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set in an answer only.",
+            "title": "Rule Id"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": [
+          "title",
+          "trigger",
+          "filter",
+          "actions"
+        ],
+        "title": "Automation",
+        "type": "object"
+      },
+      "AutomationAction": {
+        "additionalProperties": false,
+        "description": "One thing a rule does. ``action_id`` is given at save and kept across revisions.",
+        "examples": [
+          {
+            "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "kind": "add_to_album"
+          }
+        ],
+        "properties": {
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null in a new action; set at save.",
+            "title": "Action Id"
+          },
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `add_to_album`.",
+            "title": "Album Id"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A keyword path, for `add_keyword`.",
+            "title": "Keyword"
+          },
+          "kind": {
+            "enum": [
+              "add_to_album",
+              "add_keyword",
+              "set_favourite",
+              "archive"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AutomationAction",
+        "type": "object"
+      },
+      "AutomationOption": {
+        "additionalProperties": false,
+        "description": "One choice of the rule editor: a trigger or an action by its kind, with the words to show. ``needs``\nnames what an action asks of the person besides its kind (an album or a keyword).",
+        "examples": [
+          {
+            "kind": "add_to_album",
+            "label": "Add to an album",
+            "needs": "album"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "album",
+                  "keyword"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "needs"
+        ],
+        "title": "AutomationOption",
+        "type": "object"
+      },
+      "AutomationPreview": {
+        "additionalProperties": false,
+        "description": "``POST {L}/automations/{rule_id}/preview``: how many photos the rule would act on now.",
+        "examples": [
+          {
+            "n_photos": 38,
+            "n_photos_capped": false,
+            "n_photos_unknown": false,
+            "sentence": "The rule would act on 38 photos now."
+          }
+        ],
+        "properties": {
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_photos_capped": {
+            "title": "N Photos Capped",
+            "type": "boolean"
+          },
+          "n_photos_unknown": {
+            "title": "N Photos Unknown",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_photos",
+          "n_photos_capped",
+          "n_photos_unknown",
+          "sentence"
+        ],
+        "title": "AutomationPreview",
+        "type": "object"
+      },
+      "AutomationRun": {
+        "additionalProperties": false,
+        "description": "One action of a rule on a batch of photos: one operation the person can undo.",
+        "examples": [
+          {
+            "action": "add_to_album",
+            "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+            "n_photos": 12,
+            "op_id": "op-7",
+            "ran_at": "2026-11-27T10:05:00Z",
+            "sentence": "Added 12 photos to Receipts.",
+            "undone": false
+          }
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "add_to_album",
+              "add_keyword",
+              "set_favourite",
+              "archive"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "ran_at": {
+            "title": "Ran At",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "action_id",
+          "action",
+          "n_photos",
+          "ran_at",
+          "undone",
+          "sentence"
+        ],
+        "title": "AutomationRun",
+        "type": "object"
+      },
+      "AutomationRuns": {
+        "additionalProperties": false,
+        "description": "``GET {L}/automations/{rule_id}/runs``, newest first.",
+        "examples": [
+          {
+            "runs": [
+              {
+                "action": "add_to_album",
+                "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                "n_photos": 12,
+                "op_id": "op-7",
+                "ran_at": "2026-11-27T10:05:00Z",
+                "sentence": "Added 12 photos to Receipts.",
+                "undone": false
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "runs"
+        ],
+        "title": "AutomationRuns",
+        "type": "object"
+      },
+      "AutomationTrigger": {
+        "additionalProperties": false,
+        "description": "When a rule looks at a photo: a state the photo has reached.",
+        "examples": [
+          {
+            "kind": "text_read"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "ingested",
+              "text_read",
+              "meanings_done",
+              "person_confirmed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AutomationTrigger",
+        "type": "object"
+      },
+      "Automations": {
+        "additionalProperties": false,
+        "description": "``GET {L}/automations``: the rules, and with every page the closed lists a rule is built from.",
+        "examples": [
+          {
+            "actions": [
+              {
+                "kind": "add_to_album",
+                "label": "Add to an album",
+                "needs": "album"
+              }
+            ],
+            "automations": [
+              {
+                "actions": [
+                  {
+                    "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                    "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                    "kind": "add_to_album"
+                  }
+                ],
+                "enabled": true,
+                "filter": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "field": "taken_at",
+                      "op": "between",
+                      "value": [
+                        "2019-06-01",
+                        "2019-08-31"
+                      ]
+                    },
+                    {
+                      "field": "favourite",
+                      "op": "is",
+                      "value": true
+                    }
+                  ]
+                },
+                "revision": 2,
+                "rule_id": "3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45",
+                "title": "Receipts to the Receipts album",
+                "trigger": {
+                  "kind": "text_read"
+                }
+              }
+            ],
+            "max_actions": 10,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "triggers": [
+              {
+                "kind": "add_to_album",
+                "label": "Add to an album",
+                "needs": "album"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "actions": {
+            "description": "The things a rule can do, and nothing else.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationOption"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "automations": {
+            "items": {
+              "$ref": "#/components/schemas/Automation-Output"
+            },
+            "title": "Automations",
+            "type": "array"
+          },
+          "max_actions": {
+            "description": "The most actions one rule holds.",
+            "title": "Max Actions",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "triggers": {
+            "description": "The moments a rule can look at a photo.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationOption"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "automations",
+          "triggers",
+          "actions",
+          "max_actions"
+        ],
+        "title": "Automations",
+        "type": "object"
+      },
       "BakeoffComparison": {
         "properties": {
           "common_classes": {
@@ -84523,6 +85164,320 @@
         "tags": [
           "Curation",
           "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/automations": {
+      "get": {
+        "description": "The rules, oldest first, with the triggers and actions a rule is built from and the words of each.\n400 `cursor_invalid` for a cursor this list did not serve.",
+        "operationId": "list_automations_curation_projects__project__library_automations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Automations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Automations",
+        "tags": [
+          "Curation",
+          "Library rules"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/automations/{rule_id}": {
+      "delete": {
+        "description": "Delete the rule. What it did stays done and its runs stay in the operations list, still undoable.",
+        "operationId": "delete_automation_curation_projects__project__library_automations__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Automation",
+        "tags": [
+          "Curation",
+          "Library rules"
+        ]
+      },
+      "put": {
+        "description": "Save the rule as its next revision; an id the library does not hold creates it. Every action gets an id\nhere (an action that keeps its id keeps what it has acted on; one whose album or keyword changed is a new\naction). 422 for a filter outside the rule grammar, an action outside the closed list or one that names an\nalbum the library lacks; 409 at 200 rules.",
+        "operationId": "put_automation_curation_projects__project__library_automations__rule_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Automation-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Automation-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "`rule_invalid`: `detail` is a `RuleInvalidDetail`."
+          }
+        },
+        "summary": "Put Automation",
+        "tags": [
+          "Curation",
+          "Library rules"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/automations/{rule_id}/preview": {
+      "post": {
+        "description": "How many photos the rule in the body (saved or not) would act on now, counted to 10,000 inside a\nbudget (`n_photos_unknown` when it ran over). Writes nothing; `rule_id` is the saved rule it would replace\n(an id the library does not hold previews a new rule).",
+        "operationId": "preview_automation_curation_projects__project__library_automations__rule_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Automation-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "`rule_invalid`: `detail` is a `RuleInvalidDetail`."
+          }
+        },
+        "summary": "Preview Automation",
+        "tags": [
+          "Curation",
+          "Library rules"
+        ],
+        "x-op-read-only": true
+      }
+    },
+    "/curation/projects/{project}/library/automations/{rule_id}/runs": {
+      "get": {
+        "description": "What the rule did, newest first: one operation per action per run, each with its Undo (the library\noperations undo with `op_id`). 404 for a rule the library does not hold.",
+        "operationId": "list_automation_runs_curation_projects__project__library_automations__rule_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Automation Runs",
+        "tags": [
+          "Curation",
+          "Library rules"
         ]
       }
     },

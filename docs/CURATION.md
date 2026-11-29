@@ -1925,3 +1925,30 @@ library is never changed, and a photo whose copy could not be made is left out a
 `GET /curation/projects/{project}/library/exports/{export_id}` serves the state, size and expiry and
 `GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
 state is `expired` and the file route answers 410.
+
+## Rules
+
+A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",
+"photos with Invoice in them get the keyword Paperwork". A rule is a revisioned document of the library
+(`library_automation`): a trigger, a filter in the same rule builder as smart albums, and actions from a closed list.
+There is no webhook and no code, and nothing happens that the rule does not say.
+
+- Triggers: `ingested` (a photo was added), `text_read` (its text was read), `meanings_done` (the things in it were found)
+  and `person_confirmed` (a person was confirmed in it).
+- Actions: `add_to_album` (an album), `add_keyword` (a keyword path), `set_favourite` and `archive`. Each action gets an
+  `action_id` when the rule is saved and keeps it across revisions; an action whose album or keyword changed is a new action.
+- `GET /curation/projects/{project}/library/automations` lists the rules and, with every page, the triggers and actions with
+  their words; `PUT .../automations/{rule_id}` saves a rule as its next revision (an id the library does not hold creates
+  it); `DELETE` removes it; `POST .../automations/{rule_id}/preview` counts the photos the rule in the body would act on now
+  and writes nothing; `GET .../automations/{rule_id}/runs` lists what it did.
+- A library holds at most 200 rules. A filter may not hold a search by meaning, and an action may not name the Favourites album.
+
+A job (`library_automation`, one at a time per library) starts every five minutes for a library with an enabled rule. For
+each rule it reads at most 10,000 photos after the rule's cursor: the photos in the order they were added, up to the first
+whose trigger stage is still open, so a settled prefix is never read again; for `person_confirmed`, the confirmed faces
+after the cursor. A rule acts once on a photo, and never on a photo that is trashed, excluded from what the library
+makes, in the frozen test holdout, or one a person already decided the same thing for (a mark a person set, an album or
+keyword a person took the photo out of). The actions are written by the same code a person's own act uses, as one
+operation per action per run (`automation_run`), so Undo in the library operations list takes the run back. A photo a
+person takes back is not acted on again: the rule remembers what it did. A new revision of a rule reads from the start and
+acts only on what it has not acted on.

@@ -15,6 +15,7 @@ from src.services.periodic import (
     ingest_dispatch,
     job_stats,
     keyword_import,
+    library_automation,
     library_calendar,
     library_events,
     library_exclusion,
@@ -240,3 +241,9 @@ def library_statistics_tick() -> None:
 def library_health_tick() -> None:
     """Start the nightly health check in every library."""
     run_periodic('library_health', library_health.tick())
+
+
+@app.task(name='op.periodic.library_automation', **_TICK)
+def library_automation_tick() -> None:
+    """Start the rule run in every library that has an enabled rule."""
+    run_periodic('library_automation', library_automation.tick())

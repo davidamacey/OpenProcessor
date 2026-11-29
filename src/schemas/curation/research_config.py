@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.schemas.curation.assist_loop import LoopAudit, LoopBudget, LoopGate, LoopRecursion
 from src.schemas.curation.config_common import ActiveRef
 from src.schemas.curation.culling_profile import CullingProfileBody
+from src.schemas.curation.library_tidy import Automation
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.schemas.curation.memories_ranking import MemoriesRankingBody
@@ -157,6 +158,7 @@ RESEARCH_BODY_MODELS: dict[str, type[BaseModel]] = {
     'culling_profile': CullingProfileBody,
     'memories_profile': MemoriesProfileBody,
     'memories_ranking': MemoriesRankingBody,
+    'library_automation': Automation,
 }
 
 

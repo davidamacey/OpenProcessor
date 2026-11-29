@@ -353,6 +353,29 @@ async def delete_keyword(project: uuid.UUID, keyword_id: str) -> Keyword:
 # --- tagging ----------------------------------------------------------------------------------
 
 
+def tag_builder_for(
+    keys: Sequence[int], added: Sequence[int], removed: Sequence[int]
+) -> human.GalleryBuilderFor:
+    """The builder of a tag act: each chunk of ``keys`` gets a ``member_added`` claim for every keyword (entity key) of
+    ``added`` and a ``member_removed`` for every one of ``removed``. ``tag_photos`` writes it as its own operation; a
+    caller that writes it inside an operation of its own (a rule's run) passes it to ``write_gallery_chunk``."""
+
+    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
+        drafts: list[ClaimDraft] = []
+        for key in page:
+            drafts += [
+                member_added(entity, photo_key=key, photo_id=ids[key], op_id=op_id)
+                for entity in added
+            ]
+            drafts += [
+                member_removed(entity, photo_key=key, photo_id=ids[key], op_id=op_id)
+                for entity in removed
+            ]
+        return drafts
+
+    return paged_builder_for(sorted(set(keys)), _image_ids, claims)
+
+
 @dataclass(frozen=True)
 class TagOutcome:
     op_id: str
@@ -373,27 +396,16 @@ async def tag_photos(
     added = [await ensure_path(project, path) for path in add]
     removed = []
     for path in remove:
-        found = await _find_path(project, path)
+        found = await find_path(project, path)
         if found is not None:
             removed.append(found)
     entity_keys = sorted({r.entity_key for r in (*added, *removed)})
 
-    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
-        drafts: list[ClaimDraft] = []
-        for key in page:
-            drafts += [
-                member_added(r.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
-                for r in added
-            ]
-            drafts += [
-                member_removed(r.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
-                for r in removed
-            ]
-        return drafts
-
     keys = sorted(set(photo_keys))
     params = {'add': list(add), 'remove': list(remove)}
-    build_for = paged_builder_for(keys, _image_ids, claims)
+    build_for = tag_builder_for(
+        keys, [r.entity_key for r in added], [r.entity_key for r in removed]
+    )
     if op_id is None:
         act = await human.run_gallery_act(
             project,
@@ -415,7 +427,8 @@ async def tag_photos(
     return TagOutcome(str(act.op_id), act.written, len(act.missing.photo_keys))
 
 
-async def _find_path(project: uuid.UUID, path: str) -> repo.KeywordRow | None:
+async def find_path(project: uuid.UUID, path: str) -> repo.KeywordRow | None:
+    """The visible keyword at ``path``, or ``None`` (nothing is created)."""
     parent_id: str | None = None
     row = None
     for raw in split_path(path):

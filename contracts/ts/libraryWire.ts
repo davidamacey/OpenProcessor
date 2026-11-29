@@ -99,6 +99,12 @@ export interface AutomationAction {
   keyword: string | null;
 }
 
+export interface AutomationOption {
+  kind: string;
+  label: string;
+  needs: string | null;
+}
+
 export interface AutomationPreview {
   n_photos: number;
   n_photos_capped: boolean;
@@ -134,6 +140,9 @@ export interface Automations {
   total_capped: boolean;
   total_unknown: boolean;
   automations: Automation[];
+  triggers: AutomationOption[];
+  actions: AutomationOption[];
+  max_actions: number;
 }
 
 export interface BirthDate {

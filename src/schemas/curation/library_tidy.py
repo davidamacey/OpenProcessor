@@ -550,12 +550,33 @@ class Automation(LibraryWire):
     revision: int | None = Field(default=None, ge=1, description='Set in an answer only.')
 
 
-class Automations(CountedPage):
-    """``GET {L}/automations``."""
+class AutomationOption(LibraryResponse):
+    """One choice of the rule editor: a trigger or an action by its kind, with the words to show. ``needs``
+    names what an action asks of the person besides its kind (an album or a keyword)."""
 
-    model_config = page_example(automations=[sample(Automation)])
+    model_config = example(kind='add_to_album', label='Add to an album', needs='album')
+
+    kind: str
+    label: str
+    needs: Literal['album', 'keyword'] | None = None
+
+
+class Automations(CountedPage):
+    """``GET {L}/automations``: the rules, and with every page the closed lists a rule is built from."""
+
+    model_config = page_example(
+        automations=[sample(Automation)],
+        triggers=[sample(AutomationOption)],
+        actions=[sample(AutomationOption)],
+        max_actions=MAX_AUTOMATION_ACTIONS,
+    )
 
     automations: list[Automation]
+    triggers: list[AutomationOption] = Field(description='The moments a rule can look at a photo.')
+    actions: list[AutomationOption] = Field(
+        description='The things a rule can do, and nothing else.'
+    )
+    max_actions: int = Field(description='The most actions one rule holds.')
 
 
 class AutomationPreview(LibraryResponse):

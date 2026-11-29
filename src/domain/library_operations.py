@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.automation_words import operation_sentence as automation_sentence
 from src.domain.cleanup_words import operation_sentence
 
 
@@ -48,6 +49,7 @@ LIBRARY_OPERATION_KINDS = (
     'quarantine_restore',
     'cleanup_merge',
     'face_draw',
+    'automation_run',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -85,6 +87,12 @@ FACE_DRAW = 'face_draw'
 vector when there is one, the person when new and a ``face_confirmed`` claim, whole in one transaction. Undone
 by withdrawing the claims and deleting the face with its vector, never by the claim walk alone (a face row is
 not a claim). ``params`` hold ``face`` and ``person`` (wire ids), ``n_photos`` and ``has_vector``."""
+
+AUTOMATION_RUN = 'automation_run'
+"""One action of one rule on a batch of photos (``library_automation``): its claims (album members, keywords,
+favourite and archive marks) carry the operation's id, so the gallery's claim walk undoes the run. ``params`` hold
+``rule_id``, ``rule_title``, ``action_id``, ``action``, ``target`` (the album title or the keyword path) and
+``n_photos``. The rows of ``automation_runs`` stay after an undo: the rule does not act on those photos again."""
 
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
@@ -243,6 +251,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
     QUARANTINE_RESTORE: _fixed('Put {photos} back from quarantine'),
     'cleanup_merge': _cleanup_merge,
+    AUTOMATION_RUN: automation_sentence,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

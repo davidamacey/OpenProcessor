@@ -777,6 +777,50 @@
         "title": "AutomationAction",
         "type": "object"
       },
+      "AutomationOption": {
+        "additionalProperties": false,
+        "description": "One choice of the rule editor: a trigger or an action by its kind, with the words to show. ``needs``\nnames what an action asks of the person besides its kind (an album or a keyword).",
+        "examples": [
+          {
+            "kind": "add_to_album",
+            "label": "Add to an album",
+            "needs": "album"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "album",
+                  "keyword"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Needs"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "needs"
+        ],
+        "title": "AutomationOption",
+        "type": "object"
+      },
       "AutomationPreview": {
         "additionalProperties": false,
         "description": "``POST {L}/automations/{rule_id}/preview``: how many photos the rule would act on now.",
@@ -977,9 +1021,16 @@
       },
       "Automations": {
         "additionalProperties": false,
-        "description": "``GET {L}/automations``.",
+        "description": "``GET {L}/automations``: the rules, and with every page the closed lists a rule is built from.",
         "examples": [
           {
+            "actions": [
+              {
+                "kind": "add_to_album",
+                "label": "Add to an album",
+                "needs": "album"
+              }
+            ],
             "automations": [
               {
                 "actions": [
@@ -1016,19 +1067,40 @@
                 }
               }
             ],
+            "max_actions": 10,
             "next_cursor": null,
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "triggers": [
+              {
+                "kind": "add_to_album",
+                "label": "Add to an album",
+                "needs": "album"
+              }
+            ]
           }
         ],
         "properties": {
+          "actions": {
+            "description": "The things a rule can do, and nothing else.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationOption"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "automations": {
             "items": {
               "$ref": "#/components/schemas/Automation"
             },
             "title": "Automations",
             "type": "array"
+          },
+          "max_actions": {
+            "description": "The most actions one rule holds.",
+            "title": "Max Actions",
+            "type": "integer"
           },
           "next_cursor": {
             "anyOf": [
@@ -1058,6 +1130,14 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "triggers": {
+            "description": "The moments a rule can look at a photo.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationOption"
+            },
+            "title": "Triggers",
+            "type": "array"
           }
         },
         "required": [
@@ -1065,7 +1145,10 @@
           "total",
           "total_capped",
           "total_unknown",
-          "automations"
+          "automations",
+          "triggers",
+          "actions",
+          "max_actions"
         ],
         "title": "Automations",
         "type": "object"

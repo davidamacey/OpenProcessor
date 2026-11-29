@@ -63,7 +63,7 @@ class _Chunk:
     ids: dict[int, str]
 
 
-def _builder_for(
+def builder_for(
     album: int, mode: Mode, keys: Sequence[int], base: float
 ) -> human.GalleryBuilderFor:
     """The act's builder: each chunk is loaded under the album's lock and writes the claims of the
@@ -106,7 +106,7 @@ async def _write(
     params: dict[str, Any],
     op_id: uuid.UUID | None = None,
 ) -> human.GalleryActResult:
-    build_for = _builder_for(album.entity_key, mode, keys, base)
+    build_for = builder_for(album.entity_key, mode, keys, base)
     if op_id is not None:
         return await human.write_gallery_act(
             project,

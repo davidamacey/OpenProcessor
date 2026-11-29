@@ -38,6 +38,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.library_statistics': TaskQueues.PERIODIC,
     'op.periodic.library_zip_expire': TaskQueues.PERIODIC,
     'op.periodic.library_health': TaskQueues.PERIODIC,
+    'op.periodic.library_automation': TaskQueues.PERIODIC,
     'op.periodic.project_size_reconcile': TaskQueues.PERIODIC,
     'op.periodic.region_text_vote': TaskQueues.PERIODIC,
 }

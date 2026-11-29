@@ -46,6 +46,7 @@ EXPECTED = {
     'library_statistics',
     'library_zip_expire',
     'library_health',
+    'library_automation',
     'project_size_reconcile',
     'region_text_vote',
 }

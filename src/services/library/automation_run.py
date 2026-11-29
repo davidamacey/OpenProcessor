@@ -1,0 +1,368 @@
+"""The run of rules with actions: the next photos that reached each enabled rule's trigger, acted on once.
+
+``run_automation_job`` (job kind ``library_automation``, one at a time per library by its exclusive group) is started
+by the five-minute tick (:mod:`src.services.periodic.library_automation`). For each enabled rule it reads a window of
+at most :data:`~src.domain.automations.WINDOW_KEYS` keys after the rule's cursor (``automation_cursors``): the
+photos in key order up to the first whose trigger stage is still open (so a settled prefix is never read again), or
+the ``face_confirmed`` claims after the cursor. Of those photos each action acts on the ones that pass
+:func:`~src.db.repos.automation_runs.candidate_statement`: the rule's filter through the one list builder, the rules
+that keep a photo out of anything the library makes, the trigger's state, the lock of the action (a person's earlier
+decision on the same thing), no item in the frozen holdout, not trashed, and no ``automation_runs`` row for this rule
+and action.
+
+The write path is the gallery's own. Per chunk of at most 1,000 photos, in ONE transaction: the entity (album or
+keyword) and the photos are locked, the candidate test is read again under the locks, the ``automation_runs`` rows
+are inserted (the primary key is the "acted once"), the claims are written by the writer the person's own act uses
+(``album_members.builder_for``, ``keywords.tag_builder_for``, ``annotations.write_photo_chunk``) and the one
+operation of the run (kind ``automation_run``) is saved as written. A kill between chunks leaves every finished
+chunk whole, and the next run reads from the same cursor and acts on what is left. The cursor moves after the
+window is done. The undo is the gallery's claim walk of that operation; the ``automation_runs`` rows stay, so the
+rule never acts on those photos again.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final
+
+from src.core.exceptions import RequestRejectedError
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
+from src.db.repos import (
+    automation_runs as repo,
+    config as config_repo,
+    library_albums as albums_repo,
+)
+from src.db.repos.entities import lock_entities
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.records import new_label_operation_id, save_label_operation
+from src.db.session import async_session_factory, project_tx
+from src.domain.automations import (
+    LEDGER_KIND_OF_TRIGGER,
+    WINDOW_KEYS,
+    Action,
+    AutomationError,
+    parse_actions,
+)
+from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_operations import AUTOMATION_RUN
+from src.domain.library_visibility import created_clauses
+from src.services.jobs.bound import bound_job_project
+from src.services.library import album_members, albums, annotations as photo_acts, query
+from src.services.library.metadata import keywords
+from src.services.record import human
+from src.utils.timeutil import now_iso
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.tasks.runtime.context import JobContext
+
+_LOG = logging.getLogger(__name__)
+KIND: Final = 'library_automation'
+CHUNK: Final = human.CHUNK
+ENTITY_PARAM: Final = 'ar_entity'
+
+
+@dataclass(frozen=True)
+class Eligibility:
+    """The conjuncts of a rule's filter over ``photo_state s`` and their bound values: the one list builder's
+    (the project, the default list, the filter's tests, the view rules) and the rules that keep a photo out of a
+    created output."""
+
+    where: tuple[str, ...]
+    params: dict[str, Any]
+
+
+async def eligibility(
+    session: AsyncSession, project: uuid.UUID, rule: dict[str, Any]
+) -> Eligibility:
+    """The eligibility of ``rule`` (a checked plain rule) as the library's rules stand now; the session is inside
+    ``project_tx``.
+
+    Raises:
+        ValueError: the rule holds a meaning search, or a field the library no longer serves.
+    """
+    scope = await query.library_scope(session, project, rules=[rule])
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule), prefix='ar')
+    b = Binder(prefix='xc')
+    created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    return Eligibility((*built.where, *created), {**built.params, **b.params})
+
+
+@dataclass(frozen=True)
+class Window:
+    """The keys one run reads for a rule and where its cursor goes when they are done."""
+
+    keys: list[int]
+    read: int
+    """Rows read to make it (photo keys, or claims)."""
+    next_after: int
+
+
+async def window_of(session: AsyncSession, project: uuid.UUID, trigger: str, after: int) -> Window:
+    """At most :data:`WINDOW_KEYS` photo keys after the cursor in order, cut before the first photo whose
+    trigger stage is still open; for ``person_confirmed`` the photos of the ``face_confirmed`` claims after it."""
+    if trigger == 'person_confirmed':
+        rows = await repo.confirmed_after(session, project, after, WINDOW_KEYS)
+        return Window(sorted({p for _c, p in rows}), len(rows), rows[-1][0] if rows else after)
+    keys = await repo.keys_after(session, project, after, WINDOW_KEYS)
+    read = len(keys)
+    ledger = LEDGER_KIND_OF_TRIGGER.get(trigger)
+    if ledger is not None and keys:
+        stop = await repo.first_open(session, project, ledger, after, keys[-1])
+        if stop is not None:
+            keys = [k for k in keys if k < stop]
+    return Window(keys, read, keys[-1] if keys else after)
+
+
+@dataclass
+class RuleSummary:
+    rule_id: str
+    read: int = 0
+    acted: int = 0
+    refused: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Target:
+    """What an action writes to: its entity key (``None`` for a keyword not created yet) and its name."""
+
+    entity_key: int | None
+    name: str | None
+
+
+async def _target(project: uuid.UUID, action: Action) -> _Target:
+    """Resolve the album or keyword of an action without creating anything.
+
+    Raises:
+        RequestRejectedError: the album is gone (404).
+    """
+    if action.kind == 'add_to_album':
+        async with async_session_factory()() as session, project_tx(session, project):
+            row = await albums.album_row(session, project, str(action.album_id))
+        return _Target(row.entity_key, row.name)
+    if action.kind == 'add_keyword':
+        found = await keywords.find_path(project, str(action.keyword))
+        return _Target(None if found is None else found.entity_key, action.keyword)
+    return _Target(None, None)
+
+
+@dataclass
+class _Chunk:
+    """What one chunk of one action did, and the operation it belongs to."""
+
+    op_id: uuid.UUID | None
+    n: int = 0
+
+
+def _params(doc: config_repo.ConfigDoc, action: Action, target: _Target, n: int) -> dict[str, Any]:
+    return {
+        'rule_id': str(doc.id),
+        'rule_title': doc.body.get('title', ''),
+        'action_id': action.action_id,
+        'action': action.kind,
+        'target': target.name,
+        'n_photos': n,
+    }
+
+
+async def _claims(
+    session: AsyncSession,
+    project: uuid.UUID,
+    action: Action,
+    entity_key: int | None,
+    keys: list[int],
+    op_id: uuid.UUID,
+) -> None:
+    """Write the claims of ``keys`` through the writer the person's own act uses, in the caller's transaction."""
+    if action.kind == 'add_to_album':
+        assert entity_key is not None  # resolved before the chunk
+        last = await albums_repo.end_position(session, entity_key, 'last')
+        build = await album_members.builder_for(
+            entity_key, 'add', keys, 0.0 if last is None else float(last)
+        )(session, str(op_id))
+        await human.write_gallery_chunk(
+            session, project, human.GallerySubjects(tuple(keys), (entity_key,)), build
+        )
+    elif action.kind == 'add_keyword':
+        assert entity_key is not None
+        build = await keywords.tag_builder_for(keys, [entity_key], [])(session, str(op_id))
+        await human.write_gallery_chunk(
+            session, project, human.GallerySubjects(tuple(keys), (entity_key,)), build
+        )
+    else:
+        field_name = 'favourite' if action.kind == 'set_favourite' else 'archived'
+        act = photo_acts.annotate_of({field_name: True})
+        await photo_acts.write_photo_chunk(session, project, act, keys, op_id)
+
+
+async def _act_on_slice(
+    project: uuid.UUID,
+    doc: config_repo.ConfigDoc,
+    trigger: str,
+    action: Action,
+    target: _Target,
+    elig: Eligibility,
+    slice_keys: list[int],
+    run: _Chunk,
+) -> _Target:
+    """One chunk of one action. The candidates are read, then (inside the chunk's transaction and under the locks of
+    the entity and the photos) read again, so a photo that was trashed, excluded or decided meanwhile is left out."""
+    sql = repo.candidate_statement(
+        elig.where,
+        trigger=trigger,
+        action=action.kind,
+        entity_param=ENTITY_PARAM if target.entity_key is not None else None,
+    )
+
+    def params(keys: Sequence[int], entity: int | None) -> dict[str, Any]:
+        found = {
+            **elig.params,
+            'keys': sorted(keys),
+            'lim': CHUNK,
+            'rule': str(doc.id),
+            'action_id': action.action_id,
+        }
+        if entity is not None:
+            found[ENTITY_PARAM] = entity
+        return found
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        first = await repo.candidates(session, sql, params(slice_keys, target.entity_key))
+    if not first:
+        return target
+    if action.kind == 'add_keyword' and target.entity_key is None:
+        made = await keywords.ensure_path(project, str(action.keyword))
+        target = _Target(made.entity_key, target.name)
+        sql = repo.candidate_statement(
+            elig.where, trigger=trigger, action=action.kind, entity_param=ENTITY_PARAM
+        )
+    async with async_session_factory()() as session, project_tx(session, project):
+        if target.entity_key is not None:
+            await lock_entities(session, [target.entity_key])
+        await lock_photos(session, first)
+        keys = await repo.candidates(session, sql, params(first, target.entity_key))
+        if not keys:
+            return target
+        op_id = run.op_id or await new_label_operation_id(session)
+        recorded = await repo.record_runs(
+            session,
+            project,
+            rule=doc.id,
+            action_id=action.action_id,
+            action=action.kind,
+            op=op_id,
+            keys=keys,
+        )
+        if not recorded:
+            return target
+        if run.op_id is None:
+            await human.open_operation(
+                session,
+                project,
+                kind=AUTOMATION_RUN,
+                created_by=human.LIBRARY_WRITER,
+                params=_params(doc, action, target, 0),
+                op_id=op_id,
+            )
+        await _claims(session, project, action, target.entity_key, recorded, op_id)
+        total = run.n + len(recorded)
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='written',
+            params={**_params(doc, action, target, total), 'finished_at': now_iso()},
+        )
+    run.op_id = op_id
+    run.n += len(recorded)
+    return target
+
+
+async def _run_action(
+    project: uuid.UUID,
+    doc: config_repo.ConfigDoc,
+    trigger: str,
+    action: Action,
+    elig: Eligibility,
+    keys: list[int],
+    cancelled: Callable[[], bool],
+) -> int:
+    """One action over the window, a chunk at a time, as one operation; the photos it acted on."""
+    target = await _target(project, action)
+    run = _Chunk(None)
+    for start in range(0, len(keys), CHUNK):
+        if cancelled():
+            break
+        target = await _act_on_slice(
+            project, doc, trigger, action, target, elig, keys[start : start + CHUNK], run
+        )
+    return run.n
+
+
+async def _run_rule(
+    project: uuid.UUID, doc: config_repo.ConfigDoc, cancelled: Callable[[], bool]
+) -> RuleSummary:
+    summary = RuleSummary(str(doc.id))
+    trigger = str(doc.body.get('trigger', {}).get('kind'))
+    try:
+        actions = parse_actions(doc.body.get('actions', []))
+    except AutomationError as exc:
+        summary.refused.append(str(exc))
+        return summary
+    async with async_session_factory()() as session, project_tx(session, project):
+        after = await repo.read_cursor(session, doc.id, doc.revision)
+        window = await window_of(session, project, trigger, after)
+        elig = await eligibility(session, project, doc.body['filter']) if window.keys else None
+    summary.read = window.read
+    if elig is not None:
+        for action in actions:
+            try:
+                summary.acted += await _run_action(
+                    project, doc, trigger, action, elig, window.keys, cancelled
+                )
+            except RequestRejectedError as exc:
+                summary.refused.append(f'{action.kind}: {exc.detail}')
+    if cancelled():
+        return summary
+    if window.next_after != after:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await repo.write_cursor(session, project, doc.id, doc.revision, window.next_after)
+    return summary
+
+
+async def run_project(project: uuid.UUID, cancelled: Callable[[], bool]) -> list[RuleSummary]:
+    """Every enabled rule of the library, one after the other; a rule that cannot run is reported and does not stop
+    the others."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        docs = await config_repo.list_configs(session, project_id=project, kind=KIND)
+    out = []
+    for doc in docs:
+        if cancelled():
+            break
+        if doc.body.get('enabled') is not True:
+            continue
+        try:
+            out.append(await _run_rule(project, doc, cancelled))
+        except ValueError as exc:  # a filter the library no longer serves: fail closed, say so
+            _LOG.warning('automation_rule_refused', extra={'rule': str(doc.id), 'error': str(exc)})
+            out.append(RuleSummary(str(doc.id), refused=[str(exc)]))
+    return out
+
+
+async def run_automation_job(ctx: JobContext) -> dict[str, Any]:
+    """``library_automation``: run every enabled rule of the job's library once."""
+    async with bound_job_project(ctx) as project:
+        rules = await run_project(project, ctx.cancelled)
+    return {
+        'rules': len(rules),
+        'acted': sum(r.acted for r in rules),
+        'read': sum(r.read for r in rules),
+        'refused': {r.rule_id: r.refused for r in rules if r.refused},
+    }

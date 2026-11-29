@@ -67,6 +67,7 @@ import src.routers.curation.jobs
 import src.routers.curation.keymap
 import src.routers.curation.label_ops
 import src.routers.curation.library_albums
+import src.routers.curation.library_automations
 import src.routers.curation.library_calendar
 import src.routers.curation.library_calendar_albums
 import src.routers.curation.library_cleanup
