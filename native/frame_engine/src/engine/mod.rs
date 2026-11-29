@@ -282,6 +282,7 @@ impl GpuPipeline {
             settings: PhotoSettings {
                 min_megapixels: s.min_megapixels,
                 max_megapixels: s.max_megapixels,
+                decoders: s.decoders.clone(),
                 budget_bytes,
                 budget_wait: Duration::from_secs_f64(s.budget_wait_seconds),
                 slab_wait: Duration::from_secs_f64(s.slab_wait_seconds),
