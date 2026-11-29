@@ -29,6 +29,11 @@ if TYPE_CHECKING:
 
 BATCH_MAX = 500
 """The most items one batch route call takes (``MAX_IMPORT_ITEMS`` of the wire)."""
+EXIT_FAILED = 1
+EXIT_BAD_OPTION = 2
+EXIT_PRECONDITION = 3
+"""The exit codes of every import script: something failed (the report says what), a bad option, a missing
+precondition."""
 INGEST_FAILURES_SHOWN = 10
 REFUSALS_SHOWN = 20
 
@@ -107,6 +112,6 @@ def send_batches(api: Api, kind: str, items: Iterable[dict[str, Any]], report: R
     return True
 
 
-def fail(message: str, code: int = 3) -> int:
+def fail(message: str, code: int = EXIT_PRECONDITION) -> int:
     print(message, file=sys.stderr)
     return code

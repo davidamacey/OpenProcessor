@@ -44,6 +44,7 @@ import contextlib
 
 from scripts.bench._eval_api import HttpApi
 from scripts.library import _import_common as common, _takeout_pairing as pairing
+from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 
 
@@ -63,9 +64,6 @@ ALBUM_FILE = 'metadata.json'
 ARCHIVE_NAME = re.compile(r'^(?P<stem>takeout-\d{8}T\d{6}Z)-(?P<n>\d{3})\.zip$')
 MAX_JSON_BYTES = 1_000_000
 """A metadata file is a few hundred bytes; a bigger one is not read."""
-EXIT_FAILED = 1
-EXIT_BAD_OPTION = 2
-EXIT_PRECONDITION = 3
 
 
 @dataclass
