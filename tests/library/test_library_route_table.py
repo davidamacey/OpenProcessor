@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import library_event_reads
 from src.services.library import query
+from src.services.library.memories import eligibility
 
 
 PROJECT = uuid.uuid4()
@@ -97,7 +98,9 @@ async def test_every_library_list_route_builds_through_query_build(
 
     monkeypatch.setattr(query, 'build', probe)
     monkeypatch.setattr(
-        query, 'library_scope', AsyncMock(return_value=LibraryScope(project_id=PROJECT))
+        query,
+        'library_scope',
+        AsyncMock(return_value=LibraryScope(project_id=PROJECT, blur_max=0.0)),
     )
     # the event's photos route answers 404 for an unknown event before it builds the list
     monkeypatch.setattr(
@@ -119,6 +122,8 @@ async def test_every_library_list_route_builds_through_query_build(
         monkeypatch.setattr(module, 'current_project_id', lambda: PROJECT)
     if module.__name__ == 'src.routers.curation.library_calendar_albums':
         _a_calendar_album(monkeypatch)
+    # the candidates read whether meanings are on (a settings document) before the list is built
+    monkeypatch.setattr(eligibility, 'meanings_on', AsyncMock(return_value=False))
     session = MagicMock(spec=AsyncSession)
     session.in_transaction.return_value = False
     hints = typing.get_type_hints(route.endpoint, include_extras=True)
