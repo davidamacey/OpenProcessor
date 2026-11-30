@@ -18,8 +18,14 @@
   let {
     withActs = false,
     stack = false,
+    stackUntil,
     server,
-  }: { withActs?: boolean; stack?: boolean; server?: Server } = $props();
+  }: {
+    withActs?: boolean;
+    stack?: boolean;
+    stackUntil?: '4xl' | '7xl';
+    server?: Server;
+  } = $props();
   const base: Column<Row>[] = [
     { id: 'name', label: 'Class', value: (r) => r.name },
     { id: 'n', label: 'Items', value: (r) => r.n, numeric: true },
@@ -38,6 +44,7 @@
   rowTestId={(r) => `row-${r.name}`}
   label="Test table"
   {stack}
+  {stackUntil}
   serverSort={server && {
     applied: server.applied,
     sortable: (c) => c.id === 'name' || c.id === 'note',

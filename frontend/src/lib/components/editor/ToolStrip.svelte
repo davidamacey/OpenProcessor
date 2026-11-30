@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The editor's tools, zoom and undo as segmented groups of buttons (a vertical toolbar from lg up, 36px buttons, the active tool in the accent). Each one is also a keymap action; the key it shows
+   * The editor's tools, zoom and undo as segmented groups of buttons (a vertical toolbar once the editor is 768px wide, 36px buttons, 44px on a touch screen, the active tool in the accent). Each one is also a keymap action; the key it shows
    * is read from the keymap, so a rebind changes the hint. Presentation only: it calls back.
    */
   import { keymapStore } from '$stores/keymap.svelte';
@@ -50,9 +50,9 @@
   }: Props = $props();
 
   const GROUP =
-    'inline-flex flex-row gap-0.5 rounded-control border border-line bg-surface-1 p-0.5 shadow-e1 lg:flex-col';
+    'inline-flex flex-row gap-0.5 rounded-control border border-line bg-surface-1 p-0.5 shadow-e1 @3xl:flex-col';
   const BTN =
-    'flex size-9 items-center justify-center rounded-chip text-control text-fg-2 hover:bg-surface-2 hover:text-fg-1 disabled:opacity-40 disabled:hover:bg-transparent aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent-line)]';
+    'flex size-9 touch:size-11 items-center justify-center rounded-chip text-control text-fg-2 hover:bg-surface-2 hover:text-fg-1 disabled:opacity-40 disabled:hover:bg-transparent aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent-line)]';
 
   const ALREADY_FITS = 'The picture already fits';
 
@@ -95,7 +95,7 @@
 {/snippet}
 
 <div
-  class="flex flex-row flex-wrap items-center gap-2 lg:flex-col lg:items-stretch"
+  class="flex flex-row flex-wrap items-center gap-2 @3xl:flex-col @3xl:items-stretch"
   role="toolbar"
   aria-label="Editor tools"
   data-testid="tool-strip"

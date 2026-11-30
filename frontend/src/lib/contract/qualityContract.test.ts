@@ -47,6 +47,7 @@ const CASES: [string, Record<string, true>][] = [
     'ReadinessClassRow',
     {
       class_name: true,
+      display_name: true,
       count: true,
       precision: true,
       ci_low: true,
@@ -57,6 +58,7 @@ const CASES: [string, Record<string, true>][] = [
     'ClassCoverage',
     {
       class_name: true,
+      display_name: true,
       validated: true,
       machine_only: true,
       detector_only: true,

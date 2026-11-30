@@ -74,7 +74,7 @@
 </script>
 
 <div
-  class="flex h-full min-h-0 flex-col"
+  class="@container flex h-full min-h-0 flex-col"
   data-testid="image-editor"
   data-layout={c.layoutSettled ? 'settled' : 'loading'}
 >
@@ -111,8 +111,10 @@
 
   <ViewState {status} message={c.loadError ?? ''}>
     {#if c.image}
-      <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div class="shrink-0 border-b border-line p-2 lg:w-14 lg:border-r lg:border-b-0">
+      <div class="flex min-h-0 flex-1 flex-col @3xl:flex-row">
+        <div
+          class="shrink-0 border-b border-line p-2 @3xl:w-14 @3xl:border-r @3xl:border-b-0 touch:@3xl:w-17"
+        >
           <ToolStrip
             tool={c.tool}
             sticky={c.sticky}
@@ -158,12 +160,12 @@
         </div>
 
         <aside
-          class="shrink-0 border-t border-line lg:w-72 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+          class="shrink-0 border-t border-line @3xl:w-72 @3xl:overflow-y-auto @3xl:border-t-0 @3xl:border-l"
           aria-label="Objects"
         >
           <button
             type="button"
-            class="flex w-full items-center justify-between px-3 py-2 text-body text-fg-1 lg:hidden"
+            class="flex w-full items-center justify-between px-3 py-2 text-body text-fg-1 touch:min-h-11 @3xl:hidden"
             aria-expanded={objectsOpen}
             aria-controls="editor-objects"
             data-testid="objects-toggle"
@@ -177,7 +179,7 @@
           </div>
           <div
             id="editor-objects"
-            class="max-h-[40vh] overflow-y-auto p-2 lg:block lg:max-h-none {objectsOpen
+            class="max-h-[40vh] overflow-y-auto p-2 @3xl:block @3xl:max-h-none {objectsOpen
               ? 'block'
               : 'hidden'}"
           >

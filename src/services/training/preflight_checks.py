@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from src.config import get_curation_config
 from src.config.env import env_str
+from src.domain.display_names import class_display_name
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
@@ -98,7 +99,7 @@ def ingest_idle_check(pending: int, stopped: Sequence[str]) -> PreflightCheck:
             name='ingest_idle',
             severity='warn',
             message=(
-                f'{pending:,} crops are still pending region '
+                f'{pending:,} objects are still pending region '
                 f'detection/verification. This run stops {stopped_names}, '
                 'pausing that ingest until the run finishes (it auto-resumes '
                 'afterward).'
@@ -141,8 +142,9 @@ def augmentation_preset_error(augmentation: AugmentationSpec | None) -> str | No
 
 
 def _class_name(registry: Any, class_id: int) -> str:
+    """The name a message says for a class: its display name, never the id it is stored by."""
     entry = registry.get(class_id)
-    return entry.class_name if entry else f'class_{class_id}'
+    return class_display_name(entry.class_name) if entry else f'class_{class_id}'
 
 
 def class_balance_check(
@@ -166,7 +168,7 @@ def class_balance_check(
             severity='block',
             message=(
                 f'{_classes_phrase(len(below_hard))} fewer than {HARD_MIN_CROPS_PER_CLASS} '
-                f'checked crops, the least training can run on: '
+                f'checked objects, the least training can run on: '
                 f'{_weakest(below_hard, "validated")}'
             ),
             detail={'classes': below_hard},
@@ -177,7 +179,7 @@ def class_balance_check(
             severity='warn',
             message=(
                 f'{_classes_phrase(len(below_recommended))} fewer than '
-                f'{WARN_MIN_CROPS_PER_CLASS} checked crops, the recommended amount: '
+                f'{WARN_MIN_CROPS_PER_CLASS} checked objects, the recommended amount: '
                 f'{_weakest(below_recommended, "validated")}'
             ),
             detail={'classes': below_recommended},
@@ -186,7 +188,7 @@ def class_balance_check(
         name='class_balance',
         severity='ok',
         message=(
-            f'All {len(target_classes)} classes have at least {WARN_MIN_CROPS_PER_CLASS} checked crops'
+            f'All {len(target_classes)} classes have at least {WARN_MIN_CROPS_PER_CLASS} checked objects'
         ),
     )
 
@@ -221,7 +223,7 @@ def test_holdout_check(
             severity='block' if any(r['test_crops'] == 0 for r in thin) else 'warn',
             message=(
                 f'{_classes_phrase(len(thin))} fewer than {MIN_TEST_CROPS_PER_CLASS} '
-                f'crops kept back for testing: {_weakest(thin, "test_crops")}. '
+                f'objects kept back for testing: {_weakest(thin, "test_crops")}. '
                 'Freeze the test set again.'
             ),
             detail={'classes': thin},
@@ -229,7 +231,7 @@ def test_holdout_check(
     return PreflightCheck(
         name='test_holdout',
         severity='ok',
-        message=f'All classes have at least {MIN_TEST_CROPS_PER_CLASS} crops kept back for testing',
+        message=f'All classes have at least {MIN_TEST_CROPS_PER_CLASS} objects kept back for testing',
     )
 
 
@@ -374,7 +376,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='block',
                 message=(
-                    f'{label} has {pos} labeled positive frames '
+                    f'{label} has {pos} labelled positive frames '
                     f'(< hard floor {HARD_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
@@ -386,7 +388,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
                 name='class_balance',
                 severity='warn',
                 message=(
-                    f'{label} has {pos} labeled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
+                    f'{label} has {pos} labelled positive frames (<{WARN_MIN_CROPS_PER_CLASS})'
                 ),
                 detail={'positive_images': pos},
             )
@@ -396,7 +398,7 @@ def append_single_class_data_checks(checks: list[PreflightCheck], manifest: dict
             PreflightCheck(
                 name='class_balance',
                 severity='ok',
-                message=f'{label}: {pos} labeled positive frames',
+                message=f'{label}: {pos} labelled positive frames',
             )
         )
 

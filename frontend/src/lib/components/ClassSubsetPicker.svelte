@@ -278,7 +278,7 @@
                   {#if (cls.trainable_gap ?? 0) > 0}
                     <span
                       class="text-caption text-warn-text tabular-nums"
-                      title="Short of the per-class minimum by {cls.trainable_gap} trainable crops (served trainable_gap)"
+                      title="Short of the per-class minimum by {cls.trainable_gap} trainable objects"
                     >
                       needs {cls.trainable_gap}
                     </span>

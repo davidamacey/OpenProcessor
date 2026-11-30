@@ -14,6 +14,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.domain.display_names import pack_display_name
 from src.schemas.curation.dataset_issue import DatasetIssueWire
 from src.utils.issue_ids import stamp_issue_ids
 
@@ -559,6 +560,17 @@ class ActiveRef(BaseModel):
 
     name: str | None = None
     revision: int | None = None
+    display_name: str | None = Field(
+        default=None,
+        description='The name to show; `name` is the id. Null when `name` is null. A caller that '
+        'knows a better name (a VLM endpoint) sets it, any other id is spelt out.',
+    )
+
+    @model_validator(mode='after')
+    def _spell_out_the_name(self) -> Self:
+        if self.name is not None and self.display_name is None:
+            self.display_name = pack_display_name(self.name)
+        return self
 
 
 class AppliedRuntime(BaseModel):

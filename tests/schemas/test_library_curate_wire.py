@@ -294,7 +294,13 @@ def test_a_profile_edit_names_the_revision_it_was_made_against() -> None:
 def test_a_suggestion_is_pick_reject_or_none_with_served_reasons_and_counts() -> None:
     suggestions = wire.CullingSuggestions.model_validate(_example(wire.CullingSuggestions))
     assert suggestions.photos[0].suggest in {'pick', 'reject', 'none'}
-    assert set(wire.CullingCounts.model_fields) == {'pick', 'reject', 'none'}
+    assert set(wire.CullingCounts.model_fields) == {
+        'pick',
+        'reject',
+        'none',
+        'pick_capped',
+        'reject_capped',
+    }
     assert {'label', 'text', 'value', 'threshold'} == set(wire.CullingReason.model_fields)
     with pytest.raises(ValidationError):
         wire.CullingSuggestion.model_validate({**_example(wire.CullingSuggestion), 'suggest': 'x'})

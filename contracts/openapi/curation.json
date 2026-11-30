@@ -517,6 +517,18 @@
       "ActiveRef": {
         "description": "``{name, revision}`` for the currently-active config on one axis.\n``name=None`` means the axis is off/unconfigured.",
         "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name to show; `name` is the id. Null when `name` is null. A caller that knows a better name (a VLM endpoint) sets it, any other id is spelt out.",
+            "title": "Display Name"
+          },
           "name": {
             "anyOf": [
               {
@@ -7497,6 +7509,12 @@
             "title": "Detector Only",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "machine_only": {
             "description": "A machine set the class (VLM, classifier), unchecked.",
             "title": "Machine Only",
@@ -7518,7 +7536,8 @@
           "validated",
           "machine_only",
           "detector_only",
-          "test"
+          "test",
+          "display_name"
         ],
         "title": "ClassCoverage",
         "type": "object"
@@ -12000,18 +12019,14 @@
         "additionalProperties": false,
         "examples": [
           {
-            "capped": false,
             "none": 9000,
             "pick": 40,
-            "reject": 120
+            "pick_capped": false,
+            "reject": 120,
+            "reject_capped": false
           }
         ],
         "properties": {
-          "capped": {
-            "description": "True when more suggestions follow this page, so the counts are the least there are: a screen shows \"100+\", not \"100\".",
-            "title": "Capped",
-            "type": "boolean"
-          },
           "none": {
             "title": "None",
             "type": "integer"
@@ -12020,16 +12035,27 @@
             "title": "Pick",
             "type": "integer"
           },
+          "pick_capped": {
+            "description": "True when more suggestions follow this page and it holds at least one pick: the count is the least there are, so a screen shows \"100+\", not \"100\". Never true on a zero.",
+            "title": "Pick Capped",
+            "type": "boolean"
+          },
           "reject": {
             "title": "Reject",
             "type": "integer"
+          },
+          "reject_capped": {
+            "description": "The same for the rejects: true only when more follow and the page holds one.",
+            "title": "Reject Capped",
+            "type": "boolean"
           }
         },
         "required": [
           "pick",
           "reject",
           "none",
-          "capped"
+          "pick_capped",
+          "reject_capped"
         ],
         "title": "CullingCounts",
         "type": "object"
@@ -12352,10 +12378,11 @@
         "examples": [
           {
             "counts": {
-              "capped": false,
               "none": 9000,
               "pick": 40,
-              "reject": 120
+              "pick_capped": false,
+              "reject": 120,
+              "reject_capped": false
             },
             "photos": [
               {
@@ -15395,6 +15422,11 @@
             "title": "Native Dim",
             "type": "integer"
           },
+          "native_dim_label": {
+            "description": "`native_dim` with its unit, e.g. \"512 numbers\".",
+            "title": "Native Dim Label",
+            "type": "string"
+          },
           "smaller_sizes_label": {
             "description": "The smaller sizes the encoder can also make, or that it has none.",
             "title": "Smaller Sizes Label",
@@ -15422,6 +15454,7 @@
           "display_name",
           "modalities",
           "native_dim",
+          "native_dim_label",
           "matryoshka_dims",
           "smaller_sizes_label",
           "licence",
@@ -15821,6 +15854,11 @@
             "title": "Dim",
             "type": "integer"
           },
+          "dim_label": {
+            "description": "`dim` with its unit, e.g. \"1,024 numbers\".",
+            "title": "Dim Label",
+            "type": "string"
+          },
           "display_name": {
             "description": "The space by its encoder and size; `space_key` is the id.",
             "title": "Display Name",
@@ -15874,6 +15912,18 @@
               }
             ],
             "title": "Ready At"
+          },
+          "ready_at_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `ready_at` is null, in words; null when the day is served. A space that is ready but has no recorded day says so instead of \"not yet\".",
+            "title": "Ready At Note"
           },
           "role": {
             "enum": [
@@ -15986,6 +16036,7 @@
           "model_key",
           "model_version",
           "dim",
+          "dim_label",
           "role",
           "role_label",
           "status",
@@ -34144,6 +34195,10 @@
             "title": "Kind",
             "type": "string"
           },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
           "last_error": {
             "anyOf": [
               {
@@ -34315,7 +34370,8 @@
           "kind",
           "model_type",
           "status",
-          "status_label"
+          "status_label",
+          "kind_label"
         ],
         "title": "ModelStatusEntry",
         "type": "object"
@@ -39321,6 +39377,12 @@
       },
       "PolicyPreviewClass": {
         "properties": {
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "name": {
             "description": "The class NAME as stored / as the detector labels it.",
             "title": "Name",
@@ -39338,7 +39400,8 @@
         "required": [
           "name",
           "would_embed",
-          "would_not_embed"
+          "would_not_embed",
+          "display_name"
         ],
         "title": "PolicyPreviewClass",
         "type": "object"
@@ -42722,6 +42785,12 @@
             "title": "Count",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
+          },
           "precision": {
             "anyOf": [
               {
@@ -42737,7 +42806,8 @@
         },
         "required": [
           "class_name",
-          "count"
+          "count",
+          "display_name"
         ],
         "title": "ReadinessClassRow",
         "type": "object"
@@ -56120,7 +56190,7 @@
             "type": "string"
           },
           "key": {
-            "description": "Stable name of the service: database, queue, inference, library, models, faces or disk.",
+            "description": "Stable name of the service: api, database, queue, inference, library, models, faces, disk or vlm.",
             "title": "Key",
             "type": "string"
           },
@@ -56130,11 +56200,12 @@
             "type": "string"
           },
           "level": {
-            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical.",
+            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical, `off` is a service this deployment does not use (no labelling model set up), which is not a fault.",
             "enum": [
               "ok",
               "warning",
-              "error"
+              "error",
+              "off"
             ],
             "title": "Level",
             "type": "string"
@@ -56165,7 +56236,7 @@
         "description": "The readiness of the deployment: the same probes as ``GET /ready``, always answered 200.",
         "properties": {
           "services": {
-            "description": "In the order to show: database, queue, inference server, library store, models, faces, disk. The library store and the models appear once the services they need answer.",
+            "description": "In the order to show: API, database, queue, inference server, library store, models, faces, disk, labelling model. The library store and the models appear once the services they need answer.",
             "items": {
               "$ref": "#/components/schemas/SystemServiceRow"
             },
@@ -62252,6 +62323,11 @@
             "title": "Model",
             "type": "string"
           },
+          "model_label": {
+            "description": "The model by name (`model` is the id): the catalog name when it lists the model, else the id as set.",
+            "title": "Model Label",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -62326,6 +62402,7 @@
           "description",
           "base_url",
           "model",
+          "model_label",
           "catalog_id",
           "locality",
           "sends_images_externally",
@@ -62442,6 +62519,18 @@
             ],
             "title": "Model"
           },
+          "model_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model by name (`model` is the alias the server answers to): the catalog name, else the repo the server reports, else the service name while it has not been tested.",
+            "title": "Model Label"
+          },
           "root": {
             "anyOf": [
               {
@@ -62456,6 +62545,7 @@
         },
         "required": [
           "model",
+          "model_label",
           "root",
           "catalog_id",
           "max_model_len"
@@ -117505,7 +117595,7 @@
     },
     "/curation/system/status": {
       "get": {
-        "description": "The services readiness judges, one row each: database, task queue, inference server, library\nstore, models, faces and disk space, with what each probe said. Always 200: a service that is\ndown is a row with `ok` false (`GET /ready` answers 503 for the same state).",
+        "description": "The API, the services readiness judges (database, task queue, inference server, library\nstore, models, faces and disk space) and the labelling model, one row each with one word for a\nhealthy state and what each probe said. Always 200: a service that is down is a row with `ok`\nfalse (`GET /ready` answers 503 for the same state).",
         "operationId": "global_system_status_curation_system_status_get",
         "responses": {
           "200": {

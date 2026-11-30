@@ -21,7 +21,7 @@ from src.routers.curation._vlm_endpoint_models import (
 )
 from src.schemas.curation.config_common import ActiveRef
 from src.services.config_store import documents, get_config_store
-from src.services.config_store.activation_view import applied_runtime
+from src.services.config_store.activation_view import applied_runtime, endpoint_ref
 from src.services.config_store.documents import ActiveConflictError
 from src.services.config_store.vlm_activation import activate_vlm, deactivate_vlm, rollback_vlm
 from src.services.labeling.vlm_endpoints import refresh_vlm_state
@@ -48,7 +48,7 @@ async def active_response(*, validation: Any = None) -> VlmActiveResponse:
         active = ActiveRef()
         source = 'off'
     else:
-        active = ActiveRef(name=ref[0], revision=ref[1])
+        active = endpoint_ref(*ref)
         source = 'env' if ref[0] == 'env' else 'stored'
     detail = await documents.get_activation_detail('vlm') if source != 'env' else None
     previous = detail.previous if detail is not None else None
@@ -58,7 +58,7 @@ async def active_response(*, validation: Any = None) -> VlmActiveResponse:
         active=active,
         source=source,
         activated_at=detail.activated_at if detail is not None else None,
-        previous=ActiveRef(name=previous[0], revision=previous[1]) if previous else None,
+        previous=endpoint_ref(*previous) if previous else None,
         config_revision=snapshot.config_revision,
         stale=snapshot.stale,
         applied=[applied_runtime(r, snapshot) for r in reports],

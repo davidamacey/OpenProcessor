@@ -133,7 +133,13 @@ def serve_long_policy_preview(stub) -> None:
     # Forty classes overflow the preview's max height, which is what axe's
     # scrollable-region-focusable rule needs to see.
     classes = [
-        {'name': f'class_{i:02d}', 'would_embed': i, 'would_not_embed': 40 - i} for i in range(40)
+        {
+            'name': f'class_{i:02d}',
+            'display_name': f'Class {i:02d}',
+            'would_embed': i,
+            'would_not_embed': 40 - i,
+        }
+        for i in range(40)
     ]
     _stub_policy(stub, lambda _req, _m: {})
     stub.on('GET', r'/ingest_profiles(\?|$)', INGEST_PROFILES)

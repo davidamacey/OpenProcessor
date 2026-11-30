@@ -55,6 +55,7 @@ beforeEach(() => {
       model: 'example/vision-7b',
       detail: 'serving',
       last_error: null,
+      summary: 'The VLM for this project answers (model example/vision-7b).',
     },
   };
   vi.stubGlobal(
@@ -156,10 +157,30 @@ describe('/settings/models', () => {
     await vi.waitFor(() => expect(q('local-vlm')).not.toBeNull());
     await vi.waitFor(() => expect(q('model-choices')).not.toBeNull());
     expect(q('active-ref')?.textContent).toBe('local_vlm r3');
-    expect(q('vlm-health')?.textContent).toContain('reachable');
-    expect(q('vlm-health')?.textContent).toContain('example/vision-7b');
+    expect(q('vlm-health')?.textContent?.trim()).toBe(
+      'The VLM for this project answers (model example/vision-7b).',
+    );
     expect(document.querySelectorAll('[data-testid="vlm-endpoint-row"]')).toHaveLength(3);
     expect(q('model-choice-row')?.closest('tr')?.textContent).toContain('Chosen per run');
+  });
+
+  it('says the served sentence and never joins the fragments of a down VLM', async () => {
+    healthStore.scopedHealth = {
+      status: 'ok',
+      project: 'p',
+      region_profile: null,
+      vlm: {
+        reachable: false,
+        configured: false,
+        detail: 'no VLM endpoint is configured',
+        last_error: 'timed out',
+        summary: 'No VLM is turned on for this project.',
+      },
+    };
+    await render();
+    expect(q('vlm-health')?.textContent?.trim()).toBe(
+      'No VLM is turned on for this project.',
+    );
   });
 
   it('Activate here on an external endpoint shows the warning and sends the ack only when checked', async () => {

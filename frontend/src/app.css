@@ -529,10 +529,16 @@ button {
       overflow: visible;
       clip-path: none;
       white-space: normal;
-      max-width: 24rem;
+      /* a full line in a wrapping row: a max-width would let a short row keep it beside the button */
+      flex-basis: 100%;
       font-size: var(--text-meta);
       line-height: var(--text-meta--line-height);
       color: var(--color-fg-2);
+    }
+    /* A row of buttons (a flex row that does not wrap) would put the caption beside its button:
+       the row wraps and the caption takes the line below. */
+    :has(> .btn-reason) {
+      flex-wrap: wrap;
     }
   }
   /* A standalone text link in a header or toolbar: a 24px target (WCAG 2.2, 2.5.8). */

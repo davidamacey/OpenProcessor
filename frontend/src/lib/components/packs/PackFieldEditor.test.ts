@@ -199,9 +199,10 @@ describe('PackFieldEditor', () => {
       value: { x: [1, 2] } as unknown as PackFieldValue,
       onchange,
     });
-    expect(target.querySelector('[data-testid="pack-unknown"]')!.textContent).toContain(
-      '"x"',
-    );
+    const unknown = target.querySelector('[data-testid="pack-unknown"]')!.textContent;
+    expect(unknown).toContain('"x"');
+    expect(unknown).toContain('cannot be edited on this page');
+    expect(unknown).not.toContain('matrix');
     expect(target.querySelector('textarea')).toBeNull();
     expect(target.querySelectorAll('input')).toHaveLength(0);
     expect(onchange).not.toHaveBeenCalled();

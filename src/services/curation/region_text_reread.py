@@ -25,7 +25,7 @@ from src.services.curation.identity_text_mode import (
     project_mode,
     text_admitted,
 )
-from src.services.curation.item_selection import ItemSelection, selection_where
+from src.services.curation.item_selection import filter_where
 from src.services.curation.region_requeue import requeue_cohort
 from src.services.jobs.bound import bound_job_project
 from src.services.record.context import active_region_profile
@@ -60,7 +60,7 @@ async def run_reread_job(ctx: JobContext) -> dict[str, int]:
             mode = await project_mode(session, project)
             if profile is None or not text_admitted(mode, marked=marks_identity_text(profile)):
                 return {'skipped': 1}
-            base = await selection_where(session, project, ItemSelection(filter=item_filter))
+            base = await filter_where(session, project, item_filter)
             reader = profile.text_line_reader_model or profile.ocr_rec_model
             version = profile.text_line_reader_version or profile.ocr_rec_version
             run_id = await open_run(

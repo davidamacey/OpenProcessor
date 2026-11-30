@@ -240,13 +240,17 @@ async def _profile(session: AsyncSession, project: uuid.UUID) -> culling_profile
 
 
 def page_counts(photos: Sequence[CullingSuggestion], *, more: bool) -> CullingCounts:
-    """The picks and rejects on this page. When more pages follow, the counts are the least there are
-    (``capped``), so a page that happens to hold ``limit`` rejects is not shown as the total."""
+    """The picks and rejects on this page. When more pages follow, a count above zero is the least
+    there are (its ``*_capped`` flag), so a page that happens to hold ``limit`` rejects is not shown
+    as the total; a count of zero carries no cap marker, so a screen never reads "0+"."""
+    pick = sum(s.suggest == 'pick' for s in photos)
+    reject = sum(s.suggest == 'reject' for s in photos)
     return CullingCounts(
-        pick=sum(s.suggest == 'pick' for s in photos),
-        reject=sum(s.suggest == 'reject' for s in photos),
+        pick=pick,
+        reject=reject,
         none=0,
-        capped=more,
+        pick_capped=more and pick > 0,
+        reject_capped=more and reject > 0,
     )
 
 
