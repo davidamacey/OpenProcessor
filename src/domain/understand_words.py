@@ -29,6 +29,20 @@ WORDS: dict[str, dict[str, object]] = {
             'rule': 'advanced rule',
         },
         'to': ' to ',
+        'lookup': {
+            'job_label': 'Looking at this photo',
+            'caveat': (
+                'A model on this computer named this from the picture. It is often wrong, '
+                'and the answer is not saved.'
+            ),
+            'refused': (
+                'The active model does not run on this computer, so no picture is sent to it. '
+                'Choose a model on this computer to use this.'
+            ),
+            'unavailable': 'No model is set up to look at pictures. Choose one in the model settings.',
+            'busy': 'Busy, try again.',
+            'failed': 'The model did not give an answer. Try again.',
+        },
         'months': [
             'Jan',
             'Feb',

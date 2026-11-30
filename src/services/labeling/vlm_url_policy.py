@@ -403,6 +403,24 @@ def sends_images_externally(locality: Locality) -> bool:
     return locality in ('external', 'unknown')
 
 
+def on_this_host(base_url: str, locality: Locality) -> bool:
+    """Whether the endpoint runs on this host: a service of this stack (``compose``), the Docker host
+    (``host``) or a URL whose host is a loopback literal (``127.0.0.0/8``, ``::1``, ``localhost``).
+    A picture goes only there. ``private`` (another machine of the LAN, a ULA, a CGNAT node such as a
+    Tailscale one), ``external`` and ``unknown`` are refused, as is a URL that is not one. A literal is
+    judged on its own, never on a DNS answer, so a name that resolves to loopback is not loopback."""
+    try:
+        host = parse_endpoint_url(base_url).host
+    except UrlSyntaxError:
+        return False
+    if locality in ('compose', 'host'):
+        return True
+    if host == 'localhost':
+        return True
+    literal = _literal_ip(host)
+    return literal is not None and literal.is_loopback
+
+
 def external_warning(base_url: str, locality: Locality) -> str | None:
     if not sends_images_externally(locality):
         return None
@@ -451,6 +469,7 @@ __all__ = [
     'aurl_denial',
     'compute_locality',
     'external_warning',
+    'on_this_host',
     'parse_endpoint_url',
     'reset_policy_caches',
     'resolve_addresses',

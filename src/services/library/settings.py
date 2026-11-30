@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
 from src.config.faces import faces_enabled
+from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
 from src.db.repos import (
     erasure_purges,
@@ -40,6 +41,8 @@ from src.schemas.curation.library_create import (
     VlmTitles,
 )
 from src.schemas.curation.library_organise import PlaceRef
+from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
+from src.services.library.memories.labeler import active_labeler
 from src.services.rejections import rejection
 
 
@@ -48,6 +51,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.labeling.vlm_labeler import VlmLabeler
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
@@ -223,7 +228,27 @@ async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:
     return PlaceRef(key=key, name=found.get(parsed.geonames_id or 0, key))
 
 
-async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings:
+async def labeler_on_this_host(labeler: VlmLabeler) -> bool:
+    """Whether the endpoint of ``labeler`` runs on this host (a picture may go there). Its locality is
+    computed now, never from the listing cache; an address that is not a URL is not this host."""
+    try:
+        return on_this_host(labeler.base_url, await acompute_locality(labeler.base_url))
+    except UrlSyntaxError:
+        return False
+
+
+async def lookup_available() -> bool:
+    """Whether "What is this?" may be offered: the bound project's active vision endpoint runs on this
+    host. False when no project is bound or no endpoint is active."""
+    if try_current_project() is None:
+        return False
+    labeler = await active_labeler()
+    return labeler is not None and await labeler_on_this_host(labeler)
+
+
+async def _wire(
+    session: AsyncSession, values: LibraryValues, *, lookup_available: bool = False
+) -> LibrarySettings:
     return LibrarySettings(
         language=values.language,
         language_options=language_options(),
@@ -234,7 +259,7 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         memories_enabled=values.memories_enabled,
         vlm_titles=values.vlm_titles,
         questions=values.questions,
-        lookup_available=False,
+        lookup_available=lookup_available,
         calendar_store_descriptions=values.calendar_store_descriptions,
         hide_low_quality=values.hide_low_quality,
         body_link=values.body_link,
@@ -256,8 +281,11 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
 
 async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> LibrarySettings:
     """``GET {L}/settings``."""
+    available = await lookup_available()
     async with project_tx(session, project_id):
-        return await _wire(session, await read_values(session, project_id))
+        return await _wire(
+            session, await read_values(session, project_id), lookup_available=available
+        )
 
 
 async def patch_settings(
@@ -265,6 +293,7 @@ async def patch_settings(
 ) -> LibrarySettings:
     """``PATCH {L}/settings``: 422 for a value outside its choices, 409 ``revision_conflict`` when
     ``expected_revision`` is not the row's revision."""
+    available = await lookup_available()
     async with project_tx(session, project_id):
         row = await repo.get_settings(session, project_id, for_update=True)
         stored = {} if row is None else row.library
@@ -290,4 +319,6 @@ async def patch_settings(
         ):
             # data minimisation: entries Google does not resend would keep their text for good
             await calendar_repo.clear_descriptions(session, project_id)
-        return await _wire(session, values_of(saved.library, saved.revision))
+        return await _wire(
+            session, values_of(saved.library, saved.revision), lookup_available=available
+        )
