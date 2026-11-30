@@ -279,15 +279,9 @@ describe('create', () => {
     expect(checked!.textContent!.trim()).toBe('Photo library');
   });
 
-  it('puts focus on the space switch radio of that kind when the link-opened dialog closes', async () => {
-    // The top bar's switch: on arrival the pressed radio is gone (the screen was drawn again), so
-    // the dialog's opener is the body and focus would be lost.
-    const bar = document.createElement('div');
-    bar.dataset.testid = 'space-switch';
-    bar.innerHTML =
-      '<div role="radiogroup"><button role="radio" data-value="library"></button>' +
-      '<button role="radio" data-value="workspace"></button></div>';
-    document.body.appendChild(bar);
+  it('puts focus on New project when the link-opened dialog closes', async () => {
+    // Arriving by the space switch's link, the opener was on the screen left behind, so focus
+    // would fall to the body; this page has no top bar to hand it back to.
     pageState.page.url = new URL('http://x/projects?create=workspace');
     await render();
     await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
@@ -295,10 +289,7 @@ describe('create', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );
     await vi.waitFor(() => expect(q('create-project-dialog')).toBeNull());
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(bar.querySelector('[data-value="workspace"]')),
-    );
-    bar.remove();
+    await vi.waitFor(() => expect(document.activeElement).toBe(q('projects-create')));
   });
 
   it('stays closed without the link, and a workspace link opens on a workspace', async () => {

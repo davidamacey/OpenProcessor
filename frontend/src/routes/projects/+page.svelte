@@ -58,20 +58,17 @@
   const askedKind = createKindOf(page.url.searchParams);
   let createOpen = $state(askedKind !== null);
 
-  /** The dialog was opened by arriving here, so its opener (the switch radio that was pressed on
-   *  the screen left behind) is gone and focus would fall to the page. APG modal dialog: focus goes
-   *  back to the invoker, or a logical place when it no longer exists: the switch's radio for the
-   *  kind that was asked for, which is on every screen. */
+  let createButton = $state<HTMLButtonElement | null>(null);
+
+  /** A link-opened dialog has no opener on this screen (the switch that was pressed is on the screen
+   *  left behind, and this page has no top bar), so focus would fall to the body. APG modal dialog:
+   *  when the invoker is gone, focus goes to the element that continues the work: "New project". */
   function closeCreate(): void {
     createOpen = false;
     if (askedKind === null) return;
     void tick().then(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
-      document
-        .querySelector<HTMLElement>(
-          `[data-testid="space-switch"] [role="radio"][data-value="${askedKind}"]`,
-        )
-        ?.focus();
+      createButton?.focus();
     });
   }
   let editing = $state<ProjectSummary | null>(null);
@@ -201,6 +198,7 @@
           type="button"
           class="btn btn-primary"
           data-testid="projects-create"
+          bind:this={createButton}
           onclick={() => (createOpen = true)}
         >
           New project

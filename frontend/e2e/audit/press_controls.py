@@ -162,6 +162,15 @@ TWIN_FOCUS_JS = """
 }
 """
 
+# After a press that left the screen, the dialog belongs to the destination and the opener is gone;
+# the APG dialog pattern then asks only that focus sits on some element, not on the page.
+FOCUS_ON_CONTROL_JS = """
+() => {
+  const a = document.activeElement;
+  return !!a && a !== document.body && a !== document.documentElement;
+}
+"""
+
 CHANGED_JS = """
 (before) => {
   const a = window.__audit;
@@ -408,7 +417,10 @@ def _close_with_escape(
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
         return
-    record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
+    if record['left_screen']:
+        record['focus_returned'] = _wait(page, FOCUS_ON_CONTROL_JS, None, ESCAPE_WAIT_MS)
+    else:
+        record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
 
 
 def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
