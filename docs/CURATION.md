@@ -1688,6 +1688,35 @@ sentence and the same filter set by hand give the same list.
   the language file `examples/understand/<language>.json`.
 - The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
 
+## What is this?
+
+A person presses "What is this?" on a photo and, a few seconds later, reads what the vision model on their own
+server says the main plant, animal or landmark is, with the model's name and a caveat. The answer is shown once and
+never kept: it is in no claim, no search copy, no sidecar, no export and no log line, and the job's result is
+cleared within the hour.
+
+- **Only on this computer.** `POST /curation/projects/{project}/library/photos/{image_id}/lookup` sends one picture (the
+  preview the viewer shows) and one fixed question, and only to an active vision model that runs on this host: a
+  service of this stack, a model on the Docker host (`host.docker.internal`) or a loopback address. A model on
+  another machine of the network (a LAN address, a Tailscale node) or a hosted one gets no picture: the route answers
+  `409` with a served sentence (`vlm_external_not_acknowledged`; `vlm_not_configured` with no active model) and the settings
+  answer's `lookup_available` is false, so the button is not shown. The locality is worked out again at each press.
+- **The job.** The start answers a job reference (`library_lookup`, on the `interactive` queue so it never waits behind a
+  memories build). A second press on the same photo answers `409 job_busy` with the running look-up's `active_job_id`.
+  If both slots of the interactive worker stay busy for 60 seconds the job fails and the read says "Busy, try again".
+  `GET .../library/photos/{image_id}/lookup/{job_id}` answers `LookUpAnswer`: a `state` (`running`, `done`, `failed`,
+  `unavailable`), the `answer` (at most 400 characters: "name (scientific name)" or "not sure"), the served `caveat` and
+  the `model_label` (the catalogue name of the model the endpoint runs). A photo that is trashed or under a hide rule is
+  `404`.
+- **No model is recommended.** The look-up uses whatever model the active endpoint runs. On the 300 held-out photos of
+  the evaluation (`docs/research/lookup_eval.md`) no catalogue model was right on 7 of 10 photos or wrong and sure on at
+  most 1 of 10 (the larger Qwen model was right on 45 of 100 and wrong and sure on 45 of 100), so the caveat says the
+  answer is often wrong and not saved.
+- **Kept an hour.** The answer lives in the job's `result` and the reaper clears it after an hour
+  (`retention.SHORT_RESULT_MAX_AGE`); the job row itself follows the 90-day job retention.
+- **Compose.** `interactive-worker` has the `host.docker.internal:host-gateway` line `api-py` has, so a model on the Docker
+  host is reachable. The `vlm` service never runs with `--enable-log-requests`, so a picture is not written to its log.
+
 ## Things in a photo library
 
 A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The
