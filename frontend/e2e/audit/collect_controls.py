@@ -427,7 +427,10 @@ MAIN_ACTS_JS = """
 (max) => {
   const usable = (el) => {
     const r = el.getBoundingClientRect();
-    return !el.disabled && r.width > 0 && r.height > 0 && el.checkVisibility();
+    // A control the keyboard cannot reach (`visibility: hidden`, or inside an `inert` branch such as
+    // the tab strip a narrow screen replaces with a select) is no main act.
+    return !el.disabled && r.width > 0 && r.height > 0 && !el.closest('[inert]')
+      && el.checkVisibility({ visibilityProperty: true });
   };
   const nameOf = (el) => (el.innerText || el.getAttribute('aria-label') || '').trim();
   const isMain = (el) => el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
