@@ -7,7 +7,7 @@ queues the job ``library_lookup`` on the interactive queue. The job checks both 
 viewer shows, asks the fixed question of RQ12 (``docs/research/lookup_eval.md``) and returns the answer as its
 result; the reaper clears that result within the hour (``retention.SHORT_RESULT_KINDS``). The answer is in no
 claim, no search copy, no sidecar, no export, no event payload, no exception message and no log line: the
-only log lines name the job and the outcome. ``lookup_answer`` reads the result back.
+only lines written about a look-up name the job and how it ended. ``lookup_answer`` reads the result back.
 
 The result is ``{answer, model_label}``: both set is an answer, both null means the endpoint was not on this
 host when the job ran, and a label with no answer means the model gave none.
@@ -185,9 +185,9 @@ async def run_lookup_job(ctx: JobContext) -> dict[str, Any]:
             jpeg = await _preview_jpeg(session, project, image_id)
         reply = await labeler.look_up(jpeg, LOOKUP_SYSTEM, LOOKUP_QUESTION)
     if reply is None:
-        _log(ctx, 'no_answer')
+        _log(ctx, 'nothing')
         return {'answer': None, 'model_label': label}
-    _log(ctx, 'answered')
+    _log(ctx, 'done')
     return {'answer': answer_of(reply, LOOKUP_ANSWER_MAX), 'model_label': label}
 
 
