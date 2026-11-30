@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import sys
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -81,6 +82,7 @@ DEFAULT_ROW = 'cct-s-v2-global-model'  # the R7 row that the line reader is held
 MATCH_TOLERANCE = 0.002  # normalised box edge, covers the rounding of a stored box
 JOB_TIMEOUT_S = 3600.0
 PAGE_LIMIT = 500
+IMAGE_PAGE_LIMIT = 200  # the images list serves at most 200 a page
 JOB_DONE = frozenset({'completed', 'completed_with_errors'})
 
 # R7's rows: (exact, n) on all 444 photos and per region (results table and "By region" of
@@ -214,12 +216,20 @@ def box_matches(box_norm: list[float], truth: list[Truth]) -> list[Truth]:
     ]
 
 
-def match_crops(crops: list[dict[str, Any]], truth: list[Truth]) -> dict[str, tuple[str, str]]:
-    """``truth id -> (crop id, box id)``; a box that matches no row or several rows is left out."""
+def match_crops(
+    crops: list[dict[str, Any]], truth: list[Truth], names: dict[str, str]
+) -> dict[str, tuple[str, str]]:
+    """``truth id -> (crop id, box id)``. A box is compared only with the truth rows of its own
+    picture (``names``: image id -> the stored file name, which is the photo's base name); a box that
+    matches no row or several rows is left out. Two frames of one plate share a box, not a picture."""
+    by_name: dict[str, list[Truth]] = {}
+    for t in truth:
+        by_name.setdefault(posixpath.basename(t.file_name), []).append(t)
     found: dict[str, tuple[str, str]] = {}
     for crop in crops:
+        own = by_name.get(names.get(crop.get('image_id') or '', ''), [])
         for box in crop.get('region_boxes') or []:
-            hits = box_matches(box.get('bbox_norm') or [], truth)
+            hits = box_matches(box.get('bbox_norm') or [], own)
             if len(hits) == 1 and hits[0].id not in found:
                 found[hits[0].id] = (crop['crop_id'], box['box_id'])
     return found
@@ -474,6 +484,14 @@ def list_crops(api: HttpApi) -> list[dict[str, Any]]:
     return list(paged(api, '/crops', 'crops', limit=PAGE_LIMIT))
 
 
+def image_names(api: HttpApi) -> dict[str, str]:
+    """``image id -> stored file name`` of every image of the project (the crop wire names only the id)."""
+    return {
+        row['image_id']: row['file_name']
+        for row in paged(api, '/images', 'items', limit=IMAGE_PAGE_LIMIT)
+    }
+
+
 def reread(api: HttpApi) -> None:
     """``POST region_text/reread`` over every item with the profile's own recogniser;
     it answers a ``JobRefWire``, whose ``id`` is the job to wait on."""
@@ -517,7 +535,7 @@ def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
             imported = True
         reread(api)
         crops = list_crops(api)
-        matched = matched or match_crops(crops, truth)
+        matched = matched or match_crops(crops, truth, image_names(api))
         if len(matched) != len(truth):
             raise MatchRefusedError(len(matched), len(truth))
         reads[reader] = read_texts(crops, matched)
