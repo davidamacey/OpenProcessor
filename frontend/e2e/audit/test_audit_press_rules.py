@@ -141,3 +141,71 @@ def test_the_sampled_count_reaches_the_progress_line_and_is_absent_when_none():
     )
     entry['sampled'] = 0
     assert collect_controls.progress_line(entry, 12.4) == 'v/full at 430 px: 0 failures, 12 s\n'
+
+
+class _FakePage:
+    """A page whose dialog closes on Escape and whose focus is on the body or on a control."""
+
+    def __init__(self, focus_on_control: bool) -> None:
+        self.focus_on_control = focus_on_control
+        self.keyboard = self
+
+    def press(self, _key: str) -> None:
+        pass
+
+    def wait_for_function(self, script: str, arg=None, timeout: int = 0) -> None:
+        if 'querySelectorAll' in script:
+            return  # the dialog count check: closed
+        # Only the "any control" check can pass; the opener and its twin are not on this page.
+        if 'documentElement' not in script or not self.focus_on_control:
+            raise collect_controls.PlaywrightError('timeout')
+
+    def evaluate(self, script: str, arg=None) -> bool:
+        return 'documentElement' in script and self.focus_on_control
+
+
+class _FakeTarget:
+    """The opener, gone from the page."""
+
+    def __init__(self, page: _FakePage) -> None:
+        self.page = page
+
+    def element_handle(self, timeout: int = 0):
+        return None
+
+
+def _closed_record(left_screen: bool, focus_on_control: bool) -> dict:
+    page = _FakePage(focus_on_control)
+    record = {'left_screen': left_screen, 'closed_on_escape': None, 'focus_returned': None}
+    press_controls._close_with_escape(page, _FakeTarget(page), record, 0, {})
+    return record
+
+
+def test_after_leaving_the_screen_focus_on_any_control_counts_as_returned():
+    # The opener is on the screen left behind; the destination's own dialog cannot return to it.
+    record = _closed_record(left_screen=True, focus_on_control=True)
+    assert record['focus_returned'] is True
+
+
+def test_after_leaving_the_screen_focus_on_the_page_is_still_a_failure():
+    record = _closed_record(left_screen=True, focus_on_control=False)
+    assert record['focus_returned'] is False
+    failing = {
+        'role': 'link',
+        'element': 'a',
+        'name': 'Go',
+        'skipped': '',
+        'changed': True,
+        'left_screen': True,
+        'destination_loaded': True,
+        'dialog_opened': True,
+        'closed_on_escape': True,
+        'focus_returned': False,
+        'new_log_failures': [],
+    }
+    assert any('focus does not return' in f for f in press_controls.press_failures(failing))
+
+
+def test_on_the_same_screen_focus_on_another_control_is_not_the_opener():
+    record = _closed_record(left_screen=False, focus_on_control=True)
+    assert record['focus_returned'] is False
