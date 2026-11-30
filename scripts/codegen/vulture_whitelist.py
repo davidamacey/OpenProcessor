@@ -238,3 +238,6 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.look_up  # src/services/labeling/vlm_labeler_lookup.py: the look-up question, first caller src/services/library/lookup.py of this lane (L-J2, chapter 10); entry removed by that commit
+_.LOOKUP_QUESTION  # src/services/labeling/vlm_labeler_lookup.py: the fixed question, first caller src/services/library/lookup.py of this lane (L-J2, chapter 10); entry removed by that commit
+_.LOOKUP_SYSTEM  # src/services/labeling/vlm_labeler_lookup.py: the reply-shape line, first caller src/services/library/lookup.py of this lane (L-J2, chapter 10); entry removed by that commit
