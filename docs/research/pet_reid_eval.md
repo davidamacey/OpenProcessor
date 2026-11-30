@@ -1,7 +1,13 @@
 # Pet re-identification evaluation (run RQ3, chapter 10)
 
-Status: registered 2026-11-29 on lane `lane/c10-rq3`, before any scoring. Scripts are written and tested; the GPU run has not
-started. No number below comes from a run.
+Status: registered 2026-11-29 on lane `lane/c10-rq3`, before any scoring. **Partial run (2026-11-29): only DogFaceNet (an
+aligned-face set, numbers only) was scored. The two whole-animal sets, Dogs-World and Cat Individual Images, need the
+owner's Kaggle login and are not on disk, so the dog bar and the cat bar are not decided.**
+
+Decision: none. Every clause of the registered bar reads on held-out whole-animal identities (pairwise precision at least
+0.95 at recall at least 0.70; at most 1 stranger per 100 crops of the pet) and waits on those sets: the dog clause on
+Dogs-World, the cat clause on Cat Individual Images, and arm C's contamination judgement (below) on both. No lane L-PET
+decision is taken; "If the bar is missed" does not apply yet. DogFaceNet numbers are secondary and never decide a bar.
 
 ## Question
 
@@ -102,7 +108,78 @@ its gap. The bar is never moved.
 
 ## Results
 
-Pending GPU run. Nothing has been scored.
+Run 2026-11-29 on the sets present: DogFaceNet only (8,363 aligned dog faces, 1,393 identities, all 224 by 224 pixels).
+Dogs-World and Cat Individual Images are reported as missing, as registered, and no other set stands in for them. Raw
+output: `artifacts_local/research/ch10_RQ3/` (`items.jsonl`, `crops.jsonl`, `vectors/`, `results/results.json`, the worst-merge
+sheets). Every number below was recomputed with `score.py run` from the stored crops and vectors; the new
+`results.json` has the same content as the stored one. No photo was dropped (`dropped.json` is empty): a face set
+has no detector box and each image is embedded whole.
+
+DogFaceNet is a face set, so by the registration it is "numbers only" and no row below is a test of the bar
+(`bar_applies` is false for every row). It is a valid test of arm C (the card says DogFaceNet is evaluation only; arm C's
+repository holds no split file, `arm_c_training_split_file` is empty), so the rows are read as measured numbers for
+every arm.
+
+### DogFaceNet held-out identities (five splits pooled; the registered cut fitted on the tune half)
+
+Pairwise precision and recall pool pair counts over seeds 0 to 4 (Wilson 95 percent in brackets, optimistic because
+pairs are not independent; the spread over seeds is the range of the five per-seed precisions). Strangers are per 100
+crops of the pet, pooled over 3,212 pet crops. Rank-1 and mAP are the leave-one-out retrieval numbers (information).
+
+| Arm and input rule | Cut (per seed) | Precision (Wilson) | Precision by seed | Recall (Wilson) | Strangers per 100 pet crops | Rank-1 | mAP |
+|---|---|---|---|---|---|---|---|
+| C pet-recognition-large, letterbox (the bar's row) | 0.45 all five | 0.712 (0.709 to 0.715) | 0.59 to 0.79 | 0.776 (0.773 to 0.779) | 9.3 | 0.968 | 0.894 |
+| C pet-recognition-large, card | 0.45 all five | 0.712 (0.709 to 0.715) | 0.59 to 0.79 | 0.776 (0.773 to 0.779) | 9.3 | 0.968 | 0.894 |
+| B DINOv2-L frozen, letterbox (the bar's row) | 0.60 to 0.65 | 0.437 (0.434 to 0.440) | 0.34 to 0.63 | 0.758 (0.755 to 0.761) | 32.8 | 0.944 | 0.822 |
+| B DINOv2-L frozen, card | 0.60 to 0.65 | 0.446 (0.444 to 0.449) | 0.35 to 0.63 | 0.761 (0.758 to 0.764) | 32.7 | 0.943 | 0.821 |
+| A PE-Core L14 336, crop space, letterbox | 0.75 to 0.80 | 0.009 (0.009 to 0.009) | 0.003 to 0.026 | 0.755 (0.752 to 0.758) | 2,560 | 0.844 | 0.613 |
+| A PE-Core L14 336, frame space | 0.75 to 0.80 | 0.009 (0.009 to 0.009) | 0.003 to 0.026 | 0.755 (0.752 to 0.758) | 2,560 | 0.844 | 0.613 |
+| A MobileCLIP2-S2, frame space | 0.80 all five | 0.030 (0.030 to 0.030) | 0.029 to 0.031 | 0.737 (0.733 to 0.740) | 775 | 0.819 | 0.582 |
+| D MegaDescriptor-L-384 (numbers only, CC BY-NC), letterbox | 0.05 to 0.10 | 0.004 (0.004 to 0.004) | 0.002 to 0.008 | 0.785 (0.782 to 0.788) | 5,281 | 0.680 | 0.427 |
+| D MegaDescriptor-L-384, card | 0.05 to 0.10 | 0.004 (0.004 to 0.004) | 0.002 to 0.008 | 0.785 (0.782 to 0.788) | 5,281 | 0.680 | 0.427 |
+
+Every arm found a cut with recall at least 0.70 on every tune half (no seed without a cut). Strangers per 100 crops of
+the group (information): C 9.4, B 27.0, PE 96.6, MobileCLIP 89.7, MegaDescriptor 98.3.
+
+What it shows:
+
+* Only arm C is near the shape of the bar on this set: precision 0.71 at recall 0.78 and 9.3 strangers per 100 pet crops,
+  against the bar's 0.95, 0.70 and 1. Its precision varies by seed from 0.59 to 0.79. DINOv2-L frozen is far behind
+  (0.44, 33 strangers). The PE, MobileCLIP and MegaDescriptor rows are at 0.004 to 0.03 precision: the cut that keeps
+  recall 0.70 joins almost everything (90 to 98 of every 100 crops in a pet's group are strangers).
+* This does not decide the dog bar: DogFaceNet is an aligned face set, not whole animals, and arm C's numbers there say
+  nothing about whole-animal crops. They are not evidence that the bar is met or missed.
+* Arm B's `card` and `letterbox` rows differ by about 0.01 in precision (0.446 against 0.437): not a decision
+  either way, the bar's row is `letterbox`.
+
+### Why the two input-rule pairs gave the same numbers
+
+Arm A's crop space and frame space, and the `card` and `letterbox` rows of arms C and D, are bit-identical (vectors
+compared, maximum difference 0.0), not merely close; arm B's two rules differ (maximum vector difference 0.12). This is
+not a bug, it follows from the data: every DogFaceNet image is a square 224 by 224 face with no detector box (all 8,363
+rows of `crops.jsonl` have `box` null, kind `face`), so
+
+* PE crop space (letterbox to 336) and frame space (short edge to 336, centre square) both reduce to one bilinear
+  resize of a square image: the same pixels.
+* Arm C's letterbox to 224 of a 224 image is an identity (no padding, no resize), and its card rule (squash to 224,
+  bicubic) is also an identity: the same pixels.
+* Arm D's letterbox to 384 and its card rule (squash to 384, bilinear) are both one bilinear resize of a square image.
+* Arm B's card rule is short edge to 256 then a centre 224 crop, which cuts the border of a square image, while
+  letterbox is the identity: so B alone differs.
+
+The two rules separate only on a non-square crop (the whole-animal detector boxes), so this set cannot say which rule is
+better; the whole-animal sets will. No code path ignored a rule.
+
+### What waits on the missing sets
+
+| Registered clause | Needs | State |
+|---|---|---|
+| Dog bar: precision at least 0.95 at recall at least 0.70, at most 1 stranger per 100 crops, held-out whole-animal identities | Dogs-World sample (Kaggle, owner's login) | not run |
+| Cat bar, the same | Cat Individual Images (Kaggle, owner's login) | not run |
+| Arm C contaminated on the two whole-animal sets (it trained on them; the card lists no split) | the two sets and, to decide a species bar for arm C, a whole-animal set no arm trained on | not decidable yet; registered "stop and report" if none exists |
+| Detector crops, the `card` against `letterbox` rule on non-square crops, the 20 worst merges of a whole-animal set | the two sets | not run |
+
+Nothing here moves the bar. The best arm and its gap are named in the note once the whole-animal sets are scored.
 
 ## Reproduce
 

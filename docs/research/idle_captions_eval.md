@@ -3,6 +3,9 @@
 Registered 2026-11-29, before any scoring. Results below are pending the GPU run. Hardware of the code pass: CPU
 only, no GPU, no database, no model server.
 
+Status (2026-11-29): partial. The caption step ran for all three sources; the embed, load, rank, score and hold steps are
+pending a stack window. No decision yet.
+
 ## Question
 
 If a small local model writes one short caption per photo while the server is idle, and the search fuses a words
@@ -54,7 +57,52 @@ list over those captions with today's lists, does recall at 10 rise by enough to
 
 ## Results
 
-Pending the GPU run. Nothing below this line has been scored.
+Nothing has been scored: no recall, gain or cost number exists yet, and no decision is taken.
+
+### Progress (2026-11-29): the caption step
+
+The caption step ran for the three registered sources over the 3,319 present photos (the 281 missing photos have no
+caption and no query, as registered). Raw files, one record per photo: `artifacts_local/research/ch10_RQ6/captions_*.jsonl`
+(private; the captions are numbers only here and none is committed). Counts and lengths below come from those
+files (a caption is the cleaned first non-empty line of the reply, as `caption.py` writes it).
+
+| Source | Photos | With a caption | Failed or empty | Words per caption: median (5th to 95th percentile), min to max |
+|---|---|---|---|---|
+| Florence-2-base `<CAPTION>` | 3,319 | 3,319 (100 percent) | 0 | 10 (8 to 13), 4 to 22 |
+| Florence-2-base `<DETAILED_CAPTION>` | 3,319 | 3,319 (100 percent) | 0 | 37 (22 to 60), 8 to 97 |
+| catalogue row of rank 80 (served by `vlm`, prompt as registered) | 3,319 | 3,222 (97.1 percent) | 97 (2.9 percent), `empty reply` | 21 (2 to 23), 1 to 37 |
+
+The rank-80 row returned an empty reply on 102 photos in the first pass and again on 97 of those in the retry (5 were
+captioned the second time); the 97 are empty twice and have no caption. No request failed for another cause. The send
+step's seconds per photo are in the raw records but are not the registered cost measure (that is the quiet hold, pending).
+
+**The rank-80 captions are mostly not captions.** Of its 3,222 non-empty captions, 1,760 (54.6 percent) begin "This is
+a request" and restate the prompt (for example "This is a request to describe a photo in one short sentence (max 20
+words), identifying main objects, setting, and action."; one wording alone is 1,553 of them), 255 (7.9 percent) are the
+single line "Thinking Process:", and 6 more restate the request ("The user wants ..."): 2,021 of 3,222 (62.7 percent) say
+nothing about the photo. Only the remaining 1,201 are descriptions (for example "This is an image of a large evergreen
+tree against a clear blue sky."). The raw replies were not kept beyond the first line, so the cause is not verified:
+the pattern matches a model that starts with its reasoning, cut at the 64-token limit, with the answer never reached.
+Scoring this source as it stands would measure a reasoning preamble, not a caption, so before the arms are scored
+the caption step for this source needs a look at the server's thinking and reasoning-parser settings and a rerun;
+the two Florence sources look sound (10 and 37 words, one line).
+
+### Deviation (2026-11-29): the registration does not say how a failed or empty caption is treated
+
+The registration says a missing photo gets "no caption and no query" but is silent about a photo whose caption step
+failed. Recorded before any scoring: **an empty or failed reply is scored as a missing caption.** The photo stays in
+every denominator (all queries, all 3,319 photos), shape 1 holds no caption-list entry for it, and shape 2 indexes it
+with its baseline text alone. `load_captions` already drops an error or empty record, which gives
+shape 1. The code does not yet give shape 2: `words_sql` joins the caption table with an inner join for the two
+shape-2 lists, so a photo with no caption would drop out of those lists altogether and lose its baseline words too.
+The scoring step must use a left join before the load, or the 97 photos would bias shape 2 down. No code is changed in
+this commit. The bar and the gain are not moved by this.
+
+### Pending (needs a stack window)
+
+Vectors per encoder, the load into the research database, ranking, the scores and the gains for each (source, shape)
+pair and encoder, the baseline ingest ("meaning list only" if it is not done), and the quiet hold (photos per second,
+GPU hours per 100,000 photos, memory). The decision is taken after those.
 
 ## Reproduce (the commands the coordinator runs later)
 

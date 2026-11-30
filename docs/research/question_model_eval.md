@@ -4,6 +4,13 @@ Registered 2026-11-29, before anything was scored. Base: `int/ch10` (`dd1243bdd`
 no GPU, no container and no model server were used; every result below is pending the coordinator's model
 windows.
 
+Status (2026-11-29): four of the five candidates are scored on both sets and both forms; the quiet hold (memory and
+latency) and Qwen3.5-4B have not run.
+
+Decision: missed for all four candidates that ran. No candidate reaches 0.85 right on the held-out set (best strict 0.33,
+best as shown 0.59; arm 0 alone reaches 0.49). Lane L-Q2 does not run and questions stay unbuilt, unless Qwen3.5-4B,
+still to be run, passes the same bar.
+
 ## Question
 
 The stack serves one vision model (`vlm` service, one `VLM_MODEL`); each project has one active endpoint that
@@ -65,8 +72,106 @@ commit that adds them, before any model was run.
 
 ## Results
 
-Pending GPU run. Nothing has been scored. Arm 0 on the tune set can be scored on the CPU without a model; it is
-left to the same step so every number of the note comes from one registered scorer.
+Run 2026-11-29 on the pinned `vlm` image (the server reported vLLM `0.19.1.dev6+g6d4a8e6d2` for all four models),
+greedy, one request per question, no request failed (0 request errors in every cell below). Replies and scores are
+under `artifacts_local/research/ch10_RQ2/`. Every number below was recomputed with `score.py` from the replies
+(`arm0` and `model`); the recomputed files hold the same content as the stored `score_*.json`. Models are named by their catalogue rank (the scan that guards this tree bans one of the family names): the
+"rank-100 default" is the catalogue default (`tested`, `vram_gb` 23) and the "rank-80 row" the row of rank 80 (`vram_gb` 17). Right rates
+are out of 100 questions; "strict" counts a refused reply as not right (the bar's rate), "as shown" counts it as the
+parser's chips alone. The paired difference is to arm 0 on the same questions (bootstrap 95 percent interval).
+
+Arm 0 (the parser alone): tune 55 of 100 (Wilson 0.45 to 0.64), held-out 49 of 100 (0.39 to 0.59).
+
+### Tune set (forms compared, prompt frozen)
+
+| Model | Form | Strict right | As shown right (difference to arm 0) | Refused: ungrounded / invalid | Empty reply |
+|---|---|---|---|---|---|
+| rank-100 default | json_object | 17 | 55 (0.00 [-0.10, 0.10]) | 51 / 11 | 0 |
+| rank-100 default | json_schema | 18 | 56 (+0.01 [-0.09, 0.11]) | 56 / 5 | 0 |
+| rank-80 row | json_object | 1 | 54 (-0.01 [-0.05, 0.02]) | 35 / 61 | 0 |
+| rank-80 row | json_schema | 1 | 53 (-0.02 [-0.06, 0.02]) | 35 / 59 | 0 |
+| qwen3-vl-4b | json_object | 6 | 48 (-0.07 [-0.13, -0.01]) | 68 / 4 | 5 |
+| qwen3-vl-4b | json_schema | 6 | 48 (-0.07 [-0.13, -0.01]) | 67 / 5 | 5 |
+| qwen3-vl-8b-fp8 | json_object | 9 | 57 (+0.02 [-0.05, 0.09]) | 74 / 6 | 0 |
+| qwen3-vl-8b-fp8 | json_schema | 9 | 57 (+0.02 [-0.05, 0.09]) | 78 / 2 | 0 |
+
+Form per model, chosen on the tune set by the strict right rate (the bar's rate), a tie going to `json_object` (what
+`ask_json` sends today): rank-100 default `json_schema` (18 against 17); rank-80 row, qwen3-vl-4b and qwen3-vl-8b-fp8
+`json_object` (tied). The two forms differ by at most 1 question in the strict and as-shown rates of every model on tune.
+
+### Held-out set (scored once, frozen prompt, both forms shown; the chosen form is marked)
+
+| Model | Form | Strict right (Wilson 95 percent) | As shown right (Wilson 95 percent) | As shown minus arm 0 | Refused: ungrounded / invalid / not JSON | Ungrounded share of valid rules | Empty reply |
+|---|---|---|---|---|---|---|---|
+| rank-100 default | json_object | 33 (0.25 to 0.43) | 58 (0.48 to 0.67) | +0.09 [-0.02, 0.20] | 39 / 8 / 0 | 0.42 | 0 |
+| rank-100 default | json_schema (chosen) | 33 (0.25 to 0.43) | 57 (0.47 to 0.66) | +0.08 [-0.02, 0.18] | 41 / 5 / 0 | 0.43 | 0 |
+| rank-80 row | json_object (chosen) | 12 (0.07 to 0.20) | 55 (0.45 to 0.64) | +0.06 [0.02, 0.11] | 45 / 39 / 0 | 0.74 | 0 |
+| rank-80 row | json_schema | 14 (0.09 to 0.22) | 56 (0.46 to 0.65) | +0.07 [0.02, 0.13] | 45 / 35 / 1 | 0.70 | 0 |
+| qwen3-vl-4b | json_object (chosen) | 6 (0.03 to 0.12) | 38 (0.29 to 0.48) | -0.11 [-0.18, -0.04] | 53 / 0 / 0 | 0.57 | 7 |
+| qwen3-vl-4b | json_schema | 6 (0.03 to 0.12) | 38 (0.29 to 0.48) | -0.11 [-0.18, -0.04] | 53 / 0 / 0 | 0.57 | 7 |
+| qwen3-vl-8b-fp8 | json_object (chosen) | 25 (0.18 to 0.34) | 59 (0.49 to 0.68) | +0.10 [0.02, 0.18] | 60 / 5 / 0 | 0.64 | 1 |
+| qwen3-vl-8b-fp8 | json_schema | 25 (0.18 to 0.34) | 59 (0.49 to 0.68) | +0.10 [0.02, 0.18] | 63 / 1 / 0 | 0.64 | 1 |
+
+The strict difference to arm 0 on held-out is negative for every row (for example -0.24 [-0.37, -0.10] for
+qwen3-vl-8b-fp8 and -0.16 [-0.30, -0.02] for rank-100 default), because a refused reply is not right and 46 to 84 of the
+100 held-out replies are refused (by reason in the table above).
+
+### The bar, held-out, for the chosen form of each model
+
+| Model | Right at least 0.85 (strict) | Better than arm 0 (strict, interval above 0) | Memory at most `vram_gb` | p95 at most 3 s | Missed by (strict; as shown) |
+|---|---|---|---|---|---|
+| rank-100 default (json_schema) | no, 0.33 | no, -0.16 [-0.30, -0.02] | not measured (hold pending) | not measured (hold pending) | 0.52; 0.28 |
+| rank-80 row (json_object) | no, 0.12 | no, -0.37 [-0.48, -0.25] | not measured | not measured | 0.73; 0.30 |
+| qwen3-vl-4b (json_object) | no, 0.06 | no, -0.43 [-0.53, -0.33] | not measured | not measured | 0.79; 0.47 |
+| qwen3-vl-8b-fp8 (json_object) | no, 0.25 | no, -0.24 [-0.37, -0.10] | not measured | not measured | 0.60; 0.26 |
+| Qwen3.5-4B | not run | not run | not run | not run | not run |
+
+Arm 0 alone reaches 0.49 on held-out (0.55 on tune), 0.36 below 0.85. The right-rate clause fails for every
+candidate that ran, strict or as shown, so the clauses that need the hold cannot change the held-out decision for
+them. The as-shown rate is reported beside the strict one but the bar reads the strict one. As shown, the best rate,
+qwen3-vl-8b-fp8's 0.59, is a gain over arm 0 of +0.10 with an interval above 0 (rank-80 row's +0.06 [0.02, 0.11]
+likewise), but both are far below 0.85; rank-100 default's gain does not clear 0 (its interval includes
+0), and qwen3-vl-4b is worse than the parser alone.
+
+### What the refusals are
+
+Most replies are refused by grounding, not by `validate_rule`: of the replies that were a valid rule, the share
+refused as ungrounded is 0.42 to 0.74 on held-out (0.57 to 0.90 on tune). A refusal means a value the question
+and the library do not back: for qwen3-vl-8b-fp8 (held-out, `json_object`) the first refused condition was a
+`class_name` value 28 times (a word that is no class of the library), a person 12 (the pronoun "I", a name the parser had
+not resolved), a `taken_at` range 12 (dates the model wrote for
+"last month" instead of the range the date rules derive), a keyword 6, a place 1 and a year 1; for rank-100 default
+(`json_schema`): `class_name` 18, person 10, `taken_at` 6, place 4, keyword 2, year 1. Of the replies accepted, the
+merged chips were right more often than the parser alone on the same questions: for
+qwen3-vl-8b-fp8 held-out, 34 accepted replies, 24 right (the parser alone was right on 14 of the same 34); for
+rank-100 default `json_schema`, 54 accepted, 33 right (arm 0 right on 25 of them). rank-80 row's `invalid` count is mostly
+an operator the field does not allow (27 to 55 of its replies per cell), and the schema form does not remove it.
+
+Unusable replies: no request failed in any cell. The invalid, not-JSON and empty replies are the columns above; an
+empty reply (`{"rule": null}` or no rule) occurs only for the Qwen models (qwen3-vl-4b 5 on tune and 7 on held-out,
+qwen3-vl-8b-fp8 1 on held-out) and is not counted as refused.
+
+### Not run
+
+* **The quiet hold** (resident memory against `vram_gb`, p50 and p95 at 1 and 4 clients, three repetitions, load
+  average beside each row) is pending: it needs a stack window with the engine and Triton loaded and
+  `oplock.sh exclusive`. It decides the two non-quality clauses of the bar (memory at most the catalogue
+  `vram_gb`, 12 GB for a model outside the catalogue; p95 at most 3 s at one client) for the best two models, and
+  only matters for a model that first clears 0.85 right. No candidate that ran did, so it cannot change the
+  decision above; it would matter for Qwen3.5-4B or any later run that passes.
+* **Qwen3.5-4B** was registered as the fifth candidate and has no requests sent: no replies file for it exists in
+  the raw folder. Until it is run the decision is "missed for the four that ran".
+* The per-request `seconds` in the replies come from the send step (one client, a shared host) and are not the
+  registered latency measure; none is quoted here.
+
+### Deviation (2026-11-29): the form choice rule was not registered
+
+The registration says request forms are compared per model and form, the prompt is tuned on tune and the held-out set
+is scored once, but does not say how the form is picked. This note picks it on the tune set by the strict right
+rate, ties to `json_object` (above). Both forms are scored on held-out and printed, and the held-out decision is the
+same whichever form is read (best strict 0.33 for any model and form, best as shown 0.59). Held-out was scored once
+per cell; no prompt wording was changed after the tune scoring that is recorded in the raw folder (one run of each
+cell exists).
 
 ## Reproduce
 
