@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Registered 2026-11-29 before any score was read; code written, GPU run pending |
-| Decision | none yet (written after the results below, against the bar in section 1.5) |
+| Status | Registered 2026-11-29 before any score was read. Slide stopped by its stop rule (36 judged positives); whiteboard scored 2026-11-30 on both encoders after a fix to the probe's cut (Deviation, section 2.5) |
+| Decision | The bar is missed. **Whiteboard keeps its phrases on both encoders** (the probe keeps 3.3 percent of ordinary photos out on PE and 3.0 percent on MobileCLIP against the 1.0 percent bar). **Slide keeps its phrases** (stopped, not measured) |
 | Feeds | chapter 10 lane L-MF (the `whiteboard` and `slide` kinds) |
 | Code | `scripts/research/utility_probe/kinds_whiteboard_slide.py` (the data of the two kinds) on the shared `scripts/research/utility_probe/fit.py` of run RQ10; tests in `tests/research_scripts/test_utility_probe_kinds.py` |
 | Method note | [`screenshot_probe_eval.md`](screenshot_probe_eval.md) (run RQ10): the probe, the cut rule, the arms, the intervals are the same code, not a copy |
@@ -102,9 +102,100 @@ candidates (agreement 0.88, Cohen's kappa 0.80); a stronger reader (Sonnet) sett
 whiteboard or slide; the 134 "contains" against "neither" disagreements stay unsettled and are left out of the rows.
 Settled verdicts: whiteboard 386, slide 36, contains 962, neither 364.
 
-**Slide: stopped by the registered stop rule** (36 judged positives, fewer than 100); no GPU step runs for slide and
-the shipped slide phrases stay as they are. **Whiteboard: proceeds** (386 judged positives, 193 per half); the
-vectors step on GPU 0 or 2 under `oplock.sh shared`, then the fit (CPU), are pending the GPU window.
+**Slide: stopped by the registered stop rule** (36 judged positives, fewer than 100); no GPU step ran for slide and
+the shipped slide phrases stay as they are. No LPM slide frames exist (RQ0 refused the set), so there are no
+numbers-only results either. **Whiteboard: scored** (386 judged positives, 193 per half).
 
 Raw judge files, settlements and merged verdicts: `artifacts_local/research/ch10_judges/rq8/`; rows:
-`artifacts_local/research/ch10_RQ8/rows_{whiteboard,slide}.json` (`rows --kind slide` exits 3 with the STOP line).
+`artifacts_local/research/ch10_RQ8/rows_{whiteboard,slide}.json` (`rows --kind slide` exits 3 with the STOP line);
+vectors, probe weights and `fit_whiteboard/report_whiteboard.json` in the same folder (private).
+
+### 2.1 Whiteboard: what was scored
+
+4,712 rows: 386 positives; negatives are 962 `contains`, 364 `neither` and 3,000 COCO photos. Halves of 2,356: tune
+193 positives, held-out 193 positives and 2,163 negatives (481 `contains`, 182 `neither`, 1,500 COCO). Split seed
+20261129. The fit ran on the CPU in 33 seconds (`nice -n 10`). The probe is fitted on
+the tune half only and the cut chosen for recall 0.95 on its out-of-fold scores, as registered.
+
+The probe's size and `C` (cross-validated on the tune half):
+
+| Encoder | Weights | `C` | Cut (decision value) |
+|---|---:|---:|---:|
+| pe_core_l14_336@1 | 1,024 | 100 (the top of the grid) | -2.011 |
+| mobileclip2_s2@2 | 512 | 31.6 | -0.765 |
+
+The PE `C` sits at the grid's top edge: a larger `C` was not tried (the grid is registered).
+
+### 2.2 Whiteboard: held-out results
+
+Recall on the 193 held-out whiteboards, and the share kept out of the 2,163 held-out ordinary photos (all negatives,
+including `contains`) and of the 481 `contains` photos alone. Wilson 95% intervals in brackets.
+
+| Encoder | Arm | Cut | Recall | Ordinary kept out (bar at most 1.0%) | `contains` kept out |
+|---|---|---:|---|---|---|
+| PE | today (shipped keep-out) | 0.1374 | 0.995 (192/193) [0.971, 0.999] | 8.9% (192/2163) [7.7, 10.1] | 32.2% (155/481) [28.2, 36.5] |
+| PE | phrases, cut fitted on tune | 0.1560 | 0.979 (189/193) [0.948, 0.992] | 5.7% (124/2163) [4.8, 6.8] | 21.6% (104/481) [18.2, 25.5] |
+| PE | **probe** | -2.011 | 0.969 (187/193) [0.934, 0.986] | **3.3%** (71/2163) [2.6, 4.1] | 8.3% (40/481) [6.2, 11.1] |
+| MobileCLIP | today | none shipped | not run | not run | not run |
+| MobileCLIP | phrases, cut fitted on tune | 0.2405 | 0.990 (191/193) [0.963, 0.997] | 6.7% (144/2163) [5.7, 7.8] | 27.9% (134/481) [24.0, 32.0] |
+| MobileCLIP | **probe** | -0.765 | 0.974 (188/193) [0.941, 0.989] | **3.0%** (65/2163) [2.4, 3.8] | 9.8% (47/481) [7.4, 12.8] |
+
+The phrase arm on MobileCLIP uses a cut fitted here on the tune half: RQ7's Part P cut does not exist yet. The extra
+phrase arm of the shared script equals `phrases` (the card names none), so it is not shown.
+
+### 2.3 Whiteboard: the probe against the phrases at the same cost
+
+The phrases are cut at the highest recall whose tune-half keep-out does not exceed the probe's; the held-out
+recalls are then compared by a paired bootstrap over the 193 positives (10,000 resamples).
+
+| Encoder | Phrases at matched cost: cut | Phrases recall | Probe recall | Difference (probe minus phrases) | Interval |
+|---|---:|---|---|---:|---|
+| PE | 0.1718 | 0.938 (181/193) | 0.969 (187/193) | +0.031 | [-0.0001, +0.067] |
+| MobileCLIP | 0.2758 | 0.922 (178/193) | 0.974 (188/193) | +0.052 | [+0.010, +0.093] |
+
+At matched cost the phrases keep out 3.5% (PE) and 3.3% (MobileCLIP) of ordinary photos and 13.5% and 14.1% of the
+`contains` photos, against the probe's 8.3% and 9.8% of `contains` photos.
+
+### 2.4 Decision
+
+Against section 1.5, per kind and encoder:
+
+| Kind | Encoder | Recall at least 0.95 | At most 1.0% ordinary kept out | Better recall than the phrases at the same cost | Result |
+|---|---|---|---|---|---|
+| whiteboard | pe_core_l14_336@1 | yes (0.969) | **no (3.3%)** | yes on the point estimate (+0.031; the interval reaches zero) | missed: keeps its phrases |
+| whiteboard | mobileclip2_s2@2 | yes (0.974) | **no (3.0%)** | yes (+0.052, interval above zero) | missed: keeps its phrases |
+| slide | both | not measured | not measured | not measured | stopped (36 positives): keeps its phrases |
+
+What the numbers say, without moving the bar: on both encoders the probe cuts the ordinary-photo keep-out roughly in
+half against the phrases cut for recall 0.95 on the tune half (5.7 to 3.3 on PE, 6.7 to 3.0 on MobileCLIP) and cuts the `contains`
+share by about a factor of two to three, but it stays three times above the 1.0 percent bar. The recall of any arm at 1.0 percent keep-out was not
+measured; this run does not show whether recall 0.95 and keep-out 1.0 percent can both be
+met by any arm on this data.
+
+### 2.5 Deviation (30 Nov 2026): the first PE probe cut was null, a code defect
+
+The first fit left the PE probe arm without a cut, so it had no numbers. Cause: `fit.py` took the cut from
+`utility_rule.fit_recall_threshold`, which returns `None` for a cut at or under its cosine floor (`UNSERVED`, -2.0).
+The probe's out-of-fold scores are decision values, not cosines, and the PE 95 percent recall cut is -2.011, just
+under that floor. The data was not the cause. Fix: `fit_recall_threshold` takes a keyword `floor` (default unchanged
+for cosines; `None` for decision values), which the probe path passes, with a test where the cut lies under -2.0. The
+MobileCLIP arm and every phrase arm were unchanged by the fix. The first PE probe cut and any numbers from that run
+are void and are not reported. The same fit was also given the `contains`-only keep-out that section 1.4 registers
+(it was missing from the first report), with a test.
+
+**Run RQ10.** It was stopped by its stop rule before any vector was computed, so no RQ10 number depended on the null
+cut.
+
+### 2.6 Reproduce
+
+The rows come from the settled judge verdicts (`kinds_whiteboard_slide.py rows`, written when the judges finished);
+the vectors are computed by the shared `fit.py vectors` and `phrases` commands on the GPU. The fit (CPU):
+
+```bash
+python -I scripts/research/utility_probe/kinds_whiteboard_slide.py fit --kind whiteboard \
+  --rows $R/rows_whiteboard.json --vectors-dir $R/vectors_whiteboard --out-dir $R/fit_whiteboard
+```
+
+`R` is `artifacts_local/research/ch10_RQ8`. The driver adds `--min-positives 50` itself. Exact pins are in
+`scripts/research/utility_probe/requirements.txt`. Tests: `tests/research_scripts/test_utility_probe.py`,
+`tests/research_scripts/test_utility_probe_kinds.py`, `tests/scripts/test_utility_rule.py`.
