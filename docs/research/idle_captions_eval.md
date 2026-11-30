@@ -111,6 +111,12 @@ registered prompt text is otherwise unchanged, and the raw reply is stored in ea
 JSON object with a non-empty string `caption` is an `unusable reply` error row, asked again on the next run. Florence
 is unchanged. The scoring rule for a failed caption (Deviation of 29 Nov) holds.
 
+### Progress (2026-11-30): the E2B captions after the JSON rerun
+
+The E2B caption file written after the JSON change has 3,319 rows, one per present photo. A read-only check found 0
+error rows, 0 empty captions and 0 captions that start with planning text. The median caption is 15 words (range 8
+to 25). The two void runs (thinking on, and the preamble rerun) stay kept aside as named files and are not scored.
+
 ### Pending (needs a stack window)
 
 Vectors per encoder, the load into the research database, ranking, the scores and the gains for each (source, shape)
