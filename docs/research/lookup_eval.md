@@ -1,6 +1,6 @@
 # Run RQ12: which catalogue vision model answers "what is this?" best
 
-Registered 2026-11-29, before any scoring. Results below are pending the GPU run.
+Registered 2026-11-29, before any scoring. Scored 2026-11-29: the bar is missed by every model; no model is recommended.
 
 ## Question
 
@@ -50,5 +50,33 @@ the caveat sentence is "often wrong".
 
 ## Results
 
-Pending GPU run. To be filled: right and wrong-and-sure per model, set and form, with intervals; the reply length;
-the caveat sentence; the decision against the bar.
+Scored 2026-11-29 on the 300 held-out photos (150 plants, 75 landmarks, 75 birds), form `json_object` for every model
+(chosen on the tune photos; three of four models tied exactly on both forms and the tie kept `json_object`, the first
+form listed, which the registration did not say). Judges: two Haiku agents on 24 blind sheets (1,200 cases), 45
+disagreements (one a case a judge skipped) settled by a Sonnet reader. No reply was unusable; every reply was one
+JSON object with a name.
+
+| Model | Right (Wilson 95%) | Wrong and sure | Plants right | Landmarks right | Birds right |
+|---|---|---|---|---|---|
+| Google small model E2B | 0.09 (0.06 to 0.13) | 0.49 | 10 / 150 | 3 / 75 | 14 / 75 |
+| Google small model E4B | 0.10 (0.07 to 0.14) | 0.67 | 10 / 150 | 2 / 75 | 19 / 75 |
+| qwen3-vl-4b | 0.32 (0.27 to 0.37) | 0.63 | 46 / 150 | 4 / 75 | 45 / 75 |
+| qwen3-vl-8b-fp8 | 0.45 (0.39 to 0.51) | 0.45 | 77 / 150 | 9 / 75 | 49 / 75 |
+
+Reply length: a median of 3 to 4 words (name and scientific name), the 90th percentile 4 to 5; median request time
+0.4 to 0.7 s on one RTX A6000.
+
+**Decision against the bar: missed.** No model reaches 0.70 right, and every model is wrong and sure on 0.45 or more
+of the photos (bar: at most 0.10). No model is called recommended, and the caveat sentence is **"often wrong"**. The
+look-up lane ships for any model the person runs, with that caveat; the gate row "Look-up" checks the product against
+these numbers with a tolerance of 0.05.
+
+What the numbers say beyond the bar: the larger Qwen model is the most often right and the least often wrong and sure;
+landmarks are the weak set for every model (at most 9 of 75); the models rarely say "not sure" when they are wrong, so
+the `sure` flag does not separate right from wrong answers.
+
+**Sensitivity.** The settler counted "Golden Gate Bridge" right for the label "San Francisco Bay" (the bridge as a
+part of the same site); 10 settled cases turn on that reading. Counted wrong, any model loses at most 10 of 300 (0.03),
+which does not change the decision.
+
+Raw replies, sheets, judge files and the merge: `artifacts_local/research/ch10_RQ12/` (private, never tracked).
