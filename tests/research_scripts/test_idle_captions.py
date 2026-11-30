@@ -210,10 +210,19 @@ def test_search_config_defaults_to_the_products() -> None:
 def test_load_sql_builds_the_three_word_shapes() -> None:
     sql = score.words_sql('simple', ['s1'])
     assert "setweight(p.base, 'A')" in sql
-    assert "setweight(c.tsv, 'D')" in sql
+    assert "setweight(COALESCE(c.tsv, ''::tsvector), 'D')" in sql
     assert "'caps:s1'" in sql
     assert "'doc_low:s1'" in sql
     assert "'doc_equal:s1'" in sql
+
+
+def test_shape_two_keeps_a_photo_without_a_caption_on_its_baseline_text() -> None:
+    """A failed caption is a missing caption (RQ6 note, Deviation of 29 Nov): the photo stays in the shape-2 lists
+    with its baseline text alone, so the caption join is a left join and a missing vector is empty, not NULL."""
+    sql = score.words_sql('simple', ['s1'])
+    assert "LEFT JOIN rq6.caption c ON c.idx = p.idx AND c.source = 's1'" in sql
+    assert "p.base || COALESCE(c.tsv, ''::tsvector)" in sql
+    assert sql.count('LEFT JOIN') == 2  # doc_low and doc_equal; caps lists only captioned photos
 
 
 # ---- captions: the writer ---------------------------------------------------------------------------------------

@@ -317,14 +317,15 @@ def copy_sql(
 
 
 _BASE_SELECT = "SELECT 'base', p.idx, p.base FROM rq6.photo p"
-_JOIN_CAPTION = "JOIN rq6.caption c ON c.idx = p.idx AND c.source = '@S@'"
+# Left join: a photo whose caption failed keeps its baseline text in shape 2 (a missing caption, not a dropped photo).
+_JOIN_CAPTION = "LEFT JOIN rq6.caption c ON c.idx = p.idx AND c.source = '@S@'"
 _SOURCE_SELECTS = (
     "SELECT 'caps:@S@', c.idx, c.tsv FROM rq6.caption c WHERE c.source = '@S@'",
     (
-        "SELECT 'doc_low:@S@', p.idx, setweight(p.base, 'A') || setweight(c.tsv, 'D') "
+        "SELECT 'doc_low:@S@', p.idx, setweight(p.base, 'A') || setweight(COALESCE(c.tsv, ''::tsvector), 'D') "
         'FROM rq6.photo p @JOIN@'
     ),
-    "SELECT 'doc_equal:@S@', p.idx, p.base || c.tsv FROM rq6.photo p @JOIN@",
+    "SELECT 'doc_equal:@S@', p.idx, p.base || COALESCE(c.tsv, ''::tsvector) FROM rq6.photo p @JOIN@",
 )
 _WORDS_INSERT = (
     'INSERT INTO rq6.words (arm, idx, tsv)\n@PARTS@;\n'
