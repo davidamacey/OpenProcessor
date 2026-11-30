@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -100,6 +101,14 @@ class FakeApi(ev.HttpApi):
             return {'status': 'completed'}
         if path == '/crops':
             return {'crops': [self._crop(t) for t in self.truth], 'next_cursor': None}
+        if path == '/images':
+            return {
+                'items': [
+                    {'image_id': f'i-{t.id}', 'file_name': posixpath.basename(t.file_name)}
+                    for t in self.truth
+                ],
+                'next_cursor': None,
+            }
         raise AssertionError(f'unexpected route GET {path}')
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -154,6 +163,7 @@ class FakeApi(ev.HttpApi):
         box = [round(v, 4) for v in t.box]
         return {
             'crop_id': f'c-{t.id}',
+            'image_id': f'i-{t.id}',
             'region_boxes': [{'box_id': 'b1', 'bbox_norm': box, 'text': text}],
         }
 
@@ -206,10 +216,42 @@ def test_class_name_comes_from_the_profile_file(tmp_path: Path) -> None:
 
 def test_match_is_unique_and_tolerant(data: Path) -> None:
     truth = ev.load_truth(data)
-    crop = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.1005, 0.1, 0.4, 0.4]}]}
-    assert ev.match_crops([crop], truth) == {'us/p0': ('c', 'b')}
-    far = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.5, 0.5, 0.9, 0.9]}]}
-    assert ev.match_crops([far], truth) == {}
+    names = {'i': 'p0.jpg'}
+    crop = {
+        'crop_id': 'c',
+        'image_id': 'i',
+        'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.1005, 0.1, 0.4, 0.4]}],
+    }
+    assert ev.match_crops([crop], truth, names) == {'us/p0': ('c', 'b')}
+    far = {**crop, 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.5, 0.5, 0.9, 0.9]}]}
+    assert ev.match_crops([far], truth, names) == {}
+
+
+def _truth(row_id: str, file_name: str, box: tuple[float, float, float, float]) -> ev.Truth:
+    return ev.Truth(row_id, 'us', 'AB12CD', box, f'us/{file_name}', 200, 100, (20, 10, 60, 30))
+
+
+def test_a_box_matches_only_the_truth_of_its_own_picture() -> None:
+    # two frames of one plate: nearly the same box, so a box-only match hits both rows
+    truth = [
+        _truth('us/a', 'a.jpg', (0.1, 0.1, 0.4, 0.4)),
+        _truth('us/b', 'b.jpg', (0.1002, 0.1, 0.4, 0.4)),
+    ]
+    names = {'i-a': 'a.jpg', 'i-b': 'b.jpg'}
+    crops = [
+        {
+            'crop_id': f'c-{k}',
+            'image_id': f'i-{k}',
+            'region_boxes': [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.4, 0.4]}],
+        }
+        for k in 'ab'
+    ]
+    assert ev.match_crops(crops, truth, names) == {
+        'us/a': ('c-a', 'b1'),
+        'us/b': ('c-b', 'b1'),
+    }
+    # a picture the image list does not name matches nothing
+    assert ev.match_crops(crops, truth, {'i-a': 'a.jpg'}) == {'us/a': ('c-a', 'b1')}
 
 
 def test_exact_rows_use_score_wilson(data: Path) -> None:
