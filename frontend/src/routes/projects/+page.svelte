@@ -26,7 +26,7 @@
    *
    * State and writes live in `projectsAdminController.svelte.ts`.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import CloneSettingsDialog from '$components/projects/CloneSettingsDialog.svelte';
@@ -57,6 +57,23 @@
   // create dialog on that kind.
   const askedKind = createKindOf(page.url.searchParams);
   let createOpen = $state(askedKind !== null);
+
+  /** The dialog was opened by arriving here, so its opener (the switch radio that was pressed on
+   *  the screen left behind) is gone and focus would fall to the page. APG modal dialog: focus goes
+   *  back to the invoker, or a logical place when it no longer exists: the switch's radio for the
+   *  kind that was asked for, which is on every screen. */
+  function closeCreate(): void {
+    createOpen = false;
+    if (askedKind === null) return;
+    void tick().then(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      document
+        .querySelector<HTMLElement>(
+          `[data-testid="space-switch"] [role="radio"][data-value="${askedKind}"]`,
+        )
+        ?.focus();
+    });
+  }
   let editing = $state<ProjectSummary | null>(null);
   let cloning = $state<ProjectSummary | null>(null);
   let deleting = $state<ProjectSummary | null>(null);
@@ -421,7 +438,7 @@
   open={createOpen}
   {admin}
   initialKind={askedKind ?? 'workspace'}
-  onclose={() => (createOpen = false)}
+  onclose={closeCreate}
 />
 <EditProjectDialog project={editing} {admin} onclose={() => (editing = null)} />
 <CloneSettingsDialog project={cloning} {admin} onclose={() => (cloning = null)} />
