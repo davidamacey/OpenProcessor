@@ -155,6 +155,17 @@ def test_keep_out_limit_ignores_photos_outside_the_half() -> None:
     assert ur.fit_recall_threshold(scores, {'p1', 'n1'}, {'p1', 'p2'}, 1.0) == pytest.approx(0.30)
 
 
+def test_keep_out_limit_without_a_floor_accepts_scores_below_the_cosine_floor() -> None:
+    scores = {'p1': -3.0, 'p2': -5.0, 'n1': -9.0}
+    ids = set(scores)
+    assert (
+        ur.fit_recall_threshold(scores, ids, {'p1', 'p2'}, 1.0) is None
+    )  # cosine default unchanged
+    assert ur.fit_recall_threshold(scores, ids, {'p1', 'p2'}, 1.0, floor=None) == pytest.approx(
+        -5.0
+    )
+
+
 def test_keep_out_limit_is_none_when_the_target_needs_a_photo_below_the_search_floor() -> None:
     # p3 is not served (below the search floor): its score is unknown, so no served cosine holds 3 of 3
     scores = {'p1': 0.30, 'p2': 0.20, 'n1': 0.25}

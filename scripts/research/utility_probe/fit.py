@@ -354,11 +354,14 @@ def assemble_screenshot(
 def cut_for_recall(
     scores: np.ndarray, truth: np.ndarray, target: float = RECALL_TARGET
 ) -> float | None:
-    """The highest cut whose hits hold ``target`` of the positives (the repo's rule, ``utility_rule``)."""
+    """The highest cut whose hits hold ``target`` of the positives (the repo's rule, ``utility_rule``).
+
+    No floor: the probe's scores are decision values, which the cosine floor of ``utility_rule`` would refuse.
+    """
     ids = [str(i) for i in range(len(scores))]
     by_id = {i: float(s) for i, s in zip(ids, scores, strict=True)}
     positives = {i for i, t in zip(ids, truth, strict=True) if t}
-    return utility_rule.fit_recall_threshold(by_id, ids, positives, target)
+    return utility_rule.fit_recall_threshold(by_id, ids, positives, target, floor=None)
 
 
 def cut_for_cost(scores: np.ndarray, truth: np.ndarray, max_share: float) -> float:

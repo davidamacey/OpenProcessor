@@ -119,6 +119,19 @@ def test_cut_for_recall_095_on_a_hand_made_score_list():
     assert (scores[truth] >= cut).mean() == pytest.approx(0.95)
 
 
+def test_cut_for_recall_on_logit_scores_below_the_cosine_floor_is_that_cut():
+    # probe decision values are logits, not cosines: a 95% recall cut under -2.0 is a real cut, not "unserved"
+    pos = np.linspace(-6.0, 4.0, 20)
+    neg = np.linspace(-9.0, -3.0, 10)
+    scores = np.concatenate([pos, neg])
+    truth = np.concatenate([np.ones(20, bool), np.zeros(10, bool)])
+    cut = fit.cut_for_recall(scores, truth, 0.95)
+    assert cut is not None
+    assert cut == pytest.approx(np.sort(pos)[1])
+    assert cut < -2.0
+    assert (scores[truth] >= cut).mean() == pytest.approx(0.95)
+
+
 def test_cut_for_recall_without_positives_is_none():
     assert fit.cut_for_recall(np.array([0.1, 0.2]), np.array([False, False]), 0.95) is None
 
