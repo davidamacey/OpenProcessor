@@ -395,8 +395,14 @@
       onretry={() => void load(memoryId)}
     />
   {:else if memory && served && draft}
-    <div class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <div class="md:sticky md:top-16">
+    <!-- The editor's rows need about 400 px (a number, a thumbnail, a caption and three buttons),
+         which the narrower column has only from xl up; until then the editor sits under the preview. -->
+    <div
+      class="grid items-start gap-6 {editing
+        ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'
+        : 'md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}"
+    >
+      <div class={editing ? 'xl:sticky xl:top-16' : 'md:sticky md:top-16'}>
         <MemoryPlayer
           timeline={draft}
           previewUrls={served.preview_urls}
