@@ -151,6 +151,7 @@ async def test_the_request_holds_one_picture_and_the_fixed_question_only(
         'http://10.1.2.3:8000/v1',
         'http://8.8.8.8:8000/v1',
         'http://vlm.example.com:8000/v1',
+        'http://nas:8000/v1',
     ],
 )
 async def test_another_machine_gets_no_picture_and_the_route_answers_409(
@@ -160,6 +161,7 @@ async def test_another_machine_gets_no_picture_and_the_route_answers_409(
     started: list[dict[str, Any]],
 ) -> None:
     dns['vlm.example.com'] = ['93.184.216.34']
+    dns['nas'] = ['192.168.1.20']
     endpoint = Endpoint(url)
     _use(monkeypatch, endpoint)
 

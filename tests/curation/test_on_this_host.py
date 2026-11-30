@@ -27,6 +27,8 @@ def _here(url: str) -> bool:
     'url',
     [
         'http://vlm:8000/v1',
+        'http://vlm:4612/v1',
+        'http://openprocessor-vlm-1:8000/v1',
         'http://host.docker.internal:8000/v1',
         'http://172.17.0.1:8000/v1',
         'http://127.0.0.1:8000/v1',
@@ -38,6 +40,7 @@ def _here(url: str) -> bool:
 )
 def test_the_host_the_stack_and_loopback_are_this_host(url: str, dns: dict[str, list[str]]) -> None:
     dns['vlm'] = ['172.20.0.9']
+    dns['openprocessor-vlm-1'] = ['172.20.0.9']
     dns['localhost'] = ['127.0.0.1']
     assert _here(url) is True
 
@@ -56,6 +59,18 @@ def test_the_host_the_stack_and_loopback_are_this_host(url: str, dns: dict[str, 
     ],
 )
 def test_another_machine_is_not_this_host(url: str, dns: dict[str, list[str]]) -> None:
+    assert _here(url) is False
+
+
+@pytest.mark.parametrize('name', ['nas', 'mac-studio', 'api', 'openprocessor-other-1', 'vlm2'])
+def test_a_bare_name_that_is_not_the_stacks_model_service_is_not_this_host(
+    name: str, dns: dict[str, list[str]]
+) -> None:
+    """A LAN machine reached by a bare name (a search domain, mDNS) answers with a private address and no
+    dot, so its locality is ``compose``; it is still another machine."""
+    dns[name] = ['192.168.1.20']
+    url = f'http://{name}:8000/v1'
+    assert compute_locality(url) == 'compose'
     assert _here(url) is False
 
 
