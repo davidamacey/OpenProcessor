@@ -81,11 +81,11 @@ a request" and restate the prompt (for example "This is a request to describe a 
 words), identifying main objects, setting, and action."; one wording alone is 1,553 of them), 255 (7.9 percent) are the
 single line "Thinking Process:", and 6 more restate the request ("The user wants ..."): 2,021 of 3,222 (62.7 percent) say
 nothing about the photo. Only the remaining 1,201 are descriptions (for example "This is an image of a large evergreen
-tree against a clear blue sky."). The raw replies were not kept beyond the first line, so the cause is not verified:
-the pattern matches a model that starts with its reasoning, cut at the 64-token limit, with the answer never reached.
-Scoring this source as it stands would measure a reasoning preamble, not a caption, so before the arms are scored
-the caption step for this source needs a look at the server's thinking and reasoning-parser settings and a rerun;
-the two Florence sources look sound (10 and 37 words, one line).
+tree against a clear blue sky."). The raw replies were not kept beyond the first line, so the cause was not verified then; it is
+explained in the Deviation of 30 Nov below (the model's visible preamble, not its thinking, cut at the 64-token
+limit with the answer never reached). Scoring this source as it stands would measure a preamble, not a caption, so
+the caption step for this source is rerun as that Deviation says; the two Florence sources look sound (10 and 37
+words, one line).
 
 ### Deviation (2026-11-29): the registration does not say how a failed or empty caption is treated
 
@@ -97,6 +97,19 @@ shape 1. The code does not yet give shape 2: `words_sql` joins the caption table
 shape-2 lists, so a photo with no caption would drop out of those lists altogether and lose its baseline words too.
 The scoring step must use a left join before the load, or the 97 photos would bias shape 2 down. No code is changed in
 this commit. The bar and the gain are not moved by this.
+
+### Deviation (2026-11-30): the E2B row is asked for a JSON object
+
+Measured on 30 Nov against the served E2B row of the catalogue (vLLM, its catalogue chat template): for a free-text
+request the model plans out loud in the reply ("This is a request to describe a photo ...\n\n1. **Analyze the
+image:** ...") and reaches `max_tokens` before it answers, whatever `chat_template_kwargs.enable_thinking` says and
+with or without a system line. The script keeps the first line, so the stored caption was the preamble. With
+`response_format` `json_object` and the prompt ending `Reply with a JSON object {"caption": "..."}.` every reply was a
+clean one-key object of 21 to 27 tokens (5 of 5 photos). The E2B caption files of 29 and 30 Nov are therefore void and
+are kept aside, not scored. The request now adds that JSON suffix and `json_object`, the form RQ12 measured; the
+registered prompt text is otherwise unchanged, and the raw reply is stored in each row (`raw`). A reply that is not one
+JSON object with a non-empty string `caption` is an `unusable reply` error row, asked again on the next run. Florence
+is unchanged. The scoring rule for a failed caption (Deviation of 29 Nov) holds.
 
 ### Pending (needs a stack window)
 
