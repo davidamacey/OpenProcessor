@@ -31914,6 +31914,66 @@
         "title": "LogTailResponse",
         "type": "object"
       },
+      "LookUpAnswer": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/{image_id}/lookup/{job_id}``: model text shown once, never stored.",
+        "examples": [
+          {
+            "answer": "A red fox standing in a field of dry grass.",
+            "caveat": "A model wrote this from the picture; it can be wrong. It is not saved.",
+            "model_label": "Qwen3-VL 4B",
+            "state": "done"
+          }
+        ],
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "caveat": {
+            "description": "A served sentence shown with the answer.",
+            "title": "Caveat",
+            "type": "string"
+          },
+          "model_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Label"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "answer",
+          "caveat",
+          "model_label"
+        ],
+        "title": "LookUpAnswer",
+        "type": "object"
+      },
       "LoopAudit": {
         "additionalProperties": false,
         "description": "A second model re-checks a sample of the labels the loop propagated.",
@@ -97142,6 +97202,121 @@
           }
         },
         "summary": "Get Member File",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/lookup": {
+      "post": {
+        "description": "Ask the vision model of this computer what the main plant, animal or landmark of the photo is: the job\n`library_lookup`, one picture and one fixed question, answered in a few seconds and never stored. 404\nfor a photo the person cannot see (unknown, trashed or under a hide rule); 409 `vlm_not_configured`\nwith no active model and 409 `vlm_external_not_acknowledged` when the active model does not run on\nthis computer (no picture is sent, the `message` is a served sentence); 409 `job_busy` with the\n`active_job_id` of the look-up already running for this photo.",
+        "operationId": "start_photo_lookup_curation_projects__project__library_photos__image_id__lookup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Photo Lookup",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/lookup/{job_id}": {
+      "get": {
+        "description": "The state of a look-up and, when `done`, its `answer` (at most 400 characters; \"not sure\" when the\nmodel was not) with the served `caveat` and the name of the model that wrote it. The answer is kept for\nan hour at most; after that the state is `failed`. 404 for a job that is not a look-up of this photo.",
+        "operationId": "get_photo_lookup_curation_projects__project__library_photos__image_id__lookup__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookUpAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Lookup",
         "tags": [
           "Curation",
           "Library"

@@ -16,8 +16,9 @@ from fastapi import Depends, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
-from src.schemas.curation.library_understand import UnderstandQuery, Understood
-from src.services.library import understand
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_understand import LookUpAnswer, UnderstandQuery, Understood
+from src.services.library import lookup, understand
 from src.services.library.scope import require_library
 
 
@@ -38,6 +39,35 @@ async def get_library_understand(
     `pick` chooses an alternative. The photos are `GET .../library/search` with the served filter and
     words."""
     return await understand.understand(session, current_project_id(), q)
+
+
+@router.post(
+    '/library/photos/{image_id}/lookup',
+    response_model=JobRefWire,
+    tags=['Library'],
+    dependencies=_LIBRARY,
+)
+async def start_photo_lookup(image_id: str, session: DbSessionDep) -> JobRefWire:
+    """Ask the vision model of this computer what the main plant, animal or landmark of the photo is: the job
+    `library_lookup`, one picture and one fixed question, answered in a few seconds and never stored. 404
+    for a photo the person cannot see (unknown, trashed or under a hide rule); 409 `vlm_not_configured`
+    with no active model and 409 `vlm_external_not_acknowledged` when the active model does not run on
+    this computer (no picture is sent, the `message` is a served sentence); 409 `job_busy` with the
+    `active_job_id` of the look-up already running for this photo."""
+    return await lookup.start_lookup(session, current_project_id(), image_id)
+
+
+@router.get(
+    '/library/photos/{image_id}/lookup/{job_id}',
+    response_model=LookUpAnswer,
+    tags=['Library'],
+    dependencies=_LIBRARY,
+)
+async def get_photo_lookup(image_id: str, job_id: str, session: DbSessionDep) -> LookUpAnswer:
+    """The state of a look-up and, when `done`, its `answer` (at most 400 characters; "not sure" when the
+    model was not) with the served `caveat` and the name of the model that wrote it. The answer is kept for
+    an hour at most; after that the state is `failed`. 404 for a job that is not a look-up of this photo."""
+    return await lookup.lookup_answer(session, current_project_id(), image_id, job_id)
 
 
 __all__ = ['router']

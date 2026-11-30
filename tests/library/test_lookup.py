@@ -494,3 +494,21 @@ async def test_lookup_available_is_false_with_no_endpoint_or_no_project(
 
     monkeypatch.setattr(settings, 'active_labeler', none)
     assert await settings.lookup_available() is False
+
+
+def test_the_two_routes_are_registered_beside_the_photo_routes() -> None:
+    from src.routers.curation import library_understand
+    from src.schemas.curation.config_common import JobRefWire
+    from src.schemas.curation.library_understand import LookUpAnswer
+
+    found = {
+        (method, getattr(route, 'path', '')): route
+        for route in library_understand.router.routes
+        for method in getattr(route, 'methods', ())
+    }
+    start = found[('POST', '/library/photos/{image_id}/lookup')]
+    read = found[('GET', '/library/photos/{image_id}/lookup/{job_id}')]
+    assert start.response_model is JobRefWire  # type: ignore[attr-defined]
+    assert read.response_model is LookUpAnswer  # type: ignore[attr-defined]
+    assert start.endpoint.__name__ == 'start_photo_lookup'  # type: ignore[attr-defined]
+    assert read.endpoint.__name__ == 'get_photo_lookup'  # type: ignore[attr-defined]
