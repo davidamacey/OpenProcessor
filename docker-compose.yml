@@ -872,6 +872,10 @@ services:
       - ALL
     restart: unless-stopped
     command: celery -A src.tasks.app worker -Q interactive --concurrency=${OP_INTERACTIVE_CONCURRENCY:-2} --max-tasks-per-child=200 --hostname interactive@%h -E
+    # Matches api's extra_hosts: the "What is this?" look-up reaches a model run on the Docker host
+    # (http://host.docker.internal:PORT/v1).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env

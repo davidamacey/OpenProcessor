@@ -742,6 +742,24 @@
       "task_name": "op.library_metadata.keyword_import"
     },
     {
+      "auto_resume": false,
+      "exclusive_group": "library_lookup",
+      "exclusive_scope": "image_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 150,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 60,
+      "name": "library_lookup",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "interactive",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 120,
+      "task_name": "op.library_lookup.run"
+    },
+    {
       "auto_resume": true,
       "exclusive_group": "library_meanings",
       "exclusive_scope": "",

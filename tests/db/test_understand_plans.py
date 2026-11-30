@@ -12,7 +12,7 @@ import re
 import pytest
 from _app_plan import app_explain, as_app
 
-from src.db.repos import library_vocabulary_reads as vocabulary
+from src.db.repos import jobs_reaper, library_vocabulary_reads as vocabulary
 
 
 pytestmark = pytest.mark.db
@@ -41,13 +41,6 @@ NAMES = ['anna', 'person 7', 'summer in rome', 'beach', 'town 12', 'region 3', '
 def _psycopg(statement: str) -> str:
     """A repository statement (``:name`` binds) in the form the plan connection takes (``%(name)s``)."""
     return re.sub(r'(?<![:\[]):([a-z_]+)\b', r'%(\1)s', statement)
-
-
-# the statement as L-J2 runs it (clear_short_lived_results), deployment-wide
-CLEAR_RESULTS = (
-    'SELECT id FROM jobs WHERE kind = ANY(%(kinds)s) AND status = ANY(%(terminal)s) '
-    "AND finished_at < now() - interval '7 days' AND result IS NOT NULL"
-)
 
 
 @pytest.fixture(scope='module')
@@ -299,8 +292,16 @@ def test_h1_the_home_latitude_is_read_by_the_towns_key(seeded_conn) -> None:
 
 
 def test_j2_the_clear_of_short_lived_results_reads_the_result_age_index(seeded_conn) -> None:
+    """The statement of ``clear_short_lived_results`` as the reaper runs it (deployment scope, no project)."""
+    import datetime as dt
+
     conn, _ = seeded_conn
-    params = {'kinds': ['kind-1', 'kind-2'], 'terminal': ['completed', 'failed']}
-    found = _plan(conn, CLEAR_RESULTS, params, None)
+    params = {
+        'kinds': ['kind-1', 'kind-2'],
+        'terminal': ['completed', 'failed'],
+        'age': dt.timedelta(hours=1),
+        'batch': jobs_reaper.BATCH,
+    }
+    found = _plan(conn, _psycopg(jobs_reaper.CLEAR_SHORT_LIVED_RESULTS.text), params, None)
     assert 'ix_jobs_result_age' in found, found
     assert 'Seq Scan on jobs' not in found, found

@@ -292,6 +292,26 @@ def delete_old_terminal_jobs(
     return _count(session.execute(delete(Job).where(Job.id.in_(ids))))
 
 
+CLEAR_SHORT_LIVED_RESULTS = text(
+    'UPDATE jobs SET result = NULL WHERE id IN (SELECT id FROM jobs WHERE kind = ANY(:kinds) '
+    'AND status = ANY(:terminal) AND finished_at < now() - :age AND result IS NOT NULL '
+    'LIMIT :batch FOR UPDATE SKIP LOCKED)'
+)
+
+
+def clear_short_lived_results(
+    session: Session, kinds: Sequence[str], max_age: timedelta, batch: int = BATCH
+) -> int:
+    """Set ``result`` to NULL on up to ``batch`` terminal jobs of ``kinds`` that finished more than
+    ``max_age`` ago (``ix_jobs_result_age``: kind, finished_at, where the result is not null). The row stays."""
+    return _count(
+        session.execute(
+            CLEAR_SHORT_LIVED_RESULTS,
+            {'kinds': list(kinds), 'terminal': sorted(js.TERMINAL), 'age': max_age, 'batch': batch},
+        )
+    )
+
+
 def delete_stale_workers(session: Session, max_age: timedelta) -> int:
     """``worker_capabilities`` not seen for ``max_age``."""
     return _count(

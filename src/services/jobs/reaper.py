@@ -14,7 +14,7 @@ a     lease expired: ``running -> interrupted`` (``cancelling -> cancelled``), a
 b     interrupted and ``auto_resume``: requeue (a savepoint per row) or ``failed`` exhausted
 c     ``queued`` with no recent dispatch and no marker: send the message again (not a held queue's)
 d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``; not a held queue's)
-f     retention
+f     retention (and the result of a short-lived kind, e.g. a look-up answer, cleared after an hour)
 g     expired stream-worker claims
 h     a system pause (project, VLM, held queue) whose cause is gone: requeue
 ====  =========================================================================================
@@ -264,6 +264,12 @@ class Reaper:
         deleted['events'] = self._delete_events()
         deleted['jobs'] = self._in_tx(
             'f old jobs', lambda s: q.delete_old_terminal_jobs(s, retention.TERMINAL_JOBS_MAX_AGE)
+        )
+        deleted['results_cleared'] = self._in_tx(
+            'f short-lived results',
+            lambda s: q.clear_short_lived_results(
+                s, retention.SHORT_RESULT_KINDS, retention.SHORT_RESULT_MAX_AGE
+            ),
         )
         deleted['worker_capabilities'] = self._in_tx(
             'f stale workers',

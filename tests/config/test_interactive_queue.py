@@ -22,8 +22,10 @@ def test_the_job_kind_and_the_route_name_the_same_queue() -> None:
 
 
 def test_the_interactive_queue_has_a_core_consumer_and_only_label_ops() -> None:
+    # label operations and, from chapter 10, the "What is this?" look-up: what a person waits on
     assert QUEUE_PROFILE[TaskQueues.INTERACTIVE] == 'core'
     assert sorted(t for t, q in ROUTES.items() if q == TaskQueues.INTERACTIVE) == [
         'op.jobs_a.label_op',
         'op.jobs_a.label_undo',
+        'op.library_lookup.run',
     ]

@@ -139,7 +139,7 @@ def writes(monkeypatch: pytest.MonkeyPatch):
     async def clear_descriptions(session: object, project: object) -> None:
         log.append(('clear', project))
 
-    async def wire(session: object, values: object) -> object:
+    async def wire(session: object, values: object, **_served: object) -> object:
         return values
 
     monkeypatch.setattr(settings, 'project_tx', project_tx)

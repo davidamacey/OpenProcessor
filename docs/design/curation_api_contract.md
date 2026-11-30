@@ -2991,6 +2991,14 @@ typed words as a `text` item, each with the filter to apply; people are a slot o
 `alternatives`), the leftover `words`, the merged `filter` (person, class and keyword are all-of; place and camera any-of;
 a date or an album one value; rule chips ANDed), `unsure` and a served `note`. Rules and reads only: no model, no job. The
 photos are `GET {L}/search` with the served `filter` and `words`. See [Search in a sentence](../CURATION.md#search-in-a-sentence).
+`POST {L}/photos/{image_id}/lookup` starts the job `library_lookup` (queue `interactive`, `max_queue_wait_s` 60, soft 120 s, hard
+150 s, one active look-up per `image_id`) and answers a `JobRefWire`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers
+`LookUpAnswer` (`state`, `answer` of at most 400 characters or null, a served `caveat`, `model_label`). The picture goes only to
+an endpoint on this host (`on_this_host`: locality `compose` or `host`, or a loopback literal): otherwise `409
+vlm_external_not_acknowledged` with a served `message`, and `LibrarySettings.lookup_available` is false; `409 vlm_not_configured`
+with no active endpoint; `404` for a photo that is unknown, trashed or under a hide rule; `409 job_busy` with `active_job_id`
+for a second press. The answer is the job's `result`, cleared by the reaper after an hour (`retention.SHORT_RESULT_KINDS`), and is
+in no claim, search copy, sidecar, event payload, exception message or log line. See [What is this?](../CURATION.md#what-is-this).
 
 ### Library map (lane L-A6)
 
