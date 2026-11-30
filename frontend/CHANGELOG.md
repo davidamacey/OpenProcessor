@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the Projects page opens its create dialog from the space switch link (`/projects?create=<kind>`), closing it with Escape puts focus on "New project" instead of dropping it to the page; the page has no top bar to return to.
 - Closing the create-project dialog that the Library | Workspace switch opens (when there is no project of that kind yet) puts focus on that kind's switch radio instead of dropping it to the page.
 - The memory editor no longer squeezes its photo rows: below 1280 px it sits under the preview, and a photo's caption wraps to two lines (full text as tooltip) instead of being cut to a few letters.
 - The audit collectors (`controls.json`, `presses.json`, `words.json`) write their file after every view state, replaced in one step, so a run that times out keeps the states it finished (a 4 hour press run lost 464 clean states). With `--jobs N` each worker keeps `<name>.share-<first view>.json` until the run is whole.
