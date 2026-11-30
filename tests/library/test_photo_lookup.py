@@ -9,6 +9,7 @@ look-up and the reaper's clear of the result.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import types
 import uuid
@@ -17,6 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 
 import src.services.labeling.vlm_url_policy as policy
 from src.core.exceptions import RequestRejectedError
@@ -140,6 +142,48 @@ async def test_the_request_holds_one_picture_and_the_fixed_question_only(
     assert user['content'][0]['text'] == LOOKUP_QUESTION
     assert user['content'][1]['image_url']['url'].endswith(base64.b64encode(JPEG).decode())
     assert len(body['messages']) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('size', 'sent'), [((1600, 1200), (1024, 768)), ((900, 1200), (768, 1024))]
+)
+async def test_the_picture_sent_is_a_jpeg_of_at_most_1024_px_on_its_long_side(
+    size: tuple[int, int],
+    sent: tuple[int, int],
+    dns: dict[str, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The largest stored rendition (1600 px) is shrunk in memory to what the research measured."""
+    buf = io.BytesIO()
+    Image.new('RGB', size, (200, 80, 40)).save(buf, 'JPEG')
+    stored = buf.getvalue()
+    real_preview = lookup._preview_jpeg
+    dns['localhost'] = ['127.0.0.1']
+    endpoint = Endpoint('http://localhost:8000/v1')
+    _use(monkeypatch, endpoint)
+    job = _job(monkeypatch)
+
+    async def photo(*_a: Any) -> Any:
+        return types.SimpleNamespace()
+
+    async def key(*_a: Any) -> str:
+        return 'k'
+
+    monkeypatch.setattr(lookup, '_preview_jpeg', real_preview)
+    monkeypatch.setattr(lookup, 'find_photo', photo)
+    monkeypatch.setattr(lookup, 'derived_photo', lambda found: found)
+    monkeypatch.setattr(lookup, 'rendition_store_key', key)
+    monkeypatch.setattr(lookup, 'derived_bytes', lambda _key: stored)
+
+    await lookup.run_lookup_job(job)  # type: ignore[arg-type]
+
+    [body] = endpoint.seen
+    url = body['messages'][1]['content'][1]['image_url']['url']
+    assert url.startswith('data:image/jpeg;base64,')
+    with Image.open(io.BytesIO(base64.b64decode(url.split(',', 1)[1]))) as picture:
+        assert picture.format == 'JPEG'
+        assert picture.size == sent
 
 
 @pytest.mark.asyncio
