@@ -1,6 +1,6 @@
 # Sentence parser evaluation (chapter 10, run RQ1)
 
-Decision: arm A (rules plus dateparser beside them) meets the bar on the held-out set, 100 of 100 sentences fully right (Wilson 95 percent 0.963 to 1.0) and 0 sentences with a word in neither a chip nor the words; L-Q1 builds every kind of INTERFACE section 3 as the set brief states it, takes dateparser only through the confidence rule below (phrases our own rules do not cover; day, week, month or year span; no time of day), and the two cases below (5-word names, product tie order) are its to settle; arm B is pending.
+Decision: arm A (rules plus dateparser beside them) meets the bar on the held-out set, 100 of 100 sentences fully right (Wilson 95 percent 0.963 to 1.0) and 0 sentences with a word in neither a chip nor the words; L-Q1 builds every kind of INTERFACE section 3 as the set brief states it, takes dateparser only through the confidence rule below (phrases our own rules do not cover; day, week, month or year span; no time of day), and the two cases below (5-word names, product tie order) are its to settle. Arm B (the catalogue default model on the product's rule path) is reference only and reads 2 of 100 fully right on the held-out set against arm A's 100 of 100, so a model adds nothing to the sentence parser and the question of widening lane L-Q2 to sentences is not raised.
 
 Registered 2026-11-29, before anything was scored. Base commit: `ee4f5e7c9` (int/ch10). Hardware: CPU only, no GPU,
 no database, no container.
@@ -117,10 +117,58 @@ vendor behaviour measured here, not a general claim.
 
 ### Arm B (the model)
 
-Pending. It is scored when RQ2's model server is up, with the `rule_system` path of
-`src/services/library/memories/from_prompt.py` on the same two sentence sets; this run did not start a model
-server. Without it the note cannot say what a model adds; arm A already meets the bar, so the question of widening
-lane L-Q2 to sentences is not raised by this run.
+Run 2026-11-29 in RQ2's model window, as the "Arm B of run RQ1" section of
+[question_model_eval.md](question_model_eval.md) registers it: the `rule_system` path of
+`src/services/library/memories/from_prompt.py` with the catalogue default (rank 100), the sentence as typed (no
+placeholder, no person or place field), `response_format: json_object`, greedy, 100 requests per set, no request
+failed. The reply is read as the product reads it (`validate_rule`, no grounding), a refused or empty reply shows no
+chip, and the model's chips stand alone (not merged with the parser). Scored with
+`score.py sentences` in RQ1's terms; recomputed here from the stored requests and replies (same content as the
+stored `score_*_sentences_*.json`). Arm B is reference only: the registration gives it no bar. Raw outputs:
+`artifacts_local/research/ch10_RQ2/` (`replies_*_sentences_*.jsonl`, `score_*_sentences_*.json`).
+
+| Set | Arm | Fully right | Wilson 95 percent | Refused (invalid) | Empty | Accepted replies that grounding would refuse | Sentences with a silent drop |
+|---|---|---|---|---|---|---|---|
+| tune | A (rules + dateparser, kind order) | 100 of 100 | 0.963 to 1.0 | not applicable | not applicable | not applicable | 0 |
+| tune | B (the model) | 5 of 100 | 0.022 to 0.112 | 0 | 0 | 36 | not defined for a model |
+| held-out | A | 100 of 100 | 0.963 to 1.0 | not applicable | not applicable | not applicable | 0 |
+| held-out | B | 2 of 100 | 0.006 to 0.070 | 2 | 0 | 30 | not defined for a model |
+
+Per kind, arm B on the held-out set (expected chips, chips found, true positives, precision, recall; arm A is 1.0 and
+1.0 for every kind, above):
+
+| Kind | Expected | Found | True positives | Precision | Recall |
+|---|---|---|---|---|---|
+| date | 41 | 34 | 18 | 0.53 | 0.44 |
+| class | 18 | 17 | 3 | 0.18 | 0.17 |
+| keyword | 12 | 9 | 1 | 0.11 | 0.08 |
+| `rule` any | 2 | 18 | 0 | 0.00 | 0.00 |
+| `rule` none | 3 | 1 | 0 | 0.00 | 0.00 |
+| `rule` all (no expected chip of this kind) | 0 | 3 | 0 | 0.00 | not defined |
+| `text` (no expected chip of this kind) | 0 | 145 | 0 | 0.00 | not defined |
+| person, place, album, camera make, camera model, meaning, `person_any` | 33, 37, 6, 16, 9, 17, 2 | 0 | 0 | not defined | 0.00 |
+
+On the tune set the same pattern: date precision 0.49 and recall 0.44 (22 of 50), class 0.17 and 0.28 (5 of 18),
+keyword 0.33 and 0.18 (3 of 17), `rule` any 0.27 and 0.57 (4 of 7), `text` 141 chips found and none expected, and
+recall 0 for the seven kinds the product's fields cannot express.
+
+What it shows:
+
+* The model can only write the fields the product's rule has (class, keyword, date, text), so every person, place,
+  album, camera and meaning in the sentence is lost by construction (recall 0, as the registration says). That alone
+  caps the fully-right rate far below arm A's.
+* It writes a `text` condition for the words it cannot place: 66 of the 100 held-out sentences (68 on tune) carry
+  at least one, 145 chips in all. The expected parses have no `text` kind, so each counts as an invented chip. Counted
+  only as information, not as a registered number: if the `text` chips were ignored, 8 of 100 held-out sentences (7
+  on tune) would be fully right, which does not change the reading.
+* Dates are the one kind it gets about half right (recall 0.44 on both sets); its class and keyword choices are mostly
+  not the vocabulary's (precision 0.11 to 0.33).
+* 30 of the held-out and 36 of the tune accepted replies hold a value that RQ2's grounding would refuse.
+* The 2 held-out refusals are `validate_rule` errors on a value (sentences H020 and H091).
+
+Reading against arm A: arm A meets the bar and arm B does not come near it (2 of 100 against 100 of 100), so a model
+on this path adds nothing to the sentence parser; RQ2's question path, where the parser first replaces names and places
+with placeholders, is a different method and is scored in [question_model_eval.md](question_model_eval.md).
 
 ### Question sets for RQ2
 
