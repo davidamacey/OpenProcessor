@@ -25,7 +25,7 @@ import os
 import statistics
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +51,8 @@ TIMING_REPEATS = 3
 CLIENT_TIMEOUT_S = 60.0
 CLIENT_RETRIES = 2
 REPLY_TOKENS = 128
+VLM_CONCURRENCY = 32  # vLLM batches continuously; KV cache use was 1% at 8 clients
+JSON_SUFFIX = ' Reply with a JSON object {"english": "..."}.'
 
 LANGUAGE_NAMES = {
     'ar': 'Arabic', 'bn': 'Bengali', 'cs': 'Czech', 'da': 'Danish', 'de': 'German', 'el': 'Greek',
@@ -85,30 +87,37 @@ def length_batches(texts: Sequence[str], size: int) -> list[list[int]]:
 
 
 def vlm_request(model: str, lang: str, text: str) -> dict[str, Any]:
-    """Arguments of ``client.chat.completions.create``: text only, greedy, thinking off, bounded."""
+    """Arguments of ``client.chat.completions.create``: text only, greedy, thinking off, bounded, JSON object reply.
+
+    In free text the served model plans out loud and never reaches the translation (30 Nov, RQ4 note, Deviation);
+    ``json_object`` (https://docs.vllm.ai/en/latest/features/structured_outputs.html) is the form RQ12 measured.
+    """
     name = LANGUAGE_NAMES[lang]
     return {
         'model': model,
         'messages': [
             {
                 'role': 'system',
-                'content': f"Translate the user's {name} text to English. Reply with the English translation only.",
+                'content': f"Translate the user's {name} text to English. Reply with the English translation only."
+                + JSON_SUFFIX,
             },
             {'role': 'user', 'content': text},
         ],
         'temperature': 0,
         'max_tokens': REPLY_TOKENS,
+        'response_format': {'type': 'json_object'},
         'extra_body': {'chat_template_kwargs': {'enable_thinking': False}},
     }
 
 
-def clean_reply(text: str | None) -> str:
-    """The first non-empty line of a reply, without wrapping quotes."""
-    for raw in (text or '').strip().splitlines():
-        line = raw.strip().strip('"“”').strip()
-        if line:
-            return line
-    return ''
+def parse_reply(text: str | None) -> str:
+    """The ``english`` of a reply that is one JSON object with a non-empty string ``english``, else empty."""
+    try:
+        obj = json.loads(text or '')
+    except ValueError:
+        return ''
+    value = obj.get('english') if isinstance(obj, dict) else None
+    return ' '.join(value.split()) if isinstance(value, str) else ''
 
 
 def catalogue_row(path: Path, row_id: str) -> dict[str, str]:
@@ -203,11 +212,43 @@ def vlm_translate(
     def one(row: dict[str, Any]) -> tuple[str, float]:
         start = time.perf_counter()
         resp = client.chat.completions.create(**vlm_request(model, row['lang'], row['text']))
-        return clean_reply(resp.choices[0].message.content), time.perf_counter() - start
+        return parse_reply(resp.choices[0].message.content), time.perf_counter() - start
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         results = list(pool.map(one, rows))
     return [r[0] for r in results], [r[1] for r in results]
+
+
+def vlm_translate_resumable(
+    client: Any, model: str, rows: list[dict[str, Any]], concurrency: int, partial: Path
+) -> None:
+    """Set ``row['text']`` on every row; a row already in ``partial`` is not sent again.
+
+    One JSON line (key, text, raw reply) is appended per finished row, so a timeout loses nothing.
+    """
+    done = {r['key']: r['text'] for r in vectors.read_jsonl(partial)} if partial.is_file() else {}
+    todo = [r for r in rows if r['key'] not in done]
+    for r in rows:
+        if r['key'] in done:
+            r['text'] = done[r['key']]
+    partial.parent.mkdir(parents=True, exist_ok=True)
+
+    def one(row: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        resp = client.chat.completions.create(**vlm_request(model, row['lang'], row['source']))
+        return row, resp.choices[0].message.content or ''
+
+    with (
+        ThreadPoolExecutor(max_workers=concurrency) as pool,
+        partial.open('a', encoding='utf-8') as f,
+    ):
+        for fut in as_completed([pool.submit(one, r) for r in todo]):
+            row, raw = fut.result()
+            row['text'] = parse_reply(raw)
+            f.write(
+                json.dumps({'key': row['key'], 'text': row['text'], 'raw': raw}, ensure_ascii=False)
+                + '\n'
+            )
+            f.flush()
 
 
 # ------------------------------------------------------------------ commands
@@ -256,21 +297,23 @@ def _cmd_queries(args: argparse.Namespace) -> int:
             'licence': row['licence'],
         }
         client = make_client(args.base_url)
-        for _ in range(TIMING_REPEATS):
-            _, lat = vlm_translate(
-                client, args.vlm_id, [{'lang': r['lang'], 'text': r['source']} for r in sample], 1
-            )
-            timing['repetitions'].append(timing_row(lat))
-        texts, _ = vlm_translate(
-            client,
-            args.vlm_id,
-            [{'lang': r['lang'], 'text': r['source']} for r in rows],
-            args.concurrency,
-        )
-        for r, t in zip(rows, texts, strict=True):
-            r['text'] = t
-        empty = sum(1 for r in rows if not r['text'])
-        timing['empty_replies'] = empty
+        tdir = out_dir / 'translations'
+        timing_path = tdir / f'timing_{args.translator}.json'
+        earlier = json.loads(timing_path.read_text()) if timing_path.is_file() else {}
+        if len(earlier.get('repetitions', [])) >= TIMING_REPEATS:
+            timing['repetitions'] = earlier['repetitions']
+        else:
+            for _ in range(TIMING_REPEATS):
+                _, lat = vlm_translate(
+                    client,
+                    args.vlm_id,
+                    [{'lang': r['lang'], 'text': r['source']} for r in sample],
+                    1,
+                )
+                timing['repetitions'].append(timing_row(lat))
+        partial = out_dir / 'texts' / f'A_{args.translator}.partial.jsonl'
+        vlm_translate_resumable(client, args.vlm_id, rows, args.concurrency, partial)
+        timing['empty_replies'] = sum(1 for r in rows if not r['text'])
     name = f'A_{args.translator}'
     vectors.write_jsonl(out_dir / 'texts' / f'{name}.jsonl', rows)
     tdir = out_dir / 'translations'
@@ -328,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out-dir', type=Path, default=None)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--batch', type=int, default=64)
-    p.add_argument('--concurrency', type=int, default=8)
+    p.add_argument('--concurrency', type=int, default=VLM_CONCURRENCY)
     p.add_argument('--limit', type=int, default=0, help='only the first N queries (a dry run)')
     p.set_defaults(fn=_cmd_queries)
     p = sub.add_parser(

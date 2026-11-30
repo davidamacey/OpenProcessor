@@ -342,11 +342,58 @@ def test_vlm_request_is_text_only_greedy_and_thinking_off() -> None:
     assert 'Spanish' in kwargs['messages'][0]['content']
     assert kwargs['messages'][1]['content'] == 'Un perro'
     assert all(isinstance(m['content'], str) for m in kwargs['messages'])
+    assert kwargs['response_format'] == {'type': 'json_object'}
+    assert kwargs['messages'][0]['content'].endswith(
+        ' Reply with a JSON object {"english": "..."}.'
+    )
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        '{"caption": "x"}',
+        'The user wants me to translate',
+        '',
+        None,
+        '{"english": ""}',
+        '{"english": 4}',
+        '[1]',
+    ],
+)
+def test_vlm_unusable_reply_is_empty(reply: str | None) -> None:
+    assert translate.parse_reply(reply) == ''
 
 
 def test_vlm_reply_is_trimmed_of_quotes_and_blank_lines() -> None:
-    assert translate.clean_reply('  "A dog on the beach."\n') == 'A dog on the beach.'
-    assert translate.clean_reply('A dog.\n\nNote: literal') == 'A dog.'
+    assert translate.parse_reply('{"english": " A dog on the beach. "}') == 'A dog on the beach.'
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **kw: object) -> object:
+        text = kw['messages'][1]['content']  # type: ignore[index]
+        self.sent.append(text)
+        msg = type('M', (), {'content': json.dumps({'english': f'en {text}'})})
+        return type('R', (), {'choices': [type('C', (), {'message': msg})]})
+
+
+def test_vlm_resume_does_not_send_rows_in_the_partial_file_again(tmp_path: Path) -> None:
+    rows = [{'key': f'k{i}', 'lang': 'es', 'source': f't{i}'} for i in range(4)]
+    partial = tmp_path / 'A_vlm.partial.jsonl'
+    partial.write_text(
+        json.dumps({'key': 'k0', 'text': 'kept 0', 'raw': 'r'}) + '\n'
+        + json.dumps({'key': 'k2', 'text': 'kept 2', 'raw': 'r'}) + '\n'
+    )  # fmt: skip
+    client = _Client()
+    translate.vlm_translate_resumable(client, 'm', rows, 2, partial)
+    assert sorted(client.sent) == ['t1', 't3']
+    assert [r['text'] for r in rows] == ['kept 0', 'en t1', 'kept 2', 'en t3']
+    saved = [json.loads(x)['key'] for x in partial.read_text().splitlines()]
+    assert sorted(saved) == ['k0', 'k1', 'k2', 'k3']
 
 
 def test_catalogue_row_is_read_at_run_time(tmp_path: Path) -> None:

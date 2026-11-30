@@ -248,9 +248,9 @@ def test_request_body_is_a_plain_text_caption_request() -> None:
     assert body['model'] == 'served'
     assert body['temperature'] == 0
     assert body['max_tokens'] == 64
-    assert 'response_format' not in body
+    assert body['response_format'] == {'type': 'json_object'}
     parts = body['messages'][-1]['content']
-    assert parts[0] == {'type': 'text', 'text': 'Say it.'}
+    assert parts[0] == {'type': 'text', 'text': 'Say it.' + caption.JSON_SUFFIX}
     assert parts[1]['image_url']['url'].startswith('data:image/jpeg;base64,')
     assert body['extra_body'] == {'chat_template_kwargs': {'enable_thinking': False}}
     assert 'extra_body' not in caption.build_body(b'x', 'm', 'p', 8, None)
@@ -260,6 +260,57 @@ def test_clean_caption_keeps_one_line() -> None:
     assert caption.clean_caption('\n  A dog   runs.  \nSecond line.') == 'A dog runs.'
     assert caption.clean_caption('"A dog."') == 'A dog.'
     assert caption.clean_caption('   ') == ''
+
+
+def test_json_suffix_names_the_key_and_the_prompt_is_unchanged() -> None:
+    assert caption.JSON_SUFFIX == ' Reply with a JSON object {"caption": "..."}.'
+    assert caption.PROMPT.endswith('what is happening.')
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        '{"other": "x"}',
+        'A dog runs.',
+        '',
+        '{"caption": ""}',
+        '{"caption": 3}',
+        '["a"]',
+        '{"caption": " "}',
+    ],
+)
+def test_json_caption_rejects_unusable_replies(reply: str) -> None:
+    with pytest.raises(caption.CaptionError, match='unusable reply'):
+        caption.parse_json_caption(reply)
+
+
+def test_json_caption_takes_the_caption_key() -> None:
+    assert caption.parse_json_caption('{"caption": " A dog  runs. "}') == 'A dog runs.'
+
+
+def test_json_writer_stores_the_raw_reply_and_marks_unusable_rows(tmp_path: Path) -> None:
+    replies = {'p0': '{"caption": "A dog."}', 'p1': 'This is a request to describe'}
+
+    def ask(photo: caption.Photo) -> str:
+        return replies[photo.image_id]
+
+    out = tmp_path / 'c.jsonl'
+    r = caption.write_captions(
+        _photos(2),
+        ask,
+        out,
+        source='s',
+        max_seconds=60,
+        parse=caption.parse_json_caption,
+        keep_raw=True,
+    )
+    assert (r.written, r.failed) == (1, 1)
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    assert rows[0]['caption'] == 'A dog.'
+    assert rows[0]['raw'] == replies['p0']
+    assert rows[1]['error'] == 'unusable reply'
+    assert rows[1]['raw'] == replies['p1']
+    assert caption.load_captions(out) == {'p0': 'A dog.'}
 
 
 class _Fake:

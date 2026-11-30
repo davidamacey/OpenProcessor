@@ -79,6 +79,19 @@ is 11.8 GB; the product checkpoints are for the GPU pass). Only the MADLAD token
 
 Pending GPU run. Nothing in this note was scored when it was registered.
 
+### Deviation (2026-11-30): the VLM translator is asked for a JSON object
+
+Measured on 30 Nov against the served E2B row of the catalogue (vLLM, its catalogue chat template): for a free-text
+translation request the model plans out loud in the reply ("The user wants me to translate the German sentence ...
+into English.\n\n1. **Analyze ...") and reaches `max_tokens` before it answers, whatever
+`chat_template_kwargs.enable_thinking` says and with or without a system line. The script keeps the first line, so
+the stored translation was the preamble; any E2B translation file written before this date is void and kept aside.
+The request now adds ` Reply with a JSON object {"english": "..."}.` to the system line and sends `response_format`
+`json_object`, the form RQ12 measured; the registered instruction is otherwise unchanged. The raw reply is kept in the
+partial file; a reply that is not one JSON object with a non-empty string `english` counts as an empty reply
+(`empty_replies`). The pass also writes each finished row at once and resumes after a timeout, and runs 32 requests at
+a time. MADLAD is unchanged.
+
 ## Reproduce
 
 Pins are in `scripts/research/multilingual/requirements.txt`; tests with

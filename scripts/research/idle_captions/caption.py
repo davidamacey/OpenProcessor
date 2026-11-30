@@ -13,7 +13,10 @@ caption); a key with a caption is skipped on a rerun, a key whose last record is
 three repetitions, the load average and the card memory beside each; it runs under ``oplock.sh exclusive``.
 ``--dry-run`` builds the photo list and the request bodies and calls no model (no ``openai`` import).
 
-Docs read: vLLM OpenAI-compatible server (https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html,
+The openai backend asks for a JSON object (``response_format`` ``json_object``, the prompt plus ``JSON_SUFFIX``): in
+free text the served model plans out loud in the reply and never reaches the caption (30 Nov, RQ6 note, Deviation).
+
+Docs read: vLLM structured outputs (https://docs.vllm.ai/en/latest/features/structured_outputs.html); vLLM OpenAI-compatible server (https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html,
 chat completions with ``image_url`` parts, ``chat_template_kwargs`` through ``extra_body``); openai-python README
 (client ``timeout``, ``max_retries``); Florence-2 model card https://huggingface.co/microsoft/Florence-2-base and the
 transformers page https://huggingface.co/docs/transformers/model_doc/florence2 (``Florence2ForConditionalGeneration``,
@@ -51,6 +54,7 @@ PROMPT = (
     'Describe this photo in one short sentence of at most 20 words. '
     'Name the main objects, the setting and what is happening.'
 )
+JSON_SUFFIX = ' Reply with a JSON object {"caption": "..."}.'
 MAX_TOKENS = 64
 REQUEST_TIMEOUT_S = 90.0
 MAX_RETRIES = 2
@@ -118,6 +122,19 @@ def clean_caption(text: str) -> str:
     return ''
 
 
+def parse_json_caption(text: str) -> str:
+    """The ``caption`` of a reply that is one JSON object with a non-empty string ``caption``."""
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        obj = None
+    value = obj.get('caption') if isinstance(obj, dict) else None
+    caption = ' '.join(value.split()) if isinstance(value, str) else ''
+    if not caption:
+        raise CaptionError('unusable reply')
+    return caption
+
+
 def build_body(
     jpeg: bytes, model: str, prompt: str, max_tokens: int, extra: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -128,13 +145,14 @@ def build_body(
             {
                 'role': 'user',
                 'content': [
-                    {'type': 'text', 'text': prompt},
+                    {'type': 'text', 'text': prompt + JSON_SUFFIX},
                     {'type': 'image_url', 'image_url': {'url': url}},
                 ],
             }
         ],
         'temperature': 0,
         'max_tokens': max_tokens,
+        'response_format': {'type': 'json_object'},
     }
     if extra:
         body['extra_body'] = {'chat_template_kwargs': extra}
@@ -174,9 +192,20 @@ def load_captions(path: Path) -> dict[str, str]:
 
 
 def write_captions(
-    photos: list[Photo], captioner: Captioner, out: Path, *, source: str, max_seconds: float
+    photos: list[Photo],
+    captioner: Captioner,
+    out: Path,
+    *,
+    source: str,
+    max_seconds: float,
+    parse: Callable[[str], str] = clean_caption,
+    keep_raw: bool = False,
 ) -> WriteResult:
-    """Caption every photo with no caption yet; append one record each; stop at ``max_seconds``."""
+    """Caption every photo with no caption yet; append one record each; stop at ``max_seconds``.
+
+    ``parse`` turns the reply into the caption (empty or a ``CaptionError`` makes an error row); ``keep_raw``
+    stores the reply text in the row so an unusable reply can be seen later.
+    """
     res = WriteResult()
     skip = done_keys(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -192,7 +221,10 @@ def write_captions(
             rec: dict[str, Any] = {'key': p.image_id, 'source': source}
             t0 = time.monotonic()
             try:
-                text = clean_caption(captioner(p))
+                reply = captioner(p)
+                if keep_raw:
+                    rec['raw'] = reply
+                text = parse(reply)
                 if not text:
                     raise CaptionError('empty reply')
                 rec['caption'] = text
@@ -382,7 +414,16 @@ def cmd_write(a: argparse.Namespace) -> int:
     failed = 0
     for source, captioner in _sources(a):
         out = a.out_dir / f'captions_{_slug(source)}.jsonl'
-        r = write_captions(photos, captioner, out, source=source, max_seconds=a.max_seconds)
+        json_reply = a.backend == 'openai'
+        r = write_captions(
+            photos,
+            captioner,
+            out,
+            source=source,
+            max_seconds=a.max_seconds,
+            parse=parse_json_caption if json_reply else clean_caption,
+            keep_raw=json_reply,
+        )
         print(
             f'{source}: wrote {r.written}, failed {r.failed}, already done {r.skipped}'
             f'{", stopped on the time bound" if r.stopped_on_time else ""}'
