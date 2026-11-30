@@ -512,3 +512,70 @@ def test_the_two_routes_are_registered_beside_the_photo_routes() -> None:
     assert read.response_model is LookUpAnswer  # type: ignore[attr-defined]
     assert start.endpoint.__name__ == 'start_photo_lookup'  # type: ignore[attr-defined]
     assert read.endpoint.__name__ == 'get_photo_lookup'  # type: ignore[attr-defined]
+
+
+# --- the result is kept an hour at most ------------------------------------------------------------------
+
+
+def test_the_short_lived_kinds_and_their_age() -> None:
+    import datetime as dt
+
+    from src.config import retention
+
+    assert retention.SHORT_RESULT_KINDS == ('library_lookup',)
+    assert dt.timedelta(hours=1) == retention.SHORT_RESULT_MAX_AGE
+
+
+def test_the_clear_binds_the_kinds_the_terminal_states_the_age_and_the_batch() -> None:
+    import datetime as dt
+
+    from src.db.repos import jobs_reaper
+
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    class Session:
+        def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+            seen.append((str(statement), params))
+            return types.SimpleNamespace(rowcount=3)
+
+    session: Any = Session()
+    cleared = jobs_reaper.clear_short_lived_results(
+        session, ('library_lookup',), dt.timedelta(hours=1), batch=50
+    )
+
+    assert cleared == 3
+    [(statement, params)] = seen
+    assert 'SET result = NULL' in statement
+    assert 'result IS NOT NULL' in statement
+    assert params == {
+        'kinds': ['library_lookup'],
+        'terminal': sorted(job_states.TERMINAL),
+        'age': dt.timedelta(hours=1),
+        'batch': 50,
+    }
+
+
+def test_rule_f_clears_the_short_lived_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.config import retention
+    from src.db.repos import events as events_repo, jobs_reaper
+    from src.services.jobs.reaper import Reaper, ReapReport
+
+    asked: list[tuple[Any, ...]] = []
+
+    def clear(_session: Any, kinds: Any, age: Any, **_k: Any) -> int:
+        asked.append((tuple(kinds), age))
+        return 2
+
+    monkeypatch.setattr(jobs_reaper, 'clear_short_lived_results', clear)
+    monkeypatch.setattr(jobs_reaper, 'delete_old_terminal_jobs', lambda *_a, **_k: 0)
+    monkeypatch.setattr(jobs_reaper, 'delete_stale_workers', lambda *_a, **_k: 0)
+    monkeypatch.setattr(jobs_reaper, 'delete_stale_gpu_devices', lambda *_a, **_k: 0)
+    monkeypatch.setattr(events_repo, 'delete_older_than', lambda *_a, **_k: 0)
+    reaper = Reaper()
+    monkeypatch.setattr(reaper, '_in_tx', lambda _reason, work: work(None))
+    report = ReapReport()
+
+    reaper.rule_f(report)
+
+    assert asked == [(retention.SHORT_RESULT_KINDS, retention.SHORT_RESULT_MAX_AGE)]
+    assert report.deleted['results_cleared'] == 2
