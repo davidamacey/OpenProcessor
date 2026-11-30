@@ -77,7 +77,91 @@ is 11.8 GB; the product checkpoints are for the GPU pass). Only the MADLAD token
 
 ## Results
 
-Pending GPU run. Nothing in this note was scored when it was registered.
+Scored 2026-11-30 on the 3,319 present photos, one caption per photo and language, 3,319 queries per language.
+Raw numbers: `tables.md` and `scores.json` in the RQ4 raw-output folder (`artifacts_local/research/ch10_RQ4/raw/`).
+Intervals below are the paired bootstrap 95 percent intervals of the registered header.
+
+**Verdict.** Arm A passes the bar on both encoders. The chosen arm is A for both, so lane L-ML goes ahead on arm A.
+Arm B misses the bar by a wide margin on both encoders. Arm C was measured only and is never adopted.
+
+### Today's English
+
+| Encoder | R@10 in English through today's tower |
+|---|---|
+| `pe_core_l14_336@1` | 0.892 (0.881-0.903) |
+| `mobileclip2_s2@2` | 0.891 (0.880-0.901) |
+
+English stays on today's tower in arm A, so the English bar (within 0.02 of today's tower) holds by construction.
+
+### Arm A, translate to English, then today's tower
+
+R@10 per language and its ratio to English (the bar is 0.80).
+
+| Encoder | Translator | es | fr | de | pt | zh |
+|---|---|---|---|---|---|---|
+| PE, R@10 | MADLAD-400 | 0.934 | 0.971 | 0.978 | 0.931 | 0.908 |
+| PE, ratio | MADLAD-400 | 1.046 | 1.088 | 1.096 | 1.044 | 1.017 |
+| PE, R@10 | Google small model E4B | 0.935 | 0.973 | 0.982 | 0.938 | 0.933 |
+| PE, ratio | Google small model E4B | 1.048 | 1.090 | 1.101 | 1.051 | 1.046 |
+| MobileCLIP, R@10 | MADLAD-400 | 0.936 | 0.969 | 0.975 | 0.928 | 0.907 |
+| MobileCLIP, ratio | MADLAD-400 | 1.051 | 1.088 | 1.094 | 1.042 | 1.018 |
+| MobileCLIP, R@10 | Google small model E4B | 0.937 | 0.969 | 0.977 | 0.932 | 0.931 |
+| MobileCLIP, ratio | Google small model E4B | 1.052 | 1.088 | 1.097 | 1.047 | 1.045 |
+
+Every ratio is at least 1.0. The lowest is zh with MADLAD: 1.017 (1.001-1.032) for PE and 1.018 (1.003-1.034) for
+MobileCLIP. Every language clears 0.80 on both translators and both encoders.
+
+Ratios above 1 are likely, not proven, due to how XM3600 was built. Native annotators wrote the captions in each
+language separately. They did not translate the English ones. A translated query can then describe the photo better
+than the English caption does. This run did not test that reason.
+
+The "Google small model E4B" row is the catalogue vision model used for text only, in JSON mode (see the Deviation
+below). It scores a little higher on zh (PE 0.933 against 0.908 with MADLAD; MobileCLIP 0.931 against 0.907). The
+other languages differ by at most 0.007 at R@10.
+
+#### Translator speed
+
+Seconds per query, 200 queries, 3 repetitions, with the load average at the time.
+
+| Translator | p50 (s) | p95 (s) | Load average (1 min) | Empty replies |
+|---|---|---|---|---|
+| MADLAD-400 3B MT | 1.41-1.55 | 2.60-3.11 | 14.6-21.3 | not applicable |
+| Google small model E4B, JSON mode | 0.36-0.37 | 0.65-0.72 | 14.3-17.7 | 0 |
+
+The host was busy in every repetition, so absolute times are upper bounds. The VLM translator is about four times
+faster at p50 on the same load.
+
+### Arm B, distilled query tower
+
+| Encoder | Parameters | Train seconds | Held-out MSE | R@10 ratios, es-zh | Student English R@10 ratio |
+|---|---|---|---|---|---|
+| `pe_core_l14_336@1` | 118,048,000 | 995.4 | 0.00039 | 0.031-0.040 | 0.043 |
+| `mobileclip2_s2@2` | 117,850,880 | 911.5 | 0.00051 | 0.326-0.364 | 0.359 |
+
+Both students trained 5 epochs on 100,000 pairs (5,000 held-out rows), batch 128, learning rate 5e-5, seed 4. The
+ratios are against today's English R@10. The student's own English R@10 is 0.039 for PE and 0.319 for MobileCLIP.
+That is far more than 0.05 below today's tower, so the stop rule (the training is wrong, not the method) applies too.
+
+Likely reason: undertraining. A zero vector scores 1/1024, about 0.00098, on PE's unit vectors and 1/512, about
+0.00195, on MobileCLIP's. The held-out MSE is 0.00039 for PE and 0.00051 for MobileCLIP. So the students explain
+about 60 percent (PE) and about 74 percent (MobileCLIP) of the teacher signal. That is not enough to rank 3,319
+photos. This is a reading of the numbers, not a tested cause.
+
+The header says the student is tuned only on the COCO held-out slice, never on XM3600. A retune of the student (more
+epochs, more pairs, another learning rate) is not part of this run. It is a follow-up idea, not a result.
+
+### Arm C, reference only
+
+SigLIP 2 and MetaCLIP 2 were scored on English and all 35 non-English languages. The full 36-language tables are in
+`tables.md`; they are not repeated here. Numbers only; neither is adopted. SigLIP 2 is weak in quz 0.109, mi 0.018,
+te 0.061, sw 0.177, bn 0.388, fil 0.419, hi 0.482 and, oddly, de 0.457 (R@10 ratio to its own English), and
+also th 0.687 and cs 0.712. MetaCLIP 2 has a weak tail too (quz 0.103, mi 0.021, sw 0.268,
+fil 0.495, te 0.568, hi 0.622) but is better on de (1.119).
+
+### What this means
+
+The bar holds for arm A on both encoders, so arm B is not needed. The deciding factor is cost: arm A needs a model
+call per query in a language other than English, and the VLM translator is the faster one at about 0.4 s p50.
 
 ### Deviation (2026-11-30): the VLM translator is asked for a JSON object
 
