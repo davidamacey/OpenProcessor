@@ -119,6 +119,19 @@ def test_cut_for_recall_095_on_a_hand_made_score_list():
     assert (scores[truth] >= cut).mean() == pytest.approx(0.95)
 
 
+def test_cut_for_recall_on_logit_scores_below_the_cosine_floor_is_that_cut():
+    # probe decision values are logits, not cosines: a 95% recall cut under -2.0 is a real cut, not "unserved"
+    pos = np.linspace(-6.0, 4.0, 20)
+    neg = np.linspace(-9.0, -3.0, 10)
+    scores = np.concatenate([pos, neg])
+    truth = np.concatenate([np.ones(20, bool), np.zeros(10, bool)])
+    cut = fit.cut_for_recall(scores, truth, 0.95)
+    assert cut is not None
+    assert cut == pytest.approx(np.sort(pos)[1])
+    assert cut < -2.0
+    assert (scores[truth] >= cut).mean() == pytest.approx(0.95)
+
+
 def test_cut_for_recall_without_positives_is_none():
     assert fit.cut_for_recall(np.array([0.1, 0.2]), np.array([False, False]), 0.95) is None
 
@@ -216,6 +229,32 @@ def test_paired_recall_difference_has_an_interval_that_excludes_zero_for_a_clear
     d = fit.paired_difference(a, b, seed=1)
     assert d['delta'] == pytest.approx(50 / 60)
     assert d['low95'] > 0
+
+
+def test_arm_block_reports_the_keep_out_of_the_hard_negatives_alone():
+    scores = np.array([0.9, 0.8, 0.7, 0.6, 0.2, 0.1])
+    truth = np.array([True, True, False, False, False, False])
+    hard = np.array([False, False, True, False, False, False])
+    block = fit.arm_block(scores, truth, 0.65, hard=hard)
+    assert block['false_keep_out']['k'] == 1  # one of four ordinary photos
+    assert block['hard_negative_keep_out']['k'] == 1
+    assert block['hard_negative_keep_out']['n'] == 1
+    assert 'hard_negative_keep_out' not in fit.arm_block(scores, truth, 0.65)
+
+
+def test_run_kind_reports_the_hard_negative_keep_out_on_the_held_out_half():
+    rows = [_row(f'p{i}', role='positive', positive_for=['screenshot']) for i in range(60)]
+    rows += [_row(f'h{i}', role='hard_negative') for i in range(20)]
+    rows += [_row(f'n{i}') for i in range(40)]
+    x, _ = _blobs(120, 5, shift=2.0)
+    vectors = {r.id: x[i] for i, r in enumerate(rows)}
+    phrases = {'shipped': x[:2], 'added': x[2:4]}
+    report = fit.run_kind(
+        rows, 'screenshot', vectors, phrases, shipped_cut=None, seed=2, min_positives=10
+    ).report
+    held = report['arms']['probe']['held']
+    assert held['hard_negative_keep_out']['n'] == 10
+    assert held['false_keep_out']['n'] == 30  # 10 hard and 20 ordinary
 
 
 def test_run_kind_scores_every_arm_on_the_held_out_half_only():

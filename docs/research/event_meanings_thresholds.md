@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Registered 2026-11-29 before any score was read; code written, GPU run and stack window pending |
-| Decision | none yet (written after the results below, against the bar in section 1.5) |
+| Status | Registered 2026-11-29 before any score was read. Part E (event meanings) scored 2026-11-30 on both encoders; Part P (photo meanings), the vector check against the stack and the PEC numbers wait for the stack window |
+| Decision | Part E: **fireworks adopted** on both encoders (cut 0.1740 on PE, 0.2045 on MobileCLIP); the other seven measurable event meanings keep the phrase floor (the bar was missed); four kinds are parked as not measurable on public data. Part P: none yet |
 | Feeds | chapter 10 lane L-MF (the threshold rows of `examples/meanings/default.json`) |
 | Code | `scripts/research/event_meanings/` (`vectors.py`, `score_groups.py`, `judge_sheets.py`, exact pins in `requirements.txt`), tests in `tests/research_scripts/test_event_meanings.py` |
 | Raw outputs | `artifacts_local/research/ch10_RQ7/` (private; never tracked) |
@@ -144,8 +144,120 @@ settled 127 of the 173 open groups and left 46 open. Confirmed / rejected / open
 
 The Commons category names are loose (beach_day: 43 of 60 groups rejected), so only confirmed groups are positives.
 Truth file: `artifacts_local/research/ch10_RQ7/event_truth.json` (with `key.json`, `judge_a/`, `judge_b/`,
-`settled.json`). Pending the GPU window: the vectors step on GPU 0 or 2 under `oplock.sh shared`, then the sweep;
-the stack window runs the Part P commands and the vector check.
+`settled.json`).
+
+**What ran (30 Nov 2026).** The vectors step (images and phrases, both encoders, research venv, on the GPU as
+the Reproduce section registers) and `score_groups.py sweep` on the judged truth. Every one of the 874 groups had vectors on both
+encoders (`groups_without_vectors` 0). The split is the registered one: 438 tune and 436 held-out groups. Host load
+average at the time of writing: 27 (shared host). Raw output: `artifacts_local/research/ch10_RQ7/report.json`. The
+table below is the output of `score_groups.py table --report report.json`, unedited.
+
+**What did not run.** Part P (the photo meanings, the utility `keep_out` cuts), the vector check against the stack's
+stored vectors, and the PEC numbers (no album on disk, licence request with the owner). The vector check is a stop
+rule of the registration (section 1.5), so every number here holds only as far as the research venv's vectors equal
+the stack's; that is not yet shown. The GPU minutes of the vectors step were not read back from the raw outputs for
+this note, so the 40-minute stop rule is not confirmed here either (the vector files are dated 00:26 to 00:28).
+
+### 2.1 Part E: what the sweep decided
+
+Output of `score_groups.py table`:
+
+| Meaning | pe_core_l14_336@1 | mobileclip2_s2@2 |
+|---|---|---|
+| beach_day | floor kept; floor held-out precision 0.35 (6/17, Wilson 0.17-0.59) [under 0.50] | floor kept; floor held-out precision 0.14 (1/7, Wilson 0.03-0.51) [under 0.50] |
+| christmas | floor kept; floor held-out precision 0.91 (10/11, Wilson 0.62-0.98) | floor kept; floor held-out precision 1.00 (5/5, Wilson 0.57-1.00) |
+| dinner | floor kept; floor held-out precision 0.28 (5/18, Wilson 0.12-0.51) [under 0.50] | floor kept; floor held-out precision 0.00 (0/2, Wilson 0.00-0.66) [under 0.50] |
+| festival | floor kept; floor held-out precision 0.36 (9/25, Wilson 0.20-0.55) [under 0.50] | floor kept; floor held-out precision 0.89 (8/9, Wilson 0.57-0.98) |
+| fireworks | 0.1740, held-out precision 1.00 (28/28, Wilson 0.88-1.00) | 0.2045, held-out precision 1.00 (28/28, Wilson 0.88-1.00) |
+| graduation | floor kept; floor held-out precision 1.00 (11/11, Wilson 0.74-1.00) | floor kept; floor held-out precision 1.00 (9/9, Wilson 0.70-1.00) |
+| party | floor kept; floor held-out precision 0.67 (4/6, Wilson 0.30-0.90) | floor kept; floor held-out precision 1.00 (3/3, Wilson 0.44-1.00) |
+| picnic | parked (not measurable on public data); floor held-out no event matches | parked (not measurable on public data); floor held-out no event matches |
+| sightseeing | parked (not measurable on public data); floor held-out precision 0.00 (0/5, Wilson 0.00-0.43) | parked (not measurable on public data); floor held-out no event matches |
+| sports_match | parked (not measurable on public data); floor held-out precision 0.00 (0/1, Wilson 0.00-0.79) | parked (not measurable on public data); floor held-out precision 0.00 (0/2, Wilson 0.00-0.66) |
+| swimming | floor kept; floor held-out precision 0.77 (17/22, Wilson 0.57-0.90) | floor kept; floor held-out precision 0.85 (17/20, Wilson 0.64-0.95) |
+| winter_sport | parked (not measurable on public data); floor held-out no event matches | parked (not measurable on public data); floor held-out no event matches |
+
+No meaning has an entry today on either encoder, so the baseline of every row is the phrase floor (0.1795 on PE,
+0.2447 on MobileCLIP). The parked rows' "floor precision" is not a measurement: no group of a parked kind was judged,
+so none can count as a true match.
+
+### 2.2 Part E: the numbers behind the table
+
+Held-out events, one cut per meaning fitted on the tune half (lowest cut reaching precision 0.90 there), applied once.
+Precision and recall are per event; Wilson 95% beside each precision. "Floor" is the same held-out events at the
+phrase floor. The bar needs precision at least 0.90 **and** at least 20 held-out positive events.
+
+pe_core_l14_336@1
+
+| Meaning | Held positives | Fitted cut | Held precision at the cut | Held recall at the cut | Floor held precision | Floor held recall | Result |
+|---|---:|---:|---|---|---|---|---|
+| beach_day | 8 | 0.2254 | 0.00 (0/1, 0.00-0.79) | 0.00 (0/8) | 0.35 (6/17, 0.17-0.59) | 0.75 (6/8) | floor kept |
+| christmas | 24 | 0.1596 | 0.88 (15/17, 0.66-0.97) | 0.62 (15/24) | 0.91 (10/11, 0.62-0.98) | 0.42 (10/24) | floor kept |
+| dinner | 8 | 0.2351 | no matches | 0.00 (0/8) | 0.28 (5/18, 0.12-0.51) | 0.62 (5/8) | floor kept |
+| festival | 19 | 0.2207 | 1.00 (1/1, 0.21-1.00) | 0.05 (1/19) | 0.36 (9/25, 0.20-0.55) | 0.47 (9/19) | floor kept |
+| fireworks | 28 | 0.1740 | 1.00 (28/28, 0.88-1.00) | 1.00 (28/28) | 1.00 (28/28, 0.88-1.00) | 1.00 (28/28) | adopted |
+| graduation | 13 | 0.1512 | 0.68 (13/19, 0.46-0.85) | 1.00 (13/13) | 1.00 (11/11, 0.74-1.00) | 0.85 (11/13) | floor kept |
+| party | 13 | 0.1775 | 0.67 (4/6, 0.30-0.90) | 0.31 (4/13) | 0.67 (4/6, 0.30-0.90) | 0.31 (4/13) | floor kept |
+| swimming | 17 | 0.2221 | 0.83 (5/6, 0.44-0.97) | 0.29 (5/17) | 0.77 (17/22, 0.57-0.90) | 1.00 (17/17) | floor kept |
+
+mobileclip2_s2@2
+
+| Meaning | Held positives | Fitted cut | Held precision at the cut | Held recall at the cut | Floor held precision | Floor held recall | Result |
+|---|---:|---:|---|---|---|---|---|
+| beach_day | 8 | 0.2762 | 0.50 (1/2, 0.09-0.91) | 0.12 (1/8) | 0.14 (1/7, 0.03-0.51) | 0.12 (1/8) | floor kept |
+| christmas | 24 | 0.1897 | 0.81 (13/16, 0.57-0.93) | 0.54 (13/24) | 1.00 (5/5, 0.57-1.00) | 0.21 (5/24) | floor kept |
+| dinner | 8 | 0.2609 | no matches | 0.00 (0/8) | 0.00 (0/2, 0.00-0.66) | 0.00 (0/8) | floor kept |
+| festival | 19 | 0.2554 | 1.00 (5/5, 0.57-1.00) | 0.26 (5/19) | 0.89 (8/9, 0.57-0.98) | 0.42 (8/19) | floor kept |
+| fireworks | 28 | 0.2045 | 1.00 (28/28, 0.88-1.00) | 1.00 (28/28) | 1.00 (26/26, 0.87-1.00) | 0.93 (26/28) | adopted |
+| graduation | 13 | 0.1746 | 0.48 (12/25, 0.30-0.67) | 0.92 (12/13) | 1.00 (9/9, 0.70-1.00) | 0.69 (9/13) | floor kept |
+| party | 13 | 0.2288 | 1.00 (3/3, 0.44-1.00) | 0.23 (3/13) | 1.00 (3/3, 0.44-1.00) | 0.23 (3/13) | floor kept |
+| swimming | 17 | 0.2488 | 0.85 (17/20, 0.64-0.95) | 1.00 (17/17) | 0.85 (17/20, 0.64-0.95) | 1.00 (17/17) | floor kept |
+
+Held-out positives for the parked kinds: 0 (not judged; the pin has 27 to 36 groups of picnic, sightseeing and
+sports_match and 30 of winter_sport, under the 40-group floor).
+
+### 2.3 Findings
+
+- **Only fireworks passes the bar**, on both encoders: held precision 1.00 at 28 events, Wilson lower bound 0.88.
+  The gain over the floor is small. On PE the fitted cut (0.1740) is just under the floor (0.1795) and the held-out
+  result is identical (28 of 28 both ways). On MobileCLIP the cut (0.2045) is under the floor (0.2447) and recovers
+  2 more of the 28 events (recall 1.00 against 0.93) at the same precision.
+- **Seven measurable meanings miss on both encoders.** Two reasons, and they differ:
+  - Too few held-out positives (the bar wants 20): beach_day 8, dinner 8, graduation 13, party 13, swimming 17,
+    festival 19. Their precision is read on a handful of matched events (see the denominators above), so a pass or fail
+    on precision alone would be weak; the sample is the reason they cannot pass.
+  - Precision under 0.90 with enough positives: christmas (24 positives) reaches 0.88 on PE (Wilson 0.66-0.97) and
+    0.81 on MobileCLIP (0.57-0.93). It misses by 2 percentage points on PE; the interval holds 0.90.
+- **A fitted cut that is worse than the floor on held-out data.** graduation: the cut fitted for tune precision 0.90
+  lands under the floor and holds 13 of 19 events on PE (0.68) and 12 of 25 on MobileCLIP (0.48), while the floor
+  holds 1.00 at lower recall. The tune half has 27 positives and the held-out half 13; the cut does not carry over.
+- **Floor under 0.50 precision (listed for the coordinator, section 1.5):** beach_day on both encoders, dinner on both,
+  festival on PE. These keep the floor under the registered rule; switching one off would need the optional field
+  of `MeaningThreshold` the registration describes (a wire change). The MobileCLIP floor matches only 7 beach_day
+  and 2 dinner events, so those two rows are the thinnest.
+- The loose Commons names matter: beach_day is 16 confirmed groups of 60 and its floor matches 17 PE events, 11 of
+  them not confirmed beach days. A larger pool of confirmed groups, not another threshold, is what these kinds need.
+
+### 2.4 Decision
+
+Against section 1.5, Part E:
+
+| Meaning | PE | MobileCLIP |
+|---|---|---|
+| fireworks | adopted, cut 0.1740 | adopted, cut 0.2045 |
+| beach_day, christmas, dinner, festival, graduation, party, swimming | missed: floor kept, L-MF writes nothing | missed: floor kept, L-MF writes nothing |
+| picnic, sightseeing, sports_match, winter_sport | not measurable on public data: floor kept, listed for a later chapter | same |
+
+### 2.5 Waiting for the stack window
+
+- **Part P, every row** (themes and settings on COCO captions, utility photo numbers and `keep_out` cuts on the
+  judged chapter 7 truth): no number exists yet, so there is no decision for the photo meanings. They keep today's
+  behaviour until it runs.
+- **The vector check** (50 shared COCO photos, cosine at least 0.999 each): the Part E decision for fireworks stands
+  only if it passes; if it fails the registered stop rule applies and the fireworks cuts are not written.
+- **The PEC numbers** (the owner's licence request): not part of the bar, nothing to decide.
+- **Replay on the stack's libraries:** the held-out events here are Commons groups built by the registration, not the
+  product's own event builder, so the cuts have not been seen on a library.
 
 ## 3. Reproduce
 

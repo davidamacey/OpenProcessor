@@ -354,11 +354,14 @@ def assemble_screenshot(
 def cut_for_recall(
     scores: np.ndarray, truth: np.ndarray, target: float = RECALL_TARGET
 ) -> float | None:
-    """The highest cut whose hits hold ``target`` of the positives (the repo's rule, ``utility_rule``)."""
+    """The highest cut whose hits hold ``target`` of the positives (the repo's rule, ``utility_rule``).
+
+    No floor: the probe's scores are decision values, which the cosine floor of ``utility_rule`` would refuse.
+    """
     ids = [str(i) for i in range(len(scores))]
     by_id = {i: float(s) for i, s in zip(ids, scores, strict=True)}
     positives = {i for i, t in zip(ids, truth, strict=True) if t}
-    return utility_rule.fit_recall_threshold(by_id, ids, positives, target)
+    return utility_rule.fit_recall_threshold(by_id, ids, positives, target, floor=None)
 
 
 def cut_for_cost(scores: np.ndarray, truth: np.ndarray, max_share: float) -> float:
@@ -415,9 +418,17 @@ def rate(k: int, n: int) -> dict[str, Any]:
 
 
 def arm_block(
-    scores: np.ndarray, truth: np.ndarray, cut: float | None, subkind: np.ndarray | None = None
+    scores: np.ndarray,
+    truth: np.ndarray,
+    cut: float | None,
+    subkind: np.ndarray | None = None,
+    hard: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Recall and the share of ordinary photos kept out at ``cut``, Wilson 95%, recall per screenshot kind."""
+    """Recall and the share of ordinary photos kept out at ``cut``, Wilson 95%, recall per screenshot kind.
+
+    ``hard`` marks the hard negatives (photos with the object somewhere in them); their keep-out is reported
+    on its own as well as inside ``false_keep_out``.
+    """
     if cut is None:
         return {'cut': None}
     hit = scores >= cut
@@ -426,6 +437,8 @@ def arm_block(
         'recall': rate(int((hit & truth).sum()), int(truth.sum())),
         'false_keep_out': rate(int((hit & ~truth).sum()), int((~truth).sum())),
     }
+    if hard is not None and hard.any():
+        block['hard_negative_keep_out'] = rate(int((hit & hard).sum()), int(hard.sum()))
     if subkind is not None:
         labels = np.where(subkind[truth] == '', 'unlabelled', subkind[truth])
         block['recall_by_kind'] = {
@@ -511,6 +524,7 @@ def run_kind(
 
     xt, yt, _ = pack(tune)
     xh, yh, kh = pack(held_main)
+    hh = np.array([by_id[i].role == 'hard_negative' for i in held_main])
     probe = fit_probe(xt, yt, seed)
     shipped = np.asarray(phrases['shipped'], dtype=np.float64)
     plus = np.vstack([shipped, np.asarray(phrases['added'], dtype=np.float64)])
@@ -543,7 +557,7 @@ def run_kind(
         tune_scores = arm_scores(base, xt, tune_half=True)
         arms[name] = {
             'tune': arm_block(tune_scores, yt, cuts[name]),
-            'held': arm_block(held_scores[name], yh, cuts[name], kh),
+            'held': arm_block(held_scores[name], yh, cuts[name], kh, hh),
         }
     comparisons: dict[str, Any] = {}
     for name in ('probe', 'phrases_plus'):
@@ -551,7 +565,7 @@ def run_kind(
         if limit is None:
             continue
         matched = cut_for_cost(phrase_scores(xt, shipped), yt, limit)
-        block = arm_block(phrase_scores(xh, shipped), yh, matched)
+        block = arm_block(phrase_scores(xh, shipped), yh, matched, hard=hh)
         comparisons[name] = {
             'phrases_at_matched_cost': block,
             'recall_difference_vs_phrases': paired_difference(

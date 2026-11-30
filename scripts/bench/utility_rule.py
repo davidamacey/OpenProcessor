@@ -104,21 +104,27 @@ def fit_recall_threshold(
     ids: Collection[str],
     positives: Collection[str],
     target: float = RECALL,
+    *,
+    floor: float | None = UNSERVED,
 ) -> float | None:
     """The highest cosine whose hits among ``ids`` hold at least ``target`` of the positives among them.
 
     A photo of ``ids`` with no score is below the search floor: it can only be reached by a limit under
     every served cosine, which this measurement cannot place, so ``None`` (as with no positive at all).
+    ``floor=None`` is for scores that are not cosines (a probe's decision values): every photo of ``ids``
+    must be scored and no cut is refused for lying low.
     """
     ordered = sorted(ids)
     truth = np.array([i in positives for i in ordered], dtype=bool)
     if not truth.any():
         return None
-    values = np.array([scores.get(i, UNSERVED) for i in ordered], dtype=np.float64)
+    values = np.array(
+        [scores[i] if floor is None else scores.get(i, floor) for i in ordered], dtype=np.float64
+    )
     _, recall, thresholds = precision_recall_curve(truth, values)
     holding = np.flatnonzero(recall[:-1] >= target - RECALL_EPSILON)
     limit = float(thresholds[holding[-1]])
-    return None if limit <= UNSERVED else limit
+    return None if floor is not None and limit <= floor else limit
 
 
 def _rate(k: int, n: int) -> dict[str, Any]:
