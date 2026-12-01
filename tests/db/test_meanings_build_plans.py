@@ -237,6 +237,12 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             _psycopg(reads._GUARD_MAKE),
         ),
         ('B3 text area', 'ix_text_lines_photo_key', ('text_lines',), _psycopg(reads._GUARD_TEXT)),
+        (
+            'B3 text read',
+            'pk_analysis_ledger|analysis_ledger_pkey',
+            ('analysis_ledger',),
+            _psycopg(reads._GUARD_TEXT_READ),
+        ),
         ('B3 faces', 'ix_faces_photo_key', ('faces',), _psycopg(reads._GUARD_FACES)),
         (
             'B4 existing edges',
@@ -337,6 +343,21 @@ def test_closing_a_page_of_judging_rows_probes_by_photo_key_whatever_the_backlog
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
+def test_the_short_slot_read_of_newest_waiting_photos_is_bounded_by_its_window(planner) -> None:
+    """The incremental tick asks every ten minutes: the newest photos by the project key index, each
+    probed in the vector table and the ledger by primary key, whatever the library holds."""
+    from src.db.repos import analysers
+    from src.services.library.meanings import build
+
+    conn, params, table = planner
+    given = {**params, 'kind': 'meanings', 'analyser': 1, 'n': build.NEWEST_WINDOW}
+    plan = explain(conn, _psycopg(analysers.newest_waiting_sql(table)), given)
+    assert 'ix_photos_project_photo' in plan, plan
+    assert 'pk_analysis_ledger' in plan or 'analysis_ledger_pkey' in plan, plan
+    for large in ('photos', 'analysis_ledger', table.split('.', 1)[-1]):
+        assert f'Seq Scan on {large}' not in plan, plan
+
+
 def test_the_class_guard_reads_the_largest_box_share_of_each_class(planner) -> None:
     """A class's share is its largest box over the frame: a dog with a big and a small box answers the big one."""
     conn, params, _table = planner
@@ -357,3 +378,24 @@ def test_the_class_guard_reads_the_largest_box_share_of_each_class(planner) -> N
     assert shares['cat'] == 1.0
     assert shares['dog'] == pytest.approx(0.06, abs=1e-5)  # 0.2 x 0.3, not the 0.01 box
     assert len(rows) == 2
+
+
+def test_the_text_read_guard_returns_only_photos_whose_text_reader_row_is_done(planner) -> None:
+    """The ledger row of the text branch is what tells "read, no text" from "not read"."""
+    conn, params, _table = planner
+    photos = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 3',
+            (params['project'],),
+        )
+    ]
+    reader = analyser(conn, 'text_reader', 'text-read-plan')
+    for photo, state in zip(photos[:2], ('done', 'failed'), strict=True):
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "VALUES (%s, %s, 'text_reader', %s, %s)",
+            (photo, params['project'], reader, state),
+        )
+    rows = conn.execute(_psycopg(reads._GUARD_TEXT_READ), {**params, 'keys': photos}).fetchall()
+    assert [r[0] for r in rows] == [photos[0]]

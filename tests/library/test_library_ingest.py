@@ -585,8 +585,9 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
 async def test_every_new_library_photo_gets_its_text_reader_row(
     record_rows: Any, writes: LibraryWrites, bound_library
 ) -> None:
-    """Audit B1: the ``text_read`` trigger of a rule waits for this row. Text read (with or without a line) is
-    ``done``, a failed ``ocr`` branch is ``failed`` with the engine's reason, text reading off is ``skipped``."""
+    """Audit B1: the ``text_read`` trigger of a rule waits for this row, and the meanings' keep-out band reads
+    it to tell "no text found" from "text not read". Text read (with or without a line) is ``done``, a failed
+    ``ocr`` branch is ``failed`` with the engine's reason, text reading off is ``skipped``."""
     lines = _photo('lines', _library_answer())
     blank = _photo('blank', _library_answer(faces=0, lines=0))
     broken = _photo('broken', _library_answer(failed='ocr'))
