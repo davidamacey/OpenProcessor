@@ -684,6 +684,30 @@ def test_text_jobs_record_their_planted_spans_and_caption_jobs_their_cues() -> N
     assert {j.sidecar[0].rsplit('.', 1)[1] for j in sides if j.sidecar} == {'srt', 'vtt'}
 
 
+def test_a_sparse_film_gives_what_it_has_and_the_dense_one_fills_the_rest() -> None:
+    sparse = [
+        vs_derive.Cue(100.0 * k + d, 100.0 * k + d + 2.0, f'fr {k} {d}')
+        for k in range(7)
+        for d in (0, 4, 8)
+    ]
+    dense = [vs_derive.Cue(float(t), t + 2.0, f'cue {t}') for t in range(0, 700, 6)]
+    assert len(vs_derive.pick_windows(sparse, 20, vs_derive.CAPTION_WINDOW_S)) == 7
+    assert len(vs_derive.pick_windows(dense, 33, vs_derive.CAPTION_WINDOW_S)) == 33
+    planner = _planner()
+    planner.films = {'tos': dense, 'sintel': sparse}
+    jobs = planner.captions()
+    emb = [j for j in jobs if j.op == 'mov_text']
+    side = [j for j in jobs if j.op == 'sidecar_video']
+    assert (len(emb), len(side)) == (20, 20)
+    for film, total in (('sintel', 7), ('tos', 33)):
+        mine = [j for j in jobs if f'_{film}_' in j.id]
+        assert len(mine) == total
+        assert any(j.op == 'mov_text' for j in mine)
+        assert any(j.op == 'sidecar_video' for j in mine)
+    assert len({j.id for j in jobs}) == 40 == len({j.rel for j in jobs})
+    assert {j.sidecar[0].rsplit('.', 1)[1] for j in side if j.sidecar} == {'srt', 'vtt'}
+
+
 def test_a_film_with_too_few_caption_windows_stops() -> None:
     planner = _planner()
     planner.films = {'tos': [vs_derive.Cue(1.0, 2.0, 'only')], 'sintel': planner.films['sintel']}

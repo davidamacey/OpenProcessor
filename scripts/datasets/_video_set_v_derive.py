@@ -255,30 +255,49 @@ class DerivePlanner:
                                  'note': 'HDR10 PQ, BT.2020 container, P3-D65 mastering display, 1000 nit'}))  # fmt: skip
         return out
 
+    def _caption_split(self) -> dict[str, list[float]]:
+        """Window starts per film: the sparse film gives what it has up to half of the clips, the rest is filled
+        from the other; refuses, with the counts, when the two films together cannot give them all."""
+        total = 2 * COUNTS['mov_text']
+        sintel = pick_windows(self.films['sintel'], total // 2, CAPTION_WINDOW_S)
+        tos = pick_windows(self.films['tos'], total - len(sintel), CAPTION_WINDOW_S)
+        if len(sintel) + len(tos) < total:
+            raise FetchError(
+                f'only {len(tos)} tos + {len(sintel)} sintel caption windows, {total} needed'
+            )
+        return {'tos': tos, 'sintel': sintel}
+
     def captions(self) -> list[Job]:
-        """Embedded ``mov_text`` and sidecar ``.srt``/``.vtt`` clips: 20 windows of each, half per film."""
+        """Embedded ``mov_text`` and sidecar ``.srt``/``.vtt`` clips: ``COUNTS['mov_text']`` of each in total.
+
+        Sintel (sparse French subtitles) gives what it has up to half of the clips and Tears of Steel fills the
+        rest. Inside a film the two kinds alternate; the kind counts are balanced across films."""
         jobs: list[Job] = []
-        per_film = COUNTS['mov_text'] // 2
+        per_kind = COUNTS['mov_text']
+        windows = self._caption_split()
+        embedded = {'sintel': (len(windows['sintel']) + 1) // 2}
+        embedded['tos'] = per_kind - embedded['sintel']
         for film, source_id in (('tos', 'tos_720p'), ('sintel', 'sintel_1080p')):
             cues = self.films[film]
-            starts = pick_windows(cues, 2 * per_film, CAPTION_WINDOW_S)
-            if len(starts) < 2 * per_film:
-                raise FetchError(
-                    f'{film}: only {len(starts)} caption windows of {2 * per_film} needed'
-                )
+            starts = windows[film]
+            n_emb = embedded[film]
+            seen_emb = seen_side = 0
             for i, start in enumerate(starts):
                 window = rebase_cues(cues, start, CAPTION_WINDOW_S)
                 caps = [{'start_s': c.start_s, 'end_s': c.end_s, 'text': c.text} for c in window]
                 meta = {'time_offset_s': start, 'captions': caps}
-                if i < per_film:
-                    srt_rel = f'derived/support/{film}_{i:02d}.srt'
-                    rel = f'derived/mov_text/{film}_{i:02d}.mp4'
-                    jobs.append(Job(f'd_movtext_{film}_{i:02d}', 'mov_text', rel,
+                if (i + 1) * n_emb // len(starts) > i * n_emb // len(starts):
+                    k = seen_emb
+                    seen_emb += 1
+                    srt_rel = f'derived/support/{film}_{k:02d}.srt'
+                    rel = f'derived/mov_text/{film}_{k:02d}.mp4'
+                    jobs.append(Job(f'd_movtext_{film}_{k:02d}', 'mov_text', rel,
                                     mov_text(self.src(source_id), start, CAPTION_WINDOW_S, self.path(srt_rel), self.path(rel), self.threads),
                                     [source_id], _est('mov_text', CAPTION_WINDOW_S), support={srt_rel: format_srt(window)},
                                     meta={**meta, 'caption_track': 'embedded'}))  # fmt: skip
                 else:
-                    j = i - per_film
+                    j = seen_side
+                    seen_side += 1
                     rel = f'derived/sidecar/{film}_{j:02d}.mp4'
                     ext = 'srt' if j % 2 == 0 else 'vtt'
                     text = format_srt(window) if ext == 'srt' else format_vtt(window)
