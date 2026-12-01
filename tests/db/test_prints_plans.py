@@ -2,11 +2,145 @@
 
 Each lane appends one function per statement it adds, with its own imports
 (``tests/db/_app_plan.py``; the pattern of ``tests/db/test_events_cursor.py``).
+
+The frame (pending the wave run: PostgreSQL 18): a project beside a neighbour that holds as many rows, each table
+loaded by a function registered with ``@seeded`` (one ``generate_series`` statement per table, with the
+foreign-key triggers off, the rows consistent), every table analysed, the planner on its defaults. A lane that
+adds a statement appends a loader for the rows it needs and one test function that explains the statement and
+asserts the index it names and no sequential scan of its table; it edits nothing above its own lines.
+
+Statements P2, P3 and P5 are B12's: one document by wire id (``uq_print_documents_print_id``), the members of a set
+of documents (the primary key of ``print_members``) and the newest output of a document
+(``ix_print_outputs_document``). Their text here is the shape lane L-PD's repository functions take.
 """
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+import psycopg
 import pytest
+from _app_plan import app_explain
+from _plan_seed import analyse
+from _research_seed import make_project
+from _storage_seed import scalar
 
 
 pytestmark = pytest.mark.db
+
+DOCUMENTS = 50_000
+WITH_PHOTOS = 20_000
+PHOTOS_PER_DOCUMENT = 8
+WITH_OUTPUTS = 20_000
+OUTPUTS_PER_DOCUMENT = 3
+SEEDED: list[tuple[str, Callable[[Any, uuid.UUID, int], None]]] = []
+"""``(table, loader)``: ``loader(conn, project, base)`` writes the project's rows, keys above ``base``."""
+
+
+def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Callable[..., None]]:
+    def register(loader: Callable[[Any, uuid.UUID, int], None]) -> Callable[..., None]:
+        SEEDED.append((table, loader))
+        return loader
+
+    return register
+
+
+def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
+    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=params['p'])
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:
+    found = explain(conn, statement, params)
+    assert index in found, f'{index} is not used:\n{found}'
+    assert f'Seq Scan on {table}' not in found, found
+    assert f'Parallel Seq Scan on {table}' not in found, found
+
+
+@seeded('print_documents')
+def _documents(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Documents of the five kinds, one in ten failed, the rest drafts."""
+    conn.execute(
+        'INSERT INTO print_documents (print_key, project_id, kind, title, source_kind, source_body, '
+        'profile_id, page_size_id, options, layout, state, n_photos) OVERRIDING SYSTEM VALUE '
+        "SELECT %(base)s + g, %(p)s, (ARRAY['book', 'calendar', 'prints', 'collage', 'contact_sheet'])[1 + mod(g, 5)], "
+        "'Title ' || g, 'album', '{}', 'office', 'a4', '{}', '{}', "
+        "CASE WHEN mod(g, 10) = 0 THEN 'failed' ELSE 'draft' END, %(per)s "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': DOCUMENTS, 'per': PHOTOS_PER_DOCUMENT},
+    )
+
+
+@seeded('print_members')
+def _members(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Eight photos in each of the first 20,000 documents."""
+    conn.execute(
+        'INSERT INTO print_members (print_key, photo_key, project_id) '
+        'SELECT %(base)s + d, %(base)s + d * 100 + j, %(p)s '
+        'FROM generate_series(1, %(docs)s) d CROSS JOIN generate_series(1, %(per)s) j',
+        {'p': project, 'base': base, 'docs': WITH_PHOTOS, 'per': PHOTOS_PER_DOCUMENT},
+    )
+
+
+@seeded('print_outputs')
+def _outputs(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Three outputs (a superseded PDF, the newest PDF and a zip) in each of the first 20,000 documents."""
+    conn.execute(
+        'INSERT INTO print_outputs (output_key, project_id, print_key, layout_revision, media, status, '
+        'created_at) OVERRIDING SYSTEM VALUE '
+        "SELECT %(base)s + (d - 1) * %(per)s + j, %(p)s, %(base)s + d, j, CASE WHEN j = 3 THEN 'zip' ELSE 'pdf' END, "
+        "'done', now() - (%(per)s - j) * interval '1 hour' "
+        'FROM generate_series(1, %(docs)s) d CROSS JOIN generate_series(1, %(per)s) j',
+        {'p': project, 'base': base, 'docs': WITH_OUTPUTS, 'per': OUTPUTS_PER_DOCUMENT},
+    )
+
+
+@pytest.fixture(scope='module')
+def planner(pg):
+    """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        project = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
+        other = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
+        conn.execute('SET session_replication_role = replica')
+        for _table, loader in SEEDED:
+            loader(conn, project, 0)
+            loader(conn, other, 1_000_000)
+        conn.execute('RESET session_replication_role')
+        analyse(conn, *sorted({table for table, _ in SEEDED}))
+        wire_id = scalar(
+            conn,
+            'SELECT print_id FROM print_documents WHERE project_id = %s AND print_key = 777',
+            (project,),
+        )
+        yield conn, {'p': project, 'print_id': wire_id, 'key': 777, 'keys': list(range(1, 25))}
+
+
+def test_p2_one_document_by_its_wire_id_uses_the_unique_key(planner) -> None:
+    conn, params = planner
+    statement = (
+        'SELECT print_key, kind, state, revision, n_photos FROM print_documents '
+        'WHERE project_id = %(p)s AND print_id = %(print_id)s'
+    )
+    assert_plan(conn, params, statement, 'print_documents', 'uq_print_documents_print_id')
+
+
+def test_p3_the_members_of_a_set_of_documents_use_the_primary_key(planner) -> None:
+    conn, params = planner
+    statement = (
+        'SELECT print_key, photo_key FROM print_members '
+        'WHERE project_id = %(p)s AND print_key = ANY(%(keys)s)'
+    )
+    assert_plan(conn, params, statement, 'print_members', 'pk_print_members')
+
+
+def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> None:
+    conn, params = planner
+    statement = (
+        'SELECT output_key, media, status, layout_revision FROM print_outputs '
+        'WHERE project_id = %(p)s AND print_key = %(key)s ORDER BY output_key DESC LIMIT 1'
+    )
+    assert_plan(conn, params, statement, 'print_outputs', 'ix_print_outputs_document')
