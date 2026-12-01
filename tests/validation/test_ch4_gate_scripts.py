@@ -21,6 +21,12 @@ IMAGE_2 = '22222222-2222-4222-8222-222222222222'
 PERSON = '33333333-3333-4333-8333-333333333333'
 
 
+@pytest.fixture(autouse=True)
+def _person_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts under test send the person's key (`OP_API_KEY`); their fake APIs ignore it."""
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
+
+
 def _load(name: str):
     sys.path.insert(0, str(SCRIPTS))
     try:
@@ -823,11 +829,22 @@ def test_psql_reports_a_failed_command_as_an_access_error(tmp_path):
 def test_main_writes_the_report_and_exits_1_when_a_check_fails(tmp_path, monkeypatch, capsys):
     snap = tmp_path / 'snap.json'
     snap.write_text(json.dumps(snapshot_of()))
-    monkeypatch.setattr(erase, 'LiveApi', lambda _url: StatusApi(200))
+    monkeypatch.setattr(erase, 'LiveApi', lambda _url, **_kw: StatusApi(200))
     monkeypatch.setattr(erase, 'Psql', lambda _cmd: clean_psql())
     out = tmp_path / 'report.json'
     code = erase.main(
-        ['check', '--psql', 'psql', '--api', 'http://x', '--snapshot', str(snap), '--out', str(out)]
+        [
+            'check',
+            '--psql',
+            'psql',
+            '--api',
+            'http://x',
+            '--allow-insecure-http',
+            '--snapshot',
+            str(snap),
+            '--out',
+            str(out),
+        ]
     )
     report = json.loads(out.read_text())
     assert code == 1

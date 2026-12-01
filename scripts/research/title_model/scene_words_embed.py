@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from scripts.lib import api_auth
 from scripts.research.title_model import memories as mem, score
 from src.config.settings import TritonModelConfig
 
@@ -87,10 +88,11 @@ def photo_findings(
 class MobileClipClient:
     """MobileCLIP2-S2 through the product API routes ``/embed/image`` and ``/embed/text``."""
 
-    def __init__(self, api_url: str) -> None:
+    def __init__(self, api_url: str, headers: dict[str, str]) -> None:
         import requests
 
         self.api, self.http = api_url.rstrip('/'), requests.Session()
+        self.http.headers.update(headers)
 
     def image(self, path: Path) -> np.ndarray:
         with path.open('rb') as f:
@@ -167,7 +169,7 @@ def photo_ids() -> tuple[list[int], list[int], mem.CocoIndex, list[list[int]]]:
 
 def embed(args: argparse.Namespace) -> None:
     client: Any = (
-        MobileClipClient(args.api_url)
+        MobileClipClient(args.api_url, api_auth.headers_for(args.api_url, args))
         if args.encoder == 'mobileclip2_s2'
         else PeClient(args.triton_url)
     )
@@ -283,6 +285,7 @@ def main() -> None:
     e = sub.add_parser('embed')
     e.add_argument('--encoder', choices=sorted(ENCODERS), required=True)
     e.add_argument('--api-url')
+    api_auth.add_api_key_argument(e)
     e.add_argument('--triton-url')
     e.add_argument('--out', required=True)
     e.set_defaults(func=embed)

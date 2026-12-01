@@ -31,6 +31,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -128,7 +129,11 @@ def ingest_rep(
     slug = f'{args.prefix}-{mode}-{"warm" if warmup else f"r{rep}"}-{datetime.now(UTC):%H%M%S}'
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     hooks: dict[str, list[Any]] = {'request': [wire.on_request], 'response': [wire.on_response]}
-    with httpx.Client(timeout=httpx.Timeout(3600.0), event_hooks=hooks) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        event_hooks=hooks,
+    ) as client:
         client.post(
             f'{args.api_url}{curation_api_prefix()}/projects',
             json={'slug': slug, 'display_name': slug},

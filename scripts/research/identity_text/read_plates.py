@@ -33,6 +33,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.lib import api_auth
 from scripts.research.identity_text import product, readers, score
 
 
@@ -116,11 +117,17 @@ def load_setp(crops_dir: Path) -> list[Item]:
     return items
 
 
-def make_reader(name: str, stack: str | None, device: str, vlm_url: str | None = None) -> Any:
+def make_reader(
+    name: str,
+    stack: str | None,
+    device: str,
+    vlm_url: str | None = None,
+    args: argparse.Namespace | None = None,
+) -> Any:
     if name == TODAYS:
         if not stack:
             raise ValueError("today's reader needs --stack (the running API's base URL)")
-        return readers.StackReader(stack)
+        return readers.StackReader(stack, headers=api_auth.headers_for(stack, args))
     if name in readers.VLM_STYLES:
         if not vlm_url:
             raise ValueError(f'{name} needs --vlm-url (the running vLLM server)')
@@ -179,7 +186,7 @@ def run_predictions(args: argparse.Namespace) -> None:
         items = _evenly(load_setp(Path(args.root)), args.limit)
         print(f'items {len(items)}')
     for name in args.readers.split(','):
-        reader = make_reader(name, args.stack, args.device, args.vlm_url)
+        reader = make_reader(name, args.stack, args.device, args.vlm_url, args)
         rows = [
             {
                 'id': it.id,
@@ -202,7 +209,7 @@ def run_bench(args: argparse.Namespace) -> None:
     items = load_openalpr(Path(args.root), 200)
     rows: list[dict[str, Any]] = []
     for name in args.readers.split(','):
-        reader = make_reader(name, args.stack, args.device)
+        reader = make_reader(name, args.stack, args.device, args=args)
         rows.extend(
             {'reader': name, 'device': args.device, 'rep': rep, **bench(reader, items, batch)}
             for batch in BENCH_BATCHES
@@ -222,6 +229,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument(
         '--stack', default=None, help="API base URL for today's reader, e.g. http://localhost:4603"
     )
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     ap.add_argument(
         '--vlm-url',

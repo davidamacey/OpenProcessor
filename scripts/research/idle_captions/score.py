@@ -33,6 +33,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.lib import api_auth
 from scripts.research.hybrid_search.load_postgres import _copy_text, run_psql
 from scripts.research.judge_stats import wilson_interval
 from src.db.search_config import SEARCH_CONFIG
@@ -482,7 +483,7 @@ def cmd_embed(a: argparse.Namespace) -> int:
 
     def vector(item: tuple[str, str]) -> list[float]:
         kind, value = item
-        with httpx.Client(timeout=a.timeout) as c:
+        with httpx.Client(timeout=a.timeout, headers=api_auth.headers_for(a.api, a)) as c:
             if kind == 'image':
                 r = c.post(
                     f'{a.api}/embed/image',
@@ -628,6 +629,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--seed', type=int, default=SEED)
     p = stage('embed', cmd_embed, 'vectors of one encoder from a running product API')
     p.add_argument('--api', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(p)
     p.add_argument(
         '--encoder', required=True, help='a name for the output folder, e.g. pe or mobileclip'
     )

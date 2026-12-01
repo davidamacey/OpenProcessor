@@ -14,6 +14,7 @@ import httpx
 from scripts.bench import retrieval_eval_data as data
 from scripts.bench.retrieval_eval_metrics import jaccard, latency_summary, rank_of, with_ci
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -44,11 +45,16 @@ def curation_base(a: argparse.Namespace) -> str:
 
 
 def ingest_curation(
-    api: str, project: str, work: Path, sample: list[dict[str, Any]], batch: int
+    api: str,
+    project: str,
+    work: Path,
+    sample: list[dict[str, Any]],
+    batch: int,
+    headers: dict[str, str],
 ) -> dict[str, int]:
     """Upload through the product; returns {curation image_id: coco_id}."""
     mapping: dict[str, int] = {}
-    with httpx.Client(timeout=600.0) as client:
+    with httpx.Client(headers=headers, timeout=600.0) as client:
         for i in range(0, len(sample), batch):
             rows = sample[i : i + batch]
             files = [
@@ -78,8 +84,10 @@ def ingest_curation(
     return mapping
 
 
-def _core_ingest_one(api: str, path: Path, image_id: str, near_duplicate: bool) -> dict[str, Any]:
-    with httpx.Client(timeout=300.0) as client:
+def _core_ingest_one(
+    api: str, path: Path, image_id: str, near_duplicate: bool, headers: dict[str, str]
+) -> dict[str, Any]:
+    with httpx.Client(headers=headers, timeout=300.0) as client:
         resp = client.post(
             f'{api}/ingest',
             files={'image': (path.name, path.read_bytes(), 'image/jpeg')},
@@ -93,10 +101,12 @@ def _core_ingest_one(api: str, path: Path, image_id: str, near_duplicate: bool) 
     return {'http': resp.status_code, 'image_id': image_id, **body}
 
 
-def ingest_core(api: str, work: Path, sample: list[dict[str, Any]], workers: int) -> dict[str, Any]:
+def ingest_core(
+    api: str, work: Path, sample: list[dict[str, Any]], workers: int, headers: dict[str, str]
+) -> dict[str, Any]:
     jobs = [(work / 'images' / r['file_name'], core_id(r['coco_id'])) for r in sample]
     with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(lambda j: _core_ingest_one(api, j[0], j[1], True), jobs))
+        results = list(pool.map(lambda j: _core_ingest_one(api, j[0], j[1], True, headers), jobs))
     flagged = [r for r in results if r.get('near_duplicate_candidates')]
     out = {
         'n': len(results),
@@ -117,7 +127,9 @@ def ingest_core(api: str, work: Path, sample: list[dict[str, Any]], workers: int
     return out
 
 
-def core_cleanup(api: str, sample: list[dict[str, Any]], include_variants: bool) -> dict[str, Any]:
+def core_cleanup(
+    api: str, sample: list[dict[str, Any]], include_variants: bool, headers: dict[str, str]
+) -> dict[str, Any]:
     ids = [core_id(r['coco_id']) for r in sample]
     if include_variants:
         ids += [
@@ -127,7 +139,7 @@ def core_cleanup(api: str, sample: list[dict[str, Any]], include_variants: bool)
             for t in ('99', '95', '90')
         ]
     deleted = failed = 0
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(headers=headers, timeout=60.0) as client:
         for iid in ids:
             resp = client.delete(f'{api}/query/image/{iid}')
             if resp.status_code == 200 and resp.json().get('deleted', resp.json().get('status')):
@@ -576,6 +588,7 @@ def eval_dedupe(
     (cosine 0.98): the candidates each response lists. The groups come from the
     ``near_dup_core_group`` job, so the group listing is read after it has run."""
     work = Path(a.work)
+    auth = api_auth.headers_for(a.api, a)
     vdir = work / 'variants'
     vdir.mkdir(exist_ok=True)
     out: dict[str, Any] = {
@@ -592,7 +605,7 @@ def eval_dedupe(
     with ThreadPoolExecutor(2) as pool:
         results = list(
             pool.map(
-                lambda j: _core_ingest_one(a.api, j[2], f'rqv_{j[1]}_{j[0]}', True),
+                lambda j: _core_ingest_one(a.api, j[2], f'rqv_{j[1]}_{j[0]}', True, auth),
                 jobs,
             )
         )
@@ -625,7 +638,7 @@ def eval_dedupe(
     out['stats_after'] = _poll_dup(client, a.api)
     # exact re-upload of 20 originals
     exact = [
-        _core_ingest_one(a.api, work / 'images' / r['file_name'], core_id(r['coco_id']), True)
+        _core_ingest_one(a.api, work / 'images' / r['file_name'], core_id(r['coco_id']), True, auth)
         for r in sample[:20]
     ]
     out['exact_reupload'] = {

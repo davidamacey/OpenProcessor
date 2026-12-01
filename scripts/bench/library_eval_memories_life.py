@@ -99,6 +99,7 @@ from scripts.bench._eval_life_run import (
     today,
 )
 from scripts.bench.library_eval_exclusion import main_face_person
+from scripts.lib import api_auth
 from src.domain.memory_scoring import overlap
 
 
@@ -984,7 +985,7 @@ def score_row(name: str, run: Run) -> list[dict[str, Any]]:
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     identity_truth = load_identity_truth(args)
-    client = api or LifeApi(args.api, args.project)
+    client = api or LifeApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     print(json.dumps(registered()))
     run = prepare_run(
         client, args.work, args.ingest_root or str(args.work), HOURS[args.window], identity_truth

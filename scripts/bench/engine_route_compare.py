@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 import numpy as np
 
+from scripts.lib import api_auth
 from src.domain.box_overlap import iou
 
 
@@ -393,6 +394,7 @@ def _parser() -> argparse.ArgumentParser:
     for name in ('record', 'compare'):
         s = sub.add_parser(name)
         s.add_argument('--api', default='http://127.0.0.1:4603')
+        api_auth.add_api_key_argument(s)
         s.add_argument('--photos', type=Path, required=True)
         s.add_argument('--count', type=int, default=DEFAULT_COUNT)
         s.add_argument('--detector-model', default='yolov11_small')
@@ -406,7 +408,9 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     photos = select_photos(args.photos, args.count)
-    with httpx.Client(base_url=args.api, timeout=TIMEOUT_S) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api, args), base_url=args.api, timeout=TIMEOUT_S
+    ) as client:
         if args.mode == 'record':
             counts = record(client, photos, args.out, args.detector_model)
             print(f'recorded {sum(counts.values())} requests over {len(counts)} routes')

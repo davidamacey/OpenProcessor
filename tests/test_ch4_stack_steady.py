@@ -83,7 +83,12 @@ def docker_env(tmp_path):
     docker.write_text(DOCKER)
     docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
     env = {k: v for k, v in os.environ.items() if not k.startswith('OP_CROPWRIGHT')}
-    return {**env, 'PATH': f'{bindir}:{env["PATH"]}', 'FAKE_COUNT': str(tmp_path / 'count')}
+    return {
+        **env,
+        'PATH': f'{bindir}:{env["PATH"]}',
+        'FAKE_COUNT': str(tmp_path / 'count'),
+        'OP_API_KEY': 'op_abcdefgh_' + 'c3' * 32,
+    }
 
 
 def run(url: str, env: dict[str, str], *extra: str) -> tuple[int, dict]:

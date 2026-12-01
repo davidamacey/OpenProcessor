@@ -47,6 +47,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
 )
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -241,6 +242,7 @@ def run_verify(api: Any, state: Path, expect: str) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--api', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--project', required=True)
     sub = ap.add_subparsers(dest='cmd', required=True)
     prep = sub.add_parser('prepare')
@@ -252,7 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ver.add_argument('--state', type=Path, required=True)
     ver.add_argument('--expect', choices=('promoted', 'blocked'), default='promoted')
     args = ap.parse_args(argv)
-    api = HttpApi(args.api, args.project)
+    api = HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     try:
         if args.cmd == 'prepare':
             return run_prepare(

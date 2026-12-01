@@ -83,6 +83,7 @@ from scripts.bench._eval_api import (
 from scripts.bench._eval_fake_endpoint import fold
 from scripts.bench._eval_run_ch9 import UnregisteredBarError, not_measured, score
 from scripts.bench._eval_stats import wilson
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -943,7 +944,9 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     )
     verdicts: list[dict[str, Any]] = []
     for project in args.project:
-        client = api or HttpApi(args.api, project, timeout=args.timeout)
+        client = api or HttpApi(
+            args.api, project, timeout=args.timeout, headers=api_auth.headers_for(args.api, args)
+        )
         ctx = Ctx(
             client, project, args.work, data.load_sets(vocabulary=args.vocabulary), manifest, args.recording,
             args.questions_expected, args.lookup_verdicts,
@@ -1040,7 +1043,9 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     when it exists, is ingested too, as photos of kind ``lookup``."""
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
-    client = api or HttpApi(args.api, args.project, timeout=args.timeout)
+    client = api or HttpApi(
+        args.api, args.project, timeout=args.timeout, headers=api_auth.headers_for(args.api, args)
+    )
     known = {p['file'] for p in manifest['photos']}
     for extra in (
         sorted((args.work / 'lookup').glob('*')) if (args.work / 'lookup').is_dir() else []
@@ -1072,7 +1077,12 @@ def build_languages_library(args: argparse.Namespace, api: Any | None = None) ->
     """Ingest the present photos of the pinned XM3600 set into the project (row ``languages``)."""
     if not args.xm3600_root:
         raise SystemExit('--build-languages needs --xm3600-root')
-    client = api or HttpApi(args.api, args.project[0], timeout=args.timeout)
+    client = api or HttpApi(
+        args.api,
+        args.project[0],
+        timeout=args.timeout,
+        headers=api_auth.headers_for(args.api, args),
+    )
     pin = json.loads((data.REPO_ROOT / 'scripts/datasets/manifests/xm3600.json').read_text())
     failed = languages.build_languages(
         client,
@@ -1091,7 +1101,12 @@ def build_event_groups_library(args: argparse.Namespace, api: Any | None = None)
         raise SystemExit(
             '--build-event-groups needs --events-root, --events-groups and --events-truth'
         )
-    client = api or HttpApi(args.api, args.project[0], timeout=args.timeout)
+    client = api or HttpApi(
+        args.api,
+        args.project[0],
+        timeout=args.timeout,
+        headers=api_auth.headers_for(args.api, args),
+    )
     groups = json.loads(args.events_groups.read_text())['groups']
     truth = json.loads(args.events_truth.read_text())['groups']
     failed = events.build_event_groups(
@@ -1135,6 +1150,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--work', type=Path)
     ap.add_argument('--out', type=Path)
     ap.add_argument('--api', default=DEFAULT_API)
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument('--timeout', type=float, default=60.0, help='seconds of one HTTP call')
     ap.add_argument('--commons', type=Path, help='the commons_faces folder')

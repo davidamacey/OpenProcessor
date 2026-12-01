@@ -50,6 +50,7 @@ from scripts.bench.suite_phases import (
     phase_vlm,
 )
 from scripts.bench.suite_probes import phase_env
+from scripts.lib import api_auth
 
 
 PHASES = ('env', 'ingest', 'triton', 'endpoints', 'vlm')
@@ -67,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--project', required=True, help='compose project name (container prefix)')
     p.add_argument('--api-url', required=True)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--triton-url', required=True)
     p.add_argument(
         '--phases', default=','.join(DEFAULT_PHASES), help=f'comma list from {",".join(PHASES)}'
@@ -146,7 +148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         'endpoints': lambda: phase_endpoints(args),
         'vlm': lambda: phase_vlm(args, doc),
     }
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api_url, args), timeout=30.0) as client:
         for phase in phases:
             started = time.monotonic()
             result = phase_env(args, client) if phase == 'env' else runners[phase]()

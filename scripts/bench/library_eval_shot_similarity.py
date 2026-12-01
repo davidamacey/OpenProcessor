@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import HttpApi, Reader, paged
+from scripts.lib import api_auth
 
 
 EXIT_API = 5
@@ -119,6 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--project', required=True)
     ap.add_argument('--max-shots', type=int, default=DEFAULT_MAX_SHOTS)
     ap.add_argument('--out', type=Path)
@@ -128,7 +130,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        report = run(api or HttpApi(args.api, args.project), args.max_shots)
+        report = run(
+            api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args)),
+            args.max_shots,
+        )
     except httpx.HTTPError as exc:
         print(f'the API failed: {type(exc).__name__}: {exc}', file=sys.stderr)
         return EXIT_API

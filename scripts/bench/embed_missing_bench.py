@@ -45,6 +45,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth
 from src.config.settings import TritonModelConfig
 
 
@@ -98,6 +99,7 @@ def main() -> None:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--project', required=True, help='compose project name')
     p.add_argument('--api-url', required=True)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--triton-url', required=True)
     p.add_argument('--source-map', action='append', default=[])
     p.add_argument('--gpu', default='0')
@@ -112,7 +114,9 @@ def main() -> None:
     slug = f'embedbench-{datetime.now(UTC):%H%M%S}'
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     runs: list[dict[str, Any]] = []
-    with httpx.Client(timeout=httpx.Timeout(3600.0)) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api_url, args), timeout=httpx.Timeout(3600.0)
+    ) as client:
         client.post(
             f'{args.api_url}{curation_api_prefix()}/projects',
             json={'slug': slug, 'display_name': slug},

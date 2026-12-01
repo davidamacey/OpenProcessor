@@ -50,6 +50,7 @@ from scripts.bench import (
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, Bar, HttpApi, exit_code
 from scripts.bench._eval_run_ch9 import Run, UnregisteredBarError
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -389,7 +390,11 @@ def run_rows(args: argparse.Namespace, api_for: Callable[[str], Any] | None = No
     judged = json.loads(args.judge_verdicts.read_text()) if args.judge_verdicts else None
     verdicts: list[dict[str, Any]] = []
     for project in args.project:
-        api = api_for(project) if api_for else HttpApi(args.api, project)
+        api = (
+            api_for(project)
+            if api_for
+            else HttpApi(args.api, project, headers=api_auth.headers_for(args.api, args))
+        )
         run = Run(
             api, project, sets.WorkTree(args.work), args.ingest_root or str(args.work),
             args.timeout, args.folder_prefix, judged, args.import_kind,
@@ -471,6 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--project', action='append', default=[], help='repeat: one library per encoder'
     )
     parser.add_argument('--api', default=DEFAULT_API)
+    api_auth.add_api_key_argument(parser)
     parser.add_argument(
         '--ingest-root', help='where the API reads --work from (default: --work itself)'
     )

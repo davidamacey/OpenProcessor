@@ -76,12 +76,14 @@ def test_the_api_form_compares_a_with_b_and_refuses_files_a_does_not_serve(
             return served[self.project]
 
     monkeypatch.setattr(
-        par.ApiSource, 'connect', lambda base, project, local, hosts, root: _Fake(project)
+        par.ApiSource,
+        'connect',
+        lambda base, project, local, hosts, root, headers=None: _Fake(project),
     )
     files = tmp_path / 'files.json'
     files.write_text(json.dumps({f'd/p{i}.jpg': f'id{i}' for i in range(3)}))
     args = par.build_parser().parse_args(
-        ['roundtrip', '--api-base', 'http://x', '--project', 'A', '--root', str(tmp_path),
+        ['roundtrip', '--api-base', 'http://x', '--allow-insecure-http', '--project', 'A', '--root', str(tmp_path),
          '--files', str(files), '--after-project', 'B', '--after-root', str(tmp_path),
          '--source-root', str(tmp_path)]
     )  # fmt: skip

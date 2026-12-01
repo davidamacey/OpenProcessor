@@ -91,6 +91,7 @@ def _args(manifest: Path, tmp_path: Path, extra: list[str] | None = None):
             str(manifest),
             '--api-url',
             'http://api.test',
+            '--allow-insecure-http',
             '--slug-prefix',
             'bl',
             '--policy',

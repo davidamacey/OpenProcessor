@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench import _eval_api as ea
+from scripts.lib import api_auth
 from src.domain.memory_ranking import HELDOUT_SHARE
 
 
@@ -194,9 +195,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument('--project', required=True)
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args(argv)
-    api = ea.HttpApi(args.api, args.project)
+    api = ea.HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     memories = memories_of(api)
     if len(memories) < MIN_MEMORIES:
         ea.refuse(f'{len(memories)} memories with stored terms; the tastes need {MIN_MEMORIES}')

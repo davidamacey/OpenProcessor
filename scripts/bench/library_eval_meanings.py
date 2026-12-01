@@ -81,6 +81,7 @@ from scripts.bench._eval_api import (
     write_exif_time,
 )
 from scripts.bench.library_eval_memories import JOB_TIMEOUT_SECONDS, utility_paths
+from scripts.lib import api_auth
 
 
 MEANINGS = (
@@ -448,6 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument('--groups', action='store_true')
     ap.add_argument('--project', required=True)
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--work', type=Path, required=True)
     ap.add_argument('--coco', type=Path)
     ap.add_argument('--utility', type=Path)
@@ -478,7 +480,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if not (args.coco and args.utility):
         ap.error('--coco and --utility are the local folders of the two public sets')
     roots = {'coco': args.coco, 'utility': args.utility}
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     args.work.mkdir(parents=True, exist_ok=True)
     if args.ingest:
         photos = list_sources(args.coco, args.utility)
