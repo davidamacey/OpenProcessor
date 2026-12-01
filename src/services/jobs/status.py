@@ -112,12 +112,21 @@ async def list_jobs(
 
 
 async def get_job(
-    session: AsyncSession, job_id: uuid.UUID, *, project: uuid.UUID | None
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    project: uuid.UUID | None,
+    requested_by: int | None = None,
 ) -> JobView:
+    """One job with its parameters. ``requested_by`` is the person asking: a deployment-level job
+    (a project's create or delete) is shown to the person who started it only; any other person gets the
+    answer of a job that does not exist. ``None`` (the system, a project's own route) shows it."""
     flt = listing.JobFilter(project)
     async with _transaction(session, project):
         found = await session.run_sync(lambda sync: listing.get_one(sync, flt, job_id))
-    if found is None:
+    if found is None or (
+        requested_by is not None and found.row.requested_by_user_key != requested_by
+    ):
         raise rejection(404, 'job_not_found', f'no job {job_id}')
     row = found.row
     queued_at = row.queued_at

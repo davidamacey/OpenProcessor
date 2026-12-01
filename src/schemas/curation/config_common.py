@@ -297,6 +297,8 @@ ErrorCode = Literal[
     'https_required',
     'sign_in_busy',
     'photo_locked',
+    'user_not_found',
+    'model_share_other_owner',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

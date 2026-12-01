@@ -10,6 +10,7 @@ that sub-folder is the separate ``pytorch_models`` mount, not a folder of the mo
 
 from __future__ import annotations
 
+import contextvars
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,7 +21,7 @@ from src.config.projects import projects_data_root
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from src.config.curation import CurationConfig
 
@@ -234,3 +235,35 @@ def configured_source_roots(config: CurationConfig | None = None) -> tuple[Path,
     path passes the same guard as a mounted source folder."""
     cfg = config or get_curation_config()
     return (cfg.source_root, cfg.upload_root, *cfg.source_path_aliases.values())
+
+
+_GRANTED_ROOTS: contextvars.ContextVar[frozenset[str] | None] = contextvars.ContextVar(
+    'op_granted_source_roots', default=None
+)
+"""The root names the request's person may read (``None``: no limit, as for an admin, a script, a worker)."""
+
+
+def grantable_source_roots(config: CurationConfig | None = None) -> dict[str, Path]:
+    """Root name to folder for the roots an admin may grant a person: ``source_root`` under its name and
+    each ``source_path_aliases`` entry. The upload root is every person's own and is not granted."""
+    cfg = config or get_curation_config()
+    return {SOURCE_ROOT_NAME: cfg.source_root, **cfg.source_path_aliases}
+
+
+def limit_source_roots(names: Collection[str] | None) -> None:
+    """Limit the rest of this request to the granted root names (``None`` lifts the limit). Called by the
+    project binding for a person who is not an admin; a context variable, so it follows the request's
+    task and no other."""
+    _GRANTED_ROOTS.set(None if names is None else frozenset(names))
+
+
+def allowed_source_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
+    """The roots the request's person may read: every configured root for an admin, a script or a worker,
+    and for another person their upload root and the roots an admin granted them (``user_source_roots``).
+    A granted name the install no longer configures grants nothing."""
+    cfg = config or get_curation_config()
+    granted = _GRANTED_ROOTS.get()
+    if granted is None:
+        return configured_source_roots(cfg)
+    folders = grantable_source_roots(cfg)
+    return (cfg.upload_root, *(folders[name] for name in sorted(granted) if name in folders))

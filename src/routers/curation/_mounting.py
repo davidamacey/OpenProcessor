@@ -72,6 +72,7 @@ def mount_all_curation_routers(app: FastAPI) -> None:
     import src.routers.curation.account
     import src.routers.curation.account_api_keys
     import src.routers.curation.account_passkeys
+    import src.routers.curation.admin_source_roots
     import src.routers.curation.admin_users
     import src.routers.curation.auth
     import src.routers.curation.global_status

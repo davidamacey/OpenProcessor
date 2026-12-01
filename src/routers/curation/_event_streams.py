@@ -10,12 +10,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.sse import ServerSentEvent
 
 from src.config import get_curation_config
+from src.domain.access import SESSION_COOKIE
 from src.services.events.listener import ListenerNotRunningError, Subscription
 from src.services.events.sse import Frame, open_subscription
+from src.services.events.stream_guard import StreamGuard, guard_for
 
 
 if TYPE_CHECKING:
@@ -40,6 +42,13 @@ async def global_subscription() -> AsyncIterator[Subscription]:
         yield sub
 
 
+def stream_guard(request: Request) -> StreamGuard | None:
+    """The guard of the credential this stream opened with: it ends the stream when the session or key is
+    revoked or expires, or the person is no longer active (finding F12)."""
+    return guard_for(request.cookies.get(SESSION_COOKIE), request.headers.get('authorization'))
+
+
+StreamGuardDep = Annotated[StreamGuard | None, Depends(stream_guard)]
 ProjectSubscriptionDep = Annotated[Subscription, Depends(project_subscription)]
 GlobalSubscriptionDep = Annotated[Subscription, Depends(global_subscription)]
 

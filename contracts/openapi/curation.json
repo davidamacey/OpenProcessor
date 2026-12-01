@@ -13202,7 +13202,9 @@
               "passkey_required",
               "https_required",
               "sign_in_busy",
-              "photo_locked"
+              "photo_locked",
+              "user_not_found",
+              "model_share_other_owner"
             ],
             "title": "Error",
             "type": "string"
@@ -61718,6 +61720,94 @@
         "title": "SourceObjectError",
         "type": "object"
       },
+      "SourceRootGrant": {
+        "additionalProperties": false,
+        "description": "``PUT /admin/users/{user_id}/source_roots`` (step-up): the full list this person may use.",
+        "examples": [
+          {
+            "root_names": [
+              "family"
+            ]
+          }
+        ],
+        "properties": {
+          "root_names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Root Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "root_names"
+        ],
+        "title": "SourceRootGrant",
+        "type": "object"
+      },
+      "SourceRootOption": {
+        "additionalProperties": false,
+        "description": "A source folder the server offers, by the name the install gave it.",
+        "examples": [
+          {
+            "granted_count": 2,
+            "label": "family",
+            "root_name": "family"
+          }
+        ],
+        "properties": {
+          "granted_count": {
+            "description": "People who may ingest from it.",
+            "title": "Granted Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "root_name": {
+            "title": "Root Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_name",
+          "label",
+          "granted_count"
+        ],
+        "title": "SourceRootOption",
+        "type": "object"
+      },
+      "SourceRootOptions": {
+        "additionalProperties": false,
+        "description": "``GET /admin/source_roots``.",
+        "examples": [
+          {
+            "roots": [
+              {
+                "granted_count": 2,
+                "label": "family",
+                "root_name": "family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRootOption"
+            },
+            "title": "Roots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roots"
+        ],
+        "title": "SourceRootOptions",
+        "type": "object"
+      },
       "SourceRunSummary": {
         "properties": {
           "duplicates": {
@@ -72275,6 +72365,49 @@
         ]
       }
     },
+    "/curation/admin/source_roots": {
+      "get": {
+        "description": "Every source folder the server offers, by name, and how many people may use it.",
+        "operationId": "list_source_roots_curation_admin_source_roots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRootOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "List Source Roots",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
     "/curation/admin/users": {
       "get": {
         "description": "People, newest first; a deleted person's tombstone shows only when `state=deleted` is asked for.",
@@ -72940,6 +73073,74 @@
           }
         },
         "summary": "New Setup Link",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}/source_roots": {
+      "put": {
+        "description": "Make the person's source folders exactly ``root_names``. 404 ``user_not_found`` for an unknown\nperson; 422 for a name the server does not offer.",
+        "operationId": "set_source_roots_curation_admin_users__user_id__source_roots_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRootGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Source Roots",
         "tags": [
           "Projects",
           "admin"
@@ -73980,7 +74181,7 @@
     },
     "/curation/events": {
       "get": {
-        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``).\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
+        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about\nthe projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends\nwhen the person's session or key stops standing.\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
         "operationId": "global_events_curation_events_get",
         "parameters": [
           {
@@ -74127,7 +74328,7 @@
     },
     "/curation/jobs/{job_id}": {
       "get": {
-        "description": "One deployment-level job (``project_create``, ``project_delete``), with its parameters: the\njobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.\n404 ``job_not_found`` for a project's job.",
+        "description": "One deployment-level job (``project_create``, ``project_delete``), with its parameters: the\njobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.\n404 ``job_not_found`` for a project's job and for a job another person started.",
         "operationId": "get_deployment_job_curation_jobs__job_id__get",
         "parameters": [
           {

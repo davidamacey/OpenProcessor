@@ -48,7 +48,7 @@ from src.domain.calendar_words import PRIVATE_VISIBILITIES
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -150,8 +150,15 @@ async def clear_descriptions(session: AsyncSession, project: uuid.UUID) -> None:
     await session.execute(clear_descriptions_statement(project))
 
 
-async def subject_is_held(session: AsyncSession, subject: str, account_key: int | None) -> bool:
-    """Whether an account other than ``account_key``, in any project, holds a live grant of the Google
+async def subject_is_held(
+    session: AsyncSession,
+    subject: str,
+    account_key: int | None,
+    *,
+    in_projects: Collection[uuid.UUID] | None,
+) -> bool:
+    """Whether an account other than ``account_key``, in one of ``in_projects`` (the projects of one
+    person: another person's accounts are not their concern; ``None``: any project), holds a live grant of the Google
     person ``subject``: it has a sealed secret and was not disconnected. Reads only the ``sub`` and the
     status, through ``uq_calendar_accounts_google_identity`` (``provider_subject`` leads it). The caller
     runs it in a deployment-wide transaction."""
@@ -167,6 +174,8 @@ async def subject_is_held(session: AsyncSession, subject: str, account_key: int 
     )
     if account_key is not None:
         held = held.where(CalendarAccount.account_key != account_key)
+    if in_projects is not None:
+        held = held.where(CalendarAccount.project_id.in_(list(in_projects)))
     return (await session.execute(held)).first() is not None
 
 

@@ -18,12 +18,13 @@ from pydantic import BaseModel
 
 from src.config import get_settings
 from src.core.dependencies import AsyncTritonDep
-from src.routers.curation._event_streams import GlobalSubscriptionDep, to_sse
+from src.routers.curation._event_streams import GlobalSubscriptionDep, StreamGuardDep, to_sse
 from src.routers.curation.health import database_reachable, triton_status, vlm_status
 from src.routers.curation.projects import global_router
 from src.routers.health import readiness_payload
 from src.schemas.curation.system_status import SystemStatus
 from src.services.events.sse import event_stream
+from src.services.projects.membership import acting_person
 from src.services.resource_links import service_url
 from src.services.system_status import system_status
 
@@ -79,6 +80,7 @@ async def global_system_status() -> SystemStatus:
 @global_router.get('/events', response_class=EventSourceResponse)
 async def global_events(
     sub: GlobalSubscriptionDep,
+    guard: StreamGuardDep,
     topic: str | None = Query(default=None, description='Optional topic filter.'),
     last_event_id: Annotated[
         str | None,
@@ -86,10 +88,14 @@ async def global_events(
     ] = None,
 ) -> Any:
     """SSE stream of global events only (``project: null``): project
-    lifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``).
+    lifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about
+    the projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends
+    when the person's session or key stops standing.
     A ``combine.*`` event names the project it builds in ``target``. No
     project's own events are ever delivered here; a project's config
     changes (``config.changed``) ride that project's own stream. Frames carry
     ``id`` and resume through ``Last-Event-ID`` like the project stream."""
-    async for frame in event_stream(sub, last_event_id, topic=topic):
+    async for frame in event_stream(
+        sub, last_event_id, topic=topic, person=acting_person(), guard=guard
+    ):
         yield to_sse(frame)

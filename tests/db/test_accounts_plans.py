@@ -402,6 +402,33 @@ def test_the_libraries_a_person_may_limit_a_key_to_read_the_membership_index(pla
     assert 'Seq Scan on project_members' not in found, found
 
 
+@seeded('user_source_roots')
+def _source_roots(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Two granted roots for each of the first people (the foreign keys are off while seeding)."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO user_source_roots (user_key, root_name) '
+        "SELECT 1000000 + (n %% %s), 'root' || (n / %s) FROM generate_series(1, %s) AS n",
+        (USERS, USERS, 2 * USERS - 1),
+    )
+
+
+def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> None:
+    """The project list of ``src/db/repos/projects.py`` (``list_page_stmt`` with ``member_of``): the
+    person's own members first, then their projects by the primary key."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT p.id, p.slug FROM projects p WHERE p.status = ANY(%(statuses)s) AND NOT p.reserved '
+        'AND p.id IN (SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s) '
+        'ORDER BY p.slug LIMIT 51',
+        {**params, 'statuses': ['active', 'archived']},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan on project_members' not in found, found
+
+
 JOB_KEYS = 20_000
 JOBS = 5_000
 
@@ -562,4 +589,40 @@ def test_a9_a_provider_flow_is_claimed_through_the_state_hash_unique_index(plann
         {'h': _digest(conn, '1-f'), 'b': _digest(conn, 'browser')},
     )
     assert 'uq_auth_flows_token_sha256' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> None:
+    """``owned_project_ids``: the set a cross-project act (an erasure walk, a calendar revoke check, a model
+    share) stays inside, by ``ix_project_members_user``."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s AND m.role = %(r)s',
+        {**params, 'r': 'owner'},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_the_owner_of_a_project_is_found_by_the_member_primary_key(planner) -> None:
+    """``owner_key_of`` (a global event stamped with its owner): the primary key's leading column."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.user_key FROM project_members m WHERE m.project_id = %(p)s AND m.role = %(r)s',
+        {**params, 'r': 'owner'},
+    )
+    assert 'pk_project_members' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a17_the_source_roots_of_a_person_read_the_primary_key(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT root_name FROM user_source_roots WHERE user_key = %(u)s',
+        {'u': 1000007},
+    )
+    assert 'pk_user_source_roots' in found, found
     assert 'Seq Scan' not in found, found

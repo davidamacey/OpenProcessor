@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from src.db.repos import models as repo, projects as projects_repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.services.projects import membership
 
 
 if TYPE_CHECKING:
@@ -31,6 +32,11 @@ class SharingRevisionConflictError(Exception):
 
 class ModelNotOwnedError(LookupError):
     """The project has no live promotion of this Triton name."""
+
+
+class ModelShareOtherOwnerError(ValueError):
+    """A share names a project the acting person does not own (``model_share_other_owner``; chapter 15
+    opens sharing between people)."""
 
 
 async def _read[T](reason: str, work: Callable[[AsyncSession], Awaitable[T]]) -> T:
@@ -119,6 +125,16 @@ async def retire(triton_name: str) -> bool:
     return await _read('retire a deleted model', lambda s: repo.supersede_live(s, triton_name))
 
 
+async def require_consumers_owned(
+    triton_name: str, consumers: Collection[uuid.UUID], owner_project_id: uuid.UUID
+) -> None:
+    """Raise :class:`ModelShareOtherOwnerError` when the acting person does not own every consumer. The
+    system, which acts for no person, names its consumers itself."""
+    owned = await membership.owned_by_actor()
+    if owned is not None and any(c not in owned for c in consumers if c != owner_project_id):
+        raise ModelShareOtherOwnerError(triton_name)
+
+
 async def set_sharing(
     owner_project_id: uuid.UUID,
     triton_name: str,
@@ -130,7 +146,13 @@ async def set_sharing(
 ) -> int:
     """Share the owner's model with ``consumers`` (or with nobody) if ``expected_revision`` is
     current; return the new revision. Runs in the owner's scope, so only the owner's rows are
-    reachable, and holds the model row's lock so two writers of one model serialise."""
+    reachable, and holds the model row's lock so two writers of one model serialise.
+
+    A person shares only with projects they own: a consumer of another person's raises
+    :class:`ModelShareOtherOwnerError` before anything is written. The system, which acts for no person,
+    names its consumers itself."""
+    if shared:
+        await require_consumers_owned(triton_name, consumers, owner_project_id)
     async with async_session_factory()() as session, project_tx(session, owner_project_id):
         live = await repo.get_live(session, triton_name)
         if live is None or live.promotion.project_id != owner_project_id:

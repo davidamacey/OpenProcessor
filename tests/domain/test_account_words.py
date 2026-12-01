@@ -45,6 +45,8 @@ SECTION_8_CODES = [
     'https_required',
     'sign_in_busy',
     'photo_locked',
+    'user_not_found',
+    'model_share_other_owner',
 ]
 
 
