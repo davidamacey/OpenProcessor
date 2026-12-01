@@ -19,8 +19,8 @@ from scripts.admin import service_keys as script
 from src.db.repos import api_keys as repo
 from src.domain.account_records import KeyRecord
 from src.domain.api_key_secrets import secret_digest
-from src.services.accounts import service_keys
-from src.services.accounts.credentials import key_digest, parse_api_key
+from src.services.accounts import credentials, service_keys
+from src.services.accounts.credentials import parse_api_key
 
 
 if TYPE_CHECKING:
@@ -63,21 +63,17 @@ def issued(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
         )
         return key_key, key_id
 
-    async def revoke_service_key(_s: Any, name: str, digest: bytes, now: Any) -> uuid.UUID | None:
-        found = world.keys.get(digest)
-        if (
-            found is None
-            or found.kind != 'service'
-            or found.service_name != name
-            or found.revoked_at is not None
-        ):
-            return None
-        world.keys[digest] = replace(found, revoked_at=now)
-        return found.id
+    async def revoke_live_service_keys(_s: Any, name: str, now: Any) -> list[uuid.UUID]:
+        ended = []
+        for digest, found in list(world.keys.items()):
+            if found.kind == 'service' and found.service_name == name and found.revoked_at is None:
+                world.keys[digest] = replace(found, revoked_at=now)
+                ended.append(found.id)
+        return ended
 
     monkeypatch.setattr(service_keys, 'credential_tx', tx)
     monkeypatch.setattr(repo, 'insert_key', insert_key)
-    monkeypatch.setattr(repo, 'revoke_service_key', revoke_service_key)
+    monkeypatch.setattr(repo, 'revoke_live_service_keys', revoke_live_service_keys)
     return world
 
 
@@ -105,7 +101,7 @@ def test_the_script_makes_a_key_file_per_service_at_mode_0600_with_the_right_sco
         raw = path.read_text().strip()
         secret = parse_api_key(raw)
         assert secret is not None
-        record = issued.keys[key_digest(secret)]
+        record = issued.keys[secret_digest(secret)]
         assert (record.kind, record.service_name, record.user_key) == ('service', name, None)
         assert tuple(record.scopes) == service_keys.SERVICE_KEY_SCOPES[name]
     assert sorted(p.name for p in out.iterdir()) == NAMES
@@ -129,20 +125,32 @@ def test_a_second_run_keeps_a_live_key_and_a_rotation_replaces_it(
     for name in NAMES:
         assert (tmp_path / name).read_text() != before[name]
         assert len(_live(issued, name)) == 1  # the old key was revoked in the same step
-        old = issued.keys[key_digest(parse_api_key(before[name].strip()) or '')]
+        old = issued.keys[secret_digest(parse_api_key(before[name].strip()) or '')]
         assert old.revoked_at is not None
+
+
+def test_minting_a_key_ends_every_earlier_live_key_of_that_service_by_name(
+    issued: World, tmp_path: Path
+) -> None:
+    """A lost or emptied file must not leave the key it held alive: the old key could still sign a call."""
+    _run(tmp_path)
+    (tmp_path / 'vlm-worker').write_text('')
+    assert _run(tmp_path) == {'detection-worker': 'kept', 'vlm-worker': 'rotated'}
+    assert len(_live(issued, 'vlm-worker')) == 1
+    assert len(_live(issued, 'detection-worker')) == 1
+    assert issued.kinds().count('api_key_revoked') == 1
 
 
 def test_a_revoked_or_wrong_file_is_replaced_not_kept(issued: World, tmp_path: Path) -> None:
     _run(tmp_path)
     detection = tmp_path / 'detection-worker'
-    digest = key_digest(parse_api_key(detection.read_text().strip()) or '')
+    digest = secret_digest(parse_api_key(detection.read_text().strip()) or '')
     issued.keys[digest] = replace(issued.keys[digest], revoked_at=dt.datetime.now(dt.UTC))
     (tmp_path / 'vlm-worker').write_text('not a key\n')
-    assert _run(tmp_path) == {'detection-worker': 'made', 'vlm-worker': 'made'}
+    assert _run(tmp_path) == {'detection-worker': 'made', 'vlm-worker': 'rotated'}
     for name in NAMES:
         fresh = parse_api_key((tmp_path / name).read_text().strip()) or ''
-        assert issued.keys[key_digest(fresh)].revoked_at is None
+        assert issued.keys[secret_digest(fresh)].revoked_at is None
 
 
 def test_a_key_of_another_service_is_not_accepted_for_this_one(
@@ -170,7 +178,10 @@ def test_the_digest_of_a_made_secret_is_the_one_the_request_path_looks_up() -> N
     made = new_secret()
     secret = parse_api_key(made.raw)
     assert secret is not None
-    assert made.digest == key_digest(secret) == secret_digest(secret)
+    assert made.digest == secret_digest(secret)
+    assert (
+        credentials.secret_digest is secret_digest
+    )  # the request path looks a key up with this one
 
 
 def test_a_file_is_replaced_atomically_and_leaves_no_temporary(tmp_path: Path) -> None:

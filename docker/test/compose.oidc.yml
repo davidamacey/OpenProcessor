@@ -32,6 +32,8 @@ services:
       OP_OIDC_SCOPES: openid email profile groups
       OP_OIDC_ROLE_CLAIM: groups
       OP_OIDC_AUTO_CREATE: "true"
+      # Dex is http://dex:5556/dex on the compose network; the API refuses a plain-http issuer otherwise.
+      OP_OIDC_ALLOW_HTTP: "true"
     secrets:
       - oidc_client_secret
     depends_on:

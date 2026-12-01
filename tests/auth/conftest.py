@@ -2,25 +2,45 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 from _world import World, install
+from argon2 import PasswordHasher
+from argon2.profiles import CHEAPEST
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
+from src.config.accounts import AccountSettings, account_settings
 from src.core import client_ip
 from src.services.accounts import hash_limiter, passwords
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> World:
+def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[World]:
     """A small blocklist in a temporary file (the real list is the owner's to add), and the services
-    pointed at dictionaries instead of PostgreSQL and Valkey."""
+    pointed at dictionaries instead of PostgreSQL and Valkey.
+
+    The settings these tests build carry argon2-cffi's cheapest profile
+    (https://argon2-cffi.readthedocs.io/en/stable/parameters.html): a 64 MiB hash behind the 2-slot
+    hashing limiter made the sign-in tests flake under host load. ``test_passwords`` proves the
+    product profile.
+    """
+    read = AccountSettings.from_env.__func__  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        AccountSettings,
+        'from_env',
+        classmethod(
+            lambda cls: replace(read(cls), password_hasher=PasswordHasher.from_parameters(CHEAPEST))
+        ),
+    )
+    account_settings.cache_clear()
     listed = tmp_path / 'common_passwords.txt'
     listed.write_text('correct horse battery staple\n', encoding='utf-8')
     monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', listed)
@@ -30,7 +50,8 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> World:
     install(state, monkeypatch)
     monkeypatch.setattr(client_ip._RESOLVED, 'addresses', frozenset())
     monkeypatch.setattr(client_ip, '_resolve', lambda _names: frozenset())
-    return state
+    yield state
+    account_settings.cache_clear()
 
 
 @pytest.fixture

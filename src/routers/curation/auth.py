@@ -84,7 +84,7 @@ def require_secure_transport(request: Request) -> None:
 SecureTransport = Annotated[None, Depends(require_secure_transport)]
 
 
-def _iso(moment: dt.datetime | None) -> str | None:
+def iso(moment: dt.datetime | None) -> str | None:
     if moment is None:
         return None
     return moment.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -132,7 +132,7 @@ def _offers(request: Request) -> list[AuthMethodOffer]:
     return offers
 
 
-def _user_self(user: UserRecord, passkeys: int) -> UserSelf:
+def user_self(user: UserRecord, passkeys: int) -> UserSelf:
     return UserSelf(
         user_id=str(user.id),
         email=user.email,
@@ -150,7 +150,7 @@ def _user_self(user: UserRecord, passkeys: int) -> UserSelf:
 def _until(start: dt.datetime | None, window: dt.timedelta, now: dt.datetime) -> str | None:
     if start is None or start + window <= now:
         return None
-    return _iso(start + window)
+    return iso(start + window)
 
 
 def _info_from_issued(
@@ -160,15 +160,15 @@ def _info_from_issued(
 
     now = utc_now()
     return SessionInfo(
-        user=_user_self(user, passkeys),
+        user=user_self(user, passkeys),
         session_id=str(issued.session_id),
         auth_method=method,
         auth_method_label=AUTH_METHOD_LABELS[method],
         scopes=sorted(person_scopes(user.role)),
-        expires_at=_iso(issued.expires_at) or '',
-        idle_expires_at=_iso(issued.idle_expires_at) or '',
+        expires_at=iso(issued.expires_at) or '',
+        idle_expires_at=iso(issued.idle_expires_at) or '',
         reauth_until=_until(issued.reauth_at, STEP_UP_WINDOW, now),
-        elevated_until=_iso(issued.elevated_until) if issued.elevated_until else None,
+        elevated_until=iso(issued.elevated_until) if issued.elevated_until else None,
     )
 
 
@@ -177,15 +177,15 @@ def _info_from_record(user: UserRecord, passkeys: int, record: SessionRecord) ->
 
     now = utc_now()
     return SessionInfo(
-        user=_user_self(user, passkeys),
+        user=user_self(user, passkeys),
         session_id=str(record.id),
         auth_method=record.auth_method,
         auth_method_label=AUTH_METHOD_LABELS[record.auth_method],
         scopes=sorted(person_scopes(user.role)),
-        expires_at=_iso(record.expires_at) or '',
-        idle_expires_at=_iso(record.idle_expires_at) or '',
+        expires_at=iso(record.expires_at) or '',
+        idle_expires_at=iso(record.idle_expires_at) or '',
         reauth_until=_until(record.reauth_at, STEP_UP_WINDOW, now),
-        elevated_until=_iso(record.elevated_until)
+        elevated_until=iso(record.elevated_until)
         if record.elevated_until and record.elevated_until > now
         else None,
     )
@@ -233,7 +233,7 @@ def _info_from_key(user: UserRecord, passkeys: int, scopes: frozenset[str]) -> S
     return SessionInfo(
         kind='key',
         kind_label=SESSION_KIND_LABELS['key'],
-        user=_user_self(user, passkeys),
+        user=user_self(user, passkeys),
         session_id=None,
         auth_method=None,
         auth_method_label=None,
@@ -282,7 +282,7 @@ async def setup_info(token: str, request: Request, _secure: SecureTransport) -> 
         email=link.user.email,
         email_editable=link.user.email is None,
         methods=_offers(request),
-        expires_at=_iso(link.expires_at) or '',
+        expires_at=iso(link.expires_at) or '',
         password_min_length=PASSWORD_MIN_LENGTH,
         password_max_length=PASSWORD_MAX_LENGTH,
         require_passkey=link.user.require_passkey,

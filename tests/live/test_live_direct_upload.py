@@ -29,7 +29,7 @@ from scripts.curation.ingest_upload import UploadConfig, UploadRunner
 from ._bucket import OVERLAYS_MISSING, STORE_BUCKET, overlays_named, project_prefix, store_client
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
-from .conftest import API_URL
+from .conftest import API_URL, live_sign_in_headers
 from .test_live_bucket_store import _original_key
 
 
@@ -56,7 +56,7 @@ def _big_png() -> bytes:
 
 def _front_uploads() -> float:
     """Uploads the Rust front counted (``/ingest/upload`` bodies it received)."""
-    text = httpx.get(f'{API_URL}/metrics/front', timeout=30.0).text
+    text = httpx.get(f'{API_URL}/metrics/front', headers=live_sign_in_headers(), timeout=30.0).text
     return sum(float(match.group(1)) for match in UPLOADS_TOTAL.finditer(text))
 
 
@@ -86,7 +86,7 @@ def test_photos_go_straight_to_the_bucket_and_are_ingested(api: Any, tmp_path: P
         )
 
         async def go() -> Any:
-            async with httpx.AsyncClient() as http:
+            async with httpx.AsyncClient(headers=live_sign_in_headers()) as http:
                 return await UploadRunner(cfg, http).run(paths)
 
         counts = asyncio.run(go())

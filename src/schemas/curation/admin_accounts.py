@@ -72,6 +72,7 @@ class AdminUserView(LibraryResponse):
         last_sign_in_at='2026-12-01T08:00:00Z',
         disabled_at=None,
         delete_after=None,
+        blocked_reason=None,
     )
 
     user_id: str
@@ -100,6 +101,11 @@ class AdminUserView(LibraryResponse):
     disabled_at: str | None
     delete_after: str | None = Field(
         description='When state is `deleting`: the day it is carried out.'
+    )
+    blocked_reason: str | None = Field(
+        description='A sentence naming the libraries a delete is waiting on, once the day has passed and '
+        'a library is still there (a model it shares with another library, or a running job); '
+        'null otherwise.'
     )
 
 

@@ -9,7 +9,6 @@ secret). The secret is in ``ApiKeyCreated`` once and nowhere else. Thin adapters
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Annotated, Final
 
@@ -19,7 +18,7 @@ from src.core.auth import Principal, person_scopes, request_context, require_rea
 from src.domain.access import SCOPES
 from src.domain.account_words import KEY_REQUEST_WORDS, KEY_STATE_LABELS, SCOPE_LABELS
 from src.routers.curation._api_error import api_error
-from src.routers.curation.auth import require_secure_transport
+from src.routers.curation.auth import iso, require_secure_transport
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
     AccountPageQuery,
@@ -34,6 +33,8 @@ from src.services.accounts import api_keys
 
 
 if TYPE_CHECKING:
+    import datetime as dt
+
     from fastapi import HTTPException
 
     from src.domain.api_key_records import KeyRow
@@ -59,12 +60,6 @@ def _refused(exc: api_keys.KeyRequestError) -> HTTPException:
     return api_error(status, code, KEY_REQUEST_WORDS[exc.code])
 
 
-def _iso(moment: dt.datetime | None) -> str | None:
-    if moment is None:
-        return None
-    return moment.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
-
-
 def _state(row: KeyRow, now: dt.datetime) -> str:
     if row.revoked_at is not None:
         return 'revoked'
@@ -84,10 +79,10 @@ def _view(row: KeyRow) -> ApiKeyView:
         project_name=row.project_name,
         state=state,
         state_label=KEY_STATE_LABELS[state],
-        created_at=_iso(row.created_at) or '',
-        last_used_at=_iso(row.last_used_at),
-        expires_at=_iso(row.expires_at),
-        revoked_at=_iso(row.revoked_at),
+        created_at=iso(row.created_at) or '',
+        last_used_at=iso(row.last_used_at),
+        expires_at=iso(row.expires_at),
+        revoked_at=iso(row.revoked_at),
     )
 
 

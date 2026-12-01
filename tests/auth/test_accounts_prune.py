@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from src.db.repos import accounts
+from src.db.repos import accounts, api_keys
 from src.domain.access import AUDIT_RETENTION
 from src.services.periodic import accounts_prune
 
@@ -49,6 +49,10 @@ class _Fake:
             self.calls.append(('flows', before))
             return 3
 
+        async def job_keys(_s: object, before: dt.datetime) -> int:
+            self.calls.append(('job_keys', before))
+            return 4
+
         async def audit(_s: object, before: dt.datetime) -> int:
             self.calls.append(('audit', before))
             return 9
@@ -58,6 +62,7 @@ class _Fake:
         monkeypatch.setattr(accounts_prune, 'deployment_tx', deployment_tx)
         monkeypatch.setattr(accounts, 'delete_expired_sessions', sessions)
         monkeypatch.setattr(accounts, 'delete_expired_flows', flows)
+        monkeypatch.setattr(api_keys, 'delete_dead_job_keys', job_keys)
         monkeypatch.setattr(accounts, 'prune_audit', audit)
 
 
@@ -68,11 +73,24 @@ async def test_full_batches_repeat_until_a_short_one_and_every_cut_off_is_right(
     fake = _Fake()
     fake.install(monkeypatch)
     report = await accounts_prune.tick(now=NOW)
-    assert (report.sessions, report.flows, report.audit) == (accounts.PRUNE_BATCH + 17, 3, 9)
-    assert [name for name, _ in fake.calls] == ['sessions', 'sessions', 'flows', 'audit']
+    assert (report.sessions, report.flows, report.job_keys, report.audit) == (
+        accounts.PRUNE_BATCH + 17,
+        3,
+        4,
+        9,
+    )
+    assert [name for name, _ in fake.calls] == [
+        'sessions',
+        'sessions',
+        'flows',
+        'job_keys',
+        'audit',
+    ]
     cut = dict(fake.calls)
     assert cut['sessions'] == NOW - accounts_prune.SESSION_HISTORY
     assert cut['flows'] == NOW - accounts_prune.FLOW_HISTORY
+    assert cut['job_keys'] == NOW - accounts_prune.JOB_KEY_HISTORY
+    assert dt.timedelta(days=30) == accounts_prune.JOB_KEY_HISTORY
     assert cut['audit'] == NOW - AUDIT_RETENTION
 
 

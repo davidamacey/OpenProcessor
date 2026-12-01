@@ -1,7 +1,8 @@
 """Passwords: the policy, Argon2id and one answer for every failure (chapter 13 INTERFACE section 6).
 
 argon2-cffi 25.1.0, https://argon2-cffi.readthedocs.io/en/stable/api.html: ``PasswordHasher()`` with its
-defaults (the RFC 9106 low-memory profile, 64 MiB a hash), ``verify`` raises ``VerifyMismatchError``
+defaults (the RFC 9106 low-memory profile, 64 MiB a hash; ``AccountSettings.password_hasher`` carries it so a
+test builds the cheapest profile, https://argon2-cffi.readthedocs.io/en/stable/parameters.html), ``verify`` raises ``VerifyMismatchError``
 for a wrong password and ``InvalidHashError`` for a stored value that does not parse, and
 ``check_needs_rehash`` is called after each good sign-in. Every hash and verify runs through
 :func:`src.services.accounts.hash_limiter.run_hashing`.
@@ -18,14 +19,18 @@ import logging
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from src.config.accounts import account_settings
 from src.domain.access import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from src.services.accounts import AccountRefusalError
 from src.services.accounts.hash_limiter import run_hashing
+
+
+if TYPE_CHECKING:
+    from argon2 import PasswordHasher
 
 
 logger = logging.getLogger(__name__)
@@ -37,13 +42,16 @@ _DUMMY_PASSWORD: Final = (
     'a password nobody has chosen, hashed once so a missing account costs a hash'  # nosec B105
 )
 
-_HASHER = PasswordHasher()
+
+def _hasher() -> PasswordHasher:
+    """The hasher the settings carry."""
+    return account_settings().password_hasher
 
 
-class _Dummy:
-    """The hash verified when there is nothing real to verify against (made once per process)."""
-
-    hashed: str | None = None
+@lru_cache(maxsize=4)
+def _dummy_hash_for(hasher: PasswordHasher) -> str:
+    """The hash verified when there is nothing real to verify against (made once per hasher)."""
+    return hasher.hash(_DUMMY_PASSWORD)
 
 
 def normalise(password: str) -> str:
@@ -81,21 +89,16 @@ def check_policy(password: str) -> str:
     return normalised
 
 
-def _dummy_hash() -> str:
-    if _Dummy.hashed is None:
-        _Dummy.hashed = _HASHER.hash(_DUMMY_PASSWORD)
-    return _Dummy.hashed
-
-
 def _verify_blocking(stored: str | None, password: str) -> tuple[bool, str | None]:
     """The good-or-not answer and, after a good one with out-of-date parameters, the new hash.
 
     With nothing to verify against (an unknown email, a pending or disabled account, an account
     with no password) the dummy hash is verified instead, so every failure costs the same.
     """
-    target = stored or _dummy_hash()
+    hasher = _hasher()
+    target = stored or _dummy_hash_for(hasher)
     try:
-        _HASHER.verify(target, password)
+        hasher.verify(target, password)
     except InvalidHashError:
         logger.error('a stored password hash does not parse')
         return False, None
@@ -103,7 +106,7 @@ def _verify_blocking(stored: str | None, password: str) -> tuple[bool, str | Non
         return False, None
     if not stored:
         return False, None
-    return True, _HASHER.hash(password) if _HASHER.check_needs_rehash(stored) else None
+    return True, hasher.hash(password) if hasher.check_needs_rehash(stored) else None
 
 
 async def verify_password(stored: str | None, password: str) -> tuple[bool, str | None]:
@@ -113,4 +116,4 @@ async def verify_password(stored: str | None, password: str) -> tuple[bool, str 
 
 async def hash_password(password: str) -> str:
     """The Argon2id hash of a password that already passed :func:`check_policy`."""
-    return await run_hashing(_HASHER.hash, normalise(password))
+    return await run_hashing(_hasher().hash, normalise(password))

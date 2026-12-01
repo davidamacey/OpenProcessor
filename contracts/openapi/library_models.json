@@ -234,6 +234,7 @@
             "setup_expires_at": "2026-12-04T09:30:00Z",
             "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             "user": {
+              "blocked_reason": null,
               "created_at": "2026-11-20T10:00:00Z",
               "delete_after": null,
               "disabled_at": null,
@@ -318,6 +319,7 @@
             ],
             "users": [
               {
+                "blocked_reason": null,
                 "created_at": "2026-11-20T10:00:00Z",
                 "delete_after": null,
                 "disabled_at": null,
@@ -481,6 +483,7 @@
         "description": "One person as an admin sees them. `owner_protected` tells the screen which acts to leave out.",
         "examples": [
           {
+            "blocked_reason": null,
             "created_at": "2026-11-20T10:00:00Z",
             "delete_after": null,
             "disabled_at": null,
@@ -509,6 +512,18 @@
           }
         ],
         "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence naming the libraries a delete is waiting on, once the day has passed and a library is still there (a model it shares with another library, or a running job); null otherwise.",
+            "title": "Blocked Reason"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -679,7 +694,8 @@
           "created_at",
           "last_sign_in_at",
           "disabled_at",
-          "delete_after"
+          "delete_after",
+          "blocked_reason"
         ],
         "title": "AdminUserView",
         "type": "object"
@@ -2120,7 +2136,7 @@
               }
             ],
             "default": null,
-            "description": "Rows about or by this person.",
+            "description": "Rows about this person.",
             "title": "User Id"
           }
         },
@@ -18798,7 +18814,8 @@
                   "hybrid"
                 ]
               }
-            ]
+            ],
+            "sync_help": "A passkey that is synced is kept by your phone or browser account, so it also works on your other devices."
           }
         ],
         "properties": {
@@ -18819,11 +18836,17 @@
             },
             "title": "Passkeys",
             "type": "array"
+          },
+          "sync_help": {
+            "description": "What a synced passkey is and why a second one is worth adding.",
+            "title": "Sync Help",
+            "type": "string"
           }
         },
         "required": [
           "passkeys",
-          "next_cursor"
+          "next_cursor",
+          "sync_help"
         ],
         "title": "PasskeyPage",
         "type": "object"

@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session
 from src.db.engine import get_sync_engine
 from src.db.repos import api_keys as repo
 from src.db.session import sync_deployment_tx
-from src.domain.api_key_secrets import new_secret, secret_digest
+from src.domain.api_key_secrets import new_secret
 from src.services.accounts import api_keys as service, audit
-from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key
+from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key, person_tx
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -91,6 +91,21 @@ async def test_a_person_lists_and_revokes_only_their_own_keys(people) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_person_transaction_sees_only_that_persons_keys_whatever_the_statement_says(
+    people,
+) -> None:
+    """``person_tx`` binds the person, so the row policy narrows even a statement with no filter."""
+    from sqlalchemy import text
+
+    alice, bob = people
+    await _make(alice)
+    await _make(bob)
+    async with person_tx(alice, 'policy probe') as session:
+        owners = (await session.execute(text('SELECT DISTINCT user_key FROM api_keys'))).scalars()
+        assert set(owners) == {alice}
+
+
+@pytest.mark.asyncio
 async def test_a_revoked_and_an_expired_key_read_as_ended(people) -> None:
     alice, _ = people
     revoked = await _make(alice)
@@ -154,24 +169,46 @@ def test_a_jobs_keys_are_revoked_together_and_another_jobs_are_not(pg, people) -
 
 
 @pytest.mark.asyncio
-async def test_a_service_key_is_replaced_by_revoking_the_one_its_file_held() -> None:
+async def test_minting_a_service_key_revokes_that_services_earlier_live_keys_only() -> None:
     from src.services.accounts import service_keys
 
-    first = await service_keys.issue('detection-worker', previous=None)
-    assert await service_keys.is_current('detection-worker', first.raw)
-    assert not await service_keys.is_current('vlm-worker', first.raw)
-    second = await service_keys.issue('detection-worker', previous=first.raw)
-    assert second.replaced
+    first = await service_keys.issue('detection-worker')
+    other = await service_keys.issue('vlm-worker')
+    lost = await service_keys.issue(
+        'detection-worker'
+    )  # the file of `first` was lost: no `previous`
+    assert lost.replaced
     assert not await service_keys.is_current('detection-worker', first.raw)
-    assert await service_keys.is_current('detection-worker', second.raw)
+    assert await service_keys.is_current('detection-worker', lost.raw)
+    assert await service_keys.is_current('vlm-worker', other.raw)
     async with credential_tx('test') as session:
-        assert (
-            await repo.revoke_service_key(session, 'vlm-worker', new_secret().digest, NOW) is None
-        )
-        # another service's key is not revoked through this one's name
-        assert (
-            await repo.revoke_service_key(
-                session, 'vlm-worker', secret_digest(parse_api_key(second.raw) or ''), NOW
+        assert await repo.revoke_live_service_keys(session, 'no-such-service', NOW) == []
+
+
+@pytest.mark.asyncio
+async def test_the_prune_deletes_job_keys_that_expired_long_ago_and_nothing_else(
+    pg, people
+) -> None:
+    from fixtures.job_rows import make_project
+
+    alice, _ = people
+    project = make_project(pg)
+    old = NOW - dt.timedelta(days=40)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        member(conn, project, alice)
+        for expires, revoked in ((old, old), (old, None), (NOW + dt.timedelta(hours=1), None)):
+            fresh = new_secret()
+            conn.execute(
+                'INSERT INTO api_keys (kind, user_key, job_id, project_id, name, prefix, secret_sha256, '
+                "scopes, expires_at, revoked_at) VALUES ('job', %s, %s, %s, 'job', %s, %s, "
+                "ARRAY['curation.write'], %s, %s)",
+                (alice, uuid.uuid4(), project, fresh.prefix, fresh.digest, expires, revoked),
             )
-            is None
-        )
+        person_key = await _make(alice)
+    async with credential_tx('test') as session:
+        assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 2
+        assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 0
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        kinds = sorted(r[0] for r in conn.execute('SELECT kind FROM api_keys').fetchall())
+    assert kinds == ['job', 'person']
+    assert person_key.key.id is not None

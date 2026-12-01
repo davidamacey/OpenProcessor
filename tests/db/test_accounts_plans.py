@@ -429,6 +429,21 @@ def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> N
     assert 'Seq Scan on project_members' not in found, found
 
 
+def test_the_libraries_a_delete_waits_on_are_found_by_the_member_index(planner) -> None:
+    """``account_usage.waiting_library_names``: the owners' members of the people whose grace ended, then
+    their projects by the primary key."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.user_key, p.display_name FROM project_members m JOIN projects p ON p.id = m.project_id '
+        "WHERE m.user_key = ANY(%(keys)s) AND m.role = 'owner' AND p.status NOT IN ('deleting', 'deleted') "
+        'ORDER BY p.display_name',
+        {'keys': [params['u']]},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan on project_members' not in found, found
+
+
 JOB_KEYS = 20_000
 JOBS = 5_000
 
@@ -461,15 +476,45 @@ def test_a7_the_live_keys_of_a_job_are_found_by_the_job_index(planner) -> None:
     assert 'Seq Scan' not in found, found
 
 
-def test_a_service_key_is_revoked_by_the_digest_of_its_secret(planner) -> None:
+SERVICE_KEYS = 20_000
+
+
+@seeded('api_keys')
+def _service_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Many earlier (revoked) keys of two services and one live key each: the live ones are what a new key
+    retires."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO api_keys (kind, service_name, name, prefix, secret_sha256, scopes, revoked_at) '
+        "SELECT 'service', CASE WHEN n % 2 = 0 THEN 'detection-worker' ELSE 'vlm-worker' END, 'svc', "
+        f"'abcd1234', {_HASH % 's'}, ARRAY['events.publish'], "
+        'CASE WHEN n <= 2 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
+        (SERVICE_KEYS,),
+    )
+
+
+def test_a_new_service_key_finds_the_live_keys_of_its_service_by_the_partial_index(planner) -> None:
     conn, _ = planner
     found = _plan(
         conn,
-        "UPDATE api_keys SET revoked_at = now() WHERE secret_sha256 = %(h)s AND kind = 'service' "
-        "AND service_name = 'vlm-worker' AND revoked_at IS NULL",
-        {'h': _digest(conn, '1-k')},
+        "UPDATE api_keys SET revoked_at = now() WHERE kind = 'service' "
+        'AND service_name = %(n)s AND revoked_at IS NULL RETURNING id',
+        {'n': 'vlm-worker'},
     )
-    assert 'uq_api_keys_secret_sha256' in found, found
+    assert 'ix_api_keys_service_live' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a_dead_job_key_is_found_by_the_expiry_partial_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "DELETE FROM api_keys WHERE key_key IN (SELECT key_key FROM api_keys WHERE kind = 'job' "
+        "AND expires_at < now() - interval '30 days' LIMIT 1000)",
+        {},
+    )
+    assert 'ix_api_keys_job_expiry' in found, found
     assert 'Seq Scan' not in found, found
 
 

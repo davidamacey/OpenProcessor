@@ -56,6 +56,28 @@ async def owned_projects(session: AsyncSession, user_keys: list[int]) -> dict[in
     return owned
 
 
+async def waiting_library_names(
+    session: AsyncSession, user_keys: list[int]
+) -> dict[int, list[str]]:
+    """The display names of the libraries each person owns that are not being deleted or gone (A4 again:
+    ``ix_project_members_user``, then ``projects`` by primary key). A person whose grace ended and who still
+    has one is waiting on it."""
+    result = await session.execute(
+        select(ProjectMember.user_key, Project.display_name)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(
+            ProjectMember.user_key.in_(user_keys),
+            ProjectMember.role == 'owner',
+            Project.status.notin_(('deleting', 'deleted')),
+        )
+        .order_by(Project.display_name)
+    )
+    names: dict[int, list[str]] = {}
+    for user_key, display_name in result.all():
+        names.setdefault(int(user_key), []).append(display_name)
+    return names
+
+
 async def uploaded_bytes(
     session: AsyncSession, project_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, int]:

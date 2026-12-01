@@ -19,6 +19,7 @@ import os
 import time
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -474,12 +475,14 @@ def _secret_from_file(name: str) -> str:
     return Path(path).read_text(encoding='utf-8').strip()
 
 
+@lru_cache(maxsize=1)
 def live_sign_in_headers() -> dict[str, str]:
     """The credential every live client sends: the owner's key (``OP_API_KEY``), else the session the
     gate's bootstrap row made (``OP_LIVE_SESSION_FILE``, a file holding the cookie value), else a sign-in
     once with ``OP_LIVE_OWNER_EMAIL`` and the password in ``OP_LIVE_OWNER_PASSWORD_FILE``. A cookie
     travels as a ``Cookie`` header (a ``Secure`` cookie is not re-sent over http by a cookie jar) with an
-    ``Origin`` the server allows (``OP_LIVE_ORIGIN``, else the API's own origin)."""
+    ``Origin`` the server allows (``OP_LIVE_ORIGIN``, else the API's own origin). Made once per run; callers
+    copy it."""
     key = os.environ.get('OP_API_KEY')
     if key:
         return {'Authorization': f'Bearer {key}'}

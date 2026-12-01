@@ -132,6 +132,7 @@ asgi-correlation-id==5.0.1
 # Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
 # Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
 argon2-cffi==25.1.0  # src/services/accounts/passwords.py
+anyio==4.15.1  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
 limits==5.8.0  # src/services/accounts/rate_limits.py
 ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
 ua-parser-builtins==202610  # the precompiled rules ua-parser needs

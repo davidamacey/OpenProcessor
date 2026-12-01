@@ -15,6 +15,7 @@ from _world import PASSWORD, World
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.account_usage import ProjectRef
 from src.domain.access import DELETE_GRACE
+from src.domain.account_words import DELETE_BLOCKED
 from src.services.accounts import deletion
 from src.services.periodic import accounts as accounts_tick
 from src.services.projects import delete as project_delete
@@ -47,6 +48,40 @@ def _admin(client: TestClient, world: World) -> dict[str, str]:
 
 def _error(answer: Any) -> str:
     return str(answer.json()['detail']['error'])
+
+
+def _deleting(world: World, extra: AdminWorld, *, due_in: dt.timedelta) -> Any:
+    person = world.add_user(state='deleting')
+    extra.delete_after[person.user_key] = dt.datetime.now(dt.UTC) + due_in
+    return person
+
+
+def test_a_delete_that_waits_on_a_library_says_which_one(
+    client: TestClient, world: World, extra: AdminWorld
+) -> None:
+    """After the grace the tick asks each library's delete; the guard refuses one whose model is shared
+    with another library. The admin view names it, so the person is not just 'being deleted' forever."""
+    headers = _admin(client, world)
+    ben = _deleting(world, extra, due_in=-dt.timedelta(days=2))
+    extra.waiting[ben.user_key] = ['Holiday 2025', 'Cars']
+    body = client.get(f'/curation/admin/users/{ben.id}', headers=headers).json()
+    assert body['blocked_reason'] == DELETE_BLOCKED.format(libraries='Holiday 2025, Cars')
+    assert 'Holiday 2025' in body['blocked_reason']
+    assert 'shares' in body['blocked_reason']
+
+
+def test_no_blocked_reason_while_the_grace_runs_or_when_nothing_waits(
+    client: TestClient, world: World, extra: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    grace = _deleting(world, extra, due_in=dt.timedelta(days=3))
+    extra.waiting[grace.user_key] = ['Holiday 2025']
+    clear = _deleting(world, extra, due_in=-dt.timedelta(days=2))
+    active = world.add_user()
+    extra.waiting[active.user_key] = ['Cars']
+    for person in (grace, clear, active):
+        body = client.get(f'/curation/admin/users/{person.id}', headers=headers).json()
+        assert body['blocked_reason'] is None
 
 
 # --- the grace and the cancel --------------------------------------------------------------

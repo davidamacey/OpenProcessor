@@ -3,8 +3,8 @@ limited to, a service's key and a job's keys (A7) (chapter 13).
 
 A key holds the SHA-256 of its secret and the first eight characters of the key (``prefix``); no function
 here ever sees a secret. The person-key functions take an ``AsyncSession`` and always filter on ``user_key``:
-they run under the system actor (``credentials.credential_tx``), so the filter is what keeps one person's
-keys from another's, and the plan tests (``tests/db/test_accounts_plans.py``) read each as the application
+they run as the person (``credentials.person_tx``), so the account policies and the filter both keep one
+person's keys from another's, and the plan tests (``tests/db/test_accounts_plans.py``) read each as the application
 role. The two job statements take a synchronous ``Session``, because the job runtime and the reaper are.
 None commits; the caller's transaction does.
 """
@@ -14,11 +14,12 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, update
 
 from src.db.models.accounts import ApiKey, ProjectMember
 from src.db.models.projects import Project
 from src.db.queries.keyset import SortKey, keyset_clause, order_by, sort_spec
+from src.db.repos.accounts import PRUNE_BATCH
 from src.domain.api_key_records import KeyRow, OwnedLibrary
 
 
@@ -195,17 +196,15 @@ async def revoke_person_key(
     return row[0] if row[0] is not None else uuid.UUID(int=0)
 
 
-async def revoke_service_key(
-    session: AsyncSession, service_name: str, secret_sha256: bytes, now: dt.datetime
-) -> uuid.UUID | None:
-    """End the live key of service ``service_name`` whose secret hashes to ``secret_sha256``
-    (``uq_api_keys_secret_sha256``): a rotation revokes the key its file held, and never another
-    service's key that was copied into the wrong file. Answers the key's public id, ``None`` when the
-    service has no live key with that secret."""
+async def revoke_live_service_keys(
+    session: AsyncSession, service_name: str, now: dt.datetime
+) -> list[uuid.UUID]:
+    """End every live key of service ``service_name`` (``ix_api_keys_service_live``, a partial index on the
+    live service keys by name): minting a new key retires the earlier ones, so a key whose file was lost
+    never stays valid. Answers the public ids of the keys ended."""
     result = await session.execute(
         update(ApiKey)
         .where(
-            ApiKey.secret_sha256 == secret_sha256,
             ApiKey.kind == 'service',
             ApiKey.service_name == service_name,
             ApiKey.revoked_at.is_(None),
@@ -213,7 +212,7 @@ async def revoke_service_key(
         .values(revoked_at=now)
         .returning(ApiKey.id)
     )
-    return result.scalar_one_or_none()
+    return list(result.scalars())
 
 
 # --- a job's keys (synchronous: the job runtime and the reaper) -------------------------------
@@ -275,3 +274,16 @@ def project_owner(session: Session, project_id: uuid.UUID) -> int | None:
         )
     )
     return result.scalar_one_or_none()
+
+
+async def delete_dead_job_keys(session: AsyncSession, before: dt.datetime) -> int:
+    """Delete up to ``PRUNE_BATCH`` job keys that expired before ``before`` (``ix_api_keys_job_expiry``).
+    A job key always has an expiry within ``JOB_KEY_MAX_TTL`` of its making, so one that expired long ago
+    is dead whether it was revoked or ran out; the audit rows of a job's act are the record."""
+    doomed = (
+        select(ApiKey.key_key)
+        .where(ApiKey.kind == 'job', ApiKey.expires_at < before)
+        .limit(PRUNE_BATCH)
+    )
+    result: Any = await session.execute(delete(ApiKey).where(ApiKey.key_key.in_(doomed)))
+    return int(result.rowcount)

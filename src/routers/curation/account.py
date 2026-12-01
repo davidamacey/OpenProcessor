@@ -25,7 +25,7 @@ from src.domain.account_words import SESSION_NOT_FOUND, SIGN_IN_METHOD_LABELS
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
-from src.routers.curation.auth import _user_self
+from src.routers.curation.auth import user_self
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
     AccountPageQuery,
@@ -72,7 +72,7 @@ async def _view(user_key: int) -> AccountView:
         if present
     ]
     return AccountView(
-        user=_user_self(snap.user, snap.passkeys),
+        user=user_self(snap.user, snap.passkeys),
         email_editable=not snap.oidc_linked,
         sign_in_methods=methods,
         created_at=stamp(snap.user.created_at),
@@ -100,8 +100,8 @@ async def get_account(principal: PrincipalDep) -> AccountView:
 async def patch_account(
     body: AccountPatch, request: Request, principal: PrincipalDep
 ) -> AccountView:
-    """Change the name, and the email of a password account (step-up). An email another person uses leaves
-    the email as it was, with no answer that says so: it must not tell which addresses exist."""
+    """Change the name, and the email of a password account (step-up). An email another person uses is
+    409 `email_taken`, the answer the admin create gives, and nothing is changed."""
     user_key = _person(principal)
     if body.email is not None:
         require_reauth(principal)

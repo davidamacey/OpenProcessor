@@ -179,6 +179,40 @@ cmd_faces() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_face_data "${flags[@]}"
 }
 
+# user service-keys [--rotate] [--service NAME]...: make or rotate the API keys of the services that call
+# the API (the detection worker, the VLM worker). Runs scripts.admin.service_keys in the API image with
+# secrets/service_keys mounted writable; the files are mounted read-only into the services, so restart a
+# service after its key changed. The database must be up (a key is a row).
+cmd_user() {
+    local usage="usage: openprocessor user service-keys [--rotate] [--service NAME]..."
+    if [[ "${1:-}" != service-keys ]]; then
+        log_error "$usage"
+        return 2
+    fi
+    shift
+    local -a flags=()
+    while (( $# )); do
+        case "$1" in
+            --rotate) flags+=("$1"); shift ;;
+            --service)
+                if [[ -z "${2:-}" ]]; then
+                    log_error "--service needs a name; $usage"
+                    return 2
+                fi
+                flags+=("$1" "$2"); shift 2
+                ;;
+            *)
+                log_error "unknown option '$1'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    ensure_service_key_files "$PROJECT_DIR" || return 1
+    dc run --rm --no-deps -T -w /app -v "${PROJECT_DIR}/secrets/service_keys:/out" api-py \
+        python -m scripts.admin.service_keys --out-dir /out "${flags[@]}"
+    log_info "restart the services that read a changed key: ./openprocessor restart <service>"
+}
+
 # ocr purge [--dry-run] [--yes]: forwards exactly the flags given to the purge script, which
 # removes every recognised text line of every project through the erasure runner (one job per
 # project; the queue's workers must be running).

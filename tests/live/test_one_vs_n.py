@@ -39,6 +39,7 @@ from tests.live.conftest import (
     JOB_TERMINAL,
     PROJECT_PREFIX,
     compose,
+    live_sign_in_headers,
     wait_for_state,
     wait_until,
 )
@@ -57,7 +58,7 @@ POOL_PROBE = (
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(base_url=API_URL, timeout=180.0)
+    return httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers())
 
 
 def _reseed() -> None:

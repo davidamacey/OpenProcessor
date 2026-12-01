@@ -101,9 +101,12 @@ async def update_profile(
 ) -> bool:
     """Change the name and, for a password account, the email; answers whether the email changed.
 
-    An email already used by another person, and an email on a provider-linked account, both leave the
-    email as it was and say nothing more (the audit row says ``refused``): the answer never tells a
-    person which addresses exist (finding F7, ``email_taken`` is an admin-only answer)."""
+    An email another person already uses is 409 ``email_taken``, the answer the admin create gives (one
+    code for both; a 200 with the email unchanged would say a change happened when it did not). Nothing is
+    changed then, and the refusal is audited (``refused``) before the answer is raised. An email on a
+    provider-linked account is left as it was and the audit row says ``refused``: the screen does not
+    offer the field (``email_editable``)."""
+    taken = False
     async with credential_tx('own profile') as session:
         user = await accounts.user_by_key(session, record.user_key)
         if user is None:
@@ -119,9 +122,8 @@ async def update_profile(
                     await accounts.set_profile(session, user.user_key, name, wanted)
                 email_changed = wanted is not None
             except IntegrityError:
-                refused = True
-                if name is not None:
-                    await accounts.set_profile(session, user.user_key, name, None)
+                refused = taken = True
+                name = None
         acted = _acted(context, record)
         changed = [
             field
@@ -146,7 +148,9 @@ async def update_profile(
                 subject_user_key=user.user_key,
                 detail={'fields': ['email']},
             )
-        return email_changed
+    if taken:
+        raise AccountRefusalError(409, 'email_taken')
+    return email_changed
 
 
 async def change_password(

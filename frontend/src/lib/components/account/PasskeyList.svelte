@@ -3,7 +3,8 @@
    * The person's passkeys: add one (a fresh proof first, then the browser's own prompt), rename,
    * remove. Whether a passkey can be made at all, the reason when it cannot, and the words for a
    * prompt the browser could not finish are the served passkey offer of `GET /auth/status`. The
-   * last way to sign in cannot be removed: the server refuses and its sentence is shown.
+   * last way to sign in cannot be removed: the server refuses and its sentence is shown. The help on
+   * synced passkeys is the served `sync_help` of the first page.
    */
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -175,6 +176,11 @@
       {/snippet}
     </DataTable>
   </PagedFrame>
+  {#if list.first}
+    <p class="mt-3 text-meta text-fg-2" data-testid="passkey-sync-help">
+      {list.first.sync_help}
+    </p>
+  {/if}
 </Section>
 
 {#if renaming}

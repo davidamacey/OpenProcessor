@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from src.config import get_curation_config
 from src.config.storage import grantable_source_roots, limit_source_roots
-from src.db.repos import user_source_roots as repo
+from src.db.repos import accounts, user_source_roots as repo
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.services.accounts import audit
 from src.services.rejections import rejection
@@ -67,7 +67,7 @@ async def set_grants(
             async_session_factory()() as session,
             deployment_tx(session, 'set source roots'),
         ):
-            user_key = await repo.user_key_of(session, user_id)
+            user_key = await accounts.user_key_of(session, user_id)
             if user_key is None:
                 raise rejection(404, 'user_not_found', 'no such person')
             added, removed = await repo.replace_grants(

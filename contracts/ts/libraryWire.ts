@@ -77,6 +77,7 @@ export interface AdminUserView {
   last_sign_in_at: string | null;
   disabled_at: string | null;
   delete_after: string | null;
+  blocked_reason: string | null;
 }
 
 export interface AdminUsersQuery {
@@ -2068,6 +2069,7 @@ export interface PasskeyOptions {
 export interface PasskeyPage {
   passkeys: PasskeyView[];
   next_cursor: string | null;
+  sync_help: string;
 }
 
 export interface PasskeyPatch {

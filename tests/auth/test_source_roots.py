@@ -57,9 +57,6 @@ class FakeRepo:
                 counts[name] = counts.get(name, 0) + 1
         return counts
 
-    async def user_key_of(self, _session: Any, user_id: uuid.UUID) -> int | None:
-        return self.people.get(user_id)
-
     async def replace_grants(
         self, _session: Any, user_key: int, names: list[str], granted_by: int | None
     ) -> tuple[list[str], list[str]]:
@@ -86,7 +83,11 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
     async def record_in(_session: Any, kind: str, outcome: str, _ctx: Any, **kw: Any) -> None:
         audited.append({'kind': kind, 'outcome': outcome, **kw})
 
+    async def user_key_of(_session: Any, user_id: uuid.UUID) -> int | None:
+        return fake.people.get(user_id)
+
     monkeypatch.setattr(source_roots, 'repo', fake)
+    monkeypatch.setattr(source_roots.accounts, 'user_key_of', user_key_of)
     monkeypatch.setattr(source_roots, 'async_session_factory', lambda: session)
     monkeypatch.setattr(source_roots, 'deployment_tx', transaction)
     monkeypatch.setattr(source_roots.audit, 'record_in', record_in)
@@ -287,3 +288,10 @@ def test_a_person_who_does_not_exist_is_404(
     assert put.status_code == 404
     assert put.json()['detail']['error'] == 'user_not_found'
     assert repo.replaced == []
+
+
+def test_the_key_of_a_person_by_public_id_has_one_statement_in_the_accounts_repository() -> None:
+    from src.db.repos import accounts, user_source_roots
+
+    assert callable(accounts.user_key_of)
+    assert not hasattr(user_source_roots, 'user_key_of')

@@ -34,6 +34,7 @@ from src.config.accounts import account_settings
 from src.db.repos import accounts
 from src.domain.access import FLOW_TTL, SESSION_COOKIE
 from src.domain.account_records import FlowRecord, PasskeyRecord, SignInWays
+from src.domain.account_words import PASSKEY_WORDS
 from src.services.accounts import audit, passkeys, sessions, setup_links
 
 
@@ -938,6 +939,16 @@ def test_a_synced_passkey_is_labelled_in_words(
     store.passkeys[row.passkey_key] = replace(row, backed_up=True)
     listed = client.get(ACCOUNT, headers=cookie_header(token)).json()['passkeys'][0]
     assert listed['synced_label'] == 'Synced across your devices'
+
+
+def test_the_passkey_page_serves_the_help_on_synced_passkeys(
+    client: TestClient, world: World, store: Store
+) -> None:
+    """The screen shows the sentence; it does not word it (the page model and ``PASSKEY_WORDS``)."""
+    _, token = _sign_in(client, world)
+    page = client.get(ACCOUNT, headers=cookie_header(token)).json()
+    assert page['sync_help'] == PASSKEY_WORDS['sync_help']
+    assert 'other devices' in page['sync_help']
 
 
 def test_a_passkey_is_renamed_by_its_owner_only(

@@ -78,6 +78,57 @@ GLOBAL_ROUTES = frozenset(
         ('PUT', f'{API}/serving_profiles/{{name}}'),
         ('DELETE', f'{API}/serving_profiles/{{name}}'),
         ('POST', f'{API}/serving_profiles/{{name}}/activate'),
+        # chapter 13: accounts are deployment-wide, not inside one project
+        # sign-in, sessions, setup links, passkeys and single sign-on belong to no project
+        ('GET', f'{API}/auth/status'),
+        ('POST', f'{API}/auth/login'),
+        ('POST', f'{API}/auth/logout'),
+        ('GET', f'{API}/auth/session'),
+        ('POST', f'{API}/auth/reauth'),
+        ('GET', f'{API}/auth/admin_check'),
+        ('GET', f'{API}/auth/setup/{{token}}'),
+        ('POST', f'{API}/auth/setup/{{token}}/password'),
+        ('POST', f'{API}/auth/setup/{{token}}/passkey/options'),
+        ('POST', f'{API}/auth/setup/{{token}}/passkey/verify'),
+        ('POST', f'{API}/auth/passkey/sign_in/options'),
+        ('POST', f'{API}/auth/passkey/sign_in/verify'),
+        ('POST', f'{API}/auth/reauth/passkey/options'),
+        ('POST', f'{API}/auth/reauth/passkey/verify'),
+        ('GET', f'{API}/auth/oidc/start'),
+        ('GET', f'{API}/auth/oidc/callback'),
+        ('GET', f'{API}/auth/oidc/reauth'),
+        # a person's own account
+        ('GET', f'{API}/account'),
+        ('PATCH', f'{API}/account'),
+        ('POST', f'{API}/account/password'),
+        ('GET', f'{API}/account/sessions'),
+        ('POST', f'{API}/account/sessions/revoke_others'),
+        ('DELETE', f'{API}/account/sessions/{{session_id}}'),
+        ('GET', f'{API}/account/activity'),
+        # a person's own keys
+        ('GET', f'{API}/account/api_keys'),
+        ('POST', f'{API}/account/api_keys'),
+        ('DELETE', f'{API}/account/api_keys/{{key_id}}'),
+        # a person's own passkeys
+        ('POST', f'{API}/account/passkeys/options'),
+        ('POST', f'{API}/account/passkeys'),
+        ('GET', f'{API}/account/passkeys'),
+        ('PATCH', f'{API}/account/passkeys/{{passkey_id}}'),
+        ('DELETE', f'{API}/account/passkeys/{{passkey_id}}'),
+        # the server folders an admin lets people ingest from
+        ('GET', f'{API}/admin/source_roots'),
+        ('PUT', f'{API}/admin/users/{{user_id}}/source_roots'),
+        # people, their sessions and the audit log are deployment-wide
+        ('GET', f'{API}/admin/users'),
+        ('POST', f'{API}/admin/users'),
+        ('GET', f'{API}/admin/users/{{user_id}}'),
+        ('PATCH', f'{API}/admin/users/{{user_id}}'),
+        ('POST', f'{API}/admin/users/{{user_id}}/setup_link'),
+        ('DELETE', f'{API}/admin/users/{{user_id}}'),
+        ('POST', f'{API}/admin/users/{{user_id}}/restore'),
+        ('GET', f'{API}/admin/users/{{user_id}}/sessions'),
+        ('POST', f'{API}/admin/users/{{user_id}}/sessions/revoke'),
+        ('GET', f'{API}/admin/audit'),
     }
 )
 

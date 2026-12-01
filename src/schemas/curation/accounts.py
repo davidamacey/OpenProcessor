@@ -123,7 +123,7 @@ class AuditQuery(AccountPageQuery):
     )
 
     kind: AuditKind | None = None
-    user_id: str | None = Field(default=None, description='Rows about or by this person.')
+    user_id: str | None = Field(default=None, description='Rows about this person.')
     from_: str | None = Field(
         default=None, alias='from', description='ISO date-time, UTC: rows at or after it.'
     )
@@ -479,10 +479,18 @@ class PasskeyView(LibraryResponse):
 
 
 class PasskeyPage(LibraryResponse):
-    model_config = example(passkeys=[sample(PasskeyView)], next_cursor=None)
+    model_config = example(
+        passkeys=[sample(PasskeyView)],
+        next_cursor=None,
+        sync_help='A passkey that is synced is kept by your phone or browser account, so it also works '
+        'on your other devices.',
+    )
 
     passkeys: list[PasskeyView]
     next_cursor: str | None
+    sync_help: str = Field(
+        description='What a synced passkey is and why a second one is worth adding.'
+    )
 
 
 class PasskeyPatch(LibraryWire):

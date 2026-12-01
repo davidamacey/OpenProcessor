@@ -13,6 +13,7 @@ from _key_store import KeyStore, install
 from _keys import bearer
 from _world import NOW, PASSWORD, World
 
+from src.db.session import Actor
 from src.domain.access import SESSION_COOKIE
 from src.services.accounts import api_keys as service
 
@@ -65,6 +66,20 @@ def test_a_created_key_returns_its_secret_once_and_is_stored_as_a_hash(
     stored = next(iter(store.rows.values()))
     assert secret.encode() not in repr(stored).encode()
     assert len(stored['digest']) == 32
+
+
+def test_a_persons_key_functions_run_as_that_person_never_as_the_system(
+    client: TestClient, world: World, store: KeyStore
+) -> None:
+    """The account policies then apply to the transaction (the person's own rows only), instead of a
+    system transaction held in check by a filter in the statement."""
+    headers, user_key = _sign_in(client, world)
+    made = _make(client, headers)
+    key_id = made.json()['key']['key_id']
+    assert client.get(KEYS, headers=headers).status_code == 200
+    assert client.delete(f'{KEYS}/{key_id}', headers=headers).status_code == 204
+    assert len(store.actors) == 3
+    assert store.actors == [Actor('user', user_key)] * 3
 
 
 def test_the_secret_is_never_logged_or_audited(

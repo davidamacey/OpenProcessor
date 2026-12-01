@@ -12,7 +12,7 @@ deleted (or deleted) cannot be changed: deletion is ``deletion.py``'s, and its c
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.exc import IntegrityError
@@ -297,6 +297,8 @@ class Person:
     library_count: int
     photo_count: int
     source_roots: list[str]
+    waiting_on: list[str] = field(default_factory=list)
+    """Libraries a person whose grace has ended still has: the delete is waiting on them."""
 
 
 async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
@@ -310,6 +312,13 @@ async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
     projects = [p for ids in owned.values() for p in ids]
     sizes = await account_usage.uploaded_bytes(session, projects) if projects else {}
     totals = await project_counts.project_totals(session, projects)
+    now = sessions.utc_now()
+    due = [
+        row.user_key
+        for row in rows
+        if row.state == 'deleting' and row.delete_after is not None and row.delete_after <= now
+    ]
+    waiting = await account_usage.waiting_library_names(session, due) if due else {}
     return [
         Person(
             row,
@@ -318,6 +327,7 @@ async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
             len(owned.get(row.user_key, [])),
             sum(totals[p].images for p in owned.get(row.user_key, [])),
             roots.get(row.user_key, []),
+            waiting.get(row.user_key, []),
         )
         for row in rows
     ]
@@ -439,7 +449,10 @@ async def revoke_person_sessions(public_id: uuid.UUID, *, context: audit.AuditCo
 async def user_key_of(public_id: uuid.UUID) -> int:
     """The inner key of a person by public id, for the lists that are keyed on it."""
     async with credential_tx('admin person key') as session:
-        return (await load_by_public_id(session, public_id)).user_key
+        key = await accounts.user_key_of(session, public_id)
+    if key is None:
+        raise PersonNotFoundError(public_id)
+    return key
 
 
 async def list_audit(

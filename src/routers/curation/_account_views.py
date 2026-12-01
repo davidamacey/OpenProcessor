@@ -19,7 +19,7 @@ from src.domain.account_words import (
     AUTH_METHOD_LABELS,
     SESSION_STATE_LABELS,
 )
-from src.routers.curation.auth import _iso
+from src.routers.curation.auth import iso
 from src.schemas.curation.accounts import (
     AuditEventView,
     AuditPage,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 
 def stamp(moment: object) -> str:
-    text = _iso(moment)  # type: ignore[arg-type]
+    text = iso(moment)  # type: ignore[arg-type]
     return text or ''
 
 
