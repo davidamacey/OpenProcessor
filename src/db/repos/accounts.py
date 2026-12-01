@@ -417,6 +417,18 @@ async def passkey_descriptors(
     return [(row.credential_id, list(row.transports)) for row in rows]
 
 
+async def passkey_by_credential_id(
+    session: AsyncSession, credential_id: bytes
+) -> PasskeyRecord | None:
+    """A passkey by the id the authenticator answered with (A8, ``uq_passkeys_credential_id``)."""
+    row = (
+        await session.execute(
+            select(*_PASSKEY_COLUMNS).where(Passkey.credential_id == credential_id)
+        )
+    ).one_or_none()
+    return None if row is None else _passkey(row)
+
+
 async def insert_passkey(
     session: AsyncSession,
     *,
@@ -449,6 +461,25 @@ async def insert_passkey(
         .returning(*_PASSKEY_COLUMNS)
     )
     return _passkey(result.one())
+
+
+async def use_passkey(
+    session: AsyncSession,
+    passkey_key: int,
+    *,
+    expected_count: int,
+    new_count: int,
+    backed_up: bool,
+    now: dt.datetime,
+) -> bool:
+    """Record a sign-in: the new count, the backup state and the time. A compare-and-set on the count
+    that was verified, so of two sign-ins that read the same count only one is recorded."""
+    result = await session.execute(
+        update(Passkey)
+        .where(Passkey.passkey_key == passkey_key, Passkey.sign_count == expected_count)
+        .values(sign_count=new_count, backed_up=backed_up, last_used_at=now)
+    )
+    return _changed(result) == 1
 
 
 async def insert_flow(

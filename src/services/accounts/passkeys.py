@@ -34,8 +34,17 @@ from urllib.parse import urlsplit
 
 import anyio.to_thread
 from sqlalchemy.exc import IntegrityError
-from webauthn import generate_registration_options, verify_registration_response
-from webauthn.helpers import options_to_json_dict, parse_registration_credential_json
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import (
+    options_to_json_dict,
+    parse_authentication_credential_json,
+    parse_registration_credential_json,
+)
 from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
@@ -52,6 +61,7 @@ from src.domain.access import FLOW_TTL, MAX_PAGE
 from src.domain.account_words import PASSKEY_WORDS
 from src.services.accounts import AccountRefusalError, audit, rate_limits, sessions, setup_links
 from src.services.accounts.credentials import credential_tx
+from src.services.accounts.sign_in import SignedIn
 
 
 if TYPE_CHECKING:
@@ -67,6 +77,11 @@ TIMEOUT_MS: Final = int(FLOW_TTL.total_seconds() * 1000)
 LOCAL_NAME: Final = 'localhost'
 
 KIND_REGISTER: Final = 'passkey_register'
+KIND_SIGN_IN: Final = 'passkey_sign_in'
+COUNTER_REFUSAL: Final = 'Response sign count of'
+"""How py_webauthn 3.0.1 words its refusal of a count that did not rise (its
+``verify_authentication_response``); a test calls the real library with a regressed count, so an upgrade
+that rewords it fails there, not silently in the audit log."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,3 +370,134 @@ async def setup_register(
         )
         await _audit_added(session, acted, user.user_key, row)
     return replace(done, passkeys=done.passkeys + 1)
+
+
+# --- sign in ---------------------------------------------------------------------------------
+
+
+async def sign_in_options(origin: str | None, context: audit.AuditContext) -> Ceremony:
+    """Options for a discoverable credential: no allow list, so the browser offers the person's own
+    passkeys for this relying party and the answer names the person (the user handle)."""
+    party = relying_party(origin)
+    await rate_limits.count(
+        'flow_create_address', rate_limits.address_key(context.ip), context=context
+    )
+    options = generate_authentication_options(
+        rp_id=party.rp_id,
+        timeout=TIMEOUT_MS,
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    now = sessions.utc_now()
+    async with credential_tx('passkey sign-in options') as session:
+        flow_id = await accounts.insert_flow(
+            session,
+            kind=KIND_SIGN_IN,
+            challenge=options.challenge,
+            user_key=None,
+            session_key=None,
+            now=now,
+            expires_at=now + FLOW_TTL,
+        )
+    return Ceremony(flow_id, options_to_json_dict(options))
+
+
+async def _refuse_sign_in(
+    context: audit.AuditContext, subject_user_key: int | None, reason: str, **detail: str
+) -> AccountRefusalError:
+    """Audit a refused passkey sign-in (the reason is a code, never the response) and answer 401."""
+    await audit.record(
+        'sign_in_failed',
+        'refused',
+        context,
+        subject_user_key=subject_user_key,
+        detail={'method': 'passkey', 'reason': reason, **detail},
+    )
+    return _failed(401)
+
+
+async def sign_in(
+    flow_id: str, credential: dict[str, Any], origin: str | None, context: audit.AuditContext
+) -> SignedIn:
+    """Verify a discoverable-credential assertion and sign the person in with a new session.
+
+    The credential is found by its id (A8), the user handle in the answer must be the owner's public
+    id, and the library checks the challenge, origin, relying party, user verification, signature and
+    count. A person who is not active is refused. Every refusal is one answer (401 ``passkey_failed``)
+    with its reason in the audit row."""
+    party = relying_party(origin)
+    await rate_limits.count(
+        'passkey_verify_address', rate_limits.address_key(context.ip), context=context
+    )
+    now = sessions.utc_now()
+    try:
+        flow = await _consume(flow_id, KIND_SIGN_IN, now, status=401)
+    except AccountRefusalError:
+        raise await _refuse_sign_in(context, None, 'ceremony') from None
+    try:
+        parsed = parse_authentication_credential_json(credential)
+    except (WebAuthnException, ValueError):
+        raise await _refuse_sign_in(context, None, 'malformed') from None
+    async with credential_tx('passkey sign-in lookup') as session:
+        stored = await accounts.passkey_by_credential_id(session, parsed.raw_id)
+        user = None if stored is None else await accounts.user_by_key(session, stored.user_key)
+    if stored is None or user is None:
+        raise await _refuse_sign_in(context, None, 'unknown_credential')
+    if user.state != 'active':
+        raise await _refuse_sign_in(context, user.user_key, 'user_not_active')
+    if parsed.response.user_handle != user.id.bytes:
+        raise await _refuse_sign_in(context, user.user_key, 'user_handle')
+    try:
+        verified = await anyio.to_thread.run_sync(
+            partial(
+                verify_authentication_response,
+                credential=parsed,
+                expected_challenge=flow.challenge,
+                expected_rp_id=party.rp_id,
+                expected_origin=party.origin,
+                credential_public_key=stored.public_key,
+                credential_current_sign_count=stored.sign_count,
+                require_user_verification=True,
+            )
+        )
+    except (WebAuthnException, ValueError) as exc:
+        reason = 'counter' if COUNTER_REFUSAL in str(exc) else 'verification'
+        raise await _refuse_sign_in(
+            context, user.user_key, reason, passkey_id=str(stored.id)
+        ) from None
+    async with credential_tx('passkey sign-in') as session:
+        recorded = await accounts.use_passkey(
+            session,
+            stored.passkey_key,
+            expected_count=stored.sign_count,
+            new_count=verified.new_sign_count,
+            backed_up=verified.credential_backed_up,
+            now=now,
+        )
+        if recorded:
+            await accounts.mark_signed_in(session, user.user_key, now)
+            issued = await sessions.issue(
+                session,
+                user_key=user.user_key,
+                auth_method='passkey',
+                now=now,
+                ip=context.ip,
+                user_agent=context.user_agent,
+            )
+            await audit.record_in(
+                session,
+                'sign_in',
+                'ok',
+                audit.AuditContext(
+                    ip=context.ip,
+                    user_agent=context.user_agent,
+                    actor_user_key=user.user_key,
+                    session_id=issued.session_id,
+                ),
+                subject_user_key=user.user_key,
+                detail={'method': 'passkey', 'passkey_id': str(stored.id)},
+            )
+            count = await accounts.count_passkeys(session, user.user_key)
+    if not recorded:
+        # another sign-in with this passkey was recorded first: this count is no longer the next one
+        raise await _refuse_sign_in(context, user.user_key, 'counter', passkey_id=str(stored.id))
+    return SignedIn(user, count, issued)

@@ -69740,6 +69740,112 @@
         ]
       }
     },
+    "/curation/auth/passkey/sign_in/options": {
+      "post": {
+        "description": "The browser's options for signing in with a discoverable passkey: no email is typed first.",
+        "operationId": "passkey_sign_in_options_curation_auth_passkey_sign_in_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Passkey Sign In Options",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/passkey/sign_in/verify": {
+      "post": {
+        "description": "Verify the passkey's answer: a new session in the cookie.",
+        "operationId": "passkey_sign_in_verify_curation_auth_passkey_sign_in_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passkey Sign In Verify",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
     "/curation/auth/reauth": {
       "post": {
         "description": "Confirm the password: a new token and a fresh ten-minute step-up window.",

@@ -16,7 +16,7 @@ import os
 import struct
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import cbor2
@@ -188,6 +188,22 @@ def store(world: World, monkeypatch: pytest.MonkeyPatch) -> Store:
     @patch('passkey_descriptors')
     async def passkey_descriptors(_s: Any, user_key: int, *, limit: int) -> list[Any]:
         return [(p.credential_id, p.transports) for p in state.of(user_key)][:limit]
+
+    @patch('passkey_by_credential_id')
+    async def by_credential(_s: Any, credential_id: bytes) -> Any:
+        return next((p for p in state.passkeys.values() if p.credential_id == credential_id), None)
+
+    @patch('use_passkey')
+    async def use_passkey(
+        _s: Any, key: int, *, expected_count: int, new_count: int, backed_up: bool, now: dt.datetime
+    ) -> bool:
+        row = state.passkeys[key]
+        if row.sign_count != expected_count:
+            return False
+        state.passkeys[key] = replace(
+            row, sign_count=new_count, backed_up=backed_up, last_used_at=now
+        )
+        return True
 
     @patch('insert_passkey')
     async def insert_passkey(_s: Any, **kw: Any) -> Any:
@@ -509,3 +525,240 @@ async def test_a_setup_ceremony_cannot_be_finished_with_another_persons_link(
     )
     assert done.status_code == 400
     assert store.passkeys == {}
+
+
+# --- sign in with a discoverable credential -------------------------------------------------
+
+
+def _enrol(client: TestClient, world: World, **changes: Any) -> tuple[Any, SoftAuthenticator]:
+    """A person with one passkey, then no session: the next call is a fresh browser."""
+    person, token = _sign_in(client, world, **changes)
+    auth = SoftAuthenticator()
+    assert _register(client, token, auth)[0].status_code == 200
+    return person, auth
+
+
+def _passkey_sign_in(
+    client: TestClient,
+    auth: SoftAuthenticator,
+    handle: bytes | None,
+    *,
+    request_origin: str = LOCAL,
+    **overrides: Any,
+) -> Any:
+    options = _post(client, '/curation/auth/passkey/sign_in/options', origin=request_origin)
+    assert options.status_code == 200, options.text
+    served = options.json()
+    assertion = auth.get(served['options'], user_handle=handle, **overrides)
+    return _post(
+        client,
+        '/curation/auth/passkey/sign_in/verify',
+        origin=request_origin,
+        flow_id=served['flow_id'],
+        credential=assertion,
+    )
+
+
+def _reasons(world: World) -> list[str]:
+    return [e['detail']['reason'] for e in world.audit if e['kind'] == 'sign_in_failed']
+
+
+def test_the_sign_in_options_name_no_credential_and_ask_for_user_verification(
+    client: TestClient, world: World, store: Store
+) -> None:
+    options = _post(client, '/curation/auth/passkey/sign_in/options').json()['options']
+    assert not options.get('allowCredentials')
+    assert options['userVerification'] == 'required'
+    assert options['rpId'] == 'localhost'
+    flow = next(iter(store.flows.values()))
+    assert (flow['kind'], flow['user_key']) == ('passkey_sign_in', None)
+    assert flow['expires_at'] - flow['now'] == FLOW_TTL
+
+
+def test_a_valid_sign_in_makes_a_passkey_session_and_records_the_count(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    sessions_before = len(world.sessions)
+    answer = _passkey_sign_in(client, auth, person.id.bytes, counter=7)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body['auth_method'] == 'passkey'
+    assert body['user']['user_id'] == str(person.id)
+    cookie = set_cookies(answer)[0]
+    assert cookie.startswith(f'{SESSION_COOKIE}=')
+    assert len(world.sessions) == sessions_before + 1
+    [row] = store.of(person.user_key)
+    assert (row.sign_count, row.last_used_at is not None) == (7, True)
+    assert world.audit[-1]['kind'] == 'sign_in'
+    assert world.audit[-1]['detail'] == {'method': 'passkey', 'passkey_id': str(row.id)}
+    assert world.users[person.user_key].last_sign_in_at is not None
+
+
+def test_a_ceremony_signs_in_once(client: TestClient, world: World, store: Store) -> None:
+    person, auth = _enrol(client, world)
+    served = _post(client, '/curation/auth/passkey/sign_in/options').json()
+    assertion = auth.get(served['options'], user_handle=person.id.bytes, counter=2)
+    body = {'flow_id': served['flow_id'], 'credential': assertion}
+    first = _post(client, '/curation/auth/passkey/sign_in/verify', **body)
+    replay = _post(client, '/curation/auth/passkey/sign_in/verify', **body)
+    assert (first.status_code, replay.status_code) == (200, 401)
+    assert replay.json()['detail']['error'] == 'passkey_failed'
+    assert _reasons(world) == ['ceremony']
+
+
+def test_an_expired_ceremony_does_not_sign_in(
+    client: TestClient, world: World, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person, auth = _enrol(client, world)
+    served = _post(client, '/curation/auth/passkey/sign_in/options').json()
+    assertion = auth.get(served['options'], user_handle=person.id.bytes, counter=2)
+    later = sessions.utc_now() + FLOW_TTL + dt.timedelta(seconds=1)
+    monkeypatch.setattr(sessions, 'utc_now', lambda: later)
+    answer = _post(
+        client,
+        '/curation/auth/passkey/sign_in/verify',
+        flow_id=served['flow_id'],
+        credential=assertion,
+    )
+    assert answer.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ('overrides', 'reason'),
+    [
+        ({'rp_id': 'evil.test'}, 'verification'),
+        ({'origin': 'http://localhost:9999'}, 'verification'),
+        ({'verified': False}, 'verification'),
+    ],
+)
+def test_an_assertion_for_another_relying_party_origin_or_without_verification_is_refused(
+    client: TestClient, world: World, store: Store, overrides: dict[str, Any], reason: str
+) -> None:
+    person, auth = _enrol(client, world)
+    answer = _passkey_sign_in(client, auth, person.id.bytes, counter=2, **overrides)
+    assert answer.status_code == 401
+    assert answer.json()['detail']['error'] == 'passkey_failed'
+    assert _reasons(world) == [reason]
+    assert SESSION_COOKIE not in ''.join(set_cookies(answer))
+    assert store.of(person.user_key)[0].sign_count == 1
+
+
+def test_a_count_that_goes_back_is_refused_audited_and_the_stored_count_stays(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    assert _passkey_sign_in(client, auth, person.id.bytes, counter=9).status_code == 200
+    answer = _passkey_sign_in(client, auth, person.id.bytes, counter=4)
+    assert answer.status_code == 401
+    failed = [e for e in world.audit if e['kind'] == 'sign_in_failed']
+    assert [e['detail']['reason'] for e in failed] == ['counter']
+    assert failed[0]['subject_user_key'] == person.user_key
+    assert failed[0]['detail']['passkey_id'] == str(store.of(person.user_key)[0].id)
+    assert store.of(person.user_key)[0].sign_count == 9
+
+
+def test_the_library_words_a_count_that_did_not_rise_as_the_audit_reads_it() -> None:
+    from webauthn import verify_authentication_response
+    from webauthn.helpers.exceptions import InvalidAuthenticationResponse
+
+    auth = SoftAuthenticator()
+    served = {'challenge': bytes_to_base64url(b'c' * 32)}
+    assertion = auth.get(served, user_handle=None, counter=3)
+    with pytest.raises(InvalidAuthenticationResponse) as refused:
+        verify_authentication_response(
+            credential=assertion,
+            expected_challenge=b'c' * 32,
+            expected_rp_id='localhost',
+            expected_origin=LOCAL,
+            credential_public_key=auth._cose_key(),
+            credential_current_sign_count=3,
+        )
+    assert passkeys.COUNTER_REFUSAL in str(refused.value)
+
+
+def test_a_synced_passkey_that_always_counts_zero_signs_in_every_time(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, token = _sign_in(client, world)
+    auth = SoftAuthenticator(counter=0)
+    assert _register(client, token, auth)[0].status_code == 200
+    codes = [_passkey_sign_in(client, auth, person.id.bytes).status_code for _ in range(3)]
+    assert codes == [200, 200, 200]
+    assert _reasons(world) == []
+
+
+def test_a_credential_answered_with_another_persons_user_handle_is_refused(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    other = world.add_user()
+    answer = _passkey_sign_in(client, auth, other.id.bytes, counter=2)
+    assert answer.status_code == 401
+    assert _reasons(world) == ['user_handle']
+    missing = _passkey_sign_in(client, auth, None, counter=3)
+    assert missing.status_code == 401
+    assert person
+
+
+def test_a_credential_nobody_has_registered_is_refused_without_naming_a_person(
+    client: TestClient, world: World, store: Store
+) -> None:
+    stranger = SoftAuthenticator()
+    answer = _passkey_sign_in(client, stranger, uuid.uuid4().bytes, counter=2)
+    assert answer.status_code == 401
+    assert [e['subject_user_key'] for e in world.audit if e['kind'] == 'sign_in_failed'] == [None]
+
+
+@pytest.mark.parametrize('state', ['disabled', 'deleting', 'pending'])
+def test_a_person_who_is_not_active_cannot_sign_in_with_a_passkey(
+    client: TestClient, world: World, store: Store, state: str
+) -> None:
+    person, auth = _enrol(client, world)
+    world.users[person.user_key] = replace(world.users[person.user_key], state=state)
+    answer = _passkey_sign_in(client, auth, person.id.bytes, counter=2)
+    assert answer.status_code == 401
+    assert _reasons(world) == ['user_not_active']
+
+
+def test_a_passkey_sign_in_is_not_offered_on_an_ip_address(
+    client: TestClient, world: World, store: Store
+) -> None:
+    answer = _post(client, '/curation/auth/passkey/sign_in/options', origin='http://127.0.0.1:5184')
+    assert answer.status_code == 403
+    assert answer.json()['detail']['error'] == 'passkey_unavailable'
+
+
+def test_the_sign_in_page_offers_a_passkey_by_the_origin_it_is_opened_on(
+    client: TestClient, world: World, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def offered(host: str) -> Any:
+        answer = client.get('/curation/auth/status', headers={'host': host})
+        return next(m for m in answer.json()['methods'] if m['method'] == 'passkey')
+
+    assert offered('localhost:5184')['offered'] is True
+    ip = offered('127.0.0.1:5184')
+    assert ip['offered'] is False
+    assert ip['reason_code'] == 'passkey_unavailable'
+    monkeypatch.setenv('OP_PUBLIC_URL', LAN)
+    account_settings.cache_clear()
+    plain = client.get('/curation/auth/status', headers={'host': 'photos.example.test:5184'})
+    assert next(m for m in plain.json()['methods'] if m['method'] == 'passkey')['offered'] is False
+    named = client.get('/curation/auth/status', headers={'origin': LAN})
+    assert next(m for m in named.json()['methods'] if m['method'] == 'passkey')['offered'] is True
+
+
+def test_passkey_verification_is_counted_per_address(
+    client: TestClient, world: World, store: Store
+) -> None:
+    codes = [
+        _post(
+            client,
+            '/curation/auth/passkey/sign_in/verify',
+            flow_id=str(uuid.uuid4()),
+            credential={},
+        ).status_code
+        for _ in range(32)
+    ]
+    assert codes[:30] == [401] * 30
+    assert codes[30] == 429

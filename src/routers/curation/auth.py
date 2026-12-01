@@ -309,3 +309,24 @@ async def setup_passkey_verify(
     )
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')
+
+
+@global_router.post('/auth/passkey/sign_in/options', response_model=PasskeyOptions, tags=['auth'])
+async def passkey_sign_in_options(request: Request) -> PasskeyOptions:
+    """The browser's options for signing in with a discoverable passkey: no email is typed first."""
+    ceremony = await passkeys.sign_in_options(
+        request.headers.get('origin'), request_context(request)
+    )
+    return PasskeyOptions(flow_id=str(ceremony.flow_id), options=ceremony.options)
+
+
+@global_router.post('/auth/passkey/sign_in/verify', response_model=SessionInfo, tags=['auth'])
+async def passkey_sign_in_verify(
+    body: PasskeyVerifyRequest, request: Request, response: Response
+) -> SessionInfo:
+    """Verify the passkey's answer: a new session in the cookie."""
+    signed = await passkeys.sign_in(
+        body.flow_id, body.credential, request.headers.get('origin'), request_context(request)
+    )
+    set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
+    return _info_from_issued(signed.user, signed.passkeys, signed.issued, 'passkey')
