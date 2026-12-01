@@ -46,7 +46,7 @@ prost = { workspace = true }
 rustix = { workspace = true, features = ["fs"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = "=0.11.2"
+sha2 = { workspace = true }
 # The photo placeholder (`branches/derivatives.rs`): Evan Wallace's ThumbHash encoder, the reference
 # implementation's own Rust port (MIT; https://evanw.github.io/thumbhash/).
 thumbhash = "=0.1.0"
