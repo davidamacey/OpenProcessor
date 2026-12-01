@@ -78,6 +78,13 @@ def test_a_value_that_could_not_be_computed_is_not_measured() -> None:
     assert ev.judge_threshold(th, None)['verdict'] == 'not_measured'
 
 
+def test_a_rate_is_judged_on_its_point_and_reports_its_bounds() -> None:
+    row = ev.judge_rate(ev.MOMENT_IN_SPAN, 17, 20)  # 0.85 exactly
+    assert row['verdict'] == 'pass'
+    assert row['value'] == pytest.approx(0.85)
+    assert 0.0 < row['lower95'] < 0.85 < row['upper95'] <= 1.0
+
+
 def test_predicted_rate_on_worked_numbers() -> None:
     # 30 decoded and 1 sampled per video second; decode 900 frames/s, sample 20 frames/s:
     # 30/900 + 1/20 = 0.0833 wall seconds per video second -> 12 video seconds per wall second
@@ -226,7 +233,12 @@ class FakeApi:
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.calls.append(('POST', path, body))
-        return self.posts[path]
+        found = self.posts[path]
+        return found(body) if callable(found) else found
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append(('PATCH', path, body))
+        return {'level': body.get('level', 'hide')}
 
 
 class FakeFetch:
@@ -561,3 +573,395 @@ def test_the_filters_write_what_the_parsers_read(tmp_path: Path) -> None:
     rub.run_ffmpeg('ffmpeg', rub.luma_argv(pic, luma_file))
     assert rub.parse_ssim_all(ssim_file.read_text()) == pytest.approx(1.0)
     assert 16.0 < (rub.parse_luma(luma_file.read_text()) or 0.0) < 235.0
+
+
+# --- step 3: moments, text, people, exclusions, captions ------------------------------------------------
+
+
+def test_recall_at_k_counts_relevant_over_the_smaller_of_k_and_the_relevant() -> None:
+    assert ev.recall_at_k(['a', 'x', 'b'], {'a', 'b'}, 10) == 1.0
+    assert ev.recall_at_k(['x', 'y', 'a'], {'a', 'b'}, 2) == 0.0
+    assert ev.recall_at_k(['a'], {'a', 'b', 'c'}, 1) == 1.0  # k caps what could be found
+    assert ev.recall_at_k(['a'], set(), 10) is None
+
+
+def test_a_moment_three_seconds_outside_its_span_fails_and_two_is_the_edge() -> None:
+    spans = [(10.0, 20.0)]
+    assert ev.in_span(22.0, spans, ev.MOMENT_SLACK_S)
+    assert not ev.in_span(23.0, spans, ev.MOMENT_SLACK_S)
+    assert not ev.in_span(7.9, spans, ev.MOMENT_SLACK_S)
+
+
+def test_a_purity_of_098_fails_and_099_passes() -> None:
+    a49: list[str | None] = ['a'] * 49
+    mixed: dict[str, list[str | None]] = {'p1': [*a49, 'b']}
+    majority, labelled = ev.purity_counts(mixed)
+    assert (majority, labelled) == (49, 50)
+    assert not ev._passes('>=', majority / labelled, ev.PEOPLE_PURITY.bar)
+    a99: list[str | None] = ['a'] * 99
+    groups: dict[str, list[str | None]] = {'p1': [*a99, 'b'], 'p2': [None, 'c']}
+    clean, total = ev.purity_counts(groups)
+    assert (clean, total) == (100, 101)  # a span no judge covered is not counted
+    assert ev._passes('>=', 99 / 100, ev.PEOPLE_PURITY.bar)
+
+
+def test_label_of_span_takes_the_judged_person_with_most_shared_time() -> None:
+    judged = [
+        {'label': 'a', 'start_s': 0.0, 'end_s': 10.0},
+        {'label': 'b', 'start_s': 8.0, 'end_s': 30.0},
+    ]
+    assert ev.label_of_span(5.0, 20.0, judged) == 'b'
+    assert ev.label_of_span(40.0, 50.0, judged) is None
+
+
+def test_an_appearance_is_found_when_served_spans_cover_half_of_it() -> None:
+    row = {'start_s': 10.0, 'end_s': 20.0}
+    assert ev.appearance_found(row, [('p1', 15.0, 40.0)])
+    assert not ev.appearance_found(row, [('p1', 16.0, 40.0)])
+    assert not ev.appearance_found(row, [('p1', 10.0, 20.0)], person='p2')
+
+
+def test_match_person_takes_the_person_holding_most_stills() -> None:
+    assert ev.match_person({'s1', 's2'}, {'p1': {'s1'}, 'p2': {'s1', 's2', 'x'}}) == 'p2'
+    assert ev.match_person({'s1'}, {'p1': {'x'}}) is None
+
+
+def test_a_webvtt_cue_two_ms_off_fails_and_one_ms_passes() -> None:
+    truth = [(1.0, 2.0, 'hello')]
+    assert ev.compare_cues(truth, [(1.001, 2.0, 'hello')]) == 0
+    assert ev.compare_cues(truth, [(1.002, 2.0, 'hello')]) == 1
+    assert ev.compare_cues(truth, [(1.0, 2.0, 'hello ')]) == 1
+    assert ev.compare_cues(truth, []) == 1  # a missing cue counts
+
+
+def test_probe_words_are_the_words_no_other_video_has() -> None:
+    texts = {'a.mp4': 'The quick fox jumps over lazy dogs', 'b.mp4': 'The quick brown bears'}
+    probes = ev.probe_words(texts)
+    assert 'brown' in probes['b.mp4']
+    assert 'quick' not in probes['b.mp4']
+    assert 'quick' not in probes['a.mp4']
+    assert 'jumps' in probes['a.mp4']
+
+
+def test_load_truth_stops_on_a_missing_file_or_key(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        ev.load_truth(tmp_path, 'moments', ('query',))
+    assert exc.value.code == 8
+    (tmp_path / 'moments.jsonl').write_text('{"query": "dog"}\n')
+    assert ev.load_truth(tmp_path, 'moments', ('query',)) == [{'query': 'dog'}]
+    with pytest.raises(SystemExit):
+        ev.load_truth(tmp_path, 'moments', ('query', 'spans'))
+
+
+def _truth(tmp_path: Path, name: str, rows: list[dict[str, Any]]) -> Path:
+    (tmp_path / f'{name}.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+    return tmp_path
+
+
+def _search(by_q: Any) -> Any:
+    return lambda params: {'photos': by_q(params['q']) if callable(by_q) else by_q}
+
+
+def _moment_ctx(
+    tmp_path: Path,
+    main_tiles: list[dict[str, Any]],
+    ref_tiles: list[dict[str, Any]] | None,
+    n_queries: int = 60,
+) -> ev.Ctx:
+    truth = _truth(
+        tmp_path,
+        'moments',
+        [
+            {
+                'query_id': f'q{i}',
+                'query': f'dog {i}',
+                'spans': [{'video': 'a.mp4', 'start_s': 4.0, 'end_s': 6.0}],
+            }
+            for i in range(n_queries)
+        ],
+    )
+    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/search'] = _search(main_tiles)
+    ctx = _ctx(FakeApi(gets), None, tmp_path)
+    ctx.truth = truth
+    if ref_tiles is not None:
+        ref_gets = {'/library/search': _search(ref_tiles)}
+        ctx.ref_api = FakeApi(ref_gets)
+        ctx.reference_map = tmp_path / 'ref.json'
+        ctx.reference_map.write_text(json.dumps({'r1': 'a.mp4'}))
+    return ctx
+
+
+def test_moments_row_compares_video_recall_with_the_photo_reference(tmp_path: Path) -> None:
+    hit = [{'image_id': 'i1', 'moment': {'t_s': 5.0}}]
+    rows = {r['bar']: r for r in ev.row_moments(_moment_ctx(tmp_path, hit, [{'image_id': 'r1'}]))}
+    assert rows[ev.MOMENT_RECALL_RATIO.name]['verdict'] == 'pass'
+    assert rows[ev.MOMENT_IN_SPAN.name]['verdict'] == 'pass'
+
+
+def test_moments_row_fails_a_video_arm_that_finds_less_than_the_reference(tmp_path: Path) -> None:
+    rows = {r['bar']: r for r in ev.row_moments(_moment_ctx(tmp_path, [], [{'image_id': 'r1'}]))}
+    row = rows[ev.MOMENT_RECALL_RATIO.name]
+    assert (row['verdict'], row['value']) == ('fail', 0.0)
+
+
+def test_moments_row_fails_a_served_moment_three_seconds_outside_the_span(tmp_path: Path) -> None:
+    late = [{'image_id': 'i1', 'moment': {'t_s': 9.1}}]  # span 4 to 6, slack 2
+    rows = {r['bar']: r for r in ev.row_moments(_moment_ctx(tmp_path, late, [{'image_id': 'r1'}]))}
+    assert rows[ev.MOMENT_IN_SPAN.name]['verdict'] == 'fail'
+
+
+def test_moments_row_without_a_reference_does_not_pass_the_ratio(tmp_path: Path) -> None:
+    hit = [{'image_id': 'i1', 'moment': {'t_s': 5.0}}]
+    rows = {r['bar']: r for r in ev.row_moments(_moment_ctx(tmp_path, hit, None))}
+    assert rows[ev.MOMENT_RECALL_RATIO.name]['verdict'] == 'not_measured'
+
+
+def test_moments_row_with_fewer_than_sixty_queries_is_too_few(tmp_path: Path) -> None:
+    hit = [{'image_id': 'i1', 'moment': {'t_s': 5.0}}]
+    rows = {
+        r['bar']: r
+        for r in ev.row_moments(_moment_ctx(tmp_path, hit, [{'image_id': 'r1'}], n_queries=59))
+    }
+    assert rows[ev.MOMENT_RECALL_RATIO.name]['verdict'] == 'too_few'
+
+
+def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_path: Path) -> None:
+    truth = _truth(
+        tmp_path,
+        'frames',
+        [
+            {'video': 'a.mp4', 't_s': 0.0, 'file': 'f/a_0.jpg'},
+            {'video': 'b.mp4', 't_s': 2.0, 'file': 'f/b_2.jpg'},
+        ],
+    )
+    counter = iter(['r1', 'r2'])
+    api = FakeApi(
+        {}, {'/ingest/image': lambda body: {'status': 'success', 'image_id': next(counter)}}
+    )
+    ctx = _ctx(api, None, tmp_path)
+    ctx.truth = truth
+    assert ev.prepare_moments(ctx, 'ref', '/data/truth') == 0
+    assert json.loads((tmp_path / 'reference_ref.json').read_text()) == {
+        'r1': 'a.mp4',
+        'r2': 'b.mp4',
+    }
+    assert api.calls[0][2]['path'] == '/data/truth/f/a_0.jpg'
+
+
+def test_text_row_needs_the_moment_within_two_seconds(tmp_path: Path) -> None:
+    truth = _truth(
+        tmp_path, 'text', [{'video': 'a.mp4', 'string': 'EXIT 42', 'start_s': 10.0, 'end_s': 14.0}]
+    )
+    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/search'] = _search([{'image_id': 'i1', 'moment': {'t_s': 15.5}}])
+    ctx = _ctx(FakeApi(gets), None, tmp_path)
+    ctx.truth = truth
+    assert ev.row_text(ctx)[0]['verdict'] == 'pass'
+    gets['/library/search'] = _search([{'image_id': 'i1', 'moment': {'t_s': 17.0}}])
+    row = ev.row_text(ctx)[0]
+    assert (row['verdict'], row['found_any_moment']) == ('fail', 1)
+
+
+def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ev.Ctx:
+    rows = [
+        {
+            'video': 'a.mp4',
+            'label': 'X',
+            'start_s': 0.0,
+            'end_s': 10.0,
+            'live_action': True,
+            'stills': ['sx.jpg'],
+        },
+        {
+            'video': 'a.mp4',
+            'label': 'Y',
+            'start_s': 20.0,
+            'end_s': 30.0,
+            'live_action': True,
+            'stills': [],
+        },
+    ]
+    gets = _library([_tile('i1'), _tile('ph1', media_kind='photo')], {'i1': 'a.mp4'})
+    gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
+    gets['/library/videos/i1/people'] = {'persons': persons}
+    gets['/library/people'] = {'people': [{'person_id': 'p1'}], 'next_cursor': None}
+    gets['/library/people/p1/photos'] = {
+        'photos': [{'image_id': 'ph1', 'media_kind': 'photo'}],
+        'next_cursor': None,
+    }
+    gets['/library/people/p1'] = {'face_count': 2}
+    ctx = _ctx(FakeApi(gets), None, tmp_path)
+    ctx.truth = _truth(tmp_path, 'people', rows)
+    return ctx
+
+
+def _span(s: float, e: float) -> dict[str, float]:
+    return {'start_s': s, 'end_s': e}
+
+
+def test_people_row_fails_a_person_that_holds_two_judged_people(tmp_path: Path) -> None:
+    mixed = [{'person_id': 'p1', 'spans': [_span(0, 10), _span(20, 30)]}]
+    rows = {r['bar']: r for r in ev.row_people(_people_ctx(tmp_path, mixed))}
+    assert rows[ev.PEOPLE_PURITY.name]['verdict'] == 'fail'
+
+
+def test_people_row_passes_clean_persons_that_join_the_stills_person(tmp_path: Path) -> None:
+    clean = [
+        {'person_id': 'p1', 'spans': [_span(0, 10)]},
+        {'person_id': 'p2', 'spans': [_span(20, 30)]},
+    ]
+    rows = {r['bar']: r for r in ev.row_people(_people_ctx(tmp_path, clean))}
+    assert rows[ev.PEOPLE_PURITY.name]['value'] == 1.0
+    assert rows[ev.PEOPLE_APPEARANCES.name]['value'] == 1.0
+    assert rows[ev.PEOPLE_JOIN.name]['value'] == 1.0
+    assert rows[ev.PEOPLE_COUNT_MISMATCH.name]['verdict'] == 'pass'  # 1 still + 1 exemplar = 2
+
+
+def test_people_row_a_face_count_not_stills_plus_exemplars_fails(tmp_path: Path) -> None:
+    clean = [{'person_id': 'p1', 'spans': [_span(0, 10)]}]
+    ctx = _people_ctx(tmp_path, clean)
+    ctx.api.gets['/library/people/p1'] = {'face_count': 5}  # a non-exemplar face counted
+    rows = {r['bar']: r for r in ev.row_people(ctx)}
+    assert (
+        rows[ev.PEOPLE_COUNT_MISMATCH.name]['verdict'],
+        rows[ev.PEOPLE_COUNT_MISMATCH.name]['value'],
+    ) == ('fail', 1)
+
+
+def test_people_row_a_missed_appearance_fails_the_rate(tmp_path: Path) -> None:
+    rows = {
+        r['bar']: r
+        for r in ev.row_people(
+            _people_ctx(tmp_path, [{'person_id': 'p1', 'spans': [_span(0, 10)]}])
+        )
+    }
+    assert rows[ev.PEOPLE_APPEARANCES.name]['value'] == 0.5
+    assert rows[ev.PEOPLE_APPEARANCES.name]['verdict'] == 'fail'
+
+
+def _exclusion_ctx(
+    tmp_path: Path, timeline_tiles: list[dict[str, Any]], memory_items: list[dict[str, Any]]
+) -> ev.Ctx:
+    ctx = _people_ctx(tmp_path, [])
+    _truth(tmp_path, 'moments', [{'query_id': 'q', 'query': 'dog', 'spans': []}])
+    gets = ctx.api.gets
+    gets.update(_library(timeline_tiles, {'i1': 'a.mp4', 'i2': 'b.mp4', 'ph1': 'sx.jpg'}))
+    gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
+    gets['/library/videos/i1/people'] = {'persons': []}
+    gets['/library/search'] = _search([])
+    gets['/library/memories'] = {'memories': [{'memory_id': 'm1'}], 'next_cursor': None}
+    gets['/library/memories/m1/timeline'] = {'timeline': {'items': memory_items}}
+    gets['/library/exclusions/r1'] = {'revision': 2}
+    ctx.api.posts['/library/exclusions'] = {
+        'rule': {'rule_id': 'r1', 'revision': 1},
+        'sweep_job_id': None,
+    }
+    return ctx
+
+
+def test_exclusion_row_passes_when_no_video_of_the_person_shows_anywhere(tmp_path: Path) -> None:
+    tiles = [_tile('i2'), _tile('ph1', media_kind='photo')]  # b.mp4 holds nobody judged
+    ctx = _exclusion_ctx(tmp_path, tiles, [{'image_id': 'i2'}])
+    rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
+    assert rows[ev.EXCLUSION_HIDE_LEAKS.name]['verdict'] == 'pass'
+    assert rows[ev.EXCLUSION_BLOCK_LEAKS.name]['verdict'] == 'pass'
+    levels = [c[2] for c in ctx.api.calls if c[0] == 'POST' and c[1] == '/library/exclusions']
+    assert levels[0]['level'] == 'hide'
+
+
+def test_exclusion_row_a_leak_of_one_video_in_a_view_or_a_memory_fails(tmp_path: Path) -> None:
+    ctx = _exclusion_ctx(
+        tmp_path, [_tile('i1'), _tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
+    )
+    rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
+    assert (
+        rows[ev.EXCLUSION_HIDE_LEAKS.name]['verdict'],
+        rows[ev.EXCLUSION_HIDE_LEAKS.name]['value'],
+    ) == ('fail', 1)
+    ctx = _exclusion_ctx(
+        tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [{'image_id': 'i1'}]
+    )
+    photos = [_tile('i2'), _tile('ph1', media_kind='photo')]
+    shown = {'photos': photos, 'next_cursor': None}
+    everything = {'photos': [_tile('i1'), *photos], 'next_cursor': None}
+    ctx.api.gets['/library/timeline/photos'] = [
+        everything,
+        shown,
+    ]  # the second read is the view under the rule
+    rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
+    assert (
+        rows[ev.EXCLUSION_BLOCK_LEAKS.name]['verdict'],
+        rows[ev.EXCLUSION_BLOCK_LEAKS.name]['value'],
+    ) == ('fail', 2)  # both levels
+
+
+def test_exclusion_row_without_any_memory_shot_is_too_few_not_a_pass(tmp_path: Path) -> None:
+    ctx = _exclusion_ctx(tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [])
+    rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
+    assert rows[ev.EXCLUSION_BLOCK_LEAKS.name]['verdict'] == 'too_few'
+
+
+def test_exclusion_row_switches_the_rule_off_again(tmp_path: Path) -> None:
+    ctx = _exclusion_ctx(
+        tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
+    )
+    ev.row_exclusion(ctx)
+    patches = [c[2] for c in ctx.api.calls if c[0] == 'PATCH']
+    assert patches[-1] == {'enabled': False, 'expected_revision': 2}
+
+
+def _caption_ctx(tmp_path: Path, served: list[ev.SrtCue]) -> ev.Ctx:
+    entry = _file('a') | {'caption_truth': [['embedded', 'a.srt']]}
+    set_v = ev.load_set_v(_manifest(tmp_path, [entry]))
+    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/videos/i1'] = _detail(
+        'a.mp4', captions=[{'source': 'embedded', 'caption_id': 'c1'}]
+    )
+    gets['/library/search'] = _search([{'image_id': 'i1'}])
+    fetch = FakeFetch({'/library/videos/i1/captions/c1.vtt': 'WEBVTT'})
+    ctx = _ctx(FakeApi(gets), set_v, tmp_path, fetch=fetch)
+    ctx.srt_cues = lambda path: [(1.0, 2.0, 'zebra crossing ahead')]
+    ctx.vtt_cues = lambda text: served
+    return ctx
+
+
+def test_captions_row_passes_equal_cues_and_finds_their_words(tmp_path: Path) -> None:
+    rows = {
+        r['bar']: r
+        for r in ev.row_captions(_caption_ctx(tmp_path, [(1.0, 2.0, 'zebra crossing ahead')]))
+    }
+    assert rows[ev.CAPTION_CUE_MISMATCHES.name]['verdict'] == 'pass'
+    assert rows[ev.CAPTION_WORDS_FOUND.name]['verdict'] == 'pass'
+
+
+def test_captions_row_fails_a_cue_two_milliseconds_off(tmp_path: Path) -> None:
+    rows = {
+        r['bar']: r
+        for r in ev.row_captions(_caption_ctx(tmp_path, [(1.002, 2.0, 'zebra crossing ahead')]))
+    }
+    assert (
+        rows[ev.CAPTION_CUE_MISMATCHES.name]['verdict'],
+        rows[ev.CAPTION_CUE_MISMATCHES.name]['value'],
+    ) == ('fail', 1)
+
+
+def test_captions_row_counts_a_source_the_library_does_not_serve(tmp_path: Path) -> None:
+    ctx = _caption_ctx(tmp_path, [])
+    ctx.api.gets['/library/videos/i1'] = _detail('a.mp4', captions=[])
+    row = next(r for r in ev.row_captions(ctx) if r['bar'] == ev.CAPTION_CUE_MISMATCHES.name)
+    assert (row['verdict'], row['value']) == ('fail', 1)
+
+
+def test_the_vtt_reader_parses_a_real_file_when_webvtt_is_installed() -> None:
+    pytest.importorskip('webvtt')
+    cues = ev.vtt_cues('WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nhello\n')
+    assert cues == [(1.0, 2.5, 'hello')]
+
+
+def test_help_lists_the_search_and_people_rows(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        ev.main(['--help'])
+    out = capsys.readouterr().out
+    for row in ('moments', 'text', 'people', 'exclusion', 'captions', '--prepare', '--truth'):
+        assert row in out
