@@ -21,6 +21,7 @@ RESTORE: Final = '/backup/restore'
 RESTORE_UNDO: Final = '/backup/restore/undo'
 RESTORE_DISCARD: Final = '/backup/restore/discard_previous'
 JOB: Final = '/jobs/{job_id}'
+TARGET_VERIFY: Final = '/backup/targets/{target_id}/verify'
 
 # --- project routes (prefix /curation/projects/<slug>) -------------------------------------------------------
 TRASH: Final = '/library/photos/trash'
@@ -30,6 +31,7 @@ TRAIN_START: Final = '/train/start'
 AUTOMATION: Final = '/library/automations/{rule_id}'
 AUTOMATION_PREVIEW: Final = '/library/automations/{rule_id}/preview'
 AUTOMATION_RUNS: Final = '/library/automations/{rule_id}/runs'
+TRASH_EMPTY: Final = '/library/trash/empty'
 
 # --- field names of the wire models ------------------------------------------------------------------------------
 JOB_ID: Final = 'id'  # JobRefWire.id, as the chapter 9 kit reads it
@@ -46,6 +48,12 @@ CONFIRM_PHRASE: Final = 'confirm_phrase'  # RestorePoint.confirm_phrase (wire mo
 LEVEL_READ_ONLY: Final = 'read_only'
 LEVEL_OFFLINE: Final = 'offline'
 MAINTENANCE_ERROR: Final = 'maintenance'  # the 503 body's "error", INTERFACE section 5
+TARGET_STATE: Final = 'state'  # BackupTarget.state (wire model)
+BUCKET_VERSIONING: Final = 'bucket_versioning'  # BackupTarget.bucket_versioning (wire model)
+RUN_ERROR_CODE: Final = 'error_code'  # BackupRun.error_code
+RUN_VERIFIED_AT: Final = 'verified_at'  # BackupRun.verified_at
+RUN_FILES_SNAPSHOTS: Final = 'files_snapshots'  # BackupRun.files_snapshots
+RUN_DB_SNAPSHOT: Final = 'db_snapshot'  # BackupRun.db_snapshot
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
 STATE_FILE: Final = '/var/lib/openprocessor/maintenance/state.json'

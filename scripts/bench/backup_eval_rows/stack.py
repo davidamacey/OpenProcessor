@@ -214,6 +214,14 @@ class Stack:
             check=check,
         )
 
+    def restic_shell(
+        self, target: TargetSpec, script: str, timeout: float = COMMAND_TIMEOUT
+    ) -> Result:
+        """A ``sh -c`` pipeline inside ``backup-worker`` with ``target``'s restic variables set."""
+        return self.exec(
+            wire.WORKER_SERVICE, 'sh', '-c', script, env=target.restic_env(), timeout=timeout
+        )
+
     def cli(self, *args: str, timeout: float = COMMAND_TIMEOUT) -> Result:
         """The install's management command for this project (``./openprocessor <args>``)."""
         argv = [

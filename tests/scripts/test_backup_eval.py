@@ -6,8 +6,11 @@ a database, a GPU or a network: the stack is a scripted command runner and the A
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
+import sys
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +25,7 @@ from scripts.bench.backup_eval_rows import (
     context as cx,
     probe,
     rows_crash,
+    rows_repo,
     rows_restore,
     snapshot,
     stack as stk,
@@ -313,6 +317,7 @@ class World:
         self.tamper: Callable[[dict[str, Any]], None] = lambda lib: None
         self.tree_extra: list[str] = []
         self.calls: list[list[str]] = []
+        self.on_run: Callable[[str], None] | None = None
 
     def backup(self) -> None:
         self.saved = json.loads(json.dumps(self.live))
@@ -402,7 +407,10 @@ class World:
         return {'run_id': 'r1'}
 
     def run_target(self, _body: Any, target_id: str) -> dict[str, Any]:
-        self.backup()
+        if self.on_run:
+            self.on_run(target_id)
+        else:
+            self.backup()
         return {wire.JOB_ID: 'job1'}
 
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
@@ -1100,3 +1108,351 @@ def test_a_restore_that_ends_before_the_step_was_not_crash_tested(
     watch = CrashWatch([state(0), state(1), None, None], [LIVE, LIVE])
     got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 9, 't1', POINT)
     assert (watch.kills, got['killed_at_step'], got['finished']) == (0, 0, 0)
+
+
+# --- corruption, targets, bracket, bucket --------------------------------------------------------------------------
+
+
+def test_the_flip_script_flips_one_byte_and_flipping_again_repairs_it(tmp_path: Path) -> None:
+    pack = tmp_path / 'data' / '00' / 'pack1'
+    pack.parent.mkdir(parents=True)
+    original = bytes(range(256)) * 2
+    pack.write_bytes(original)
+    run = [sys.executable, '-c', rows_repo.FLIP_SCRIPT, str(tmp_path), str(rows_repo.FLIP_OFFSET)]
+    first = subprocess.run(run, capture_output=True, text=True, timeout=30, check=True)
+    damaged = pack.read_bytes()
+    assert first.stdout.strip() == str(pack)
+    assert [i for i, (a, b) in enumerate(zip(original, damaged, strict=True)) if a != b] == [
+        rows_repo.FLIP_OFFSET
+    ]
+    subprocess.run(run, capture_output=True, text=True, timeout=30, check=True)
+    assert pack.read_bytes() == original
+
+
+def test_only_a_local_repository_can_be_corrupted(tmp_path: Path) -> None:
+    ctx = make_ctx(make_stack(tmp_path), tmp_path)
+    ctx.targets['s3'] = stk.TargetSpec('s3:http://s3/bucket', '/pw')
+    with pytest.raises(SystemExit):
+        rows_repo.flip_pack_byte(ctx, ctx.targets['s3'])
+
+
+class Repo(Rollback):
+    """The repository side: restic's check answers by whether a byte is flipped, runs carry a verified time."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.flipped = False
+        self.check_when_flipped = 1
+        self.verified_after_flip: str | None = None
+        self.run_error: dict[str, str] = {}
+        self.state: dict[str, str] = {}
+        self.config_exists = False
+        self.dump_text = ''
+        self.listing = ''
+        self.run_extra: dict[str, Any] = {}
+        self.running_polls = 0
+
+    def exec(self, rest: list[str]) -> stk.Result:
+        if 'python' in rest:
+            self.flipped = not self.flipped
+            return stk.Result(0, '/repo/data/00/pack1\n')
+        if 'check' in rest:
+            return stk.Result(self.check_when_flipped if self.flipped else 0)
+        if rest[-3:-1] == ['test', '-d'] or 'test' in rest:
+            return stk.Result(0 if '-d' in rest or ('-e' in rest and self.config_exists) else 1)
+        if 'sh' in rest and 'pg_restore' in ' '.join(rest):
+            return stk.Result(0, self.dump_text)
+        if 'ls' in rest and 'restic' in rest:
+            return stk.Result(0, self.listing)
+        return super().exec(rest)
+
+    def api(self) -> FakeApi:
+        api = super().api()
+        api.on('POST', wire.TARGET_VERIFY, lambda _b, target_id: {wire.JOB_ID: 'job1'})
+        return api
+
+    def overview(self) -> dict[str, Any]:
+        return {
+            'targets': [
+                {
+                    'id': 't-local',
+                    'name': 'local',
+                    'state': self.state.get('local', 'ok'),
+                    'bucket_versioning': 'Enabled',
+                },
+                {'id': 't-bad', 'name': 'bad', 'state': self.state.get('bad', 'ok')},
+            ],
+            'kept_database': None,
+        }
+
+    def papi(self) -> FakeApi:
+        api = super().papi()
+        api.on('POST', wire.TRASH_EMPTY, lambda _b: {})
+        return api
+
+    def job_status(self, job_id: str) -> str:
+        if job_id == 'job1' and self.running_polls:
+            self.running_polls -= 1
+            return 'running'
+        return super().job_status(job_id)
+
+    def run_row(self, target_id: str) -> dict[str, Any]:
+        return {
+            'run_id': 'r1', 'verified_at': self.verified_after_flip, 'error_code': self.run_error.get(target_id),
+            **self.run_extra,
+        }  # fmt: skip
+
+
+def repo_ctx(world: Repo, tmp_path: Path, **options: Any) -> cx.Ctx:
+    ctx = world.ctx(tmp_path, **options)
+    ctx.stack.clock = FakeClock()
+    return ctx
+
+
+def test_a_flipped_byte_fails_the_read_and_leaves_the_run_unverified_and_is_repaired(
+    tmp_path: Path,
+) -> None:
+    world = Repo()
+    got = rows_repo.row_corruption(repo_ctx(world, tmp_path))
+    assert {v['bar']: v['verdict'] for v in got} == {
+        'corruption_check_read_data_failed': 'pass',
+        'corruption_run_verified_after_flip': 'pass',
+        'corruption_check_failed_after_repair': 'pass',
+    }
+    assert world.flipped is False  # the repository was left as it was found
+
+
+def test_corruption_bars_fail_when_the_read_misses_it_or_the_run_is_verified(
+    tmp_path: Path,
+) -> None:
+    blind = Repo()
+    blind.check_when_flipped = 0
+    assert {
+        v['bar']
+        for v in rows_repo.row_corruption(repo_ctx(blind, tmp_path))
+        if v['verdict'] == 'fail'
+    } == {'corruption_check_read_data_failed'}
+    verified = Repo()
+    verified.verified_after_flip = '2026-11-30T03:00:00Z'
+    assert {
+        v['bar']
+        for v in rows_repo.row_corruption(repo_ctx(verified, tmp_path))
+        if v['verdict'] == 'fail'
+    } == {'corruption_run_verified_after_flip'}
+
+
+def targets_ctx(world: Repo, tmp_path: Path) -> cx.Ctx:
+    ctx = repo_ctx(world, tmp_path, extra={'full_mount': '/backup/full'})
+    ctx.bad_targets = {'wrong_password': 'bad', 'target_missing': 'bad', 'target_full': 'bad'}
+    ctx.targets['bad'] = stk.TargetSpec('/backup/missing/repository', '/pw')
+    world.run_error = {'t-bad': 'x'}
+    return ctx
+
+
+def test_the_three_prepared_bad_targets_refuse_with_their_codes(tmp_path: Path) -> None:
+    world = Repo()
+    ctx = targets_ctx(world, tmp_path)
+    codes = iter(['wrong_password', 'target_missing', 'target_full'])
+
+    def answer(target_id: str) -> None:
+        code = next(codes)
+        world.run_error = {'t-bad': code}
+        world.state = {'bad': code}
+
+    world.on_run = answer
+    got = {v['bar']: v['verdict'] for v in rows_repo.row_targets(ctx)}
+    assert set(got.values()) == {'pass'}
+    assert len(got) == 5
+
+
+def test_a_repository_made_on_the_missing_target_and_a_point_on_the_full_one_fail(
+    tmp_path: Path,
+) -> None:
+    world = Repo()
+    world.config_exists = True
+    ctx = targets_ctx(world, tmp_path)
+    codes = iter(['wrong_password', 'target_missing', 'target_full'])
+
+    def answer(target_id: str) -> None:
+        code = next(codes)
+        world.run_error, world.state = {'t-bad': code}, {'bad': code}
+        if code == 'target_full':
+            world.restore_points += 1
+
+    world.on_run = answer
+    failed = {v['bar'] for v in rows_repo.row_targets(ctx) if v['verdict'] == 'fail'}
+    assert failed == {
+        'targets_repository_created_on_missing',
+        'targets_restore_points_added_on_full',
+    }
+
+
+def test_the_targets_row_refuses_without_its_prepared_targets_and_the_full_mount(
+    tmp_path: Path,
+) -> None:
+    ctx = repo_ctx(Repo(), tmp_path)
+    with pytest.raises(SystemExit):
+        rows_repo.row_targets(ctx)
+    ctx = targets_ctx(Repo(), tmp_path)  # the full mount: `test -d` fails
+    ctx.options.extra['full_mount'] = None
+    with pytest.raises(SystemExit):
+        rows_repo.row_targets(ctx)
+
+
+PHOTOS_COPY = (
+    'SET x = 1;\nCOPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
+    '1\taaa\tk1\n2\tbbb\tk2\n\\.\nCOPY public.claims (a) FROM stdin;\n9\n\\.\n'
+)
+
+
+def test_the_sha_column_is_read_from_the_copy_block_of_the_table() -> None:
+    assert rows_repo.parse_copy_column(PHOTOS_COPY, 'photos', 'content_sha256') == {'aaa', 'bbb'}
+    assert rows_repo.parse_copy_column('nothing here', 'photos', 'content_sha256') == set()
+
+
+def test_only_files_under_originals_count_in_a_restic_listing() -> None:
+    listing = '\n'.join(
+        json.dumps(e)
+        for e in [
+            {'path': '/data/store/projects/p/originals/aa/aaa', 'type': 'file'},
+            {'path': '/data/store/projects/p/originals/aa', 'type': 'dir'},
+            {'path': '/data/store/projects/p/derived/ab/thumb', 'type': 'file'},
+            {'message_type': 'snapshot'},
+        ]
+    )
+    assert rows_repo.originals_in_listing(listing + '\n') == {'aaa'}
+
+
+def test_each_generated_photo_is_distinct_and_its_hash_is_its_bytes(tmp_path: Path) -> None:
+    hashes = {rows_repo.tiny_jpeg(tmp_path / f'{i}.jpg', i) for i in range(1, 30)}
+    assert len(hashes) == 29
+    assert hashlib.sha256((tmp_path / '3.jpg').read_bytes()).hexdigest() in hashes
+
+
+def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo, cx.Ctx]:
+    world = Repo()
+    world.running_polls = 24
+    ctx = repo_ctx(world, tmp_path, job_seconds=500)
+    seen: list[str] = []
+
+    def upload(
+        api: Any, files: list[tuple[str, Path]], source: str
+    ) -> dict[str, tuple[str | None, str | None]]:
+        seen.append(files[0][0])
+        return {files[0][0]: (f'img-{len(seen)}', None)}
+
+    monkeypatch.setattr(rows_repo, 'ingest_files', upload)
+    world.run_extra = {'db_snapshot': 'dbsnap', 'files_snapshots': ['f1', 'f2'], 'note': 'x'}
+    return world, ctx
+
+
+def expected_shas(tmp_path: Path, count: int) -> list[str]:
+    folder = tmp_path / 'bracket'
+    folder.mkdir(parents=True, exist_ok=True)
+    return [rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', i) for i in range(1, count + 1)]
+
+
+def run_bracket(
+    world: Repo, ctx: cx.Ctx, tmp_path: Path, *, drop: set[str], unreported: bool
+) -> dict[str, str]:
+    shas = expected_shas(tmp_path, 24)
+    erased = {shas[i - 1] for i in range(1, 25) if i % rows_repo.ERASE_EVERY == 0}
+    world.dump_text = (
+        'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
+        + ''.join(f'{i}\t{s}\tk{i}\n' for i, s in enumerate(shas))
+        + '\\.\n'
+    )
+    present = set(shas) - drop
+    world.listing = '\n'.join(
+        json.dumps({'path': f'/data/store/projects/p/originals/aa/{s}', 'type': 'file'})
+        for s in present
+    )
+    if not unreported:
+        world.run_extra['note'] = ' '.join(sorted(erased & drop))
+    return {v['bar']: v['verdict'] for v in rows_repo.row_bracket(ctx)}
+
+
+def test_every_uploaded_key_in_the_dump_is_in_a_file_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    assert set(run_bracket(world, ctx, tmp_path, drop=set(), unreported=False).values()) == {'pass'}
+
+
+def test_a_key_missing_from_both_passes_fails_unless_it_was_erased_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    shas = expected_shas(tmp_path, 24)
+    got = run_bracket(
+        world, ctx, tmp_path, drop={shas[0]}, unreported=False
+    )  # an ordinary key lost
+    assert got['bracket_dump_keys_missing_from_files'] == 'fail'
+
+
+def test_an_erased_key_missing_from_the_files_must_be_named_by_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    erased = expected_shas(tmp_path, 24)[rows_repo.ERASE_EVERY - 1]
+    named = run_bracket(world, ctx, tmp_path, drop={erased}, unreported=False)
+    assert (
+        named['bracket_dump_keys_missing_from_files'],
+        named['bracket_erased_keys_not_named'],
+    ) == ('pass', 'pass')
+    world2, ctx2 = bracket_world(tmp_path, monkeypatch)
+    silent = run_bracket(world2, ctx2, tmp_path, drop={erased}, unreported=True)
+    assert silent['bracket_erased_keys_not_named'] == 'fail'
+
+
+def bucket_ctx(
+    world: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, named: bool
+) -> cx.Ctx:
+    ctx = repo_ctx(world, tmp_path, bucket_rm_cmd='rm-object {key}')
+    world.verified_after_flip = '2026-11-30T03:00:00Z'
+    deleted: list[str] = []
+    original_run = ctx.stack.run
+
+    def run(argv: Sequence[str], timeout: float) -> stk.Result:
+        if argv[0] == 'rm-object':
+            deleted.append(argv[1])
+            world.run_extra['note'] = argv[1] if named else ''
+            return stk.Result(0)
+        return original_run(argv, timeout)
+
+    ctx.stack.run = run
+    return ctx
+
+
+def test_the_bucket_row_passes_when_verify_passes_and_names_the_deleted_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = Repo()
+    original_sql = world.sql
+    world.sql = lambda sql: 'store/k1' if 'storage_key' in sql else original_sql(sql)  # type: ignore[method-assign]
+    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True)
+    got = {v['bar']: v['verdict'] for v in rows_repo.row_bucket(ctx)}
+    assert set(got.values()) == {'pass'}
+
+
+def test_the_bucket_row_fails_when_the_deleted_key_is_not_named_or_verify_was_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = Repo()
+    original_sql = world.sql
+    world.sql = lambda sql: 'store/k1' if 'storage_key' in sql else original_sql(sql)  # type: ignore[method-assign]
+    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=False)
+    assert rows_repo_failed(rows_repo.row_bucket(ctx)) == {'bucket_deleted_key_not_named'}
+    world.verified_after_flip = None
+    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True)
+    world.verified_after_flip = None
+    assert 'bucket_manifest_keys_missing' in rows_repo_failed(rows_repo.row_bucket(ctx))
+
+
+def rows_repo_failed(rows: list[dict[str, Any]]) -> set[str]:
+    return {v['bar'] for v in rows if v['verdict'] == 'fail'}
+
+
+def test_the_bucket_row_needs_its_delete_command(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        rows_repo.row_bucket(repo_ctx(Repo(), tmp_path))
