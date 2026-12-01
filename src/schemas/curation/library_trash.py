@@ -21,10 +21,10 @@ from src.schemas.curation.library_organise import (
     PhotoTile,
     collect_wire_models,
     example,
-    examples,
     page_example,
     sample,
 )
+from src.schemas.curation.wire_base import examples
 
 
 class TrashTile(PhotoTile):
