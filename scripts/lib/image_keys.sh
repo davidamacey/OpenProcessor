@@ -28,7 +28,7 @@ IMAGE_KEYS_TABLE=(
     "segmenter|OP_SEGMENTER_IMAGE|build|docker/segmenter/Dockerfile|openprocessor-segmenter|"
     "frame_engine|OP_FRAME_ENGINE_IMAGE|build|docker/frame-engine/Dockerfile|openprocessor-frame-engine|"
     "trainer|OP_TRAINER_IMAGE|build|docker/trainer/Dockerfile|openprocessor-trainer|"
-    "library_render|OP_LIBRARY_RENDER_IMAGE|build|docker/library-render/Dockerfile|openprocessor-library-render|"
+    "library_render|OP_LIBRARY_RENDER_IMAGE|build|Dockerfile|openprocessor-library-render|render"
     "cropwright|OP_CROPWRIGHT_IMAGE|build|frontend/Dockerfile|cropwright|"
     "vlm_gemma4|VLM_IMAGE|third|vllm/vllm-openai:gemma4-cu130"
     "vlm_generic|VLM_IMAGE|third|vllm/vllm-openai:gemma4-cu130"

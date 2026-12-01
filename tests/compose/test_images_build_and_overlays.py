@@ -25,6 +25,7 @@ _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
     (REPO_ROOT / 'Dockerfile', 'evaluator'),
+    (REPO_ROOT / 'Dockerfile', 'render'),
     (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile', None),
 )
 
