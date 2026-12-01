@@ -11,16 +11,15 @@ from typing import Any
 
 import pytest
 
-from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_points as repo
 from src.domain import points_of_interest as poi
 from src.schemas.curation.library_points import PointsInstallRequest
-from src.services.library import points_job
+from src.services.library import points_fetch, points_job
 
 
-WORLD = poi.version_of(fetch_points.RELEASE, None)
-FRANCE = poi.version_of(fetch_points.RELEASE, ('FR',))
+WORLD = poi.version_of(points_fetch.RELEASE, None)
+FRANCE = poi.version_of(points_fetch.RELEASE, ('FR',))
 
 
 class _Tx:
@@ -134,7 +133,7 @@ def test_the_job_of_a_version_already_loaded_downloads_and_loads_nothing(
         raise AssertionError('nothing is loaded for a version that is loaded')
 
     monkeypatch.setattr(points_job.points_load, 'loaded_version', loaded_version)
-    monkeypatch.setattr(points_job.fetch_points, 'main', fetch)
+    monkeypatch.setattr(points_job.points_fetch, 'main', fetch)
     monkeypatch.setattr(points_job.points_load, 'load', load)
     ctx = SimpleNamespace(params={'countries': ['FR']})
     done = asyncio.run(points_job.run_points_job(ctx))  # type: ignore[arg-type]

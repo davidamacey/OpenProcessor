@@ -321,7 +321,11 @@ def _covered(path: str, dirs: set[str], files: set[str]) -> bool:
 def _scripts_modules_imported(roots: list[str]) -> set[str]:
     """Repo-relative files under scripts/ reachable by import from the given trees."""
     seen: set[Path] = set()
-    todo = [p for r in roots for p in (REPO_ROOT / r).rglob('*.py')] if roots else []
+    todo = [
+        p
+        for r in roots
+        for p in ([REPO_ROOT / r] if r.endswith('.py') else (REPO_ROOT / r).rglob('*.py'))
+    ]
     needed: set[str] = set()
     while todo:
         path = todo.pop()
@@ -373,7 +377,8 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
             'scripts/db',
             'scripts/healthcheck',
             'scripts/flower',
-            'scripts/library',
+            'scripts/library/install_places.py',
+            'scripts/library/fetch_geonames.py',
         ]
     )
     needed |= _COCO_SAMPLE | _SHELL_LIBS

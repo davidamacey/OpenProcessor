@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.datasets import _common, fetch_hires_set as f
+from scripts.datasets import fetch_hires_set as f
 from scripts.datasets.bench_set import build_pin, load_pin
+from src.utils import http_download as _dl
 
 
 if TYPE_CHECKING:
@@ -124,6 +125,10 @@ def make_pin(ids: list[int]) -> dict[str, Any]:
     return build_pin(rows, seed=1, licenses=['CC0'], annotations_sha256='n/a')
 
 
+class _Body(io.BytesIO):
+    headers: dict[str, str] = {}
+
+
 class Server:
     """``urlopen`` stand-in: ``script[url]`` is a list of answers (an int is an HTTP status), the
     last one repeating."""
@@ -132,7 +137,7 @@ class Server:
         self.script = script
         self.asked: list[str] = []
 
-    def __call__(self, req: Any, timeout: float = 0) -> io.BytesIO:
+    def __call__(self, req: Any, timeout: float = 0) -> _Body:
         target = req.full_url
         self.asked.append(target)
         answers = self.script[target]
@@ -142,13 +147,13 @@ class Server:
             if answer == 429:
                 headers['Retry-After'] = '7'
             raise urllib.error.HTTPError(target, answer, 'x', headers, None)
-        return io.BytesIO(answer)
+        return _Body(answer)
 
 
 @pytest.fixture
 def bed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     sleeps: list[float] = []
-    monkeypatch.setattr(_common.time, 'sleep', sleeps.append)
+    monkeypatch.setattr(_dl.time, 'sleep', sleeps.append)
     monkeypatch.setattr(f.time, 'sleep', sleeps.append)
     return {'tmp': tmp_path, 'sleeps': sleeps, 'monkeypatch': monkeypatch}
 
@@ -159,7 +164,7 @@ def run_fetch(bed: dict[str, Any], ids: list[int], script: dict[str, list[int | 
     pin = make_pin(ids)
     (tmp / 'pin.json').write_text(json.dumps(pin))
     server = Server(script)
-    bed['monkeypatch'].setattr(_common.urllib.request, 'urlopen', server)
+    bed['monkeypatch'].setattr(_dl.urllib.request, 'urlopen', server)
     code = f.main(['--out', str(tmp / 'set'), '--manifest', str(tmp / 'pin.json'), *extra])
     return code, server
 
@@ -213,7 +218,7 @@ def test_a_429_is_retried_after_the_servers_retry_after(bed: dict[str, Any]) -> 
 def test_a_retry_after_date_is_honoured(bed: dict[str, Any]) -> None:
     exc = urllib.error.HTTPError('u', 429, 'x', Message(), None)
     exc.headers['Retry-After'] = 'Wed, 21 Oct 2099 07:28:00 GMT'
-    assert _common._retry_delay(exc, 1) == 300.0, 'capped, not the 15 s fallback'
+    assert _dl._retry_delay(exc, 1) == 300.0, 'capped, not the 15 s fallback'
 
 
 def test_an_existing_local_copy_is_verified_not_downloaded(bed: dict[str, Any]) -> None:
