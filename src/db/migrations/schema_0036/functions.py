@@ -1,4 +1,4 @@
-"""The functions of revision 0036: the actor readers and ``op_bind_scope``.
+"""The functions of revision 0036: the actor readers, ``op_bind_scope`` and the audit log's guard.
 
 Row security is keyed on four transaction-local settings. ``op.scope`` and ``op.project_id`` exist since
 revision 0001; ``op.actor_kind`` and ``op.user_key`` are new. Only ``op_bind_scope`` sets them: it checks, once per
@@ -17,6 +17,8 @@ loses its default ``EXECUTE`` right for ``PUBLIC``: the application role gets it
 """
 
 from __future__ import annotations
+
+from src.domain import access
 
 
 SCOPE_USER_SQL = """
@@ -69,12 +71,72 @@ BEGIN
 END $$
 """
 
-FUNCTIONS: tuple[str, ...] = (SCOPE_USER_SQL, ACTOR_IS_SYSTEM_SQL, BIND_SCOPE_SQL)
+# The audit log is append only. The one delete path is ``op_audit_prune``, which deletes the rows past the
+# retention. The trigger lets a DELETE through only inside it, and "inside it" is not a setting a caller
+# can forge: ``op.audit_prune`` is set by the function, but it counts only while the current user (the
+# function's owner, for a ``SECURITY DEFINER`` function) differs from the session user, which no
+# application connection can arrange. The application role has no policy for UPDATE or DELETE either, so
+# row security refuses it before the trigger runs; the trigger is what stops the owner role.
+AUDIT_PRUNE_ALLOWS_SQL = """
+CREATE FUNCTION op_audit_prune_allows() RETURNS boolean
+  LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT coalesce(current_setting('op.audit_prune', true) = 'on', false)
+         AND current_user <> session_user $$
+"""
 
-DEFINER_SIGNATURES: tuple[str, ...] = ('op_bind_scope(text, uuid, text, bigint)',)
+_AUDIT_PRUNE_SQL = """
+CREATE FUNCTION op_audit_prune(before timestamptz) RETURNS bigint
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  removed bigint;
+BEGIN
+  PERFORM set_config('op.audit_prune', 'on', true);
+  -- never a row younger than the retention, whatever the argument says
+  DELETE FROM audit_events
+  WHERE at < least(before, now() - interval '@DAYS@ days');
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  PERFORM set_config('op.audit_prune', '', true);
+  RETURN removed;
+END $$
+"""
+AUDIT_PRUNE_SQL = _AUDIT_PRUNE_SQL.replace('@DAYS@', str(access.AUDIT_RETENTION.days))
+
+AUDIT_APPEND_ONLY_SQL = """
+CREATE FUNCTION audit_events_append_only() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND op_audit_prune_allows() THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'audit_events_append_only: an audit event is never changed or deleted (%)', TG_OP
+    USING ERRCODE = 'integrity_constraint_violation';
+END $$
+"""
+
+AUDIT_TRIGGER_SQL = (
+    'CREATE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events '
+    'FOR EACH ROW EXECUTE FUNCTION audit_events_append_only()'
+)
+
+FUNCTIONS: tuple[str, ...] = (
+    SCOPE_USER_SQL,
+    ACTOR_IS_SYSTEM_SQL,
+    BIND_SCOPE_SQL,
+    AUDIT_PRUNE_ALLOWS_SQL,
+    AUDIT_PRUNE_SQL,
+    AUDIT_APPEND_ONLY_SQL,
+)
+
+DEFINER_SIGNATURES: tuple[str, ...] = (
+    'op_bind_scope(text, uuid, text, bigint)',
+    'op_audit_prune(timestamptz)',
+)
 """The ``SECURITY DEFINER`` functions of this revision: each loses ``EXECUTE`` for ``PUBLIC``."""
 
 DROP_FUNCTIONS: tuple[str, ...] = (
+    'DROP FUNCTION audit_events_append_only()',
+    'DROP FUNCTION op_audit_prune(timestamptz)',
+    'DROP FUNCTION op_audit_prune_allows()',
     'DROP FUNCTION op_bind_scope(text, uuid, text, bigint)',
     'DROP FUNCTION op_actor_is_system()',
     'DROP FUNCTION op_scope_user()',

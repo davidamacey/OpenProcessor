@@ -324,7 +324,8 @@ def test_the_functions_pin_the_search_path_and_the_definer_one_is_closed_to_publ
     assert 'project_members' in bind
     # the one function a caller can name is closed to PUBLIC; the counter's definer functions are trigger
     # functions, which PostgreSQL never lets a caller execute directly
-    assert up.count('REVOKE EXECUTE ON FUNCTION') == 1
+    assert up.count('REVOKE EXECUTE ON FUNCTION') == 2
+    assert 'REVOKE EXECUTE ON FUNCTION op_audit_prune(timestamptz) FROM PUBLIC;' in up
 
 
 def test_every_planned_index_is_built_once(up: str) -> None:
@@ -352,7 +353,8 @@ def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
     down = _render('downgrade')
     assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
     assert re.findall(r'DROP FUNCTION (\w+)\(', down) == [
-        'op_updated_by', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
+        'op_updated_by', 'audit_events_append_only', 'op_audit_prune', 'op_audit_prune_allows',
+        'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
     ]  # fmt: skip
     assert down.rindex('DROP TABLE') < down.index('DROP FUNCTION op_bind_scope')
 
@@ -560,3 +562,40 @@ def test_the_downgrade_refuses_while_a_lock_exists_before_it_changes_anything() 
     assert "DELETE FROM project_data_sizes WHERE kind = 'uploaded_originals';" in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked;' in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked_at;' in down
+
+
+# --- the audit log is append only -------------------------------------------------------------------
+
+
+def test_the_audit_trigger_refuses_every_update_and_every_delete_outside_the_prune(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION audit_events_append_only()')
+    assert "IF TG_OP = 'DELETE' AND op_audit_prune_allows() THEN" in body
+    assert "ERRCODE = 'integrity_constraint_violation'" in body
+    assert 'SET search_path = public, pg_temp' in body
+    assert (
+        'CREATE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events '
+        'FOR EACH ROW EXECUTE FUNCTION audit_events_append_only();' in up
+    )
+    assert up.index('CREATE TABLE audit_events') < up.index(
+        'CREATE TRIGGER audit_events_append_only'
+    )
+
+
+def test_the_prune_is_the_one_delete_path_and_keeps_every_row_inside_the_retention(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION op_audit_prune(before timestamptz)')
+    assert 'RETURNS bigint' in body
+    assert 'SECURITY DEFINER' in body
+    assert 'SET search_path = public, pg_temp' in body
+    assert "WHERE at < least(before, now() - interval '400 days')" in body
+    assert body.index("set_config('op.audit_prune', 'on', true)") < body.index(
+        'DELETE FROM audit_events'
+    )
+    assert body.index('DELETE FROM audit_events') < body.index(
+        "set_config('op.audit_prune', '', true)"
+    )
+
+
+def test_a_forged_prune_setting_alone_never_opens_the_delete(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION op_audit_prune_allows()')
+    assert "current_setting('op.audit_prune', true) = 'on'" in body
+    assert 'current_user <> session_user' in body

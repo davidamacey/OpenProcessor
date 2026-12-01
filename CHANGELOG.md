@@ -13,6 +13,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **The audit log cannot be edited.** A row of the new audit log is never changed or deleted: a trigger refuses it for every role, row security gives the application no way to touch one, and the only delete is `op_audit_prune`, which removes rows older than 400 days and nothing younger whatever date it is given. A setting an application connection could forge does not open the delete.
+
 - **The database can hold a locked folder and counts the bytes a person uploaded.** `photo_state` gains `locked` and `locked_at` (a locked photo is also hidden, enforced by a check), the new claim kind `locked_set` records a move into or out of the folder, and the size counters get the kind `uploaded_originals`: the bytes of the originals a project keeps in the store, ready for a quota. A photo read in place from a source folder costs nothing. Going back a revision after a photo was locked is refused, naming how many locks exist, because a lock cannot be removed from the append-only claim log.
 
 - **Who made a claim, a job or a project is now a person.** The seven attribution columns that were always empty (`claims.actor_user_id`, `jobs.requested_by_user_id`, `projects.created_by_user_id`, and four more) become person keys that point at the new `users` table and are filled by the database from the person bound to the transaction; nothing was stored in them, so nothing moves, and claims written before the upgrade keep no actor. The configuration documents and the identity-text policy also record who last changed them.
