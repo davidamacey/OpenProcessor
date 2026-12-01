@@ -113,6 +113,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- The README and quick-start examples that walk a folder or run the wheels example say where the API key comes from (`OP_API_KEY`, passed into the container with `-e`), and the walker's compose-network address is allowed with `--allow-insecure-http`.
 - The live route sweep names the setup-link screen (`/setup/[token]`) as not opened, with the reason, instead of failing the route table: a setup link is single-use.
 - **A locked photo is not named by its content or read by an item edit while the folder is shut.** `GET /library/photos/by_content/{image_id}` answers the absent shape for a locked photo unless the session has the folder open, and the inline embed of a drawn or edited box no longer reads a locked photo's file.
 - **The locked folder no longer shows through the people.** A person's stored photo count is over the photos a person sees (not locked, hidden or in the trash) and moves when a photo is locked, unlocked, hidden, trashed or restored; the people list, a person's counts, faces and review counts leave those photos out; and `GET /library/people/{person_id}` answers 404 for a person who is only in the locked folder while the folder is shut.
