@@ -627,8 +627,9 @@ async def test_a_disabled_persons_session_and_key_are_refused_at_once(pg: Any) -
     from _accounts_rows import person
 
     from src.db.repos import accounts as repo
+    from src.domain.api_key_secrets import secret_digest
     from src.services.accounts import sessions
-    from src.services.accounts.credentials import credential_tx, key_digest
+    from src.services.accounts.credentials import credential_tx
 
     secret = uuid.uuid4().hex * 2
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -636,7 +637,7 @@ async def test_a_disabled_persons_session_and_key_are_refused_at_once(pg: Any) -
         conn.execute(
             'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes) '
             "VALUES ('person', %s, 'k', 'abcd1234', %s, ARRAY['library.read'])",
-            (key, key_digest(secret)),
+            (key, secret_digest(secret)),
         )
     async with credential_tx('seed session') as session:
         issued = await sessions.issue(
@@ -653,12 +654,12 @@ async def test_a_disabled_persons_session_and_key_are_refused_at_once(pg: Any) -
         )
     async with credential_tx('read') as session:
         record = await repo.session_by_token(session, sessions.token_digest(issued.token))
-        found = await repo.key_by_secret(session, key_digest(secret))
+        found = await repo.key_by_secret(session, secret_digest(secret))
     assert record is not None
     assert (record.state, record.revoked_at is not None) == ('disabled', True)
     assert found is not None
     assert found.revoked_at is not None
-    assert hashlib.sha256(secret.encode()).digest() == key_digest(secret)
+    assert hashlib.sha256(secret.encode()).digest() == secret_digest(secret)
 
 
 @pytest.mark.db

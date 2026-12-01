@@ -8,7 +8,6 @@ request runs as the system. Every function takes the reason its transaction name
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -19,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.db.repos import accounts
 from src.db.session import async_session_factory, bind_user_actor, deployment_tx, system_actor
 from src.domain.access import LAST_SEEN_WRITE_EVERY
+from src.domain.api_key_secrets import secret_digest
 from src.services.accounts import AccountRefusalError, sessions
 
 
@@ -71,11 +71,6 @@ def parse_api_key(raw: str) -> str | None:
     return None if found is None else found.group(2)
 
 
-def key_digest(secret: str) -> bytes:
-    """What ``api_keys.secret_sha256`` holds: the SHA-256 of the secret part."""
-    return hashlib.sha256(secret.encode()).digest()
-
-
 async def lookup_session(token: str) -> SessionRecord | None:
     """The session of a cookie token (statement A1) with its person."""
     async with credential_tx('session lookup') as session:
@@ -85,7 +80,7 @@ async def lookup_session(token: str) -> SessionRecord | None:
 async def lookup_key(secret: str) -> KeyRecord | None:
     """The key of a secret (statement A2) with its person, if it has one."""
     async with credential_tx('key lookup') as session:
-        return await accounts.key_by_secret(session, key_digest(secret))
+        return await accounts.key_by_secret(session, secret_digest(secret))
 
 
 async def owner_is_pending() -> bool:

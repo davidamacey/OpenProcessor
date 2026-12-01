@@ -10,7 +10,8 @@ import pytest
 from _world import NOW, World
 
 from src.domain.account_records import KeyRecord
-from src.services.accounts.credentials import key_digest, parse_api_key
+from src.domain.api_key_secrets import secret_digest
+from src.services.accounts.credentials import parse_api_key
 
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ def _make_key(world: World, user_key: int | None, scopes: list[str], **changes: 
     from dataclasses import replace
 
     secret = f'{len(world.keys):064x}'
-    world.keys[key_digest(secret)] = replace(base, **changes)
+    world.keys[secret_digest(secret)] = replace(base, **changes)
     return f'op_abcd1234_{secret}'
 
 

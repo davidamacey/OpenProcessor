@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from src.domain.account_records import KeyRecord
-from src.services.accounts.credentials import key_digest
+from src.domain.api_key_secrets import secret_digest
 
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ def add_key(
     )
     secret = f'{len(world.keys) + 4096:064x}'
     record = replace(base, **changes)
-    world.keys[key_digest(secret)] = record
+    world.keys[secret_digest(secret)] = record
     return f'op_abcd1234_{secret}', record
 
 
