@@ -2152,8 +2152,8 @@ list of calls that stay inside the compose network. A destination that cannot be
 
 ## Download a selection as a zip
 
-`POST /curation/projects/{project}/library/exports/zip/estimate` takes the parts of a selection and serves the three
-location choices (keep, blur or remove the place) with whether the library's location policy allows each, how many photos
+`POST /curation/projects/{project}/library/exports/zip/estimate` takes the parts of a selection and serves the four
+location choices (keep, blur or remove the place, or "Only the picture") with whether the library's location policy allows each, how many photos
 and bytes the zip would hold (decimal sizes) and, when it is over the limits, a refusal that names the counts.
 `POST /curation/projects/{project}/library/exports/zip` starts the job and answers its reference; the job's id is the export
 id. One zip holds at most 20,000 photos or 100 GB, and one is made at a time per library. A choice the policy does not allow
@@ -2163,6 +2163,10 @@ with `manifest.json`, which lists what it holds and what was left out. For blur 
 ExifTool: remove deletes the GPS tags and every place name (EXIF GPS, XMP-exif GPS, XMP-iptcCore, XMP-iptcExt, XMP-photoshop
 and IPTC), blur rounds the position to two decimals and removes the sublocation and location names; the original in the
 library is never changed, and a photo whose copy could not be made is left out and named in the manifest.
+"Only the picture" (`strip`) is always allowed, because it removes more than any other choice: ExifTool deletes every tag
+(`-all=`) and copies back only the colour profile and the orientation, the copy is read back with every tag listed, and a
+photo whose copy still holds anything else (a format whose details ExifTool cannot remove) is left out and named in the
+manifest, never packed as it was.
 `GET /curation/projects/{project}/library/exports/{export_id}` serves the state, size and expiry and
 `GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
 state is `expired` and the file route answers 410.

@@ -429,9 +429,9 @@ def serve_tidy(
 
     # Zip exports: the second read finds the file written
     allowed = {
-        'store': ['keep', 'coarse', 'drop'],
-        'store_coarse': ['coarse', 'drop'],
-        'drop': ['drop'],
+        'store': ['keep', 'coarse', 'drop', 'strip'],
+        'store_coarse': ['coarse', 'drop', 'strip'],
+        'drop': ['drop', 'strip'],
     }
     words = {
         'keep': ('Keep the place', 'Each copy says where its photo was taken.'),
@@ -440,6 +440,10 @@ def serve_tidy(
             'Positions in the copies are rounded to about 1 km, and place names below the city are removed.',
         ),
         'drop': ('Remove the place', 'No position or place name is left in the copies.'),
+        'strip': (
+            'Only the picture',
+            'Every detail is removed from the copies. Only the picture, its colour profile and its orientation are left.',
+        ),
     }
 
     def estimate(_request: Any, _m: Any) -> Any:
@@ -456,7 +460,7 @@ def serve_tidy(
                     if v in allowed[d.policy]
                     else "The library's location policy does not allow this choice.",
                 )
-                for v in ('keep', 'coarse', 'drop')
+                for v in ('keep', 'coarse', 'drop', 'strip')
             ],
             n_photos=120,
             n_photos_capped=False,

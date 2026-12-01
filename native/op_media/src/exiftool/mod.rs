@@ -184,6 +184,20 @@ impl ExifToolPool {
             .await
     }
 
+    /// Every tag of the file at `path`, for a check that nothing is left in it: `-a` lists a tag
+    /// that occurs more than once, `-u` the tags ExifTool cannot name, and `-fast` is not given, so
+    /// a trailer after the picture is read too (<https://exiftool.org/exiftool_pod.html>, `-a`,
+    /// `-u`, `-fast`). Keys are `Group1:Tag`.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_everything(&self, path: &Path) -> Result<Tags, ExifToolError> {
+        let request = request_lines_everything(path)?;
+        self.run(&request, self.settings.read_timeout, MAX_OUTPUT)
+            .await
+    }
+
     /// [`ExifToolPool::read`] with ExifTool's `-struct` option: a structure tag is returned as one
     /// nested JSON object (<https://exiftool.org/struct.html#Read>). Flattened (the default) the
     /// fields of a list of structures are separate lists, and a field a list item lacks drops out
@@ -460,6 +474,12 @@ fn request(path: &Path, options: &[&str], tags: &[&str]) -> Result<Vec<Vec<u8>>,
     Ok(lines)
 }
 
+/// The lines of [`ExifToolPool::read_everything`]: every tag of every group, unknown and repeated
+/// ones included, and no `-fast`, which would stop before a trailer.
+fn request_lines_everything(path: &Path) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    request(path, &["-j", "-G1", "-a", "-u"], &["all"])
+}
+
 /// The lines of one read.
 fn request_lines(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
     let options: &[&str] = if is_quicktime(path) {
@@ -497,12 +517,17 @@ fn request_lines_embedded(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, Ex
 fn request_lines_write(out: &Path, assignments: &[String]) -> Result<Vec<Vec<u8>>, ExifToolError> {
     let out = path_argument(out)?;
     let mut lines = vec![b"-o".to_vec(), out.to_vec()];
+    let mut previous = "";
     for assignment in assignments {
         let bytes = assignment.as_bytes();
-        if bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) || !assignment.starts_with('-') {
+        let source_of_tags = assignment == "@" && previous.eq_ignore_ascii_case("-tagsFromFile");
+        if bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0))
+            || !(assignment.starts_with('-') || source_of_tags)
+        {
             return Err(ExifToolError::InvalidArgument);
         }
         lines.push(bytes.to_vec());
+        previous = assignment;
     }
     Ok(lines)
 }
@@ -579,6 +604,63 @@ mod tests {
         }
         assert_eq!(
             request_lines_write(Path::new("-o.xmp"), &[]),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn a_tags_from_file_source_is_the_one_bare_argument_a_write_may_carry() {
+        let lines = request_lines_write(
+            Path::new("/scratch/out.jpg"),
+            &[
+                "-all=".to_owned(),
+                "-tagsFromFile".to_owned(),
+                "@".to_owned(),
+                "-Orientation".to_owned(),
+            ],
+        )
+        .unwrap();
+        let text: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            text,
+            [
+                &b"-o"[..],
+                b"/scratch/out.jpg",
+                b"-all=",
+                b"-tagsFromFile",
+                b"@",
+                b"-Orientation"
+            ]
+        );
+        for bad in [
+            vec!["@".to_owned()],
+            vec!["-all=".to_owned(), "@".to_owned()],
+            vec!["-tagsFromFile".to_owned(), "@x".to_owned()],
+            vec!["-tagsFromFile".to_owned(), "x".to_owned()],
+        ] {
+            assert_eq!(
+                request_lines_write(Path::new("/s/o.jpg"), &bad),
+                Err(ExifToolError::InvalidArgument),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_full_read_back_scans_the_whole_file_and_lists_unknown_and_duplicate_tags() {
+        let lines = |path: &str| -> Vec<String> {
+            request_lines_everything(Path::new(path))
+                .unwrap()
+                .into_iter()
+                .map(|l| String::from_utf8(l).unwrap())
+                .collect()
+        };
+        assert_eq!(
+            lines("/s/a.jpg"),
+            ["-j", "-G1", "-a", "-u", "-all", "/s/a.jpg"]
+        );
+        assert_eq!(
+            request_lines_everything(Path::new("-x.jpg")),
             Err(ExifToolError::InvalidPath)
         );
     }
