@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from src.domain.date_words import month_words
+
 
 # The resolution levels of a slot (section 6, rule 4), keyed by the level the wire serves.
 RESOLUTION_WORDS: Final[dict[str, str]] = {
@@ -23,7 +25,14 @@ WARNING_WORDS: Final[dict[str, str]] = {
     'caption_moved': 'A caption moved so that it does not cover a face.',
     'caption_dropped': 'A caption was left out: both places for it would cover a face.',
     'text_shortened': 'A text was shortened to fit its box.',
+    'month_without_photo': 'This month has no photo: choose one for it.',
 }
+
+# A library with no holiday country (section 3, fact 8); the sidebar's "Calendars" are event calendars,
+# so a document says "printed calendar".
+NO_HOLIDAYS_WORDS: Final = (
+    'No holidays: this library has no country set, so the printed calendar shows none.'
+)
 
 
 def _photos(n_photos: int) -> str:
@@ -45,3 +54,11 @@ def too_many_photos(n_photos: int, max_pages: int) -> str:
         f'This print shop takes at most {max_pages} pages, and {_photos(n_photos)} need more. '
         'Choose fewer photos or another print shop.'
     )
+
+
+def calendar_period_words(year: int, start_month: int) -> str:
+    """The period of a printed calendar for its cover: "2027", or "September 2027 to August 2028" when it
+    does not start in January."""
+    if start_month == 1:
+        return str(year)
+    return f'{month_words(year, start_month)} to {month_words(year + 1, start_month - 1)}'

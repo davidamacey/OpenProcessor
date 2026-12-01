@@ -257,7 +257,8 @@ _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lan
 _.print_size  # src/domain/print_geometry.py: a print size by id: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
-_.first_weekday_of  # src/domain/print_defaults.py: the first day of the week by country: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_calendar  # src/domain/print_calendar.py: the printed calendar layout: first caller lane L-PD (chapter 12); entry removed by that lane
+_.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a library with no holiday country: first caller lane L-PD (chapter 12); entry removed by that lane
