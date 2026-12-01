@@ -462,22 +462,30 @@ def saved_kept(run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]]) ->
     )
 
 
-def meanings_build_active(api: Any) -> bool:
-    """Whether a ``library_meanings_build`` job is queued or running (served ``GET /jobs``)."""
-    jobs = api.get('/jobs', kind='library_meanings_build', limit=20)['items']
-    return any(j['status'] not in TERMINAL for j in jobs)
+def meanings_build_jobs(api: Any) -> list[dict[str, Any]]:
+    """The project's ``library_meanings_build`` jobs (served ``GET /jobs``), newest first."""
+    return list(api.get('/jobs', kind='library_meanings_build', limit=50)['items'])
 
 
-def wait_meanings_idle(api: Any, timeout: float) -> bool:
-    """Wait, bounded, until no meanings build is queued or running: late photos become eligible only when it ends.
+def wait_meanings_built(api: Any, before: set[str], timeout: float) -> bool:
+    """Wait, bounded, until a meanings build the ingest caused has ended and none is queued or running.
 
-    The row never starts a build (the bar says "with no rebuild"); False when ``timeout`` passes first."""
+    The served meanings status has no "photos waiting" count, so the build is told by its job: one whose id is
+    not in ``before`` (the ids that existed before the ingest). Late photos become eligible only then. The row
+    never starts a build (the bar says "with no rebuild"); False when ``timeout`` passes first."""
     deadline = time.monotonic() + timeout
-    while meanings_build_active(api):
+    while True:
+        jobs = meanings_build_jobs(api)
+        new_done = any(j['id'] not in before and j['status'] in TERMINAL for j in jobs)
+        if new_done and all(j['status'] in TERMINAL for j in jobs):
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(JOB_POLL_SECONDS)
-    return True
+
+
+def timed_out(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
+    return [{'bar': b.name, 'verdict': 'fail', 'reason': 'timeout'} for b in bars]
 
 
 def row_late(run: Run) -> list[dict[str, Any]]:
@@ -500,18 +508,19 @@ def row_late(run: Run) -> list[dict[str, Any]]:
     rows = [judge(LATE_DRAFTS, len(drafts), len(drafts) + len(ready), 0)]
     before = suggested_series(run)
     tracked = track_memories(run, ready)
+    builds_before = {j['id'] for j in meanings_build_jobs(api)}
     failed = ingest(api, late, run.root, lm.SOURCE)
     run.save()
     if failed:
         raise SystemExit(report_ingest_failures(failed, len(late)))
-    if not wait_meanings_idle(api, JOB_TIMEOUT):
-        return [
-            {'bar': b.name, 'verdict': 'fail', 'reason': 'timeout'} for b in ROW_BARS['late'][1:]
-        ] + rows
+    if not wait_meanings_built(api, builds_before, JOB_TIMEOUT):
+        return rows + timed_out(ROW_BARS['late'][1:])
     rows.append(late_in_albums(run))
     run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     ok = (set(run.plan['all_late']) - before) & suggested_series(run)
     rows.append(judge(LATE_SUGGESTION, len(ok), len(run.plan['all_late']), 0))
+    if not wait_meanings_built(api, builds_before, JOB_TIMEOUT):
+        return rows + timed_out((LATE_IN_MEMORY, LATE_SAVED))
     run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     cards = {c['memory_id']: c for c in listing(api, '/library/memories')}
     counted = [

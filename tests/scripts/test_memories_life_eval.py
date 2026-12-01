@@ -459,6 +459,7 @@ class LateStack(Stack):
         self.late_missing_from_album: set[str] = set()
         self.traditions: list[str] = []
         self.filters_kind = True
+        self.builds_after_ingest = True  # the product starts a meanings build after a late ingest
 
     def _album(self, k: int) -> set[str]:
         held = {
@@ -469,6 +470,9 @@ class LateStack(Stack):
             and (p['group'] in ('base', 'edge') or self._id(p['file']) in self.ingested)
         }
         return (held | self.extra.get(k, set())) - self.drop - self.late_missing_from_album
+
+    def _late_ids(self) -> set[str]:
+        return {self._id(p['file']) for p in self.photos if p['group'] == 'late'}
 
     def _memory(self, mid: str) -> dict[str, Any]:
         if not self.memories:
@@ -497,7 +501,18 @@ class LateStack(Stack):
         else:
             m['n_new'] = len(pool - m['members'] - m['removed'])
 
+    def _build_status(self) -> str:
+        return 'completed'
+
     def get(self, path: str, **params: Any) -> Any:
+        if path == '/jobs' and params.get('kind') == 'library_meanings_build':
+            late_in = any(i in self.ingested for i in self._late_ids())
+            jobs = (
+                [{'id': 'b-new', 'status': self._build_status()}]
+                if (late_in and self.builds_after_ingest)
+                else []
+            )
+            return {'items': [{'id': 'b-old', 'status': 'completed'}, *jobs]}
         if path == '/library/memories':
             self._memory('m0')
             if params.get('stage') == 'draft':
@@ -639,18 +654,15 @@ class BuildingLateStack(LateStack):
         super().__init__(work)
         self.polls_left = polls
 
-    def get(self, path: str, **params: Any) -> Any:
-        if path == '/jobs' and params.get('kind') == 'library_meanings_build':
-            running = self.polls_left > 0
-            self.polls_left -= 1
-            return {'items': [{'id': 'b', 'status': 'running' if running else 'completed'}]}
-        return super().get(path, **params)
+    def _build_status(self) -> str:
+        running = self.polls_left > 0
+        self.polls_left -= 1
+        return 'running' if running else 'completed'
 
     def _album(self, k: int) -> set[str]:
         held = super()._album(k)
         if self.polls_left > 0:
-            late = {self._id(p['file']) for p in self.photos if p['group'] == 'late'}
-            return held - late
+            return held - self._late_ids()
         return held
 
 
@@ -676,6 +688,35 @@ def test_a_meanings_build_that_never_ends_reads_absent_timeout_not_pass(
         life.print_row(r)
     assert f'{life.LATE_IN_ALBUM.name}: absent (timeout)' in capsys.readouterr().out
     assert fake.polls_left < 10**6  # no build was started by the row
+
+
+def test_no_meanings_build_after_the_ingest_reads_absent_timeout_for_every_late_bar_after_drafts(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = LateStack(stack[1])
+    fake.builds_after_ingest = False
+    rows = _late(fake, stack[1])
+    assert {b for b, r in rows.items() if r.get('reason') == 'timeout'} == {
+        b.name for b in life.ROW_BARS['late'][1:]
+    }
+
+
+def test_a_build_that_ends_before_the_memory_checks_is_waited_for_again(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = LateStack(stack[1])
+    waits: list[int] = []
+    real = life.wait_meanings_built
+    monkeypatch.setattr(
+        life,
+        'wait_meanings_built',
+        lambda *a: waits.append(1) or real(*a),  # type: ignore[func-returns-value]
+    )
+    _late(fake, stack[1])
+    assert len(waits) == 2
 
 
 class BusyLateStack(LateStack):
