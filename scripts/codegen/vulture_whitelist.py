@@ -261,3 +261,6 @@ _.first_weekday_of  # src/domain/print_defaults.py: the first day of the week by
 _.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
+_.render_pdf  # src/clients/print_engine.py: runs op-print pdf as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
+_.tag_jpegs  # src/clients/print_engine.py: runs op-print tag-jpeg as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
+_.write_tag_list  # src/clients/print_engine.py: writes the list file tag-jpeg reads: first caller lane L-PX (chapter 12); entry removed by that lane
