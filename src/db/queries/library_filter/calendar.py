@@ -32,6 +32,8 @@ from src.domain.library_rules_schema import RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.library_filter import LibraryFilterSpec
 
@@ -113,6 +115,42 @@ def _during(value: Any, scope: FilterScope, b: Binder) -> str:
         for lo, hi in windows
     )
     return f'(s.taken_local IS NOT NULL AND ({ranges}))'
+
+
+def during_reach(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str | None:
+    """The ranges of the capture time a rule that must hold a ``during`` condition keeps its photos in, or
+    ``None`` when the rule does not bound them (``any`` or ``none``, or no ``during`` among its entries):
+    every photo the rule matches passes this test, so the album test may lead with it."""
+    if rule['match'] != 'all':
+        return None
+    leaf = next(
+        (
+            item
+            for item in rule['rules']
+            if item.get('field') == 'calendar_event' and item.get('op') == DURING
+        ),
+        None,
+    )
+    return None if leaf is None else _during(leaf['value'], scope, b)
+
+
+def single_window(
+    rule: Mapping[str, Any], windows: Mapping[str, tuple[Any, Any]]
+) -> tuple[Any, Any] | None:
+    """The window ``[lo, hi)`` of an album whose whole rule is one ``during`` of one entry, or ``None`` for any
+    other rule, or an entry that no longer exists (a page counts those through the album's own test).
+
+    Raises:
+        ValueError: a malformed entry id, named by its field.
+    """
+    items = rule['rules']
+    if rule['match'] != 'all' or len(items) != 1:
+        return None
+    item = items[0]
+    if item.get('field') != 'calendar_event' or item.get('op') != DURING:
+        return None
+    ids = _entry_ids(item['value'])
+    return windows.get(str(ids[0])) if len(ids) == 1 else None
 
 
 def _calendar_event(op: str, value: Any, scope: FilterScope, b: Binder) -> str:

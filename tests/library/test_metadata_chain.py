@@ -14,6 +14,7 @@ import pytest
 
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import stack_chain
+from src.services.library.meanings import chain as meanings_chain
 from src.services.library.metadata import chain, face_regions, motion_photos
 from src.services.library.people import chain as people_chain
 
@@ -164,6 +165,7 @@ def handler(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord) -> A
 
     monkeypatch.setattr(people_chain, 'start_after_run', no_people_run)
     monkeypatch.setattr(stack_chain, 'start_after_run', no_people_run)
+    monkeypatch.setattr(meanings_chain, 'start_after_run', no_people_run)
     return jobs_c.bulk_ingest_run
 
 

@@ -1,0 +1,352 @@
+"""The chapter 8 memories evaluation kit, row ``late`` (lane EK8): held-back photos reach albums, memories and
+suggestions. The fakes are in ``life_eval_fakes.py``, the fixtures in ``conftest.py``."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+
+from scripts.bench import (
+    _eval_api,
+    _eval_life_data as data,
+    library_eval_memories_life as life,
+    memories_placed_truth as pt,
+)
+from tests.scripts.life_eval_fakes import LateStack, Stack, by_bar
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _late(stack: LateStack, work: Path, truth: pt.Truth | None = None) -> dict[str, dict[str, Any]]:
+    run = life.prepare_run(stack, work, str(work), (2, 4), {})
+    run.truth = truth
+    life.row_albums(run)
+    return by_bar(life.row_late(run))
+
+
+def test_a_library_that_takes_late_photos_well_passes_every_late_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    rows = _late(fake, work)
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, {
+        b: (r['k'], r['n'], r['verdict']) for b, r in rows.items()
+    }
+    assert rows[life.LATE_IN_ALBUM.name]['rate'] == 1.0
+    assert rows[life.LATE_SAVED.name]['n'] == life.SAVED_MEMORIES
+    assert rows[life.LATE_SUGGESTION.name]['n'] == data.ALL_LATE_SERIES
+
+
+def test_a_draft_after_the_first_build_fails_the_drafts_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.draft = True
+    assert _late(fake, work)[life.LATE_DRAFTS.name]['verdict'] == 'fail'
+
+
+def _a_late_photo(fake: LateStack, big: bool = True) -> dict[str, Any]:
+    """An eligible held-back photo of a series that has an album and (big) an event memory."""
+    return next(
+        p
+        for p in fake.photos
+        if p['group'] == 'late'
+        and data.eligible(p)
+        and p['series'] not in fake.plan['all_late']
+        and (p['series'] % 2 == 0) == big
+    )
+
+
+def test_a_late_photo_missing_from_its_album_is_unverified_until_the_judge_rules_on_it(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    late = _a_late_photo(fake)
+    fake.late_missing_from_album = {fake._id(late['file'])}
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
+    life.row_albums(run)
+    row = life.row_late(run)[1]
+    assert row['verdict'] == 'unverified'
+    assert 'no verified truth for 1 suspects' in row['reason']
+    assert run.suspects == [pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1)]
+
+
+@pytest.mark.parametrize(
+    ('question', 'ruling', 'verdict'),
+    [
+        (pt.UTILITY, True, 'pass'),
+        (pt.UTILITY, False, 'fail'),
+        (pt.EXCLUDED, 'face', 'pass'),
+        (pt.EXCLUDED, 'absent', 'fail'),
+    ],
+)
+def test_the_judged_truth_decides_whether_a_missing_late_photo_leaves_the_expected_set(
+    late_stack: tuple[LateStack, Path], question: str, ruling: object, verdict: str
+) -> None:
+    fake, work = late_stack
+    late = _a_late_photo(fake)
+    image_id = fake._id(late['file'])
+    fake.late_missing_from_album = {image_id}
+    if question == pt.EXCLUDED:
+        fake.flagged = {
+            image_id
+        }  # the product flags it, so the judge sees it on the excluded sheet
+    rows = _late(fake, work, truth={(late['file'], question): ruling})  # type: ignore[dict-item]
+    assert rows[life.LATE_IN_ALBUM.name]['verdict'] == verdict
+
+
+def test_an_entry_with_no_suggestion_after_the_events_run_fails_the_suggestion_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.suggest = False
+    assert _late(fake, work)[life.LATE_SUGGESTION.name]['verdict'] == 'fail'
+
+
+def test_a_late_photo_is_counted_when_the_memory_holds_it_or_offers_it_as_a_candidate(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    """A memory holds 24 photos by design: the late photos past its cap are candidates, not members."""
+    fake, work = late_stack
+    fake.member_cap = 24
+    rows = _late(fake, work)
+    assert rows[life.LATE_IN_MEMORY.name]['verdict'] == 'pass', rows[life.LATE_IN_MEMORY.name]
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
+
+
+def test_a_late_photo_the_memory_neither_holds_nor_offers_fails_the_counted_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.late_missing_from_album = {
+        fake._id(p['file']) for p in fake.photos if p['group'] == 'late'
+    }
+    rows = _late(fake, work)
+    assert rows[life.LATE_IN_MEMORY.name]['verdict'] == 'fail'
+
+
+def test_the_photos_added_to_the_saved_memories_are_unflagged_and_differ_from_one_to_another(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    first = {  # the photos the old pick took: the first eligible one of series 0 and of series 1
+        next(
+            fake._id(p['file'])
+            for p in fake.photos
+            if p['series'] == k and p['group'] == 'base' and data.eligible(p)
+        )
+        for k in (0, 1)
+    }
+    fake.flagged = set(first)
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
+    life.row_albums(run)
+    tracked = life.track_memories(run, life.listing(fake, '/library/memories'))
+    added = [t['added'] for t in tracked['saved']]
+    assert len(added) == life.SAVED_MEMORIES
+    assert len(set(added)) == len(added)
+    assert not set(added) & first
+
+
+def test_an_add_the_product_filters_stops_the_row_with_a_message(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.add_ignored = True
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
+    life.row_albums(run)
+    with pytest.raises(SystemExit, match='did not register'):
+        life.row_late(run)
+
+
+def test_a_late_photo_the_product_flags_is_not_counted_in_a_saved_memorys_new_photos(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.flagged = {fake._id(_a_late_photo(fake)['file'])}
+    rows = _late(fake, work)
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
+    assert rows[life.LATE_IN_MEMORY.name]['verdict'] == 'pass'
+
+
+def test_a_saved_memory_that_a_refresh_does_not_fill_fails_the_saved_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.refresh_does_nothing = True
+    assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
+
+
+def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
+    life.row_albums(run)
+    next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_late(run)
+    assert exit_info.value.code == 8
+
+
+class BuildingLateStack(LateStack):
+    """The late stack whose product builds meanings after the ingest: late photos reach the albums only once it ends."""
+
+    def __init__(self, work: Path, polls: int) -> None:
+        super().__init__(work)
+        self.polls_left = polls
+
+    def _build_status(self) -> str:
+        running = self.polls_left > 0
+        self.polls_left -= 1
+        return 'running' if running else 'completed'
+
+    def _album(self, k: int) -> set[str]:
+        held = super()._album(k)
+        if self.polls_left > 0:
+            return held - self._late_ids()
+        return held
+
+
+def test_the_late_row_waits_for_the_meanings_build_before_it_checks_the_albums(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = BuildingLateStack(stack[1], polls=3)
+    rows = _late(fake, stack[1])
+    assert {r['verdict'] for r in rows.values()} == {'pass'}
+
+
+def test_a_meanings_build_that_never_ends_reads_absent_timeout_not_pass(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = BuildingLateStack(stack[1], polls=10**6)
+    rows = _late(fake, stack[1])
+    assert rows[life.LATE_IN_ALBUM.name]['reason'] == 'timeout'
+    assert all(r['verdict'] != 'pass' for b, r in rows.items() if b != life.LATE_DRAFTS.name)
+    for r in rows.values():
+        life.print_row(r)
+    assert f'{life.LATE_IN_ALBUM.name}: absent (timeout)' in capsys.readouterr().out
+    assert fake.polls_left < 10**6  # no build was started by the row
+
+
+def test_no_meanings_build_after_the_ingest_reads_absent_timeout_for_every_late_bar_after_drafts(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = LateStack(stack[1])
+    fake.builds_after_ingest = False
+    rows = _late(fake, stack[1])
+    assert {b for b, r in rows.items() if r.get('reason') == 'timeout'} == {
+        b.name for b in life.ROW_BARS['late'][1:]
+    }
+
+
+def test_a_meanings_build_that_started_during_the_ingest_is_not_the_build_waited_for(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The slot build that ended before the last late photos were stored saw only some of them."""
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = LateStack(stack[1])
+    fake.build_after_end = False
+    rows = _late(fake, stack[1])
+    assert {b for b, r in rows.items() if r.get('reason') == 'timeout'} == {
+        b.name for b in life.ROW_BARS['late'][1:]
+    }
+
+
+@pytest.mark.parametrize(
+    ('jobs', 'waited_for'),
+    [
+        ([('completed', '2026-12-01T11:20:00+00:00')], False),  # started before the ingest ended
+        ([('completed', '2026-12-01T11:40:00Z')], True),
+        ([('completed', '2026-12-01T11:40:00+00:00'), ('queued', None)], False),
+        (
+            [('completed', '2026-12-01T11:40:00+00:00'), ('running', '2026-12-01T11:45:00+00:00')],
+            False,
+        ),
+        ([('queued', None)], False),
+    ],
+)
+def test_the_wait_wants_a_finished_build_that_started_after_the_ingest_and_nothing_queued_or_running(
+    jobs: list[tuple[str, str | None]], waited_for: bool
+) -> None:
+    class Jobs:
+        def get(self, path: str, **params: Any) -> Any:
+            assert (path, params['kind']) == ('/jobs', 'library_meanings_build')
+            return {
+                'items': [
+                    {'id': str(i), 'status': s, 'started_at': t} for i, (s, t) in enumerate(jobs)
+                ]
+            }
+
+    since = datetime(2026, 12, 1, 11, 30, tzinfo=UTC)
+    assert life.wait_meanings_built(Jobs(), since, 0) is waited_for
+
+
+def test_a_build_that_ends_before_the_memory_checks_is_waited_for_again(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = LateStack(stack[1])
+    waits: list[int] = []
+    real = life.wait_meanings_built
+    monkeypatch.setattr(
+        life,
+        'wait_meanings_built',
+        lambda *a: waits.append(1) or real(*a),  # type: ignore[func-returns-value]
+    )
+    _late(fake, stack[1])
+    assert len(waits) == 2
+
+
+class BusyLateStack(LateStack):
+    """The late stack whose first events rebuild meets the product's own events job (409 job_busy)."""
+
+    def __init__(self, work: Path, busy_answers: int) -> None:
+        super().__init__(work)
+        self.busy_left = busy_answers
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/library/events/rebuild' and self.busy_left:
+            self.busy_left -= 1
+            request = httpx.Request('POST', 'http://stack' + path)
+            response = httpx.Response(409, json={'detail': 'job_busy'}, request=request)
+            raise httpx.HTTPStatusError('busy', request=request, response=response)
+        return super().post(path, body)
+
+
+def test_a_late_row_waits_out_the_product_started_events_job_and_still_passes(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = BusyLateStack(stack[1], busy_answers=2)
+    rows = _late(fake, stack[1])
+    assert fake.busy_left == 0
+    assert {r['verdict'] for r in rows.values()} == {'pass'}
+
+
+def test_a_late_row_whose_events_job_stays_busy_refuses_naming_the_route(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    work = stack[1]
+    fake = BusyLateStack(work, busy_answers=0)
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
+    life.row_albums(run)
+    fake.busy_left = 10**6
+    monkeypatch.setattr(
+        life, 'run_job', lambda api, path, body, _t: _eval_api.run_job(api, path, body, 0)
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_late(run)
+    assert exit_info.value.code == 8
+    assert 'POST /library/events/rebuild stayed busy' in capsys.readouterr().err

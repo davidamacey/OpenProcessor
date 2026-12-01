@@ -53,6 +53,7 @@ CASES: tuple[tuple[str, str, str, str], ...] = (
     ('first faces of a purge', 'uq_faces_face_id', 'faces', _psycopg(erasure_purges._LOCK_FIRST_FACES)),
     ('person page of a purge', 'ix_entity_state_list', 'entity_state', _psycopg(erasure_purges._PERSON_PAGE)),
     ('text lines of a purge', 'ix_text_lines_project_id', 'text_lines', _psycopg(erasure_purges._DELETE_TEXT_LINES)),
+    ('text-read rows of a purge', 'pk_analysis_ledger', 'analysis_ledger', _psycopg(erasure_purges._CLEAR_TEXT_READ)),
     ('photos an undo erases (ledger)', 'ix_dataset_import_images_photo_key', 'dataset_import_images', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
     ('photos an undo erases (provenance)', 'uq_photo_provenance_source', 'photo_provenance', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
     ('photos an undo erases (claims)', 'ix_claims_photo', 'claims', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
