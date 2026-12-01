@@ -55,7 +55,12 @@ if TYPE_CHECKING:
     from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
 
-POLICY_OF_CHOICE: Final = {words.KEEP: 'store', words.COARSE: 'store_coarse', words.DROP: 'drop'}
+POLICY_OF_CHOICE: Final = {
+    words.KEEP: 'store',
+    words.COARSE: 'store_coarse',
+    words.DROP: 'drop',
+    words.STRIP: 'drop',
+}
 """The location policy a sidecar is written under for each choice (``src/domain/sidecar_tags.py``)."""
 _READ_ERRORS: Final = (OSError, ValueError)
 

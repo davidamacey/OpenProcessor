@@ -68276,7 +68276,8 @@
             "enum": [
               "keep",
               "coarse",
-              "drop"
+              "drop",
+              "strip"
             ],
             "title": "Value",
             "type": "string"
@@ -68455,7 +68456,8 @@
             "enum": [
               "keep",
               "coarse",
-              "drop"
+              "drop",
+              "strip"
             ],
             "title": "Location",
             "type": "string"
@@ -68537,11 +68539,12 @@
         "properties": {
           "location": {
             "default": "keep",
-            "description": "`keep` the position, `coarse` it, or `drop` it, in the copy.",
+            "description": "`keep` the position, `coarse` it, `drop` it, or `strip` every detail, in the copy.",
             "enum": [
               "keep",
               "coarse",
-              "drop"
+              "drop",
+              "strip"
             ],
             "title": "Location",
             "type": "string"

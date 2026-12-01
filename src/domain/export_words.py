@@ -3,8 +3,9 @@ called, and the sentences the routes serve (the frontend holds none of them).
 
 Sizes are decimal (1 MB is 1,000,000 bytes), the same everywhere a size is written. The cap on a
 location choice is the library's location policy (``src/domain/location_policy.py``): a library that
-stores positions as read allows all three choices, one that stores them blurred allows blurring or
-removing, one that stores none allows only removing. An unknown policy fails closed.
+stores positions as read allows the first three choices, one that stores them blurred allows blurring or
+removing, one that stores none allows only removing. ``strip`` removes more than any of them, so every
+policy allows it. An unknown policy fails closed.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ ZIP_PROGRESS_EVERY: Final = 100
 KEEP: Final = 'keep'
 COARSE: Final = 'coarse'
 DROP: Final = 'drop'
+STRIP: Final = 'strip'
 
 
 @dataclass(frozen=True)
@@ -41,12 +43,18 @@ LOCATION_WORDS: Final = (
         'Positions in the copies are rounded to about 1 km, and place names below the city are removed.',
     ),
     LocationWords(DROP, 'Remove the place', 'No position or place name is left in the copies.'),
+    LocationWords(
+        STRIP,
+        'Only the picture',
+        'Every detail is removed from the copies. Only the picture, its colour profile and its '
+        'orientation are left.',
+    ),
 )
 
 _ALLOWED: Final = {
-    'store': (KEEP, COARSE, DROP),
-    'store_coarse': (COARSE, DROP),
-    'drop': (DROP,),
+    'store': (KEEP, COARSE, DROP, STRIP),
+    'store_coarse': (COARSE, DROP, STRIP),
+    'drop': (DROP, STRIP),
 }
 
 NOT_ALLOWED_BY_POLICY: Final = "The library's location policy does not allow this choice."
@@ -150,6 +158,7 @@ __all__ = [
     'LOCATION_WORDS',
     'NOT_ALLOWED_BY_POLICY',
     'STATE_LABELS',
+    'STRIP',
     'ZIP_KEEP_HOURS',
     'ZIP_MAX_BYTES',
     'ZIP_MAX_PHOTOS',

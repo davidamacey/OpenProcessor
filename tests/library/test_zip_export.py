@@ -46,9 +46,9 @@ if TYPE_CHECKING:
 @pytest.mark.parametrize(
     ('policy', 'allowed'),
     [
-        ('store', ('keep', 'coarse', 'drop')),
-        ('store_coarse', ('coarse', 'drop')),
-        ('drop', ('drop',)),
+        ('store', ('keep', 'coarse', 'drop', 'strip')),
+        ('store_coarse', ('coarse', 'drop', 'strip')),
+        ('drop', ('drop', 'strip')),
     ],
 )
 def test_a_choice_is_never_more_than_the_policy_keeps(
