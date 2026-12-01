@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 SOURCE_LABELS: Final[Mapping[str, str]] = {
     'takeout': 'Google Takeout',
     'immich': 'Immich',
+    'apple_photos': 'Apple Photos',
 }
 SUBJECT_LABELS: Final[Mapping[str, str]] = {
     'photo': 'Photo',

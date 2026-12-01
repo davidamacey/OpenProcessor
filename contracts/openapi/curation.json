@@ -23871,7 +23871,8 @@
           "source_kind": {
             "enum": [
               "takeout",
-              "immich"
+              "immich",
+              "apple_photos"
             ],
             "title": "Source Kind",
             "type": "string"
@@ -92075,7 +92076,8 @@
             "schema": {
               "enum": [
                 "takeout",
-                "immich"
+                "immich",
+                "apple_photos"
               ],
               "title": "Kind",
               "type": "string"

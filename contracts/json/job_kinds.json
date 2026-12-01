@@ -1737,7 +1737,8 @@
     "library",
     "media_remux",
     "media_transcode",
-    "media_render"
+    "media_render",
+    "backup"
   ],
   "retry_outcomes": [
     "interrupted",
