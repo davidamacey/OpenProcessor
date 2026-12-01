@@ -332,6 +332,18 @@ R15_LAST_PRUNE_SQL: Final = _PER_TARGET.format(
 yet thinned."""
 
 
+INSERT_PRUNE_RUNNING_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, job_id, kind, status) '
+    "VALUES (:run_id, :target_key, :job_id, 'prune', 'running')"
+)
+FAIL_STALE_PRUNE_SQL: Final = text(
+    "UPDATE backup_runs SET status = 'failed', finished_at = now() "
+    "WHERE target_key = :target_key AND kind = 'prune' AND status = 'running' RETURNING run_key"
+)
+"""A prune row left ``running`` by a worker that stopped (one backup-group job at a time, so every such row of the
+target is stale when a new prune starts; ``ix_backup_runs_target``)."""
+
+
 async def pending_verifies(session: AsyncSession) -> dict[int, RunRow]:
     """R14: the newest finished backup of each target that has no check yet, by ``target_key``."""
     return await _per_target(session, R14_PENDING_VERIFY_SQL)
@@ -340,6 +352,19 @@ async def pending_verifies(session: AsyncSession) -> dict[int, RunRow]:
 async def last_prunes(session: AsyncSession) -> dict[int, RunRow]:
     """R15: each target's newest finished prune, by ``target_key``."""
     return await _per_target(session, R15_LAST_PRUNE_SQL)
+
+
+async def insert_prune_running(
+    session: AsyncSession, run_id: uuid.UUID, target_key: int, job_id: uuid.UUID | None
+) -> None:
+    await session.execute(
+        INSERT_PRUNE_RUNNING_SQL, {'run_id': run_id, 'target_key': target_key, 'job_id': job_id}
+    )
+
+
+async def fail_stale_prunes(session: AsyncSession, target_key: int) -> int:
+    """Mark the target's prune rows that still say ``running`` as failed; how many."""
+    return len((await session.execute(FAIL_STALE_PRUNE_SQL, {'target_key': target_key})).all())
 
 
 # --- the manifest's reads, under one exported snapshot (a blocking connection) -----------------------------

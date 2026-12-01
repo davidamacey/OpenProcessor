@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from src.services.backup import schedule
+from src.clients import restic
+from src.services.backup import retention, schedule
 from src.services.periodic import backup as tick_mod
 
 
@@ -33,6 +34,9 @@ def target(**over: Any) -> Any:
         'schedule_hour': 3,
         'every_hours': 24,
         'verify_every_days': 7,
+        'keep_daily': 14,
+        'keep_weekly': 8,
+        'keep_monthly': 12,
     }
     return SimpleNamespace(**{**base, **over})
 
@@ -235,3 +239,87 @@ def test_a_busy_group_counts_nothing_started(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(tick_mod, 'tick_lock', _lock)
     monkeypatch.setattr(tick_mod.schedule, 'read_plan', read_plan)
     assert asyncio.run(tick_mod.tick(at(1, 4))).started == 0
+
+
+# --- retention: the prune job --------------------------------------------------------------------------
+
+
+class FakeRepository:
+    """The part of the restic client the prune calls; records the order of the calls."""
+
+    def __init__(self, calls: list[str], *, fail: Exception | None = None) -> None:
+        self.calls = calls
+        self.fail = fail
+        self.policy: Any = None
+        self.prune: bool | None = None
+
+    def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
+        self.calls.append('forget')
+        if self.fail is not None:
+            raise self.fail
+        self.policy, self.prune = policy, prune
+        assert timeout_s == retention.PRUNE_TIMEOUT_S
+        return SimpleNamespace(removed=('a', 'b'), kept_count=14)
+
+
+def _reconciler(calls: list[str]) -> Any:
+    async def reconcile(_client: Any, target_key: int) -> Any:
+        calls.append(f'reconcile:{target_key}')
+        return SimpleNamespace(added=0, forgotten=2)
+
+    return reconcile
+
+
+def test_the_prune_applies_the_targets_policy_then_reconciles() -> None:
+    calls: list[str] = []
+    repo = FakeRepository(calls)
+    result = asyncio.run(
+        retention.prune(
+            target(keep_daily=14, keep_weekly=8, keep_monthly=12),
+            repo,
+            reconcile=_reconciler(calls),
+        )
+    )
+    assert calls == ['forget', 'reconcile:1']
+    assert repo.prune is True
+    assert (repo.policy.keep_daily, repo.policy.keep_weekly, repo.policy.keep_monthly) == (
+        14,
+        8,
+        12,
+    )
+    assert (result.removed, result.kept, result.forgotten_rows) == (2, 14, 2)
+
+
+@pytest.mark.parametrize(
+    ('error', 'code'),
+    [
+        (restic.RepositoryMissingError('gone', exit_code=10), 'target_missing'),
+        (restic.WrongPasswordError('pw', exit_code=12), 'wrong_password'),
+        (restic.RepositoryLockedError('locked', exit_code=11), 'repository_locked'),
+        (restic.ResticFailedError('boom'), None),
+    ],
+)
+def test_a_failed_forget_names_its_code_and_never_reconciles(
+    error: Exception, code: str | None
+) -> None:
+    calls: list[str] = []
+    with pytest.raises(retention.PruneFailedError) as caught:
+        asyncio.run(
+            retention.prune(
+                target(), FakeRepository(calls, fail=error), reconcile=_reconciler(calls)
+            )
+        )
+    assert caught.value.code == code
+    assert calls == ['forget']
+
+
+def test_the_prune_job_is_a_registered_kind_of_the_backup_group() -> None:
+    from src.config.job_kinds import KINDS
+
+    kind = KINDS['backup_prune']
+    assert (kind.queue, kind.exclusive_group, kind.project_scope) == (
+        'backup',
+        'backup',
+        'deployment',
+    )
+    assert kind.soft_limit_s > retention.PRUNE_TIMEOUT_S

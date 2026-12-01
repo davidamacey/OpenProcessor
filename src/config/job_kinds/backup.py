@@ -25,4 +25,14 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * HOUR,
         exclusive_group='backup',
     ),
+    JobKind(
+        name='backup_prune',
+        task_name='op.backup.prune',
+        queue=TaskQueues.BACKUP,
+        project_scope='deployment',
+        soft_limit_s=5 * HOUR,
+        hard_limit_s=5 * HOUR + 900,
+        max_queue_wait_s=24 * HOUR,
+        exclusive_group='backup',
+    ),
 )

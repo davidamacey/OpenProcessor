@@ -44,6 +44,10 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
         'Your library and your earlier backups are untouched.'
     ),
 }
+PRUNE_FAILED: Final = (
+    'Old copies could not be cleaned up this time. Your newest backups are untouched; it tries again '
+    'after the next backup.'
+)
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
 """A run row left ``running`` by a worker that stopped: marked failed with no code."""
 
