@@ -130,27 +130,43 @@ async def complete_with_password(
             redeemed = await accounts.redeem_setup_flow(session, token_digest(token), now)
             if redeemed != user.user_key:
                 raise _invalid()
-            result = await _finish(session, user, hashed, display_name, email, context, now)
+            result = await finish(
+                session,
+                user,
+                context,
+                now,
+                method='password',
+                hashed=hashed,
+                display_name=display_name,
+                email=email,
+            )
     except IntegrityError:
         raise AccountRefusalError(409, 'email_taken') from None
     return result
 
 
-async def _finish(
+async def finish(
     session: AsyncSession,
     user: UserRecord,
-    hashed: str,
-    display_name: str | None,
-    email: str | None,
     context: audit.AuditContext,
     now: dt.datetime,
+    *,
+    method: str,
+    hashed: str | None = None,
+    display_name: str | None = None,
+    email: str | None = None,
 ) -> SetupResult:
+    """What every redemption does once the link is spent, in the caller's transaction: end the sessions
+    of a person being reset, store the password and profile when ``hashed`` is given (a passkey setup
+    adds its own credential), activate, mark the sign-in, make the session and write the audit rows.
+    ``passkeys`` of the result counts the passkeys the person had before this redemption."""
     passkeys = await accounts.count_passkeys(session, user.user_key)
     had_way_in = user.password_hash is not None or passkeys > 0
     revoked = 0
     if had_way_in:
         revoked = await accounts.revoke_user_sessions(session, user.user_key, 'revoked', now)
-    await accounts.set_password(session, user.user_key, hashed, now)
+    if hashed is not None:
+        await accounts.set_password(session, user.user_key, hashed, now)
     await accounts.set_profile(
         session, user.user_key, display_name, email if user.email is None else None
     )
@@ -172,7 +188,7 @@ async def _finish(
         actor_user_key=user.user_key,
         session_id=issued.session_id,
     )
-    detail = {'method': 'password', 'reset': had_way_in, 'sessions_revoked': revoked}
+    detail = {'method': method, 'reset': had_way_in, 'sessions_revoked': revoked}
     await audit.record_in(
         session, 'setup_completed', 'ok', acted, subject_user_key=user.user_key, detail=detail
     )

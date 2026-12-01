@@ -133,6 +133,7 @@ argon2-cffi==25.1.0  # src/services/accounts/passwords.py
 limits==5.8.0  # src/services/accounts/rate_limits.py
 ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
 ua-parser-builtins==202610  # the precompiled rules ua-parser needs
+webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration and authentication ceremonies)
 
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the

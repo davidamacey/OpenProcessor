@@ -1,4 +1,5 @@
-"""The statements of sign-in: people, sessions, keys and setup links (chapter 13, statements A1, A2, A9, A11, A14).
+"""The statements of sign-in: people, sessions, keys, setup links, passkeys and their ceremonies (chapter 13,
+statements A1, A2, A8, A9, A11, A14).
 
 Every function takes a session already inside a transaction and never commits. They run under the
 system actor (``src.services.accounts.credentials``): a lookup happens before anyone is known. A
@@ -17,11 +18,14 @@ from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
 from src.domain.account_records import (
+    FlowRecord,
     KeyRecord,
+    PasskeyRecord,
     PersonRow,
     SessionRecord,
     SessionRow,
     SetupLink,
+    SignInWays,
     UserRecord,
 )
 
@@ -689,11 +693,238 @@ async def tombstone_user(session: AsyncSession, user_key: int, now: dt.datetime)
     return _changed(result) == 1
 
 
+# --- passkeys and passkey flows (statements A8 and A9) -------------------------------------
+
+
+_PASSKEY_COLUMNS = (
+    Passkey.passkey_key,
+    Passkey.id,
+    Passkey.user_key,
+    Passkey.credential_id,
+    Passkey.public_key,
+    Passkey.sign_count,
+    Passkey.transports,
+    Passkey.aaguid,
+    Passkey.backup_eligible,
+    Passkey.backed_up,
+    Passkey.name,
+    Passkey.created_at,
+    Passkey.last_used_at,
+)
+
+
+def _passkey(row: Any) -> PasskeyRecord:
+    return PasskeyRecord(**row._mapping)
+
+
+async def passkey_page(
+    session: AsyncSession,
+    user_key: int,
+    *,
+    limit: int,
+    after: tuple[dt.datetime, int] | None,
+) -> list[PasskeyRecord]:
+    """A person's passkeys, oldest first, keyset by (``created_at``, ``passkey_key``) (A8,
+    ``ix_passkeys_user``)."""
+    stmt = select(*_PASSKEY_COLUMNS).where(Passkey.user_key == user_key)
+    if after is not None:
+        stmt = stmt.where(tuple_(Passkey.created_at, Passkey.passkey_key) > tuple_(*after))
+    rows = await session.execute(
+        stmt.order_by(Passkey.created_at, Passkey.passkey_key).limit(limit)
+    )
+    return [_passkey(row) for row in rows]
+
+
+async def passkey_descriptors(
+    session: AsyncSession, user_key: int, *, limit: int
+) -> list[tuple[bytes, list[str]]]:
+    """The credential ids and transports of a person's passkeys, what a ceremony excludes or allows
+    (A8, ``ix_passkeys_user``)."""
+    rows = await session.execute(
+        select(Passkey.credential_id, Passkey.transports)
+        .where(Passkey.user_key == user_key)
+        .order_by(Passkey.created_at, Passkey.passkey_key)
+        .limit(limit)
+    )
+    return [(row.credential_id, list(row.transports)) for row in rows]
+
+
+async def passkey_by_credential_id(
+    session: AsyncSession, credential_id: bytes
+) -> PasskeyRecord | None:
+    """A passkey by the id the authenticator answered with (A8, ``uq_passkeys_credential_id``)."""
+    row = (
+        await session.execute(
+            select(*_PASSKEY_COLUMNS).where(Passkey.credential_id == credential_id)
+        )
+    ).one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def passkey_of_user(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID
+) -> PasskeyRecord | None:
+    """One of a person's passkeys by its public id (``uq_passkeys_id``); another person's is not found."""
+    row = (
+        await session.execute(
+            select(*_PASSKEY_COLUMNS).where(Passkey.id == passkey_id, Passkey.user_key == user_key)
+        )
+    ).one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def insert_passkey(
+    session: AsyncSession,
+    *,
+    user_key: int,
+    credential_id: bytes,
+    public_key: bytes,
+    sign_count: int,
+    transports: list[str],
+    aaguid: uuid.UUID | None,
+    backup_eligible: bool,
+    backed_up: bool,
+    name: str,
+    now: dt.datetime,
+) -> PasskeyRecord:
+    """Store a verified registration; a credential id already stored raises ``IntegrityError``."""
+    result = await session.execute(
+        insert(Passkey)
+        .values(
+            user_key=user_key,
+            credential_id=credential_id,
+            public_key=public_key,
+            sign_count=sign_count,
+            transports=transports,
+            aaguid=aaguid,
+            backup_eligible=backup_eligible,
+            backed_up=backed_up,
+            name=name,
+            created_at=now,
+        )
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    return _passkey(result.one())
+
+
+async def use_passkey(
+    session: AsyncSession,
+    passkey_key: int,
+    *,
+    expected_count: int,
+    new_count: int,
+    backed_up: bool,
+    now: dt.datetime,
+) -> bool:
+    """Record a sign-in: the new count, the backup state and the time. A compare-and-set on the count
+    that was verified, so of two sign-ins that read the same count only one is recorded."""
+    result = await session.execute(
+        update(Passkey)
+        .where(Passkey.passkey_key == passkey_key, Passkey.sign_count == expected_count)
+        .values(sign_count=new_count, backed_up=backed_up, last_used_at=now)
+    )
+    return _changed(result) == 1
+
+
 async def delete_sign_in_leftovers(session: AsyncSession, user_key: int) -> None:
     """Remove a tombstoned person's passkeys, sign-in flows and source folder grants."""
     await session.execute(delete(Passkey).where(Passkey.user_key == user_key))
     await session.execute(delete(AuthFlow).where(AuthFlow.user_key == user_key))
     await session.execute(delete(UserSourceRoot).where(UserSourceRoot.user_key == user_key))
+
+
+async def rename_passkey(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID, name: str
+) -> PasskeyRecord | None:
+    result = await session.execute(
+        update(Passkey)
+        .where(Passkey.id == passkey_id, Passkey.user_key == user_key)
+        .values(name=name)
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    row = result.one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def delete_passkey(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID
+) -> PasskeyRecord | None:
+    result = await session.execute(
+        delete(Passkey)
+        .where(Passkey.id == passkey_id, Passkey.user_key == user_key)
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    row = result.one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def sign_in_ways(
+    session: AsyncSession, user_key: int, *, excluding: uuid.UUID
+) -> SignInWays | None:
+    """What a person would have left without the passkey ``excluding``. The person's row is locked for
+    the transaction, so two removals at once cannot each leave the other one behind."""
+    others = (
+        select(func.count())
+        .select_from(Passkey)
+        .where(Passkey.user_key == user_key, Passkey.id != excluding)
+        .scalar_subquery()
+    )
+    row = (
+        await session.execute(
+            select(User.password_hash.is_not(None), User.oidc_subject.is_not(None), others)
+            .where(User.user_key == user_key)
+            .with_for_update()
+        )
+    ).one_or_none()
+    return None if row is None else SignInWays(bool(row[0]), bool(row[1]), int(row[2]))
+
+
+async def insert_flow(
+    session: AsyncSession,
+    *,
+    kind: str,
+    challenge: bytes,
+    user_key: int | None,
+    session_key: int | None,
+    now: dt.datetime,
+    expires_at: dt.datetime,
+) -> uuid.UUID:
+    """Start a passkey ceremony: its challenge, whom it is for and when it ends."""
+    result = await session.execute(
+        insert(AuthFlow)
+        .values(
+            kind=kind,
+            challenge=challenge,
+            user_key=user_key,
+            session_key=session_key,
+            created_at=now,
+            expires_at=expires_at,
+        )
+        .returning(AuthFlow.id)
+    )
+    return result.scalar_one()
+
+
+async def consume_flow(
+    session: AsyncSession, flow_id: uuid.UUID, kind: str, now: dt.datetime
+) -> FlowRecord | None:
+    """Spend a ceremony once (A9, ``uq_auth_flows_id``): one ``UPDATE ... RETURNING``, so of two
+    concurrent verifications one wins. ``None`` when it is unknown, of another kind, used or expired."""
+    result = await session.execute(
+        update(AuthFlow)
+        .where(
+            AuthFlow.id == flow_id,
+            AuthFlow.kind == kind,
+            AuthFlow.used_at.is_(None),
+            AuthFlow.expires_at > now,
+        )
+        .values(used_at=now)
+        .returning(AuthFlow.challenge, AuthFlow.user_key, AuthFlow.session_key)
+    )
+    row = result.one_or_none()
+    if row is None or row.challenge is None:
+        return None
+    return FlowRecord(bytes(row.challenge), row.user_key, row.session_key)
 
 
 # --- pruning -------------------------------------------------------------------------------

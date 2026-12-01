@@ -1,5 +1,5 @@
 """What a lookup of accounts returns: a person, a session with its person, a key with its person and a setup
-link (chapter 13). Plain values: ``src.db.repos.accounts`` builds them, the services and the routers read them."""
+link, a passkey and a spent passkey ceremony (chapter 13). Plain values: ``src.db.repos.accounts`` builds them, the services and the routers read them."""
 
 from __future__ import annotations
 
@@ -135,3 +135,40 @@ class PersonRow:
     last_sign_in_at: dt.datetime | None
     disabled_at: dt.datetime | None
     delete_after: dt.datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class PasskeyRecord:
+    """A stored passkey: the public key and the sign count are what a sign-in verifies against."""
+
+    passkey_key: int
+    id: uuid.UUID
+    user_key: int
+    credential_id: bytes
+    public_key: bytes
+    sign_count: int
+    transports: list[str]
+    aaguid: uuid.UUID | None
+    backup_eligible: bool
+    backed_up: bool
+    name: str
+    created_at: dt.datetime
+    last_used_at: dt.datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class FlowRecord:
+    """A passkey ceremony just spent: the challenge it issued and whom it was issued for."""
+
+    challenge: bytes
+    user_key: int | None
+    session_key: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class SignInWays:
+    """What a person could still sign in with if one passkey went: the shape of the last-way check."""
+
+    password: bool
+    oidc: bool
+    other_passkeys: int

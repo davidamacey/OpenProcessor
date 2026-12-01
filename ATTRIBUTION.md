@@ -293,6 +293,15 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ### Usage in This Project
 - `src/services/accounts/devices.py` turns the stored user agent of a session into "Firefox on Linux" at read time. Neither package is vendored or modified.
 
+## py_webauthn (Python package of passkeys)
+
+### Repository Information
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `webauthn` 3.0.1, py_webauthn (https://github.com/duo-labs/py_webauthn)
+- **License:** BSD-3-Clause
+
+### Usage in This Project
+- `src/services/accounts/passkeys.py` makes the options of a passkey registration, sign-in or confirmation and verifies the browser's answer with `generate_registration_options`, `verify_registration_response`, `generate_authentication_options` and `verify_authentication_response`. It is not vendored or modified. The browser side is the SimpleWebAuthn browser package above.
+
 ---
 
 ## Common-password list (accounts)
@@ -668,6 +677,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | redis-py 8.1.0 (the Valkey client) | MIT (installed wheel metadata) | ✓ Yes |
 | Flower 2.2.0 (`flower` service, monitoring profile) | BSD 3-Clause (upstream licence; not installed in the offline test environment) | ✓ Yes |
 | asgi-correlation-id 5.0.1 | MIT (installed wheel metadata) | ✓ Yes |
+| py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
 | ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |

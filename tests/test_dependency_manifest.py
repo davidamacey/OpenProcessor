@@ -55,11 +55,15 @@ _IMPORT_TO_DIST = {
     # package under the `perception_models` pip distribution name --
     # see the verification note in src/clients/pe_encoder.py.
     'core': 'perception_models',
+    'argon2': 'argon2-cffi',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*
 # required to appear in either manifest, with the reason each is safe.
 _ALLOWLIST = {
+    # anyio is a hard dependency of starlette (pinned above); the account code uses its capacity
+    # limiter and thread offload, the same way FastAPI itself does.
+    'anyio': 'hard dependency of starlette, which both manifests pin',
     # src/tasks/runtime/gpu_app.py imports it lazily in start_inventory(), which only runs for an
     # app built by make_app() (a GPU worker image, package nvidia-ml-py, 01_package_pins.md 3.9).
     # The api image's src/tasks/app.py uses build_app(), never make_app(), so its jobs, periodic,

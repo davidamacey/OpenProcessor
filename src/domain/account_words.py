@@ -146,6 +146,15 @@ SESSION_KIND_LABELS: Final[dict[str, str]] = {
 }
 """What ``GET /auth/session`` says the caller signed in with."""
 
+PASSKEY_WORDS: Final[dict[str, str]] = {
+    'synced': 'Synced across your devices',
+    'default_name': 'Passkey added {date}',
+    'account_fallback': 'OpenProcessor account',
+}
+"""Passkeys: the label of a synced passkey, the name given to a new one (the person
+renames it; ``{date}`` is the day it was made) and what a passkey prompt calls an account that has neither an
+email nor a name yet."""
+
 SESSION_STATE_LABELS: Final[dict[str, str]] = {
     'current': 'This device',
     'active': 'Signed in',

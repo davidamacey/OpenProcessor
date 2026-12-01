@@ -165,6 +165,18 @@ _SESSION = {
     **_routes('session', 'GET', '/curation/account/api_keys'),
     **_routes('session', 'POST', '/curation/account/api_keys'),
     **_routes('session', 'DELETE', '/curation/account/api_keys/{key_id}'),
+    **_routes(
+        'session', 'POST', '/curation/account/passkeys', '/curation/account/passkeys/options'
+    ),
+    **_routes(
+        'session',
+        'POST',
+        '/curation/auth/reauth/passkey/options',
+        '/curation/auth/reauth/passkey/verify',
+    ),
+    **_routes('session', 'GET', '/curation/account/passkeys'),
+    **_routes('session', 'PATCH', '/curation/account/passkeys/{passkey_id}'),
+    **_routes('session', 'DELETE', '/curation/account/passkeys/{passkey_id}'),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
