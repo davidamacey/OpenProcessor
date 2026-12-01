@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone the Commands button is a 44 px square beside the library section select, so the pinned header is one row again (the button had been added above the select as a second row).
 - A question that errors or runs out of time shows its error ("The question did not finish", the served sentence, Retry) and no results, instead of searching the words as typed as if that answered it; turning the "Ask in your own words" switch off then searches the words as typed. The switch follows the address: `ask=1` turns it on and it is off again when `ask` leaves the address (Back, Clear the search, a chip taken out).
 - The words the server will serve once its routes exist (the look-up's busy, "did not finish" and "taking too long" lines and "Ask again"; the question's busy lines and "taking too long") are held in one module, `lib/library/pendingWords.ts`, each marked with the lane that owes it (L-J2, L-Q2); a test fails when any other file holds a copy.
 - The "What is this?" panel always ends: a look-up still running after the bounded read (180 reads), or a read that fails, shows "The look-up did not finish" with the served error (or the pending "taking too long" sentence) and a Retry, instead of staying on "Looking at this photo"; "did not start" is only for a start that was refused; closing the panel stops the read at once. The panel's fixed words are in `lib/library/pendingWords.ts`.
