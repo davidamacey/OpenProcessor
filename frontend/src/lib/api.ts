@@ -221,6 +221,47 @@ export function resolveApiUrl(url: string): string {
   return `${apiBase}${url}`;
 }
 
+// -- the signed-in gate ---------------------------------------------------
+
+/** The public pages: the sign-in page and the setup page of a link. They render with no session,
+ *  and a 401 there is the page's own answer, never a redirect. */
+const PUBLIC_PATH = /^\/(login|setup)(\/|$)/;
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATH.test(pathname);
+}
+
+/** A 401 with one of these served codes means "sign in": the others (`login_failed`, a wrong
+ *  step-up password) are an answer the screen shows. */
+const SIGN_IN_CODES: ReadonlySet<string> = new Set([
+  'not_signed_in',
+  'session_expired',
+  'setup_required',
+]);
+
+let leaveTo: (url: string) => void = (url) => window.location.assign(url);
+let leaving = false;
+
+/** The page leaves by a full navigation, so no store keeps the previous person's data. Tests
+ *  replace it; `reset` re-arms the once-only redirect. */
+export function setNavigator(fn: ((url: string) => void) | null, reset = false): void {
+  leaveTo = fn ?? ((url) => window.location.assign(url));
+  if (reset) leaving = false;
+}
+
+export function navigateAway(url: string): void {
+  leaveTo(url);
+}
+
+/** Sends the page to `/login?return_to=<where it was>`, once. */
+function sendToSignIn(code: string | null): void {
+  if (leaving || !code || !SIGN_IN_CODES.has(code)) return;
+  if (typeof window === 'undefined' || isPublicPath(window.location.pathname)) return;
+  leaving = true;
+  const here = `${window.location.pathname}${window.location.search}`;
+  leaveTo(`/login?return_to=${encodeURIComponent(here)}`);
+}
+
 export interface ApiFetchOptions {
   /** A GLOBAL route (`/projects*`, global `/health`): never dropped as
    *  stale when the active project changes mid-request. */
@@ -354,6 +395,7 @@ async function attemptFetch<T>(
       undefined,
       res.headers.get('x-request-id'),
     );
+    if (res.status === 401) sendToSignIn(structuredErrorCode(body));
     // Don't retry on 4xx — they won't get better.
     if (res.status < 500) throw err;
     if (res.status === 503) retryAfterMs = parseRetryAfterMs(res);

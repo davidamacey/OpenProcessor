@@ -1,0 +1,265 @@
+/**
+ * Sign-in and account routes (`{prefix}/auth/*` and `{prefix}/account*`): the sign-in page, the
+ * setup page of a link, and a person's own account (profile, password, passkeys, sessions, API
+ * keys, the locked-folder PIN, activity). Every sentence, label and option on these screens is
+ * served by the models below; the screens render them.
+ *
+ * The wire models are those of `src/schemas/curation/accounts.py` (the backend's account models). Until their
+ * `contracts/ts/` module is merged they are written out here, field by field, from
+ * `chapters/13_lanes/INTERFACE.md` sections 4, 6 and 8; when it lands this block is replaced by
+ * one `import type` from it and the compiler lists every field that differs.
+ */
+import { apiFetch, API_PREFIX } from '$lib/api';
+
+// -- wire models (provisional: see the header) ----------------------------
+
+/** The ways in, as `auth_method` names them (INTERFACE section 4); a screen branches on these
+ *  closed ids only, never on a label. */
+export type AuthMethodId = 'password' | 'passkey' | 'oidc';
+
+/** One way to sign in, with the served words for its button and, when it is off, the reason. */
+export interface AuthMethodOffer {
+  method: AuthMethodId;
+  label: string;
+  offered: boolean;
+  /** The served sentence for a method that is not offered (`passkey_unavailable`,
+   *  `https_required`, `oidc_not_configured`), else null. */
+  reason: string | null;
+  /** The served sentence to show when this method's browser step fails or the browser cannot do
+   *  it (`passkey_failed`, `passkey_unavailable`). */
+  failure_message: string;
+}
+
+export interface AuthStatus {
+  setup_required: boolean;
+  /** The served sentence naming the command that makes the first link (`setup_required`). */
+  setup_message: string | null;
+  methods: AuthMethodOffer[];
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface UserSelf {
+  id: string;
+  display_name: string;
+  email: string | null;
+  role: string;
+  role_label: string;
+  is_owner: boolean;
+}
+
+export interface SessionView {
+  id: string;
+  auth_method: AuthMethodId | 'setup';
+  auth_method_label: string;
+  /** The served label of the browser and system, read from the user agent. */
+  device_label: string;
+  ip: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
+export interface SessionInfo {
+  user: UserSelf;
+  session: SessionView;
+  reauth_until: string | null;
+  elevated_until: string | null;
+  /** The ways this person can prove who they are again, for the step-up dialog. */
+  reauth_methods: AuthMethodOffer[];
+}
+
+export interface SessionPage {
+  items: SessionView[];
+  next_cursor: string | null;
+}
+
+export interface ReauthRequest {
+  password: string;
+}
+
+export interface SetupInfo {
+  display_name: string;
+  email: string | null;
+  email_editable: boolean;
+  methods: AuthMethodOffer[];
+  /** One line of help under the password field (its length rule), served. */
+  password_hint: string;
+}
+
+export interface SetupPasswordRequest {
+  display_name: string;
+  email: string | null;
+  password: string;
+}
+
+export interface PasskeyOptions {
+  flow_id: string;
+  /** The WebAuthn options as JSON, handed to `@simplewebauthn/browser` untouched. */
+  options: Record<string, unknown>;
+}
+
+export interface PasskeyVerifyRequest {
+  flow_id: string;
+  credential: Record<string, unknown>;
+}
+
+export interface PasskeyView {
+  id: string;
+  name: string;
+  /** The relying-party id the passkey belongs to: a passkey made on one address does not exist
+   *  on another. */
+  rp_id: string;
+  backed_up: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface PasskeyPage {
+  items: PasskeyView[];
+  next_cursor: string | null;
+}
+
+export interface PasskeyPatch {
+  name: string;
+}
+
+export interface AccountView {
+  display_name: string;
+  email: string | null;
+  email_editable: boolean;
+  role_label: string;
+  is_owner: boolean;
+  has_password: boolean;
+  /** One line of help under the new-password field, served. */
+  password_hint: string;
+  pin_set: boolean;
+  created_at: string;
+  last_sign_in_at: string | null;
+}
+
+export interface AccountPatch {
+  display_name?: string;
+  email?: string;
+}
+
+export interface PasswordChange {
+  new_password: string;
+}
+
+export interface ScopeOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface LibraryOption {
+  id: string;
+  name: string;
+}
+
+export interface ApiKeyView {
+  id: string;
+  name: string;
+  /** The first characters of the key, enough to recognise it; never the secret. */
+  prefix: string;
+  scope_labels: string[];
+  library_name: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeyPage {
+  items: ApiKeyView[];
+  next_cursor: string | null;
+  /** The scopes this person may give a key, with words; the screen offers exactly these. */
+  scope_options: ScopeOption[];
+  /** The libraries this person owns, for the optional one-library limit. */
+  library_options: LibraryOption[];
+}
+
+export interface ApiKeyCreate {
+  name: string;
+  scopes: string[];
+  project_id: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeyCreated {
+  key: ApiKeyView;
+  /** Shown once. */
+  secret: string;
+  /** The served warning that it is shown once. */
+  warning: string;
+}
+
+export interface PinSet {
+  pin: string;
+}
+
+export interface AuditEventView {
+  id: string;
+  at: string;
+  kind_label: string;
+  outcome: 'ok' | 'refused' | 'failed';
+  outcome_label: string;
+  /** The served sentence for the row. */
+  sentence: string;
+  ip: string | null;
+  device_label: string;
+}
+
+export interface AuditPage {
+  items: AuditEventView[];
+  next_cursor: string | null;
+}
+
+export interface LogoutAnswer {
+  /** The single sign-on provider's end-session address, or null. */
+  end_session_url: string | null;
+}
+
+// -- the routes -----------------------------------------------------------
+
+const AUTH = `${API_PREFIX}/auth`;
+
+function post<T>(path: string, body?: unknown): Promise<T> {
+  return apiFetch<T>(path, {
+    method: 'POST',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+/** `POST /auth/logout` */
+export function logout(): Promise<LogoutAnswer> {
+  return post<LogoutAnswer>(`${AUTH}/logout`);
+}
+
+/** `GET /auth/session`: the person and the session; 401 when nobody is signed in. */
+export function getSession(signal?: AbortSignal): Promise<SessionInfo> {
+  return apiFetch<SessionInfo>(`${AUTH}/session`, {}, signal);
+}
+
+/** `POST /auth/reauth`: the password step-up. */
+export function reauthWithPassword(body: ReauthRequest): Promise<void> {
+  return post<void>(`${AUTH}/reauth`, body);
+}
+
+/** `POST /auth/reauth/passkey/options` and `.../verify`: the passkey step-up. */
+export function reauthPasskeyOptions(): Promise<PasskeyOptions> {
+  return post<PasskeyOptions>(`${AUTH}/reauth/passkey/options`);
+}
+export function reauthPasskeyVerify(body: PasskeyVerifyRequest): Promise<void> {
+  return post<void>(`${AUTH}/reauth/passkey/verify`, body);
+}
+
+/** The provider's step-up is a page navigation (a 303 to the provider), so it is an address,
+ *  not a call. */
+export function oidcReauthHref(): string {
+  return `${AUTH}/oidc/reauth`;
+}
