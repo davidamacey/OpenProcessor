@@ -15,12 +15,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_reads, print_documents
+from src.services.library.prints import render_document
 from src.services.library.render.stale import is_stale
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,3 +56,15 @@ async def stale_print_keys(
         for d in documents
         if is_stale(d.n_photos, list(members.get(d.print_key, ())), eligible)
     }
+
+
+async def stale_pages(
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, layout: Mapping[str, Any]
+) -> list[int]:
+    """The pages (1-based, in order) that show a photo that can no longer be printed: erased, or not
+    eligible under ``where_added`` now. One read for the whole document."""
+    needs = render_document.slot_needs(layout)
+    eligible = await library_memory_reads.eligible_among(
+        session, project, sorted({n.photo_key for n in needs}), e.where_added, e.params
+    )
+    return sorted({n.page for n in needs if n.photo_key not in eligible})

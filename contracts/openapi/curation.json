@@ -11772,7 +11772,11 @@
               "zip_too_large",
               "zip_empty",
               "zip_location_not_allowed",
-              "zip_expired"
+              "zip_expired",
+              "print_stale_slots",
+              "print_too_large",
+              "print_output_stale",
+              "print_output_swept"
             ],
             "title": "Error",
             "type": "string"
@@ -11897,6 +11901,20 @@
               }
             ],
             "title": "Owner Project"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
           },
           "pool": {
             "anyOf": [
@@ -43244,6 +43262,209 @@
           "measured_on"
         ],
         "title": "PreviewRateWire",
+        "type": "object"
+      },
+      "PrintOutput": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/{print_id}/output``: the newest export of a document.",
+        "examples": [
+          {
+            "created_at": "2026-12-04T10:15:00Z",
+            "file_url": "/curation/projects/holiday/library/prints/01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10/output/file",
+            "layout_revision": 7,
+            "media": "pdf",
+            "output_id": "01934f30-2a44-7c10-9b6e-5d1e8f3a7c21",
+            "page_count": 24,
+            "progress": 1.0,
+            "size_bytes": 48000000,
+            "status": "done",
+            "warnings": [
+              {
+                "code": "print_slot_stale",
+                "page_id": "p3",
+                "sentence": "A photo of this page can no longer be printed.",
+                "slot_id": "s1"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until `done`, and once the file is swept.",
+            "title": "File Url"
+          },
+          "layout_revision": {
+            "description": "The document's `revision` this output was made from; older than the document's now means the output is out of date.",
+            "minimum": 0.0,
+            "title": "Layout Revision",
+            "type": "integer"
+          },
+          "media": {
+            "enum": [
+              "pdf",
+              "zip"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "output_id": {
+            "title": "Output Id",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "description": "`stale` (read now, not stored) when a photo of the document can no longer be printed or the file was removed: no `file_url`, export again.",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrintWarning"
+            },
+            "maxItems": 1000,
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "output_id",
+          "status",
+          "progress",
+          "layout_revision",
+          "media",
+          "size_bytes",
+          "page_count",
+          "warnings",
+          "file_url",
+          "created_at"
+        ],
+        "title": "PrintOutput",
+        "type": "object"
+      },
+      "PrintOutputStarted": {
+        "additionalProperties": false,
+        "description": "``POST {L}/prints/{print_id}/export``.",
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "output_id": "01934f30-2a44-7c10-9b6e-5d1e8f3a7c21"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "output_id": {
+            "title": "Output Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "output_id",
+          "job_id"
+        ],
+        "title": "PrintOutputStarted",
+        "type": "object"
+      },
+      "PrintWarning": {
+        "additionalProperties": false,
+        "description": "Something the person should know, with its words.",
+        "examples": [
+          {
+            "code": "print_slot_stale",
+            "page_id": "p3",
+            "sentence": "A photo of this page can no longer be printed.",
+            "slot_id": "s1"
+          }
+        ],
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "slot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot Id"
+          }
+        },
+        "required": [
+          "code",
+          "sentence",
+          "page_id",
+          "slot_id"
+        ],
+        "title": "PrintWarning",
         "type": "object"
       },
       "ProbeAudio": {
@@ -99080,6 +99301,160 @@
         "tags": [
           "Curation",
           "Library places"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}/export": {
+      "post": {
+        "description": "Make the file of a print: a PDF, or for prints a zip of tagged JPEGs. A job (one per library); poll\n`GET .../output`. A photo that can no longer be printed refuses the export and names the pages.",
+        "operationId": "export_print_curation_projects__project__library_prints__print_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOutputStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the print is not a draft (`invalid_transition`), or another export runs (`job_busy`)"
+          },
+          "422": {
+            "description": "a photo can no longer be printed (`print_stale_slots`, with the `pages`), or the print is over the limits of one file (`print_too_large`)"
+          }
+        },
+        "summary": "Export Print",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}/output": {
+      "get": {
+        "description": "The newest export of a print with its progress, size, pages and warnings, as the rules stand now: an\noutput that holds a photo that can no longer be printed reads `stale` with no `file_url`. 404 for a print\nnever exported.",
+        "operationId": "get_print_output_curation_projects__project__library_prints__print_id__output_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print Output",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}/output/file": {
+      "get": {
+        "description": "The PDF or zip as a download named from the print's title.",
+        "operationId": "get_print_output_file_curation_projects__project__library_prints__print_id__output_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the export is not done"
+          },
+          "410": {
+            "description": "the file was removed (`print_output_swept`), or a photo of the print can no longer be printed (`print_output_stale`: nothing is served and the sweep is queued)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print Output File",
+        "tags": [
+          "Curation",
+          "Library prints"
         ]
       }
     },

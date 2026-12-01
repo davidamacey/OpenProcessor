@@ -268,7 +268,6 @@ _.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: fi
 _.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane
 _.documents_holding  # src/db/repos/print_documents.py: the documents that hold a set of photos (P4): first caller lane L-PX (chapter 12); entry removed by that lane
-_.insert_output  # src/db/repos/print_documents.py: a queued output of a document: first caller lane L-PX (chapter 12); entry removed by that lane
 _.insert_document  # src/db/repos/print_documents.py: a document waiting for its layout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.load_document  # src/db/repos/print_documents.py: one document by wire id (P2): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.finish_layout  # src/db/repos/print_documents.py: the layout job's result: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit

@@ -351,7 +351,12 @@ def test_an_output_has_one_of_the_four_states(status: str) -> None:
 
 
 def test_an_output_in_another_state_or_medium_is_refused() -> None:
-    for patch in ({'status': 'stale'}, {'media': 'epub'}, {'progress': 1.5}):
+    for patch in (
+        {'status': 'swept'},
+        {'media': 'epub'},
+        {'progress': 1.5},
+        {'layout_revision': -1},
+    ):
         with pytest.raises(ValidationError):
             wire.PrintOutput.model_validate({**sample(wire.PrintOutput), **patch})
 
@@ -369,9 +374,20 @@ def test_the_example_slot_words_are_the_served_words() -> None:
         assert slot.ppi_words == RESOLUTION_WORDS[slot.ppi_level or '']
 
 
-def test_the_router_module_exists_with_its_tag_and_no_route_yet() -> None:
+def test_an_output_may_read_stale_and_says_which_revision_it_was_made_from() -> None:
+    stale = wire.PrintOutput.model_validate({**sample(wire.PrintOutput), 'status': 'stale'})
+    assert stale.layout_revision == sample(wire.PrintOutput)['layout_revision']
+
+
+def test_the_router_module_exists_with_its_tag_and_every_print_route_is_tagged() -> None:
     assert prints_router.TAG == 'Library prints'
-    assert not [r for r in router.routes if '/prints' in getattr(r, 'path', '')]
+    found = [r for r in router.routes if '/prints' in getattr(r, 'path', '')]
+    assert {r.path for r in found} >= {  # type: ignore[attr-defined]
+        '/library/prints/{print_id}/export',
+        '/library/prints/{print_id}/output',
+        '/library/prints/{print_id}/output/file',
+    }
+    assert all(prints_router.TAG in r.tags for r in found)  # type: ignore[attr-defined]
 
 
 def test_the_plan_test_frame_is_marked_for_the_database_suite() -> None:

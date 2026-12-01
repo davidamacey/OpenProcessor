@@ -206,6 +206,15 @@ def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(p
     assert 'Seq Scan on print_outputs' not in found, found
 
 
+def test_the_title_of_a_download_is_read_by_the_primary_key(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_outputs.TITLE_SQL, {'project': params['p'], 'key': params['key']}
+    )
+    assert 'pk_print_documents' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+
+
 def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
     """The plan of a repository statement as the application role bound to ``project``."""
     text = statement.text

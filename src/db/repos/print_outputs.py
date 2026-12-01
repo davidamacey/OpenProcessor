@@ -5,6 +5,7 @@ Every function takes a session already inside a project transaction and never co
 * ``SWEEP_FACTS_SQL``: the primary key of ``print_documents`` for the documents of one page of the sweep's
   walk, and for each the newest done output through ``ix_print_outputs_document`` (``print_key``,
   ``output_key DESC``). One statement for the whole page, never one per output.
+* ``TITLE_SQL``: the primary key of ``print_documents``; the title a download is named from.
 """
 
 from __future__ import annotations
@@ -50,3 +51,14 @@ async def sweep_facts(
         SWEEP_FACTS_SQL, {'project': project, 'keys': sorted(set(print_keys))}
     )
     return {r.print_key: SweepFacts(r.n_photos, r.newest_done) for r in rows}
+
+
+TITLE_SQL = text(
+    'SELECT title FROM print_documents WHERE project_id = :project AND print_key = :key'
+)
+
+
+async def title_of(session: AsyncSession, project: uuid.UUID, print_key: int) -> str:
+    """The document's title (an empty string for a document that is gone)."""
+    row = (await session.execute(TITLE_SQL, {'project': project, 'key': print_key})).one_or_none()
+    return '' if row is None else str(row.title)

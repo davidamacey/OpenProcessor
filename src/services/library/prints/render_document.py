@@ -39,6 +39,9 @@ if TYPE_CHECKING:
     from src.domain.print_geometry import Box
 
 RENDER_VERSION: Final = 1
+MAX_PAGES: Final = 1_000
+MAX_IMAGES: Final = 4_000
+"""What the program refuses above (``native/op_print/src/document.rs``), counted before any work."""
 DEFAULT_PAPER: Final = '#ffffff'
 """The colour of a page no shape colours: paper."""
 OUTPUT_INTENT: Final[dict[str, str | None]] = {'pdf_x4': 'fogra39', 'pdf_plain': None}
