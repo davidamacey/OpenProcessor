@@ -2025,7 +2025,7 @@ or when another change holds it.
 Imports run as scripts, outside the product, because the formats they read change. A script puts each photo in through the
 product's own upload route (`POST /curation/projects/{project}/ingest/upload`, the bytes in calls sized by the limits
 `GET .../ingest/config` serves, so an import also runs from another machine; a file with equal bytes is read and sent once),
-then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout` or `immich`).
+then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout`, `immich` or `apple_photos`).
 `GET /curation/projects/{project}/library/imports` lists what earlier imports brought in, newest first.
 
 ```bash
@@ -2061,6 +2061,27 @@ is uploaded to the product. The script reads the local capture time, the positio
 and the albums (with their descriptions). A time carries a zone only when Immich holds one for the photo;
 otherwise it is a floating wall clock and the batch answer counts it. Videos, Live Photo motion halves, trashed, offline,
 hidden and locked assets, ratings, tags, stacks and Immich's own place names and people are not imported.
+
+An iCloud Photos data copy comes in the same way (the script never logs in to Apple; you request the copy yourself at
+privacy.apple.com and download it). The format is not published by Apple, so the script reads only what the research note
+[`docs/research/import_apple_photos.md`](research/import_apple_photos.md) lists and reports everything else:
+
+```bash
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-zips --unpack-to /data/icloud-unpacked
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --include-hidden --report apple-report.json
+```
+
+`--icloud` is a folder of ZIP parts (`iCloud Photos Part 1 of 12.zip`; they need `--unpack-to`, a new folder, and a
+re-downloaded `(1)` copy with the same bytes counts once), a folder of unpacked parts, or one part. Each part is read alone:
+a row of its `Photo Details` CSV pairs only with the file of the same part that has the same name, because the same name
+repeats across parts for different photos. A row that matches two files, or two rows that disagree about one file, pair with
+nothing and are listed; the photo is still brought in and keeps its own dates. The script reads the capture time (the one
+form the note has seen, `Thursday August 29,2013 7:08 AM GMT`; any other zone or form is listed, never guessed), the favourite
+mark (`yes` only; a `no` says nothing) and, from an `Albums` folder, albums named by a CSV with an `imgName` column.
+Hidden photos are skipped and counted; `--include-hidden` brings them in as archived. Photos in Recently Deleted are always
+skipped and counted. Memories, videos and the video half of a Live Photo are not imported. A copy made with Advanced Data
+Protection on holds no photos at all.
 
 Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
 again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a

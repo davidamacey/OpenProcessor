@@ -27,12 +27,12 @@ if TYPE_CHECKING:
 
 PART_FOLDER = 'iCloud Photos Part 1 of 1'
 PHOTOS_FOLDER = 'Photos'
-DETAILS_FILE = 'Photo Details.csv'
+DETAILS_FILE = 'Photo Details-1.csv'  # RN11: next to the media, in Photos/
 ALBUMS_FOLDER = 'Albums'
 DETAIL_COLUMNS = (
     'imgName', 'fileChecksum', 'favorite', 'hidden', 'deleted', 'originalCreationDate', 'viewCount', 'importDate',
 )  # fmt: skip
-ALBUM_COLUMN = 'Images'
+ALBUM_COLUMN = 'imgName'  # RN11: only a CSV whose header has imgName is read as an album
 DATE_FORMAT = '%A %B %d,%Y %I:%M %p GMT'
 YES, NO = 'yes', 'no'
 XMP = (
@@ -85,7 +85,9 @@ def make_apple_sample(
                 PHOTOS_FOLDER,
                 f'{photo.name}.xmp',
             )
-    tree.write(details_csv(truth, checksums).encode(), 'apple', PART_FOLDER, DETAILS_FILE)
+    tree.write(
+        details_csv(truth, checksums).encode(), 'apple', PART_FOLDER, PHOTOS_FOLDER, DETAILS_FILE
+    )
     albums = sorted({a for t in truth.values() for a in t['albums']})
     for album in albums:
         members = [n for n, t in truth.items() if album in t['albums']]

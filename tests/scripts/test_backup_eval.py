@@ -948,7 +948,7 @@ def test_the_details_file_has_the_columns_and_the_time_as_the_export_writes_it()
 
 
 def test_an_album_file_lists_its_photos_by_name() -> None:
-    assert apple_sample.album_csv(['a.jpg', 'c.jpg']) == 'Images\na.jpg\nc.jpg\n'
+    assert apple_sample.album_csv(['a.jpg', 'c.jpg']) == 'imgName\na.jpg\nc.jpg\n'
 
 
 def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Path) -> None:
@@ -962,7 +962,9 @@ def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Pa
     assert sorted(p.name for p in (part / apple_sample.PHOTOS_FOLDER).glob('*.jpg')) == [
         f'p{i:02d}.jpg' for i in range(12)
     ]
-    details = list(csv.DictReader((part / apple_sample.DETAILS_FILE).open()))
+    details = list(
+        csv.DictReader((part / apple_sample.PHOTOS_FOLDER / apple_sample.DETAILS_FILE).open())
+    )
     assert [r['imgName'] for r in details] == [f'p{i:02d}.jpg' for i in range(12)]
     for album in {a for t in truth.values() for a in t['albums']}:
         listed = (part / apple_sample.ALBUMS_FOLDER / f'{album}.csv').read_text().split()[1:]

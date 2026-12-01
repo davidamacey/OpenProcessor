@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
     from scripts.bench.backup_eval_rows.context import Ctx
 
-SCRIPT_MODULE = 'scripts.library.import_apple'  # lane L-IA; it takes the options of scripts.library.import_takeout
+SCRIPT_MODULE = (
+    'scripts.library.import_apple'  # lane L-IA: --icloud <folder of parts>, --api-base, --project
+)
 SCRIPT_SECONDS = 1800.0
 SOURCE = 'backup-eval-apple'
 
@@ -39,7 +41,7 @@ def public_photos(root: Path | None) -> list[Path]:
 
 def run_import(ctx: Ctx, sample: Path) -> None:
     out = ctx.stack.run(
-        [sys.executable, '-m', SCRIPT_MODULE, '--project', ctx.op_project, '--folder', str(sample),
+        [sys.executable, '-m', SCRIPT_MODULE, '--project', ctx.op_project, '--icloud', str(sample),
          '--api-base', ctx.base_url],
         SCRIPT_SECONDS,
     )  # fmt: skip
