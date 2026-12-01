@@ -17,12 +17,15 @@ import pytest
 
 from src.clients import restic
 from src.clients.restic import (
+    RepositoryDamagedError,
     RepositoryLockedError,
     RepositoryMissingError,
     ResticClient,
     ResticFailedError,
     ResticRepo,
     ResticTimeoutError,
+    RetentionPolicy,
+    SourceUnreadableError,
     WrongPasswordError,
 )
 
@@ -424,3 +427,273 @@ def test_restic_is_started_only_from_the_client_module() -> None:
             if rel != 'src/clients/restic.py' and quoted.search(path.read_text(encoding='utf-8')):
                 offenders.append(rel)
     assert offenders == []
+
+
+# ---- reading and changing the repository --------------------------------------------------------------------
+
+SNAPSHOTS = [
+    {
+        'id': 'aaaa1111bbbb2222',
+        'time': '2026-11-30T03:00:01.123456789+01:00',
+        'tags': ['op', 'db'],
+        'paths': ['/openprocessor.dump'],
+        'hostname': 'openprocessor',
+    },
+    {
+        'id': 'cccc3333dddd4444',
+        'time': '2026-11-29T03:00:00Z',
+        'paths': ['/data'],
+        'hostname': 'openprocessor',
+    },
+]
+
+
+def test_snapshots_parses_ids_times_tags_and_paths(h: Harness) -> None:
+    h.play({'snapshots': {'stdout': [SNAPSHOTS]}})
+    got = h.client.snapshots(tags=['op', 'db'], timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[argv.index('--tag') + 1] == 'op,db'
+    assert [s.id for s in got] == ['aaaa1111bbbb2222', 'cccc3333dddd4444']
+    assert got[0].tags == ('op', 'db')
+    assert got[0].paths == ('/openprocessor.dump',)
+    assert got[0].time.utcoffset() is not None
+    assert got[0].time.hour == 3
+    assert got[1].tags == ()
+
+
+def test_snapshots_of_an_empty_repository_and_a_malformed_answer(h: Harness) -> None:
+    h.play({'snapshots': {'stdout': [[]]}})
+    assert h.client.snapshots(timeout_s=10) == []
+    h.play({'snapshots': {'stdout': [{'not': 'a list'}]}})
+    with pytest.raises(ResticFailedError):
+        h.client.snapshots(timeout_s=10)
+    h.play({'snapshots': {'stdout': [[{'time': '2026-11-30T03:00:00Z'}]]}})
+    with pytest.raises(ResticFailedError, match='without an id'):
+        h.client.snapshots(timeout_s=10)
+
+
+def test_ls_returns_nodes_and_refuses_more_than_the_bound(h: Harness) -> None:
+    nodes: list[dict[str, Any]] = [{'message_type': 'snapshot', 'id': 'aaaa1111bbbb2222'}]
+    nodes += [
+        {
+            'message_type': 'node',
+            'struct_type': 'node',
+            'path': f'/d/{i}',
+            'type': 'file',
+            'size': i,
+        }
+        for i in range(3)
+    ]
+    nodes.append({'message_type': 'node', 'path': '/d', 'type': 'dir'})
+    h.play({'ls': {'stdout': nodes}})
+    got = h.client.ls('aaaa1111bbbb2222', path='/d', recursive=True, max_entries=10, timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[-2:] == ['aaaa1111bbbb2222', '/d']
+    assert '--recursive' in argv
+    assert [(e.path, e.type, e.size) for e in got] == [
+        ('/d/0', 'file', 0),
+        ('/d/1', 'file', 1),
+        ('/d/2', 'file', 2),
+        ('/d', 'dir', None),
+    ]
+    with pytest.raises(ResticFailedError, match='more than 2'):
+        h.client.ls('latest', max_entries=2, timeout_s=10)
+
+
+def test_a_snapshot_reference_that_could_be_a_flag_is_refused(h: Harness) -> None:
+    with pytest.raises(ValueError, match='snapshot'):
+        h.client.ls('--help', max_entries=1, timeout_s=10)
+    with pytest.raises(ValueError, match='absolute'):
+        h.client.dump('latest', 'relative.dump', h.root / 'out', timeout_s=10)
+
+
+def test_dump_writes_the_target_and_passes_no_json_flag(h: Harness) -> None:
+    h.play({'dump': {'write_target': 'dump bytes'}})
+    target = h.root / 'scratch.dump'
+    h.client.dump('aaaa1111bbbb2222', '/openprocessor.dump', target, timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert '--json' not in argv
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[argv.index('--target') + 1] == str(target)
+    assert argv[-2:] == ['aaaa1111bbbb2222', '/openprocessor.dump']
+    assert target.read_text(encoding='utf-8') == 'dump bytes'
+
+
+def test_a_failed_dump_raises_its_mapped_error(h: Harness) -> None:
+    h.play({'dump': {'exit': 12, 'stderr': ['Fatal: wrong password']}})
+    with pytest.raises(WrongPasswordError):
+        h.client.dump('latest', '/x', h.root / 'out', timeout_s=10)
+
+
+RESTORED: dict[str, Any] = {
+    'message_type': 'summary',
+    'total_files': 5,
+    'files_restored': 3,
+    'files_skipped': 2,
+    'bytes_restored': 300,
+    'bytes_skipped': 200,
+}
+
+
+def test_restore_argv_and_summary(h: Harness) -> None:
+    h.play({'restore': {'stdout': [{'message_type': 'status', 'percent_done': 0.1}, RESTORED]}})
+    seen: list[dict[str, Any]] = []
+    got = h.client.restore(
+        'aaaa1111bbbb2222',
+        target=h.root / 'out',
+        overwrite='never',
+        subfolder='/photos',
+        include_file=h.root / 'wanted.txt',
+        timeout_s=10,
+        on_progress=seen.append,
+    )
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[argv.index('--overwrite') + 1] == 'never'
+    assert argv[argv.index('--include-file') + 1] == str(h.root / 'wanted.txt')
+    assert argv[argv.index('--target') + 1] == str(h.root / 'out')
+    assert argv[-1] == 'aaaa1111bbbb2222:/photos'
+    assert (got.files_restored, got.files_skipped, got.bytes_restored) == (3, 2, 300)
+    assert len(seen) == 1
+
+
+def test_restore_has_no_default_overwrite_and_refuses_an_unknown_one(h: Harness) -> None:
+    with pytest.raises(TypeError):
+        h.client.restore('latest', target=h.root, timeout_s=10)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match='overwrite'):
+        h.client.restore('latest', target=h.root, overwrite='sometimes', timeout_s=10)  # type: ignore[arg-type]
+
+
+def test_restore_without_a_summary_is_a_failure(h: Harness) -> None:
+    h.play({'restore': {'stdout': []}})
+    with pytest.raises(ResticFailedError, match='no summary'):
+        h.client.restore('latest', target=h.root, overwrite='never', timeout_s=10)
+
+
+def test_check_reads_the_rotating_group_and_returns_a_clean_summary(h: Harness) -> None:
+    clean = {
+        'message_type': 'summary',
+        'num_errors': 0,
+        'broken_packs': None,
+        'suggest_prune': True,
+    }
+    h.play({'check': {'stdout': [clean]}})
+    got = h.client.check(read_data_subset=(3, 28), timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--read-data-subset') + 1] == '3/28'
+    assert '--host' not in argv
+    assert (got.num_errors, got.broken_packs, got.suggest_prune) == (0, (), True)
+
+
+def test_check_exit_1_with_error_lines_is_a_damaged_repository(h: Harness) -> None:
+    errors = [{'message_type': 'error', 'message': f'pack {i} failed its hash'} for i in range(3)]
+    summary = {'message_type': 'summary', 'num_errors': 3, 'broken_packs': ['p1']}
+    h.play({'check': {'exit': 1, 'stderr': errors, 'stdout': [summary]}})
+    with pytest.raises(RepositoryDamagedError, match='pack 0 failed its hash') as caught:
+        h.client.check(timeout_s=10)
+    assert caught.value.exit_code == 1
+
+
+def test_check_exit_1_without_error_lines_is_a_plain_failure(h: Harness) -> None:
+    h.play({'check': {'exit': 1, 'stderr': ['Fatal: unable to open index']}})
+    with pytest.raises(ResticFailedError) as caught:
+        h.client.check(timeout_s=10)
+    assert not isinstance(caught.value, RepositoryDamagedError)
+
+
+def test_check_exit_0_that_counts_errors_is_still_damage(h: Harness) -> None:
+    h.play({'check': {'stdout': [{'message_type': 'summary', 'num_errors': 2}]}})
+    with pytest.raises(RepositoryDamagedError):
+        h.client.check(timeout_s=10)
+
+
+@pytest.mark.parametrize('subset', [(0, 5), (6, 5), (1, 0)])
+def test_check_refuses_a_group_outside_its_range(h: Harness, subset: tuple[int, int]) -> None:
+    with pytest.raises(ValueError, match='read_data_subset'):
+        h.client.check(read_data_subset=subset, timeout_s=10)
+
+
+def test_forget_applies_the_policy_by_host_and_paths(h: Harness) -> None:
+    group = {
+        'keep': [{'id': 'k1'}, {'id': 'k2'}],
+        'remove': [{'id': 'r1'}],
+        'host': 'openprocessor',
+    }
+    h.play({'forget': {'stdout': [[group], {'message_type': 'summary'}]}})
+    got = h.client.forget(RetentionPolicy(14, 8, 0), prune=True, timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[argv.index('--group-by') + 1] == 'host,paths'
+    assert argv[argv.index('--keep-daily') + 1] == '14'
+    assert argv[argv.index('--keep-weekly') + 1] == '8'
+    assert '--keep-monthly' not in argv
+    assert '--prune' in argv
+    assert (got.removed, got.kept_count) == (('r1',), 2)
+
+
+def test_forget_exit_3_is_source_unreadable(h: Harness) -> None:
+    h.play({'forget': {'exit': 3, 'stderr': ['Warning: could not remove snapshot']}})
+    with pytest.raises(SourceUnreadableError) as caught:
+        h.client.forget(RetentionPolicy(1, 0, 0), prune=False, timeout_s=10)
+    assert caught.value.exit_code == 3
+    assert '--prune' not in h.calls()[0]['argv']
+
+
+def test_backup_is_the_only_call_where_exit_3_is_not_an_error_of_its_own(h: Harness) -> None:
+    h.play({'stats': {'exit': 3}})
+    with pytest.raises(ResticFailedError) as caught:
+        h.client.stats(timeout_s=10)
+    assert not isinstance(caught.value, SourceUnreadableError)
+
+
+@pytest.mark.parametrize('counts', [(0, 0, 0), (-1, 1, 1), (1, 1001, 0)])
+def test_a_retention_policy_that_keeps_nothing_or_is_out_of_range_is_refused(
+    counts: tuple[int, int, int],
+) -> None:
+    with pytest.raises(ValueError, match='retention policy'):
+        RetentionPolicy(*counts)
+
+
+def test_stats(h: Harness) -> None:
+    h.play(
+        {'stats': {'stdout': [{'total_size': 1000, 'total_file_count': 7, 'snapshots_count': 2}]}}
+    )
+    got = h.client.stats(timeout_s=10)
+    argv = h.calls()[0]['argv']
+    assert argv[argv.index('--host') + 1] == 'openprocessor'
+    assert argv[argv.index('--mode') + 1] == 'raw-data'
+    assert (got.total_size, got.total_file_count, got.snapshots_count) == (1000, 7, 2)
+    with pytest.raises(ValueError, match='stats mode'):
+        h.client.stats(mode='bogus', timeout_s=10)
+
+
+def test_every_call_that_reads_or_writes_snapshots_carries_the_fixed_host(h: Harness) -> None:
+    h.play(
+        {
+            'backup': {'stdout': [SUMMARY]},
+            'snapshots': {'stdout': [[]]},
+            'ls': {},
+            'dump': {},
+            'restore': {'stdout': [RESTORED]},
+            'forget': {'stdout': [[]]},
+            'stats': {'stdout': [{}]},
+        }
+    )
+    c = h.client
+    c.backup_paths(['/d'], tags=['op'], timeout_s=10)
+    c.backup_stdin_command(['pg_dump'], filename='a.dump', tags=['db'], timeout_s=10)
+    c.snapshots(timeout_s=10)
+    c.ls('latest', max_entries=5, timeout_s=10)
+    c.dump('latest', '/a.dump', h.root / 'o', timeout_s=10)
+    c.restore('latest', target=h.root, overwrite='never', timeout_s=10)
+    c.forget(RetentionPolicy(1, 0, 0), prune=False, timeout_s=10)
+    c.stats(timeout_s=10)
+    calls = h.calls()
+    assert [call['argv'][0] for call in calls] == [
+        'backup', 'backup', 'snapshots', 'ls', 'dump', 'restore', 'forget', 'stats',
+    ]  # fmt: skip
+    for call in calls:
+        argv = call['argv']
+        assert argv[argv.index('--host') + 1] == 'openprocessor', argv[0]

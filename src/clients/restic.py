@@ -38,7 +38,8 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, Literal
 from urllib.parse import urlsplit
 
 from src.config.env import env_optional_str, env_str
@@ -60,6 +61,10 @@ MAX_UNREADABLE: Final = 10_000
 MAX_TIMEOUT_S: Final = 7 * 24 * 3600.0
 PROGRESS_INTERVAL_S: Final = 1.0
 KILL_GRACE_S: Final = 30.0
+MAX_KEEP: Final = 1000
+Overwrite = Literal['always', 'if-changed', 'if-newer', 'never']
+OVERWRITE_MODES: Final = frozenset({'always', 'if-changed', 'if-newer', 'never'})
+STATS_MODES: Final = frozenset({'raw-data', 'restore-size'})
 CREDENTIAL_VARIABLES: Final = frozenset(
     {'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'RESTIC_REST_USERNAME', 'RESTIC_REST_PASSWORD'}
 )
@@ -151,6 +156,74 @@ class RepoConfig:
 
     version: int
     id: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """One snapshot of ``restic snapshots --json``."""
+
+    id: str
+    time: datetime
+    tags: tuple[str, ...]
+    paths: tuple[str, ...]
+    hostname: str
+
+
+@dataclass(frozen=True)
+class LsEntry:
+    """A node of ``restic ls --json``; ``size`` is set for files only."""
+
+    path: str
+    type: str
+    size: int | None
+
+
+@dataclass(frozen=True)
+class RestoreSummary:
+    total_files: int
+    files_restored: int
+    files_skipped: int
+    bytes_restored: int
+    bytes_skipped: int
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """A ``check`` that found no error; damage is :class:`RepositoryDamagedError`."""
+
+    num_errors: int
+    broken_packs: tuple[str, ...]
+    suggest_repair_index: bool
+    suggest_prune: bool
+
+
+@dataclass(frozen=True)
+class RetentionPolicy:
+    """``--keep-daily/weekly/monthly``; at least one is above 0, so no policy deletes everything."""
+
+    keep_daily: int
+    keep_weekly: int
+    keep_monthly: int
+
+    def __post_init__(self) -> None:
+        counts = (self.keep_daily, self.keep_weekly, self.keep_monthly)
+        if any(not 0 <= c <= MAX_KEEP for c in counts) or not any(counts):
+            raise ValueError(
+                f'a retention policy keeps 0 to {MAX_KEEP} of each kind and at least one: {counts}'
+            )
+
+
+@dataclass(frozen=True)
+class ForgetResult:
+    removed: tuple[str, ...]
+    kept_count: int
+
+
+@dataclass(frozen=True)
+class RepoStats:
+    total_size: int
+    total_file_count: int
+    snapshots_count: int
 
 
 @dataclass
@@ -348,6 +421,207 @@ class ResticClient:
             unreadable_truncated=out.errors_truncated,
         )
 
+    # ---- reading the repository -----------------------------------------------------------------------------
+
+    def snapshots(self, *, timeout_s: float, tags: Sequence[str] = ()) -> list[Snapshot]:
+        """The snapshots of this host that carry every one of ``tags``."""
+        args = ['snapshots', '--json', '--host', HOST]
+        if tags:
+            args += ['--tag', ','.join(_check_tags(tags))]
+        docs: list[Any] = []
+        self._ok('snapshots', args, timeout_s, on_value=docs.append)
+        if len(docs) != 1 or not isinstance(docs[0], list | None):
+            raise ResticFailedError('restic snapshots gave no list')
+        return [_snapshot(_as_dict(d)) for d in docs[0] or []]
+
+    def ls(
+        self,
+        snapshot: str,
+        *,
+        max_entries: int,
+        timeout_s: float,
+        path: str | None = None,
+        recursive: bool = False,
+    ) -> list[LsEntry]:
+        """The files and folders of a snapshot (below ``path``); more than ``max_entries`` is a failure."""
+        args = ['ls', '--json', '--host', HOST]
+        if recursive:
+            args.append('--recursive')
+        args.append(_snapshot_ref(snapshot))
+        if path is not None:
+            args.append(_inside_path(path))
+        entries: list[LsEntry] = []
+
+        def on_value(value: Any) -> None:
+            node = _as_dict(value)
+            if node.get('message_type', node.get('struct_type')) != 'node':
+                return
+            if len(entries) >= max_entries:
+                raise ResticFailedError(f'restic ls listed more than {max_entries} entries')
+            size = node.get('size')
+            entries.append(
+                LsEntry(
+                    str(node['path']), str(node['type']), int(size) if size is not None else None
+                )
+            )
+
+        self._ok('ls', args, timeout_s, on_value=on_value)
+        return entries
+
+    def dump(self, snapshot: str, file: str, target: Path, *, timeout_s: float) -> None:
+        """Write one file of a snapshot to ``target`` (restic gives ``dump`` no JSON).
+
+        A failure can leave a partial ``target``; the caller owns the scratch folder and removes it."""
+        args = [
+            'dump',
+            '--host',
+            HOST,
+            '--target',
+            str(target),
+            _snapshot_ref(snapshot),
+            _inside_path(file),
+        ]
+        self._ok('dump', args, timeout_s, json_stdout=False)
+
+    def restore(
+        self,
+        snapshot: str,
+        *,
+        target: Path,
+        overwrite: Overwrite,
+        timeout_s: float,
+        subfolder: str | None = None,
+        include_file: Path | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> RestoreSummary:
+        """Restore into ``target``; ``overwrite`` has no default, ``never`` is what the store's restore uses."""
+        if overwrite not in OVERWRITE_MODES:
+            raise ValueError(f'overwrite must be one of {sorted(OVERWRITE_MODES)}: {overwrite!r}')
+        ref = _snapshot_ref(snapshot) + (
+            f':{_inside_path(subfolder)}' if subfolder is not None else ''
+        )
+        args = ['restore', '--json', '--host', HOST, '--overwrite', overwrite]
+        if include_file is not None:
+            args += ['--include-file', str(include_file)]
+        summaries: list[dict[str, Any]] = []
+        progress = _rate_limited(on_progress, self._progress_interval_s)
+
+        def on_value(value: Any) -> None:
+            message = _as_dict(value)
+            kind = message.get('message_type')
+            if kind == 'summary':
+                summaries.append(message)
+            elif kind == 'status' and progress is not None:
+                progress(message)
+
+        self._ok('restore', [*args, '--target', str(target), ref], timeout_s, on_value=on_value)
+        if len(summaries) != 1:
+            raise ResticFailedError('restic restore gave no summary')
+        s = summaries[0]
+        return RestoreSummary(
+            total_files=int(s.get('total_files', 0)),
+            files_restored=int(s.get('files_restored', 0)),
+            files_skipped=int(s.get('files_skipped', 0)),
+            bytes_restored=int(s.get('bytes_restored', 0)),
+            bytes_skipped=int(s.get('bytes_skipped', 0)),
+        )
+
+    def check(
+        self, *, timeout_s: float, read_data_subset: tuple[int, int] | None = None
+    ) -> CheckResult:
+        """``restic check``, reading data group ``n`` of ``t`` when ``read_data_subset`` is ``(n, t)``.
+
+        Exit 1 with error lines (or a summary that counts errors) is :class:`RepositoryDamagedError`."""
+        args = ['check', '--json']
+        if read_data_subset is not None:
+            n, t = read_data_subset
+            if not 1 <= n <= t <= 10_000:
+                raise ValueError(
+                    f'read_data_subset must be (n, t) with 1 <= n <= t: {read_data_subset!r}'
+                )
+            args += ['--read-data-subset', f'{n}/{t}']
+        summaries: list[dict[str, Any]] = []
+
+        def on_value(value: Any) -> None:
+            message = _as_dict(value)
+            if message.get('message_type') == 'summary':
+                summaries.append(message)
+
+        out = self._run('check', args, timeout_s, on_value=on_value)
+        found = int(summaries[0].get('num_errors', 0)) if summaries else 0
+        if out.exit_code == 1 and (out.errors or found):
+            raise RepositoryDamagedError(f'restic check found damage: {out.detail}', exit_code=1)
+        if out.exit_code != 0:
+            raise _failure('check', out)
+        if len(summaries) != 1:
+            raise ResticFailedError('restic check gave no summary')
+        if found:
+            raise RepositoryDamagedError(
+                f'restic check counted {found} errors: {out.detail}', exit_code=0
+            )
+        s = summaries[0]
+        return CheckResult(
+            num_errors=0,
+            broken_packs=tuple(str(p) for p in s.get('broken_packs') or ()),
+            suggest_repair_index=bool(s.get('suggest_repair_index')),
+            suggest_prune=bool(s.get('suggest_prune')),
+        )
+
+    def forget(self, policy: RetentionPolicy, *, prune: bool, timeout_s: float) -> ForgetResult:
+        """Apply the retention policy to this host's snapshots, grouped by host and paths."""
+        args = ['forget', '--json', '--host', HOST, '--group-by', 'host,paths']
+        for flag, count in (
+            ('--keep-daily', policy.keep_daily),
+            ('--keep-weekly', policy.keep_weekly),
+            ('--keep-monthly', policy.keep_monthly),
+        ):
+            if count:
+                args += [flag, str(count)]
+        if prune:
+            args.append('--prune')
+        groups: list[list[Any]] = []
+        out = self._run(
+            'forget',
+            args,
+            timeout_s,
+            on_value=lambda v: groups.append(v) if isinstance(v, list) else None,
+        )
+        if out.exit_code == 3:
+            raise SourceUnreadableError(
+                f'restic forget could not remove snapshots: {out.detail}', exit_code=3
+            )
+        if out.exit_code != 0:
+            raise _failure('forget', out)
+        if len(groups) != 1:
+            raise ResticFailedError('restic forget gave no list of groups')
+        removed: list[str] = []
+        kept = 0
+        for group in groups[0] or []:
+            g = _as_dict(group)
+            removed += [str(_as_dict(s)['id']) for s in g.get('remove') or ()]
+            kept += len(g.get('keep') or ())
+        return ForgetResult(removed=tuple(removed), kept_count=kept)
+
+    def stats(self, *, timeout_s: float, mode: str = 'raw-data') -> RepoStats:
+        """The repository's size (``raw-data``: bytes on disk) and counts for this host's snapshots."""
+        if mode not in STATS_MODES:
+            raise ValueError(f'stats mode must be one of {sorted(STATS_MODES)}: {mode!r}')
+        found: list[dict[str, Any]] = []
+        self._ok(
+            'stats',
+            ['stats', '--json', '--host', HOST, '--mode', mode],
+            timeout_s,
+            on_value=lambda v: found.append(_as_dict(v)),
+        )
+        if len(found) != 1:
+            raise ResticFailedError('restic stats gave no document')
+        s = found[0]
+        return RepoStats(
+            total_size=int(s.get('total_size', 0)),
+            total_file_count=int(s.get('total_file_count', 0)),
+            snapshots_count=int(s.get('snapshots_count', 0)),
+        )
+
     # ---- the child process ----------------------------------------------------------------------------------
 
     def _ok(
@@ -542,9 +816,36 @@ def _as_dict(value: Any) -> dict[str, Any]:
 
 
 def _snapshot_ref(ref: str) -> str:
-    if not re.fullmatch(r'[0-9a-f]{8,64}', ref):
+    if ref != 'latest' and not re.fullmatch(r'[0-9a-f]{8,64}', ref):
         raise ValueError(f'not a snapshot id: {ref!r}')
     return ref
+
+
+def _inside_path(path: str) -> str:
+    if not path.startswith('/') or '\0' in path:
+        raise ValueError(f'a path inside a snapshot must be absolute: {path!r}')
+    return path
+
+
+_FRACTION = re.compile(r'(\.\d{6})\d+')
+
+
+def _parse_time(text: str) -> datetime:
+    """restic writes nanoseconds; ``datetime`` keeps microseconds."""
+    return datetime.fromisoformat(_FRACTION.sub(r'\1', text))
+
+
+def _snapshot(raw: dict[str, Any]) -> Snapshot:
+    try:
+        return Snapshot(
+            id=str(raw['id']),
+            time=_parse_time(str(raw['time'])),
+            tags=tuple(str(t) for t in raw.get('tags') or ()),
+            paths=tuple(str(p) for p in raw.get('paths') or ()),
+            hostname=str(raw.get('hostname', '')),
+        )
+    except (KeyError, ValueError) as exc:
+        raise ResticFailedError('restic snapshots gave a snapshot without an id or time') from exc
 
 
 def _scrub(text: str, secrets: Sequence[str]) -> str:
