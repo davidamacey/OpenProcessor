@@ -48,18 +48,24 @@ def _days_of(day: dt.date) -> list[int]:
     return [day.day, _LEAP_DAY] if common_leap_day else [day.day]
 
 
-async def todays_birthdays(
-    session: AsyncSession, project: uuid.UUID, day: dt.date
-) -> list[BirthdayToday]:
-    """The named, visible people whose birthday is ``day``, with the age they reach, in person-key order
-    (the session is inside ``project_tx``)."""
+async def left_out_people(session: AsyncSession, project: uuid.UUID) -> set[int]:
+    """The people a created output leaves out: those a ``block`` or ``hide`` person rule names and those
+    whose erasure runs (the session is inside ``project_tx``)."""
     scope = await library_scope(session, project, positions=False)
     left_out = {
         r.person_key
         for r in rules_of(scope)
         if r.subject_kind == PERSON_RULE and r.level in CREATED_LEVELS and r.person_key is not None
     }
-    left_out |= await person_faces.persons_under_forget(session, project)
+    return left_out | await person_faces.persons_under_forget(session, project)
+
+
+async def todays_birthdays(
+    session: AsyncSession, project: uuid.UUID, day: dt.date
+) -> list[BirthdayToday]:
+    """The named, visible people whose birthday is ``day``, with the age they reach, in person-key order
+    (the session is inside ``project_tx``)."""
+    left_out = await left_out_people(session, project)
     found = await birthdays_on(session, project, day.month, _days_of(day), left_out)
     return [
         BirthdayToday(
