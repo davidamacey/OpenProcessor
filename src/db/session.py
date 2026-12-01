@@ -1,14 +1,18 @@
 """Scoped transactions: the only way application code reaches a row-level-secured table.
 
-Every project-scoped table has row-level security keyed on two transaction-local settings,
-``op.scope`` and ``op.project_id``. The helpers here set them. The scope lives in a context
-variable and is re-applied by a session ``after_begin`` event, so a scoped session that
-commits and auto-begins again inside the same block keeps its scope instead of silently
-losing it. ``set_config(..., true)`` is transaction-local, so a pooled connection never carries
-a binding to the next request. A session that opens a transaction outside any helper has no
-scope and PostgreSQL raises ``scope_not_set`` on the first protected statement.
+Every project-scoped table has row-level security keyed on transaction-local settings: ``op.scope`` and
+``op.project_id`` (which rows), ``op.actor_kind`` and ``op.user_key`` (as whom). Only the database function
+``op_bind_scope`` sets them, after it checks the actor: a person must be active and, for a project, a member;
+the system binds any scope; no actor binds nothing (``actor_not_set``). The scope and the actor live in
+context variables and are re-applied by a session ``after_begin`` event, so a scoped session that commits and
+auto-begins again inside the same block keeps its binding instead of silently losing it. The settings are
+transaction-local (``set_config(..., is_local => true)``, PostgreSQL 18 "Configuration Settings Functions"), so a
+pooled connection never carries a binding to the next request. A session that opens a transaction outside any
+helper has no scope and PostgreSQL raises ``scope_not_set`` on the first protected statement.
 
-``deployment_tx`` sees every project's rows and is restricted to the modules in
+The actor: a person through :func:`bind_user_actor` (the request's principal, a job's starter; it narrows and
+needs no permission), the system through :func:`system_actor` (only the modules of
+``SYSTEM_ACTOR_MODULES``). ``deployment_tx`` sees every project's rows and is restricted to the modules in
 ``src.db.scope_allowlist``.
 """
 
@@ -28,14 +32,19 @@ from contextlib import (
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import event, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.engine import current_async_engine, get_sync_engine
-from src.db.scope_allowlist import DEPLOYMENT_TX_MODULES, REBIND_PROJECT_MODULES
+from src.db.scope_allowlist import (
+    DEPLOYMENT_TX_MODULES,
+    REBIND_PROJECT_MODULES,
+    SYSTEM_ACTOR_MODULES,
+)
 
 
 if TYPE_CHECKING:
@@ -47,9 +56,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _TESTS_ROOT = Path(__file__).resolve().parents[2] / 'tests'
+# One call per transaction begin; the function is SECURITY DEFINER and owned by the owner role, so it reads
+# ``users`` and ``project_members`` past their policies (migration 0036, ``schema_0036/functions.py``).
 _APPLY_SCOPE = text(
-    "SELECT set_config('op.scope', :scope, true), set_config('op.project_id', :pid, true)"
+    'SELECT op_bind_scope(CAST(:scope AS text), CAST(:pid AS uuid), '
+    'CAST(:actor_kind AS text), CAST(:user_key AS bigint))'
 )
+# SQLSTATE 42501 ``insufficient_privilege`` with one of these messages is the binding's refusal.
+_INSUFFICIENT_PRIVILEGE = '42501'
+ACTOR_REFUSALS: frozenset[str] = frozenset({'not_a_member', 'user_not_active', 'actor_not_set'})
 
 
 class ScopeNotAllowedError(PermissionError):
@@ -66,13 +81,38 @@ class Scope:
     project_id: str = ''
 
 
+@dataclass(frozen=True)
+class Actor:
+    """Who a transaction acts as: a person (``user_key``) or the system (``reason`` says why)."""
+
+    kind: Literal['user', 'system']
+    user_key: int | None = None
+    reason: str = ''
+
+
 _scope: contextvars.ContextVar[Scope | None] = contextvars.ContextVar('op_db_scope', default=None)
+_actor: contextvars.ContextVar[Actor | None] = contextvars.ContextVar('op_db_actor', default=None)
+
+
+def current_actor() -> Actor | None:
+    """The actor the next transaction begin binds, or ``None`` (the database then refuses the bind)."""
+    return _actor.get()
+
+
+def _bind_params(scope: Scope) -> dict[str, object]:
+    actor = current_actor()
+    return {
+        'scope': scope.kind,
+        'pid': scope.project_id or None,
+        'actor_kind': None if actor is None else actor.kind,
+        'user_key': None if actor is None else actor.user_key,
+    }
 
 
 def _reapply_scope(_session: Session, _transaction: object, connection: Connection) -> None:
     scope = _scope.get()
     if scope is not None:
-        connection.execute(_APPLY_SCOPE, {'scope': scope.kind, 'pid': scope.project_id})
+        connection.execute(_APPLY_SCOPE, _bind_params(scope))
 
 
 event.listen(Session, 'after_begin', _reapply_scope)
@@ -100,6 +140,47 @@ def _require(allowed: tuple[str, ...], helper: str) -> None:
             'add it to src/db/scope_allowlist.py with its reason'
         )
         raise ScopeNotAllowedError(msg)
+
+
+@contextmanager
+def _acting_as(actor: Actor) -> Iterator[Actor]:
+    token = _actor.set(actor)
+    try:
+        yield actor
+    finally:
+        _actor.reset(token)
+
+
+def bind_user_actor(user_key: int) -> AbstractContextManager[Actor]:
+    """Act as the person ``user_key`` for the block: every transaction that begins inside it (and every
+    task started inside it, which copies the context) binds that person, and the database refuses a
+    project the person is not an active member of. Narrows, so it needs no allow-list entry."""
+    if isinstance(user_key, bool) or not isinstance(user_key, int) or user_key <= 0:
+        msg = f'not a user key: {user_key!r}'
+        raise ScopeError(msg)
+    return _acting_as(Actor('user', user_key))
+
+
+def system_actor(reason: str) -> AbstractContextManager[Actor]:
+    """Act as the system for the block (work no person started: startup, ticks, a job's claim, a credential
+    lookup). Allowed only to the modules in ``src.db.scope_allowlist.SYSTEM_ACTOR_MODULES``."""
+    _require(SYSTEM_ACTOR_MODULES, 'system_actor')
+    if not reason.strip():
+        raise ScopeError('system_actor needs a reason')
+    logger.debug('system_actor reason=%s', reason)
+    return _acting_as(Actor('system', None, reason))
+
+
+def actor_refusal(exc: BaseException) -> str | None:
+    """``not_a_member``, ``user_not_active`` or ``actor_not_set`` when ``exc`` is ``op_bind_scope``'s
+    refusal (SQLSTATE 42501 with that message), else ``None``."""
+    orig = exc.orig if isinstance(exc, DBAPIError) else None
+    if getattr(orig, 'sqlstate', None) != _INSUFFICIENT_PRIVILEGE:
+        return None
+    diag = getattr(orig, 'diag', None)
+    message = getattr(diag, 'message_primary', None) or str(orig)
+    first = message.strip().splitlines()[0].strip() if message.strip() else ''
+    return first if first in ACTOR_REFUSALS else None
 
 
 def _project_id(project: uuid.UUID | str) -> str:
@@ -167,12 +248,12 @@ async def _rebound(session: AsyncSession, scope: Scope) -> AsyncIterator[AsyncSe
         raise ScopeError(msg)
     token = _scope.set(scope)
     try:
-        await session.execute(_APPLY_SCOPE, {'scope': scope.kind, 'pid': scope.project_id})
+        await session.execute(_APPLY_SCOPE, _bind_params(scope))
         yield session
     finally:
         _scope.reset(token)
     # clean exit only: after an error the caller's transaction rolls back and the binding with it
-    await session.execute(_APPLY_SCOPE, {'scope': outer.kind, 'pid': outer.project_id})
+    await session.execute(_APPLY_SCOPE, _bind_params(outer))
 
 
 def rebound_project(
@@ -181,8 +262,9 @@ def rebound_project(
     """Inside the open ``project_tx`` transaction, bind another project for a block, then bind the
     first one again: for the one row a job's transaction writes that a policy keys on another
     project (a send's ``combine_runs`` row names its target, its job names the library). The rows
-    still go through row-level security, under that project's binding. Allowed only to the modules
-    in ``src.db.scope_allowlist.REBIND_PROJECT_MODULES``."""
+    still go through row-level security, under that project's binding and the same actor, so a person
+    who is not a member of the other project is refused there (``not_a_member``). Allowed only to the
+    modules in ``src.db.scope_allowlist.REBIND_PROJECT_MODULES``."""
     _require(REBIND_PROJECT_MODULES, 'rebound_project')
     return _rebound(session, Scope('project', _project_id(project)))
 
@@ -239,15 +321,21 @@ def project_sessions(project: uuid.UUID | str) -> OpenSession:
 
 
 __all__ = [
+    'ACTOR_REFUSALS',
+    'Actor',
     'OpenSession',
     'Scope',
     'ScopeError',
     'ScopeNotAllowedError',
+    'actor_refusal',
     'async_session_factory',
+    'bind_user_actor',
+    'current_actor',
     'deployment_tx',
     'project_sessions',
     'project_tx',
     'sync_deployment_tx',
     'sync_project_tx',
     'sync_session_factory',
+    'system_actor',
 ]

@@ -205,3 +205,139 @@ def test_the_application_role_may_execute_the_binding(pg, world) -> None:
             (pg.settings.app_user,),
         ).fetchone()
     assert allowed == (True,)
+
+
+# The Python side (L-RLS): ``project_tx`` and ``deployment_tx`` bind the actor of the context through
+# ``op_bind_scope`` on the application role's engine, and the refusal reaches a request as 404.
+
+
+def _rebind_from_combine(session: Any, project: uuid.UUID) -> Any:
+    from src.db.session import rebound_project
+
+    code = compile('result = rebound_project(session, project)', '/srv/combine/runs.py', 'exec')
+    namespace = {
+        '__name__': 'src.services.projects.combine.runs',
+        'rebound_project': rebound_project,
+        'session': session,
+        'project': project,
+    }
+    exec(code, namespace)  # the allow list reads the caller frame's module name
+    return namespace['result']
+
+
+@pytest.mark.asyncio
+async def test_project_tx_binds_the_person_of_the_context(bound_async_engine, world) -> None:
+    from sqlalchemy import text
+
+    from src.db.session import async_session_factory, bind_user_actor, project_tx
+
+    with bind_user_actor(world['alice']):
+        async with async_session_factory()() as session, project_tx(session, world['a']):
+            row = (await session.execute(text(_SETTINGS))).one()
+    assert tuple(row) == ('project', str(world['a']), 'user', str(world['alice']))
+
+
+@pytest.mark.asyncio
+async def test_project_tx_refuses_a_person_who_is_not_a_member(bound_async_engine, world) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import ProgrammingError
+
+    from src.db.session import actor_refusal, async_session_factory, bind_user_actor, project_tx
+
+    with bind_user_actor(world['alice']), pytest.raises(ProgrammingError) as caught:
+        async with async_session_factory()() as session, project_tx(session, world['b']):
+            await session.execute(text('SELECT 1'))
+    assert actor_refusal(caught.value) == 'not_a_member'
+
+
+@pytest.mark.asyncio
+async def test_a_transaction_with_no_actor_is_refused_actor_not_set(
+    bound_async_engine, world
+) -> None:
+    import asyncio
+    import contextvars
+
+    from sqlalchemy import text
+    from sqlalchemy.exc import ProgrammingError
+
+    from src.db.session import actor_refusal, async_session_factory, project_tx
+
+    async def body() -> None:
+        async with async_session_factory()() as session, project_tx(session, world['a']):
+            await session.execute(text('SELECT 1'))
+
+    loop = asyncio.get_running_loop()
+    # a task copies the context it is created in: a fresh one carries no actor
+    task = contextvars.Context().run(loop.create_task, body())
+    with pytest.raises(ProgrammingError) as caught:
+        await task
+    assert actor_refusal(caught.value) == 'actor_not_set'
+
+
+@pytest.mark.asyncio
+async def test_a_rebound_project_of_another_person_is_refused(bound_async_engine, world) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import ProgrammingError
+
+    from src.db.session import actor_refusal, async_session_factory, bind_user_actor, project_tx
+
+    async def send_to_b() -> None:
+        async with async_session_factory()() as session, project_tx(session, world['a']):
+            await session.execute(text('SELECT 1'))
+            async with _rebind_from_combine(session, world['b']):
+                await session.execute(text('SELECT 1'))
+
+    with bind_user_actor(world['alice']), pytest.raises(ProgrammingError) as caught:
+        await send_to_b()
+    assert actor_refusal(caught.value) == 'not_a_member'
+
+
+@pytest.mark.asyncio
+async def test_a_person_in_a_deployment_transaction_reads_only_their_own_users_row(
+    bound_async_engine, world
+) -> None:
+    from sqlalchemy import text
+
+    from src.db.session import async_session_factory, bind_user_actor, deployment_tx
+
+    with bind_user_actor(world['alice']):
+        async with async_session_factory()() as session, deployment_tx(session, 'project list'):
+            seen = (await session.execute(text('SELECT user_key FROM users'))).scalars().all()
+    assert seen == [world['alice']]
+
+
+@pytest.mark.asyncio
+async def test_the_system_in_a_deployment_transaction_reads_every_users_row(
+    bound_async_engine, world
+) -> None:
+    from sqlalchemy import text
+
+    from src.db.session import async_session_factory, deployment_tx
+
+    async with async_session_factory()() as session, deployment_tx(session, 'admin list'):
+        seen = set((await session.execute(text('SELECT user_key FROM users'))).scalars().all())
+    assert {world['alice'], world['bob'], world['owner']} <= seen
+
+
+def test_a_request_of_a_person_who_is_not_a_member_answers_404(api_async_engine, world) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import text
+
+    from src.core.db_session import install_database_error_handlers
+    from src.db.session import async_session_factory, bind_user_actor, project_tx
+
+    app = FastAPI()
+    install_database_error_handlers(app)
+
+    @app.get('/p/{project}')
+    async def read(project: uuid.UUID) -> dict[str, int]:
+        with bind_user_actor(world['alice']):
+            async with async_session_factory()() as session, project_tx(session, project):
+                return {'n': (await session.execute(text('SELECT 1'))).scalar_one()}
+
+    client = TestClient(app, raise_server_exceptions=False)
+    assert client.get(f'/p/{world["a"]}').json() == {'n': 1}
+    refused = client.get(f'/p/{world["b"]}')
+    assert refused.status_code == 404
+    assert refused.json()['detail']['error'] == 'project_not_found'
