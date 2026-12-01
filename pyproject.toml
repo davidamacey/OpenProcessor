@@ -85,6 +85,7 @@ dependencies = [
     "redis==8.2.0",
     "asgi-correlation-id==5.0.1",
     "flower==2.2.0",
+    "anyio==4.15.1",
     "argon2-cffi==25.1.0",
     "limits==5.8.0",
     "ua-parser==1.0.2",
