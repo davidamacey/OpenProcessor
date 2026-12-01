@@ -34,6 +34,11 @@ vi.mock('$lib/jobs/followJob', () => ({
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./MemoryPlayer.svelte', () => ({ default: () => {} }));
 vi.mock('./RenderDialog.svelte', () => ({ default: () => {} }));
+const openPrint = vi.fn();
+vi.mock('$components/library/prints/openPrintCreate', async (orig) => ({
+  ...(await orig<object>()),
+  openPrintCreate: (...a: unknown[]) => openPrint(...a),
+}));
 
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
@@ -101,6 +106,19 @@ beforeEach(() => {
 });
 
 describe('the memory page', () => {
+  it('offers Make a book or calendar with the memory as the source, beside Make video', async () => {
+    const el = open();
+    await settle();
+    const act = byId(el, 'memory-print')!;
+    expect(act.textContent!.trim()).toBe('Make a book or calendar');
+    expect(byId(el, 'memory-render')).not.toBeNull();
+    act.click();
+    expect(openPrint).toHaveBeenCalledWith(
+      { memory_id: 'm1', album_id: null, range: null, selection: null },
+      'Lisbon',
+    );
+  });
+
   it('offers Finish now on a draft, once, and shows the finished memory', async () => {
     const el = open({ stage: 'draft', state: 'suggested' });
     await settle();
