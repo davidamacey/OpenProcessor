@@ -64,6 +64,7 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'library-render',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
+        'curation-probe-worker',
         'model-export-worker',
     }
 

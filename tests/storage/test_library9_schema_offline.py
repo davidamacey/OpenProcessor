@@ -13,6 +13,7 @@ import io
 import re
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import _library9_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
@@ -30,6 +31,7 @@ from src.services.erasure import catalogue
 
 
 MODULE = 'src.db.migrations.versions.0031_library_completeness'
+PROBE_QUEUE_MODULE = 'src.db.migrations.versions.0033_probe_queue'
 VERSIONS = Path('src/db/migrations/versions')
 BASE_HEAD = '0030_collection_words'
 
@@ -65,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0032_understanding_indexes'
+    assert code_head() == '0033_probe_queue'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -184,12 +186,44 @@ def test_each_check_inside_a_new_table_is_the_plans(table: str, name: str) -> No
     assert name in plan.NAMED_CHECKS
 
 
+def _probe_queue() -> Any:
+    return importlib.import_module(PROBE_QUEUE_MODULE)
+
+
 def test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares() -> None:
+    """0031 froze its list; a queue added later widens the check in its own revision (0033_probe_queue)."""
+    assert plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue'] == tables.QUEUE_NAMES_0031
     assert (
-        tables.QUEUE_NAMES_0031
-        == TaskQueues.ALL
-        == plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue']
+        (*tables.QUEUE_NAMES_0031, 'gpu_probe') == _probe_queue().QUEUE_NAMES_0033 == TaskQueues.ALL
     )
+
+
+def test_the_probe_queue_revision_chains_on_0032_and_is_the_one_head() -> None:
+    module = _probe_queue()
+    assert module.revision == '0033_probe_queue'
+    assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
+    assert module.down_revision == '0032_understanding_indexes'
+    assert code_head() == module.revision
+
+
+def test_the_probe_queue_revision_swaps_the_queue_check_for_the_widened_list() -> None:
+    up = _render(PROBE_QUEUE_MODULE, 'upgrade')
+    assert re.findall(r'ALTER TABLE (\w+) (DROP CONSTRAINT \w+|ADD CONSTRAINT \w+)', up) == [
+        ('queue_controls', 'DROP CONSTRAINT ck_queue_controls_queue'),
+        ('queue_controls', 'ADD CONSTRAINT ck_queue_controls_queue'),
+    ]
+    assert _check_list(up, 'queue_controls', 'ck_queue_controls_queue') == TaskQueues.ALL
+    assert 'NOT VALID' not in up
+
+
+def test_the_probe_queue_revision_removes_a_probe_hold_and_restores_the_0031_list_on_the_way_down() -> (
+    None
+):
+    down = _render(PROBE_QUEUE_MODULE, 'downgrade')
+    assert down.index("DELETE FROM queue_controls WHERE queue = 'gpu_probe'") < down.index(
+        'ADD CONSTRAINT ck_queue_controls_queue'
+    )
+    assert _check_list(down, 'queue_controls', 'ck_queue_controls_queue') == tables.QUEUE_NAMES_0031
 
 
 def test_an_import_item_names_exactly_one_subject() -> None:

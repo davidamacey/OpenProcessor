@@ -92,5 +92,7 @@ services:
     <<: *store-bucket
   export-worker:
     <<: *store-bucket
+  probe-worker:
+    <<: *store-bucket
   eval-worker:
     <<: *store-bucket

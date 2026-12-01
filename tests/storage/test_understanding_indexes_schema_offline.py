@@ -53,7 +53,9 @@ def test_the_revision_chains_on_chapter_9s_head_and_is_the_one_head() -> None:
     }
     assert module.down_revision == '0031_library_completeness'
     assert module.down_revision in named
-    assert code_head() == module.revision
+    later = ScriptDirectory.from_config(migrate.alembic_config()).get_revision('0033_probe_queue')
+    assert later is not None
+    assert later.down_revision == module.revision
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

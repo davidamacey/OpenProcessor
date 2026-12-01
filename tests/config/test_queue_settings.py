@@ -125,3 +125,17 @@ def test_each_queue_has_its_own_exchange_and_routing_key() -> None:
     for queue in queues:
         assert queue.exchange.name == queue.name
         assert queue.routing_key == queue.name
+
+
+def test_the_probe_queue_is_declared_for_the_curation_profile() -> None:
+    assert TaskQueues.GPU_PROBE == 'gpu_probe'
+    assert TaskQueues.GPU_PROBE in TaskQueues.ALL
+    assert QUEUE_PROFILE[TaskQueues.GPU_PROBE] == 'curation'
+
+
+def test_the_probe_kind_and_its_route_are_on_the_probe_queue_and_no_other_kind_moved() -> None:
+    assert KINDS['probe'].queue == TaskQueues.GPU_PROBE
+    assert ROUTES['op.jobs_a.probe'] == TaskQueues.GPU_PROBE
+    assert [k.name for k in KINDS.values() if k.queue == TaskQueues.GPU_PROBE] == ['probe']
+    for name in ('assist_run', 'item_scores', 'selection', 'embedding_viz', 'reprocess'):
+        assert KINDS[name].queue == TaskQueues.JOBS, name

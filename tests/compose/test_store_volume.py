@@ -34,6 +34,7 @@ PYTHON_SERVICES = (
     'curation-vlm-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
+    'curation-probe-worker',
     'curation-evaluator',
     'curation-trainer',
 )
