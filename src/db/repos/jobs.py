@@ -96,6 +96,7 @@ class JobRow:
     idempotency_key: str | None
     parent_job_id: uuid.UUID | None
     requested_by: str
+    requested_by_user_key: int | None
     created_at: dt.datetime
     queued_at: dt.datetime | None
     started_at: dt.datetime | None
