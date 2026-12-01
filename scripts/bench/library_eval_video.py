@@ -36,9 +36,40 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
+import statistics
 import sys
-from dataclasses import asdict, dataclass
-from typing import Literal
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+import httpx
+from prometheus_client.openmetrics.parser import text_string_to_metric_families
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench import _video_rubrics as rub
+from scripts.bench._eval_api import (
+    API_PREFIX,
+    EXIT_BARS_MISSED,
+    EXIT_TOO_FEW,
+    Api,
+    HttpApi,
+    paged,
+    post_when_free,
+    refuse,
+    wait_job,
+)
+from scripts.bench.library_eval_encoder_switch import scan_run
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 # --- pre-registered bars ----------------------------------------------------------------------------
@@ -239,27 +270,745 @@ BARS: tuple[Threshold, ...] = (
     STORAGE_BUCKET_NOT_UNKNOWN,
 )
 
+# --- judgements of the kit that the chapter leaves open (registered here; they are not bars) ----------
+
+LOAD_AVERAGE_MAX = 2.0  # a timing taken above this 1-minute load average is void; the gate runs under oplock exclusive
+TIMING_REPETITIONS = 3
+STORYBOARD_EVERY_S = (
+    2.0  # INTERFACE D5: one tile every 2 s, at most 200 tiles, packed 10 x 10 per sheet
+)
+STORYBOARD_MAX_TILES = 200
+STORYBOARD_SHEET_COLUMNS = 10
+STORYBOARD_SHEET_ROWS = 10
+DECODE_CLASSES = ('h264_1080p', 'hevc_4k_10bit', 'av1')  # the codec classes of the decode row
+SPEED_CLASS = 'h264_1080p'  # the floor and the end-to-end rate are measured on 1080p30 H.264
+JOB_TIMEOUT_S = 7200.0
+
+# "to confirm from MS14": the coordinator sets this True, and the value of VIDEO_MIN_PER_WALL_MIN, by a change note.
+FLOOR_CONFIRMED_FROM_MS14 = False
+
+
+def require_confirmed_floor() -> None:
+    """Stop before any speed scoring while the floor is not confirmed from MS14 (exit 8)."""
+    if not FLOOR_CONFIRMED_FROM_MS14:
+        refuse(
+            'the video-minutes-per-wall-minute floor is not confirmed from MS14: '
+            'the coordinator writes its value by a change note before any scoring'
+        )
+
+
+# --- the speed formulas -----------------------------------------------------------------------------
+
+
+def ratio(value: float, reference: float) -> float | None:
+    """``value / reference``; ``None`` when the reference is not positive (nothing to compare with)."""
+    return value / reference if reference > 0 else None
+
+
+def predicted_rate(
+    decoded_per_video_s: float, decode_rate: float, sampled_per_video_s: float, sample_rate: float
+) -> float:
+    """Video seconds per wall second the two measured rates predict:
+    ``1 / (decoded_frames / decode_rate + sampled_frames / sample_rate)`` per video second."""
+    return 1.0 / (decoded_per_video_s / decode_rate + sampled_per_video_s / sample_rate)
+
+
+def video_minutes_per_wall_minute(video_s: float, wall_s: float) -> float:
+    """Video minutes per wall minute: the same number as video seconds per wall second."""
+    return video_s / wall_s
+
+
+# --- verdicts ---------------------------------------------------------------------------------------
+
+
+def _passes(op: Op, value: float, bar: float) -> bool:
+    if op == '>=':
+        return value >= bar
+    if op == '<=':
+        return value <= bar
+    return value == bar
+
+
+def judge_threshold(
+    th: Threshold, value: float | None, n: int | None = None, **facts: Any
+) -> dict[str, Any]:
+    """One check row: the verdict of ``value`` against ``th``; ``n`` is the sample size when it matters."""
+    row: dict[str, Any] = {
+        'bar': th.name,
+        'op': th.op,
+        'threshold': th.bar,
+        'source': th.source,
+        'value': value,
+        'n': n,
+        **facts,
+    }
+    if value is None:
+        row['verdict'] = 'not_measured'
+    elif n is not None and n < th.min_n:
+        row['verdict'] = 'too_few'
+    else:
+        row['verdict'] = 'pass' if _passes(th.op, value, th.bar) else 'fail'
+    return row
+
+
+def void_under_load(row: dict[str, Any], load_average: float) -> dict[str, Any]:
+    """A timing row taken above ``LOAD_AVERAGE_MAX`` is void, whatever its verdict: the host was not alone."""
+    out = {**row, 'load_average': load_average}
+    if load_average > LOAD_AVERAGE_MAX:
+        out['verdict'] = 'void'
+        out['note'] = 'void, re-run alone'
+    return out
+
+
+def median_of(values: list[float]) -> float:
+    return float(statistics.median(values))
+
+
+def row_exit_code(rows: list[dict[str, Any]]) -> int:
+    """1 when any bar was missed; else 3 when any check is incomplete (too few, void, not measured); else 0."""
+    verdicts = {r['verdict'] for r in rows}
+    if 'fail' in verdicts:
+        return EXIT_BARS_MISSED
+    if verdicts & {'too_few', 'void', 'not_measured'}:
+        return EXIT_TOO_FEW
+    return 0
+
+
+# --- the wire names the rows read ------------------------------------------------------------------
+# Routes of chapters/14_lanes/INTERFACE.md section 11 and the models of section 12, read from the source
+# or the contract where they exist today. A name the wire-model lane has not written yet is listed in NAMES_TO_CONFIRM;
+# ``--check-names`` compares each against contracts/openapi/curation.json, so a rename is a red, not a skip.
+
+ROUTE_ENCODER = '/library/encoder'
+ROUTE_BUCKETS = '/library/timeline/buckets'
+ROUTE_TIMELINE = '/library/timeline/photos'
+ROUTE_VIDEO = '/library/videos/{}'
+ROUTE_PHOTO = '/library/photos/{}'
+ROUTE_STORYBOARD = '/library/videos/{}/storyboard.vtt'
+ROUTE_ANALYSE = '/library/videos/analyse'
+NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
+    ('VideoDetail', 'file_name'),
+    ('VideoDetail', 'duration_s'),
+    ('VideoDetail', 'poster_url'),
+    ('VideoDetail', 'storyboard_url'),
+    ('VideoDetail', 'analysis'),
+    ('PhotoTile', 'media_kind'),
+    ('PhotoTile', 'duration_s'),
+    ('PhotoTile', 'taken_local'),
+    ('PhotoTile', 'motion_url'),
+    ('PhotoDetail', 'file_name'),
+    ('LibraryEncoder', 'encoder'),
+)
+ROUTES_TO_CONFIRM: tuple[str, ...] = (
+    ROUTE_BUCKETS,
+    ROUTE_TIMELINE,
+    ROUTE_VIDEO,
+    ROUTE_STORYBOARD,
+    ROUTE_ANALYSE,
+)
+# The engine's video series (OpenMetrics counters, ``x`` is read as ``x_total``): written with the video analysis plan;
+# the contract file ``frame_engine_video_v1.json`` lists the final names, ``--check-names`` is not able to read
+# them, so the coordinator checks this table against it at the wave.
+ENGINE_SERIES = {
+    'decoded': 'op_frame_engine_video_decoded_frames',
+    'sampled': 'op_frame_engine_video_sampled_frames',
+    'decode_seconds': 'op_frame_engine_video_decode_seconds',
+    'model_seconds': 'op_frame_engine_video_model_seconds',
+    'host_bytes': 'op_frame_engine_video_host_frame_bytes',
+    'windows': 'op_frame_engine_video_windows',
+}
+
+
+def check_names(contract: dict[str, Any]) -> list[str]:
+    """What the generated API contract lacks of the names this kit reads (empty when all are there)."""
+    schemas = contract.get('components', {}).get('schemas', {})
+    paths = contract.get('paths', {})
+    missing = [
+        f'{model}.{name}'
+        for model, name in NAMES_TO_CONFIRM
+        if name not in schemas.get(model, {}).get('properties', {})
+    ]
+    for route in ROUTES_TO_CONFIRM:
+        full = f'{API_PREFIX}/projects/{{project}}{route.format("{image_id}")}'
+        if full not in paths:
+            missing.append(full)
+    return missing
+
+
+# --- set V's manifest ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VideoFile:
+    """One entry of the manifest: the keys the kit reads (DV14's manifest carries them)."""
+
+    id: str
+    file: str
+    kind: str  # clip, crafted_bad, tombstone, live_still, ...
+    codec_class: str
+    duration_s: float
+    refusal_code: str | None = None  # crafted_bad: the code the file is refused with
+    live_clip: str | None = None  # live_still: the file name of its clip
+
+    @property
+    def name(self) -> str:
+        return Path(self.file).name
+
+
+@dataclass(frozen=True)
+class SetV:
+    root: Path
+    files: list[VideoFile]
+
+    def of_kind(self, kind: str) -> list[VideoFile]:
+        return [f for f in self.files if f.kind == kind]
+
+
+_REQUIRED = ('id', 'file', 'kind', 'codec_class', 'duration_s')
+
+
+def load_set_v(path: Path) -> SetV:
+    """Read and check set V's manifest; a missing key stops the run (exit 8) naming it."""
+    data = json.loads(path.read_text())
+    files = []
+    for entry in data.get('files', []):
+        for key in _REQUIRED:
+            if key not in entry:
+                refuse(
+                    f'{path}: a manifest entry has no "{key}" (the keys the kit reads: {_REQUIRED})'
+                )
+        files.append(
+            VideoFile(
+                id=entry['id'],
+                file=entry['file'],
+                kind=entry['kind'],
+                codec_class=entry['codec_class'],
+                duration_s=float(entry['duration_s']),
+                refusal_code=entry.get('refusal_code'),
+                live_clip=entry.get('live_clip'),
+            )
+        )
+    return SetV(root=Path(data.get('root', path.parent)), files=files)
+
+
+# --- the run context -------------------------------------------------------------------------------
+
+
+class Fetcher(Protocol):
+    """What the API serves that is not JSON, and the engine's metrics text; paths are project-relative."""
+
+    def get_text(self, path: str) -> str: ...
+    def get_file(self, path: str, dest: Path) -> Path: ...
+    def get_url_text(self, url: str) -> str: ...
+
+
+class HttpFetcher:
+    """``Fetcher`` over HTTP with a timeout on every call."""
+
+    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
+        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+        self._prefix = f'{API_PREFIX}/projects/{project}'
+
+    def _path(self, path: str) -> str:
+        return (
+            path if path.startswith(API_PREFIX) else self._prefix + path
+        )  # a served url is absolute
+
+    def get_text(self, path: str) -> str:
+        r = self._client.get(self._path(path))
+        r.raise_for_status()
+        return r.text
+
+    def get_file(self, path: str, dest: Path) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self._client.stream('GET', self._path(path)) as r, dest.open('wb') as out:
+            r.raise_for_status()
+            for chunk in r.iter_bytes():
+                out.write(chunk)
+        return dest
+
+    def get_url_text(self, url: str) -> str:
+        r = httpx.get(url, timeout=self._client.timeout)
+        r.raise_for_status()
+        return r.text
+
+
+Cue = tuple[str, int, int, int, int]  # sheet, x, y, w, h
+
+
+@dataclass
+class Ctx:
+    """Everything a row reads; the clock, the load and the ffmpeg steps are injectable for tests."""
+
+    api: Any
+    fetch: Fetcher
+    set_v: SetV | None
+    work: Path
+    ffmpeg: str = 'ffmpeg'
+    timing: bool = False
+    measurements: dict[str, Any] = field(default_factory=dict)
+    engine_metrics_url: str | None = None
+    rescan: Callable[[], None] | None = None
+    clock: Callable[[], float] = time.monotonic
+    load_average: Callable[[], float] = lambda: os.getloadavg()[0]
+    frame_checks: Callable[[Path, Path, float], tuple[float | None, float | None]] | None = None
+    storyboard_cues: Callable[[str], list[Cue]] | None = None
+
+    def need_set_v(self) -> SetV:
+        if self.set_v is None:
+            refuse('this row needs --set-v (the manifest of video set V)')
+        return self.set_v
+
+
+# --- reading the library ---------------------------------------------------------------------------
+
+
+def library_tiles(api: Api) -> list[dict[str, Any]]:
+    """Every tile of the library, bucket by bucket (the timeline's own paging)."""
+    buckets = api.get(ROUTE_BUCKETS)
+    keys = [b['key'] for b in buckets['buckets']]
+    if buckets.get('undated_count'):
+        keys.append('undated')
+    tiles: list[dict[str, Any]] = []
+    for key in keys:
+        tiles.extend(paged(api, ROUTE_TIMELINE, 'photos', bucket=key))
+    return tiles
+
+
+@dataclass(frozen=True)
+class Item:
+    """A registered item: its tile, the manifest-facing file name and (for a video) its detail."""
+
+    image_id: str
+    name: str
+    tile: dict[str, Any]
+    detail: dict[str, Any]
+
+
+def library_items(api: Api, tiles: list[dict[str, Any]]) -> dict[str, Item]:
+    """The items by file name; a video's detail is read from the video route, a photo's from the photo route."""
+    items: dict[str, Item] = {}
+    for tile in tiles:
+        route = ROUTE_VIDEO if tile.get('media_kind') == 'video' else ROUTE_PHOTO
+        detail = api.get(route.format(tile['image_id']))
+        items[detail['file_name']] = Item(tile['image_id'], detail['file_name'], tile, detail)
+    return items
+
+
+def video_count(tiles: list[dict[str, Any]]) -> int:
+    return sum(1 for t in tiles if t.get('media_kind') == 'video')
+
+
+# --- row: ingest ------------------------------------------------------------------------------------
+
+
+def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
+    """Every file of set V registered with its date, length and poster; crafted files refused with their
+    code; erased videos absent; a re-scan registers nothing twice; a Live still carries its clip."""
+    set_v = ctx.need_set_v()
+    tiles = library_tiles(ctx.api)
+    items = library_items(ctx.api, tiles)
+    clips = set_v.of_kind('clip')
+    missing = [f.name for f in clips if f.name not in items]
+    incomplete = [
+        f.name for f in clips if f.name in items and not _has_date_length_poster(items[f.name])
+    ]
+    crafted = set_v.of_kind('crafted_bad')
+    wrong_code = [
+        f.name
+        for f in crafted
+        if f.name not in items
+        or items[f.name].detail.get('analysis', {}).get('code') != f.refusal_code
+    ]
+    erased = [f.name for f in set_v.of_kind('tombstone') if f.name in items]
+    lives = set_v.of_kind('live_still')
+    no_clip = [
+        f.name for f in lives if f.name not in items or not items[f.name].tile.get('motion_url')
+    ]
+    rows = [
+        judge_threshold(INGEST_FAILED_FILES, len(missing), len(clips), files=missing[:10]),
+        judge_threshold(
+            INGEST_INCOMPLETE_ITEMS, len(incomplete), len(clips), files=incomplete[:10]
+        ),
+        judge_threshold(
+            INGEST_REFUSAL_CODE_WRONG, len(wrong_code), len(crafted), files=wrong_code[:10]
+        ),
+        judge_threshold(INGEST_TOMBSTONES_REGISTERED, len(erased), files=erased[:10]),
+        judge_threshold(INGEST_LIVE_PAIRS_MISSING, len(no_clip), len(lives), files=no_clip[:10]),
+    ]
+    rows.append(_rescan_row(ctx, video_count(tiles)))
+    return rows
+
+
+def _has_date_length_poster(item: Item) -> bool:
+    return bool(
+        item.tile.get('taken_local')
+        and item.tile.get('duration_s') is not None
+        and item.detail.get('poster_url')
+    )
+
+
+def _rescan_row(ctx: Ctx, before: int) -> dict[str, Any]:
+    if ctx.rescan is None:
+        return judge_threshold(
+            INGEST_RESCAN_NEW_ITEMS, None, note='no --set-root: the re-scan was not run'
+        )
+    ctx.rescan()
+    after = video_count(library_tiles(ctx.api))
+    return judge_threshold(INGEST_RESCAN_NEW_ITEMS, after - before, before=before, after=after)
+
+
+# --- row: poster and storyboard ---------------------------------------------------------------------
+
+
+def expected_tiles(duration_s: float) -> int:
+    """``min(200, ceil(duration / 2))`` tiles (at least one)."""
+    return max(1, min(STORYBOARD_MAX_TILES, math.ceil(duration_s / STORYBOARD_EVERY_S)))
+
+
+def parse_xywh(cue_text: str) -> Cue | None:
+    """``sheet#xywh=x,y,w,h`` of a storyboard cue payload; ``None`` for any other shape."""
+    sheet, sep, frag = cue_text.strip().partition('#xywh=')
+    parts = frag.split(',')
+    if not sep or not sheet or len(parts) != 4 or not all(p.isdigit() for p in parts):
+        return None
+    x, y, w, h = (int(p) for p in parts)
+    return (sheet, x, y, w, h)
+
+
+def cue_inside_sheet(x: int, y: int, w: int, h: int) -> bool:
+    """A tile of a 10 x 10 sheet: positive size, on the tile grid, inside ``columns*w`` by ``rows*h``."""
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or x % w or y % h:
+        return False
+    return x + w <= STORYBOARD_SHEET_COLUMNS * w and y + h <= STORYBOARD_SHEET_ROWS * h
+
+
+def check_storyboard(duration_s: float, cues: list[Cue]) -> tuple[bool, int]:
+    """(tile count right, cues outside their sheet) of one video's storyboard."""
+    outside = sum(1 for _, x, y, w, h in cues if not cue_inside_sheet(x, y, w, h))
+    return (len(cues) == expected_tiles(duration_s), outside)
+
+
+def read_storyboard_cues(text: str) -> list[Cue]:
+    """The cues of a storyboard WebVTT, parsed by webvtt-py (https://github.com/glut23/webvtt-py)."""
+    try:
+        import webvtt
+    except ModuleNotFoundError:
+        refuse(
+            'the poster row reads WebVTT with webvtt-py, which is not installed in this environment'
+        )
+    return [parse_xywh(c.text) or ('', -1, -1, 0, 0) for c in webvtt.from_string(text)]
+
+
+def default_frame_checks(
+    ctx: Ctx,
+) -> Callable[[Path, Path, float], tuple[float | None, float | None]]:
+    """(SSIM, mean luma) of a poster against the original's frame at ``t_s`` through the ffmpeg CLI."""
+
+    def check(src: Path, poster: Path, t_s: float) -> tuple[float | None, float | None]:
+        scratch = ctx.work / 'poster_check'
+        scratch.mkdir(parents=True, exist_ok=True)
+        ref, ssim_file, luma_file = scratch / 'ref.png', scratch / 'ssim.txt', scratch / 'luma.txt'
+        rub.run_ffmpeg(ctx.ffmpeg, rub.reference_frame_argv(src, t_s, ref))
+        rub.run_ffmpeg(ctx.ffmpeg, rub.ssim_argv(poster, ref, ssim_file))
+        rub.run_ffmpeg(ctx.ffmpeg, rub.luma_argv(poster, luma_file))
+        return rub.parse_ssim_all(ssim_file.read_text()), rub.parse_luma(luma_file.read_text())
+
+    return check
+
+
+def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
+    """Posters of the analysed videos (not blank, like their source frame) and their storyboards."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    checks = ctx.frame_checks or default_frame_checks(ctx)
+    cues_of = ctx.storyboard_cues or read_storyboard_cues
+    analysed = [
+        (f, items[f.name])
+        for f in set_v.of_kind('clip')
+        if f.name in items and items[f.name].detail.get('analysis', {}).get('state') == 'done'
+    ]
+    no_poster: list[str] = []
+    ssims: list[float] = []
+    lumas: list[float] = []
+    wrong_tiles: list[str] = []
+    outside = 0
+    for f, item in analysed:
+        url = item.detail.get('poster_url')
+        if not url:
+            no_poster.append(f.name)
+        else:
+            poster = ctx.fetch.get_file(url, ctx.work / 'posters' / f'{f.id}.jpg')
+            ssim, luma = checks(set_v.root / f.file, poster, item.detail['analysis']['poster_t_s'])
+            ssims += [] if ssim is None else [ssim]
+            lumas += [] if luma is None else [luma]
+        tiles_ok, bad = check_storyboard(
+            f.duration_s, cues_of(ctx.fetch.get_text(ROUTE_STORYBOARD.format(item.image_id)))
+        )
+        outside += bad
+        if not tiles_ok:
+            wrong_tiles.append(f.name)
+    n = len(analysed)
+    return [
+        judge_threshold(POSTER_MISSING, len(no_poster), n, files=no_poster[:10]),
+        judge_threshold(POSTER_SSIM, min(ssims) if ssims else None, len(ssims)),
+        judge_threshold(POSTER_LUMA_MIN, min(lumas) if lumas else None, len(lumas)),
+        judge_threshold(POSTER_LUMA_MAX, max(lumas) if lumas else None, len(lumas)),
+        judge_threshold(STORYBOARD_TILES_WRONG, len(wrong_tiles), n, files=wrong_tiles[:10]),
+        judge_threshold(STORYBOARD_CUES_OUTSIDE, outside, n),
+    ]
+
+
+# --- row: decode ------------------------------------------------------------------------------------
+
+
+def row_decode(ctx: Ctx) -> list[dict[str, Any]]:
+    """Engine decode-only frames per second against ffmpeg's NVDEC rate, per codec class, from the
+    measurements of the engine's decode test and the baseline run (``--measurements``: ``decode`` entries with ``engine_fps`` and
+    ``ffmpeg_fps`` lists, one value per repetition, and ``load_average``)."""
+    entries = {e['codec_class']: e for e in ctx.measurements.get('decode', [])}
+    rows = []
+    for cls in DECODE_CLASSES:
+        entry = entries.get(cls)
+        if entry is None:
+            rows.append(judge_threshold(DECODE_RATIO, None, codec_class=cls, note='no measurement'))
+            continue
+        engine, ffmpeg = entry['engine_fps'], entry['ffmpeg_fps']
+        value = ratio(median_of(engine), median_of(ffmpeg))
+        row = judge_threshold(
+            DECODE_RATIO, value, codec_class=cls, repetitions=min(len(engine), len(ffmpeg))
+        )
+        if ctx.timing and row['repetitions'] < TIMING_REPETITIONS:
+            row['verdict'] = 'too_few'
+        rows.append(void_under_load(row, max(entry.get('load_average', [0.0]))))
+    return rows
+
+
+# --- row: speed -------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Counters:
+    """The engine's video counters at one moment."""
+
+    decoded: float = 0.0
+    sampled: float = 0.0
+    decode_seconds: float = 0.0
+    model_seconds: float = 0.0
+    host_bytes: float = 0.0
+    windows_gpu: float = 0.0
+    windows_prepared: float = 0.0
+
+    def minus(self, before: Counters) -> Counters:
+        return Counters(*(a - b for a, b in zip(self._values(), before._values(), strict=True)))
+
+    def _values(self) -> tuple[float, ...]:
+        return (
+            self.decoded, self.sampled, self.decode_seconds, self.model_seconds,
+            self.host_bytes, self.windows_gpu, self.windows_prepared,
+        )  # fmt: skip
+
+
+def read_counters(text: str) -> Counters:
+    """The video series of the engine's OpenMetrics text; a series never counted is 0."""
+    totals: dict[tuple[str, str], float] = {}
+    for family in text_string_to_metric_families(text):
+        for sample in family.samples:
+            key = (sample.name, sample.labels.get('route', ''))
+            totals[key] = totals.get(key, 0.0) + sample.value
+    s = ENGINE_SERIES
+
+    def get(name: str, route: str = '') -> float:
+        return totals.get((f'{name}_total', route), 0.0)
+
+    return Counters(
+        decoded=get(s['decoded']),
+        sampled=get(s['sampled']),
+        decode_seconds=get(s['decode_seconds']),
+        model_seconds=get(s['model_seconds']),
+        host_bytes=get(s['host_bytes'], 'video_gpu'),
+        windows_gpu=get(s['windows'], 'video_gpu'),
+        windows_prepared=get(s['windows'], 'video_prepared'),
+    )
+
+
+def row_speed(ctx: Ctx) -> list[dict[str, Any]]:
+    """Re-analyse the 1080p30 H.264 clips of set V (three repetitions with ``--timing``) and score the
+    sampling speed against the photo engine's, the end-to-end rate against its prediction, the floor, and
+    the zero-copy counter. The photo engine's rate comes from the same session's MS14 run (``--measurements``:
+    ``photo.photos_per_s``)."""
+    require_confirmed_floor()
+    set_v = ctx.need_set_v()
+    if ctx.engine_metrics_url is None:
+        refuse('the speed row needs --engine-metrics (the engine metrics URL)')
+    names = {f.name: f for f in set_v.of_kind('clip') if f.codec_class == SPEED_CLASS}
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    ids = [items[n].image_id for n in names if n in items]
+    video_s = sum(names[n].duration_s for n in names if n in items)
+    reps = [_speed_rep(ctx, ids, video_s) for _ in range(TIMING_REPETITIONS if ctx.timing else 1)]
+    photo = ctx.measurements.get('photo', {}).get('photos_per_s')
+    photo_rate = median_of(photo) if photo else None
+    load = max(r['load'] for r in reps)
+    gpu_windows = sum(r['counters'].windows_gpu for r in reps)
+    prepared = sum(r['counters'].windows_prepared for r in reps)
+    host_bytes = sum(r['counters'].host_bytes for r in reps)
+    sample_ratios = [
+        ratio(r['sample_rate'], photo_rate) if photo_rate and r['sample_rate'] else None
+        for r in reps
+    ]
+    e2e = [ratio(r['measured'], r['predicted']) if r['predicted'] else None for r in reps]
+    timing = [
+        judge_threshold(
+            SAMPLE_RATIO, _median_or_none(sample_ratios), videos=len(ids), repetitions=len(reps)
+        ),
+        judge_threshold(
+            END_TO_END_RATIO, _median_or_none(e2e), videos=len(ids), repetitions=len(reps)
+        ),
+        judge_threshold(
+            VIDEO_MIN_PER_WALL_MIN,
+            median_of([video_minutes_per_wall_minute(video_s, r['wall']) for r in reps]),
+            repetitions=len(reps),
+        ),
+    ]
+    zero_copy = judge_threshold(
+        HOST_FRAME_BYTES,
+        host_bytes if gpu_windows else None,
+        video_gpu_windows=int(gpu_windows),
+        video_prepared_windows=int(prepared),
+    )
+    return [*(void_under_load(r, load) for r in timing), zero_copy]
+
+
+def _median_or_none(values: list[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return median_of(known) if known else None
+
+
+def _speed_rep(ctx: Ctx, image_ids: list[str], video_s: float) -> dict[str, Any]:
+    """One re-analysis of the speed clips: wall time, load and the engine counters it moved."""
+    assert ctx.engine_metrics_url is not None
+    load = ctx.load_average()
+    before = read_counters(ctx.fetch.get_url_text(ctx.engine_metrics_url))
+    start = ctx.clock()
+    ref = post_when_free(ctx.api, ROUTE_ANALYSE, {'image_ids': image_ids}, JOB_TIMEOUT_S)
+    status = wait_job(ctx.api, ref['id'], JOB_TIMEOUT_S)
+    wall = ctx.clock() - start
+    if status != 'completed':
+        refuse(f'the analysis job ended {status}: no speed can be scored')
+    moved = read_counters(ctx.fetch.get_url_text(ctx.engine_metrics_url)).minus(before)
+    decode_rate = moved.decoded / moved.decode_seconds if moved.decode_seconds else None
+    sample_rate = moved.sampled / moved.model_seconds if moved.model_seconds else None
+    predicted = (
+        predicted_rate(moved.decoded / video_s, decode_rate, moved.sampled / video_s, sample_rate)
+        if decode_rate and sample_rate and video_s
+        else None
+    )
+    return {
+        'load': load,
+        'wall': wall,
+        'counters': moved,
+        'sample_rate': sample_rate,
+        'predicted': predicted,
+        'measured': video_s / wall if wall else None,
+    }
+
+
+# --- the command line -------------------------------------------------------------------------------
+
+ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
+    'ingest': row_ingest,
+    'poster': row_poster,
+    'decode': row_decode,
+    'speed': row_speed,
+}
+ROW_HELP = {
+    'ingest': 'every file of set V registered, crafted files refused with their code, erased videos absent, a re-scan adds nothing',
+    'poster': 'poster against the ffmpeg frame at its time (SSIM, luma) and the storyboard tile count and cues',
+    'decode': 'engine decode-only rate against ffmpeg NVDEC per codec class (reads --measurements)',
+    'speed': 'sampled-frame rate, predicted end-to-end rate, the floor and zero copy (reads the engine metrics)',
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    rows = '\n'.join(f'  {name:<10} {text}' for name, text in ROW_HELP.items())
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=f'rows (--row):\n{rows}',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument('--row', choices=sorted(ROWS), help='the gate row to score')
+    ap.add_argument('--project', help='the library project (one encoder per run)')
+    ap.add_argument('--work', type=Path, help='the work folder (pictures and reports of the run)')
+    ap.add_argument('--api', default='http://localhost:4603')
+    ap.add_argument('--set-v', type=Path, help="set V's manifest (DV14)")
+    ap.add_argument(
+        '--set-root', help='the folder of set V as the API sees it (the re-scan of the ingest row)'
+    )
+    ap.add_argument('--ffmpeg', default='ffmpeg', help="the product's ffmpeg (jellyfin-ffmpeg)")
+    ap.add_argument(
+        '--measurements', type=Path, help='the decode and photo-rate measurements (L-VD1b, MS14)'
+    )
+    ap.add_argument('--engine-metrics', help="the frame engine's metrics URL")
+    ap.add_argument('--timing', action='store_true', help='three repetitions and the load average')
+    ap.add_argument('--bars', action='store_true', help='print every registered bar and exit')
+    ap.add_argument('--check-names', type=Path, nargs='?', const=Path('contracts/openapi/curation.json'),
+                    help='compare the names the kit reads with the generated contract and exit')  # fmt: skip
+    return ap
+
 
 def bars_table() -> list[dict[str, object]]:
     """The registered bars as plain rows (``--bars`` prints them before anything is scored)."""
     return [asdict(b) for b in BARS]
 
 
-def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+def _rescan(api: Any, folder: str) -> None:
+    scan_run(api, folder)
+
+
+def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, fetch: Any) -> Ctx:
+    if not (args.project and args.work):
+        ap.error('--row needs --project and --work')
+    args.work.mkdir(parents=True, exist_ok=True)
+    api = api or HttpApi(args.api, args.project)
+    measurements = json.loads(args.measurements.read_text()) if args.measurements else {}
+    return Ctx(
+        api=api,
+        fetch=fetch or HttpFetcher(args.api, args.project),
+        set_v=load_set_v(args.set_v) if args.set_v else None,
+        work=args.work,
+        ffmpeg=args.ffmpeg,
+        timing=args.timing,
+        measurements=measurements,
+        engine_metrics_url=args.engine_metrics,
+        rescan=(lambda: _rescan(api, args.set_root)) if args.set_root else None,
     )
-    ap.add_argument('--bars', action='store_true', help='print every registered bar and exit')
-    return ap
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
     if args.bars:
         print(json.dumps(bars_table(), indent=2))
         return 0
-    build_parser().print_help()
-    return 0
+    if args.check_names:
+        missing = check_names(json.loads(args.check_names.read_text()))
+        print('\n'.join(missing) or 'every name the kit reads is in the contract')
+        return 1 if missing else 0
+    if not args.row:
+        ap.print_help()
+        return 0
+    ctx = _build_ctx(ap, args, api, fetch)
+    rows = ROWS[args.row](ctx)
+    report = {
+        'row': args.row,
+        'encoder': ctx.api.get(ROUTE_ENCODER)['encoder'],
+        'timing': ctx.timing,
+        'checks': rows,
+    }
+    (ctx.work / f'video_eval_{args.row}.json').write_text(json.dumps(report, indent=2, default=str))
+    for r in rows:
+        print(f'{r["bar"]}: {r["verdict"]} (value {r["value"]}, bar {r["op"]} {r["threshold"]})')
+    return row_exit_code(rows)
 
 
 if __name__ == '__main__':
