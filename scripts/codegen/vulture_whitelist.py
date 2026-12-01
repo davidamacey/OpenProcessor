@@ -238,3 +238,9 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.ResticClient  # src/clients/restic.py: the one restic runner: first caller lane L-BK (chapter 11); entry removed by that lane
+_.backup_paths  # src/clients/restic.py: file passes of a backup run: first caller lane L-BK (chapter 11); entry removed by that lane
+_.backup_stdin_command  # src/clients/restic.py: the database dump pass: first caller lane L-BK (chapter 11); entry removed by that lane
+_.cat_config  # src/clients/restic.py: a run's check that the repository exists: first caller lane L-BK (chapter 11); entry removed by that lane
+_.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
+_.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
