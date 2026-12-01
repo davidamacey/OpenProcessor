@@ -19,6 +19,7 @@ from scripts.bench import (
     _phone_api as api,
     _phone_kit as kit_mod,
     _phone_rows_sync as sync_rows,
+    _phone_rows_upload as upload_rows,
     phone_eval,
 )
 from tests.scripts._phone_fakes_library import FakeLibrary
@@ -52,7 +53,7 @@ def library(**kw: Any) -> FakeLibrary:
 
 
 def test_every_bar_a_row_scores_is_registered_and_every_registered_bar_is_scored() -> None:
-    text = ''.join(Path(str(m.__file__)).read_text() for m in (sync_rows,))
+    text = ''.join(Path(str(m.__file__)).read_text() for m in (sync_rows, upload_rows))
     used = set(re.findall(r"(?:score|not_measured|score_value)\(\s*bars,\s*'(\w+)'", text))
     registered = {b.name for bars in phone_eval.ROW_BARS.values() for b in bars}
     assert used == registered

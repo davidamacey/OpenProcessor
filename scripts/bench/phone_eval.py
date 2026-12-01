@@ -5,6 +5,9 @@
     .venv/bin/python scripts/bench/phone_eval.py --project <slug> --work <dir> \\
         --row feed|exclusion|upload|trigger_cost|compare|restore|connect|all [--timing] [--key-file <file>]
 
+    # once: the public files the simulator's backup and the upload row use (each with a manifest)
+    .venv/bin/python scripts/bench/phone_eval.py --prepare live|upload --work <dir> --data-root <public sets>
+
     # every registered bar, then stop
     .venv/bin/python scripts/bench/phone_eval.py --bars
 
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,7 +45,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import _eval_sets_ch9 as sets, _phone_rows_sync as sync_rows
+from scripts.bench import (
+    _eval_sets_ch9 as sets,
+    _phone_rows_sync as sync_rows,
+    _phone_rows_upload as upload_rows,
+)
 from scripts.bench._eval_api import EXIT_PRECONDITION, Bar, exit_code, refuse
 from scripts.bench._phone_api import PhoneHttp
 from scripts.bench._phone_kit import BarTable, Kit, SetupError
@@ -50,7 +58,7 @@ from scripts.bench._phone_kit import BarTable, Kit, SetupError
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-ROWS = ('feed', 'exclusion')
+ROWS = ('feed', 'exclusion', 'upload', 'trigger_cost')
 # Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
 # "1 of 1" bars are single events (a refusal, a reset) that must happen.
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
@@ -77,10 +85,27 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('exclusion_others_changed', 0.0, 1.0, 'upper', 100),
         Bar('exclusion_stayed_out', 0.0, 1.0, 'upper', 20),
     ),
+    # 200 files (10 KB to 400 MB), each cut at 10 random offsets and resumed, over tus 1.0 and each interop
+    # version: every stored original equals its source, none stored twice, a second plan sends nothing; a wrong
+    # digest, a file over the limit and a request with no credential are refused and store nothing
+    'upload': (
+        Bar('upload_files_failed', 0.0, 1.0, 'upper', 200),
+        Bar('upload_sha256_not_kept', 0.0, 1.0, 'upper', 200),
+        Bar('upload_duplicates_stored', 0.0, 1.0, 'upper', 200),
+        Bar('upload_second_run_files_sent', 0.0, 1.0, 'upper', 200),
+        Bar('upload_wrong_digest_accepted', 0.0, 1.0, 'upper', 1),
+        Bar('upload_over_limit_accepted', 0.0, 1.0, 'upper', 1),
+        Bar('upload_no_credential_accepted', 0.0, 1.0, 'upper', 1),
+        Bar('upload_draft_creations_logged', 0.0, 1.0, 'upper', 1),
+    ),
+    # a 5,000-photo ingest takes under 5 percent more time with the mark triggers (the value is a fraction)
+    'trigger_cost': (Bar('trigger_cost_overhead_fraction', 0.05, 0.05, 'upper', 5_000),),
 }
 ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
     'feed': sync_rows.row_feed,
     'exclusion': sync_rows.row_exclusion,
+    'upload': upload_rows.row_upload,
+    'trigger_cost': upload_rows.row_trigger_cost,
 }
 DEFAULT_API = 'http://localhost:4603'
 DEFAULT_TIMEOUT = 600.0
@@ -96,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__,
         epilog='The bars, written before anything is scored:\n' + '\n'.join(BARS.lines()),
         formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        '--prepare', choices=['live', 'upload'], help='make the public files in --work and stop'
     )
     parser.add_argument('--bars', action='store_true', help='print every registered bar and stop')
     parser.add_argument('--project', help='the library slug')
@@ -120,7 +148,59 @@ def build_parser() -> argparse.ArgumentParser:
     feed.add_argument(
         '--prune-cmd', help='runs the daily prune (op.periodic.phone_sync_prune) for the floor case'
     )
+    upload = parser.add_argument_group('upload')
+    upload.add_argument('--data-root', type=Path, help='the folder that holds the public sets')
+    upload.add_argument(
+        '--upload-url', help='the upload service creation URL (default: GET {L}/phone/config)'
+    )
+    upload.add_argument(
+        '--limit-bytes', type=int, help='the served upload limit (default: GET {L}/phone/config)'
+    )
+    upload.add_argument('--files', type=int, help='files in the plan (default 200)')
+    upload.add_argument('--cuts', type=int, help='cut offsets per file (default 10)')
+    upload.add_argument(
+        '--interop',
+        type=int,
+        action='append',
+        choices=[3, 4, 5, 6],
+        help='draft interop versions (default all)',
+    )
+    upload.add_argument('--tusd-log', type=Path, help="tusd's saved log, for the draft creations")
+    cost = parser.add_argument_group('trigger_cost')
+    cost.add_argument('--scratch-project', action='append', help='two scratch libraries (repeat)')
+    cost.add_argument(
+        '--psql-cmd', help='a psql command line that reaches the database, without -c'
+    )
+    cost.add_argument(
+        '--trigger-fn-like',
+        help='SQL LIKE of the mark trigger functions (letters, digits, _ and %%)',
+    )
+    cost.add_argument('--ingest-folder', help='a folder of public photos as the API sees it')
+    cost.add_argument('--photos', type=int, help='photos in that folder (default 5,000)')
     return parser
+
+
+def prepare(args: argparse.Namespace) -> dict[str, Any]:
+    """Make the 20 Live and 20 edited photos (``live``) or the upload plan (``upload``) from the public pool."""
+    from scripts.bench import _phone_live as live
+    from scripts.bench.library_eval_completeness import Inputs, cut_clip
+
+    tree = sets.WorkTree(args.work)
+    inputs = Inputs(args.data_root)
+    pool = inputs.val_pool()
+    if args.prepare == 'upload':
+        manifest = live.make_upload_plan(
+            tree,
+            pool,
+            live.size_plan(args.files or upload_rows.FILES, random.Random(args.seed)),
+            args.seed,
+        )
+    else:
+        with sets.ExifToolSession() as exif:
+            manifest = live.make_live_and_edited(
+                tree, pool, cut_clip(inputs, tree), exif, args.seed
+            )
+    return {'set': manifest['set'], 'files': len(manifest['files'])}
 
 
 def read_key(path: Path | None) -> str | None:
@@ -176,6 +256,11 @@ def main(argv: Sequence[str] | None = None, http: PhoneHttp | None = None) -> in
     args = parser.parse_args(argv)
     if args.bars:
         print(json.dumps(BARS.as_json()))
+        return 0
+    if args.prepare:
+        if not (args.work and args.data_root):
+            parser.error('--prepare needs --work and --data-root')
+        print(json.dumps(prepare(args)))
         return 0
     if not (args.project and args.work and args.row):
         parser.error('scoring needs --project, --work and --row')
