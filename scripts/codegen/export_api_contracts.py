@@ -90,6 +90,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_running',
     'src.schemas.curation.library_points',
     'src.schemas.curation.library_understand',
+    'src.schemas.curation.library_prints',
 )
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
@@ -191,9 +192,9 @@ def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
         return name
     if 'allOf' in schema and len(schema['allOf']) == 1:
         return ts_type(schema['allOf'][0], refs)
-    if 'anyOf' in schema:
+    if 'anyOf' in schema or 'oneOf' in schema:
         parts: list[str] = []
-        for sub in schema['anyOf']:
+        for sub in schema.get('anyOf') or schema['oneOf']:
             t = ts_type(sub, refs)
             if t not in parts:
                 parts.append(t)
@@ -202,7 +203,7 @@ def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
         return '[' + ', '.join(ts_type(s, refs) for s in schema['prefixItems']) + ']'
     kind = schema.get('type')
     if kind is None:
-        if 'allOf' in schema or 'oneOf' in schema:
+        if 'allOf' in schema:
             raise ValueError(f'unsupported schema node for TS export: {schema}')
         return 'unknown'
     simple = {'string': 'string', 'integer': 'number', 'number': 'number'}
