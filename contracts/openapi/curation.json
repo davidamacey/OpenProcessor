@@ -17852,6 +17852,59 @@
         "title": "DuplicateFiles",
         "type": "object"
       },
+      "ElevationView": {
+        "additionalProperties": false,
+        "description": "The locked folder's state after an unlock or a lock; `elevated_until` is the only clock.",
+        "examples": [
+          {
+            "elevated": true,
+            "elevated_until": "2026-12-01T09:40:00Z",
+            "seconds_left": 600
+          }
+        ],
+        "properties": {
+          "elevated": {
+            "title": "Elevated",
+            "type": "boolean"
+          },
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elevated Until"
+          },
+          "seconds_left": {
+            "minimum": 0.0,
+            "title": "Seconds Left",
+            "type": "integer"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In words, when the folder is shut; else null.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "elevated",
+          "elevated_until",
+          "seconds_left",
+          "sentence"
+        ],
+        "title": "ElevationView",
+        "type": "object"
+      },
       "EmbedOptions": {
         "additionalProperties": false,
         "description": "How the ``embed`` scope runs. ``only_missing`` skips crop vectors an item\nalready has (and, with the default parts, leaves the frame vector alone);\nwithout it every selected vector is rewritten, which is how an embedding\nmodel change is re-embedded. ``parts`` defaults to crop and region when\n``only_missing`` and to all three otherwise.",
@@ -33492,6 +33545,176 @@
         "title": "LocationRequest",
         "type": "object"
       },
+      "LockedMoveAnswer": {
+        "additionalProperties": false,
+        "description": "The photos moved (or that a dry run would move) and the words for the toast.",
+        "examples": [
+          {
+            "count": 3,
+            "dry_run": false,
+            "sentence": "3 photos moved to the locked folder."
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "dry_run",
+          "op_id",
+          "sentence"
+        ],
+        "title": "LockedMoveAnswer",
+        "type": "object"
+      },
+      "LockedMoveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/locked/move_in`` and ``move_out``.",
+        "examples": [
+          {
+            "dry_run": false,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "LockedMoveRequest",
+        "type": "object"
+      },
+      "LockedPage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/locked/photos``: the library's photo tiles, in the locked folder. `elevated_until`\nis the only clock the screen counts down from.",
+        "examples": [
+          {
+            "elevated_until": "2026-12-01T09:40:00Z",
+            "media": "photo",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folder is open until then.",
+            "title": "Elevated Until"
+          },
+          "media": {
+            "const": "photo",
+            "default": "photo",
+            "title": "Media",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "media",
+          "photos",
+          "elevated_until"
+        ],
+        "title": "LockedPage",
+        "type": "object"
+      },
       "LogTailResponse": {
         "properties": {
           "job_id": {
@@ -43983,6 +44206,50 @@
           "image_ids"
         ],
         "title": "PhotosViewedRequest",
+        "type": "object"
+      },
+      "PinSet": {
+        "additionalProperties": false,
+        "description": "``PUT /account/pin`` (step-up): set or reset; locked photos stay locked.",
+        "examples": [
+          {
+            "pin": "482913"
+          }
+        ],
+        "properties": {
+          "pin": {
+            "description": "Six digits.",
+            "pattern": "^[0-9]{6}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinSet",
+        "type": "object"
+      },
+      "PinUnlock": {
+        "additionalProperties": false,
+        "description": "``POST /account/locked/unlock``.",
+        "examples": [
+          {
+            "pin": "482913"
+          }
+        ],
+        "properties": {
+          "pin": {
+            "description": "Six digits.",
+            "pattern": "^[0-9]{6}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinUnlock",
         "type": "object"
       },
       "PipelinePauseState": {
@@ -71647,6 +71914,112 @@
         ]
       }
     },
+    "/curation/account/locked/lock": {
+      "post": {
+        "description": "Shut the locked folder on this session now.",
+        "operationId": "lock_locked_folder_curation_account_locked_lock_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElevationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Lock Locked Folder",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/locked/unlock": {
+      "post": {
+        "description": "Open the locked folder on this session for 15 minutes of use (at most 60). 409 `pin_not_set`, 403\n`pin_wrong`, 429 after 5 wrong tries in 15 minutes; after 15 in all, `pin_wrong` says to sign in again.",
+        "operationId": "unlock_locked_folder_curation_account_locked_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinUnlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElevationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlock Locked Folder",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/account/passkeys": {
       "get": {
         "description": "The person's passkeys, oldest first.",
@@ -72015,6 +72388,62 @@
           }
         },
         "summary": "Change Password",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/pin": {
+      "put": {
+        "description": "Set or reset the PIN of the locked folder (step-up). Locked photos stay locked; the folder shuts on every\nsession.",
+        "operationId": "set_pin_curation_account_pin_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Pin",
         "tags": [
           "Projects",
           "account"
@@ -97978,6 +98407,207 @@
         "tags": [
           "Curation",
           "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/locked/move_in": {
+      "post": {
+        "description": "Put a selection into the locked folder. 409 `pin_not_set` until the person has a PIN.",
+        "operationId": "move_in_curation_projects__project__library_locked_move_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockedMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedMoveAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move In",
+        "tags": [
+          "Curation",
+          "Library locked folder"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/locked/move_out": {
+      "post": {
+        "description": "Take a selection out of the locked folder, back to the library with its albums and people. 403\n`locked_folder_locked` while the folder is shut.",
+        "operationId": "move_out_curation_projects__project__library_locked_move_out_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockedMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedMoveAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move Out",
+        "tags": [
+          "Curation",
+          "Library locked folder"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/locked/photos": {
+      "get": {
+        "description": "The photos in the locked folder, newest first, optionally searched inside it by `q`. 403\n`locked_folder_locked` while the folder is shut.",
+        "operationId": "list_locked_photos_curation_projects__project__library_locked_photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Words searched inside the folder only; global search never returns these photos.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words searched inside the folder only; global search never returns these photos.",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Locked Photos",
+        "tags": [
+          "Curation",
+          "Library locked folder"
         ]
       }
     },

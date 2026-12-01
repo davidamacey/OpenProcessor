@@ -127,6 +127,7 @@ def test_the_rate_limits_are_the_interface_strings() -> None:
         'passkey_verify_address': '30/minute',
         'step_up_person': '5/minute',
         'pin_person': '5/15 minutes',
+        'pin_cumulative': '15/year',
         'failed_key_address': '60/minute',
         'flow_create_address': '60/minute',
     }

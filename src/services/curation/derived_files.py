@@ -89,6 +89,8 @@ class DerivedPhoto:
     image_path: str
     storage_key: str | None = None
     content: ContentRef | None = None
+    locked: bool = False
+    """The photo is in the locked folder: every answer that carries its bytes is ``no-store``."""
 
 
 @dataclass(frozen=True)

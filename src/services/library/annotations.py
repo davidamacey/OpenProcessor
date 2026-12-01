@@ -21,7 +21,9 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.records import get_label_operation, new_label_operation_id, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders_library_photo as builders
+from src.domain.library_operations import LOCKED_MOVE
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection
+from src.services.accounts import AccountRefusalError
 from src.services.jobs.service import start_job
 from src.services.library import query
 from src.services.record.human import (
@@ -58,6 +60,11 @@ class PhotoAct:
     kind: str
     asked: Mapping[str, Any]
     plan: Plan
+    moves_lock: bool = False
+    """The act moves photos into or out of the locked folder: the only kind that may name a locked photo."""
+    locked: query.LockedMode = 'with'
+    """Which locked photos its selection reaches (:data:`~src.services.library.query.LockedMode`): ``with`` so
+    an act on a locked photo is refused by name, ``list`` for a move out, which reads the folder."""
 
 
 @dataclass
@@ -120,6 +127,27 @@ def restore_act() -> PhotoAct:
     return PhotoAct('restore', {}, plan)
 
 
+def lock_act(*, value: bool) -> PhotoAct:
+    """Move photos into (``True``) or out of (``False``) the locked folder. A photo already there (or not
+    there) and a trashed photo are left alone: a trashed photo is restored before it can be locked."""
+
+    def plan(marks: PhotoMarks, key: int, op_id: str | None) -> dict[str, ClaimDraft]:
+        if marks.locked == value or (value and marks.trashed_at is not None):
+            return {}
+        return {'locked': builders.locked_set(key, value=value, op_id=op_id)}
+
+    return PhotoAct(
+        LOCKED_MOVE, {'locked': value}, plan, moves_lock=True, locked='with' if value else 'list'
+    )
+
+
+def refuse_locked(act: PhotoAct, marks: Mapping[int, PhotoMarks]) -> None:
+    """409 ``photo_locked`` when ``act`` is not a move into or out of the folder and a photo of its
+    selection is locked: a locked photo is changed from inside the folder only, after it is moved out."""
+    if not act.moves_lock and any(m.locked for m in marks.values()):
+        raise AccountRefusalError(409, 'photo_locked')
+
+
 def act_of(kind: str, params: Mapping[str, Any]) -> PhotoAct:
     """The act an operation row records (a job rebuilds it from its operation after a kill)."""
     if kind == 'annotate':
@@ -128,6 +156,8 @@ def act_of(kind: str, params: Mapping[str, Any]) -> PhotoAct:
         return trash_act()
     if kind == 'restore':
         return restore_act()
+    if kind == LOCKED_MOVE:
+        return lock_act(value=bool(params['set']['locked']))
     msg = f'{kind} is not a photo act'
     raise ValueError(msg)
 
@@ -157,11 +187,12 @@ async def first_chunk(
     *,
     watermark: int | None,
     after: str | None,
+    locked: query.LockedMode = 'out',
 ) -> query.SelectionChunk:
     """The next chunk of the selection after ``after``; the walk is not held open between chunks."""
     scope = await selection_scope(session, project, selection)
     async for chunk in query.resolve_selection(
-        session, scope, selection, watermark=watermark, after=after
+        session, scope, selection, watermark=watermark, after=after, locked=locked
     ):
         return chunk
     return query.SelectionChunk((), None)
@@ -174,6 +205,7 @@ async def write_photo_chunk(
     the lock, the claims of the photos that differ written by the gallery's chunk writer."""
     locked = await lock_photos(session, keys)
     marks = await photo_marks(session, project, locked)
+    refuse_locked(act, marks)
     planned = {k: act.plan(marks.get(k, PhotoMarks()), k, str(op_id)) for k in locked}
     drafts = [d for k in sorted(planned) for d in planned[k].values()]
     await write_gallery_chunk(
@@ -192,8 +224,11 @@ async def dry_run(
     tally = Tally()
     after: str | None = None
     while True:
-        chunk = await first_chunk(session, project, selection, watermark=None, after=after)
+        chunk = await first_chunk(
+            session, project, selection, watermark=None, after=after, locked=act.locked
+        )
         marks = await photo_marks(session, project, chunk.photo_keys)
+        refuse_locked(act, marks)
         tally.add({k: act.plan(marks.get(k, PhotoMarks()), k, None) for k in chunk.photo_keys})
         if chunk.after is None:
             break
@@ -301,11 +336,15 @@ async def run_photo_act(
         if dry:
             return await dry_run(session, project, act, selection)
         scope = await selection_scope(session, project, selection)
-        total = await query.count_selection(session, scope, selection, cap=INLINE_MAX_PHOTOS)
+        total = await query.count_selection(
+            session, scope, selection, cap=INLINE_MAX_PHOTOS, locked=act.locked
+        )
         if not total.capped:
             keys = [
                 k
-                async for chunk in query.resolve_selection(session, scope, selection)
+                async for chunk in query.resolve_selection(
+                    session, scope, selection, locked=act.locked
+                )
                 for k in chunk.photo_keys
             ]
             try:
@@ -314,7 +353,7 @@ async def run_photo_act(
                 return LibraryOpResponse(
                     dry_run=False, n_photos=0, changes={}, op_id=None, job_id=None
                 )
-        selected = (await query.count_selection(session, scope, selection)).n
+        selected = (await query.count_selection(session, scope, selection, locked=act.locked)).n
         watermark = await query.selection_watermark(session, project)
     return await _start_bulk(project, act, selection, selected=selected, watermark=watermark)
 
@@ -348,7 +387,12 @@ async def continue_bulk_op(
     while not cancelled():
         async with async_session_factory()() as session, project_tx(session, project):
             chunk = await first_chunk(
-                session, project, selection, watermark=params['watermark'], after=after
+                session,
+                project,
+                selection,
+                watermark=params['watermark'],
+                after=after,
+                locked=act.locked,
             )
         async with async_session_factory()() as session, project_tx(session, project):
             tally = await write_photo_chunk(session, project, act, list(chunk.photo_keys), op_id)

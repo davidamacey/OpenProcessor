@@ -21,7 +21,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import text
 
@@ -579,11 +579,22 @@ async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> i
     return None if value is None else int(value)
 
 
+LockedMode = Literal['out', 'with', 'list']
+"""Which locked photos a selection reaches. ``out`` (every surface but the folder's own): a locked photo's id
+names nothing and the filter never lists one. ``with``: a named locked photo is found, so an act on it can say
+409 ``photo_locked`` and a move into the folder can leave it alone. ``list``: the folder's own selection, named
+ids found and a filter read over the locked list (a move out)."""
+
+
 async def _named_keys(
-    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[str] | None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_ids: Sequence[str] | None,
+    locked: LockedMode = 'out',
 ) -> tuple[list[int], int]:
-    """The ascending keys of the named photos of the project, whatever their visibility, in one
-    statement (``uq_photos_image_id``), and how many distinct ids named no photo of it."""
+    """The ascending keys of the named photos of the project, whatever their visibility (a locked photo
+    only as ``locked`` allows), in one statement (``uq_photos_image_id``), and how many distinct ids named no
+    photo of it."""
     if not image_ids:
         return [], 0
     wanted = set(image_ids)
@@ -594,7 +605,9 @@ async def _named_keys(
         except WireIdError:
             continue
         well_formed.append(image_id)
-    found = await photo_keys_by_image_id(session, project_id, well_formed)
+    found = await photo_keys_by_image_id(
+        session, project_id, well_formed, with_locked=locked != 'out'
+    )
     return sorted(found.values()), len(wanted) - len(found)
 
 
@@ -606,10 +619,15 @@ def project_of(scope: FilterScope) -> uuid.UUID:
     return scope.project_id
 
 
-def _filter_spec(selection: LibrarySelection, watermark: int | None) -> ListSpec | None:
+def _filter_spec(
+    selection: LibrarySelection, watermark: int | None, locked: LockedMode = 'out'
+) -> ListSpec | None:
     if selection.filter is None:
         return None
-    return ListSpec(spec_of(selection.filter), 'taken', buckets_of(selection.buckets), watermark)
+    spec = spec_of(selection.filter)
+    if locked == 'list':
+        spec = dataclasses.replace(spec, visibility='locked')
+    return ListSpec(spec, 'taken', buckets_of(selection.buckets), watermark)
 
 
 def _resume_point(after: str | None, sort: SortSpec) -> tuple[int | None, Any]:
@@ -634,6 +652,7 @@ async def resolve_selection(
     *,
     watermark: int | None = None,
     after: str | None = None,
+    locked: LockedMode = 'out',
 ) -> AsyncIterator[SelectionChunk]:
     """The photo keys of ``selection`` in chunks of at most :data:`SELECTION_CHUNK`, ascending
     (:func:`resolve_spec` of the wire selection's own parts).
@@ -644,7 +663,12 @@ async def resolve_selection(
         ValueError: a malformed filter value or bucket (400).
     """
     async for chunk in resolve_spec(
-        session, scope, selection.image_ids, _filter_spec(selection, watermark), after=after
+        session,
+        scope,
+        selection.image_ids,
+        _filter_spec(selection, watermark, locked),
+        after=after,
+        locked=locked,
     ):
         yield chunk
 
@@ -656,6 +680,7 @@ async def resolve_spec(
     spec: ListSpec | None,
     *,
     after: str | None = None,
+    locked: LockedMode = 'out',
 ) -> AsyncIterator[SelectionChunk]:
     """The photo keys of the named ``image_ids`` and of the list ``spec`` (either may be absent), in
     chunks of at most :data:`SELECTION_CHUNK`, ascending.
@@ -677,7 +702,7 @@ async def resolve_spec(
     built = None if spec is None else build(scope, spec)
     taken_sort = ORDERS['taken'].sort
     last_named, state = _resume_point(after, taken_sort)
-    named, missing = await _named_keys(session, project_of(scope), image_ids)
+    named, missing = await _named_keys(session, project_of(scope), image_ids, locked)
     named_set = set(named)
     if state is None:
         rest = [k for k in named if last_named is None or k > last_named]
@@ -712,6 +737,7 @@ async def count_selection(
     selection: LibrarySelection,
     *,
     cap: int | None = None,
+    locked: LockedMode = 'out',
 ) -> Total:
     """How many photos ``selection`` names, the same set :func:`resolve_selection` yields: exact,
     or counted to ``cap`` (``capped`` when more match; lane L-A1 asks ``cap=201`` to choose the
@@ -722,7 +748,12 @@ async def count_selection(
         ValueError: a malformed filter value or bucket (400).
     """
     return await count_spec(
-        session, scope, selection.image_ids, _filter_spec(selection, None), cap=cap
+        session,
+        scope,
+        selection.image_ids,
+        _filter_spec(selection, None, locked),
+        cap=cap,
+        locked=locked,
     )
 
 
@@ -733,10 +764,11 @@ async def count_spec(
     spec: ListSpec | None,
     *,
     cap: int | None = None,
+    locked: LockedMode = 'out',
 ) -> Total:
     """:func:`count_selection` of the named ``image_ids`` and the list ``spec``, the same set
     :func:`resolve_spec` yields."""
-    named, _missing = await _named_keys(session, project_of(scope), image_ids)
+    named, _missing = await _named_keys(session, project_of(scope), image_ids, locked)
     if cap is not None and len(named) > cap:
         return Total.of_count(len(named), cap)
     if spec is None:
@@ -762,6 +794,7 @@ __all__ = [
     'BuiltList',
     'HiddenList',
     'ListSpec',
+    'LockedMode',
     'Page',
     'SelectionChunk',
     'buckets_of',

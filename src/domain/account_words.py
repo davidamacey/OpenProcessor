@@ -106,6 +106,9 @@ PIN_WORDS: Final[dict[str, str]] = {
         f'{int(PIN_LOCK.total_seconds() // 60)} minutes.'
     ),
     'open_for': f'The folder stays open for {int(ELEVATION.total_seconds() // 60)} minutes of use.',
+    'sign_in_again': (
+        'Too many wrong PINs. Sign in again to confirm it is you, then try your PIN.'
+    ),
 }
 
 SCOPE_LABELS: Final[dict[str, tuple[str, str]]] = {
@@ -252,3 +255,19 @@ KEY_REQUEST_WORDS: Final[dict[str, str]] = {
     'cursor_invalid': 'That page marker is not one this list gave out.',
 }
 """The sentence of each way a request about keys is refused (``src.services.accounts.api_keys``)."""
+
+
+LOCKED_MOVE_NONE: Final[dict[bool, str]] = {
+    True: 'No photo moved: they are already in the locked folder, or in the trash.',
+    False: 'No photo moved: none of them is in the locked folder.',
+}
+"""The answer of a move that changed nothing, by direction (``True``: into the folder)."""
+
+
+def locked_move_sentence(count: int, *, into: bool, dry_run: bool) -> str:
+    """What a move into or out of the locked folder did (or, on a dry run, would do), in words."""
+    if count == 0:
+        return LOCKED_MOVE_NONE[into]
+    photos = f'{count:,} photo' if count == 1 else f'{count:,} photos'
+    where = 'to the locked folder' if into else 'out of the locked folder'
+    return f'{photos} would move {where}.' if dry_run else f'{photos} moved {where}.'

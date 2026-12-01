@@ -187,6 +187,9 @@ SETUP_LINK_PER_ADDRESS: Final = '10/minute'
 PASSKEY_VERIFY_PER_ADDRESS: Final = '30/minute'
 STEP_UP_PER_PERSON: Final = '5/minute'
 PIN_PER_PERSON: Final = '5/15 minutes'
+PIN_CUMULATIVE_PER_PERSON: Final = '15/year'
+"""Wrong PINs since the last right one or the last step-up (cleared by either); at 15 the PIN refuses until the
+person confirms their sign-in again (NIST SP 800-63B-4 section 3.2.2)."""
 FAILED_KEY_PER_ADDRESS: Final = '60/minute'
 FLOW_CREATE_PER_ADDRESS: Final = '60/minute'
 """The three passkey routes that start a flow and the OIDC ``start`` and ``callback``: a flow row
@@ -199,6 +202,7 @@ RATE_LIMITS: Final[dict[str, str]] = {
     'passkey_verify_address': PASSKEY_VERIFY_PER_ADDRESS,
     'step_up_person': STEP_UP_PER_PERSON,
     'pin_person': PIN_PER_PERSON,
+    'pin_cumulative': PIN_CUMULATIVE_PER_PERSON,
     'failed_key_address': FAILED_KEY_PER_ADDRESS,
     'flow_create_address': FLOW_CREATE_PER_ADDRESS,
 }

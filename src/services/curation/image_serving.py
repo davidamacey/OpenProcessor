@@ -28,6 +28,7 @@ from src.db.session import project_tx
 from src.domain.content_ref import ContentRef
 from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.domain.wire_ids import WireIdError, to_uuid
+from src.services.accounts import locked_access
 from src.services.curation.derived_files import DerivedPhoto
 
 
@@ -251,7 +252,13 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
             size=source.size_bytes, imohash=source.imohash, sha256=source.content_sha256
         )
     )
-    return DerivedPhoto(source.image_id, path, storage_key=source.storage_key, content=content)
+    return DerivedPhoto(
+        source.image_id,
+        path,
+        storage_key=source.storage_key,
+        content=content,
+        locked=source.locked,
+    )
 
 
 def stored_original_key(photo: DerivedPhoto) -> str | None:
@@ -279,9 +286,21 @@ async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.photo_source(session, project_id, wanted)
-    if found is None:
+    if found is None or not await _may_read(found):
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
     return found
+
+
+async def _may_read(photo: PhotoSource) -> bool:
+    """A photo in the locked folder is read only inside a session that unlocked it (a worker, a key and a
+    locked session all find it missing, as a photo of another project is); a read moves the end of the
+    elevation. Every file route and every service that opens a photo by its id passes through here."""
+    if not photo.locked:
+        return True
+    if not locked_access.is_open():
+        return False
+    await locked_access.touch()
+    return True
 
 
 async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) -> CropSource:
@@ -292,7 +311,7 @@ async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) 
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.crop_source(session, project_id, wanted)
-    if found is None:
+    if found is None or not await _may_read(found.photo):
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}')
     return found
 

@@ -34,7 +34,14 @@ from src.db.session import bind_user_actor, system_actor
 from src.domain.access import ADMIN_SCOPE, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.schemas.curation.config_common import error_body
-from src.services.accounts import AccountRefusalError, audit, credentials, rate_limits, sessions
+from src.services.accounts import (
+    AccountRefusalError,
+    audit,
+    credentials,
+    locked_access,
+    rate_limits,
+    sessions,
+)
 
 
 if TYPE_CHECKING:
@@ -347,7 +354,7 @@ async def authenticate(request: Request) -> AsyncIterator[None]:
         if principal is not None and klass != 'public':
             _authorize(request, principal, klass, request.method, template)
     request.state.principal = principal
-    with _database_actor(principal):
+    with _database_actor(principal), locked_access.bound(request.state.session_record):
         yield
 
 

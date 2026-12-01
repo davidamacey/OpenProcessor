@@ -113,7 +113,7 @@ async def test_a_gone_file_is_the_typed_404_and_a_present_one_is_sent_inline(
         yield
 
     async def found(*_a: Any) -> Any:
-        return SimpleNamespace(photo_key=1)
+        return SimpleNamespace(photo_key=1, locked=False)
 
     present = tmp_path / 'IMG_E1.JPG'
     present.write_bytes(b'\xff\xd8x')
@@ -159,7 +159,7 @@ async def test_a_file_of_the_store_is_named_to_the_front_when_the_store_holds_it
         yield
 
     async def found(*_a: Any) -> Any:
-        return SimpleNamespace(photo_key=1)
+        return SimpleNamespace(photo_key=1, locked=False)
 
     key = 'store/projects/3/originals/ab/' + 'ab' * 32
 

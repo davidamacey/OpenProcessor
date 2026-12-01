@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select, tuple_
 
 from src.db.models.datasets import LabelOperation
-from src.domain.library_operations import LIBRARY_OPERATION_KINDS
+from src.domain.library_operations import LISTED_OPERATION_KINDS
 
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ class OperationListRow:
 def page_statement(
     project: uuid.UUID, after: tuple[dt.datetime, uuid.UUID] | None, limit: int
 ) -> Select[Any]:
-    """The page: library kinds by keyset on ``(created_at DESC, id DESC)``
+    """The page: the listed library kinds by keyset on ``(created_at DESC, id DESC)``
     (``ix_label_operations_recent``); no ``OFFSET``."""
     statement = (
         select(
@@ -43,7 +43,7 @@ def page_statement(
         )
         .where(
             LabelOperation.project_id == project,
-            LabelOperation.kind.in_(LIBRARY_OPERATION_KINDS),
+            LabelOperation.kind.in_(LISTED_OPERATION_KINDS),
         )
         .order_by(LabelOperation.created_at.desc(), LabelOperation.id.desc())
         .limit(limit)
@@ -75,7 +75,7 @@ async def count_library_operations(session: AsyncSession, project: uuid.UUID) ->
         .select_from(LabelOperation)
         .where(
             LabelOperation.project_id == project,
-            LabelOperation.kind.in_(LIBRARY_OPERATION_KINDS),
+            LabelOperation.kind.in_(LISTED_OPERATION_KINDS),
         )
     )
     return int(found.scalar_one())

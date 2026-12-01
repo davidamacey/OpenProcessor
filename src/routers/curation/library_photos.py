@@ -26,7 +26,7 @@ from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
-from src.routers.curation._derived_send import send_derived, source_missing
+from src.routers.curation._derived_send import protected, send_derived, source_missing
 from src.schemas.curation.library_organise import (
     ByContentResponse,
     FileRole,
@@ -134,6 +134,7 @@ async def get_photo_preview(image_id: str) -> Response:
         photo.image_path,
         _PREVIEW_HEADERS,
         'preview render failed',
+        locked=photo.locked,
     )
 
 
@@ -166,7 +167,7 @@ async def get_member_file(
                 member.media_type,
                 {
                     'Content-Disposition': content_disposition(member.display_name, 'inline'),
-                    **UNTRUSTED_FILE_HEADERS,
+                    **protected(UNTRUSTED_FILE_HEADERS, locked=found.locked),
                 },
             )
         )
@@ -175,5 +176,5 @@ async def get_member_file(
         media_type=member.media_type,
         filename=member.display_name,
         content_disposition_type='inline',
-        headers=UNTRUSTED_FILE_HEADERS,
+        headers=protected(UNTRUSTED_FILE_HEADERS, locked=found.locked),
     )

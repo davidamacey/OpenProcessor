@@ -1,7 +1,8 @@
 """Which list a photo shows in: the one rule behind the timeline counts and the list filters, and
 which exclusion rule keeps a photo out of which surface.
 
-A photo is shown, archived, hidden or trashed; trashed beats hidden beats archived beats shown. The
+A photo is shown, archived, hidden, trashed or locked; locked beats trashed beats hidden beats archived
+beats shown (a locked photo is hidden too, and a photo cannot be trashed while it is locked). The
 writer of the month counts (kind 11 of ``sum_deltas``) and lane L-A3's query builder both use this module,
 so a count and the list it opens cannot disagree.
 
@@ -24,18 +25,22 @@ if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Iterable, Mapping, Sequence
 
-SHOWN, ARCHIVED, HIDDEN, TRASHED = 0, 1, 2, 3
+SHOWN, ARCHIVED, HIDDEN, TRASHED, LOCKED = 0, 1, 2, 3, 4
 
-# The same rule over ``photo_state`` columns (trashed_at, hidden, archived), for a statement that counts
-# or filters by visibility.
+# The same rule over ``photo_state`` columns (locked, trashed_at, hidden, archived), for a statement that
+# counts or filters by visibility.
 VISIBILITY_SQL = (
-    f'(CASE WHEN trashed_at IS NOT NULL THEN {TRASHED} WHEN hidden THEN {HIDDEN} '
-    f'WHEN archived THEN {ARCHIVED} ELSE {SHOWN} END)'
+    f'(CASE WHEN locked THEN {LOCKED} WHEN trashed_at IS NOT NULL THEN {TRASHED} '
+    f'WHEN hidden THEN {HIDDEN} WHEN archived THEN {ARCHIVED} ELSE {SHOWN} END)'
 )
 
 
-def visibility(trashed_at: dt.datetime | None, hidden: bool, archived: bool) -> int:
-    """The visibility of one photo: 3 trashed, 2 hidden, 1 archived, 0 shown."""
+def visibility(
+    trashed_at: dt.datetime | None, hidden: bool, archived: bool, *, locked: bool = False
+) -> int:
+    """The visibility of one photo: 4 locked, 3 trashed, 2 hidden, 1 archived, 0 shown."""
+    if locked:
+        return LOCKED
     if trashed_at is not None:
         return TRASHED
     if hidden:

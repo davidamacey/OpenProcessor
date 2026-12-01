@@ -16,12 +16,25 @@ from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibrarySelection,
     LibraryWire,
+    PageQuery,
     PhotoTile,
     collect_wire_models,
     example,
     page_example,
     sample,
 )
+
+
+class LockedQuery(PageQuery):
+    """``GET {L}/locked/photos``: the page query and the words searched inside the folder."""
+
+    model_config = example(cursor=None, limit=100, q='beach')
+
+    q: str | None = Field(
+        default=None,
+        max_length=200,
+        description='Words searched inside the folder only; global search never returns these photos.',
+    )
 
 
 class LockedPage(CountedPage):

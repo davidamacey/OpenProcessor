@@ -616,6 +616,8 @@ class PhotoSource:
     content_sha256: str | None
     width: int
     height: int
+    locked: bool = False
+    """The photo is in the person's locked folder: a file route sends it to an unlocked session only."""
 
 
 @dataclass(frozen=True)
@@ -636,7 +638,8 @@ class CropSource:
 
 _PHOTO_COLUMNS = (
     'p.photo_key, p.image_id, p.storage_key, p.size_bytes, p.imohash, p.content_sha256, '
-    'p.width, p.height'
+    'p.width, p.height, '
+    'COALESCE((SELECT ps.locked FROM photo_state ps WHERE ps.photo_key = p.photo_key), false) AS locked'
 )
 
 
@@ -651,6 +654,7 @@ def _photo_source(row: Any) -> PhotoSource:
         content_sha256=None if sha is None else bytes(sha).hex(),
         width=row['width'],
         height=row['height'],
+        locked=bool(row['locked']),
     )
 
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields
 from typing import Literal
 
 
-Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
+Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked']
 Quality = Literal['low', 'ok']
 
 
