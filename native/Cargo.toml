@@ -13,6 +13,7 @@ members = [
     "op_jobs",
     "op_local_file",
     "op_media",
+    "op_print",
     "op_server",
     "op_storage",
     "op_upload_loadgen",
