@@ -173,6 +173,8 @@ _UNGATED_REGION_ROUTES = frozenset(
         '/regions/vocabulary',
         # documented to answer 200 with empty region_dependencies
         '/ingest/region_drain',
+        # a library route: it reads the named face regions photo files carry, with no region profile
+        '/library/people/import_regions',
     }
 )
 
