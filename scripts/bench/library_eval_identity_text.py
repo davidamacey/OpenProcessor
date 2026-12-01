@@ -62,6 +62,7 @@ from scripts.research.identity_text.read_plates import photo_path
 from src.domain.region_text import normalize
 
 
+TEXT_ROUTE = '/region_text'
 EXIT_OK = 0
 EXIT_MISSED = 1
 EXIT_UNREGISTERED = 2
@@ -526,7 +527,7 @@ def accept_boxes(api: HttpApi, matched: dict[str, tuple[str, str]]) -> None:
 
 def run_of_job(api: HttpApi, job_id: str) -> dict[str, Any]:
     """The ``reread`` run that belongs to ``job_id`` (the newest run may be a vote or a region pass)."""
-    for run_row in paged(api, '/region_text/runs', 'runs', limit=PAGE_LIMIT):
+    for run_row in paged(api, f'{TEXT_ROUTE}/runs', 'runs', limit=PAGE_LIMIT):
         if run_row.get('job_id') == job_id and run_row.get('trigger') == 'reread':
             return run_row
     raise ReadRefusedError(f'job {job_id} left no re-read run')
@@ -536,7 +537,7 @@ def reread(api: HttpApi, expected: int) -> None:
     """``POST region_text/reread`` over every item with the profile's own recogniser; it answers a
     ``JobRefWire``, whose ``id`` is the job to wait on. The job's own run must have read at least
     ``expected`` boxes: a run that read none is a refusal, never a score of empty texts."""
-    job = api.post('/region_text/reread', {'filter': None})
+    job = api.post(f'{TEXT_ROUTE}/reread', {'filter': None})
     wait_for(api, job['id'])
     counts = run_of_job(api, job['id']).get('counts') or {}
     read = int(counts.get('boxes_read') or 0)
