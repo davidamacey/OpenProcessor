@@ -106,3 +106,24 @@ def test_the_pin_words_name_the_constants() -> None:
     assert '6 digits' in words.PIN_WORDS['format']
     assert '5 wrong' in words.PIN_WORDS['locked']
     assert '15 minutes' in words.PIN_WORDS['locked']
+
+
+def test_the_login_error_codes_each_have_their_refusal_sentence() -> None:
+    assert set(words.LOGIN_MESSAGES) == set(words.LOGIN_ERROR_CODES)
+    for code, sentence in words.LOGIN_MESSAGES.items():
+        assert sentence == words.ACCOUNT_REFUSALS[code]
+
+
+def test_the_password_hint_names_the_minimum_length() -> None:
+    assert str(access.PASSWORD_MIN_LENGTH) in words.PASSWORD_HINT
+    assert words.PASSWORD_HINT.endswith('.')
+
+
+def test_the_key_sentence_says_it_is_shown_once() -> None:
+    assert 'shown once' in words.API_KEY_SHOWN_ONCE
+    assert words.API_KEY_SHOWN_ONCE.endswith('.')
+
+
+def test_the_setup_link_sentence_says_it_is_shown_once() -> None:
+    assert 'shown once' in words.SETUP_LINK_SHOWN_ONCE
+    assert words.SETUP_LINK_SHOWN_ONCE.endswith('.')

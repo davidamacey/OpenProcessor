@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * The person's passkeys: add one (a fresh proof first, then the browser's own prompt), rename,
-   * remove. The address a passkey belongs to is served, because a passkey made on one address
-   * does not exist on another. The last way to sign in cannot be removed: the server refuses
-   * and its sentence is shown.
+   * remove. Whether a passkey can be made at all, the reason when it cannot, and the words for a
+   * prompt the browser could not finish are the served passkey offer of `GET /auth/status`. The
+   * last way to sign in cannot be removed: the server refuses and its sentence is shown.
    */
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -12,10 +12,12 @@
   import Section from '$components/ui/Section.svelte';
   import {
     deletePasskey,
+    getAuthStatus,
     listPasskeys,
     passkeyRegisterOptions,
     patchPasskey,
     registerPasskey,
+    type AuthMethodOffer,
     type PasskeyPage,
     type PasskeyView,
   } from '$lib/api_account';
@@ -28,20 +30,34 @@
   import { CeremonyCancelled, passkeysSupported, register } from './passkeyCeremony';
   import TextPromptDialog from './TextPromptDialog.svelte';
 
-  const list = new PagedList<PasskeyView, PasskeyPage>(listPasskeys);
+  const list = new PagedList<PasskeyView, PasskeyPage>(
+    listPasskeys,
+    (page) => page.passkeys,
+  );
+  let offer = $state<AuthMethodOffer | null>(null);
   let renaming = $state<PasskeyView | null>(null);
   let removing = $state<PasskeyView | null>(null);
   let busy = $state(false);
   let adding = $state(false);
 
   onMount(() => {
+    const controller = new AbortController();
     void list.load();
-    return () => list.dispose();
+    getAuthStatus(controller.signal).then(
+      (s) => (offer = s.methods.find((m) => m.method === 'passkey') ?? null),
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+      list.dispose();
+    };
   });
+
+  const canAdd = $derived(passkeysSupported() && (offer?.offered ?? true));
 
   const columns: Column<PasskeyView>[] = [
     { id: 'name', label: 'Name', value: (p) => p.name },
-    { id: 'rp', label: 'Works on', value: (p) => p.rp_id },
+    { id: 'synced', label: 'Kept', value: (p) => p.synced_label ?? '' },
     { id: 'added', label: 'Added', value: (p) => p.created_at },
     { id: 'used', label: 'Last used', value: (p) => p.last_used_at ?? '' },
     { id: 'acts', label: 'Actions', acts: true },
@@ -57,9 +73,9 @@
           credential = await register(served);
         } catch (e) {
           if (e instanceof CeremonyCancelled) throw e;
-          throw new Error(list.first?.failure_message ?? 'The passkey was not added.', {
-            cause: e,
-          });
+          throw offer?.failure_message
+            ? new Error(offer.failure_message, { cause: e })
+            : e;
         }
         return registerPasskey({ flow_id: served.flow_id, credential });
       }, 'Passkey added');
@@ -74,7 +90,7 @@
     if (!target) return;
     busy = true;
     try {
-      await patchPasskey(target.id, { name });
+      await patchPasskey(target.passkey_id, { name });
       toastStore.success('Passkey renamed');
       renaming = null;
       await list.load();
@@ -90,7 +106,10 @@
     if (!target) return;
     removing = null;
     busy = true;
-    const done = await accountAct(() => deletePasskey(target.id), 'Passkey removed');
+    const done = await accountAct(
+      () => deletePasskey(target.passkey_id),
+      'Passkey removed',
+    );
     busy = false;
     if (done) await list.load();
   }
@@ -105,10 +124,10 @@
       variant="primary"
       icon="plus"
       loading={adding}
-      disabled={!passkeysSupported() || list.status !== 'ready'}
-      disabledReason={passkeysSupported()
+      disabled={!canAdd || list.status !== 'ready'}
+      disabledReason={canAdd
         ? undefined
-        : (list.first?.failure_message ?? undefined)}
+        : (offer?.reason ?? offer?.failure_message ?? undefined)}
       onclick={() => void add()}
       data-testid="passkey-add"
     >
@@ -124,15 +143,15 @@
     <DataTable
       {columns}
       rows={list.items}
-      rowKey={(p) => p.id}
-      rowTestId={(p) => `passkey-${p.id}`}
+      rowKey={(p) => p.passkey_id}
+      rowTestId={(p) => `passkey-${p.passkey_id}`}
       label="Passkeys"
     >
       {#snippet cell(row, col)}
         {#if col.id === 'name'}
           {row.name}
-        {:else if col.id === 'rp'}
-          <code>{row.rp_id}</code>
+        {:else if col.id === 'synced'}
+          {row.synced_label ?? '—'}
         {:else if col.id === 'added'}
           {formatInstant(row.created_at)}
         {:else if col.id === 'used'}

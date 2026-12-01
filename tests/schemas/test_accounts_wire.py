@@ -266,3 +266,54 @@ def test_the_upload_check_answer_has_bytes_left_that_may_be_none() -> None:
     assert ProjectKeyAnswer(project_key=3).bytes_left is None
     assert ProjectKeyAnswer(project_key=3, bytes_left=0).bytes_left == 0
     assert ProjectKeyAnswer.model_json_schema()['properties']['bytes_left']['default'] is None
+
+
+def test_the_screens_get_their_sentences_and_options_served() -> None:
+    """The sign-in, setup, step-up, account and key screens write no sentence or option list."""
+    from src.domain import account_words as words
+
+    offer = accounts.AuthMethodOffer.model_validate(_example(accounts.AuthMethodOffer))
+    assert offer.failure_message == words.ACCOUNT_REFUSALS['passkey_failed']
+    status = accounts.AuthStatus.model_validate(_example(accounts.AuthStatus))
+    assert set(status.messages) <= set(words.LOGIN_ERROR_CODES)
+    session = SessionInfo.model_validate(_example(SessionInfo))
+    assert [m.method for m in session.reauth_methods] == ['password']
+    for model in (accounts.SetupInfo, accounts.AccountView):
+        assert model.model_validate(_example(model)).password_hint == words.PASSWORD_HINT
+    assert accounts.ApiKeyCreated.model_validate(_example(accounts.ApiKeyCreated)).warning == (
+        words.API_KEY_SHOWN_ONCE
+    )
+    page = accounts.ApiKeyPage.model_validate(_example(accounts.ApiKeyPage))
+    assert [o.label for o in page.library_options] == ['Holiday']
+
+
+def test_a_served_sentence_missing_from_an_older_answer_falls_back_to_the_served_words() -> None:
+    from src.domain import account_words as words
+
+    bare = accounts.ApiKeyCreated.model_validate(
+        {k: v for k, v in _example(accounts.ApiKeyCreated).items() if k != 'warning'}
+    )
+    assert bare.warning == words.API_KEY_SHOWN_ONCE
+    assert (
+        accounts.AuthStatus.model_validate(
+            {k: v for k, v in _example(accounts.AuthStatus).items() if k != 'messages'}
+        ).messages
+        == words.LOGIN_MESSAGES
+    )
+
+
+def test_the_admin_screens_get_their_options_and_sentences_served() -> None:
+    from src.domain import account_words as words
+
+    page = admin_accounts.AdminUserPage.model_validate(_example(admin_accounts.AdminUserPage))
+    assert {o.value for o in page.role_options} == {'user', 'admin'}
+    assert [o.value for o in page.state_options] == ['active', 'disabled']
+    for model in (admin_accounts.AdminUserCreated, admin_accounts.SetupLinkAnswer):
+        assert model.model_validate(_example(model)).warning == words.SETUP_LINK_SHOWN_ONCE
+    audit = accounts.AuditPage.model_validate(_example(accounts.AuditPage))
+    assert [o.value for o in audit.kind_options] == ['sign_in']
+
+
+def test_a_list_answer_without_its_options_still_validates_with_none() -> None:
+    bare = {k: v for k, v in _example(admin_accounts.AdminUserPage).items() if k != 'role_options'}
+    assert admin_accounts.AdminUserPage.model_validate(bare).role_options == []

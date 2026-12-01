@@ -37,16 +37,16 @@
   description="A few photos can stay behind a PIN. The PIN opens the folder after you have signed in."
 >
   <p class="mb-3 text-body text-fg-1" data-testid="pin-status">
-    {account.pin_set ? 'A PIN is set.' : 'No PIN is set yet.'}
+    {account.user.has_pin ? 'A PIN is set.' : 'No PIN is set yet.'}
   </p>
   <Button variant="primary" onclick={() => (open = true)} data-testid="pin-open">
-    {account.pin_set ? 'Change PIN' : 'Set a PIN'}
+    {account.user.has_pin ? 'Change PIN' : 'Set a PIN'}
   </Button>
 </Section>
 
 {#if open}
   <PinDialog
-    changing={account.pin_set}
+    changing={account.user.has_pin}
     {busy}
     onsubmit={(p) => void save(p)}
     oncancel={() => (open = false)}

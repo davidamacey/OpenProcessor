@@ -10,7 +10,7 @@
   let { account }: Props = $props();
 </script>
 
-{#if account.has_password}
+{#if account.user.has_password}
   <PasswordChangeForm hint={account.password_hint} />
 {/if}
 <PasskeyList />

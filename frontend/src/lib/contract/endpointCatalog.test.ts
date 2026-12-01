@@ -101,6 +101,7 @@ const SCANNED_FILES = [
   'lib/api_libraryTidy.ts',
   'lib/api_libraryViewer.ts',
   'lib/api_libraryLookup.ts',
+  'lib/api_libraryLocked.ts',
   'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
@@ -641,6 +642,9 @@ const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = 
   { route: 'GET /library/photos/*/lookup/*', lane: 'L-J2', chapter: 10 },
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
+  { route: 'GET /library/locked/photos', lane: 'L-LK', chapter: 13 },
+  { route: 'POST /library/locked/move_in', lane: 'L-LK', chapter: 13 },
+  { route: 'POST /library/locked/move_out', lane: 'L-LK', chapter: 13 },
 ];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();

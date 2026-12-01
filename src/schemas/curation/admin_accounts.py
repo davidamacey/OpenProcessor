@@ -13,7 +13,14 @@ from typing import Literal, Self
 from pydantic import Field, field_validator, model_validator
 
 from src.domain.access import Role, UserState
-from src.schemas.curation.accounts import USER_ID, AccountPageQuery, email_shape, name_shape
+from src.domain.account_words import SETUP_LINK_SHOWN_ONCE
+from src.schemas.curation.accounts import (
+    USER_ID,
+    AccountPageQuery,
+    LabelledChoice,
+    email_shape,
+    name_shape,
+)
 from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
@@ -97,9 +104,27 @@ class AdminUserView(LibraryResponse):
 
 
 class AdminUserPage(LibraryResponse):
-    model_config = example(users=[sample(AdminUserView)], next_cursor=None)
+    model_config = example(
+        users=[sample(AdminUserView)],
+        role_options=[
+            {'value': 'user', 'label': 'Member'},
+            {'value': 'admin', 'label': 'Administrator'},
+        ],
+        state_options=[
+            {'value': 'active', 'label': 'Active'},
+            {'value': 'disabled', 'label': 'Disabled'},
+        ],
+        next_cursor=None,
+    )
 
     users: list[AdminUserView]
+    role_options: list[LabelledChoice] = Field(
+        default_factory=list, description='The roles a person can be given, with words.'
+    )
+    state_options: list[LabelledChoice] = Field(
+        default_factory=list,
+        description='The states an administrator can set (`active`, `disabled`), with words.',
+    )
     next_cursor: str | None
 
 
@@ -135,12 +160,18 @@ class AdminUserCreated(LibraryResponse):
     """The one answer that carries a setup link; it is never served again."""
 
     model_config = example(
-        user=sample(AdminUserView), setup_link=SETUP_LINK, setup_expires_at=SETUP_EXPIRES
+        user=sample(AdminUserView),
+        setup_link=SETUP_LINK,
+        setup_expires_at=SETUP_EXPIRES,
+        warning=SETUP_LINK_SHOWN_ONCE,
     )
 
     user: AdminUserView
     setup_link: str
     setup_expires_at: str
+    warning: str = Field(
+        default=SETUP_LINK_SHOWN_ONCE, description='The words that say the link is shown once.'
+    )
 
 
 class AdminUserPatch(LibraryWire):
@@ -170,10 +201,15 @@ class AdminUserPatch(LibraryWire):
 class SetupLinkAnswer(LibraryResponse):
     """``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working."""
 
-    model_config = example(setup_link=SETUP_LINK, setup_expires_at=SETUP_EXPIRES)
+    model_config = example(
+        setup_link=SETUP_LINK, setup_expires_at=SETUP_EXPIRES, warning=SETUP_LINK_SHOWN_ONCE
+    )
 
     setup_link: str
     setup_expires_at: str
+    warning: str = Field(
+        default=SETUP_LINK_SHOWN_ONCE, description='The words that say the link is shown once.'
+    )
 
 
 class SourceRootOption(LibraryResponse):

@@ -573,31 +573,39 @@ def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str,
 
 
 # -- accounts (`src/schemas/curation/accounts.py`) -----------------
-# Written out by hand until those models are in `contracts/`: then these build through the
-# contract like `library_model` does and a renamed field fails here first.
+# Built through the contract like `library_model`: a renamed or missing field fails here first.
+
+USER_ID = '0197a000-0000-7000-8000-0000000000a1'
+SESSION_ID = '0197a000-0000-7000-8000-000000000001'
 
 
 def auth_method_offer(method: str, label: str, **over: Any) -> dict[str, Any]:
-    """One served way to sign in."""
-    return {
-        'method': method,
-        'label': label,
-        'offered': True,
-        'reason': None,
-        'failure_message': 'That did not work. Try again, or use another way to sign in.',
-        **over,
-    }
+    """One served way to sign in; the failure words are those a browser step shows."""
+    return library_model(
+        'AuthMethodOffer',
+        **{
+            'method': method,
+            'label': label,
+            'offered': True,
+            'reason_code': None,
+            'reason': None,
+            'button_text': None,
+            'failure_message': 'That did not work. Try again, or use another way to sign in.',
+            **over,
+        },
+    )
 
 
 def auth_methods(**offers: dict[str, Any]) -> list[dict[str, Any]]:
     """The three ways, password and passkey on, a provider off, each overridable by name."""
     base = {
-        'password': auth_method_offer('password', 'Sign in'),
+        'password': auth_method_offer('password', 'Sign in', failure_message=None),
         'passkey': auth_method_offer('passkey', 'Sign in with a passkey'),
         'oidc': auth_method_offer(
             'oidc',
             'Sign in with the household provider',
             offered=False,
+            reason_code='oidc_not_configured',
             reason='A sign-in provider has not been set up on this server.',
         ),
     }
@@ -606,44 +614,96 @@ def auth_methods(**offers: dict[str, Any]) -> list[dict[str, Any]]:
 
 def auth_status(**over: Any) -> dict[str, Any]:
     """``GET /auth/status``: set up, password and passkey offered."""
-    return {
-        'setup_required': False,
-        'setup_message': None,
-        'methods': auth_methods(),
-        'messages': {},
-        **over,
-    }
+    return library_model(
+        'AuthStatus',
+        **{
+            'setup_required': False,
+            'setup_message': None,
+            'methods': auth_methods(),
+            'messages': {},
+            **over,
+        },
+    )
 
 
 def session_view(**over: Any) -> dict[str, Any]:
-    return {
-        'id': '0197a000-0000-7000-8000-000000000001',
-        'auth_method': 'password',
-        'auth_method_label': 'Password',
-        'device_label': 'Firefox on Linux',
-        'ip': '192.168.1.20',
-        'created_at': '2026-12-01T08:00:00Z',
-        'last_seen_at': '2026-12-01T09:30:00Z',
-        'expires_at': '2026-12-31T08:00:00Z',
-        'current': True,
-        **over,
-    }
+    return library_model(
+        'SessionView',
+        **{
+            'session_id': SESSION_ID,
+            'device': 'Firefox on Linux',
+            'address': '192.168.1.20',
+            'current': True,
+            **over,
+        },
+    )
+
+
+def user_self(**over: Any) -> dict[str, Any]:
+    return library_model(
+        'UserSelf',
+        **{
+            'user_id': USER_ID,
+            'display_name': 'Sam Owner',
+            'email': 'sam@example.test',
+            'role_label': 'Owner',
+            'is_owner': True,
+            **over,
+        },
+    )
 
 
 def session_info(**over: Any) -> dict[str, Any]:
     """``GET /auth/session``: the install owner, signed in with a password."""
-    return {
-        'user': {
-            'id': '0197a000-0000-7000-8000-0000000000a1',
-            'display_name': 'Sam Owner',
+    return library_model(
+        'SessionInfo',
+        **{'user': user_self(), 'session_id': SESSION_ID, 'reauth_methods': auth_methods(), **over},
+    )
+
+
+# -- the administrator's people, the audit log, the locked folder and usage --
+
+
+def admin_user(**over: Any) -> dict[str, Any]:
+    """One person as an administrator sees them (an active member with a quota)."""
+    return library_model('AdminUserView', **over)
+
+
+def admin_owner(**over: Any) -> dict[str, Any]:
+    """The install owner: the served row marks every protected act as absent."""
+    return admin_user(
+        **{
+            'user_id': USER_ID,
             'email': 'sam@example.test',
+            'display_name': 'Sam Owner',
             'role': 'admin',
-            'role_label': 'Owner',
+            'role_label': 'Administrator',
             'is_owner': True,
-        },
-        'session': session_view(),
-        'reauth_until': None,
-        'elevated_until': None,
-        'reauth_methods': auth_methods(),
-        **over,
-    }
+            'owner_protected': True,
+            'setup_link_allowed': False,
+            'quota_bytes': None,
+            'source_roots': [],
+            **over,
+        }
+    )
+
+
+def admin_users_page(users: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AdminUserPage', **{'users': users, 'next_cursor': None, **over})
+
+
+def audit_event(event_id: str, **over: Any) -> dict[str, Any]:
+    return library_model('AuditEventView', **{'event_id': event_id, **over})
+
+
+def audit_page(events: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AuditPage', **{'events': events, 'next_cursor': None, **over})
+
+
+def elevation(**over: Any) -> dict[str, Any]:
+    """``POST /account/locked/unlock``: open for 15 minutes."""
+    return library_model('ElevationView', **{'seconds_left': 900, **over})
+
+
+def usage_view(**over: Any) -> dict[str, Any]:
+    return library_model('UsageView', **over)

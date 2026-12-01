@@ -23,7 +23,10 @@
   import PagedFrame from './PagedFrame.svelte';
   import { PagedList } from './pagedList.svelte';
 
-  const list = new PagedList<SessionView, SessionPage>(listSessions);
+  const list = new PagedList<SessionView, SessionPage>(
+    listSessions,
+    (page) => page.sessions,
+  );
   let ending = $state<SessionView | null>(null);
   let endingOthers = $state(false);
   let busy = $state(false);
@@ -36,11 +39,11 @@
   const others = $derived(list.items.filter((s) => !s.current));
 
   const columns: Column<SessionView>[] = [
-    { id: 'device', label: 'Device', value: (s) => s.device_label },
+    { id: 'device', label: 'Device', value: (s) => s.device },
     { id: 'method', label: 'Signed in with', value: (s) => s.auth_method_label },
     { id: 'started', label: 'Signed in', value: (s) => s.created_at },
     { id: 'seen', label: 'Last active', value: (s) => s.last_seen_at },
-    { id: 'ip', label: 'Address', value: (s) => s.ip ?? '' },
+    { id: 'ip', label: 'Address', value: (s) => s.address ?? '' },
     { id: 'acts', label: 'Actions', acts: true },
   ];
 
@@ -50,7 +53,10 @@
     // The question is answered: a step-up dialog, if one is needed, opens alone.
     ending = null;
     busy = true;
-    const done = await accountAct(() => revokeSession(target.id), 'Session signed out');
+    const done = await accountAct(
+      () => revokeSession(target.session_id),
+      'Session signed out',
+    );
     busy = false;
     if (done) await list.load();
   }
@@ -88,14 +94,14 @@
     <DataTable
       {columns}
       rows={list.items}
-      rowKey={(s) => s.id}
-      rowTestId={(s) => `session-${s.id}`}
+      rowKey={(s) => s.session_id}
+      rowTestId={(s) => `session-${s.session_id}`}
       label="Sessions"
     >
       {#snippet cell(row, col)}
         {#if col.id === 'device'}
           <span class="inline-flex flex-wrap items-center gap-2">
-            {row.device_label}
+            {row.device}
             {#if row.current}<Chip tone="accent">This session</Chip>{/if}
           </span>
         {:else if col.id === 'method'}
@@ -105,11 +111,11 @@
         {:else if col.id === 'seen'}
           {formatInstant(row.last_seen_at)}
         {:else if col.id === 'ip'}
-          {row.ip ?? '—'}
+          {row.address ?? '—'}
         {:else if !row.current}
           <Button
             size="sm"
-            aria-label="Sign out {row.device_label}"
+            aria-label="Sign out {row.device}"
             onclick={() => (ending = row)}
             data-testid="session-end"
           >
@@ -130,7 +136,7 @@
     onconfirm={() => void endOne()}
     oncancel={() => (ending = null)}
   >
-    <p>{ending.device_label} will be signed out.</p>
+    <p>{ending.device} will be signed out.</p>
   </ConfirmDialog>
 {/if}
 

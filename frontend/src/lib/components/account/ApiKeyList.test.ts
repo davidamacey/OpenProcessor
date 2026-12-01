@@ -19,9 +19,9 @@ import { stepUp } from './stepUp.svelte';
 
 const SECRET = `op_abcd1234_${'x'.repeat(40)}`;
 const created = () => ({
-  key: apiKey({ id: 'k2', name: 'New key' }),
+  key: apiKey({ key_id: 'k2', name: 'New key' }),
   secret: SECRET,
-  warning: 'Copy this key now. It will not be shown again.',
+  warning: 'Copy this key now. It is shown once.',
 });
 const open = async (): Promise<HTMLElement> => {
   const el = mountUi(ApiKeyList);
@@ -116,9 +116,7 @@ describe('ApiKeyList', () => {
     // The last day counts to its end in the person's own time zone.
     expect(sent.expires_at).toBe(new Date('2099-01-31T23:59:59').toISOString());
     expect(q(document.body, 'api-key-secret')!.textContent!.trim()).toBe(SECRET);
-    expect(q(document.body, 'api-key-warning')!.textContent).toContain(
-      'will not be shown again',
-    );
+    expect(q(document.body, 'api-key-warning')!.textContent).toContain('is shown once');
 
     q(document.body, 'api-key-done')!.click();
     await vi.waitFor(() => expect(dialogs().length).toBe(0));

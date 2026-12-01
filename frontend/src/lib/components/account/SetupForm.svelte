@@ -160,7 +160,7 @@
       class="w-full justify-center touch:min-h-11"
       loading={busy}
       disabled={!can}
-      disabledReason={can ? undefined : (o.reason ?? o.failure_message)}
+      disabledReason={can ? undefined : (o.reason ?? o.failure_message ?? undefined)}
       onclick={() => void withPasskey(o)}
       data-testid="setup-passkey"
     >

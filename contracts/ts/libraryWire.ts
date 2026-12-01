@@ -20,6 +20,7 @@ export interface AccountView {
   created_at: string;
   last_sign_in_at: string | null;
   password_changed_at: string | null;
+  password_hint: string;
 }
 
 export interface AdminUserCreate {
@@ -34,10 +35,13 @@ export interface AdminUserCreated {
   user: AdminUserView;
   setup_link: string;
   setup_expires_at: string;
+  warning: string;
 }
 
 export interface AdminUserPage {
   users: AdminUserView[];
+  role_options: LabelledChoice[];
+  state_options: LabelledChoice[];
   next_cursor: string | null;
 }
 
@@ -160,11 +164,13 @@ export interface ApiKeyCreate {
 export interface ApiKeyCreated {
   key: ApiKeyView;
   secret: string;
+  warning: string;
 }
 
 export interface ApiKeyPage {
   keys: ApiKeyView[];
   scope_options: ScopeOption[];
+  library_options: LabelledChoice[];
   next_cursor: string | null;
 }
 
@@ -214,6 +220,7 @@ export interface AuditEventView {
 
 export interface AuditPage {
   events: AuditEventView[];
+  kind_options: LabelledChoice[];
   next_cursor: string | null;
 }
 
@@ -244,6 +251,7 @@ export interface AuthMethodOffer {
   reason_code: string | null;
   reason: string | null;
   button_text: string | null;
+  failure_message: string | null;
 }
 
 export interface AuthStatus {
@@ -253,6 +261,7 @@ export interface AuthStatus {
   password_min_length: number;
   password_max_length: number;
   secure_context: boolean;
+  messages: Record<string, string>;
 }
 
 export interface Automation {
@@ -2819,6 +2828,7 @@ export interface SessionInfo {
   idle_expires_at: string;
   reauth_until: string | null;
   elevated_until: string | null;
+  reauth_methods: AuthMethodOffer[];
 }
 
 export interface SessionPage {
@@ -2851,11 +2861,13 @@ export interface SetupInfo {
   password_min_length: number;
   password_max_length: number;
   require_passkey: boolean;
+  password_hint: string;
 }
 
 export interface SetupLinkAnswer {
   setup_link: string;
   setup_expires_at: string;
+  warning: string;
 }
 
 export interface SetupPasswordRequest {

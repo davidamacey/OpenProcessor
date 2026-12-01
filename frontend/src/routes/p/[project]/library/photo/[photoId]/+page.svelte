@@ -26,7 +26,7 @@
   import { focusTileWhenShown } from '$lib/library/viewerFocus';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
-  type PhotoAct = 'favourite' | 'pick' | 'reject' | 'unflag' | 'trash';
+  type PhotoAct = 'favourite' | 'pick' | 'reject' | 'unflag' | 'lock' | 'trash';
 
   const imageId = $derived(page.params.photoId ?? '');
   const ctx = $derived(contextOf(page.url));
@@ -93,8 +93,8 @@
       () => void viewer.refresh(),
     );
     busy = null;
-    // A trashed photo leaves the context: carry on with its neighbour, or close the viewer.
-    if (ok && id === 'trash') {
+    // A trashed or locked photo leaves the context: carry on with its neighbour, or close the viewer.
+    if (ok && (id === 'trash' || id === 'lock')) {
       viewer.forgetContext();
       if (after) step(after);
       else close();

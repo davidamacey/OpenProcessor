@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
-import { account, never, q } from '$components/account/testSupport';
+import { account, never, q, userSelf } from '$components/account/testSupport';
 
 const state = vi.hoisted(() => ({
   page: { url: new URL('http://x/account'), params: {}, data: {} },
@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   listSessions: vi.fn(),
   listPasskeys: vi.fn(),
   listApiKeys: vi.fn(),
+  getAuthStatus: vi.fn(),
+  getUsage: vi.fn(),
   listActivity: vi.fn(),
 }));
 vi.mock('$lib/api_account', async (orig) => ({
@@ -36,6 +38,7 @@ describe('account page', () => {
     api.listPasskeys.mockReturnValue(never());
     api.listApiKeys.mockReturnValue(never());
     api.listActivity.mockReturnValue(never());
+    api.getAuthStatus.mockResolvedValue({ methods: [] });
   });
 
   it('has a title, a way back and the tabs', async () => {
@@ -77,7 +80,7 @@ describe('account page', () => {
 
   it('the tab is read from the address', async () => {
     api.getAccount.mockResolvedValue(account());
-    api.listSessions.mockResolvedValue({ items: [], next_cursor: null });
+    api.listSessions.mockResolvedValue({ sessions: [], next_cursor: null });
     const el = open('?tab=sessions');
     await vi.waitFor(() => expect(q(el, 'empty-state')).not.toBeNull());
     expect(body(el).textContent).toContain('Sessions');
@@ -87,7 +90,9 @@ describe('account page', () => {
     api.getAccount.mockResolvedValue(account());
     let el = open('?tab=sign-in');
     await vi.waitFor(() => expect(q(el, 'password-change-form')).not.toBeNull());
-    api.getAccount.mockResolvedValue(account({ has_password: false }));
+    api.getAccount.mockResolvedValue(
+      account({ user: userSelf({ has_password: false }) }),
+    );
     el = open('?tab=sign-in');
     await vi.waitFor(() => expect(body(el).textContent).toContain('Passkeys'));
     expect(q(el, 'password-change-form')).toBeNull();

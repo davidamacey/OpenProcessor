@@ -5,6 +5,7 @@
    * goes through the step-up dialog.
    */
   import { untrack } from 'svelte';
+  import UsageMeter from '$components/account/UsageMeter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Section from '$components/ui/Section.svelte';
   import { patchAccount, type AccountView } from '$lib/api_account';
@@ -17,13 +18,13 @@
   }
   let { account, onsaved }: Props = $props();
 
-  let name = $state(untrack(() => account.display_name));
-  let email = $state(untrack(() => account.email ?? ''));
+  let name = $state(untrack(() => account.user.display_name));
+  let email = $state(untrack(() => account.user.email ?? ''));
   let busy = $state(false);
 
   const changed = $derived(
-    name.trim() !== account.display_name ||
-      (account.email_editable && email.trim() !== (account.email ?? '')),
+    name.trim() !== account.user.display_name ||
+      (account.email_editable && email.trim() !== (account.user.email ?? '')),
   );
 
   async function save(e: SubmitEvent): Promise<void> {
@@ -70,11 +71,13 @@
     </div>
     <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-body">
       <dt class="text-fg-2">Role</dt>
-      <dd class="text-fg-1" data-testid="profile-role">{account.role_label}</dd>
+      <dd class="text-fg-1" data-testid="profile-role">{account.user.role_label}</dd>
       <dt class="text-fg-2">Last signed in</dt>
       <dd class="text-fg-1">{formatInstant(account.last_sign_in_at)}</dd>
       <dt class="text-fg-2">Account made</dt>
       <dd class="text-fg-1">{formatInstant(account.created_at)}</dd>
+      <dt class="text-fg-2">Space</dt>
+      <dd><UsageMeter /></dd>
     </dl>
     <Button
       type="submit"

@@ -2,7 +2,15 @@ import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
-import { account, never, q, reauthRequired, refusal, typeInto } from './testSupport';
+import {
+  account,
+  userSelf,
+  never,
+  q,
+  reauthRequired,
+  refusal,
+  typeInto,
+} from './testSupport';
 
 const api = vi.hoisted(() => ({
   getAccount: vi.fn(),
@@ -36,7 +44,7 @@ describe('LockedFolderTab and PinDialog', () => {
     expect(q(el, 'pin-status')!.textContent).toBe('No PIN is set yet.');
     expect(q(el, 'pin-open')!.textContent!.trim()).toBe('Set a PIN');
     el = mountUi(LockedFolderTab, {
-      account: account({ pin_set: true }),
+      account: account({ user: userSelf({ has_pin: true }) }),
       onsaved: vi.fn(),
     });
     expect(q(el, 'pin-open')!.textContent!.trim()).toBe('Change PIN');
@@ -69,7 +77,7 @@ describe('LockedFolderTab and PinDialog', () => {
 
   it('saves after a fresh proof, then reads the account again', async () => {
     api.setPin.mockRejectedValueOnce(reauthRequired()).mockResolvedValue(undefined);
-    api.getAccount.mockResolvedValue(account({ pin_set: true }));
+    api.getAccount.mockResolvedValue(account({ user: userSelf({ has_pin: true }) }));
     const { onsaved } = open();
     typeInto(document.body, 'pin-input', '123456');
     typeInto(document.body, 'pin-again', '123456');
@@ -78,7 +86,9 @@ describe('LockedFolderTab and PinDialog', () => {
     await vi.waitFor(() => expect(stepUp.open).toBe(true));
     stepUp.done();
     await vi.waitFor(() =>
-      expect(onsaved).toHaveBeenCalledWith(account({ pin_set: true })),
+      expect(onsaved).toHaveBeenCalledWith(
+        account({ user: userSelf({ has_pin: true }) }),
+      ),
     );
     expect(api.setPin).toHaveBeenCalledTimes(2);
     expect(api.setPin).toHaveBeenLastCalledWith({ pin: '123456' });
@@ -106,14 +116,14 @@ describe('LockedFolderTab and PinDialog', () => {
 
 describe('ActivityTab', () => {
   const row = (over = {}) => ({
-    id: 'e1',
+    event_id: 'e1',
     at: '2026-12-01T08:00:00Z',
     kind_label: 'Signed in',
     outcome: 'ok',
     outcome_label: 'Done',
-    sentence: 'You signed in with a password.',
-    ip: '192.168.1.20',
-    device_label: 'Firefox on Linux',
+    summary: 'You signed in with a password.',
+    address: '192.168.1.20',
+    device: 'Firefox on Linux',
     ...over,
   });
 
@@ -122,7 +132,7 @@ describe('ActivityTab', () => {
     expect(
       mountUi(ActivityTab).querySelector('[role="status"][aria-label="Loading"]'),
     ).not.toBeNull();
-    api.listActivity.mockResolvedValue({ items: [], next_cursor: null });
+    api.listActivity.mockResolvedValue({ events: [], next_cursor: null });
     const empty = mountUi(ActivityTab);
     await vi.waitFor(() => expect(q(empty, 'empty-state')).not.toBeNull());
     api.listActivity.mockRejectedValue(new Error('no'));
@@ -133,19 +143,19 @@ describe('ActivityTab', () => {
   it('shows the served sentence and outcome of each row, and pages with Load more', async () => {
     api.listActivity
       .mockResolvedValueOnce({
-        items: [
+        events: [
           row(),
           row({
-            id: 'e2',
+            event_id: 'e2',
             outcome: 'refused',
             outcome_label: 'Refused',
-            sentence: 'A sign-in was refused.',
+            summary: 'A sign-in was refused.',
           }),
         ],
         next_cursor: 'c2',
       })
       .mockResolvedValueOnce({
-        items: [row({ id: 'e3', sentence: 'You changed your password.' })],
+        events: [row({ event_id: 'e3', summary: 'You changed your password.' })],
         next_cursor: null,
       });
     const el = mountUi(ActivityTab);

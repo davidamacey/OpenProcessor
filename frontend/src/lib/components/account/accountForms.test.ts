@@ -2,9 +2,10 @@ import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
-import { account, q, refusal, reauthRequired, typeInto } from './testSupport';
+import { account, q, refusal, reauthRequired, typeInto, userSelf } from './testSupport';
 
 const api = vi.hoisted(() => ({
+  getUsage: vi.fn(),
   patchAccount: vi.fn(),
   changePassword: vi.fn(),
 }));
@@ -31,9 +32,11 @@ describe('ProfileTab', () => {
   });
 
   it('saves the name and the email; a changed email asks for a fresh proof first', async () => {
-    api.patchAccount
-      .mockRejectedValueOnce(reauthRequired())
-      .mockResolvedValue(account({ display_name: 'Sam O', email: 'sam.o@example.test' }));
+    api.patchAccount.mockRejectedValueOnce(reauthRequired()).mockResolvedValue(
+      account({
+        user: userSelf({ display_name: 'Sam O', email: 'sam.o@example.test' }),
+      }),
+    );
     const onsaved = vi.fn();
     const el = mountUi(ProfileTab, { account: account(), onsaved });
     typeInto(el, 'profile-name', 'Sam O');
@@ -102,6 +105,7 @@ describe('PasswordChangeForm', () => {
       .mockRejectedValueOnce(reauthRequired())
       .mockResolvedValue(undefined);
     const el = mountUi(PasswordChangeForm, { hint: 'h' });
+    typeInto(el, 'current-password', 'the old pass phrase');
     typeInto(el, 'new-password', 'a brand new long pass phrase');
     flushSync();
     q(el, 'password-change-submit')!.click();
@@ -109,6 +113,7 @@ describe('PasswordChangeForm', () => {
     stepUp.done();
     await vi.waitFor(() => expect(api.changePassword).toHaveBeenCalledTimes(2));
     expect(api.changePassword).toHaveBeenLastCalledWith({
+      current_password: 'the old pass phrase',
       new_password: 'a brand new long pass phrase',
     });
     await vi.waitFor(() =>
@@ -121,6 +126,7 @@ describe('PasswordChangeForm', () => {
       refusal(422, 'password_common', 'That password is too common.'),
     );
     const el = mountUi(PasswordChangeForm, { hint: 'h' });
+    typeInto(el, 'current-password', 'the old pass phrase');
     typeInto(el, 'new-password', 'password');
     flushSync();
     q(el, 'password-change-submit')!.click();

@@ -120,7 +120,7 @@
           class="w-full justify-center touch:min-h-11"
           loading={busy}
           disabled={!can}
-          disabledReason={can ? undefined : (o.reason ?? o.failure_message)}
+          disabledReason={can ? undefined : (o.reason ?? o.failure_message ?? undefined)}
           onclick={() => void withPasskey(o)}
           data-testid="signin-passkey"
         >
@@ -148,7 +148,7 @@
           <Button
             class="w-full justify-center touch:min-h-11"
             disabled
-            disabledReason={o.reason ?? o.failure_message}
+            disabledReason={o.reason ?? o.failure_message ?? undefined}
             data-testid="signin-oidc"
           >
             {o.label}
