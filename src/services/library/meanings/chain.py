@@ -6,6 +6,7 @@ encoder switch. So a photo that arrived by day waited for the night. A build now
 library's photo run ends (:func:`start_after_run`) and a photo waits on the ledger, so the work is
 incremental: the build takes only the photos the ledger has not closed.
 
+A photo that arrives while a build runs is taken by that build (:func:`build.drain` reads the list again).
 The job kind's exclusive group ``library_meanings`` collapses a burst of run ends into one build: a
 start while one is queued or running answers ``job_busy``, which is not an error. The idempotency key is
 the run's job id, so a redelivered run starts one. A library with meanings off, or a workspace project,
