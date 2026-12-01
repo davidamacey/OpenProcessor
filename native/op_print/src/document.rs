@@ -5,6 +5,7 @@
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::report::{ErrorCode, PrintError};
 
@@ -32,6 +33,10 @@ pub struct RenderDocument {
     pub output_intent: Option<String>,
     /// The document title (Info `Title`, XMP `dc:title`).
     pub title: String,
+    /// The public id of the print document as a hyphenated UUID: the PDF's `DocumentID`, so a re-export after
+    /// an edit keeps it while the `InstanceID` changes. Without it the id is derived from the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
     /// Creation time, `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: String,
     /// The pages, in order.
@@ -346,6 +351,23 @@ impl RenderDocument {
         Ok(document)
     }
 
+    /// The `document_id` as a UUID, `None` when the document has none.
+    ///
+    /// # Errors
+    /// `bad_document` when it is not a hyphenated UUID.
+    pub fn document_uuid(&self) -> Result<Option<Uuid>, PrintError> {
+        let Some(id) = &self.document_id else {
+            return Ok(None);
+        };
+        let parsed = (id.len() == 36).then(|| Uuid::parse_str(id).ok()).flatten();
+        parsed.map(Some).ok_or_else(|| {
+            PrintError::new(
+                ErrorCode::BadDocument,
+                "document_id is not a hyphenated UUID",
+            )
+        })
+    }
+
     /// The standard of the document.
     ///
     /// # Errors
@@ -366,6 +388,7 @@ impl RenderDocument {
             ));
         }
         self.standard()?;
+        self.document_uuid()?;
         if self.title.trim().is_empty() {
             return Err(PrintError::new(
                 ErrorCode::BadDocument,
