@@ -263,3 +263,106 @@ the header is the rule for non-HTML resources and works for any crawler that fet
 Google Search and is left out); `Referrer-Policy: no-referrer` on the page only. Spike S3 (section 9, owed): `nginx -t`
 on the image with the real config, then a header dump of `/s/abc`, `/s/l/<uuid>`, the API prefix `/s/` JSON answer with a
 404, and `/` (unchanged), each field expected once.
+
+---
+
+# 5. Caddy and Tailscale
+
+Pages read (2026-12-01): Caddy [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) (the
+page names features of the 2.11 line), [automatic HTTPS](https://caddyserver.com/docs/automatic-https),
+[tls](https://caddyserver.com/docs/caddyfile/directives/tls), [global options](https://caddyserver.com/docs/caddyfile/options),
+[release v2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9) (5 November; the page shows no year; the
+image `caddy:2.11.9` exists); Immich's [reverse proxy guide](https://docs.immich.app/administration/reverse-proxy)
+(`immich.app/docs/...` redirects to it; the page shows no version, the latest Immich release on the day is v3.4.2 of
+2026-11-18); Tailscale [Serve command reference](https://tailscale.com/docs/reference/tailscale-cli/serve), [Serve overview](https://tailscale.com/docs/features/tailscale-serve),
+[Enable HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates), [Funnel](https://tailscale.com/docs/features/tailscale-funnel), and the
+source of Serve's proxy (`ipn/ipnlocal/serve.go` on the main branch, function `addProxyForwardedHeaders`; the latest
+Tailscale release on the day is v1.104.7 of 2026-11-12); Apple's [trust a manually installed certificate profile](https://support.apple.com/en-us/102390);
+Android Developers, [network security configuration](https://developer.android.com/privacy-and-security/security-config).
+
+**What Immich's guide names, and what Caddy needs of it.** The Caddy example is three lines: a site address and
+`reverse_proxy http://<host>:2283`. The nginx example sets `client_max_body_size 50000M`, `proxy_request_buffering off`,
+`client_body_buffer_size 1024k`, `Host`, `X-Real-IP`, `X-Forwarded-For $proxy_add_x_forwarded_for`, `X-Forwarded-Proto`,
+HTTP/1.1 with `Upgrade` and `Connection` for websockets, and `proxy_read_timeout`, `proxy_send_timeout` and `send_timeout` of
+600 s. Caddy's `reverse_proxy` needs none of them written: the `http` transport has `dial_timeout` 3 s and no default for
+`response_header_timeout`, `read_timeout` or `write_timeout`; the global `servers` `timeouts` default to no limit for
+`read_body` and `write` (1 minute for `read_header`, 5 minutes idle); Caddy "will ignore" incoming `X-Forwarded-*` values and
+set `X-Forwarded-For`, `-Proto` and `-Host` itself unless the sender is in `trusted_proxies`. The guide therefore gives
+Cropwright's one-line proxy and states the three things not to add: no body limit, no timeout, no header copying. Cropwright's
+own nginx already carries the 256 MiB and 2 GiB upload limits and its 600 s and 3600 s read timeouts
+(`frontend/nginx.conf`). For the event stream (server-sent events) Caddy's documented switch is `flush_interval -1`
+("flushes after every write"); whether it is needed for `text/event-stream` was not on the page: the spike checks it with
+`curl -N`.
+
+**`tls internal` for a LAN name.** A LAN name such as `photos.internal` (`.internal` is reserved for private use) cannot get a publicly trusted certificate (the
+automatic HTTPS page lists `.local`, `.internal`, `localhost`, IP addresses and the home-network name of RFC 8375 as not publicly certifiable),
+so Caddy signs with its own local authority: "uses it to sign certificates", root under `pki/authorities/local` in its data
+directory; the root lives 3600 days, the intermediate 7 days, a leaf 12 hours by default (renewed automatically; the page
+advises against changing it). Caddy tries to install the root into the system trust stores of the machine it runs on
+(`skip_install_trust` turns that off; it fails when Caddy runs unprivileged or in a container, and then `caddy trust` or
+copying the file out is the way). A phone has to be given the root by hand:
+
+| Device | Steps (pages read) |
+|---|---|
+| iPhone, iPad | send `root.crt` to the device (AirDrop, mail, a local download), open it, install the profile, then Settings > General > About > Certificate Trust Settings > switch the root on ("Enable full trust for root certificates"; Apple 102390, which covers the trust switch; the page does not describe the install step) |
+| Android | install the file as a CA certificate in the Security settings (Google's Pixel page documents the entry "Wi-Fi certificate"; the CA certificate entry beside it is not on the page read). The browser then trusts it; apps that target Android 7.0 (API 24) or later trust only system CAs unless they opt in (Android Developers: "apps targeting Android 6.0 (API level 23) and lower also trust the user-added CA store by default") |
+| a computer | where Caddy runs: automatic; elsewhere: import `root.crt` into the system or browser store (`caddy trust` on that machine) |
+
+A LAN-name link works for people on the home network only. The root's private key stays on the server; anyone who installs
+the root trusts every certificate Caddy's authority signs, which is why the guide says to install it on family devices
+only.
+
+**Tailscale Serve to Cropwright.** `tailscale serve [flags] <target>`; the target may be a port, and the documented example is
+`tailscale serve localhost:3000`; "only `http://127.0.0.1` is supported for proxies"; `--bg` runs it in the background
+and Serve resumes after a reboot; `tailscale serve status` and `tailscale serve reset` show and remove it; forwarding a port
+needs no root. HTTPS needs MagicDNS and "Enable HTTPS" in the admin console, the name is `<machine>.<tailnet>.ts.net`, and
+**machine names go into public Certificate Transparency logs** (Tailscale: do not enable HTTPS if a machine name is
+sensitive; a machine can be renamed first). Serve is tailnet-only; Funnel (`tailscale funnel <target>`) makes it public,
+needs the funnel node attribute in the policy file, listens on 443, 8443 or 10000 only, uses `*.ts.net` names, is "subject to
+non-configurable bandwidth limits" and needs no Tailscale on the visitor's side. So: Serve gives family on the tailnet a
+real certificate with nothing to install; a link for a grandparent works only through Funnel, or through a public name
+and Caddy's ACME certificate (ports 80 and 443 forwarded; public DNS), which this note does not test.
+The Serve proxy's source sets `X-Forwarded-Host` to the request's host, `X-Forwarded-Proto: https` when the request came over
+TLS, and `X-Forwarded-For` to the tailnet address of the source with `Header.Set`, which replaces a value the client sent.
+It also strips and refills `Tailscale-User-Login`, `Tailscale-User-Name` and `Tailscale-User-Profile-Pic`; Cropwright
+ignores them and must keep ignoring them (no code may read an identity from a proxy header: the identity is the session).
+
+**Decision.** The remote-access guide (L-EX, L-CLI) offers three setups, one proxy each, and says "not two": (a) LAN,
+Caddy with `tls internal` on the same host as the stack, root installed on family devices; (b) tailnet, `tailscale serve
+--bg <port>` (the exact flag form is confirmed by `tailscale serve --help` at the guide's writing, not by the page
+read), OP\_PUBLIC\_URL set to the `ts.net` name; (c) public, Funnel or a public name with Caddy's ACME. In all three
+Cropwright's port stays bound to loopback and the proxy is on the host (chapter 13 refuses plain `http` beyond loopback).
+Chapter 15 never trusts a proxy header for identity, and OP\_PUBLIC\_URL (not the request) decides every link and
+cookie `Secure` expectation (section 7, finding 8).
+
+**Spike S1 (written, not run: Docker is outside this lane; owed to the stage 1 wave, section 9).**
+
+```bash
+S=$PWD/.claude/tmp/rn15-spike; mkdir -p "$S"   # run from the repository root
+cat > "$S/echo.conf" <<'CONF'
+server { listen 8080; default_type text/plain;
+  location / { return 200 "xff=$http_x_forwarded_for|proto=$http_x_forwarded_proto|host=$http_host|peer=$remote_addr\n"; } }
+CONF
+cat > "$S/Caddyfile" <<'CONF'
+{ skip_install_trust }
+https://photos.internal:8443 {
+    tls internal
+    reverse_proxy rn15-echo:8080
+}
+CONF
+docker network create rn15-spike
+docker run -d --rm --name rn15-echo --network rn15-spike -v "$S/echo.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:1.31.7-alpine3.24
+docker run -d --rm --name rn15-caddy --network rn15-spike -p 127.0.0.1:18443:8443 \
+  -v "$S/Caddyfile:/etc/caddy/Caddyfile:ro" -v rn15-caddy-data:/data caddy:2.11.9
+docker cp rn15-caddy:/data/caddy/pki/authorities/local/root.crt "$S/root.crt"
+R="--resolve photos.internal:18443:127.0.0.1"
+curl -sS $R -k    https://photos.internal:18443/ -H 'X-Forwarded-For: 6.6.6.6'            # 1: -k answers
+curl -sS $R --cacert "$S/root.crt" https://photos.internal:18443/                          # 2: the root verifies it
+curl -sS $R       https://photos.internal:18443/ ; echo "exit=$?"                          # 3: no root: must fail (60)
+openssl s_client -connect 127.0.0.1:18443 -servername photos.internal </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates
+docker rm -f rn15-caddy rn15-echo; docker network rm rn15-spike; docker volume rm rn15-caddy-data; rm -rf "$S"
+```
+
+Pass rule: command 1 and 2 answer 200 with `xff=` holding the address Caddy saw (the docker gateway) and **not** `6.6.6.6`,
+`proto=https`, `host=photos.internal:18443`; command 3 fails with a certificate verification error (exit 60); the issuer
+reads "Caddy Local Authority". The coordinator pastes the output under "Spike results" in section 9.
