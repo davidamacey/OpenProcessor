@@ -321,3 +321,14 @@ def test_rs1_the_running_work_outside_the_backup_group_reads_the_live_index(plan
     plan = explain_sql(conn, runs_repo.RS1_LIVE_WORK_SQL.text, {'cap': runs_repo.LIVE_WORK_CAP})
     assert 'ix_jobs_live' in plan, plan
     assert 'Seq Scan on jobs' not in plan, plan
+
+
+def test_rs2_a_restores_later_detail_finds_its_row_by_the_unique_run_id(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.ADD_RESTORE_DETAIL_SQL.text,
+        {'run_id': _first_run_id(conn), 'detail': '{}'},
+    )
+    assert _uses_unique_run_id(plan), plan
+    assert 'Seq Scan on backup_runs' not in plan, plan

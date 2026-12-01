@@ -742,6 +742,21 @@ def finish_restore(session: Session, run_id: uuid.UUID, detail: Mapping[str, Any
     return rows.first() is not None
 
 
+ADD_RESTORE_DETAIL_SQL: Final = text(
+    "UPDATE backup_runs SET detail = coalesce(detail, '{}'::jsonb) || :detail WHERE run_id = :run_id "
+    "AND kind IN ('restore', 'restore_undo') RETURNING run_key"
+).bindparams(bindparam('detail', type_=JSONB))
+"""RS2: what a restore's later steps add to its row (the files put back), ``uq_backup_runs_run_id``."""
+
+
+async def add_restore_detail(
+    session: AsyncSession, run_id: uuid.UUID, detail: Mapping[str, Any]
+) -> bool:
+    """Merge ``detail`` into the restore's row; false when the database holds no such row."""
+    rows = await session.execute(ADD_RESTORE_DETAIL_SQL, {'run_id': run_id, 'detail': dict(detail)})
+    return rows.first() is not None
+
+
 # --- the restore's prepare: the point, and what the restore database takes over from the live one ---------------
 
 POINT_SQL: Final = text(

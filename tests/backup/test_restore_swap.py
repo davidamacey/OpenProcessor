@@ -534,3 +534,15 @@ def test_the_superuser_ends_the_application_roles_sessions(
     cluster, _first, _second = scratch_databases
     with psycopg.connect(pg_env.conninfo('app')):
         assert cluster.terminate_sessions(pg_env.settings.name) == 0
+
+
+def test_the_executor_is_a_routed_task_with_no_job_kind_on_purpose() -> None:
+    from src.config.job_kinds import KIND_BY_TASK
+    from src.config.queue import TaskQueues
+    from src.config.task_routes import NON_JOB_TASKS, ROUTES
+
+    assert ROUTES[swap.SWAP_TASK] == TaskQueues.BACKUP
+    assert swap.SWAP_TASK in NON_JOB_TASKS
+    for name in NON_JOB_TASKS:
+        assert name in ROUTES, name
+        assert name not in KIND_BY_TASK, name

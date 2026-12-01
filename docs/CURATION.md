@@ -2292,4 +2292,9 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   checked against the point's manifest), the backup places of today are copied into it, and the switch of databases is
   handed to the restore executor. A dump made by a newer build is `schema_too_new`; too little room on the database
   disk is `not_enough_space`; any failure removes the copy and leaves the app as it was.
+  After the switch the executor, still read-only, puts back the files the restored library names and this server
+  lacks: every uploaded original it names is asked of the store, and the missing ones, the state folders and the
+  folders of the live promoted models come back from the restore point's file copies, newest first, never overwriting
+  a file that is there. An original in no copy (a bucket store, a place that does not copy photos) is counted and
+  named in the restore's row. Then the app opens again and every library gets a health report.
 

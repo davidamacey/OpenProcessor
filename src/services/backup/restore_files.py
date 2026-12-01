@@ -1,0 +1,184 @@
+"""Step 9 of the restore: put back the files the restored library names and this server lacks.
+
+Chapter 11, ``INTERFACE.md`` section 6 ("Restore", step 9) and card L-RS step 4. The database now carries the
+restore point's library; its files must match it, and nothing already on disk is touched:
+
+- **Uploaded originals.** Every original the restored database names is asked of the store through the front
+  (``originals_present``, local folder or bucket alike: :func:`verify.originals_presence`). For a local store, the
+  missing ones are restored from the point's file snapshots in place.
+- **State files and promoted models.** The state folders a run copies (``projects/``, ``training_runs/``) and the
+  folder of every live promotion are restored the same way: a file already there is kept, a missing one comes back.
+  The database names these through many tables (dataset imports, workspace uploads, training runs by their artifact
+  prefix) and the run copied them as whole folders, so they are put back as folders.
+
+Every restore is ``restic restore --overwrite never --include-file <list>`` with the target ``/`` (the snapshots
+hold absolute paths), reading the point's file snapshots newest first, so each path comes from the newest one that
+holds it (restic, "Restoring from a snapshot"). An original still missing afterwards is in no snapshot of the run
+(a bucket store, a target that does not copy originals, or a photo erased while the run read the files): it is
+listed in the restore's row, and the health report finds it too.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from src.clients.storage.scratch import ScratchFolder
+from src.config.database import DatabaseSettings
+from src.core.logging import get_logger
+from src.db.engine import run_with_engine
+from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+from src.db.session import async_session_factory, deployment_tx
+from src.services.backup import dump_restore, sources, targets, verify
+from src.services.training import model_registry
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.clients.restic import ResticClient
+    from src.domain.maintenance import RestoreJournal
+
+logger = get_logger(__name__)
+
+ROOT: Final = Path('/')
+"""The restore target: the snapshots hold absolute paths, so restoring under ``/`` puts each file where it was."""
+SNAPSHOTS_TIMEOUT_S: Final = 600.0
+FILES_TIMEOUT_S: Final = 8 * 3600.0
+"""The run's own bound for a file pass (``services/backup/runs.py``)."""
+LISTED_AT_MOST: Final = 1000
+"""The most missing originals named in the restore's row; the count is always exact."""
+APPLICATION: Final = 'op-restore-files'
+_REASON = 'restore: the files the restored library names'
+
+
+class RestoreFilesError(RuntimeError):
+    """The restored database does not hold what step 9 reads (the target, the restore's row or its point)."""
+
+
+@dataclass(frozen=True)
+class FilesWanted:
+    """What step 9 restores, and the originals the store lacked before it."""
+
+    paths: tuple[str, ...]
+    missing_keys: tuple[str, ...]
+    store_dir: Path | None
+    """The local store folder; ``None`` for a bucket store, whose originals a restore cannot write."""
+
+
+def wanted(
+    missing_keys: Sequence[str],
+    store_dir: Path | None,
+    folders: Sequence[Path],
+) -> FilesWanted:
+    """The paths to restore: the missing originals of a local store, then the folders (state and models)."""
+    originals = (
+        [] if store_dir is None else [str(verify.store_path(store_dir, k)) for k in missing_keys]
+    )
+    return FilesWanted(
+        paths=(*originals, *(str(f) for f in folders)),
+        missing_keys=tuple(missing_keys),
+        store_dir=store_dir,
+    )
+
+
+def still_missing(missing_keys: Sequence[str], store_dir: Path | None) -> list[str]:
+    """The originals that are still not in a local store after the restore (all of them for a bucket store)."""
+    if store_dir is None:
+        return list(missing_keys)
+    return [k for k in missing_keys if not verify.store_path(store_dir, k).is_file()]
+
+
+def newest_first(client: ResticClient, point_run_id: str) -> list[str]:
+    """The file snapshots of the point's run, newest first (the repository is the truth of what it holds)."""
+    found = client.snapshots(
+        timeout_s=SNAPSHOTS_TIMEOUT_S, tags=['op', f'run:{point_run_id}', 'files']
+    )
+    return [s.id for s in sorted(found, key=lambda s: s.time, reverse=True)]
+
+
+def put_back(
+    client: ResticClient, snapshots: Sequence[str], want: FilesWanted, scratch: Path
+) -> list[str]:
+    """Restore ``want`` from ``snapshots`` in place; the originals still missing afterwards.
+
+    Raises:
+        ValueError: a path holds a character restic reads as a pattern.
+        ResticError: a restore failed (the executor tries the step again).
+    """
+    if want.paths and snapshots:
+        verify.restore_paths(
+            client,
+            snapshots,
+            want.paths,
+            target=ROOT,
+            list_file=scratch / 'restore.list',
+            timeout_s=FILES_TIMEOUT_S,
+        )
+    return still_missing(want.missing_keys, want.store_dir)
+
+
+def _local_store() -> Path | None:
+    env = sources.source_env((), {})
+    return None if env.bucket else env.store_dir
+
+
+def _folders(promoted: Sequence[str]) -> list[Path]:
+    env = sources.source_env(promoted, {})
+    return [
+        *(env.state_dir / name for name in sources.STATE_FOLDERS),
+        *(env.models_dir / name for name in promoted),
+    ]
+
+
+async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient]:
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        target = await targets_repo.get_by_id(session, uuid.UUID(journal.target_id))
+        row = (
+            None
+            if target is None
+            else await runs_repo.run_by_id(session, target.target_key, uuid.UUID(journal.run_id))
+        )
+    point = (row.detail or {}).get('point') if row is not None else None
+    if target is None or not point:
+        raise RestoreFilesError(
+            f'the restored database holds no restore {journal.run_id} to finish'
+        )
+    return str(point), targets.restic_client_for(target)
+
+
+async def _restore_files(journal: RestoreJournal) -> None:
+    point, client = await _point_and_client(journal)
+    settings = DatabaseSettings.from_env()
+    presence = await verify.originals_presence(
+        dump_restore.Server(settings, bootstrap_roles=False), settings.name
+    )
+    promoted = [m.promotion.triton_model_name for m in await model_registry.all_live()]
+    want = wanted(presence.missing, _local_store(), _folders(promoted))
+    with ScratchFolder(f'restore-files-{journal.run_id}') as scratch:
+        snapshots = await asyncio.to_thread(newest_first, client, point)
+        lost = await asyncio.to_thread(put_back, client, snapshots, want, scratch.path)
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        await runs_repo.add_restore_detail(
+            session,
+            uuid.UUID(journal.run_id),
+            {
+                'originals_put_back': len(want.missing_keys) - len(lost),
+                'originals_not_in_copy': len(lost),
+                'originals_not_in_copy_keys': lost[:LISTED_AT_MOST],
+            },
+        )
+    logger.info(
+        'restore_files_put_back',
+        run_id=journal.run_id,
+        missing=len(want.missing_keys),
+        not_in_copy=len(lost),
+    )
+
+
+def restore_files(journal: RestoreJournal) -> None:
+    """Step 9: put back the originals, state files and promoted models the restored library names and lacks."""
+    asyncio.run(run_with_engine(_restore_files(journal), APPLICATION, one_shot=True))

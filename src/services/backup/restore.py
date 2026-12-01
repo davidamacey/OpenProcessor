@@ -78,7 +78,6 @@ logger = get_logger(__name__)
 
 JOB_KIND: Final = 'backup_restore'
 JOB_LABEL: Final = 'Restore'
-SWAP_TASK: Final = 'op.backup.swap'
 PG_VOLUME: Final = Path('/pgdata')
 """The worker's read-only view of the PostgreSQL volume (an empty folder of it): only its free space is read."""
 CRITICAL_SHARE: Final = 0.05
@@ -366,7 +365,7 @@ class _LiveDeps:
 
     @staticmethod
     def send_swap(run_id: str) -> None:
-        task_queue.enqueue(SWAP_TASK, job_id=run_id)
+        task_queue.enqueue(swap.SWAP_TASK, job_id=run_id)
 
     def deps(self) -> PrepareDeps:
         return PrepareDeps(

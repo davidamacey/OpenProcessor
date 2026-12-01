@@ -47,7 +47,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.clients.restic import ResticError
-from src.config.advisory_locks import RESTORE_SWAP
+from src.config.advisory_locks import LIBRARY_HEALTH_NIGHTLY, RESTORE_SWAP
 from src.config.database import CONNECT_TIMEOUT_S, DatabaseSettings
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
@@ -57,9 +57,17 @@ from src.db.repos import backup_runs as runs_repo, backup_targets as targets_rep
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy
 from src.domain.maintenance import REASON_RESTORE, REASON_RESTORE_STOPPED, STEPS_TOTAL
-from src.services.backup import maintenance_writer as writer, post_restore, reconcile, targets
+from src.services.backup import (
+    maintenance_writer as writer,
+    post_restore,
+    reconcile,
+    restore_files,
+    targets,
+)
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.jobs.service import cancel_job, pause_job
+from src.services.library.health_report import JOB_KIND as HEALTH_KIND
+from src.services.periodic.runner import TickProject, for_each_project, start_job_or_busy
 from src.utils import maintenance_state
 from src.utils.timeutil import now_iso
 
@@ -101,6 +109,7 @@ ERROR_CHARS: Final = 500
 REQUESTER: Final = 'restore'
 RESTORE_KIND: Final = 'restore'
 APPLICATION: Final = 'op-restore-swap'
+SWAP_TASK: Final = 'op.backup.swap'
 MAINTENANCE_DATABASE: Final = 'postgres'
 _REASON = 'restore: the swap stops work and records itself in every library'
 
@@ -507,12 +516,22 @@ def settler(settings: DatabaseSettings) -> Callable[[RestoreJournal, post_restor
     return settle
 
 
-def swap_deps(
-    settings: DatabaseSettings,
-    *,
-    restore_files: Callable[[RestoreJournal], None],
-    start_health: Callable[[RestoreJournal], None],
-) -> SwapDeps:
+async def _start_health(journal: RestoreJournal) -> None:
+    key = f'{HEALTH_KIND}:restore:{journal.run_id}'
+
+    async def one(project: TickProject) -> None:
+        if project.record.kind == 'library':
+            await start_job_or_busy(project.id, HEALTH_KIND, key)
+
+    await for_each_project(LIBRARY_HEALTH_NIGHTLY, one, task=SWAP_TASK)
+
+
+def start_health(journal: RestoreJournal) -> None:
+    """Step 11: one health report per library, keyed by the restore (a second executor starts none again)."""
+    asyncio.run(run_with_engine(_start_health(journal), APPLICATION, one_shot=True))
+
+
+def swap_deps(settings: DatabaseSettings) -> SwapDeps:
     """The executor's real collaborators: the cluster through the ``postgres`` database as the superuser."""
     return SwapDeps(
         live=settings.name,
@@ -520,7 +539,7 @@ def swap_deps(
         stop_work=stop_work,
         settle=settler(settings),
         reconcile=reconcile_target,
-        restore_files=restore_files,
+        restore_files=restore_files.restore_files,
         start_health=start_health,
         record_rollback=record_rollback,
     )

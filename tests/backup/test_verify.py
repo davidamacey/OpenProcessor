@@ -481,7 +481,7 @@ async def test_a_bucket_stores_originals_are_asked_of_the_store_not_hashed(
             sampled=3, matched=2, missing=('store/projects/3/originals/aa/' + 'a' * 64,)
         )
 
-    monkeypatch.setattr(verify, '_bucket_presence', present)
+    monkeypatch.setattr(verify, 'originals_presence', present)
     result = await verify.restore_test(_subject(tmp_path, bucket=True), NOW)
     assert not result.passed
     assert 'not in the copy' in result.message

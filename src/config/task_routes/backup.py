@@ -10,6 +10,10 @@ ROUTES: dict[str, str] = {
     'op.backup.prune': TaskQueues.BACKUP,
     'op.backup.verify': TaskQueues.BACKUP,
     'op.backup.restore': TaskQueues.BACKUP,
-    # The restore's executor: a plain task with no job row (INTERFACE fact 6), sent by the prepare.
     'op.backup.swap': TaskQueues.BACKUP,
 }
+
+NON_JOB_TASKS: frozenset[str] = frozenset({'op.backup.swap'})
+"""Routed to a job queue but run with no ``jobs`` row: the restore's executor, sent by the prepare and the stall
+tick. A job row lives in the database the executor renames away, so its lease could not be kept (INTERFACE
+section 6, "Restore"); the maintenance journal is its state instead."""

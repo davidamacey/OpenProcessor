@@ -250,7 +250,6 @@ _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 ro
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
 _.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
-_.swap_deps  # src/services/backup/swap.py: the restore executor's real collaborators: first caller the task op.backup.swap of lane L-RS (chapter 11), step 4 after its checkpoint; entry removed by it
 _.drop_database  # src/db/repos/backup_databases.py: drops a scratch database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
 _.list_databases  # src/db/repos/backup_databases.py: scratch databases a killed verify left: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
 _.originals_after  # src/db/repos/backup_databases.py: pages the originals' keys of the copy: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
