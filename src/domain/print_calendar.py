@@ -34,7 +34,13 @@ from src.domain.print_geometry import (
     page_frame,
     round_box,
 )
-from src.domain.print_layout import LayoutWarning, Template, _PageBuilder, _shorten, load_templates
+from src.domain.print_layout import (
+    LayoutWarning,
+    PageBuilder,
+    Template,
+    load_templates,
+    shorten_text,
+)
 from src.domain.print_words import calendar_period_words
 
 
@@ -139,7 +145,7 @@ def generated_text(
     its box and size unless given, and ``text`` is shortened to it."""
     width = box[2] - box[0]
     limit = chars_that_fit(width, size_pt) if max_chars is None else max_chars
-    shown, _cut = _shorten(text, limit)
+    shown, _cut = shorten_text(text, limit)
     return TextBox(
         text_id=text_id,
         role=role,
@@ -169,7 +175,7 @@ def mark_day(mark: CalendarMark, year: int, month: int) -> int | None:
 class _MonthGrid:
     """The cells of one month page: where each lies and what fits in it."""
 
-    def __init__(self, builder: _PageBuilder, title_box: Box) -> None:
+    def __init__(self, builder: PageBuilder, title_box: Box) -> None:
         frame = builder.frame
         scale = builder.scale
         safe = frame.safe_box
@@ -316,7 +322,7 @@ def _month_page(
     photo: BookPhoto | None,
     marks: Sequence[CalendarMark],
 ) -> tuple[Page, list[LayoutWarning]]:
-    builder = _PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
+    builder = PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
     warnings: list[LayoutWarning] = []
     if photo is None:
         warnings.append(LayoutWarning('month_without_photo', page_id))
@@ -341,7 +347,7 @@ def _cover_page(
     period: str,
     photo: BookPhoto | None,
 ) -> tuple[Page, list[LayoutWarning]]:
-    builder = _PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
+    builder = PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
     if photo is not None:
         builder.add_photo(0, photo)
     words = {'title': title, 'subtitle': period}

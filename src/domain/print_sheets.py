@@ -38,10 +38,10 @@ from src.domain.print_geometry import (
 )
 from src.domain.print_layout import (
     LayoutWarning,
+    PageBuilder,
     Placed,
     Template,
     TemplateSlot,
-    _PageBuilder,
     load_templates,
     resolution_of,
 )
@@ -107,7 +107,7 @@ def layout_prints(
                 )
             )
             template = dataclasses.replace(base, slots=(slot,))
-            builder = _PageBuilder(
+            builder = PageBuilder(
                 f'page-{len(pages) + 1:04d}',
                 template,
                 PageFrame(width, height, 0.0, 0.0, 0.0, 'single'),
@@ -301,7 +301,7 @@ def layout_collage(
         )
         for b in boxes
     )
-    builder = _PageBuilder('page-0001', dataclasses.replace(base, slots=slots), frame)
+    builder = PageBuilder('page-0001', dataclasses.replace(base, slots=slots), frame)
     for index, photo in enumerate(photos):
         builder.add_photo(index, photo)
     page = builder.page()
@@ -348,7 +348,7 @@ class _Cells:
         return (x, y, x + self.cell_w, y + self.picture_h)
 
 
-def _cells(builder: _PageBuilder, columns: int, text_lines: int, header_bottom: float) -> _Cells:
+def _cells(builder: PageBuilder, columns: int, text_lines: int, header_bottom: float) -> _Cells:
     x0, _y0, x1, y1 = builder.frame.safe_box
     scale = builder.scale
     gap = SHEET_GAP_MM * scale
@@ -390,14 +390,14 @@ def layout_contact_sheet(
     _check_parallel(dates, photos, 'dates')
     base = template_by_id(templates if templates is not None else load_templates(), 'sheet_page')
     frame = page_frame(profile, page_size, 'single')
-    probe = _PageBuilder('probe', base, frame)
+    probe = PageBuilder('probe', base, frame)
     header_bottom = max(frame.live_box(t.box)[3] for t in base.texts)
     cells = _cells(probe, columns, (file_names is not None) + (dates is not None), header_bottom)
     per_page = columns * cells.rows
     total = math.ceil(len(photos) / per_page)
     pages = []
     for number in range(1, total + 1):
-        builder = _PageBuilder(f'page-{number:04d}', base, frame)
+        builder = PageBuilder(f'page-{number:04d}', base, frame)
         builder.add_text(0, title)
         builder.add_text(1, page_number_words(number, total))
         for local, index in enumerate(
@@ -409,7 +409,7 @@ def layout_contact_sheet(
 
 
 def _add_cell(
-    builder: _PageBuilder,
+    builder: PageBuilder,
     cells: _Cells,
     local: int,
     photo: BookPhoto,

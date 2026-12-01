@@ -581,13 +581,13 @@ def _overlaps(a: Box, b: Box) -> bool:
     )
 
 
-def _shorten(text: str, max_chars: int) -> tuple[str, bool]:
+def shorten_text(text: str, max_chars: int) -> tuple[str, bool]:
     if len(text) <= max_chars:
         return text, False
     return text[: max_chars - 1].rstrip() + '…', True
 
 
-class _PageBuilder:
+class PageBuilder:
     """One page: slots from the photos, texts from the words, with faces kept clear of the texts."""
 
     def __init__(self, page_id: str, template: Template, frame: PageFrame) -> None:
@@ -626,7 +626,7 @@ class _PageBuilder:
         spec = self.template.texts[index]
         if not text:
             return
-        text, cut = _shorten(text, spec.max_chars)
+        text, cut = shorten_text(text, spec.max_chars)
         text_id = f'{self.page_id}-t{index}'
         if cut:
             self.warnings.append(LayoutWarning('text_shortened', self.page_id, None))
@@ -751,7 +751,7 @@ def layout_book(
     warnings: list[LayoutWarning] = []
     for number, spec in enumerate(specs, start=1):
         side = book_page_side(profile, number, len(specs))
-        builder = _PageBuilder(
+        builder = PageBuilder(
             f'page-{number:04d}', spec.template, page_frame(profile, page_size, side)
         )
         for index, photo in enumerate(spec.photos):
