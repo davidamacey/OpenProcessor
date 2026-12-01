@@ -238,8 +238,6 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
-_.PrintProfiles  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintTemplates  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintCreate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintStarted  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintSourceKind  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
@@ -250,13 +248,9 @@ _.PrintRelayout  # src/schemas/curation/library_prints.py: wire model of a chapt
 _.PrintCandidates  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintCandidate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.TAG  # src/routers/curation/library_prints.py: the router tag of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
-_.LIBRARY  # src/routers/curation/library_prints.py: the library-project dependency of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
-_.load_catalogue  # src/domain/print_geometry.py: the profiles file as the profiles route serves it: first caller lane L-PD (chapter 12); entry removed by that lane
 _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
-_.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
 _.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane

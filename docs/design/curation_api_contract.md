@@ -3490,3 +3490,10 @@ other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files
 other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
 served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
 from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
+
+## Printed books, calendars and prints, chapter 12 (lane L-PD)
+
+`GET {L}/prints/profiles` answers `PrintProfiles` from `examples/print/profiles.json` and the library's `holiday_country` (the
+paper size of `src/domain/print_defaults.py`); no statement is read but the settings row. `GET {L}/prints/templates?kind=`
+answers `PrintTemplates` from `examples/print/templates.json`; `to_trim`, `alt_box` and `for_slot` are the template's own fields.
+Every sentence is in `src/domain/print_words.py`.

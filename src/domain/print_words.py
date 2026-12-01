@@ -145,3 +145,25 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'cancelled': 'The export was cancelled.',
     'unavailable': 'The print program is not installed on this server.',
 }
+
+
+# The kinds as the create dialog names them. The sidebar's "Calendars" are event calendars, so a document
+# says "printed calendar".
+KIND_WORDS: Final[dict[str, tuple[str, str]]] = {
+    'book': ('Photo book', 'Pages of your photos in order, with titles and captions.'),
+    'calendar': (
+        'Printed calendar',
+        'Twelve months, each with a photo, its holidays and the birthdays of people you named.',
+    ),
+    'prints': ('Prints', 'Each photo at the print sizes you choose, ready for a photo lab.'),
+    'collage': ('Collage', 'Many photos together on one page.'),
+    'contact_sheet': ('Contact sheet', 'Every photo small, with its file name and date.'),
+}
+
+_STANDARD_WORDS: Final = {'pdf_x4': 'PDF/X-4 for print shops', 'pdf_plain': 'Plain PDF'}
+
+
+def profile_summary(standard: str, bleed_mm: float) -> str:
+    """One sentence naming what the file is and its bleed: "PDF/X-4 for print shops, 3 mm bleed"."""
+    bleed = 'no bleed' if bleed_mm == 0 else f'{bleed_mm:g} mm bleed'
+    return f'{_STANDARD_WORDS[standard]}, {bleed}'

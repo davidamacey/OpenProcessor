@@ -40281,6 +40281,48 @@
         "title": "PackTestVlmRef",
         "type": "object"
       },
+      "PageSize": {
+        "additionalProperties": false,
+        "description": "A finished page size of a book, calendar, collage or sheet.",
+        "examples": [
+          {
+            "height_mm": 210.0,
+            "page_size_id": "prodigi_210x210",
+            "title": "Square 210 x 210 mm",
+            "width_mm": 210.0
+          }
+        ],
+        "properties": {
+          "height_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "page_size_id": {
+            "title": "Page Size Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Width Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "page_size_id",
+          "title",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "PageSize",
+        "type": "object"
+      },
       "PatchProjectRequest": {
         "additionalProperties": false,
         "description": "``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422.",
@@ -43244,6 +43286,533 @@
           "measured_on"
         ],
         "title": "PreviewRateWire",
+        "type": "object"
+      },
+      "PrintKindInfo": {
+        "additionalProperties": false,
+        "description": "A kind with its served label and sentence.",
+        "examples": [
+          {
+            "description": "Twelve months, each with a photo.",
+            "kind": "calendar",
+            "label": "Printed calendar"
+          }
+        ],
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "description"
+        ],
+        "title": "PrintKindInfo",
+        "type": "object"
+      },
+      "PrintProfile": {
+        "additionalProperties": false,
+        "description": "What a print shop (or an office printer) asks of the file; the figures are read from the shop's page.",
+        "examples": [
+          {
+            "bleed_mm": 0.0,
+            "checked_on": "2026-11-30",
+            "cover_pages": "first_last",
+            "description": "One PDF of single pages, no bleed, 10 mm safety margin, PDF/X-4.",
+            "first_page_side": "any",
+            "gutter_mm": 0.0,
+            "kinds": [
+              "book"
+            ],
+            "max_pages": 100,
+            "min_pages": 20,
+            "page_size_ids": [
+              "prodigi_210x210",
+              "prodigi_280x280"
+            ],
+            "page_step": 2,
+            "profile_id": "prodigi_book",
+            "safe_mm": 10.0,
+            "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
+            "standard": "pdf_x4",
+            "summary": "PDF/X-4 for print shops, no bleed",
+            "title": "Prodigi photo book"
+          }
+        ],
+        "properties": {
+          "bleed_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Bleed Mm",
+            "type": "number"
+          },
+          "checked_on": {
+            "anyOf": [
+              {
+                "description": "A date, no time.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day that page was read; null for an office printer.",
+            "title": "Checked On"
+          },
+          "cover_pages": {
+            "enum": [
+              "none",
+              "first_last"
+            ],
+            "title": "Cover Pages",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "first_page_side": {
+            "enum": [
+              "right",
+              "any"
+            ],
+            "title": "First Page Side",
+            "type": "string"
+          },
+          "gutter_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Gutter Mm",
+            "type": "number"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "book",
+                "calendar",
+                "prints",
+                "collage",
+                "contact_sheet"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "max_pages": {
+            "minimum": 1.0,
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "min_pages": {
+            "minimum": 1.0,
+            "title": "Min Pages",
+            "type": "integer"
+          },
+          "page_size_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Page Size Ids",
+            "type": "array"
+          },
+          "page_step": {
+            "minimum": 1.0,
+            "title": "Page Step",
+            "type": "integer"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "safe_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Safe Mm",
+            "type": "number"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shop page the figures were read from; null for an office printer.",
+            "title": "Source Url"
+          },
+          "standard": {
+            "enum": [
+              "pdf_x4",
+              "pdf_plain"
+            ],
+            "title": "Standard",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One sentence naming the standard and the bleed, e.g. \"PDF/X-4 for print shops, 3 mm bleed\".",
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id",
+          "title",
+          "description",
+          "kinds",
+          "standard",
+          "bleed_mm",
+          "safe_mm",
+          "gutter_mm",
+          "page_size_ids",
+          "min_pages",
+          "max_pages",
+          "page_step",
+          "cover_pages",
+          "first_page_side",
+          "summary",
+          "source_url",
+          "checked_on"
+        ],
+        "title": "PrintProfile",
+        "type": "object"
+      },
+      "PrintProfiles": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/profiles``.",
+        "examples": [
+          {
+            "default_page_size_id": "prodigi_210x210",
+            "default_profile_id": "prodigi_book",
+            "kinds": [
+              {
+                "description": "Twelve months, each with a photo.",
+                "kind": "calendar",
+                "label": "Printed calendar"
+              }
+            ],
+            "page_sizes": [
+              {
+                "height_mm": 210.0,
+                "page_size_id": "prodigi_210x210",
+                "title": "Square 210 x 210 mm",
+                "width_mm": 210.0
+              }
+            ],
+            "print_sizes": [
+              {
+                "height_mm": 152.4,
+                "print_size_id": "4x6_in",
+                "title": "4 x 6 in",
+                "width_mm": 101.6
+              }
+            ],
+            "profiles": [
+              {
+                "bleed_mm": 0.0,
+                "checked_on": "2026-11-30",
+                "cover_pages": "first_last",
+                "description": "One PDF of single pages, no bleed, 10 mm safety margin, PDF/X-4.",
+                "first_page_side": "any",
+                "gutter_mm": 0.0,
+                "kinds": [
+                  "book"
+                ],
+                "max_pages": 100,
+                "min_pages": 20,
+                "page_size_ids": [
+                  "prodigi_210x210",
+                  "prodigi_280x280"
+                ],
+                "page_step": 2,
+                "profile_id": "prodigi_book",
+                "safe_mm": 10.0,
+                "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
+                "standard": "pdf_x4",
+                "summary": "PDF/X-4 for print shops, no bleed",
+                "title": "Prodigi photo book"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "default_page_size_id": {
+            "title": "Default Page Size Id",
+            "type": "string"
+          },
+          "default_profile_id": {
+            "description": "This library's default, from its holiday country.",
+            "title": "Default Profile Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/PrintKindInfo"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "page_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/PageSize"
+            },
+            "title": "Page Sizes",
+            "type": "array"
+          },
+          "print_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/PrintSize"
+            },
+            "title": "Print Sizes",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProfile"
+            },
+            "title": "Profiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "profiles",
+          "page_sizes",
+          "print_sizes",
+          "default_profile_id",
+          "default_page_size_id"
+        ],
+        "title": "PrintProfiles",
+        "type": "object"
+      },
+      "PrintSize": {
+        "additionalProperties": false,
+        "description": "A print size of the `prints` kind.",
+        "examples": [
+          {
+            "height_mm": 152.4,
+            "print_size_id": "4x6_in",
+            "title": "4 x 6 in",
+            "width_mm": 101.6
+          }
+        ],
+        "properties": {
+          "height_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "print_size_id": {
+            "title": "Print Size Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Width Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "print_size_id",
+          "title",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "PrintSize",
+        "type": "object"
+      },
+      "PrintTemplate": {
+        "additionalProperties": false,
+        "description": "One page template: its slots and text boxes.",
+        "examples": [
+          {
+            "kind": "book",
+            "n_photos": 1,
+            "role": "photos",
+            "slots": [
+              {
+                "box": [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.8
+                ],
+                "to_trim": [
+                  "left",
+                  "top",
+                  "right"
+                ]
+              }
+            ],
+            "template_id": "book_1_caption",
+            "texts": [
+              {
+                "box": [
+                  0.0,
+                  0.84,
+                  1.0,
+                  1.0
+                ],
+                "for_slot": 0,
+                "max_chars": 80,
+                "role": "caption"
+              }
+            ],
+            "title": "One photo with a caption"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "cover",
+              "title",
+              "chapter",
+              "photos",
+              "month",
+              "sheet",
+              "back"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateText"
+            },
+            "title": "Texts",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "kind",
+          "role",
+          "title",
+          "n_photos",
+          "slots",
+          "texts"
+        ],
+        "title": "PrintTemplate",
+        "type": "object"
+      },
+      "PrintTemplates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/templates?kind=``.",
+        "examples": [
+          {
+            "templates": [
+              {
+                "kind": "book",
+                "n_photos": 1,
+                "role": "photos",
+                "slots": [
+                  {
+                    "box": [
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.8
+                    ],
+                    "to_trim": [
+                      "left",
+                      "top",
+                      "right"
+                    ]
+                  }
+                ],
+                "template_id": "book_1_caption",
+                "texts": [
+                  {
+                    "box": [
+                      0.0,
+                      0.84,
+                      1.0,
+                      1.0
+                    ],
+                    "for_slot": 0,
+                    "max_chars": 80,
+                    "role": "caption"
+                  }
+                ],
+                "title": "One photo with a caption"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates"
+        ],
+        "title": "PrintTemplates",
         "type": "object"
       },
       "ProbeAudio": {
@@ -61150,6 +61719,146 @@
         "title": "Target",
         "type": "string"
       },
+      "TemplateSlot": {
+        "additionalProperties": false,
+        "description": "A photo box of a template, as fractions of the live area (the trim inside the margins).",
+        "examples": [
+          {
+            "box": [
+              0.0,
+              0.0,
+              1.0,
+              0.8
+            ],
+            "to_trim": [
+              "left",
+              "top",
+              "right"
+            ]
+          }
+        ],
+        "properties": {
+          "box": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "to_trim": {
+            "description": "The sides that run out to the trim edge (and into the bleed), not to the margin.",
+            "items": {
+              "enum": [
+                "left",
+                "top",
+                "right",
+                "bottom"
+              ],
+              "type": "string"
+            },
+            "title": "To Trim",
+            "type": "array"
+          }
+        },
+        "required": [
+          "box",
+          "to_trim"
+        ],
+        "title": "TemplateSlot",
+        "type": "object"
+      },
+      "TemplateText": {
+        "additionalProperties": false,
+        "description": "A text box of a template, as fractions of the live area.",
+        "examples": [
+          {
+            "box": [
+              0.0,
+              0.84,
+              1.0,
+              1.0
+            ],
+            "for_slot": 0,
+            "max_chars": 80,
+            "role": "caption"
+          }
+        ],
+        "properties": {
+          "alt_box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the text goes when its first place would cover a face; null: nowhere else.",
+            "title": "Alt Box"
+          },
+          "box": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "for_slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The index of the photo slot this text belongs to (a caption); null for a page text.",
+            "title": "For Slot"
+          },
+          "max_chars": {
+            "minimum": 1.0,
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "title",
+              "subtitle",
+              "chapter",
+              "caption",
+              "date",
+              "place",
+              "month",
+              "weekday",
+              "day",
+              "holiday",
+              "birthday",
+              "file_name",
+              "page_number"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "box",
+          "max_chars",
+          "alt_box",
+          "for_slot"
+        ],
+        "title": "TemplateText",
+        "type": "object"
+      },
       "TestHoldoutFreezeRequest": {
         "additionalProperties": false,
         "description": "Selection is deterministic (SHA1 of each ``crop_id``, per class — see\n``src/services/curation/holdout.py``), so there is no seed: an unknown\nfield such as ``seed`` is a ``422`` rather than silently ignored.",
@@ -64827,7 +65536,25 @@
               "vlm_multi_box_unverified",
               "vlm_reads_text_unverified",
               "vlm_json_mode_off",
-              "vlm_open_images_clamped"
+              "vlm_open_images_clamped",
+              "print_source_empty",
+              "print_source_too_large",
+              "print_too_few_photos",
+              "print_too_many_photos",
+              "print_page_count_unreachable",
+              "print_kind_not_in_profile",
+              "print_choice_unknown",
+              "print_laying_out",
+              "print_revision_conflict",
+              "print_photo_not_allowed",
+              "print_cut_face",
+              "print_crop_aspect",
+              "print_text_too_long",
+              "print_page_range",
+              "print_stale_slots",
+              "print_too_large",
+              "print_output_swept",
+              "print_output_stale"
             ],
             "title": "Code",
             "type": "string"
@@ -99092,6 +99819,117 @@
         "tags": [
           "Curation",
           "Library places"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/profiles": {
+      "get": {
+        "description": "What a print shop (or an office printer) asks of the file, the page sizes and the print sizes, with\nthis library's defaults (the office profile; the paper size of its holiday country). Every sentence is\nserved: the kinds and their descriptions, and each profile's `summary` naming its standard and bleed.",
+        "operationId": "get_print_profiles_curation_projects__project__library_prints_profiles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProfiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print Profiles",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/templates": {
+      "get": {
+        "description": "The page templates (their photo places and text boxes as fractions of the live area), of one `kind`\nwhen it is given. A place that runs out to the trim edge names the sides in `to_trim`; a caption names\nits place (`for_slot`) and where it moves when its first place would cover a face (`alt_box`).",
+        "operationId": "get_print_templates_curation_projects__project__library_prints_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "book",
+                    "calendar",
+                    "prints",
+                    "collage",
+                    "contact_sheet"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintTemplates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print Templates",
+        "tags": [
+          "Curation",
+          "Library prints"
         ]
       }
     },

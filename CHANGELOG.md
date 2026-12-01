@@ -13,6 +13,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **The print catalogue is served.** `GET /curation/projects/{project}/library/prints/profiles` answers the profiles (each with a `summary` such as "PDF/X-4 for print shops, 3 mm bleed"), page sizes, print sizes, the five kinds with their words and this library's defaults (the office profile; Letter or A4 by its holiday country), and `GET .../prints/templates` the page templates, now with the sides a photo place runs to the trim (`to_trim`) and a caption's place and its other place (`for_slot`, `alt_box`). Every `print_*` refusal code is in the error code list.
+
 - **`GET /library/memories` takes `mark_seen` (default true).** A screen that only fills a chooser sends `mark_seen=false` and the memories it lists keep their "new" mark; the print dialog's memory list does.
 
 - **The wire models of printed books, calendars, prints, collages and contact sheets exist before any route.** `library_prints` holds the create request (one source: a memory, an album, a range of dates or a selection; the kind's options as a discriminated union, so a calendar with book options is refused), the profiles, page sizes, print sizes and page templates a screen needs, the stored document (pages, photo slots with their resolution level and words, texts, shapes, warnings), the edit requests with their revision check, the list cards, the candidates of a slot, the export answers, and the examples of each. The words of the three resolution levels live in one table, `src/domain/print_words.py`. The generated TypeScript now reads a discriminated union as a union.

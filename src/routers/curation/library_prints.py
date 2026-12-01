@@ -8,10 +8,37 @@ this module holds the tag and the dependency they share. Thin adapters over
 
 from __future__ import annotations
 
-from fastapi import Depends
+from typing import Annotated
 
+from fastapi import Depends, Query
+
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.routers.curation._common import router
+from src.schemas.curation.library_prints import PrintKind, PrintProfiles, PrintTemplates
+from src.services.library.prints import documents
 from src.services.library.scope import require_library
 
 
 TAG = 'Library prints'
 LIBRARY = [Depends(require_library)]
+
+
+@router.get(
+    '/library/prints/profiles', response_model=PrintProfiles, tags=[TAG], dependencies=LIBRARY
+)
+async def get_print_profiles(session: DbSessionDep) -> PrintProfiles:
+    """What a print shop (or an office printer) asks of the file, the page sizes and the print sizes, with
+    this library's defaults (the office profile; the paper size of its holiday country). Every sentence is
+    served: the kinds and their descriptions, and each profile's `summary` naming its standard and bleed."""
+    return await documents.profiles(session, current_project_id())
+
+
+@router.get(
+    '/library/prints/templates', response_model=PrintTemplates, tags=[TAG], dependencies=LIBRARY
+)
+async def get_print_templates(kind: Annotated[PrintKind | None, Query()] = None) -> PrintTemplates:
+    """The page templates (their photo places and text boxes as fractions of the live area), of one `kind`
+    when it is given. A place that runs out to the trim edge names the sides in `to_trim`; a caption names
+    its place (`for_slot`) and where it moves when its first place would cover a face (`alt_box`)."""
+    return documents.templates(kind)

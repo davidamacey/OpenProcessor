@@ -2153,6 +2153,17 @@ library is never changed, and a photo whose copy could not be made is left out a
 `GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
 state is `expired` and the file route answers 410.
 
+## Printed books, calendars and prints
+
+A person makes a photo book, a printed calendar, a set of prints, a collage or a contact sheet from a memory, an album, a
+range of dates or a selection. `GET {L}/prints/profiles` serves what a print shop (or an office printer) asks of the file
+(bleed, safe margin, gutter, page range, the standard, a `summary` sentence naming the standard and the bleed), every page
+size and print size, the five kinds with their words, and this library's defaults: the office profile and the paper size of
+its holiday country (Letter in the 14 countries whose CLDR paper size is Letter, A4 elsewhere). `GET {L}/prints/templates`
+serves the page templates, of one `kind` when it is given: each photo place and text box as fractions of the live area;
+a place that runs to the trim edge names its sides in `to_trim`; a caption names its place (`for_slot`) and where it goes
+when its first place would cover a face (`alt_box`).
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",
