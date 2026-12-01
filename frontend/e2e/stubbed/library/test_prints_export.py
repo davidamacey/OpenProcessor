@@ -40,13 +40,22 @@ def _editor(page, app_url, print_id='print-1'):
 
 
 def test_the_panel_names_the_profile_and_lists_each_soft_photo_with_a_link(stub, page, app_url):
-    serve_prints(stub)
+    data = serve_prints(stub)
     _editor(page, app_url)
     expect(page.get_by_test_id('export-profile')).to_be_visible()
     soft = page.get_by_test_id('export-soft')
     expect(soft).to_contain_text(WORDS['soft'])
-    soft.get_by_test_id('export-jump').first.click()
-    expect(page.get_by_test_id('editor-position')).not_to_have_text('Page 1 of 9')
+    # The drawn cover is itself soft, so the first link would land on the page the editor opens on:
+    # the last one proves the jump moves.
+    pages = data.docs['print-1']['pages']
+    soft_pages = [
+        n for n, p in enumerate(pages, 1) if any(s['ppi_level'] == 'soft' for s in p['slots'])
+    ]
+    assert soft_pages[-1] > 1
+    soft.get_by_test_id('export-jump').last.click()
+    expect(page.get_by_test_id('editor-position')).to_have_text(
+        f'Page {soft_pages[-1]} of {len(pages)}'
+    )
 
 
 def test_an_export_is_followed_to_a_download_link_with_size_and_pages(stub, page, app_url):
