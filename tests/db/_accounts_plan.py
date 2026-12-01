@@ -48,8 +48,11 @@ NAMED_CHECKS = {
     'ck_audit_events_outcome', 'ck_audit_events_detail_len', 'ck_audit_events_user_agent_len',
 }  # fmt: skip
 
-FUNCTIONS = {'op_scope_user', 'op_actor_is_system', 'op_bind_scope'}
-TRIGGERS: set[tuple[str, str]] = set()
+FUNCTIONS = {'op_scope_user', 'op_actor_is_system', 'op_bind_scope', 'op_updated_by'}
+TRIGGERS = {
+    ('config_documents', 'config_documents_updated_by'),
+    ('identity_text_policies', 'identity_text_policies_updated_by'),
+}
 
 POLICIES = {
     ('users', 'p_users_user'), ('user_sessions', 'p_user_sessions_user'),
@@ -76,3 +79,22 @@ FOREIGN_KEYS = {
     ('audit_events', 'actor_user_key', 'users', 'a'),
     ('audit_events', 'subject_user_key', 'users', 'a'),
 }  # fmt: skip
+
+# the seven attribution columns: table -> (the uuid column the revision drops, the person key it adds). The key
+# is appended, so it ends its table; every old value was NULL and nothing is moved.
+SEAM_COLUMNS = {
+    'projects': ('created_by_user_id', 'created_by_user_key'),
+    'jobs': ('requested_by_user_id', 'requested_by_user_key'),
+    'claims': ('actor_user_id', 'actor_user_key'),
+    'config_documents': ('updated_by_user_id', 'updated_by_user_key'),
+    'assist_loop_runs': ('created_by_user_id', 'created_by_user_key'),
+    'assist_loop_reviews': ('reviewer_user_id', 'reviewer_user_key'),
+    'identity_text_policies': ('updated_by_user_id', 'updated_by_user_key'),
+}
+FOREIGN_KEYS |= {(table, new, 'users', 'a') for table, (_, new) in SEAM_COLUMNS.items()}
+
+
+def seamed(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
+    """``columns`` of ``table`` as they stand after 0036: the uuid column gone, the person key last."""
+    old, new = SEAM_COLUMNS.get(table, ('', ''))
+    return columns if not old else (*(c for c in columns if c != old), new)

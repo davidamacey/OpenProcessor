@@ -61,7 +61,6 @@ def _row(kind: str, reserved: bool) -> ProjectRow:
         created_at=now,
         updated_at=now,
         created_by='test',
-        created_by_user_id=None,
         kind=kind,
         reserved=reserved,
     )

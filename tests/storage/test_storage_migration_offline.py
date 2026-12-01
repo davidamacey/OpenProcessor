@@ -272,7 +272,7 @@ def test_the_model_foreign_keys_are_the_plans() -> None:
             element = fk.elements[0]
             found.add((name, element.parent.name, element.column.table.name, action[fk.ondelete]))
     assert found == plan.FOREIGN_KEYS | {
-        fk for fk in plan.FOREIGN_KEYS_0011 if fk[0] in plan.TABLES
+        fk for fk in plan.FOREIGN_KEYS_0011 | plan.FOREIGN_KEYS_0036 if fk[0] in plan.TABLES
     }
 
 
@@ -338,6 +338,7 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0024.get(table, ()),
             *plan.ADDED_COLUMNS_0027.get(table, ()),
             *plan.ADDED_COLUMNS_0031.get(table, ()),
+            *plan.ADDED_COLUMNS_0036.get(table, ()),
             *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render

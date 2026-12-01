@@ -17,6 +17,7 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
+from sqlalchemy import DefaultClause
 
 from scripts.db import migrate
 from src.db.base import Base
@@ -205,7 +206,8 @@ def test_the_foreign_keys_and_their_delete_rules(up: str) -> None:
         match = re.search(pattern, up)
         assert match, f'no foreign key {table}.{column} -> {ref}'
         assert (match.group(2) or '') == action
-    assert up.count('FOREIGN KEY') == len(expected)
+    created = up.split('CREATE INDEX', 1)[0].split('CREATE POLICY', 1)[0]
+    assert created.count('FOREIGN KEY') == len(expected)
     assert 'REFERENCES projects(id)' in up
     audit = _statement(up, 'CREATE TABLE audit_events (')
     assert 'project_id uuid NULL,' in audit
@@ -346,9 +348,10 @@ def test_the_owner_row_and_a_membership_of_every_project(up: str) -> None:
 def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
     down = _render('downgrade')
     assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
-    assert re.findall(r'DROP FUNCTION ([\w()]+(?:, \w+)*)', down)[0].startswith('op_bind_scope')
-    assert 'DROP FUNCTION op_actor_is_system();' in down
-    assert 'DROP FUNCTION op_scope_user();' in down
+    assert re.findall(r'DROP FUNCTION (\w+)\(', down) == [
+        'op_updated_by', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
+    ]  # fmt: skip
+    assert down.rindex('DROP TABLE') < down.index('DROP FUNCTION op_bind_scope')
 
 
 @pytest.mark.parametrize('table', TABLES)
@@ -376,3 +379,98 @@ def test_the_closed_lists_the_models_share_are_the_domain_catalogue() -> None:
 def test_every_new_table_states_its_writer_and_reader() -> None:
     assert set(TABLES) <= set(TABLE_USE)
     assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in TABLES)
+
+
+# --- the seven seam columns -----------------------------------------------------------------------
+
+SEAMS = (
+    ('projects', 'created_by_user_id', 'created_by_user_key'),
+    ('jobs', 'requested_by_user_id', 'requested_by_user_key'),
+    ('claims', 'actor_user_id', 'actor_user_key'),
+    ('config_documents', 'updated_by_user_id', 'updated_by_user_key'),
+    ('assist_loop_runs', 'created_by_user_id', 'created_by_user_key'),
+    ('assist_loop_reviews', 'reviewer_user_id', 'reviewer_user_key'),
+    ('identity_text_policies', 'updated_by_user_id', 'updated_by_user_key'),
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(('table', 'old', 'new'), SEAMS)
+def test_each_seam_column_becomes_a_person_key_filled_from_the_bound_actor(
+    up: str, table: str, old: str, new: str
+) -> None:
+    assert f'ALTER TABLE {table} DROP COLUMN {old};' in up
+    assert f'ALTER TABLE {table} ADD COLUMN {new} bigint NULL DEFAULT op_scope_user();' in up
+    constraint = f'ALTER TABLE {table} ADD CONSTRAINT fk_{table}_{new}_users FOREIGN KEY ({new})'
+    assert f'{constraint} REFERENCES users(user_key)' in up
+    # the old column goes before the new one is added: the two never coexist
+    assert up.index(f'DROP COLUMN {old};') < up.index(f'ADD COLUMN {new} ')
+
+
+def test_only_claims_adds_its_key_not_valid_and_validates_it_next(up: str) -> None:
+    assert up.count('NOT VALID') == 1
+    assert (
+        'ALTER TABLE claims ADD CONSTRAINT fk_claims_actor_user_key_users FOREIGN KEY '
+        '(actor_user_key) REFERENCES users(user_key) NOT VALID;' in up
+    )
+    assert up.index('NOT VALID') < up.index(
+        'ALTER TABLE claims VALIDATE CONSTRAINT fk_claims_actor_user_key_users;'
+    )
+    assert up.count('VALIDATE CONSTRAINT') == 1
+
+
+def test_no_seam_statement_rewrites_a_table(up: str) -> None:
+    """A rewrite of ``claims`` would hold every writer: only a drop, an add with a stable default, a
+    foreign key and its validation touch it (PostgreSQL 18 ALTER TABLE, notes)."""
+    claims = re.findall(r'ALTER TABLE claims (\w+ \w+)', up)
+    assert claims == ['DROP COLUMN', 'ADD COLUMN', 'ADD CONSTRAINT', 'VALIDATE CONSTRAINT']
+    assert 'ALTER COLUMN' not in up
+    assert 'SET DATA TYPE' not in up
+
+
+def test_the_two_updated_by_tables_stamp_the_row_with_the_acting_person(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION op_updated_by()')
+    assert 'RETURNS trigger' in body
+    assert 'NEW.updated_by_user_key := op_scope_user();' in body
+    assert 'SET search_path = public, pg_temp' in body
+    triggers = re.findall(r'CREATE TRIGGER (\w+) BEFORE UPDATE ON (\w+) FOR EACH ROW', up)
+    assert triggers == [
+        ('config_documents_updated_by', 'config_documents'),
+        ('identity_text_policies_updated_by', 'identity_text_policies'),
+    ]
+
+
+def test_the_downgrade_restores_the_seven_uuid_columns_empty() -> None:
+    down = _render('downgrade')
+    for table, old, new in SEAMS:
+        assert f'ALTER TABLE {table} DROP COLUMN {new};' in down
+        assert f'ALTER TABLE {table} ADD COLUMN {old} uuid NULL;' in down
+        assert down.index(f'DROP COLUMN {new};') < down.index('DROP TABLE users;')
+    assert 'DROP FUNCTION op_updated_by();' in down
+    assert down.index('DROP TRIGGER config_documents_updated_by') < down.index(
+        'DROP FUNCTION op_updated_by'
+    )
+
+
+@pytest.mark.parametrize(('table', 'old', 'new'), SEAMS)
+def test_the_model_carries_the_person_key_and_no_uuid_attribution_column(
+    table: str, old: str, new: str
+) -> None:
+    columns = Base.metadata.tables[table].c
+    assert old not in columns
+    column = columns[new]
+    assert str(column.type) == 'BIGINT'
+    assert column.nullable
+    default = column.server_default
+    assert isinstance(default, DefaultClause)
+    assert str(default.arg) == 'op_scope_user()'
+    assert [fk.target_fullname for fk in column.foreign_keys] == ['users.user_key']
+
+
+def test_no_model_names_a_user_id_column() -> None:
+    named = [
+        f'{t.name}.{c.name}'
+        for t in Base.metadata.tables.values()
+        for c in t.columns
+        if c.name.endswith('_user_id')
+    ]
+    assert named == []
