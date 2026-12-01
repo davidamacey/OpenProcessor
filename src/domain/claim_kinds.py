@@ -94,6 +94,7 @@ class ClaimKind(StrEnum):
     PERSON_BIRTH_DATE_SET = 'person_birth_date_set'
     MEMORY_READY_SET = 'memory_ready_set'
     PERSON_PINNED_SET = 'person_pinned_set'
+    LOCKED_SET = 'locked_set'
 
 
 class Layer(StrEnum):
@@ -147,6 +148,7 @@ _PHOTO_FLAGS = (
     ClaimKind.EXCLUSION_FORCED,
     ClaimKind.EXCLUSION_RELEASED,
     ClaimKind.STACK_PICK_SET,
+    ClaimKind.LOCKED_SET,
 )
 _ENTITY_KINDS = (
     ClaimKind.ENTITY_CREATED,
@@ -269,6 +271,7 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.PERSON_BIRTH_DATE_SET: False,
     ClaimKind.MEMORY_READY_SET: False,
     ClaimKind.PERSON_PINNED_SET: False,
+    ClaimKind.LOCKED_SET: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

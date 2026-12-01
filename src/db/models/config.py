@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -104,7 +105,7 @@ class ConfigDocument(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]
-    updated_by_user_id: Mapped[uuid.UUID | None]
+    updated_by_user_key: Mapped[int | None] = user_key_column()
 
     revisions: Mapped[list['ConfigRevision']] = relationship(
         lazy='raise', back_populates='document'

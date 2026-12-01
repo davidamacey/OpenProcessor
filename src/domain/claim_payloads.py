@@ -287,7 +287,7 @@ MemoryState = Literal['suggested', 'saved', 'dismissed']
 
 
 class FlagSet(Payload):
-    """``favourite_set``, ``hidden_set``, ``archived_set``."""
+    """``favourite_set``, ``hidden_set``, ``archived_set``, ``locked_set``."""
 
     value: bool
 
@@ -502,6 +502,7 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.FAVOURITE_SET: FlagSet,
     ClaimKind.HIDDEN_SET: FlagSet,
     ClaimKind.ARCHIVED_SET: FlagSet,
+    ClaimKind.LOCKED_SET: FlagSet,
     ClaimKind.PICK_SET: PickSet,
     ClaimKind.TRASHED: Empty,
     ClaimKind.UNTRASHED: Empty,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import _accounts_plan as accounts
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -281,6 +282,18 @@ TABLES |= {'geo_country_shapes'}
 PLAIN_INDEXES |= {'ix_geo_country_shapes_box'}
 UNPROTECTED |= {'geo_country_shapes'}
 FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
+
+# 0036: chapter 13's account tables, policies, functions and checks
+TABLES |= accounts.TABLES
+UNIQUE_CONSTRAINTS |= accounts.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= accounts.PARTIAL_INDEXES
+PLAIN_INDEXES |= accounts.PLAIN_INDEXES
+NAMED_CHECKS |= accounts.NAMED_CHECKS
+FUNCTIONS |= accounts.FUNCTIONS
+TRIGGERS |= accounts.TRIGGERS
+POLICIES |= accounts.POLICIES
+UNPROTECTED |= accounts.UNPROTECTED
+FOREIGN_KEYS |= accounts.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

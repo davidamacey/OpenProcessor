@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain import job_states
 
@@ -143,7 +144,7 @@ class Job(Base):
         ForeignKey('jobs.id', ondelete='SET NULL')
     )
     requested_by: Mapped[str]
-    requested_by_user_id: Mapped[uuid.UUID | None]
+    requested_by_user_key: Mapped[int | None] = user_key_column()
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     queued_at: Mapped[dt.datetime | None]
     started_at: Mapped[dt.datetime | None]

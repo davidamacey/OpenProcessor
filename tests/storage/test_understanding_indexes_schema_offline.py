@@ -53,7 +53,7 @@ def test_the_revision_chains_on_chapter_9s_head_and_is_the_one_head() -> None:
     }
     assert module.down_revision == '0031_library_completeness'
     assert module.down_revision in named
-    assert code_head() == module.revision
+    assert code_head() == '0036_accounts'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

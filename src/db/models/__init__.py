@@ -4,6 +4,16 @@ Importing this package registers all tables on ``Base.metadata`` and imports not
 SQLAlchemy and ``src.domain``.
 """
 
+from src.db.models.accounts import (
+    ApiKey,
+    AuditEvent,
+    AuthFlow,
+    Passkey,
+    ProjectMember,
+    User,
+    UserSession,
+    UserSourceRoot,
+)
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.models.assist_loop import (
     AssistLoopBudget,
@@ -185,6 +195,7 @@ from src.db.models.training import (
 __all__ = [
     'Analyser',
     'AnalysisLedger',
+    'ApiKey',
     'AssistAnswer',
     'AssistLoopBudget',
     'AssistLoopBudgetLedger',
@@ -194,6 +205,8 @@ __all__ = [
     'AssistLoopReview',
     'AssistLoopRun',
     'AssistLoopSelection',
+    'AuditEvent',
+    'AuthFlow',
     'AutomationCursor',
     'AutomationRun',
     'BakeoffRun',
@@ -290,6 +303,7 @@ __all__ = [
     'NearDupRun',
     'OrphanFile',
     'PartitionCluster',
+    'Passkey',
     'PersonDetail',
     'Photo',
     'PhotoCapture',
@@ -309,6 +323,7 @@ __all__ = [
     'ProjectClass',
     'ProjectDataSize',
     'ProjectKeymap',
+    'ProjectMember',
     'ProjectSettings',
     'ProjectSlug',
     'ProjectState',
@@ -340,6 +355,9 @@ __all__ = [
     'TextLine',
     'TrainingRun',
     'UpgradeRun',
+    'User',
+    'UserSession',
+    'UserSourceRoot',
     'VectorGap',
     'VideoPlayable',
     'VlmEndpointProbe',
