@@ -259,3 +259,9 @@ _.count_tables  # src/services/backup/dump_restore.py: exact counts of a restore
 _.dump_to_scratch  # src/services/backup/dump_restore.py: the dump out of the repository: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
 _.restore_into  # src/services/backup/dump_restore.py: loads a dump into a new database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
 _.scratch_server  # src/services/backup/dump_restore.py: the scratch server's settings: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
+_.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
+_.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.enter  # src/services/backup/maintenance_writer.py: starts maintenance for a restore: first caller lane L-RS (chapter 11); entry removed by that lane
+_.advance  # src/services/backup/maintenance_writer.py: moves the restore's step and level: first caller lane L-RS (chapter 11); entry removed by that lane
+_.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane

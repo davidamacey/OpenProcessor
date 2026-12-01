@@ -4,8 +4,11 @@ one set of backup targets, registered on the projects ``global_router`` under ``
 ``GET /backup`` serves every target with its state, the kept database and the maintenance state;
 ``PATCH /backup/targets/{target_id}`` changes a target's schedule, retention and includes;
 ``GET /backup/targets/{target_id}/runs`` and ``.../restore_points`` page a target's history by cursor;
-``POST /backup/targets/{target_id}/run`` backs up now and answers the job. A target is made, and its credentials
-set, only by the server's command line. Thin adapters over :mod:`src.services.backup.targets`.
+``POST /backup/targets/{target_id}/run`` backs up now and answers the job;
+``POST /backup/targets/{target_id}/verify`` restores a copy on a scratch server and counts it, and answers
+the job; ``POST /backup/restore`` restores the library to a restore point, as a job. A target is made, and its
+credentials set, only by the server's command line. Thin adapters over :mod:`src.services.backup.targets`,
+:mod:`src.services.backup.verify` and :mod:`src.services.backup.restore`.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from fastapi import Query
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation.maintenance import current_state
 from src.routers.curation.projects import global_router
 from src.schemas.curation.backup import (
     BackupOverview,
@@ -25,10 +29,11 @@ from src.schemas.curation.backup import (
     MaintenanceState,
     RestorePoints,
     RestoreRequest,
+    VerifyRequest,
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
-from src.services.backup import restore, targets
+from src.services.backup import restore, targets, verify
 from src.services.curation.list_cursor import CursorError
 
 
@@ -38,8 +43,8 @@ LimitParam = Annotated[int, Query(ge=1, le=MAX_PAGE)]
 
 
 def current_maintenance() -> MaintenanceState:
-    """The maintenance state the overview carries (the one place the maintenance reader is joined)."""
-    return MaintenanceState()
+    """The maintenance state the overview carries: what ``GET /curation/maintenance`` serves."""
+    return current_state()
 
 
 @global_router.get('/backup', response_model=BackupOverview, tags=[TAG])
@@ -98,6 +103,18 @@ async def list_restore_points(
 async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
     """Back up this target now, as a job. While a backup job already runs, the answer is that job."""
     return await targets.start_run(session, target_id)
+
+
+@global_router.post(
+    '/backup/targets/{target_id}/verify', response_model=JobRefWire, status_code=202, tags=[TAG]
+)
+async def verify_backup_now(
+    session: DbSessionDep, target_id: str, body: VerifyRequest
+) -> JobRefWire:
+    """Check a backup by restoring it on a scratch server and counting what came back; `run_id` names the
+    backup, `null` is the newest. The answer is the job. 404 for an unknown place or backup; 409 while another
+    backup job is running."""
+    return await verify.start_verify(session, target_id, body)
 
 
 @global_router.post('/backup/restore', response_model=JobRefWire, status_code=202, tags=[TAG])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -109,3 +110,16 @@ def newest_point(ctx: Ctx, tid: str) -> dict[str, Any]:
     if not points:
         raise StackError('the target has no restore point')
     return dict(points[0])
+
+
+def run_snapshots(stack: Stack, run_id: str) -> tuple[str, list[str]]:
+    """The database snapshot and the file snapshots of a run, read from ``backup_runs`` (the wire does not serve them)."""
+    key = uuid.UUID(run_id)
+    rows = stack.psql(
+        "SELECT db_snapshot, array_to_string(files_snapshots, ',') FROM backup_runs "  # nosec B608  a parsed UUID
+        f"WHERE run_id = '{key}' AND db_snapshot IS NOT NULL"
+    )
+    if not rows:
+        raise StackError(f'backup run {run_id} holds no database snapshot')
+    db_snapshot, files = rows[0]
+    return db_snapshot, [f for f in files.split(',') if f]

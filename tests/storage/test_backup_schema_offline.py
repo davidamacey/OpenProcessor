@@ -184,7 +184,7 @@ def test_the_indexes_are_exactly_the_planned_ones() -> None:
     assert 'ON backup_runs (target_key, run_key DESC)' in found['ix_backup_runs_target']
     assert 'WHERE' not in found['ix_backup_runs_target']
     assert found['ix_backup_runs_points'].endswith(
-        "(target_key, run_key DESC) WHERE kind = 'backup' AND status = 'succeeded' "
+        "(target_key, run_key DESC) WHERE kind = 'backup' AND status IN ('succeeded', 'partial') "
         'AND forgotten_at IS NULL'
     )
     assert found['ix_backup_runs_verified'].endswith(

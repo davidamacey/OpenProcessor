@@ -117,6 +117,8 @@ class World:
         self.tree_extra: list[str] = []
         self.calls: list[list[str]] = []
         self.on_run: Callable[[str], None] | None = None
+        self.db_snapshot = 'dbsnap'
+        self.files_snapshots = ['f1', 'f2']
 
     def backup(self) -> None:
         self.saved = json.loads(json.dumps(self.live))
@@ -144,6 +146,11 @@ class World:
                 else {'exclusion_rules': 'exclusions'}.get(table, table)
             )
             return lib['hashes'][group]
+        if 'db_snapshot' in sql:
+            run_id = re.search(r"run_id = '([^']+)'", sql)
+            assert run_id, sql
+            assert run_id.group(1) == self.run_row('t-local')['run_id'], sql
+            return f'{self.db_snapshot}\t{",".join(self.files_snapshots)}'
         if 'FROM backup_runs' in sql:
             return json.dumps(self.manifest) if self.manifest else ''
         raise AssertionError(f'unscripted sql: {sql}')
@@ -197,7 +204,7 @@ class World:
         return api
 
     def overview(self) -> dict[str, Any]:
-        return {'targets': [{'id': 't-local', 'name': 'local', 'state': 'ok'}]}
+        return {'targets': [{'target_id': 't-local', 'name': 'local', 'state': 'ok'}]}
 
     def job_status(self, job_id: str) -> str:
         return 'completed'
@@ -279,7 +286,7 @@ class Rollback(World):
 
     def api(self) -> FakeApi:
         api = super().api()
-        api.on('GET', wire.TARGET_POINTS, lambda _p, target_id: {'restore_points': self.points()})
+        api.on('GET', wire.TARGET_POINTS, lambda _p, target_id: {'points': self.points()})
         api.on('POST', wire.RESTORE, self.swap_in)
         api.on('POST', wire.RESTORE_UNDO, self.undo)
         api.on('POST', wire.RESTORE_DISCARD, self.discard)
@@ -426,6 +433,9 @@ def xid_papi(preview: int, runs: list[list[int]]) -> FakeApi:
     return api
 
 
+REPO_RUN_ID = '2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92'
+
+
 class Repo(Rollback):
     """The repository side: restic's check answers by whether a byte is flipped, runs carry a verified time."""
 
@@ -465,12 +475,12 @@ class Repo(Rollback):
         return {
             'targets': [
                 {
-                    'id': 't-local',
+                    'target_id': 't-local',
                     'name': 'local',
                     'state': self.state.get('local', 'ok'),
                     'bucket_versioning': 'Enabled',
                 },
-                {'id': 't-bad', 'name': 'bad', 'state': self.state.get('bad', 'ok')},
+                {'target_id': 't-bad', 'name': 'bad', 'state': self.state.get('bad', 'ok')},
             ],
             'kept_database': None,
         }
@@ -488,7 +498,7 @@ class Repo(Rollback):
 
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {
-            'run_id': 'r1', 'verified_at': self.verified_after_flip, 'error_code': self.run_error.get(target_id),
+            'run_id': REPO_RUN_ID, 'verified_at': self.verified_after_flip, 'error_code': self.run_error.get(target_id),
             **self.run_extra,
         }  # fmt: skip
 
@@ -526,7 +536,7 @@ def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo
         return {files[0][0]: (f'img-{len(seen)}', None)}
 
     monkeypatch.setattr(rows_repo, 'ingest_files', upload)
-    world.run_extra = {'db_snapshot': 'dbsnap', 'files_snapshots': ['f1', 'f2'], 'note': 'x'}
+    world.run_extra = {'note': 'x'}
     return world, ctx
 
 

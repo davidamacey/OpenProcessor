@@ -95,13 +95,21 @@ async def test_restore_points_are_the_good_unforgotten_backups_with_their_phrase
     good = _run(conn, key, 1, manifest=manifest)
     _run(conn, key, 2, forgotten_at='2026-11-20T00:00:00Z', manifest=manifest)
     _run(conn, key, 3, status='failed')
-    _run(conn, key, 4, status='partial')
+    partial = _run(
+        conn,
+        key,
+        4,
+        status='partial',
+        manifest={**manifest, 'unreadable': ['/s/originals/aa/erased.jpg']},
+    )
     _run(conn, key, 5, kind='verify')
     async with async_session_factory()() as session:
         page = await targets.list_restore_points(session, wire, None, 10)
-    assert [p.run_id for p in page.points] == [str(good)]
-    assert page.total == 1
-    point = page.points[0]
+    assert [p.run_id for p in page.points] == [str(partial), str(good)]
+    assert page.total == 2
+    newest, point = page.points
+    assert 'erased.jpg' in newest.note
+    assert point.note == ''
     assert point.confirm_phrase == 'Sunday 1 November 2026, 03:01'
     assert point.size_bytes == 10_000
 

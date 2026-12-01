@@ -69,7 +69,6 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
-      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
 
   jobs-beat:
     image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}

@@ -420,11 +420,13 @@ def test_a_binary_that_cannot_start_is_a_failure(tmp_path: Path) -> None:
 
 def test_restic_is_started_only_from_the_client_module() -> None:
     quoted = re.compile(r"""['"]restic['"]""")
+    # The bench harness runs restic in the worker container to inspect a repository; it is not product code.
+    allowed = {'src/clients/restic.py', 'scripts/bench/backup_eval_rows/stack.py'}
     offenders = []
     for folder in ('src', 'scripts'):
         for path in (REPO_ROOT / folder).rglob('*.py'):
             rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel != 'src/clients/restic.py' and quoted.search(path.read_text(encoding='utf-8')):
+            if rel not in allowed and quoted.search(path.read_text(encoding='utf-8')):
                 offenders.append(rel)
     assert offenders == []
 

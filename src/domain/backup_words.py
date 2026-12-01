@@ -44,6 +44,14 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
         'Some of your files could not be read, so this backup was not kept as complete. '
         'Your library and your earlier backups are untouched.'
     ),
+    'verify_mismatch': (
+        'This copy did not match what was recorded when it was made, so it cannot be trusted. '
+        'Back up again.'
+    ),
+    'not_enough_space': (
+        'There is too little free space on this server to restore the copy for checking. '
+        'Nothing was changed; free some space and check again.'
+    ),
     'jobs_still_running': (
         f'Some work on the server did not stop within {QUIESCE_S // 60} minutes, so the restore was not '
         'done. Your library is as it was. Try again when that work has finished, or pause it first.'
@@ -68,6 +76,10 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
         'library during the switch. Restore from the command line with the stack stopped. Nothing was changed.'
     ),
 }
+PRUNE_FAILED: Final = (
+    'Old copies could not be cleaned up this time. Your newest backups are untouched; it tries again '
+    'after the next backup.'
+)
 RESTORE_FAILED: Final = 'The restore could not be prepared, so your library was not changed. The copy being made beside it was removed.'
 RESTORE_NO_ROOM: Final = (
     'The database disk has too little free space to hold the restored copy beside your library. Free some '
@@ -331,3 +343,82 @@ def kept_sentences(size_bytes: int) -> tuple[str, str, str]:
         'This puts your library back as it was before the restore.',
         f'This frees {size} for good; you cannot undo the restore afterwards.',
     )
+
+
+# --- the check of a copy (verify) -----------------------------------------------------------------------
+
+NO_RESTORE_POINT: Final = 'There is no backup of this place to check yet.'
+CHECK_DAMAGED: Final = (
+    'Part of the stored backup is damaged, so it cannot be trusted. Back up again, '
+    'and check the disk or place it is kept on.'
+)
+NO_MANIFEST: Final = (
+    'This copy has no record of what it should hold, so it cannot be checked. Back up again.'
+)
+_ORIGINALS_NOT_COPIED: Final = (
+    ' Your photos are not copied by this place, so they were not read back.'
+)
+
+
+def check_passed(subset: str) -> str:
+    """The sentence of a repository check that found nothing: ``subset`` is the share read, ``n/t``."""
+    return f'Part {subset} of the stored backup was read back and nothing was damaged.'
+
+
+def not_restorable(when: str) -> str:
+    return (
+        f'The copy of {when} could not be restored on a scratch server, so it cannot be trusted. '
+        'Back up again.'
+    )
+
+
+def too_new(when: str) -> str:
+    return (
+        f'The copy of {when} was made by a newer version of OpenProcessor than this one, '
+        'so it cannot be checked here.'
+    )
+
+
+def _named(items: Sequence[str]) -> str:
+    shown = ', '.join(items[:NAMED_AT_MOST])
+    more = len(items) - NAMED_AT_MOST
+    return shown if more <= 0 else f'{shown} and {more} more'
+
+
+def counts_differ(rows: Sequence[tuple[str, int | None, int]]) -> str:
+    """The sentence of tables whose restored count is not the recorded one (``(table, found, recorded)``)."""
+    parts = [
+        f'{table} is missing ({recorded:,} recorded)'
+        if found is None
+        else f'{table} has {found:,}, {recorded:,} recorded'
+        for table, found, recorded in rows[:NAMED_AT_MOST]
+    ]
+    more = len(rows) - NAMED_AT_MOST
+    text = '; '.join(parts) + (f'; and {more} more' if more > 0 else '')
+    return (
+        'The copy was restored on a scratch server, but its counts are not what was recorded when '
+        f'it was made: {text}. Back up again.'
+    )
+
+
+def originals_differ(changed: Sequence[str], missing: Sequence[str]) -> str:
+    """The sentence of sampled photos that are damaged or not in the copy, by storage key."""
+    parts = []
+    if changed:
+        parts.append(f'read back differently than they were stored: {_named(changed)}')
+    if missing:
+        parts.append(f'not in the copy: {_named(missing)}')
+    return f'Some of the photos checked are {"; ".join(parts)}. Back up again.'
+
+
+def verify_passed(
+    when: str, *, tables: int, sampled: int, matched: int, present_only: bool, copied: bool
+) -> str:
+    """The sentence of a copy that restored and counted equal; ``present_only`` is a bucket store whose photos
+    were found, not read; ``copied`` is whether this place copies photos at all."""
+    text = f'The copy of {when} was restored on a scratch server and every count matched ({tables} tables).'
+    if present_only:
+        return f'{text} Every photo in your bucket was found ({matched:,}).'
+    if sampled:
+        return f'{text} {matched:,} of {sampled:,} photos were read back and matched.'
+    return text if copied else text + _ORIGINALS_NOT_COPIED

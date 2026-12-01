@@ -767,3 +767,46 @@ def test_the_file_state_has_the_fields_of_the_wire_state_the_route_serves() -> N
     for name in wire:
         assert mode[name].annotation == wire[name].annotation, name
         assert mode[name].default == wire[name].default, name
+
+
+# --- the backup overview's maintenance state ------------------------------------------------------
+
+
+def test_the_file_model_maps_onto_the_wire_state_field_for_field() -> None:
+    from src.routers.curation.maintenance import wire_state
+    from src.schemas.curation.backup import MaintenanceState
+
+    mode = domain.MaintenanceMode(
+        level='offline',
+        reason='restore',
+        run_id='run-9',
+        step=5,
+        steps_total=11,
+        label='A label',
+        message='A message',
+        since='2026-11-30T03:12:00+00:00',
+    )
+    got = wire_state(domain.MaintenanceFile(state=mode))
+    assert isinstance(got, MaintenanceState)
+    for name in MaintenanceState.model_fields:
+        assert getattr(got, name) == getattr(mode, name), name
+    assert got.step == 5
+    assert got.since == '2026-11-30T03:12:00+00:00'
+
+
+def test_the_backup_overview_carries_the_real_maintenance_state(
+    state_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation.backup import current_maintenance
+
+    monkeypatch.setattr(
+        maintenance_state, '_reader', maintenance_state.StateReader(lambda: state_file)
+    )
+    assert current_maintenance().level == 'off'
+    writer.enter('read_only', 'restore', 'run-1')
+    monkeypatch.setattr(
+        maintenance_state, '_reader', maintenance_state.StateReader(lambda: state_file)
+    )
+    got = current_maintenance()
+    assert (got.level, got.reason, got.run_id) == ('read_only', 'restore', 'run-1')
+    assert got.message

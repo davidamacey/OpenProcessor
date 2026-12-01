@@ -308,6 +308,18 @@ def test_take_reads_counts_person_hashes_and_originals(tmp_path: Path) -> None:
     assert set(record.person_hashes) == set(snapshot.PERSON_GROUPS) == set(GROUPS)
 
 
+def test_a_runs_snapshots_are_read_from_the_table_not_the_wire(tmp_path: Path) -> None:
+    world = Repo()
+    stack = world.ctx(tmp_path).stack
+    run_id = str(world.run_row('t-local')['run_id'])
+    assert cx.run_snapshots(stack, run_id) == ('dbsnap', ['f1', 'f2'])
+    world.files_snapshots = []
+    assert cx.run_snapshots(stack, run_id) == ('dbsnap', [])
+    assert 'db_snapshot' not in world.run_row('t-local')
+    with pytest.raises(ValueError, match='badly formed'):
+        cx.run_snapshots(stack, "x'; DROP TABLE backup_runs; --")
+
+
 def test_the_manifest_counts_come_from_the_newest_succeeded_run(tmp_path: Path) -> None:
     world = World()
     stack = world.ctx(tmp_path).stack

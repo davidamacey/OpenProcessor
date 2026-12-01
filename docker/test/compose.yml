@@ -466,10 +466,8 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
-      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
     environment:
       <<: *process-env
-      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
     command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
     healthcheck:
       # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.

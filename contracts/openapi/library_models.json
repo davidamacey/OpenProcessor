@@ -22913,6 +22913,7 @@
             "confirm_phrase": "Monday 30 November 2026, 03:09",
             "estimate_minutes": 25,
             "label": "Monday 30 November 2026, 03:09",
+            "note": "",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "size_bytes": 48000000000,
             "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
@@ -22959,6 +22960,12 @@
             "default": "",
             "description": "Served: the point named for a person.",
             "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "Served: for a copy that missed files erased while it ran, which ones; empty otherwise.",
+            "title": "Note",
             "type": "string"
           },
           "run_id": {
@@ -23018,7 +23025,8 @@
           "confirm_phrase",
           "estimate_minutes",
           "changes_since",
-          "summary"
+          "summary",
+          "note"
         ],
         "title": "RestorePoint",
         "type": "object"
@@ -23035,6 +23043,7 @@
                 "confirm_phrase": "Monday 30 November 2026, 03:09",
                 "estimate_minutes": 25,
                 "label": "Monday 30 November 2026, 03:09",
+                "note": "",
                 "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
                 "size_bytes": 48000000000,
                 "summary": "52,310 photos, 1,204 faces named, 3 trained models.",

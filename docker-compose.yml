@@ -985,19 +985,10 @@ services:
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
       - OP_TRITON_HTTP_URL=http://triton-server:8000
-      # db_backup tick: pg_dump as the owner role, straight to Postgres (never a pooler), into a
-      # mounted directory that does not share the Postgres volume.
-      - OP_DB_DIRECT_HOST=${OP_DB_DIRECT_HOST:-postgres}
-      - OP_DB_OWNER_USER=${OP_DB_OWNER_USER:-op_owner}
-      - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
-      - OP_DB_BACKUP_DIR=/backups/postgres
-      - OP_DB_BACKUP_KEEP=${OP_DB_BACKUP_KEEP:-7}
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
-      - ${OP_DB_BACKUP_DIR:-./db-backups}:/backups/postgres
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
@@ -1079,6 +1070,8 @@ services:
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       # The promoted models are found in the model repository.
       - OP_TRITON_MODEL_REPO=/models
+      # The front's internal listener (never published): the bucket presence check of a run goes through it.
+      - OP_PHOTO_PATH_URL=http://api:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
       - /tmp
