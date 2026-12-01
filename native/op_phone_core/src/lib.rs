@@ -9,3 +9,6 @@
 pub mod content_key;
 pub mod store;
 pub mod wire;
+
+#[cfg(test)]
+mod wire_contract;
