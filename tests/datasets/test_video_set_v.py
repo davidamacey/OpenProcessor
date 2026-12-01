@@ -672,3 +672,179 @@ def test_a_film_with_too_few_caption_windows_stops() -> None:
 
 def test_the_manifest_args_are_portable() -> None:
     assert v.portable(['-i', '/nas/set/a.mp4', 'x'], Path('/nas/set')) == ['-i', '$ROOT/a.mp4', 'x']
+
+
+# --- crafted videos ---------------------------------------------------------------------------------------
+
+
+def _box(kind: str, payload: bytes) -> bytes:
+    return (8 + len(payload)).to_bytes(4, 'big') + kind.encode() + payload
+
+
+def _synthetic_mp4() -> bytes:
+    """A tiny version 0 file with the boxes the patches touch: one track, one sample entry, 3 samples."""
+    mvhd = _box(
+        'mvhd',
+        bytes(4) + bytes(8) + (1000).to_bytes(4, 'big') + (2000).to_bytes(4, 'big') + bytes(80),
+    )
+    tkhd = _box('tkhd', bytes(4) + bytes(8) + (1).to_bytes(4, 'big') + bytes(4) + (2000).to_bytes(4, 'big')
+                + bytes(8 + 2 + 2 + 2 + 2 + 36) + (640 << 16).to_bytes(4, 'big') + (360 << 16).to_bytes(4, 'big'))  # fmt: skip
+    mdhd = _box(
+        'mdhd',
+        bytes(4) + bytes(8) + (30000).to_bytes(4, 'big') + (60000).to_bytes(4, 'big') + bytes(4),
+    )
+    entry = _box(
+        'avc1',
+        bytes(6)
+        + (1).to_bytes(2, 'big')
+        + bytes(16)
+        + (640).to_bytes(2, 'big')
+        + (360).to_bytes(2, 'big')
+        + bytes(50),
+    )
+    stsd = _box('stsd', bytes(4) + (1).to_bytes(4, 'big') + entry)
+    stsz = _box(
+        'stsz',
+        bytes(4)
+        + bytes(4)
+        + (3).to_bytes(4, 'big')
+        + b''.join(n.to_bytes(4, 'big') for n in (100, 200, 300)),
+    )
+    stco = _box('stco', bytes(4) + (1).to_bytes(4, 'big') + (48).to_bytes(4, 'big'))
+    stbl = _box('stbl', stsd + stsz + stco)
+    moov = _box('moov', mvhd + _box('trak', tkhd + _box('mdia', mdhd + _box('minf', stbl))))
+    return _box('ftyp', b'isom' + bytes(4) + b'isom') + _box('mdat', bytes(600)) + moov
+
+
+def test_the_synthetic_file_is_read_back_by_the_box_walker() -> None:
+    data = _synthetic_mp4()
+    assert [k for k, *_ in v.iter_boxes(data)] == ['ftyp', 'mdat', 'moov']
+    facts = v.crafted_facts(data)
+    assert facts['has_moov']
+    assert (facts['width'], facts['height']) == (640, 360)
+    assert facts['duration_s'] == 2.0
+    assert facts['first_sample_size'] == 100
+    assert facts['first_chunk_offset'] == 48
+
+
+@pytest.mark.parametrize('case', sorted(v.CRAFTED_VIDEOS))
+def test_each_crafted_case_shows_its_property_and_the_base_does_not(case: str) -> None:
+    base = _synthetic_mp4()
+    assert not v.crafted_holds(case, base)
+    crafted = v.craft_video(case, base)
+    assert v.crafted_holds(case, crafted)
+    assert crafted != base
+
+
+def test_the_patches_change_only_the_named_fields() -> None:
+    base = _synthetic_mp4()
+    big = v.craft_video('frame_20000_square', base)
+    assert len(big) == len(base)
+    assert v.crafted_facts(big)['width'] == 20000
+    long = v.crafted_facts(v.craft_video('duration_seven_hours', base))
+    assert long['duration_s'] == 7 * 3600
+    assert (
+        v.crafted_facts(v.craft_video('sample_size_2gib', base))['first_sample_size'] == 0x80000000
+    )
+    cut = v.craft_video('truncated_moov', base)
+    assert len(cut) < len(base)
+    assert v.craft_video('no_moov', base).count(b'moov') == 0
+
+
+def test_the_refusal_code_of_every_crafted_video_is_a_wire_code() -> None:
+    assert set(v.CRAFTED_VIDEOS.values()) <= set(v.VIDEO_REFUSALS)
+    assert len(v.CRAFTED_VIDEOS) == 8
+    assert v.CRAFTED_VIDEOS['frame_20000_square'] == 'video_too_large'
+    assert v.CRAFTED_VIDEOS['duration_seven_hours'] == 'video_too_long'
+
+
+def test_an_unknown_case_and_a_64_bit_file_are_refused() -> None:
+    with pytest.raises(v.FetchError, match='unknown crafted case'):
+        v.craft_video('nope', _synthetic_mp4())
+    data = bytearray(_synthetic_mp4())
+    mvhd = v.find_box(bytes(data), ('moov', 'mvhd'))
+    assert mvhd is not None
+    data[mvhd[0] + mvhd[2]] = 1
+    with pytest.raises(v.FetchError, match='version 0'):
+        v.craft_video('duration_zero', bytes(data))
+
+
+# --- motion and Live Photo files ----------------------------------------------------------------------------
+
+
+def test_the_motion_plan_is_the_cards_counts() -> None:
+    plan = v.motion_plan()
+    good = [p for p in plan if p[1] is None and p[0].startswith('good')]
+    assert len(good) == 30
+    assert len({p[0] for p in plan}) == len(plan)
+    crafted = {p[1] for p in plan if p[1]}
+    assert crafted == set(v.MOTION_CASE_REFUSAL)
+    assert {
+        'length_past_the_file',
+        'micro_offset_past_the_file',
+    } <= crafted  # Immich v3.4's case, both forms
+
+
+def test_the_first_twenty_names_are_what_chapter_9_writes() -> None:
+    from scripts.bench import _eval_sets_media as media
+
+    want = [f'good{i:02d}MP.jpg' for i in range(media.MOTION_GOOD)]
+    want += [f'bad_{c}MP.jpg' for c in media.CRAFTED] + ['bad_padding_past_the_endMP.jpg']
+    assert [p[0] for p in v.motion_plan()[:20]] == want
+    assert all(p[3] == 'make' for p in v.motion_plan()[:20])
+    assert set(media.CRAFTED) <= set(v.MOTION_CASE_REFUSAL)
+
+
+def test_every_motion_refusal_is_a_code_of_the_product() -> None:
+    assert set(v.MOTION_CASE_REFUSAL.values()) <= set(v.MOTION_REFUSALS)
+    assert v.micro_offset(None, 77) == 77
+    assert v.micro_offset('micro_offset_zero', 77) == 0
+    assert v.micro_offset('micro_offset_past_the_file', 77) == v.MICRO_PAST_FILE
+
+
+def test_the_older_packet_names_the_offset_and_the_flag() -> None:
+    packet = v.legacy_packet(1234)
+    assert 'GCamera:MicroVideoOffset="1234"' in packet
+    assert 'GCamera:MicroVideo="1"' in packet
+
+
+def test_the_apple_note_holds_one_ascii_entry_at_the_documented_offset() -> None:
+    cid = '11111111-2222-3333-4444-555555555555'
+    note = v.apple_makernote(cid)
+    assert note.startswith(b'Apple iOS\x00\x00\x01MM')
+    assert int.from_bytes(note[14:16], 'big') == 1
+    tag, kind, count, offset = (
+        int.from_bytes(note[16 + i : 16 + i + n], 'big')
+        for i, n in ((0, 2), (2, 2), (4, 4), (8, 4))
+    )
+    assert (tag, kind, count) == (0x11, 2, len(cid) + 1)
+    assert note[offset : offset + count] == cid.encode() + b'\x00'
+
+
+def test_live_identifiers_are_stable_unique_uppercase_uuids() -> None:
+    ids = v.live_ids(50)
+    assert ids == v.live_ids(50)
+    assert len(set(ids)) == 50
+    assert all(i == i.upper() and len(i) == 36 for i in ids)
+
+
+def test_the_exiftool_commands_write_the_documented_tags() -> None:
+    assert v.exiftool_clip_args('exiftool', '/r/a.MOV', 'ID') == [
+        'exiftool',
+        '-overwrite_original',
+        '-Keys:ContentIdentifier=ID',
+        '/r/a.MOV',
+    ]
+    still = v.exiftool_still_args('exiftool', '/r/a.JPG', '/r/n.bin')
+    assert '-MakerNotes<=/r/n.bin' in still
+    assert '-Make=Apple' in still
+
+
+def test_the_derive_plan_adds_the_motion_and_live_clips() -> None:
+    jobs = _planner().stage_one()
+    assert sum(j.op == 'motion_clip' for j in jobs) == 30
+    assert sum(j.op == 'live_clip' for j in jobs) == 40
+    live = next(j for j in jobs if j.op == 'live_clip')
+    assert live.rel.endswith('.mov')
+    assert '-tag:v' in live.args
+    assert live.args[live.args.index('-tag:v') + 1] == 'hvc1'
