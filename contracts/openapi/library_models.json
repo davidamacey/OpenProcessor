@@ -20534,6 +20534,241 @@
         "title": "PointsStatus",
         "type": "object"
       },
+      "PrintCandidate": {
+        "additionalProperties": false,
+        "description": "A photo that could fill a slot, with its resolution there.",
+        "examples": [
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
+            "panorama": null,
+            "pick": "none",
+            "ppi": 318.0,
+            "ppi_level": "ok",
+            "ppi_words": "Prints sharp at this size.",
+            "stack_size": null,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "ppi": {
+            "minimum": 0.0,
+            "title": "Ppi",
+            "type": "number"
+          },
+          "ppi_level": {
+            "enum": [
+              "ok",
+              "soft",
+              "low"
+            ],
+            "title": "Ppi Level",
+            "type": "string"
+          },
+          "ppi_words": {
+            "title": "Ppi Words",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "motion_url",
+          "panorama",
+          "ppi",
+          "ppi_level",
+          "ppi_words"
+        ],
+        "title": "PrintCandidate",
+        "type": "object"
+      },
+      "PrintCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``.",
+        "examples": [
+          {
+            "candidates": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
+                "panorama": null,
+                "pick": "none",
+                "ppi": 318.0,
+                "ppi_level": "ok",
+                "ppi_words": "Prints sharp at this size.",
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "next_cursor": null
+          }
+        ],
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintCandidate"
+            },
+            "maxItems": 50,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after`; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "candidates",
+          "next_cursor"
+        ],
+        "title": "PrintCandidates",
+        "type": "object"
+      },
       "PrintCard": {
         "additionalProperties": false,
         "description": "One document in the list.",
@@ -21431,6 +21666,32 @@
           "created_at"
         ],
         "title": "PrintOutput",
+        "type": "object"
+      },
+      "PrintOutputStarted": {
+        "additionalProperties": false,
+        "description": "``POST {L}/prints/{print_id}/export``.",
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "output_id": "01934f30-2a44-7c10-9b6e-5d1e8f3a7c21"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "output_id": {
+            "title": "Output Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "output_id",
+          "job_id"
+        ],
+        "title": "PrintOutputStarted",
         "type": "object"
       },
       "PrintPage": {

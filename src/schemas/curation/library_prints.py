@@ -22,12 +22,14 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, model_validator
 
+from src.domain.print_words import RESOLUTION_WORDS
 from src.schemas.curation.library_organise import (
     ALBUM_ID,
     IMAGE_ID,
     LibraryResponse,
     LibrarySelection,
     LibraryWire,
+    PhotoTile,
     collect_wire_models,
     example,
     examples,
@@ -432,7 +434,7 @@ class PrintSlot(LibraryResponse):
         fit='fill',
         ppi=212.0,
         ppi_level='soft',
-        ppi_words='May look soft at this size.',
+        ppi_words=RESOLUTION_WORDS['soft'],
         locked=False,
         stale=False,
     )
@@ -628,8 +630,8 @@ def _page_row(
     }
 
 
-_SHARP = 'Prints sharp at this size.'
-_SOFT = 'May look soft at this size.'
+_SHARP = RESOLUTION_WORDS['ok']
+_SOFT = RESOLUTION_WORDS['soft']
 _PAGES = [
     _page_row(
         'p1',
@@ -887,6 +889,42 @@ class PrintRelayout(LibraryWire):
     model_config = example(keep_edited=True)
 
     keep_edited: bool = Field(default=True, description='Keep locked slots and edited texts.')
+
+
+# --- the candidates of a slot, and the export ------------------------------------------
+
+
+class PrintCandidate(PhotoTile):
+    """A photo that could fill a slot, with its resolution there."""
+
+    model_config = example(
+        **sample(PhotoTile),
+        ppi=318.0,
+        ppi_level='ok',
+        ppi_words=RESOLUTION_WORDS['ok'],
+    )
+
+    ppi: float = Field(ge=0.0)
+    ppi_level: PpiLevel
+    ppi_words: str
+
+
+class PrintCandidates(LibraryResponse):
+    """``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``."""
+
+    model_config = example(candidates=[sample(PrintCandidate)], next_cursor=None)
+
+    candidates: list[PrintCandidate] = Field(max_length=MAX_LIST_PAGE)
+    next_cursor: str | None = Field(description='Pass as `after`; null at the end.')
+
+
+class PrintOutputStarted(LibraryResponse):
+    """``POST {L}/prints/{print_id}/export``."""
+
+    model_config = example(output_id=OUTPUT_ID, job_id=JOB_ID)
+
+    output_id: str
+    job_id: str
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -11,8 +11,11 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
+from src.domain.print_words import RESOLUTION_WORDS
+from src.routers.curation import library_prints as prints_router
+from src.routers.curation._common import router
 from src.schemas.curation import library_prints as wire
-from src.schemas.curation.library_organise import LibraryResponse, sample
+from src.schemas.curation.library_organise import LibraryResponse, PhotoTile, sample
 
 
 WIRE_MODELS = wire.WIRE_MODELS
@@ -54,7 +57,8 @@ STEP_2 = {
     'PrintEdit',
     'PrintRelayout',
 }
-EXPECTED = STEP_1 | STEP_2
+STEP_3 = {'PrintCandidate', 'PrintCandidates', 'PrintOutputStarted'}
+EXPECTED = STEP_1 | STEP_2 | STEP_3
 
 
 def _examples(model: type[BaseModel]) -> list[dict[str, Any]]:
@@ -321,6 +325,59 @@ def test_the_list_is_at_most_fifty_cards() -> None:
     wire.Prints.model_validate({**body, 'prints': [sample(wire.PrintCard)] * 50})
     with pytest.raises(ValidationError):
         wire.Prints.model_validate({**body, 'prints': [sample(wire.PrintCard)] * 51})
+
+
+# --- the candidates, the output, the skeletons other lanes append to --------------------
+
+
+def test_a_candidate_is_a_photo_tile_with_its_resolution_in_the_slot() -> None:
+    assert issubclass(wire.PrintCandidate, PhotoTile)
+    candidate = wire.PrintCandidate.model_validate(sample(wire.PrintCandidate))
+    assert (candidate.ppi_level, candidate.ppi_words) == ('ok', RESOLUTION_WORDS['ok'])
+
+
+def test_a_page_of_candidates_is_at_most_fifty() -> None:
+    body = sample(wire.PrintCandidates)
+    wire.PrintCandidates.model_validate({**body, 'candidates': [sample(wire.PrintCandidate)] * 50})
+    with pytest.raises(ValidationError):
+        wire.PrintCandidates.model_validate(
+            {**body, 'candidates': [sample(wire.PrintCandidate)] * 51}
+        )
+
+
+@pytest.mark.parametrize('status', ['queued', 'running', 'done', 'failed'])
+def test_an_output_has_one_of_the_four_states(status: str) -> None:
+    assert wire.PrintOutput.model_validate({**sample(wire.PrintOutput), 'status': status})
+
+
+def test_an_output_in_another_state_or_medium_is_refused() -> None:
+    for patch in ({'status': 'stale'}, {'media': 'epub'}, {'progress': 1.5}):
+        with pytest.raises(ValidationError):
+            wire.PrintOutput.model_validate({**sample(wire.PrintOutput), **patch})
+
+
+def test_the_three_resolution_levels_have_their_sentences() -> None:
+    assert set(RESOLUTION_WORDS) == set(get_args(wire.PpiLevel))
+    assert 'may look soft at this size' in RESOLUTION_WORDS['soft'].lower()
+    assert RESOLUTION_WORDS['low'].startswith('Too small to print sharp here')
+    assert all(s.endswith('.') for s in RESOLUTION_WORDS.values())
+
+
+def test_the_example_slot_words_are_the_served_words() -> None:
+    document = wire.PrintDocument.model_validate(wire.DOCUMENT_EXAMPLE)
+    for slot in (s for p in document.pages for s in p.slots):
+        assert slot.ppi_words == RESOLUTION_WORDS[slot.ppi_level or '']
+
+
+def test_the_router_module_exists_with_its_tag_and_no_route_yet() -> None:
+    assert prints_router.TAG == 'Library prints'
+    assert not [r for r in router.routes if '/prints' in getattr(r, 'path', '')]
+
+
+def test_the_plan_test_frame_is_marked_for_the_database_suite() -> None:
+    from tests.db import test_prints_plans
+
+    assert test_prints_plans.pytestmark.name == 'db'
 
 
 # --- the export ------------------------------------------------------------------------

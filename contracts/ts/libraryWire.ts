@@ -2260,6 +2260,29 @@ export interface PointsStatus {
   attribution_sentence: string;
 }
 
+export interface PrintCandidate {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  ppi: number;
+  ppi_level: string;
+  ppi_words: string;
+}
+
+export interface PrintCandidates {
+  candidates: PrintCandidate[];
+  next_cursor: string | null;
+}
+
 export interface PrintCard {
   print_id: string;
   kind: string;
@@ -2319,6 +2342,11 @@ export interface PrintOutput {
   warnings: PrintWarning[];
   file_url: string | null;
   created_at: string;
+}
+
+export interface PrintOutputStarted {
+  output_id: string;
+  job_id: string;
 }
 
 export interface PrintPage {
