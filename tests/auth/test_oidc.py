@@ -18,6 +18,7 @@ import httpx2
 import pytest
 from _oidc_fakes import OidcWorld, install_oidc
 from _oidc_provider import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeProvider, other_rsa_key
+from _world import PASSWORD
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from httpx2 import Response
 
     from src.domain.account_records import UserRecord
+
+pytestmark = pytest.mark.real_auth
 
 START = '/curation/auth/oidc/start'
 CALLBACK = '/curation/auth/oidc/callback'
@@ -613,3 +616,175 @@ def test_a_role_claim_that_is_one_string_counts_as_a_list_of_one(
     _claims_on(monkeypatch)
     sso.sign_in(subject='ann', claims={'groups': ADMIN_GROUP})
     assert _only_person(sso).role == 'admin'
+
+
+# --- step-up and sign-out ---------------------------------------------------------------------
+
+REAUTH = '/curation/auth/oidc/reauth'
+LOGOUT = '/curation/auth/logout'
+
+
+def _session_cookie(reply: Response) -> dict[str, str]:
+    token = _cookie(reply, SESSION_COOKIE)
+    assert token
+    return {'cookie': f'{SESSION_COOKIE}={token}'}
+
+
+def _reauth_round_trip(
+    sso: Sso,
+    headers: dict[str, str],
+    *,
+    subject: str = 'ann',
+    claims: dict[str, Any] | None = None,
+) -> Response:
+    started = sso.client.get(
+        REAUTH, params={'return_to': '/account'}, headers=headers, follow_redirects=False
+    )
+    assert started.status_code == 303
+    browser = _cookie(started, oidc.FLOW_COOKIE)
+    code, state = sso.provider.authorize(
+        started.headers['location'], subject=subject, claims=claims
+    )
+    return sso.finish(code, state, browser)
+
+
+def test_a_confirmation_asks_the_provider_to_sign_the_person_in_again(sso: Sso) -> None:
+    headers = _session_cookie(sso.sign_in(subject='ann'))
+    started = sso.client.get(REAUTH, headers=headers, follow_redirects=False)
+    assert started.status_code == 303
+    query = {k: v[0] for k, v in parse_qs(urlsplit(started.headers['location']).query).items()}
+    assert (query['prompt'], query['max_age']) == ('login', '0')
+    flow = sso.state.flows[-1]
+    person = next(iter(sso.world.users.values()))
+    assert (flow['kind'], flow['user_key']) == ('oidc_reauth', person.user_key)
+    assert flow['session_key'] == 1
+    assert _cookie(started, oidc.FLOW_COOKIE)
+
+
+def test_a_confirmation_needs_a_signed_in_person(sso: Sso) -> None:
+    reply = sso.client.get(REAUTH, follow_redirects=False)
+    assert reply.status_code == 401
+    assert sso.state.flows == []
+
+
+def test_a_person_with_no_provider_account_cannot_confirm_this_way(sso: Sso) -> None:
+    sso.world.add_user(email='pw@example.test')
+    login = sso.client.post(
+        '/curation/auth/login',
+        json={'email': 'pw@example.test', 'password': PASSWORD},
+        headers={'origin': 'http://localhost:5184'},
+    )
+    token = _cookie(login, SESSION_COOKIE)
+    assert login.status_code == 200
+    reply = sso.client.get(
+        REAUTH, headers={'cookie': f'{SESSION_COOKIE}={token}'}, follow_redirects=False
+    )
+    assert _error(reply) == 'oidc_account_not_linked'
+
+
+def test_a_confirmation_gives_a_new_session_with_a_fresh_step_up(sso: Sso) -> None:
+    first = sso.sign_in(subject='ann')
+    headers = _session_cookie(first)
+    old_token = _cookie(first, SESSION_COOKIE)
+    done = _reauth_round_trip(sso, headers)
+    assert done.status_code == 303
+    assert done.headers['location'] == '/account'
+    new_token = _cookie(done, SESSION_COOKIE)
+    assert new_token
+    assert new_token != old_token
+    assert sso.world.sessions[1]['revoked_at'] is not None
+    assert sso.world.sessions[2]['revoked_at'] is None
+    assert sso.world.sessions[2]['auth_method'] == 'oidc'
+    assert sso.state.session_issuers[2] == ISSUER
+    assert sso.world.audit[-1]['kind'] == 'reauth'
+    assert sso.world.audit[-1]['outcome'] == 'ok'
+    assert sso.world.audit[-1]['detail'] == {'method': 'oidc'}
+
+
+def test_another_providers_person_cannot_confirm_someone_elses_session(sso: Sso) -> None:
+    headers = _session_cookie(sso.sign_in(subject='ann'))
+    sso.sign_in(subject='bob')
+    done = _reauth_round_trip(sso, headers, subject='bob')
+    assert _error(done) == 'oidc_failed'
+    assert sso.world.sessions[1]['revoked_at'] is None
+    assert sso.world.audit[-1]['kind'] == 'reauth'
+    assert sso.world.audit[-1]['outcome'] == 'refused'
+
+
+@pytest.mark.parametrize('auth_time', [int(time.time()) - 3600, None, 'now', True])
+def test_a_confirmation_needs_a_recent_authentication_time(sso: Sso, auth_time: Any) -> None:
+    headers = _session_cookie(sso.sign_in(subject='ann'))
+    done = _reauth_round_trip(sso, headers, claims={'auth_time': auth_time})
+    assert _error(done) == 'oidc_failed'
+    assert sso.world.sessions[1]['revoked_at'] is None
+    assert len(sso.world.sessions) == 1
+
+
+def test_a_confirmation_of_a_session_that_ended_meanwhile_is_refused(sso: Sso) -> None:
+    headers = _session_cookie(sso.sign_in(subject='ann'))
+    started = sso.client.get(REAUTH, headers=headers, follow_redirects=False)
+    browser = _cookie(started, oidc.FLOW_COOKIE)
+    code, state = sso.provider.authorize(started.headers['location'], subject='ann')
+    sso.world.sessions[1]['revoked_at'] = sso.world.sessions[1]['created_at']
+    done = sso.finish(code, state, browser)
+    assert done.status_code == 401
+    assert len(sso.world.sessions) == 1
+
+
+def test_signing_out_of_a_provider_session_names_the_providers_end_session_address(
+    sso: Sso,
+) -> None:
+    headers = {**_session_cookie(sso.sign_in(subject='ann')), 'origin': 'http://localhost:5184'}
+    out = sso.client.post(LOGOUT, headers=headers)
+    assert out.status_code == 200
+    url = out.json()['end_session_url']
+    parts = urlsplit(url)
+    assert f'{parts.scheme}://{parts.netloc}{parts.path}' == f'{ISSUER}/logout'
+    assert {k: v[0] for k, v in parse_qs(parts.query).items()} == {
+        'client_id': CLIENT_ID,
+        'post_logout_redirect_uri': 'https://photos.example.test:5184/login',
+    }
+    assert sso.world.sessions[1]['revoked_at'] is not None
+
+
+def test_signing_out_of_a_password_session_names_no_provider_address(sso: Sso) -> None:
+    sso.world.add_user(email='pw@example.test')
+    login = sso.client.post(
+        '/curation/auth/login',
+        json={'email': 'pw@example.test', 'password': PASSWORD},
+        headers={'origin': 'http://localhost:5184'},
+    )
+    token = _cookie(login, SESSION_COOKIE)
+    out = sso.client.post(
+        LOGOUT,
+        headers={'cookie': f'{SESSION_COOKIE}={token}', 'origin': 'http://localhost:5184'},
+    )
+    assert out.status_code == 200
+    assert out.json()['end_session_url'] is None
+
+
+def test_a_provider_with_no_end_session_endpoint_still_signs_the_person_out(sso: Sso) -> None:
+    sso.provider.document_changes['end_session_endpoint'] = None
+    headers = {**_session_cookie(sso.sign_in(subject='ann')), 'origin': 'http://localhost:5184'}
+    out = sso.client.post(LOGOUT, headers=headers)
+    assert out.status_code == 200
+    assert out.json()['end_session_url'] is None
+    assert sso.world.sessions[1]['revoked_at'] is not None
+
+
+def test_a_provider_that_is_down_at_sign_out_still_signs_the_person_out(
+    sso: Sso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = {**_session_cookie(sso.sign_in(subject='ann')), 'origin': 'http://localhost:5184'}
+    oidc_provider.clear_cache()
+
+    def down(_request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError('down')
+
+    monkeypatch.setattr(
+        oidc_provider, '_http_options', lambda: {'transport': httpx2.MockTransport(down)}
+    )
+    out = sso.client.post(LOGOUT, headers=headers)
+    assert out.status_code == 200
+    assert out.json()['end_session_url'] is None
+    assert sso.world.sessions[1]['revoked_at'] is not None

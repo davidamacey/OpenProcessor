@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx2
+from authlib.common.urls import add_params_to_uri
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from joserfc import jwt
@@ -343,3 +344,24 @@ async def exchange(
                 return await _verified_claims(client, config, metadata, id_token, nonce, now)
     except (httpx2.HTTPError, OAuthError, TimeoutError, ValueError, JoseError) as exc:
         raise _failed('exchange', exc) from None
+
+
+async def end_session_url(config: ProviderConfig, *, post_logout_redirect_uri: str) -> str | None:
+    """The provider's end-session address for RP-Initiated Logout 1.0, or ``None`` when it has none.
+
+    It carries ``client_id`` and ``post_logout_redirect_uri`` and no ``id_token_hint`` (the hint is
+    RECOMMENDED; keeping the ID token is not worth a second secret in the database)."""
+    try:
+        with anyio.fail_after(TOTAL_TIMEOUT):
+            async with _client(config) as client:
+                metadata = await _metadata(client, config)
+    except (httpx2.HTTPError, TimeoutError, ValueError) as exc:
+        raise _failed('logout', exc) from None
+    if metadata.end_session_endpoint is None:
+        return None
+    return str(
+        add_params_to_uri(
+            metadata.end_session_endpoint,
+            {'client_id': config.client_id, 'post_logout_redirect_uri': post_logout_redirect_uri},
+        )
+    )

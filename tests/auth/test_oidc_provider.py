@@ -388,3 +388,26 @@ async def test_a_document_over_a_mebibyte_is_refused(
         await oidc_provider.authorization_url(
             CONFIG, redirect_uri=REDIRECT_URI, state=STATE, nonce=NONCE, code_verifier=VERIFIER
         )
+
+
+@pytest.mark.asyncio
+async def test_the_end_session_address_names_the_client_and_never_a_token_hint(
+    provider: FakeProvider,
+) -> None:
+    url = await oidc_provider.end_session_url(
+        CONFIG, post_logout_redirect_uri='https://photos.example.test:5184/login'
+    )
+    assert url is not None
+    parts = urlsplit(url)
+    query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+    assert f'{parts.scheme}://{parts.netloc}{parts.path}' == f'{ISSUER}/logout'
+    assert query == {
+        'client_id': CLIENT_ID,
+        'post_logout_redirect_uri': 'https://photos.example.test:5184/login',
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_provider_with_no_end_session_endpoint_has_none(provider: FakeProvider) -> None:
+    provider.document_changes['end_session_endpoint'] = None
+    assert await oidc_provider.end_session_url(CONFIG, post_logout_redirect_uri='/login') is None

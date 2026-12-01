@@ -164,6 +164,18 @@ async def session_by_token(session: AsyncSession, token_sha256: bytes) -> Sessio
     return None if row is None else SessionRecord(**row._mapping)
 
 
+async def session_by_key(session: AsyncSession, session_key: int) -> SessionRecord | None:
+    """A session and its person by its key (a provider flow keeps the key of the session it confirms)."""
+    row = (
+        await session.execute(
+            select(*_SESSION_COLUMNS)
+            .join(User, User.user_key == UserSession.user_key)
+            .where(UserSession.session_key == session_key)
+        )
+    ).one_or_none()
+    return None if row is None else SessionRecord(**row._mapping)
+
+
 async def insert_session(
     session: AsyncSession,
     *,

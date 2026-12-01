@@ -216,7 +216,9 @@ async def logout(request: Request, response: Response) -> LogoutAnswer:
     record: SessionRecord = request.state.session_record
     await sign_in.sign_out(record, request_context(request))
     clear_session_cookie(response)
-    return LogoutAnswer(end_session_url=None)
+    return LogoutAnswer(
+        end_session_url=await oidc.end_session_url(record, _request_origin(request))
+    )
 
 
 @global_router.get('/auth/session', response_model=SessionInfo, tags=['auth'])
@@ -364,3 +366,27 @@ async def oidc_callback(
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     _clear_flow_cookie(response)
     return response
+
+
+@global_router.get(
+    '/auth/oidc/reauth',
+    status_code=303,
+    response_class=Response,
+    tags=['auth'],
+    response_model=None,
+)
+async def oidc_reauth(request: Request, return_to: str | None = None) -> Response:
+    """Confirm a signed-in person at the provider: 303 to it asking to sign them in again; the callback
+    gives a new session with a fresh step-up window."""
+    record: SessionRecord = request.state.session_record
+    try:
+        return _to_provider(
+            await oidc.start_reauth(
+                record,
+                request_context(request),
+                return_to=return_to,
+                request_origin=_request_origin(request),
+            )
+        )
+    except AccountRefusalError as exc:
+        return _login_error(exc)

@@ -100,6 +100,8 @@ async def test_a_pending_person_is_linked_once_and_only_when_nothing_else_is_set
                 is False
             )
         found = await accounts.user_by_oidc(session, ISSUER, 'sub-1')
+        assert await oidc_flows.linked_subject(session, waiting) == (ISSUER, 'sub-1')
+        assert await oidc_flows.quota_of(session, waiting) is None
         assert found is not None
         assert (found.user_key, found.state) == (waiting, 'active')
         assert await accounts.user_by_oidc(session, 'https://other.example.test', 'sub-1') is None

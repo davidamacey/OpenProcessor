@@ -104,6 +104,18 @@ async def claim_flow(
     return None if row is None else OidcFlow(**row._mapping)
 
 
+async def linked_subject(session: AsyncSession, user_key: int) -> tuple[str, str] | None:
+    """The provider account (issuer, subject) a person is linked to, if any."""
+    row = (
+        await session.execute(
+            select(User.oidc_issuer, User.oidc_subject).where(User.user_key == user_key)
+        )
+    ).one_or_none()
+    if row is None or row.oidc_issuer is None or row.oidc_subject is None:
+        return None
+    return row.oidc_issuer, row.oidc_subject
+
+
 async def quota_of(session: AsyncSession, user_key: int) -> int | None:
     """A person's storage limit in bytes (``None``: no limit)."""
     result = await session.execute(select(User.quota_bytes).where(User.user_key == user_key))

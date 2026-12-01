@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.domain.account_records import UserRecord
+    from src.domain.account_records import SessionRecord, UserRecord
     from src.services.accounts.sessions import IssuedSession
 
 logger = logging.getLogger(__name__)
@@ -199,6 +199,30 @@ async def start(
     return await _begin('oidc_sign_in', context, return_to=return_to, request_origin=request_origin)
 
 
+async def start_reauth(
+    record: SessionRecord,
+    context: audit.AuditContext,
+    *,
+    return_to: str | None,
+    request_origin: str | None,
+) -> Started:
+    """Begin a confirmation of a signed-in person: the provider is asked to sign them in again."""
+    settings = account_settings()
+    config = _config(settings)
+    async with credential_tx('oidc reauth lookup') as session:
+        linked = await oidc_flows.linked_subject(session, record.user_key)
+    if linked is None or linked[0] != config.issuer:
+        raise AccountRefusalError(403, 'oidc_account_not_linked')
+    return await _begin(
+        'oidc_reauth',
+        context,
+        return_to=return_to,
+        request_origin=request_origin,
+        user_key=record.user_key,
+        session_key=record.session_key,
+    )
+
+
 async def callback(
     context: audit.AuditContext,
     *,
@@ -250,7 +274,10 @@ async def callback(
         await _refuse(context, f'provider: {exc.reason}', kind=kind, actor=flow.user_key)
         raise AccountRefusalError(401, 'oidc_failed') from None
     try:
-        issued = await _sign_in(config, settings, claims, context, now)
+        if flow.kind == 'oidc_reauth':
+            issued = await _confirm(config, flow, claims, context, now)
+        else:
+            issued = await _sign_in(config, settings, claims, context, now)
     except AccountRefusalError as refusal:
         await _refuse(context, refusal.code, kind=kind, actor=flow.user_key)
         raise
@@ -419,3 +446,59 @@ async def _sign_in(
             detail={'method': 'oidc', 'created': created, 'linked': linked},
         )
     return issued
+
+
+async def _confirm(
+    config: ProviderConfig,
+    flow: oidc_flows.OidcFlow,
+    claims: dict[str, Any],
+    context: audit.AuditContext,
+    now: dt.datetime,
+) -> IssuedSession:
+    """A step-up: the same person signed in again at the provider (``auth_time`` after the flow began)."""
+    auth_time = claims.get('auth_time')
+    started = flow.created_at.timestamp() - oidc_provider.LEEWAY
+    fresh = (
+        not isinstance(auth_time, bool)
+        and isinstance(auth_time, (int, float))
+        and started <= auth_time <= now.timestamp() + oidc_provider.LEEWAY
+    )
+    if not fresh or flow.session_key is None:
+        raise AccountRefusalError(401, 'oidc_failed')
+    async with credential_tx('oidc reauth') as session:
+        person = await accounts.user_by_oidc(session, config.issuer, str(claims['sub']))
+        old = await accounts.session_by_key(session, flow.session_key)
+        if person is None or old is None or person.user_key != old.user_key:
+            raise AccountRefusalError(401, 'oidc_failed')
+        sessions.refuse_if_ended(old, now)
+        issued = await sessions.rotate(
+            session, old, now=now, ip=context.ip, user_agent=context.user_agent, confirmed=True
+        )
+        await oidc_flows.set_session_issuer(session, issued.session_key, config.issuer)
+        await audit.record_in(
+            session,
+            'reauth',
+            'ok',
+            replace(context, actor_user_key=old.user_key, session_id=issued.session_id),
+            subject_user_key=old.user_key,
+            detail={'method': 'oidc'},
+        )
+    return issued
+
+
+async def end_session_url(record: SessionRecord, request_origin: str | None) -> str | None:
+    """Where to send the browser to end the person's session at the provider too (RP-Initiated Logout 1.0),
+    for a session the provider made. ``None`` when the session is not one, the provider offers no such
+    address, or it cannot be reached: the local sign-out has already happened and must not depend on it."""
+    if record.auth_method != 'oidc':
+        return None
+    settings = account_settings()
+    try:
+        config = _config(settings)
+        origin = origin_of_request(settings, request_origin)
+        return await oidc_provider.end_session_url(
+            config, post_logout_redirect_uri=origin + LOGIN_PATH
+        )
+    except (AccountRefusalError, ProviderError):
+        logger.warning('oidc_end_session_unavailable')
+        return None

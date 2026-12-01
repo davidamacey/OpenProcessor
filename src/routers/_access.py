@@ -127,7 +127,10 @@ _ADMIN = {
     ),
 }
 
-_SESSION = _routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth')
+_SESSION = {
+    **_routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth'),
+    **_routes('session', 'GET', '/curation/auth/oidc/reauth'),
+}
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 

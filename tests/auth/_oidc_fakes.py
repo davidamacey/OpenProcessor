@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     import pytest
     from _world import World
 
-    from src.domain.account_records import UserRecord
+    from src.domain.account_records import SessionRecord, UserRecord
 
 
 @dataclass
@@ -51,6 +51,10 @@ def install_oidc(world: World, monkeypatch: pytest.MonkeyPatch) -> OidcWorld:
     async def user_by_oidc(_s: Any, issuer: str, subject: str) -> UserRecord | None:
         key = next((k for k, link in extra.oidc.items() if link == (issuer, subject)), None)
         return None if key is None else world.users[key]
+
+    async def session_by_key(_s: Any, key: int) -> SessionRecord | None:
+        row = world.sessions.get(key)
+        return None if row is None else world.session_of(row)
 
     async def insert_flow(_s: Any, **kw: Any) -> uuid.UUID:
         flow = {**kw, 'id': uuid.uuid4(), 'used_at': None, 'created_at': kw.pop('now')}
@@ -86,6 +90,9 @@ def install_oidc(world: World, monkeypatch: pytest.MonkeyPatch) -> OidcWorld:
             created_at=flow['created_at'],
         )
 
+    async def linked_subject(_s: Any, key: int) -> tuple[str, str] | None:
+        return extra.oidc.get(key)
+
     async def quota_of(_s: Any, key: int) -> int | None:
         return extra.quotas.get(key)
 
@@ -108,9 +115,11 @@ def install_oidc(world: World, monkeypatch: pytest.MonkeyPatch) -> OidcWorld:
         state.session_issuers[session_key] = issuer
 
     monkeypatch.setattr(accounts, 'user_by_oidc', user_by_oidc, raising=False)
+    monkeypatch.setattr(accounts, 'session_by_key', session_by_key, raising=False)
     for name, function in (
         ('insert_flow', insert_flow),
         ('claim_flow', claim_flow),
+        ('linked_subject', linked_subject),
         ('quota_of', quota_of),
         ('link_pending', link_pending),
         ('set_session_issuer', set_session_issuer),

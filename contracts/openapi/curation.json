@@ -69592,6 +69592,70 @@
         ]
       }
     },
+    "/curation/auth/oidc/reauth": {
+      "get": {
+        "description": "Confirm a signed-in person at the provider: 303 to it asking to sign them in again; the callback\ngives a new session with a fresh step-up window.",
+        "operationId": "oidc_reauth_curation_auth_oidc_reauth_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Return To"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Oidc Reauth",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
     "/curation/auth/oidc/start": {
       "get": {
         "description": "Begin single sign-on: 303 to the provider, with the cookie that binds this browser to the flow.",
