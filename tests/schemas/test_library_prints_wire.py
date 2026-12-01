@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -17,6 +19,9 @@ from src.routers.curation._common import router
 from src.schemas.curation import library_prints as wire
 from src.schemas.curation.library_organise import LibraryResponse, PhotoTile, sample
 
+
+# the plan-test frame imports its seed helpers by bare name, as every tests/db file does
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 WIRE_MODELS = wire.WIRE_MODELS
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
