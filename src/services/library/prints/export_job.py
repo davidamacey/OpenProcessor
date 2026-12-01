@@ -58,7 +58,7 @@ from src.services.library.memories.eligibility import EligibilityError, eligibil
 from src.services.library.prints import render_document, stale, sweep
 from src.services.library.prints.export_report import report_of
 from src.services.library.render.crops import CropFetch, CutWant, NewCut, cut_files
-from src.services.library.render.render_job import _derived as derived_photo
+from src.services.library.render.render_job import derived_of_row
 from src.services.library.zip_writer import MANIFEST_NAME, UniqueNames, ZipWriter, manifest_bytes
 
 
@@ -223,7 +223,7 @@ async def _cut(
             mine = [n for n in needs if n.photo_key in chunk]
             wants = [
                 CutWant(
-                    derived_photo(rows[n.photo_key], run.store),
+                    derived_of_row(rows[n.photo_key], run.store),
                     n.crop,
                     render_document.ladder_px(n, sizes[n.photo_key]),
                 )

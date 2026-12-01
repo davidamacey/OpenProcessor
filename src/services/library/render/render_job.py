@@ -107,7 +107,9 @@ def output_keys(project_slug: str, render_id: uuid.UUID) -> tuple[str, str]:
     )
 
 
-def _derived(row: PhotoRow, store: RootedStore) -> DerivedPhoto:
+def derived_of_row(row: PhotoRow, store: RootedStore) -> DerivedPhoto:
+    """A photo row as the engine's derived-file calls take it: the path of a local original, the key of a
+    bucket one, and its content reference when the hash is known."""
     content = (
         None
         if row.content_sha256 is None
@@ -289,7 +291,7 @@ async def _render(
         music_path = await _track_path(session, project, timeline, store)
     wants = [
         ShotWant(
-            _derived(photo, store),
+            derived_of_row(photo, store),
             shot_box(
                 shot.motion.from_, shot.motion.to, photo.width / photo.height, timeline.preset
             ),
