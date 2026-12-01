@@ -9,7 +9,7 @@
  * `chapters/13_lanes/INTERFACE.md` sections 4, 6 and 8; when it lands this block is replaced by
  * one `import type` from it and the compiler lists every field that differs.
  */
-import { apiFetch, API_PREFIX } from '$lib/api';
+import { apiFetch, API_PREFIX, qs } from '$lib/api';
 
 // -- wire models (provisional: see the header) ----------------------------
 
@@ -35,6 +35,9 @@ export interface AuthStatus {
   /** The served sentence naming the command that makes the first link (`setup_required`). */
   setup_message: string | null;
   methods: AuthMethodOffer[];
+  /** The served sentence for each code `/login?error=<code>` can carry (a provider round trip
+   *  that failed), keyed by the code. */
+  messages: Record<string, string>;
 }
 
 export interface LoginRequest {
@@ -227,12 +230,23 @@ export interface LogoutAnswer {
 // -- the routes -----------------------------------------------------------
 
 const AUTH = `${API_PREFIX}/auth`;
+const id = encodeURIComponent;
 
 function post<T>(path: string, body?: unknown): Promise<T> {
   return apiFetch<T>(path, {
     method: 'POST',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+}
+
+/** `GET /auth/status` (public): whether setup is needed and which ways in are offered. */
+export function getAuthStatus(signal?: AbortSignal): Promise<AuthStatus> {
+  return apiFetch<AuthStatus>(`${AUTH}/status`, {}, signal);
+}
+
+/** `POST /auth/login` (public): 401 `login_failed`, 429 `too_many_attempts`. */
+export function login(body: LoginRequest): Promise<SessionInfo> {
+  return post<SessionInfo>(`${AUTH}/login`, body);
 }
 
 /** `POST /auth/logout` */
@@ -256,6 +270,43 @@ export function reauthPasskeyOptions(): Promise<PasskeyOptions> {
 }
 export function reauthPasskeyVerify(body: PasskeyVerifyRequest): Promise<void> {
   return post<void>(`${AUTH}/reauth/passkey/verify`, body);
+}
+
+/** `GET /auth/setup/{token}` (public): who the link is for and the ways to set up. */
+export function getSetupInfo(token: string, signal?: AbortSignal): Promise<SetupInfo> {
+  return apiFetch<SetupInfo>(`${AUTH}/setup/${id(token)}`, {}, signal);
+}
+
+/** `POST /auth/setup/{token}/password` (public) */
+export function setupWithPassword(
+  token: string,
+  body: SetupPasswordRequest,
+): Promise<SessionInfo> {
+  return post<SessionInfo>(`${AUTH}/setup/${id(token)}/password`, body);
+}
+
+/** `POST /auth/setup/{token}/passkey/options` and `.../verify` (public) */
+export function setupPasskeyOptions(token: string): Promise<PasskeyOptions> {
+  return post<PasskeyOptions>(`${AUTH}/setup/${id(token)}/passkey/options`);
+}
+export function setupPasskeyVerify(
+  token: string,
+  body: PasskeyVerifyRequest,
+): Promise<SessionInfo> {
+  return post<SessionInfo>(`${AUTH}/setup/${id(token)}/passkey/verify`, body);
+}
+
+/** `POST /auth/passkey/sign_in/options` and `.../verify` (public) */
+export function passkeySignInOptions(): Promise<PasskeyOptions> {
+  return post<PasskeyOptions>(`${AUTH}/passkey/sign_in/options`);
+}
+export function passkeySignInVerify(body: PasskeyVerifyRequest): Promise<SessionInfo> {
+  return post<SessionInfo>(`${AUTH}/passkey/sign_in/verify`, body);
+}
+
+/** The provider's sign-in is a page navigation (a 303 to the provider), so it is an address. */
+export function oidcStartHref(returnTo: string | null): string {
+  return `${AUTH}/oidc/start${qs({ return_to: returnTo })}`;
 }
 
 /** The provider's step-up is a page navigation (a 303 to the provider), so it is an address,

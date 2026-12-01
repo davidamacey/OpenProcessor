@@ -6,6 +6,8 @@
 import {
   browserSupportsWebAuthn,
   startAuthentication,
+  startRegistration,
+  type PublicKeyCredentialCreationOptionsJSON,
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import type { PasskeyOptions } from '$lib/api_account';
@@ -34,6 +36,18 @@ export async function authenticate(
   try {
     const credential = await startAuthentication({
       optionsJSON: served.options as unknown as PublicKeyCredentialRequestOptionsJSON,
+    });
+    return credential as unknown as Record<string, unknown>;
+  } catch (e) {
+    throw asCancel(e);
+  }
+}
+
+/** Asks the browser to make a new passkey. */
+export async function register(served: PasskeyOptions): Promise<Record<string, unknown>> {
+  try {
+    const credential = await startRegistration({
+      optionsJSON: served.options as unknown as PublicKeyCredentialCreationOptionsJSON,
     });
     return credential as unknown as Record<string, unknown>;
   } catch (e) {
