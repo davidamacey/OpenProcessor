@@ -202,7 +202,7 @@ def test_the_templates_file_parses_and_has_every_book_page() -> None:
         'book_cover',
         'book_back',
     } <= ids
-    counts = {t.n_photos for t in templates if t.role == 'photos'}
+    counts = {t.n_photos for t in templates if t.kind == 'book' and t.role == 'photos'}
     assert counts == {1, 2, 3, 4}
 
 
