@@ -9,11 +9,15 @@ https://www.postgresql.org/docs/18/sql-createfunction.html).
 ``as_app`` takes a test's superuser connection into a transaction that becomes the application role
 (``SET LOCAL ROLE``: row-level security keys on the current user), takes the settings that role's
 login session gets from ``ALTER ROLE ... SET`` (read from ``pg_db_role_setting``: ``SET ROLE`` alone
-does not apply them, https://www.postgresql.org/docs/18/sql-alterrole.html), and binds the scope with
-the same transaction-local ``set_config('op.scope'/'op.project_id', ..., true)`` as ``project_tx``
-(``deployment_tx`` when ``project`` is ``None``; the policy quals, so the plan, are the same, only
-which rows pass differs). The transaction is always rolled back, so an ``EXPLAIN ANALYZE`` of a write
-leaves nothing behind and the connection is the superuser again afterwards.
+does not apply them, https://www.postgresql.org/docs/18/sql-alterrole.html), and binds the scope through
+the application's own ``op_bind_scope(scope, project, actor kind, user key)`` as
+``project_tx`` and ``deployment_tx`` do (``deployment`` when ``project`` is ``None``): with an actor, the
+system by default or the person ``actor`` names, so the account tables' policies, which read the actor,
+see what the application sees. The binding checks a person is active and a member of the project and raises
+its refusal (``not_a_member``, ``user_not_active``) as the application would. The binding runs before the
+role changes (the function is ``SECURITY DEFINER``; its four settings last the transaction). The
+transaction is always rolled back, so an ``EXPLAIN ANALYZE`` of a write leaves nothing behind and the
+connection is the superuser again afterwards.
 
 A statement the application runs inside one of the ``SECURITY DEFINER`` functions of schema ``txt``
 runs as that function's owner: ``role=TEXT_OWNER`` takes that role instead, with the application
@@ -50,7 +54,7 @@ _ROLE_SETTINGS = (
     # login order: the role's own settings override the database-wide ones
     'ORDER BY s.setrole = 0 DESC, s.setdatabase = 0 DESC'
 )
-_BIND = "SELECT set_config('op.scope', %s, true), set_config('op.project_id', %s, true)"
+_BIND = 'SELECT op_bind_scope(%s, %s::uuid, %s, %s::bigint)'
 
 
 class JitInPlanError(AssertionError):
@@ -90,16 +94,21 @@ def as_app(
     project: uuid.UUID | str | None = None,
     *,
     role: str = APP_ROLE,
+    actor: int | None = None,
 ) -> Iterator[psycopg.Connection[Any]]:
-    """``conn`` (a superuser) as the application role in a scope-bound, rolled-back transaction."""
+    """``conn`` (a superuser) as the application role in a scope-bound, rolled-back transaction.
+
+    ``actor`` is the ``user_key`` of the person the transaction acts for; ``None`` is the system."""
     with conn.transaction(force_rollback=True):
+        scope = (
+            ('deployment', None) if project is None else ('project', str(uuid.UUID(str(project))))
+        )
+        conn.execute(_BIND, (*scope, 'system' if actor is None else 'user', actor))
         settings = [r[0] for r in conn.execute(_ROLE_SETTINGS, (APP_ROLE,)).fetchall()]
         conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(role)))
         for setting in settings:
             name, _, value = setting.partition('=')
             conn.execute('SELECT set_config(%s, %s, true)', (name, value))
-        scope = ('deployment', '') if project is None else ('project', str(uuid.UUID(str(project))))
-        conn.execute(_BIND, scope)
         yield conn
 
 
@@ -117,10 +126,11 @@ def app_explain(
     *,
     project: uuid.UUID | str | None = None,
     role: str = APP_ROLE,
+    actor: int | None = None,
 ) -> _Rows:
     """``conn.execute(statement, params)`` as the application role (see the module docstring); the
     statement is an ``EXPLAIN``, and its plan must have no ``JIT`` section."""
-    with as_app(conn, project, role=role) as app:
+    with as_app(conn, project, role=role, actor=actor) as app:
         cursor = app.execute(statement, params)
         rows = cursor.fetchall() if cursor.description else []
     check_no_jit(rows, statement)
