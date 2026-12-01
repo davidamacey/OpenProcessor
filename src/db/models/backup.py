@@ -139,7 +139,7 @@ class BackupRun(Base):
             'target_key',
             text('run_key DESC'),
             postgresql_where=text(
-                "kind = 'backup' AND status = 'succeeded' AND forgotten_at IS NULL"
+                "kind = 'backup' AND status IN ('succeeded', 'partial') AND forgotten_at IS NULL"
             ),
         ),
         Index(

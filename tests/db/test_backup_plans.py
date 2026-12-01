@@ -31,6 +31,8 @@ TARGETS_PER_SET = 3
 RUNS_PER_TARGET = 3_000
 """A nightly backup, a verify and a prune for about three years, per target."""
 VERIFY_EVERY = 7
+PARTIAL_EVERY = 11
+"""A partial run is a restore point: the points index holds it and the points statements read it."""
 FORGOTTEN_BEYOND = 400
 """Retention keeps about a year of points: the runs older than this many are marked forgotten."""
 
@@ -47,17 +49,24 @@ def _targets(conn: Any, _project: uuid.UUID, base: int) -> None:
 
 @seeded('backup_runs')
 def _runs(conn: Any, _project: uuid.UUID, base: int) -> None:
-    """Every target's history: one backup an hour apart, each seventh verified, the oldest forgotten."""
+    """Every target's history: one backup an hour apart, each seventh verified, each eleventh partial, the oldest forgotten."""
     conn.execute(
         'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, finished_at, db_snapshot, '
         'verified_at, forgotten_at) '
-        "SELECT gen_random_uuid(), t.target_key, 'backup', 'succeeded', "
+        "SELECT gen_random_uuid(), t.target_key, 'backup', "
+        "CASE WHEN mod(g, %(partial)s) = 0 THEN 'partial' ELSE 'succeeded' END, "
         "now() - g * interval '1 hour', now() - g * interval '1 hour' + interval '10 minutes', "
         "md5(t.name || '-' || g), "
         "CASE WHEN mod(g, %(verify)s) = 0 THEN now() - g * interval '1 hour' END, "
         'CASE WHEN g > %(forgotten)s THEN now() END '
         "FROM backup_targets t CROSS JOIN generate_series(1, %(n)s) g WHERE t.name LIKE 'seed-' || %(base)s || '-%%'",
-        {'base': base, 'n': RUNS_PER_TARGET, 'verify': VERIFY_EVERY, 'forgotten': FORGOTTEN_BEYOND},
+        {
+            'base': base,
+            'n': RUNS_PER_TARGET,
+            'verify': VERIFY_EVERY,
+            'partial': PARTIAL_EVERY,
+            'forgotten': FORGOTTEN_BEYOND,
+        },
     )
 
 
@@ -134,6 +143,21 @@ def test_r2_a_targets_restore_points_page_walks_the_points_index_newest_first(pl
     assert 'ix_backup_runs_points' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
     assert 'Sort' not in plan, plan
+
+
+def test_the_seed_holds_partial_runs_the_points_statements_must_count(planner) -> None:
+    conn, _params = planner
+    partial = conn.execute(
+        "SELECT count(*) FROM backup_runs WHERE status = 'partial' AND forgotten_at IS NULL"
+    ).fetchone()[0]
+    assert partial > 0
+    params = {'target_key': _first_target_key(conn), 'cap': 10_001}
+    counted = conn.execute(
+        "SELECT count(*) FROM backup_runs WHERE target_key = %(target_key)s AND kind = 'backup' "
+        "AND status IN ('succeeded', 'partial') AND forgotten_at IS NULL",
+        params,
+    ).fetchone()[0]
+    assert counted == FORGOTTEN_BEYOND
 
 
 def test_the_capped_counts_stop_at_the_cap_through_the_same_indexes(planner) -> None:

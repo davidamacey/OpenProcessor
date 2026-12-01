@@ -298,6 +298,7 @@ class RestorePoint(LibraryResponse):
         estimate_minutes=25,
         changes_since='About 120 photos and 40 decisions more than then.',
         summary='52,310 photos, 1,204 faces named, 3 trained models.',
+        note='',
     )
 
     run_id: str = ''
@@ -321,6 +322,10 @@ class RestorePoint(LibraryResponse):
         'the catalog estimate; null when it cannot be said.',
     )
     summary: str = Field(default='', description='Served: what the copy holds, from its manifest.')
+    note: str = Field(
+        default='',
+        description='Served: for a copy that missed files erased while it ran, which ones; empty otherwise.',
+    )
 
 
 class RestorePoints(CountedPage):

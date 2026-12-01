@@ -2512,6 +2512,7 @@ export interface RestorePoint {
   estimate_minutes: number | null;
   changes_since: string | null;
   summary: string;
+  note: string;
 }
 
 export interface RestorePoints {

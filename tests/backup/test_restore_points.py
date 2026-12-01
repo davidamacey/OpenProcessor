@@ -252,3 +252,27 @@ def test_a_page_has_a_next_cursor_only_when_a_row_was_left() -> None:
     page, cursor = targets.page_of(rows, 3)
     assert len(page) == 3
     assert cursor is None
+
+
+# --- a partial run is a restore point ---------------------------------------------------------------------
+
+GOOD_STATUSES = "status IN ('succeeded', 'partial')"
+
+
+def test_a_succeeded_point_has_no_note_and_a_partial_one_names_the_files_it_missed() -> None:
+    assert targets.restore_point_wire(_run(), _target(), estimate=None, now_counts=None).note == ''
+    partial = _run(
+        status='partial',
+        manifest={'row_counts': {'photos': 5}, 'unreadable': ['/s/originals/aa/one.jpg']},
+    )
+    point = targets.restore_point_wire(partial, _target(), estimate=None, now_counts=None)
+    assert point.note == words.partial_message(['one.jpg'])
+    assert 'one.jpg' in point.note
+
+
+def test_every_statement_that_picks_a_restore_point_takes_succeeded_and_partial_runs() -> None:
+    from src.db.repos import backup_runs as repo
+
+    for statement in (repo.R2_POINTS_SQL, repo.R2_COUNT_SQL, repo.R6_LAST_SUCCESS_SQL):
+        assert GOOD_STATUSES in statement, statement
+        assert "status = 'succeeded'" not in statement, statement

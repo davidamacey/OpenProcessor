@@ -462,6 +462,7 @@ def restore_point_wire(
         estimate_minutes=minutes,
         changes_since=_changes_since(run, now_counts),
         summary=words.point_summary(_photos(run), len(models) if isinstance(models, list) else 0),
+        note=words.partial_message(_left_out(run)) if run.status == 'partial' else '',
     )
 
 

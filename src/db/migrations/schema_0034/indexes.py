@@ -11,10 +11,10 @@ from src.db.migrations.schema_0010.ddl import foreign_key_index_sql
 INDEXES: tuple[str, ...] = (
     # R1: a target's runs, newest first, by keyset on run_key (also the foreign-key index of target_key)
     'CREATE INDEX ix_backup_runs_target ON backup_runs (target_key, run_key DESC)',
-    # R2: a target's restore points, the successful backups retention has not removed
+    # R2: a target's restore points, the succeeded or partial backups retention has not removed
     (
         'CREATE INDEX ix_backup_runs_points ON backup_runs (target_key, run_key DESC) '
-        "WHERE kind = 'backup' AND status = 'succeeded' AND forgotten_at IS NULL"
+        "WHERE kind = 'backup' AND status IN ('succeeded', 'partial') AND forgotten_at IS NULL"
     ),
     # R3: the newest verified run of a target
     (
