@@ -19,6 +19,7 @@ import pytest
 
 from src.clients.restic import (
     RepositoryDamagedError,
+    RepositoryLockedError,
     RepositoryMissingError,
     ResticClient,
     ResticRepo,
@@ -30,7 +31,8 @@ from src.db.repos.backup_databases import DatabaseSpec
 from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_words as words
-from src.schemas.curation.backup import VerifyRequest
+from src.domain.job_failure import JobFailedError
+from src.schemas.curation.backup import VerifyRequest, VerifyResult
 from src.services.backup import dump_restore, verify
 from src.services.backup.verify import SampleResult, Subject
 
@@ -581,3 +583,224 @@ async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_sta
         await verify.start_verify(object(), target_id, VerifyRequest(run_id=run_id))  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     assert route['params'] is None
+
+
+# ---- the job: what the schedule starts, and what a person's request adds -------------------------------------
+
+
+class Recorder:
+    """The database and repository seams of ``run_verify_job``, replaced; every write is recorded in order."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self.target = _target()
+        self.run = _run()
+        self.verified_at: dt.datetime | None = None
+        self.check: VerifyResult | Exception = VerifyResult(passed=True, read_subset='1/28')
+        self.restore: VerifyResult | Exception = VerifyResult(passed=True, message='restored')
+        self.log: list[tuple[str, Any]] = []
+        monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch'))
+        monkeypatch.setattr(verify.targets_repo, 'get_by_id', self._target_by_id)
+        monkeypatch.setattr(verify.runs_repo, 'points_page', self._points)
+        monkeypatch.setattr(verify.runs_repo, 'run_by_id', self._run_by_id)
+        monkeypatch.setattr(verify.runs_repo, 'last_verified', self._last_verified)
+        for name in (
+            'fail_stale_verifies',
+            'insert_verify_running',
+            'finish_verify',
+            'record_check',
+            'record_restore_test',
+            'advance_check_group',
+        ):
+            monkeypatch.setattr(verify.runs_repo, name, self._write(name))
+        monkeypatch.setattr(verify.targets, 'restic_client_for', lambda _t: object())
+        monkeypatch.setattr(verify, 'check_repository', self._check)
+        monkeypatch.setattr(verify, 'restore_test', self._restore)
+        monkeypatch.setattr(verify, '_live_spec', lambda: SPEC)
+
+    async def _target_by_id(self, _session: Any, _wire: uuid.UUID) -> TargetRow:
+        return self.target
+
+    async def _points(self, *_args: Any) -> list[RunRow]:
+        return [self.run]
+
+    async def _run_by_id(self, *_args: Any) -> RunRow:
+        return self.run
+
+    async def _last_verified(self, _session: Any) -> dict[int, RunRow]:
+        if self.verified_at is None:
+            return {}
+        return {self.target.target_key: _run(verified_at=self.verified_at)}
+
+    def _write(self, name: str) -> Any:
+        async def write(_session: Any, *args: Any, **kwargs: Any) -> int:
+            self.log.append((name, (args, kwargs)))
+            return 0
+
+        return write
+
+    def _check(self, _client: Any, group: tuple[int, int], _now: dt.datetime) -> VerifyResult:
+        self.log.append(('check', group))
+        if isinstance(self.check, Exception):
+            raise self.check
+        return self.check
+
+    async def _restore(self, _subject: Any, _now: dt.datetime) -> VerifyResult:
+        self.log.append(('restore', None))
+        if isinstance(self.restore, Exception):
+            raise self.restore
+        return self.restore
+
+    def names(self) -> list[str]:
+        return [name for name, _ in self.log]
+
+    def written(self, name: str) -> tuple[Any, dict[str, Any]]:
+        return next(args for n, args in self.log if n == name)
+
+
+class FakeCtx:
+    def __init__(self, params: dict[str, Any]) -> None:
+        self.params = params
+        self.job_id = uuid.uuid4()
+
+    def session(self) -> Any:
+        return _Tx2()
+
+
+class _Tx2:
+    async def __aenter__(self) -> object:
+        return object()
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+@pytest.fixture
+def job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Recorder:
+    return Recorder(monkeypatch, tmp_path)
+
+
+def _scheduled(rec: Recorder, **extra: Any) -> FakeCtx:
+    """The two parameters the schedule starts the job with."""
+    return FakeCtx({'target_id': str(rec.target.target_id), 'run_id': str(rec.run.run_id), **extra})
+
+
+@pytest.mark.asyncio
+async def test_the_scheduled_start_reads_a_share_and_restores_when_no_restore_test_is_on_record(
+    job: Recorder,
+) -> None:
+    answer = await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert job.names() == [
+        'fail_stale_verifies',
+        'insert_verify_running',
+        'check',
+        'record_check',
+        'advance_check_group',
+        'restore',
+        'finish_verify',
+        'record_restore_test',
+    ]
+    assert answer['restored'] is True
+    _args, kwargs = job.written('record_restore_test')
+    assert kwargs == {'passed': True}
+    document = job.written('record_restore_test')[0][1]
+    assert document['read_subset'] == '1/28'  # the share the check read stays on the run
+
+
+@pytest.mark.asyncio
+async def test_the_scheduled_start_only_reads_a_share_while_the_last_restore_test_is_recent(
+    job: Recorder,
+) -> None:
+    job.verified_at = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
+    answer = await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert 'restore' not in job.names()
+    assert 'record_restore_test' not in job.names()
+    assert 'advance_check_group' in job.names()
+    assert answer['restored'] is False
+
+
+@pytest.mark.asyncio
+async def test_the_scheduled_start_restores_again_once_the_restore_test_is_older_than_the_interval(
+    job: Recorder,
+) -> None:
+    job.verified_at = dt.datetime.now(dt.UTC) - dt.timedelta(days=job.target.verify_every_days + 1)
+    await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert 'restore' in job.names()
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_finds_damage_stops_before_the_restore_and_keeps_its_share(
+    job: Recorder,
+) -> None:
+    job.check = VerifyResult(
+        passed=False, error_code='verify_mismatch', message=words.CHECK_DAMAGED, read_subset='1/28'
+    )
+    with pytest.raises(JobFailedError) as caught:
+        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert caught.value.code == 'verify_mismatch'
+    assert 'restore' not in job.names()
+    assert 'advance_check_group' not in job.names()
+    assert 'record_restore_test' not in job.names()
+    assert job.written('finish_verify')[1]['status'] == 'failed'
+
+
+@pytest.mark.asyncio
+async def test_a_persons_request_restores_without_reading_a_share(job: Recorder) -> None:
+    job.verified_at = dt.datetime.now(dt.UTC)  # a restore test just passed; the person asks anyway
+    await verify.run_verify_job(_scheduled(job, mode='restore'))  # type: ignore[arg-type]
+    assert 'check' not in job.names()
+    assert 'restore' in job.names()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_restore_test_clears_the_good_mark_and_fails_the_job(job: Recorder) -> None:
+    job.restore = VerifyResult(passed=False, error_code='verify_mismatch', message='counts')
+    with pytest.raises(JobFailedError):
+        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert job.written('record_restore_test')[1] == {'passed': False}
+
+
+@pytest.mark.asyncio
+async def test_a_repository_that_cannot_be_opened_says_nothing_of_the_copy(job: Recorder) -> None:
+    job.check = RepositoryLockedError('locked')
+    with pytest.raises(JobFailedError) as caught:
+        await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
+    assert caught.value.code == 'repository_locked'
+    assert 'record_check' not in job.names()
+    assert 'record_restore_test' not in job.names()
+    assert job.written('finish_verify')[1]['status'] == 'failed'
+
+
+@pytest.mark.asyncio
+async def test_without_a_run_the_newest_backup_is_checked(job: Recorder) -> None:
+    ctx = FakeCtx({'target_id': str(job.target.target_id)})
+    await verify.run_verify_job(ctx)  # type: ignore[arg-type]
+    assert job.written('record_check')[0][0] == job.run.run_id
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_way_to_check_is_refused_before_anything_is_written(job: Recorder) -> None:
+    with pytest.raises(JobFailedError):
+        await verify.run_verify_job(_scheduled(job, mode='whenever'))  # type: ignore[arg-type]
+    assert job.log == []
+
+
+def test_a_restore_test_is_due_when_none_is_on_record_or_the_last_is_old_enough() -> None:
+    target = _target(verify_every_days=7)
+    assert verify.restore_is_due(target, None, NOW)
+    assert verify.restore_is_due(target, NOW - dt.timedelta(days=7), NOW)
+    assert not verify.restore_is_due(target, NOW - dt.timedelta(days=6), NOW)
+
+
+@pytest.mark.parametrize(
+    ('mode', 'due', 'expected'),
+    [
+        ('auto', True, (True, True)),
+        ('auto', False, (True, False)),
+        ('check', True, (True, False)),
+        ('restore', False, (False, True)),
+    ],
+)
+def test_the_steps_each_way_of_starting_the_job_takes(
+    mode: str, due: bool, expected: tuple[bool, bool]
+) -> None:
+    assert verify.steps_of(mode, due=due) == expected

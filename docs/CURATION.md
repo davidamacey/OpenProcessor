@@ -2279,6 +2279,8 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   sets the backup's `verified_at`, which is what "last good backup" means; a failure clears it and is served as
   `verify_mismatch` with the table or photo named, `schema_too_new` (the copy is from a newer version) or
   `not_enough_space`. The scratch database and files are removed afterwards, on a failure too. After every backup the
-  install also reads one rotating share of the repository (`restic check --read-data-subset=n/t`, the target's
-  `check_groups` shares in turn, so all of it is read in turn); that finds damaged data but does not make a backup good.
+  install's schedule starts the same job for it: it reads one rotating share of the repository
+  (`restic check --read-data-subset=n/t`, the target's `check_groups` shares in turn, so all of it is read in turn), and
+  restores the copy only when no restore test has passed in the target's `verify_every_days`. Reading a share finds damaged
+  data but does not make a backup good, and a damaged share stops the job before the restore.
 

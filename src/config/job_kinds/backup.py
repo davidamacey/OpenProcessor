@@ -4,8 +4,8 @@ verify, a prune and a restore never overlap, because each locks the repository o
 
 ``backup_run`` copies the files, the database and the settings of one target. Its soft limit is the sum of the run's
 restic calls (``services/backup/runs.py``: 8 h of files, 2 h of dump, 1 h of the last pass) plus room.
-``backup_verify`` reads part of a repository (``mode`` ``check``) or restores the newest copy on the scratch server
-and counts it (``mode`` ``restore``); its limit covers a repository read of 6 h, a dump of 2 h and a restore of 4 h.
+``backup_verify`` reads the next share of a repository and restores the newest copy on the scratch server and counts it
+when a restore test is due; its limit covers a repository read of 6 h, a dump of 2 h and a restore of 4 h.
 """
 
 from __future__ import annotations

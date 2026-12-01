@@ -1,19 +1,22 @@
 """Check that a backup works: read part of the repository, and restore the newest copy and count it (chapter 11).
 
-"Last good backup" means a copy that was restored and counted, not a file that exists. The job ``backup_verify`` has
-two modes:
+"Last good backup" means a copy that was restored and counted, not a file that exists. The job ``backup_verify`` takes
+``target_id`` and optionally ``run_id`` (the newest backup by default) and does two things:
 
-* ``check`` (after every run): ``restic check --read-data-subset=n/t`` with the target's rotating group, so all the
-  repository's data is read once every ``check_groups`` runs (restic "Checking integrity": ``n/t`` checks one part of
-  the pack files at a time). It reads data; it does not make a run good.
-* ``restore`` (every ``verify_every_days``, and on the person's request): the run's dump is written out of the
-  repository, restored into the scratch server ``backup-verify-db`` as a database made for it, migrated, and counted
-  against the run's manifest (``dump_restore``); a sample of uploaded originals is restored from the run's file
-  snapshots and hashed, or, for a bucket store, every original's presence is asked of the store. The scratch database
-  and the scratch files are removed at the end, on a failure too. A pass sets ``verified_at``.
+* Reads the target's next share of the repository: ``restic check --read-data-subset=n/t``, the target's rotating
+  group, so all the repository's data is read once every ``check_groups`` runs (restic "Checking integrity": ``n/t``
+  checks one part of the pack files at a time). It reads data; it does not make a run good.
+* Restores the copy when a restore test is due (every ``verify_every_days``), or when a person asks for one: the run's
+  dump is written out of the repository, restored into the scratch server ``backup-verify-db`` as a database made
+  for it, migrated, and counted against the run's manifest (``dump_restore``); a sample of uploaded originals is
+  restored from the run's file snapshots and hashed, or, for a bucket store, every original's presence is asked of
+  the store. The scratch database and the scratch files are removed at the end, on a failure too. A pass sets
+  ``verified_at``.
 
-The functions here that decide (compare counts, hash a sample, name a result) are pure; the job supplies the
-database, the repository and the store. The live database is never opened for writing: only its collation is read.
+The schedule starts the job with those two parameters; a person's request adds ``mode: restore``. A check that found
+damage stops the job before the restore. The functions that decide (compare counts, hash a sample, name a result) are
+pure; the job supplies the database, the repository and the store. The live database is never opened for writing: only
+its collation is read.
 """
 
 from __future__ import annotations
@@ -73,6 +76,8 @@ logger = get_logger(__name__)
 
 MODE_CHECK: Final = 'check'
 MODE_RESTORE: Final = 'restore'
+MODE_AUTO: Final = 'auto'
+MODES: Final = (MODE_AUTO, MODE_CHECK, MODE_RESTORE)
 JOB_KIND: Final = 'backup_verify'
 JOB_LABEL: Final = 'Check'
 _REASON: Final = 'backup targets and runs: deployment-wide tables, read whole'
@@ -467,10 +472,36 @@ async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
     return newest[0]
 
 
+def restore_is_due(target: TargetRow, verified_at: dt.datetime | None, now: dt.datetime) -> bool:
+    """A restore test is due every ``verify_every_days``: the newest verified run is older, or none exists."""
+    return verified_at is None or now - verified_at >= dt.timedelta(days=target.verify_every_days)
+
+
+def steps_of(mode: str, *, due: bool) -> tuple[bool, bool]:
+    """Whether the job reads the repository, and whether it restores the copy.
+
+    ``auto`` (what the schedule starts) always reads the target's next group and restores when a restore test is
+    due; ``check`` and ``restore`` do one of the two whatever the date (``restore`` is a person's request).
+    """
+    if mode == MODE_CHECK:
+        return True, False
+    if mode == MODE_RESTORE:
+        return False, True
+    return True, due
+
+
+async def _last_verified_at(ctx: JobContext, target: TargetRow) -> dt.datetime | None:
+    async with ctx.session() as session:
+        newest = (await runs_repo.last_verified(session)).get(target.target_key)
+    return None if newest is None else newest.verified_at
+
+
 async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
-    """``backup_verify``: check the target's repository (``mode`` ``check``) or restore its copy (``restore``)."""
-    mode = str(ctx.params.get('mode') or MODE_RESTORE)
-    if mode not in (MODE_CHECK, MODE_RESTORE):
+    """``backup_verify``: read the target's next share of the repository and restore the copy when a restore test
+    is due. The params are ``target_id`` and optionally ``run_id`` (the newest backup by default); ``mode`` is
+    ``auto`` unless a person's request says ``restore`` (always restore) or a caller says ``check``."""
+    mode = str(ctx.params.get('mode') or MODE_AUTO)
+    if mode not in MODES:
         raise JobFailedError('invalid_request', f'Unknown way to check a backup: {mode!r}.')
     wire_id = str(ctx.params.get('target_id') or '')
     verify_id = uuid.uuid4()
@@ -479,15 +510,22 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
         if target is None:
             raise JobFailedError('not_found', f'There is no backup place {wire_id}.')
     run = await _chosen_run(ctx, target)
+    now = dt.datetime.now(dt.UTC)
+    do_check, do_restore = steps_of(
+        mode, due=restore_is_due(target, await _last_verified_at(ctx, target), now)
+    )
     async with ctx.session() as session:
         await runs_repo.fail_stale_verifies(session, target.target_key)
         await runs_repo.insert_verify_running(session, verify_id, target.target_key, ctx.job_id)
     client = targets.restic_client_for(target)
-    now = dt.datetime.now(dt.UTC)
+    result: VerifyResult | None = None
+    restored = False
     try:
-        if mode == MODE_CHECK:
+        if do_check:
             result = await asyncio.to_thread(check_repository, client, group_of(target), now)
-        else:
+            await _record_check(ctx, run, target, result)
+        if do_restore and (result is None or result.passed):
+            subset = result.read_subset if result else (run.verify or {}).get('read_subset')
             with ScratchFolder(str(ctx.job_id)) as scratch:
                 subject = Subject(
                     client=client,
@@ -498,40 +536,50 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
                     store_dir=store_local_dir(),
                     bucket=store_is_bucket(),
                 )
-                result = await restore_test(subject, now)
+                result = (await restore_test(subject, now)).model_copy(
+                    update={'read_subset': subset}
+                )
+            restored = True
     except ResticError as exc:
         code = _infrastructure_code(exc)
         message = words.ERROR_WORDS.get(code or '', words.INTERRUPTED)
-        await _end(ctx, verify_id, None, run, mode, failed_with=(code, message))
+        await _finish(ctx, verify_id, run, _interrupted(code, message), restored=False)
         raise JobFailedError(code or 'verify_interrupted', message) from exc
-    await _end(ctx, verify_id, target, run, mode, result=result)
+    if result is None:
+        raise JobFailedError('invalid_request', 'Nothing was asked of the check.')
+    await _finish(ctx, verify_id, run, result, restored=restored)
     if not result.passed:
         raise JobFailedError(result.error_code or 'verify_mismatch', result.message)
-    return {'run_id': str(run.run_id), 'passed': True, 'message': result.message}
+    return {
+        'run_id': str(run.run_id),
+        'passed': True,
+        'restored': restored,
+        'message': result.message,
+    }
 
 
-async def _end(
-    ctx: JobContext,
-    verify_id: uuid.UUID,
-    target: TargetRow | None,
-    run: RunRow,
-    mode: str,
-    *,
-    result: VerifyResult | None = None,
-    failed_with: tuple[str | None, str] | None = None,
+def _interrupted(code: str | None, message: str) -> VerifyResult:
+    """What a verify that could not use the repository says: nothing of the copy, only why it stopped."""
+    return VerifyResult(
+        passed=False, error_code=code, message=message, finished_at=_iso(dt.datetime.now(dt.UTC))
+    )
+
+
+async def _record_check(
+    ctx: JobContext, run: RunRow, target: TargetRow, result: VerifyResult
 ) -> None:
-    """Write the verify row, and the result on the backup run that was tested."""
-    if result is None:
-        code, message = failed_with or (None, words.INTERRUPTED)
-        result = VerifyResult(
-            passed=False,
-            error_code=code,
-            message=message,
-            finished_at=_iso(dt.datetime.now(dt.UTC)),
-        )
-        tested = False
-    else:
-        tested = True
+    """Write a repository check's result on the backup it followed and, when it found nothing, move to the next
+    share. A check that found damage keeps its share, so the damage is read again and stays visible."""
+    async with ctx.session() as session:
+        await runs_repo.record_check(session, run.run_id, result.model_dump(mode='json'))
+        if result.passed:
+            await runs_repo.advance_check_group(session, target.target_key)
+
+
+async def _finish(
+    ctx: JobContext, verify_id: uuid.UUID, run: RunRow, result: VerifyResult, *, restored: bool
+) -> None:
+    """End the verify row; a restore test's result is also written on the backup it tested."""
     document = result.model_dump(mode='json')
     async with ctx.session() as session:
         await runs_repo.finish_verify(
@@ -541,14 +589,8 @@ async def _end(
             error_code=result.error_code,
             verify=document,
         )
-        if tested and mode == MODE_RESTORE:
-            previous = (run.verify or {}).get('read_subset')
-            document = {**document, 'read_subset': document.get('read_subset') or previous}
+        if restored:
             await runs_repo.record_restore_test(session, run.run_id, document, passed=result.passed)
-        elif tested:
-            await runs_repo.record_check(session, run.run_id, document)
-            if result.passed and target is not None:
-                await runs_repo.advance_check_group(session, target.target_key)
 
 
 # --- the route ------------------------------------------------------------------------------------------
