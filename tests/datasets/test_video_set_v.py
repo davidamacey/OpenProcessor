@@ -1148,3 +1148,53 @@ def test_the_transfer_is_read_when_the_colour_group_ends_with_the_scan_type() ->
     facts = v.parse_ffmpeg_info(banner)
     assert facts['transfer'] == 'smpte2084'
     assert facts['subtitle_codec'] == 'mov_text'
+
+
+def test_a_fetch_writes_the_manifest_the_attribution_and_the_sample_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import argparse
+    import hashlib
+
+    clip = _planned('cv_9', 12)
+    clip.extra = {'category': 'Videos of dogs'}
+    archive = _planned('librispeech_test_clean', 5)
+    archive.source_id, archive.rel, archive.extra = (
+        'librispeech',
+        'librispeech/test-clean.tar.gz',
+        {'archive': True},
+    )
+    monkeypatch.setattr(
+        v, 'build_plan', lambda doc, overrides: ([clip, archive], ['netflix_sparks: no mp4'])
+    )
+
+    def fake_download(url: str, dest: Path, **kw: Any) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b'x' * (12 if dest.suffix == '.webm' else 5))
+        return dest
+
+    monkeypatch.setattr(v, 'download', fake_download)
+    monkeypatch.setattr(v, 'COMMONS_PAUSE_S', 0)
+    monkeypatch.setattr(v, 'extract_librispeech', lambda *a, **k: [])
+    monkeypatch.setattr(v, 'link_existing', lambda *a, **k: [])
+    monkeypatch.setattr(
+        v,
+        'probe_facts',
+        lambda ffmpeg, path: {'video_codec': 'vp9', 'width': 8, 'height': 8, 'duration_s': 12.0},
+    )
+    monkeypatch.setattr(v, 'ffmpeg_version', lambda ffmpeg: 'ffmpeg version test')
+    manifest = tmp_path / 'm.json'
+    args = argparse.Namespace(
+        manifest=manifest, data_root=tmp_path / 'data', existing_root=tmp_path, max_bytes=1000,
+        plan_only=False, ffmpeg='ffmpeg', override_url=[],
+    )  # fmt: skip
+    assert v.cmd_fetch(args) == 0
+    doc = v.load_manifest(manifest)
+    assert [e['id'] for e in doc['files']] == ['cv_9']
+    assert doc['files'][0]['sha256'] == hashlib.sha256(b'x' * 12).hexdigest()
+    assert doc['skipped'] == ['netflix_sparks: no mp4']
+    assert doc['tools']['ffmpeg'] == 'ffmpeg version test'
+    assert any('NAS' in n for n in doc['notes'])
+    assert v.validate_manifest(doc) == []
+    assert not (tmp_path / 'data/librispeech/test-clean.tar.gz').exists()
+    assert 'CC-BY-4.0' in (tmp_path / 'data/ATTRIBUTION.txt').read_text()
