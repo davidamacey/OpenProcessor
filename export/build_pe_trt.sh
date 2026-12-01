@@ -1,10 +1,10 @@
 #!/bin/bash
 # =============================================================================
-# PE-Core-L14 image encoders: TensorRT engine build (Path 1)
+# PE-Core-L14 image encoders: TensorRT engine build
 # =============================================================================
 #
 # Step 1: export/export_pe_image_encoder.py produces the ONNX.
-# Step 2: this script runs trtexec over it, installs the resulting plan as
+# Step 2: this script builds a TensorRT plan from it, installs the resulting plan as
 #         <models dir>/pe_image_encoder/1/model.plan, and writes the matching
 #         config.pbtxt (platform: tensorrt_plan).
 #
@@ -12,13 +12,12 @@
 # crop encoder pe_crop_encoder (224 or 336 input, the encoder of object crops). PE_ROLE=crop builds the
 # second (its ONNX comes from `export_pe_image_encoder.py --crop`).
 #
-# If the engine build fails -- PE's attention pooling has hit ops that some
-# TensorRT releases do not support -- fall back to Path 2:
-#     export/build_pe_ort_fallback.sh
-#
-# trtexec lives in the Triton container, not in the API image. With Docker
-# available this script shells out to `docker compose run --rm --no-deps
-# triton-server trtexec`; set TRTEXEC=trtexec to use a host binary instead.
+# The plan is built by export/build_pe_engine.py (Polygraphy's Python API) in the
+# model-export image, which holds TensorRT: Triton only serves engines. With Docker
+# available this script runs `docker compose run --rm --no-deps -T model-export python
+# /app/export/build_pe_engine.py` with API_GPU_ID set to the card Triton serves from
+# (the first id of TRITON_GPU_ID, default 0): a plan is built for the card that runs it.
+# Set PE_BUILD to run another command that takes build_pe_engine.py's flags instead.
 #
 # Environment:
 #   PE_ROLE          frame (default) or crop: which model to build
@@ -30,10 +29,13 @@
 #   OPT_BATCH        Engine optimization-profile opt batch (default: 8)
 #   PE_CROP_SIZE     PE_ROLE=crop only: 224 (default) or 336, the crop encoder's input (anything else exits 2)
 #   IMAGE_SIZE       Input resolution (default: 336, or PE_CROP_SIZE for PE_ROLE=crop)
-#   WORKSPACE        trtexec workspace memory pool (default: trt_workspace_gb, 8G; 2G on the small target)
+#   WORKSPACE        builder workspace memory pool, <n>G (default: trt_workspace_gb, 8G; 2G on the small target)
 #   PYTHON           Interpreter used to render config.pbtxt (default:
 #                    <repo>/.venv/bin/python if present, else python3)
-#   TRTEXEC          trtexec invocation override (default: docker compose)
+#   PE_BUILD         plan builder override: a command that takes build_pe_engine.py's flags
+#                    (default: docker compose run in model-export)
+#   TRITON_GPU_ID    the card the plan is built on and Triton serves from (default 0; the first
+#                    id of a list); make passes it from .env
 #
 # Usage:
 #   bash export/build_pe_trt.sh
@@ -88,7 +90,7 @@ fi
 # (~2x the VRAM, slower) because this build script never called it.
 #
 # FP16 is required. If the bake falls back to FP32 (trt_utils.py reports
-# 'fp32') or fails, or the FP16 ONNX fails to build in trtexec below, this
+# 'fp32') or fails, or the FP16 ONNX fails to build below, this
 # script FAILS (exit 4) rather than ship an FP32 engine nobody asked for.
 # ALLOW_FP32=1 is the explicit opt-in to an FP32 engine (it says so loudly);
 # BAKE_FP16=0 builds straight from the FP32 ONNX and needs ALLOW_FP32=1 too.
@@ -132,18 +134,19 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# Resolve how to call trtexec
+# Resolve how to run the plan builder
 # -----------------------------------------------------------------------------
-if [ -n "${TRTEXEC:-}" ]; then
-    TRTEXEC_CMD=("$TRTEXEC")
-elif command -v trtexec >/dev/null 2>&1; then
-    TRTEXEC_CMD=(trtexec)
+PE_CARD="${TRITON_GPU_ID:-0}"
+PE_CARD="${PE_CARD%%,*}"
+if [ -n "${PE_BUILD:-}" ]; then
+    BUILD_CMD=("$PE_BUILD")
 elif command -v docker >/dev/null 2>&1; then
-    TRTEXEC_CMD=(docker compose run --rm --no-deps -T triton-server trtexec)
+    BUILD_CMD=(env "API_GPU_ID=$PE_CARD" docker compose run --rm --no-deps -T model-export
+        python /app/export/build_pe_engine.py)
 else
-    err "Neither trtexec nor docker is available."
-    err "Run this inside the Triton container, or use Path 2:"
-    err "  export/build_pe_ort_fallback.sh"
+    err "Docker is not available and PE_BUILD is not set."
+    err "Run this where docker compose reaches the model-export service, or set PE_BUILD"
+    err "to a command that runs export/build_pe_engine.py with TensorRT and Polygraphy."
     exit 2
 fi
 
@@ -154,7 +157,7 @@ PE_NORMALIZE="--mean 0.5 0.5 0.5 --std 0.5 0.5 0.5"
 # _stage_and_resolve_args ONNX_TO_BUILD -- sets ONNX_ARG/PLAN_ARG/PLAN_TMP
 # (and STAGE_DIR when docker-staging) for whichever ONNX path (FP16 or
 # FP32) is about to be built, since the docker path needs the file copied
-# into the mounted models dir under a fixed name each time. The uint8 input
+# into the mounted models dir (/app/models in the export image) under a fixed name each time. The uint8 input
 # is added after the FP16 bake, which keeps the graph I/O float32.
 _stage_and_resolve_args() {
     local src_onnx="$1"
@@ -163,14 +166,14 @@ _stage_and_resolve_args() {
         err "could not add the uint8 input to the engine ONNX; config.pbtxt declares uint8, so Triton would refuse the engine"
         exit 4
     }
-    if [ -n "${TRTEXEC:-}" ] || command -v trtexec >/dev/null 2>&1; then
+    if [ -n "${PE_BUILD:-}" ]; then
         ONNX_ARG="$src_onnx"
         PLAN_ARG="$PLAN_TMP"
     else
         STAGE_DIR="$(printf '%s\n' "$MODELS_DIRS" | awk '{print $1}')"
         cp "$src_onnx" "$STAGE_DIR/$MODEL_NAME.onnx"
-        ONNX_ARG="/models/$MODEL_NAME.onnx"
-        PLAN_ARG="/models/$MODEL_NAME.plan"
+        ONNX_ARG="/app/models/$MODEL_NAME.onnx"
+        PLAN_ARG="/app/models/$MODEL_NAME.plan"
         PLAN_TMP="$STAGE_DIR/$MODEL_NAME.plan"
     fi
 }
@@ -185,48 +188,44 @@ log "  profile: min=1 opt=$OPT_BATCH max=$MAX_BATCH at ${IMAGE_SIZE}x${IMAGE_SIZ
 log "  workspace: $WORKSPACE"
 log "  this typically takes several minutes"
 
-# NOTE: no --fp16 flag. TensorRT 11 builds are strongly typed and follow the
+# NOTE: no FP16 flag. TensorRT 11 builds are strongly typed and follow the
 # ONNX dtypes; the flag was removed (see export/trt_utils.py::enable_fp16).
 # Precision comes entirely from which ONNX (FP16-baked or original FP32) is
 # passed in above.
-if ! "${TRTEXEC_CMD[@]}" \
-        --onnx="$ONNX_ARG" \
-        --saveEngine="$PLAN_ARG" \
-        --minShapes="$INPUT_TENSOR:1x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-        --optShapes="$INPUT_TENSOR:${OPT_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-        --maxShapes="$INPUT_TENSOR:${MAX_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-        --memPoolSize=workspace:"$WORKSPACE" \
-        --skipInference ; then
+
+# _build_plan: one plan build from $ONNX_ARG to $PLAN_ARG (the profile the installer stamps).
+_build_plan() {
+    "${BUILD_CMD[@]}" \
+        --onnx "$ONNX_ARG" \
+        --plan "$PLAN_ARG" \
+        --min-shapes "$INPUT_TENSOR:1x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
+        --opt-shapes "$INPUT_TENSOR:${OPT_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
+        --max-shapes "$INPUT_TENSOR:${MAX_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
+        --workspace-gb "${WORKSPACE%G}"
+}
+
+if ! _build_plan; then
     if [ "$PE_PRECISION" = "fp16" ]; then
         err ""
-        _fp32_refused "trtexec failed to build the FP16 engine"
+        _fp32_refused "the plan build failed on the FP16 engine"
         PE_PRECISION="fp32"
         _stage_and_resolve_args "$ONNX_PATH"
-        if ! "${TRTEXEC_CMD[@]}" \
-                --onnx="$ONNX_ARG" \
-                --saveEngine="$PLAN_ARG" \
-                --minShapes="$INPUT_TENSOR:1x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-                --optShapes="$INPUT_TENSOR:${OPT_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-                --maxShapes="$INPUT_TENSOR:${MAX_BATCH}x3x${IMAGE_SIZE}x${IMAGE_SIZE}" \
-                --memPoolSize=workspace:"$WORKSPACE" \
-                --skipInference ; then
+        if ! _build_plan; then
             err ""
-            err "trtexec failed on the FP32 fallback too. PE's attention pooling may use"
-            err "ops this TensorRT release does not support. Fall back to Path 2:"
-            err "  ONNX_PATH=$ONNX_PATH bash export/build_pe_ort_fallback.sh"
+            err "The plan build failed on the FP32 fallback too. PE's attention pooling may use"
+            err "ops this TensorRT release does not support."
             exit 3
         fi
     else
         err ""
-        err "trtexec failed to build the engine. PE's attention pooling may use"
-        err "ops this TensorRT release does not support. Fall back to Path 2:"
-        err "  ONNX_PATH=$ONNX_PATH bash export/build_pe_ort_fallback.sh"
+        err "The plan build failed. PE's attention pooling may use"
+        err "ops this TensorRT release does not support."
         exit 3
     fi
 fi
 
 if [ ! -s "$PLAN_TMP" ]; then
-    err "trtexec reported success but produced no engine at $PLAN_TMP"
+    err "the plan build reported success but produced no engine at $PLAN_TMP"
     exit 3
 fi
 log "Engine built ($PE_PRECISION): $PLAN_TMP ($(du -h "$PLAN_TMP" | cut -f1))"
@@ -237,8 +236,7 @@ log "Engine built ($PE_PRECISION): $PLAN_TMP ($(du -h "$PLAN_TMP" | cut -f1))"
 for models_dir in $MODELS_DIRS; do
     mkdir -p "$models_dir/$MODEL_NAME/1"
     install -m 0644 "$PLAN_TMP" "$models_dir/$MODEL_NAME/1/model.plan"
-    # Path 1 and Path 2 must never be present at once -- Triton would load
-    # whichever the platform names and silently ignore the other.
+    # a leftover ONNX would sit beside the plan; the config names the plan.
     rm -f "$models_dir/$MODEL_NAME/1/model.onnx"
     log "installed: $models_dir/$MODEL_NAME/1/model.plan"
 

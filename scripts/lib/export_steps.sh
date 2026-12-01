@@ -101,9 +101,6 @@ export_arcface() {
 
     mkdir -p "$MODELS_DIR/$model_name/1"
 
-    # Copy ONNX to models dir for trtexec access
-    cp "$PYTORCH_MODELS_DIR/$source_model" "$MODELS_DIR/$source_model"
-
     log_info "Running ArcFace export (Python TensorRT API)..."
 
     if run_in_export_container python /app/export/export_face_recognition.py \
@@ -116,8 +113,6 @@ export_arcface() {
             local size
             size=$(du -h "$plan_path" | cut -f1)
             log_success "ArcFace exported: $size"
-            # Cleanup ONNX from models dir
-            rm -f "$MODELS_DIR/$source_model"
             return 0
         fi
     fi
