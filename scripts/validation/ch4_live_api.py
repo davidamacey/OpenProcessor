@@ -1,27 +1,22 @@
 """A small HTTP client for the chapter 4 gate scripts: JSON in and out, bounded, with the login.
 
-`base_url` is the API (`http://127.0.0.1:4703`) or a Cropwright origin that proxies it; the login of
-a Cropwright behind basic auth comes from `OP_CROPWRIGHT_LIVE_USER` and
-`OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (read by `frontend/e2e/fixtures/live_auth.py`, the one reader; the
-password is never an argument or a variable). Every call has a timeout; an HTTP error carries the
-served body so a script can print the sentence the product gave.
+`base_url` is the API (`http://127.0.0.1:4703`) or a Cropwright origin that proxies it. The person's key
+travels in `headers` (`scripts/lib/api_auth.py` makes it); a client made without headers sends none. Every
+call has a timeout; an HTTP error carries the served body so a script can print the sentence the product
+gave.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any, Final
 
 
-ROOT: Final = Path(__file__).resolve().parents[2]
 TIMEOUT_S: Final = 30
 EVENT_FRAME_PREFIX: Final = b'data:'
-_AUTH_MODULE: Final = ROOT / 'frontend' / 'e2e' / 'fixtures' / 'live_auth.py'
 
 
 class ApiError(Exception):
@@ -33,33 +28,16 @@ class ApiError(Exception):
         self.body = body
 
 
-def _auth_headers(environ: dict[str, str] | None) -> dict[str, str]:
-    spec = importlib.util.spec_from_file_location('live_auth', _AUTH_MODULE)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    try:
-        return module.auth_headers(environ)  # type: ignore[no-any-return]
-    except module.LiveAuthError as exc:
-        raise ApiError(0, 'login', '-', str(exc)) from exc
-
-
 class LiveApi:
     """GET, POST and DELETE of JSON, and a bounded wait for the next event of a project."""
 
-    def __init__(
-        self,
-        base_url: str,
-        environ: dict[str, str] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> None:
+    def __init__(self, base_url: str, headers: dict[str, str] | None = None) -> None:
         if not base_url.startswith(('http://', 'https://')):
             raise ApiError(
                 0, 'init', base_url, 'the API address must start with http:// or https://'
             )
         self.base_url = base_url.rstrip('/')
-        self._headers = {**_auth_headers(environ), **(headers or {})}
+        self._headers = dict(headers or {})
 
     def request(
         self, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None

@@ -17,6 +17,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The chapter 4 gate scripts' client (`ch4_live_api.LiveApi`) no longer adds the retired Cropwright basic-auth header or reads `OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`; it sends the headers it is given (the person's key).
 - **The shared basic-auth login in front of Cropwright.** `OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, `./openprocessor cropwright password` is gone, and the installer no longer creates `secrets/cropwright/`. People sign in with their own accounts.
 
 - **A person can keep photos in a locked folder behind a PIN.** `PUT /curation/account/pin` (after a fresh confirmation of the password or a passkey) sets or resets six digits, `POST /account/locked/unlock` opens the folder for 15 minutes of use (each read inside it moves the end, never past 60 minutes after the unlock) and `POST /account/locked/lock` shuts it; a PIN change, a password change and sign-out end it, and a key never opens it. Five wrong PINs in 15 minutes lock the PIN for a quarter of an hour (429); fifteen since the last right one refuse it until the person confirms their sign-in again. The PIN is a gate for the screen, not encryption: the files of locked photos are stored as any original.

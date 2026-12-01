@@ -27,8 +27,8 @@ the product's own dry-run answer (`kept_for_models`). `check` then proves, after
 `--psql` is the command that opens psql on the stack's database as a role that bypasses row-level
 security (the tables are `FORCE ROW LEVEL SECURITY`), e.g. `docker compose -p op-c4 exec -T postgres
 psql -U postgres -d openprocessor`; it is split like a shell line, run without a shell, and never read
-from the environment or `.env`. `--api` is the API or a Cropwright origin (login from
-`OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`). `--allow table.column` accepts a
+from the environment or `.env`. `--api` is the API or a Cropwright origin (the person's key from
+`--api-key` or `OP_API_KEY`). `--allow table.column` accepts a
 named leftover (none is expected). A person's photos stay by design; only the person and the faces
 assigned or confirmed to it are the subject. Copies of copies are not followed.
 
