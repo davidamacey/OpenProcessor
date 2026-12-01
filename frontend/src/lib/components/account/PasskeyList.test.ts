@@ -24,7 +24,12 @@ vi.mock('@simplewebauthn/browser', () => webauthn);
 
 import PasskeyList from './PasskeyList.svelte';
 
-const page = (passkeys: unknown[]) => ({ passkeys, next_cursor: null });
+const SYNC_HELP = 'A passkey that is synced also works on your other devices.';
+const page = (passkeys: unknown[]) => ({
+  passkeys,
+  next_cursor: null,
+  sync_help: SYNC_HELP,
+});
 const status = (over: Record<string, unknown> = {}) => ({
   methods: [
     {
@@ -72,6 +77,13 @@ describe('PasskeyList', () => {
     await vi.waitFor(() => expect(q(el, 'passkey-p1')).not.toBeNull());
     expect(q(el, 'passkey-p1')!.textContent).toContain('Laptop');
     expect(q(el, 'passkey-p1')!.textContent).toContain('Synced across your devices');
+  });
+
+  it('shows the served help on synced passkeys beside the list', async () => {
+    api.listPasskeys.mockResolvedValue(page([passkey()]));
+    const el = mountUi(PasskeyList);
+    await vi.waitFor(() => expect(q(el, 'passkey-p1')).not.toBeNull());
+    expect(q(el, 'passkey-sync-help')!.textContent).toContain(SYNC_HELP);
   });
 
   it('adds a passkey: served options to the browser, credential back, list reloaded', async () => {

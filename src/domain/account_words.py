@@ -150,10 +150,14 @@ SESSION_KIND_LABELS: Final[dict[str, str]] = {
 
 PASSKEY_WORDS: Final[dict[str, str]] = {
     'synced': 'Synced across your devices',
+    'sync_help': (
+        'A passkey that is synced is kept by your phone or browser account, so it also works on your '
+        'other devices. A passkey kept on one device works only there: add a second one in case you lose it.'
+    ),
     'default_name': 'Passkey added {date}',
     'account_fallback': 'OpenProcessor account',
 }
-"""Passkeys: the label of a synced passkey, the name given to a new one (the person
+"""Passkeys: the label of a synced passkey, the help on synced passkeys (served on the list), the name given to a new one (the person
 renames it; ``{date}`` is the day it was made) and what a passkey prompt calls an account that has neither an
 email nor a name yet."""
 

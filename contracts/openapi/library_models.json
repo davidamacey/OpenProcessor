@@ -18814,7 +18814,8 @@
                   "hybrid"
                 ]
               }
-            ]
+            ],
+            "sync_help": "A passkey that is synced is kept by your phone or browser account, so it also works on your other devices."
           }
         ],
         "properties": {
@@ -18835,11 +18836,17 @@
             },
             "title": "Passkeys",
             "type": "array"
+          },
+          "sync_help": {
+            "description": "What a synced passkey is and why a second one is worth adding.",
+            "title": "Sync Help",
+            "type": "string"
           }
         },
         "required": [
           "passkeys",
-          "next_cursor"
+          "next_cursor",
+          "sync_help"
         ],
         "title": "PasskeyPage",
         "type": "object"

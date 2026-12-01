@@ -111,7 +111,11 @@ async def passkey_list(
         rows, next_cursor = await passkeys.list_page(user_key, limit=limit, cursor=cursor)
     except ValueError as exc:
         raise cursor_refused(exc) from None
-    return PasskeyPage(passkeys=[passkey_view(r) for r in rows], next_cursor=next_cursor)
+    return PasskeyPage(
+        passkeys=[passkey_view(r) for r in rows],
+        next_cursor=next_cursor,
+        sync_help=PASSKEY_WORDS['sync_help'],
+    )
 
 
 @global_router.patch('/account/passkeys/{passkey_id}', response_model=PasskeyView, tags=['account'])

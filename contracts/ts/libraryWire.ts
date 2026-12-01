@@ -2069,6 +2069,7 @@ export interface PasskeyOptions {
 export interface PasskeyPage {
   passkeys: PasskeyView[];
   next_cursor: string | null;
+  sync_help: string;
 }
 
 export interface PasskeyPatch {
