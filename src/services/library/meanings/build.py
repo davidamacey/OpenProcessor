@@ -172,14 +172,19 @@ def scored_meanings(
 
 
 def guard_needs(scored: Sequence[ScoredMeaning]) -> reads.GuardNeeds:
-    """What the guards of the scored meanings need read for a batch of photos."""
+    """What the guards of the scored meanings, and the text gate of their keep-out bands, need read for a
+    batch of photos."""
+    gated = any(
+        s.limits.keep_out is not None and s.limits.keep_out_text_min is not None for s in scored
+    )
     return reads.GuardNeeds(
         class_names=sorted(
             {c for s in scored for c in (*s.guards.require_classes, *s.guards.forbid_classes)}
         ),
         camera_make=any('no_camera_make' in s.guards.data_guards for s in scored),
-        text_area=any('text_area_min' in s.guards.data_guards for s in scored),
+        text_area=gated or any('text_area_min' in s.guards.data_guards for s in scored),
         faces=any('no_faces' in s.guards.data_guards for s in scored),
+        text_read=gated,
     )
 
 
@@ -213,9 +218,12 @@ def keep_out_batch(
     matrix: np.ndarray,
     scored: Sequence[ScoredMeaning],
     wanted: Mapping[Pair, float],
+    facts: Mapping[int, PhotoFacts] | None = None,
 ) -> dict[Pair, float]:
     """The ``(meaning entity key, photo key)`` pairs a meaning with a keep-out limit keeps out of
-    created outputs without listing them (at or above the limit, not in ``wanted``), with the score."""
+    created outputs without listing them (at or above the limit, not in ``wanted``), with the score.
+    A band with a text gate lets out a photo whose text was read and is short of it; without ``facts``
+    the plain band holds."""
     out: dict[Pair, float] = {}
     if not len(photo_keys):
         return out
@@ -226,7 +234,15 @@ def keep_out_batch(
         listed = np.fromiter(
             ((s.entity_key, k) in wanted for k in photo_keys), dtype=bool, count=len(photo_keys)
         )
-        for i in np.flatnonzero(kept_out(scores, s.limits.keep_out, listed)):
+        photo_facts = None if facts is None else [facts[k] for k in photo_keys]
+        band = kept_out(
+            scores,
+            s.limits.keep_out,
+            listed,
+            text_min=s.limits.keep_out_text_min,
+            facts=photo_facts,
+        )
+        for i in np.flatnonzero(band):
             out[(s.entity_key, photo_keys[int(i)])] = float(scores.score[int(i)])
     return out
 
@@ -277,7 +293,7 @@ async def build_batch(run: Run, keys: Sequence[int]) -> BatchCounts:
     matrix = np.stack([found[k] for k in ordered]) if ordered else np.zeros((0, run.space.dim))
     matrix = matrix.astype(np.float32, copy=False)
     wanted = await asyncio.to_thread(match_batch, ordered, matrix, run.scored, facts)
-    kept = await asyncio.to_thread(keep_out_batch, ordered, matrix, run.scored, wanted)
+    kept = await asyncio.to_thread(keep_out_batch, ordered, matrix, run.scored, wanted, facts)
     async with async_session_factory()() as session, project_tx(session, run.project):
         await lock_entities(session, run.keys.every)
         held = await lock_photos(session, ordered)

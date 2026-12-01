@@ -11,13 +11,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.repos.erasure import PersonFace
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +42,12 @@ _DELETE_TEXT_LINES = text(
   SELECT line_key FROM text_lines WHERE project_id = :p LIMIT :n)
 RETURNING photo_key"""
 )
+# A photo that lost lines is no longer one whose text was read (the keep-out band of the meanings reads
+# the row as "the whole text is on record"); the ledger's primary key (photo_key, kind).
+_CLEAR_TEXT_READ = text(
+    """DELETE FROM analysis_ledger
+WHERE project_id = :p AND kind = 'text_reader' AND photo_key = ANY(:keys)"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 _FACE_COUNTS = text(
     """SELECT (SELECT count(*) FROM faces) AS faces,
   (SELECT count(*) FROM entity_state WHERE kind = 'person') AS persons,
@@ -74,6 +81,15 @@ async def delete_text_lines(session: AsyncSession, project_id: uuid.UUID, limit:
     """Delete up to ``limit`` of the project's text lines; the photo key of each deleted line."""
     rows = await session.execute(_DELETE_TEXT_LINES, {'p': project_id, 'n': limit})
     return [r.photo_key for r in rows]
+
+
+async def clear_text_read(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> None:
+    """Drop the ``text_reader`` ledger row of each photo in ``photo_keys``: its text was erased."""
+    keys = sorted(set(photo_keys))
+    if keys:
+        await session.execute(_CLEAR_TEXT_READ, {'p': project_id, 'keys': keys})
 
 
 async def face_counts(session: AsyncSession) -> tuple[int, int, int]:

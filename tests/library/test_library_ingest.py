@@ -766,3 +766,27 @@ async def test_a_photo_with_sidecar_edits_is_marked_pending_in_its_group_before_
     assert seen == [{key: ('pending', None)}]  # marked when the import starts; no other photo
     analyser = record_rows.analysers[('import', 'sidecar_import', '1')]
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'sidecar_import'} == {analyser}
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_text_was_read_gets_a_done_text_reader_row_even_with_no_line(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    """The row is the only way to tell "no text found" from "text not read"; a failed text branch has none."""
+    lines = _photo('lines', _library_answer())
+    empty = _photo('empty', _library_answer(lines=0))
+    broken = _photo('broken', _library_answer(failed='ocr'))
+    await commit_group(_service(), [lines, empty, broken])
+    k = {
+        n: record_rows.photo_keys[p.ctx.image_id]
+        for n, p in (('l', lines), ('e', empty), ('b', broken))
+    }
+
+    assert _ledger(record_rows, 'text_reader') == {
+        k['l']: ('done', None),
+        k['e']: ('done', None),
+    }
+    text_analyser = next(
+        a for (kind, _n, _v), a in record_rows.analysers.items() if kind == 'text_reader'
+    )
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'text_reader'} == {text_analyser}

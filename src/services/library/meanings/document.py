@@ -62,6 +62,7 @@ def limits_for(body: MeaningSetBody, model: str) -> dict[str, Limits | None]:
             None if own is None else (own.photo, own.group),
             floor=floor,
             keep_out=None if own is None else own.keep_out,
+            keep_out_text_min=None if own is None else own.keep_out_text_min,
         )
     return result
 

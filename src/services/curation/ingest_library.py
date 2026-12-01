@@ -226,9 +226,11 @@ def _text_rows(text: dict[str, Any], width: int, height: int) -> list[dict[str, 
 
 def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) -> LibraryRows:
     """The rows of the new photos of a library group: one face row and vector per face, the
-    whole-photo text lines, and two ledger entries per photo: ``face_detector`` (``done``,
-    ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``) and
-    ``face_grouping`` ``pending``, the work list of the people service."""
+    whole-photo text lines, and the ledger entries of each photo: ``face_detector`` (``done``,
+    ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
+    ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` ``done``
+    when the text branch ran (a photo with no line is ``done`` too: that row is what tells "no text
+    found" from "text not read" to the meanings' keep-out band)."""
     faces: list[dict[str, Any]] = []
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}
@@ -240,6 +242,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
         if photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
+            ledger.append(LedgerEntry(photo.photo_key, 'text_reader', analysers.text, 'done'))
         values = photo.answer.signals
         if values is not None:
             if analysers.signals is None:
