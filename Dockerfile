@@ -364,7 +364,7 @@ COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 # `openprocessor places install` (and the installer) fetch and load the GeoNames place data here.
-COPY --chown=appuser:appuser scripts/library/ ./scripts/library/
+COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/fetch_geonames.py ./scripts/library/
 # `openprocessor faces purge`, `ocr purge` and `identity-text purge` run these in this image.
 COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.py \
     scripts/purge_identity_text.py ./scripts/

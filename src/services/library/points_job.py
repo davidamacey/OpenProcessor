@@ -1,6 +1,6 @@
 """The places-of-interest download as a job (kind ``library_points``): fetch, check, load, then name the photos.
 
-``run_points_job`` downloads the published files into a temporary directory (``scripts/library/fetch_points.py``,
+``run_points_job`` downloads the published files into a temporary directory (``points_fetch.py``,
 refusing a licence outside the three permissive ones), loads them whole (:mod:`points_load`) and ends; the places
 job of every library then names the landmarks again (the load reopened their work). The progress the person
 sees is the job's own: the phase and, while loading, rows read of the rows in the file. A cancelled or failed
@@ -18,8 +18,6 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from scripts.datasets._common import FetchError
-from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_points as repo
 from src.db.session import deployment_tx
@@ -35,7 +33,8 @@ from src.schemas.curation.library_points import (
 )
 from src.services.curation.latest_job import ACTIVE_STATUSES
 from src.services.jobs.service import rejection, start_job
-from src.services.library import points_load
+from src.services.library import points_fetch, points_load
+from src.utils.http_download import FetchError
 
 
 if TYPE_CHECKING:
@@ -54,11 +53,11 @@ def _bytes_in(directory: Path) -> int:
 async def run_points_job(ctx: JobContext) -> dict[str, Any]:
     """``library_points``: download, check and load the data set named by the job's parameters."""
     countries = ctx.params.get('countries') or []
-    wanted = poi.version_of(fetch_points.RELEASE, tuple(countries) or None)
+    wanted = poi.version_of(points_fetch.RELEASE, tuple(countries) or None)
     if await points_load.loaded_version() == wanted:
         # a second click that started before the first finished: nothing to download, load or reopen
         return {'version': wanted, 'already_loaded': True}
-    argv = ['--release', fetch_points.RELEASE]
+    argv = ['--release', points_fetch.RELEASE]
     if countries:
         argv += ['--countries', ','.join(countries)]
     with tempfile.TemporaryDirectory(prefix='points-') as scratch:
@@ -70,7 +69,7 @@ async def run_points_job(ctx: JobContext) -> dict[str, Any]:
 
         fetching = asyncio.get_running_loop().run_in_executor(
             None,
-            functools.partial(fetch_points.main, ['--out', str(out), *argv], on_length=told),
+            functools.partial(points_fetch.main, ['--out', str(out), *argv], on_length=told),
         )
         while not fetching.done():
             await asyncio.wait({fetching}, timeout=POLL_S)
@@ -100,7 +99,7 @@ def _countries(given: list[str] | None) -> tuple[str, ...]:
 
 def _offer() -> PointsOffer:
     return PointsOffer(
-        release=fetch_points.RELEASE,
+        release=points_fetch.RELEASE,
         download_label=size_words(poi.DOWNLOAD_BYTES),
         loaded_label=size_words(poi.LOADED_BYTES),
         sentence=poi.OFFER.format(
@@ -131,7 +130,7 @@ async def status(session: AsyncSession) -> PointsStatus:
         version = await repo.loaded_version(session)
         rows = await repo.estimated_rows(session) if version else 0
         last = await repo.last_install(session)
-    release = poi.release_of(version) if version else fetch_points.RELEASE
+    release = poi.release_of(version) if version else points_fetch.RELEASE
     loaded = None
     if version:
         subset = poi.countries_of(version)
@@ -168,7 +167,7 @@ async def start(session: AsyncSession, body: PointsInstallRequest) -> PointsStat
         loaded = await repo.loaded_version(session)
         last = await repo.last_install(session)
     running = last is not None and last.status in ACTIVE_STATUSES
-    if loaded == poi.version_of(fetch_points.RELEASE, countries or None) and not running:
+    if loaded == poi.version_of(points_fetch.RELEASE, countries or None) and not running:
         return await status(
             session
         )  # already installed: no download, no reload, no ledger reopened
