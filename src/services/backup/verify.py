@@ -472,11 +472,6 @@ async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
     return newest[0]
 
 
-def restore_is_due(target: TargetRow, verified_at: dt.datetime | None, now: dt.datetime) -> bool:
-    """A restore test is due every ``verify_every_days``: the newest verified run is older, or none exists."""
-    return verified_at is None or now - verified_at >= dt.timedelta(days=target.verify_every_days)
-
-
 def steps_of(mode: str, *, due: bool) -> tuple[bool, bool]:
     """Whether the job reads the repository, and whether it restores the copy.
 
@@ -512,7 +507,10 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
     run = await _chosen_run(ctx, target)
     now = dt.datetime.now(dt.UTC)
     do_check, do_restore = steps_of(
-        mode, due=restore_is_due(target, await _last_verified_at(ctx, target), now)
+        mode,
+        due=policy.restore_check_is_due(
+            target.verify_every_days, await _last_verified_at(ctx, target), now
+        ),
     )
     async with ctx.session() as session:
         await runs_repo.fail_stale_verifies(session, target.target_key)

@@ -30,7 +30,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos.backup_databases import DatabaseSpec
 from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
-from src.domain import backup_words as words
+from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.schemas.curation.backup import VerifyRequest, VerifyResult
 from src.services.backup import dump_restore, verify
@@ -785,10 +785,9 @@ async def test_an_unknown_way_to_check_is_refused_before_anything_is_written(job
 
 
 def test_a_restore_test_is_due_when_none_is_on_record_or_the_last_is_old_enough() -> None:
-    target = _target(verify_every_days=7)
-    assert verify.restore_is_due(target, None, NOW)
-    assert verify.restore_is_due(target, NOW - dt.timedelta(days=7), NOW)
-    assert not verify.restore_is_due(target, NOW - dt.timedelta(days=6), NOW)
+    assert policy.restore_check_is_due(7, None, NOW)
+    assert policy.restore_check_is_due(7, NOW - dt.timedelta(days=7), NOW)
+    assert not policy.restore_check_is_due(7, NOW - dt.timedelta(days=6), NOW)
 
 
 @pytest.mark.parametrize(
