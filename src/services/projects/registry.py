@@ -12,6 +12,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Protocol
 
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from src.core.logging import get_logger
@@ -70,6 +71,10 @@ class PostgresProjectSource:
 
 _REFRESH_FAILURE_BACKOFF_SECONDS = 5.0
 
+# What an unreachable database raises: a refused or dropped connection, a timeout, an exhausted pool.
+# Anything else (``actor_not_set`` from ``op_bind_scope``, a bad row, a bug) is not an outage and raises.
+_UNREACHABLE = (OperationalError, InterfaceError, PoolTimeoutError, OSError)
+
 # Statuses that end on their own; a snapshot saying one is re-read by slug.
 _TRANSITIONAL_STATUSES = frozenset({'building', 'deleting'})
 
@@ -126,7 +131,7 @@ class ProjectRegistry:
         """Poll the revision; reload every project only when it moved.
 
         An unreachable database keeps the last snapshot (logged, retried after a short backoff);
-        an unknown slug still 404s, so nothing fails open."""
+        an unknown slug still 404s, so nothing fails open. Any other error raises."""
         if (
             self._failed_at is not None
             and time.monotonic() - self._failed_at < _REFRESH_FAILURE_BACKOFF_SECONDS
@@ -140,7 +145,7 @@ class ProjectRegistry:
                         await self._refresh(current_revision)
             self._failed_at = None
             self._refreshed = True
-        except Exception as exc:
+        except _UNREACHABLE as exc:
             self._failed_at = time.monotonic()
             logger.warning('project_registry_refresh_failed', error=str(exc))
 
@@ -154,7 +159,7 @@ class ProjectRegistry:
             return record
         try:
             confirmed = await asyncio.to_thread(self._source.read_one, slug)
-        except Exception as exc:
+        except _UNREACHABLE as exc:
             logger.warning('project_registry_confirm_failed', slug=slug, error=str(exc))
             return record
         if confirmed is None:

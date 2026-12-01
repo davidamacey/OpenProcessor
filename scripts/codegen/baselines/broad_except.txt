@@ -69,4 +69,3 @@ src/services/projects/bootstrap.py	3	startup boundary: a failed region-class see
 src/services/projects/combine/execute.py	1	cleanup that must not mask the original error: a failed settle after a failed combine is logged
 src/services/projects/delete.py	1	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
 src/services/projects/delete_models.py	1	per-model boundary: a failed unload is logged and the model is listed in failed
-src/services/projects/registry.py	2	refresh boundary: a failed registry refresh is logged and retried on the next call; a failed confirmation read keeps the cached transitional status (which blocks), logged
