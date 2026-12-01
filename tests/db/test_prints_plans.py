@@ -29,7 +29,7 @@ from _research_seed import make_project
 from _storage_seed import scalar
 from sqlalchemy import text
 
-from src.db.repos import print_documents
+from src.db.repos import print_documents, print_outputs
 from src.db.repos.library_place_reads import PHOTO_TOWNS_SQL
 from src.db.repos.person_details import BIRTHDAYS_IN_MONTHS_SQL
 
@@ -171,6 +171,38 @@ def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> 
         {'project': params['p'], 'key': params['key']},
     )  # fmt: skip
     assert 'ix_print_outputs_document' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        {'project': params['p'], 'after': 0, 'limit': 100},
+    )  # fmt: skip
+    assert 'ix_print_outputs_file' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_p6_the_next_page_of_the_walk_reads_the_same_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        {'project': params['p'], 'after': 30_000, 'limit': 100},
+    )  # fmt: skip
+    assert 'ix_print_outputs_file' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_outputs.SWEEP_FACTS_SQL,
+        {'project': params['p'], 'keys': params['keys']},
+    )  # fmt: skip
+    assert 'pk_print_documents' in found, found
+    assert 'ix_print_outputs_document' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
     assert 'Seq Scan on print_outputs' not in found, found
 
 

@@ -71,6 +71,9 @@ LIBRARY_AUTOMATION_TICK = 92
 # pg_try_advisory_xact_lock(93, <project lock_key>): the hourly tick that removes the zips of one library project
 # that are past their 72 hours (chapter 9; the zip job itself is one at a time by its exclusive group).
 LIBRARY_ZIP_EXPIRE = 93
+# pg_try_advisory_xact_lock(94, <project lock_key>): the ten-minute tick that starts the print sweep of one library
+# project (chapter 12; the sweep itself is one at a time by its exclusive group).
+LIBRARY_PRINT_SWEEP = 94
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90

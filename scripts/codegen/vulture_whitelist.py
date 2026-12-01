@@ -275,8 +275,6 @@ _.insert_output  # src/db/repos/print_documents.py: a queued output of a documen
 _.mark_output_running  # src/db/repos/print_documents.py: an output that starts running: first caller lane L-PX (chapter 12); entry removed by that lane
 _.mark_output_done  # src/db/repos/print_documents.py: an output whose file is stored: first caller lane L-PX (chapter 12); entry removed by that lane
 _.mark_output_failed  # src/db/repos/print_documents.py: an output that failed: first caller lane L-PX (chapter 12); entry removed by that lane
-_.mark_outputs_swept  # src/db/repos/print_documents.py: outputs whose file was deleted: first caller lane L-PX (chapter 12); entry removed by that lane
-_.output_files_page  # src/db/repos/print_documents.py: the sweep's walk over outputs with a file (P6): first caller lane L-PX (chapter 12); entry removed by that lane
 _.insert_document  # src/db/repos/print_documents.py: a document waiting for its layout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.load_document  # src/db/repos/print_documents.py: one document by wire id (P2): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.finish_layout  # src/db/repos/print_documents.py: the layout job's result: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
@@ -288,3 +286,4 @@ _.output_files_of  # src/db/repos/print_documents.py: the files of a document's 
 _.render_document  # src/services/library/prints/render_document.py: the stored layout as print_render/1: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
 _.ladder_px  # src/services/library/prints/render_document.py: the long side a slot's crop is asked at: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
 _.photo_keys  # src/services/library/prints/render_document.py: the photos of a layout: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
+_.queue_sweep  # src/services/library/prints/sweep.py: starts the print sweep: first caller the export job and the output file route, later commits of lane L-PX (chapter 12); entry removed by that commit
