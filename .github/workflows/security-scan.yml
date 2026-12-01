@@ -94,7 +94,7 @@ jobs:
             file: frontend/Dockerfile
             context: frontend
             target: ''
-          # ~32 GB: the Triton NGC base plus the TensorRT pin layer. Needs the free-disk step.
+          # The built image is about 7 GB, but the build pulls the 21 GB NGC full image as its copy source. Needs the free-disk step.
           - image: triton
             file: Dockerfile.triton
             context: .
@@ -148,7 +148,6 @@ jobs:
               - 'contracts/ts/**'
             triton:
               - 'Dockerfile.triton'
-              - 'docker/triton/**'
 
       - name: Decide whether this image needs a scan
         id: gate

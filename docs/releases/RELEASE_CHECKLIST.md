@@ -35,8 +35,9 @@ profile of the main project and takes its image from `images.lock`.
 
 Every `FROM` in a tracked Dockerfile is `image:tag@sha256:<index digest>`: the tag says what
 was meant, the digest is what Docker pulls, so a rebuild never silently changes the base.
-`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest. `docker/hardened/triton`
-pins through the `TRITON_TAG` and `TRITON_DIGEST` build args, which are bumped together.
+`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest. `Dockerfile.triton` names two
+(the NGC full image and the CUDA DL min image); they move together with the release tag
+(its header says how).
 
 To bump a base (a Dependabot docker PR does the same edit):
 

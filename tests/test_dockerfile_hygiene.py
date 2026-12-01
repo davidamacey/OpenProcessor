@@ -923,17 +923,11 @@ def test_no_recursive_chown_over_a_tree_an_earlier_copy_wrote(rel: str) -> None:
                     assert not clash, f'{rel}: recursive chown/chmod over copied {clash}'
 
 
-# The runtime-stage final image of hardened/triton keeps --no-cache-dir inside one RUN that
-# also deletes every cache; the others take BuildKit cache mounts (RUN --mount=type=cache).
-_NO_CACHE_MOUNT = {'docker/hardened/triton/Dockerfile'}
-
-
+# Package installs take BuildKit cache mounts (RUN --mount=type=cache).
 @pytest.mark.parametrize('rel', _stage_dockerfiles())
 def test_package_installs_use_a_cache_mount_not_no_cache_dir(rel: str) -> None:
     for kind, rest in _instructions(rel):
         if kind != 'RUN' or not re.search(r'\b(pip install|npm ci)\b', rest):
-            continue
-        if rel in _NO_CACHE_MOUNT:
             continue
         assert '--mount=type=cache' in rest, (
             f'{rel}: install RUN without a cache mount: {rest[:60]}'
@@ -949,7 +943,6 @@ def test_root_dockerignore_excludes_runtime_data_and_unread_trees() -> None:
     }
     for entry in ('data', 'secrets', 'contracts', 'monitoring', 'docker/bench', 'docker/test'):
         assert entry in ignored, f'.dockerignore does not exclude {entry}/'
-    assert 'docker/hardened' not in ignored, 'docker/hardened builds from the root context'
 
 
 # --- the segmenter: SAM 3 on the shared ML layer ------------------------------------------
