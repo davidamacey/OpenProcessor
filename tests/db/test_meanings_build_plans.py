@@ -237,6 +237,12 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             _psycopg(reads._GUARD_MAKE),
         ),
         ('B3 text area', 'ix_text_lines_photo_key', ('text_lines',), _psycopg(reads._GUARD_TEXT)),
+        (
+            'B3 text read',
+            'pk_analysis_ledger|analysis_ledger_pkey',
+            ('analysis_ledger',),
+            _psycopg(reads._GUARD_TEXT_READ),
+        ),
         ('B3 faces', 'ix_faces_photo_key', ('faces',), _psycopg(reads._GUARD_FACES)),
         (
             'B4 existing edges',
@@ -372,3 +378,24 @@ def test_the_class_guard_reads_the_largest_box_share_of_each_class(planner) -> N
     assert shares['cat'] == 1.0
     assert shares['dog'] == pytest.approx(0.06, abs=1e-5)  # 0.2 x 0.3, not the 0.01 box
     assert len(rows) == 2
+
+
+def test_the_text_read_guard_returns_only_photos_whose_text_reader_row_is_done(planner) -> None:
+    """The ledger row of the text branch is what tells "read, no text" from "not read"."""
+    conn, params, _table = planner
+    photos = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 3',
+            (params['project'],),
+        )
+    ]
+    reader = analyser(conn, 'text_reader', 'text-read-plan')
+    for photo, state in zip(photos[:2], ('done', 'failed'), strict=True):
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "VALUES (%s, %s, 'text_reader', %s, %s)",
+            (photo, params['project'], reader, state),
+        )
+    rows = conn.execute(_psycopg(reads._GUARD_TEXT_READ), {**params, 'keys': photos}).fetchall()
+    assert [r[0] for r in rows] == [photos[0]]
