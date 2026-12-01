@@ -1,18 +1,28 @@
-"""Maintenance mode: the domain module's words and journal rules, and the writer of the file."""
+"""Maintenance mode: the rules, the writer, the reader, the middleware, the route and readiness.
+
+The request and file tables are ``maintenance_cases.json``, read by the Rust front's test
+(``native/op_api/tests/maintenance.rs``) too, so the two implementations answer the same cases.
+"""
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from src.domain import maintenance as domain
 from src.domain.maintenance import RestoreJournal
 from src.services.backup import maintenance_writer as writer
 from src.utils import maintenance_state
+
+
+CASES = json.loads(Path(__file__).with_name('maintenance_cases.json').read_text(encoding='utf-8'))
 
 
 @pytest.fixture
@@ -203,3 +213,277 @@ def test_leave_with_an_unreadable_file_is_refused_because_the_journal_cannot_be_
     with pytest.raises(writer.MaintenanceWriteError, match='cannot be read'):
         writer.leave()
     assert state_file.is_file()
+
+
+# --- the rules: the case table ------------------------------------------------------------------
+
+
+def _id(case: dict[str, Any]) -> str:
+    flag = ' preflight' if case.get('preflight') else ''
+    return f'{case["level"]} {case["method"]} {case["path"]}{flag}'
+
+
+@pytest.mark.parametrize('case', CASES['requests'], ids=_id)
+def test_a_request_is_refused_or_served_as_the_case_table_says(case: dict[str, Any]) -> None:
+    refused = domain.refuses(
+        case['level'], case['method'], case['path'], preflight=case.get('preflight', False)
+    )
+    assert refused is case['refused']
+
+
+def test_every_level_a_case_names_exists() -> None:
+    assert {c['level'] for c in CASES['requests']} == {'off', 'read_only', 'offline'}
+
+
+def test_the_refusal_body_carries_the_message_the_code_and_the_state() -> None:
+    state = domain.unreadable_state()
+    body = domain.refusal_body(state)
+    assert body['detail'] == state.message
+    assert body['error'] == 'maintenance'
+    assert body['maintenance'] == state.model_dump(mode='json')
+
+
+# --- the reader ---------------------------------------------------------------------------------
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    return _Clock()
+
+
+@pytest.fixture
+def reader(
+    state_file: Path, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> maintenance_state.StateReader:
+    """The process's reader, replaced by one on the test's file and clock."""
+    fresh = maintenance_state.StateReader(lambda: state_file, clock)
+    monkeypatch.setattr(maintenance_state, '_reader', fresh)
+    return fresh
+
+
+@pytest.mark.parametrize('case', CASES['files'], ids=lambda c: c['name'])
+def test_a_file_is_read_as_the_file_table_says(
+    case: dict[str, Any], state_file: Path, reader: maintenance_state.StateReader
+) -> None:
+    state_file.write_text(case['content'], encoding='utf-8')
+    got = reader.read()
+    assert got.state.level == case['level']
+    assert (got.state.reason == 'maintenance_unreadable') is case['unreadable']
+    if case['unreadable']:
+        assert got.state == domain.unreadable_state()
+
+
+def test_a_missing_file_in_a_present_folder_is_off(
+    state_file: Path, reader: maintenance_state.StateReader
+) -> None:
+    assert reader.read().state.level == 'off'
+
+
+def test_a_missing_folder_is_offline_because_the_mount_is_broken(
+    tmp_path: Path, clock: _Clock
+) -> None:
+    reader = maintenance_state.StateReader(lambda: tmp_path / 'gone' / 'state.json', clock)
+    got = reader.read()
+    assert got.state.level == 'offline'
+    assert got.state.reason == 'maintenance_unreadable'
+
+
+def test_a_file_that_cannot_be_read_is_offline(
+    state_file: Path, reader: maintenance_state.StateReader
+) -> None:
+    state_file.mkdir()  # a folder where the file should be: reading it fails with an OSError
+    assert reader.read().state.level == 'offline'
+
+
+def test_a_changed_file_is_seen_within_a_second_and_a_little_and_not_before(
+    state_file: Path, reader: maintenance_state.StateReader, clock: _Clock
+) -> None:
+    writer.enter('read_only', 'restore', 'run-1')
+    assert reader.read().state.level == 'read_only'
+    writer.advance(2, 'offline')
+    clock.now += 0.5
+    assert reader.read().state.level == 'read_only'
+    clock.now += 0.6
+    assert reader.read().state.level == 'offline'
+
+
+def test_an_unchanged_file_is_not_read_again(
+    state_file: Path, reader: maintenance_state.StateReader, clock: _Clock
+) -> None:
+    state_file.write_text('{"state": {"level": "read_only"}}', encoding='utf-8')
+    before = state_file.stat()
+    assert reader.read().state.level == 'read_only'
+    # Same size, inode and modification time, other content: only a read would see it.
+    state_file.write_text('{"state": {"level": "offline"  }}', encoding='utf-8')
+    os.utime(state_file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert state_file.stat().st_size == before.st_size
+    clock.now += 5
+    assert reader.read().state.level == 'read_only'
+
+
+def test_a_file_that_goes_bad_closes_the_install_and_a_good_one_opens_it_again(
+    state_file: Path, reader: maintenance_state.StateReader, clock: _Clock
+) -> None:
+    assert reader.read().state.level == 'off'
+    state_file.write_text('{"state": ', encoding='utf-8')
+    clock.now += 1.1
+    assert reader.read().state.reason == 'maintenance_unreadable'
+    state_file.unlink()
+    clock.now += 1.1
+    assert reader.read().state.level == 'off'
+
+
+# --- the middleware, the route and readiness ----------------------------------------------------
+
+
+def _app() -> FastAPI:
+    import importlib
+
+    from src.core.maintenance import MaintenanceMiddleware
+    from src.routers.curation.projects import global_router
+
+    importlib.import_module('src.routers.curation.maintenance')  # puts the route on global_router
+    app = FastAPI()
+    app.include_router(global_router, prefix='/curation')
+
+    @app.get('/')
+    def root() -> dict[str, str]:
+        return {'ok': 'root'}
+
+    @app.api_route('/photos', methods=['GET', 'POST', 'DELETE'])
+    def photos() -> dict[str, str]:
+        return {'ok': 'photos'}
+
+    app.add_middleware(MaintenanceMiddleware)
+    return app
+
+
+@pytest.fixture
+def client(reader: maintenance_state.StateReader) -> TestClient:
+    return TestClient(_app())
+
+
+def _go(state_file: Path, clock: _Clock, level: str) -> None:
+    state_file.write_text(
+        json.dumps({'state': {'level': level, 'message': 'Wait.'}}), encoding='utf-8'
+    )
+    clock.now += 1.1
+
+
+@pytest.mark.parametrize('level', ['read_only', 'offline'])
+def test_the_middleware_answers_503_with_the_message_the_code_and_retry_after(
+    client: TestClient, state_file: Path, clock: _Clock, level: str
+) -> None:
+    _go(state_file, clock, level)
+    response = client.post('/photos')
+    assert response.status_code == 503
+    assert response.headers['retry-after'] == '5'
+    body = response.json()
+    assert body['detail'] == 'Wait.'
+    assert body['error'] == 'maintenance'
+    assert body['maintenance']['level'] == level
+
+
+def test_read_only_serves_reads_and_refuses_changes(
+    client: TestClient, state_file: Path, clock: _Clock
+) -> None:
+    _go(state_file, clock, 'read_only')
+    assert client.get('/photos').status_code == 200
+    assert client.delete('/photos').status_code == 503
+
+
+def test_offline_serves_the_root_and_the_maintenance_route_and_nothing_else(
+    client: TestClient, state_file: Path, clock: _Clock
+) -> None:
+    _go(state_file, clock, 'offline')
+    assert client.get('/').status_code == 200
+    assert client.get('/photos').status_code == 503
+    answer = client.get('/curation/maintenance')
+    assert answer.status_code == 200
+    assert answer.json()['level'] == 'offline'
+
+
+def test_with_no_file_everything_is_served_and_the_route_says_off(client: TestClient) -> None:
+    assert client.post('/photos').status_code == 200
+    answer = client.get('/curation/maintenance')
+    assert answer.json()['level'] == 'off'
+    assert set(answer.json()) == set(domain.MaintenanceState.model_fields)
+
+
+def test_an_unreadable_file_refuses_requests_and_the_route_still_answers_with_words(
+    client: TestClient, state_file: Path, clock: _Clock
+) -> None:
+    state_file.write_text('not json', encoding='utf-8')
+    clock.now += 1.1
+    assert client.get('/photos').status_code == 503
+    answer = client.get('/curation/maintenance').json()
+    assert answer['reason'] == 'maintenance_unreadable'
+    assert answer['message']
+
+
+@pytest.fixture
+def ready_client(
+    reader: maintenance_state.StateReader, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    from src.routers import health
+
+    async def up_triton() -> tuple[bool, str]:
+        return True, 'ok'
+
+    async def up_models() -> tuple[bool, str, list[dict[str, str]]]:
+        return True, 'ok', []
+
+    async def core_library_ok() -> tuple[bool, str]:
+        return True, 'ok'
+
+    async def disk_ok() -> dict[str, Any]:
+        return {'ok': True, 'status': 'ok', 'volumes': {}}
+
+    table = {'database': lambda: None, 'queue': lambda: None}
+    monkeypatch.setattr(health, 'startup_probes', lambda _settings: table)
+    monkeypatch.setattr(health, '_probe_triton', up_triton)
+    monkeypatch.setattr(health, '_probe_required_models', up_models)
+    monkeypatch.setattr(health, '_probe_core_library', core_library_ok)
+    monkeypatch.setattr(health, '_disk_entry', disk_ok)
+    app = FastAPI()
+    app.include_router(health.router)
+    return TestClient(app)
+
+
+def test_ready_is_503_naming_maintenance_while_it_is_on_and_root_stays_200(
+    ready_client: TestClient, state_file: Path, clock: _Clock
+) -> None:
+    assert ready_client.get('/ready').status_code == 200
+    _go(state_file, clock, 'read_only')
+    answer = ready_client.get('/ready')
+    assert answer.status_code == 503
+    entry = answer.json()['services']['maintenance']
+    assert entry['ok'] is False
+    assert entry['level'] == 'read_only'
+    assert ready_client.get('/').status_code == 200
+
+
+def test_a_cors_preflight_is_passed_on_even_when_offline(
+    client: TestClient, state_file: Path, clock: _Clock
+) -> None:
+    _go(state_file, clock, 'offline')
+    preflight = {'origin': 'http://localhost:5184', 'access-control-request-method': 'POST'}
+    assert client.options('/photos', headers=preflight).status_code != 503
+    assert client.options('/photos').status_code == 503
+
+
+def test_the_app_puts_the_maintenance_layer_inside_cors_so_its_503_carries_cors_headers() -> None:
+    from src.app.factory import create_app
+
+    names = [
+        getattr(m.cls, '__name__', '') for m in create_app().user_middleware
+    ]  # outermost first
+    assert names.index('CORSMiddleware') < names.index('MaintenanceMiddleware')

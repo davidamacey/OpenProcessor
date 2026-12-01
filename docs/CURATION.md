@@ -2132,3 +2132,23 @@ keyword a person took the photo out of). The actions are written by the same cod
 operation per action per run (`automation_run`), so Undo in the library operations list takes the run back. A photo a
 person takes back is not acted on again: the rule remembers what it did. A new revision of a rule reads from the start and
 acts only on what it has not acted on.
+
+## Maintenance mode
+
+While a restore runs, the whole install asks everyone to wait. The truth is one file on the state volume
+(`maintenance/state.json`), read by the front, the API, every worker and every scheduled tick, so it holds through the restart of
+any service and through the database being swapped. A missing file means normal running.
+
+- `read_only`: reads are served; every other request is answered 503 with `Retry-After: 5` and the body
+  `{"detail": <sentence>, "error": "maintenance", "maintenance": <state>}`. Workers claim no job except the backup queue's own,
+  and no scheduled tick runs except the one that nudges a stalled restore.
+- `offline`: every request is answered the same 503 except the health routes (`/`, `/live`, `/ready`, `/health`, `/metrics`),
+  `GET /curation/maintenance` and a browser's CORS preflight (it changes nothing, and the browser must be able to read the 503).
+- `GET /curation/maintenance` answers the state (level, why, the step and how many steps there are, a title, a sentence and
+  since when) from the file, never from the database, so a screen can follow the restore while the database is swapped.
+- A file that cannot be read, or whose folder is missing (a broken mount), counts as `offline` with the reason
+  `maintenance_unreadable`: the install refuses requests rather than guess. `/ready` answers 503 naming `maintenance` while the
+  level is not `off`; `/` stays 200 so no container is restarted.
+
+Each process looks at the file at most once a second, so a change is seen within about a second on one host. Keep the state
+volume on a local disk of the host that runs the restore: a network file system may show a stale directory entry for longer.

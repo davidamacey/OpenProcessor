@@ -8,7 +8,7 @@ restart of any service, Valkey or PostgreSQL, the pattern of Laravel's file-base
 job handled while down). Chapter 11 ``INTERFACE.md`` section 5 is the spec.
 
 This module is pure: the file model, the journal the restore keeps in it, the allow lists of both
-levels and the words a person reads. The Rust front reads the same
+levels, the words a person reads and the one decision ``refuses``. The Rust front reads the same
 allow lists and words from ``contracts/json/maintenance_file.json`` (rendered by
 ``scripts/codegen/maintenance_contract.py``), so the two cannot differ.
 """
@@ -134,3 +134,35 @@ def unreadable_state() -> MaintenanceState:
     """What every process answers when the file or its folder cannot be read: ``offline``, fail closed."""
     label, message = words('offline', REASON_UNREADABLE)
     return MaintenanceState(level='offline', reason=REASON_UNREADABLE, label=label, message=message)
+
+
+def _allowed(method: str, path: str) -> bool:
+    for rule in OFFLINE_ALLOWED:
+        on_path = path == rule.path or (rule.below and path.startswith(rule.path + '/'))
+        if on_path and method in rule.methods:
+            return True
+    return False
+
+
+def refuses(level: str, method: str, path: str, *, preflight: bool = False) -> bool:
+    """Whether a request is answered 503 at ``level``.
+
+    ``read_only`` refuses what is not a read; ``offline`` refuses everything but ``OFFLINE_ALLOWED``.
+    A CORS preflight (``OPTIONS`` with ``Origin`` and ``Access-Control-Request-Method``) is never
+    refused: it changes nothing, and a browser that is refused it cannot read the 503 that tells the
+    person why.
+    """
+    if level == 'off' or preflight:
+        return False
+    if level == 'read_only':
+        return method not in READ_METHODS
+    return not _allowed(method, path)
+
+
+def refusal_body(state: MaintenanceState) -> dict[str, object]:
+    """The body of the 503: the message, the code the frontend branches on, and the whole state."""
+    return {
+        'detail': state.message,
+        'error': ERROR_CODE,
+        'maintenance': state.model_dump(mode='json'),
+    }
