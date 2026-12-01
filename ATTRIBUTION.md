@@ -284,6 +284,17 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Single sign-on libraries (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `Authlib` 1.9.10 (https://github.com/authlib/authlib), `joserfc` 1.8.0 (https://github.com/authlib/joserfc), `httpx2` 2.13.1 with `httpcore2` 2.13.1 (https://github.com/pydantic/httpx2, the HTTP client Authlib 1.9.10 builds on), `truststore` 0.10.4 (https://github.com/sethmlarson/truststore) and `idna` 3.20 (https://github.com/kjd/idna)
+- **Licenses:** Authlib, joserfc, httpx2, httpcore2 and idna are BSD-3-Clause; truststore is MIT.
+
+### Usage in This Project
+- `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when the owner sets `OP_OIDC_ISSUER` and `OP_OIDC_CLIENT_ID` (listed as an opt-in destination in `src/domain/outbound.py`).
+
+---
+
 ## Common-password list (accounts)
 
 ### Repository Information

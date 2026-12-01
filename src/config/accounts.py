@@ -32,6 +32,7 @@ DEFAULT_LOOPBACK_PORTS: Final[tuple[int, ...]] = (4603, 5184)
 DEFAULT_OIDC_SCOPES: Final[tuple[str, ...]] = ('openid', 'email', 'profile')
 DEFAULT_OIDC_SECRET_FILE: Final = '/run/secrets/oidc/client_secret'  # nosec B105  a path, not a secret
 DEFAULT_OIDC_BUTTON_TEXT: Final = 'Sign in with single sign-on'
+DEFAULT_OIDC_ADMIN_GROUP: Final = 'openprocessor-admin'
 LOOPBACK_HOSTS: Final[tuple[str, ...]] = ('localhost', '127.0.0.1', '[::1]')
 _SERVICE_NAME = re.compile(r'^[A-Za-z0-9]([A-Za-z0-9_.-]{0,62}[A-Za-z0-9])?$')
 _DEFAULT_PORTS = {'http': 80, 'https': 443}
@@ -129,6 +130,8 @@ class AccountSettings:
     oidc_quota_claim: str | None
     oidc_auto_create: bool
     oidc_button_text: str
+    oidc_admin_group: str
+    oidc_allow_http: bool
     loopback_ports: tuple[int, ...]
     extra_origins: tuple[str, ...]
     trusted_proxies: tuple[str, ...]
@@ -157,6 +160,8 @@ class AccountSettings:
             oidc_quota_claim=env_optional_str('OP_OIDC_QUOTA_CLAIM'),
             oidc_auto_create=env_bool('OP_OIDC_AUTO_CREATE', True),
             oidc_button_text=env_str('OP_OIDC_BUTTON_TEXT', DEFAULT_OIDC_BUTTON_TEXT),
+            oidc_admin_group=env_str('OP_OIDC_ADMIN_GROUP', DEFAULT_OIDC_ADMIN_GROUP),
+            oidc_allow_http=env_bool('OP_OIDC_ALLOW_HTTP', False),
             loopback_ports=_loopback_ports(),
             extra_origins=tuple(
                 origin_of(item, name=EXTRA_ORIGINS_VAR) for item in _csv(EXTRA_ORIGINS_VAR)
