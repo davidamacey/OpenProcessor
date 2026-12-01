@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A GPS track card cut its title with an ellipsis but its tooltip held the file name, so the full title could not be read (UX rule 6.2); the tooltip now carries the whole title.
 - The audit collectors (`controls.json`, `presses.json`, `words.json`) write their file after every view state, replaced in one step, so a run that times out keeps the states it finished (a 4 hour press run lost 464 clean states). With `--jobs N` each worker keeps `<name>.share-<first view>.json` until the run is whole.
 - The focus-ring check of the controls audit no longer picks a control the keyboard cannot reach (`visibility: hidden` or inside `inert`) as a main act. Tabs keep their strip inert beside the select that replaces it under 768 px, so the trash view at 360 px was reported as "About Cropwright: focus ring not visible" twice; the controls it should have named have a ring.
 - `DataTable` takes `stackUntil` (`4xl` by default, or `7xl`): the container width from which a stacked table is a table again. The model choices and Local model tables use `7xl`: their columns need about 1,400 px and still clipped in a 926 px pane at 1440.
