@@ -6,10 +6,12 @@ reader), so it is not part of :mod:`src.services.detection.region_text`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.domain.region_boxes import expand_box
-from src.services.detection.region_text import DominantTextConfig, read_dominant_text
+from src.domain.region_text import text_tier
+from src.domain.text_consensus import resolve_region_text
+from src.services.detection.region_text import DominantTextConfig, ocr_reader, read_dominant_text
 
 
 if TYPE_CHECKING:
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
     from src.services.curation.item_cuts import Box, ItemCuts
     from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
     from src.services.detection.region_text import DominantTextReading
+    from src.services.detection.region_text_rules import RegionTextRules
 
 
 def text_region_box(profile: DetectionProfile, region_in_crop: Box) -> Box:
@@ -46,3 +49,37 @@ async def read_region_text(
         return None
     lines = await ocr.read_region_lines(region_jpeg, min_height=profile.text_crop_min_height)
     return read_dominant_text(lines, DominantTextConfig.from_profile(profile))
+
+
+def resolve_text_fields(
+    profile: DetectionProfile,
+    reading: DominantTextReading | None,
+    *,
+    rules: RegionTextRules,
+    vlm_text: str | None = None,
+    vlm_confidence: str | None = None,
+    vlm_model: str | None = None,
+) -> dict[str, Any]:
+    """The region text fields the profile's text reader chooses for one region (keyed by ``RegionBox``
+    attribute name), with the confidence tier of the chosen text: :func:`resolve_region_text` for
+    the profile's mode and rules, then the tier from the profile's confident cut.
+
+    ``vlm_model`` is the resolved model of the VLM that produced ``vlm_text`` (``None`` when no VLM
+    ran). The region worker and the text re-read job both take their fields from here.
+    """
+    fields = resolve_region_text(
+        profile.text_reader,
+        vlm_text=vlm_text,
+        vlm_confidence=vlm_confidence,
+        vlm_engine=vlm_model or '',
+        ocr=reading,
+        ocr_reader=ocr_reader(profile),
+        normalizer=DominantTextConfig.from_profile(profile).normalizer,
+        confusables=profile.text_confusables,
+        rules=rules,
+    )
+    if fields.get('text'):
+        fields['text_tier'] = text_tier(
+            fields['text'], fields.get('text_conf_char_min'), profile.text_confident_char_min
+        )
+    return fields

@@ -1265,11 +1265,11 @@
       "max_attempts": 3,
       "max_queue_wait_s": 86400,
       "name": "region_text_reread",
-      "pausable": false,
+      "pausable": true,
       "project_scope": "project",
       "queue": "library",
       "runtime": "python",
-      "slice_s": null,
+      "slice_s": 600,
       "soft_limit_s": 7200,
       "task_name": "op.region_text.reread"
     },

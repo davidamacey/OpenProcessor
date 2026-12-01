@@ -16,7 +16,7 @@ behaviour in
 | Mode, ceiling, effective mode, revision | `GET {P}/identity_text/policy`; `PUT {P}/identity_text/policy` |
 | One group per folded text | `GET {P}/identity_text/groups` (paged; none while the effective mode is `off`) |
 | Labels and help lines | `GET {P}/identity_text/words` |
-| Read the boxes again | `POST {P}/region_text/reread` (202, a job) |
+| Read the boxes again | `POST {P}/region_text/reread` (202, a job; reads accepted stored boxes, validated ones too, and writes only readings; run counts `boxes_read`, `typed_skipped`, `claim_only`, `changed_skipped`, `unreadable`) |
 | Vote again over one object's photos | `POST {P}/region_text/vote` (202; 409 `job_busy`, 422 `vote_filter_unsupported`) |
 | Runs | `GET {P}/region_text/runs` (codes and counts only) |
 | Open a group's photos | the crops list, with `region_text` and `same_text_as` (no route of its own) |

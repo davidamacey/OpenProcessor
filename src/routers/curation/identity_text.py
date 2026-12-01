@@ -69,10 +69,12 @@ async def reread_region_text(
     _profile: RegionProfileDep,
     idempotency_key: IdempotencyKey = None,
 ) -> JobRefWire:
-    """Read the boxes of the items the filter keeps again, with the reader of the active region
-    profile. The items go back to the region worker, which reads them; a person's boxes and typed
-    readings are never touched. 409 `job_busy` while a re-read or a vote runs; 422
-    `identity_text_filter_refused` for a filter that names a text."""
+    """Read the text of the accepted stored boxes of the items the filter keeps, with the OCR reader
+    of the active region profile, boxes a person or an import validated included. It writes only
+    readings: a box, its state, its class and a reading a person typed are never changed, and no
+    item goes back to the region worker. A box that exists only as a person's or an import's drawing
+    is counted, not read. The run's counts say what it did. 409 `job_busy` while a re-read or a
+    vote runs; 422 `identity_text_filter_refused` for a filter that names a text."""
     try:
         return await region_text_jobs.start_reread(
             session, current_project_id(), body.filter, idempotency_key

@@ -50,18 +50,15 @@ from src.domain.text_consensus import (
     TEXT_CHOICE_VLM_INVALID,
     TEXT_SOURCE_OCR,
     reading_fields,
-    resolve_region_text,
 )
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
-from src.services.detection.region_text import (
-    TEXT_BOX_ATTRS,
-    DominantTextConfig,
-    OcrLine,
-    ocr_needed,
-    ocr_reader,
+from src.services.detection.region_text import TEXT_BOX_ATTRS, OcrLine, ocr_needed, ocr_reader
+from src.services.detection.region_text_read import (
+    read_region_text,
+    resolve_text_fields,
+    text_region_box,
 )
-from src.services.detection.region_text_read import read_region_text, text_region_box
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 
 
@@ -159,23 +156,16 @@ async def apply_region_text(
             reading = await read_region_text(ocr, cuts, region_in_crop, profile)
         except OcrUnavailableError as exc:
             logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
-    fields = resolve_region_text(
-        profile.text_reader,
+    fields = resolve_text_fields(
+        profile,
+        reading,
+        rules=rules,
         vlm_text=vlm_text,
         vlm_confidence=vlm_confidence,
-        vlm_engine=vlm_model or '',
-        ocr=reading,
-        ocr_reader=ocr_reader(profile),
-        normalizer=DominantTextConfig.from_profile(profile).normalizer,
-        confusables=profile.text_confusables,
-        rules=rules,
+        vlm_model=vlm_model,
     )
     _drop_region_text(doc)
     doc.update(fields)
-    if fields.get('text'):
-        doc['text_tier'] = text_tier(
-            fields['text'], fields.get('text_conf_char_min'), profile.text_confident_char_min
-        )
 
 
 def _box_with_resolved_text(box: RegionBox, doc: dict[str, Any]) -> RegionBox:
