@@ -33,7 +33,7 @@ from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.schemas.curation.backup import VerifyRequest, VerifyResult
-from src.services.backup import dump_restore, verify
+from src.services.backup import dump_restore, targets, verify
 from src.services.backup.verify import SampleResult, Subject
 
 
@@ -583,6 +583,23 @@ async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_sta
         await verify.start_verify(object(), target_id, VerifyRequest(run_id=run_id))  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     assert route['params'] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('raw', ['not-a-uuid', str(uuid.uuid4())])
+async def test_the_one_target_lookup_refuses_an_unknown_place_with_a_404(
+    route: dict[str, Any], raw: str
+) -> None:
+    route['target'] = None
+    with pytest.raises(RequestRejectedError) as caught:
+        await targets.target_or_404(object(), raw)  # type: ignore[arg-type]
+    assert caught.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_one_target_lookup_returns_the_row(route: dict[str, Any]) -> None:
+    found = await targets.target_or_404(object(), str(route['target'].target_id))  # type: ignore[arg-type]
+    assert found is route['target']
 
 
 # ---- the job: what the schedule starts, and what a person's request adds -------------------------------------

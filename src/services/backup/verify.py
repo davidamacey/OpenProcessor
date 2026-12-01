@@ -609,9 +609,7 @@ async def start_verify(session: AsyncSession, target_id: str, body: VerifyReques
         RequestRejectedError: 404 for an unknown target or backup; 409 ``job_busy`` while another backup job runs.
     """
     async with deployment_tx(session, _REASON):
-        target = await targets_repo.get_by_id(session, _wire_id(target_id, 'backup place'))
-        if target is None:
-            raise rejection(404, 'not_found', f'There is no backup place {target_id}.')
+        target = await targets.target_or_404(session, target_id)
         params: dict[str, Any] = {'target_id': str(target.target_id), 'mode': MODE_RESTORE}
         if body.run_id is not None:
             run = await runs_repo.run_by_id(
