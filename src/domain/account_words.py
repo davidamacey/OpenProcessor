@@ -231,6 +231,13 @@ SESSION_NOT_FOUND: Final[str] = 'That session has already ended, or it is not yo
 
 PERSON_NOT_FOUND: Final[str] = 'There is no such person.'
 
+DELETE_BLOCKED: Final[str] = (
+    'Deleting this person is waiting on {libraries}. A model that a library shares with another library, '
+    'or a job still running, has to end first; the server tries again each day.'
+)
+"""Served on an admin's view of a person whose grace has ended while libraries are still there
+(``{libraries}`` is their names, comma separated)."""
+
 KEY_REQUEST_WORDS: Final[dict[str, str]] = {
     'scope_not_allowed': 'Your account cannot give a key one of those permissions. Choose from the list shown.',
     'expiry_invalid': 'The expiry is not a date and time with a time zone.',

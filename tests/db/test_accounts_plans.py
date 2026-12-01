@@ -429,6 +429,21 @@ def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> N
     assert 'Seq Scan on project_members' not in found, found
 
 
+def test_the_libraries_a_delete_waits_on_are_found_by_the_member_index(planner) -> None:
+    """``account_usage.waiting_library_names``: the owners' members of the people whose grace ended, then
+    their projects by the primary key."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.user_key, p.display_name FROM project_members m JOIN projects p ON p.id = m.project_id '
+        "WHERE m.user_key = ANY(%(keys)s) AND m.role = 'owner' AND p.status NOT IN ('deleting', 'deleted') "
+        'ORDER BY p.display_name',
+        {'keys': [params['u']]},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan on project_members' not in found, found
+
+
 JOB_KEYS = 20_000
 JOBS = 5_000
 

@@ -55,6 +55,8 @@ class AdminWorld:
     roots: dict[int, list[str]] = field(default_factory=dict)
     delete_after: dict[int, dt.datetime | None] = field(default_factory=dict)
     refs: dict[int, list[ProjectRef]] = field(default_factory=dict)
+    waiting: dict[int, list[str]] = field(default_factory=dict)
+    """Names of the libraries a person still owns that are not being deleted."""
     leftovers_deleted: list[int] = field(default_factory=list)
     hidden: set[int] = field(default_factory=set)
 
@@ -258,6 +260,9 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     async def owned_projects(_s: Any, keys: list[int]) -> dict[int, list[uuid.UUID]]:
         return {k: extra.owned[k] for k in keys if k in extra.owned}
 
+    async def waiting_library_names(_s: Any, keys: list[int]) -> dict[int, list[str]]:
+        return {k: extra.waiting[k] for k in keys if k in extra.waiting}
+
     async def uploaded_bytes(_s: Any, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         return {p: extra.bytes_of[p] for p in ids if p in extra.bytes_of}
 
@@ -318,6 +323,7 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     monkeypatch.setattr(account_usage, 'owned_project_refs', owned_project_refs)
     monkeypatch.setattr(admin, 'credential_tx', tx)
     monkeypatch.setattr(account_usage, 'owned_projects', owned_projects)
+    monkeypatch.setattr(account_usage, 'waiting_library_names', waiting_library_names)
     monkeypatch.setattr(account_usage, 'uploaded_bytes', uploaded_bytes)
     monkeypatch.setattr(account_usage, 'source_roots_of', source_roots_of)
     monkeypatch.setattr(project_counts, 'project_totals', project_totals)

@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, Query, Request, Response
 
 from src.core.auth import request_context, require_reauth
-from src.domain.account_words import PERSON_NOT_FOUND, ROLE_LABELS, USER_STATE_LABELS
+from src.domain.account_words import (
+    DELETE_BLOCKED,
+    PERSON_NOT_FOUND,
+    ROLE_LABELS,
+    USER_STATE_LABELS,
+)
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
@@ -82,6 +87,11 @@ def _view(person: admin.Person) -> AdminUserView:
         last_sign_in_at=None if row.last_sign_in_at is None else stamp(row.last_sign_in_at),
         disabled_at=None if row.disabled_at is None else stamp(row.disabled_at),
         delete_after=None if row.delete_after is None else stamp(row.delete_after),
+        blocked_reason=(
+            DELETE_BLOCKED.format(libraries=', '.join(person.waiting_on))
+            if person.waiting_on
+            else None
+        ),
     )
 
 
