@@ -13,6 +13,12 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **Cropwright speaks https, and its pages carry a content security policy.** With `fullchain.pem` and `privkey.pem` mounted at `secrets/tls`, the Cropwright port is a TLS listener only (Mozilla intermediate settings; a plain request is redirected to the same host and port over https). `OP_TLS_HSTS=true` adds `Strict-Transport-Security: max-age=31536000` (set it only for a certificate you supplied, never a self-signed one). `OP_TRUSTED_PROXIES` names your own reverse proxies in front of Cropwright: only their `X-Forwarded-For` and `X-Forwarded-Proto` are believed, and nginx sends the API the one address it settled on instead of appending to a visitor's own header. The app document is served under a policy whose script part is the hash SvelteKit writes (no inline script runs without one) and whose other parts allow the map's tile server (`OP_MAP_TILE_URL`) and nothing else. `scripts/tls/make_self_signed.sh OUT_DIR NAME...` makes a self-signed certificate (825 days, with `localhost` and `127.0.0.1`). The access log hides the token of a setup link. The gateway sub-paths (`/grafana/`, `/prometheus/`, `/mlflow/`) now need an administrator's sign-in.
+
+### Removed
+
+- **The shared basic-auth login in front of Cropwright.** `OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, `./openprocessor cropwright password` is gone, and the installer no longer creates `secrets/cropwright/`. People sign in with their own accounts.
+
 - **`./openprocessor user service-keys` makes the keys of the services that call the API.** It runs `scripts.admin.service_keys` in the API image with `secrets/service_keys` mounted writable (`--rotate`, `--service NAME`). The installer, `upgrade`, `repair` and the live harness create each `secrets/service_keys/<name>` empty first, so Docker never makes a directory where a service mounts its key. Making a service's key now revokes every earlier live key of that service by name, not only the one its file held.
 - **An admin sees why a deletion is waiting.** `GET /curation/admin/users/{user_id}` serves `blocked_reason`: once the seven days have passed and a library of the person is still there (a model it shares with another library, a running job), a sentence names the libraries; otherwise `null`.
 - **The passkey list serves the help on synced passkeys.** `GET /curation/account/passkeys` answers `sync_help`, and the account screen shows it under the list.

@@ -240,7 +240,7 @@ def test_the_cropwright_secret_helper_still_loads_beside_it() -> None:
             'bash',
             '-c',
             (
-                f'source "{REPO_ROOT}/scripts/lib/cropwright_auth.sh"; source "{LIB}"; '
+                f'source "{REPO_ROOT}/scripts/lib/cropwright_access.sh"; source "{LIB}"; '
                 'declare -F ensure_control_plane_secrets >/dev/null'
             ),
         ],

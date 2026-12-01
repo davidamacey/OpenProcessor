@@ -35,20 +35,24 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
 # `sed -i` at container start, as uid 101 (group 0, group-writable). Ownership and mode are set
 # on COPY (--chown/--chmod) so no file is rewritten into a second layer; the directories
 # themselves, empty or already present, are the only paths changed here.
-RUN mkdir -p /etc/nginx/gateway.d /etc/nginx/auth.d \
-    && chown 101:0 /usr/share/nginx/html /etc/nginx/conf.d /etc/nginx/gateway.d /etc/nginx/auth.d \
-    && chmod g+w /usr/share/nginx/html /etc/nginx/conf.d /etc/nginx/gateway.d /etc/nginx/auth.d
+RUN mkdir -p /etc/nginx/gateway.d /etc/nginx/edge.d \
+    && chown 101:0 /usr/share/nginx/html /etc/nginx/conf.d /etc/nginx/gateway.d /etc/nginx/edge.d \
+    && chmod g+w /usr/share/nginx/html /etc/nginx/conf.d /etc/nginx/gateway.d /etc/nginx/edge.d
 COPY --from=builder --chown=101:0 --chmod=g+w /app/build /usr/share/nginx/html
 COPY --chown=101:0 --chmod=g+w nginx.conf /etc/nginx/conf.d/default.conf
 COPY nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY nginx-accel-file.conf /etc/nginx/snippets/accel-file.conf
 COPY nginx-gateway.conf /etc/nginx/snippets/gateway-subpaths.conf
+COPY nginx-tls.conf /etc/nginx/snippets/tls.conf
+COPY nginx-csp.conf /etc/nginx/snippets/csp.conf
 COPY --chmod=0755 docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
 USER 101
 
 EXPOSE 8080
+# With a certificate the port speaks TLS only (a plain request is redirected), so the check tries
+# plain HTTP, then https without verifying: it asks this container's own nginx, not the certificate.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["sh", "-c", "wget -q --spider http://127.0.0.1:8080/nginx-health || exit 1"]
+    CMD ["sh", "-c", "wget -q --spider http://127.0.0.1:8080/nginx-health || wget -q --spider --no-check-certificate https://127.0.0.1:8080/nginx-health || exit 1"]
 
 # Build identity last: VERSION and REVISION change per release or commit, and an ARG above a RUN
 # invalidates that RUN's cache.

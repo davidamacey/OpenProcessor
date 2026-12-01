@@ -4,63 +4,16 @@
  * them otherwise. Runs the real docker-entrypoint.sh against the real
  * nginx.conf + nginx-gateway.conf in a temp tree, so no container is needed.
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const root = process.cwd();
-const script = readFileSync(path.resolve(root, 'docker-entrypoint.sh'), 'utf-8');
-const nginxConf = readFileSync(path.resolve(root, 'nginx.conf'), 'utf-8');
-const gatewayConf = readFileSync(path.resolve(root, 'nginx-gateway.conf'), 'utf-8');
-
-function render(env: Record<string, string>) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'gateway-'));
-  const html = path.join(dir, 'html');
-  const gatewayDir = path.join(dir, 'gateway.d');
-  const snippets = path.join(dir, 'snippets');
-  mkdirSync(html);
-  mkdirSync(gatewayDir);
-  mkdirSync(snippets);
-  const conf = path.join(dir, 'default.conf');
-  writeFileSync(conf, nginxConf);
-  writeFileSync(path.join(snippets, 'gateway-subpaths.conf'), gatewayConf);
-  const patched = script
-    .replaceAll('/usr/share/nginx/html', html)
-    .replaceAll('/etc/nginx/conf.d/default.conf', conf)
-    .replaceAll('/etc/nginx/gateway.d', gatewayDir)
-    .replaceAll('/etc/nginx/auth.d', path.join(dir, 'auth.d'))
-    .replaceAll(
-      '/etc/nginx/snippets/gateway-subpaths.conf',
-      path.join(snippets, 'gateway-subpaths.conf'),
-    );
-  const r = spawnSync('sh', ['-c', patched], {
-    env: { PATH: process.env.PATH ?? '', ...env },
-    encoding: 'utf-8',
-  });
-  const out = path.join(gatewayDir, 'gateway-subpaths.conf');
-  return {
-    status: r.status,
-    stderr: r.stderr,
-    conf: readFileSync(conf, 'utf-8'),
-    gateway: existsSync(out) ? readFileSync(out, 'utf-8') : null,
-  };
-}
-
-function locations(text: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of text.matchAll(/^\s*location ([^{]+)\{([^}]*)\}/gm))
-    out.set(m[1]!.trim(), m[2]!);
-  return out;
-}
+import { gatewayConf, locations, nginxConf, render } from '$lib/test/nginxRender';
 
 const FORWARD = [
   'proxy_set_header Host $http_host;',
   'proxy_set_header X-Forwarded-Host $http_host;',
   'proxy_set_header X-Forwarded-Proto $forwarded_proto;',
   'proxy_set_header X-Real-IP $remote_addr;',
-  'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+  'proxy_set_header X-Forwarded-For $remote_addr;',
 ];
 
 describe('gateway sub-path locations', () => {
@@ -112,9 +65,9 @@ describe('gateway sub-path locations', () => {
     }
   });
 
-  it('keeps an https X-Forwarded-Proto from an outer TLS proxy instead of overwriting it', () => {
+  it('keeps an https X-Forwarded-Proto from a trusted outer TLS proxy instead of overwriting it', () => {
     expect(nginxConf).toMatch(
-      /map \$http_x_forwarded_proto \$forwarded_proto \{[^}]*default \$scheme;[^}]*http\s+http;[^}]*https\s+https;/,
+      /map "\$via_trusted_proxy:\$http_x_forwarded_proto" \$forwarded_proto \{[^}]*default\s+\$scheme;[^}]*"1:http"\s+http;[^}]*"1:https"\s+https;/,
     );
     const g = render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!;
     expect(g).not.toContain('X-Forwarded-Proto $scheme');
