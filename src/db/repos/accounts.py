@@ -371,6 +371,97 @@ async def redeem_setup_flow(
     return result.scalar_one_or_none()
 
 
+# --- the admin's acts on a person ------------------------------------------------------------
+
+
+async def insert_user(
+    session: AsyncSession,
+    *,
+    email: str,
+    display_name: str,
+    role: str,
+    state: str,
+    quota_bytes: int | None,
+    require_passkey: bool,
+    oidc_issuer: str | None,
+    oidc_subject: str | None,
+    created_by_user_key: int | None,
+    now: dt.datetime,
+) -> UserRecord:
+    """Add a person. An email already taken (``uq_users_email``, any case) raises ``IntegrityError``."""
+    result = await session.execute(
+        insert(User)
+        .values(
+            email=email,
+            display_name=display_name,
+            role=role,
+            state=state,
+            quota_bytes=quota_bytes,
+            require_passkey=require_passkey,
+            oidc_issuer=oidc_issuer,
+            oidc_subject=oidc_subject,
+            created_by_user_key=created_by_user_key,
+            created_at=now,
+            updated_at=now,
+        )
+        .returning(*_USER_COLUMNS)
+    )
+    return UserRecord(**result.one()._mapping)
+
+
+async def set_role(session: AsyncSession, user_key: int, role: str, now: dt.datetime) -> None:
+    await session.execute(
+        update(User).where(User.user_key == user_key).values(role=role, updated_at=now)
+    )
+
+
+async def set_quota(
+    session: AsyncSession, user_key: int, quota_bytes: int | None, now: dt.datetime
+) -> None:
+    """``None`` removes the limit."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(quota_bytes=quota_bytes, updated_at=now)
+    )
+
+
+async def set_user_state(
+    session: AsyncSession,
+    user_key: int,
+    state: str,
+    now: dt.datetime,
+    disabled_at: dt.datetime | None,
+) -> None:
+    """One ``UPDATE`` of ``users.state`` (later chapters hang triggers on it) with the time it was disabled."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state=state, disabled_at=disabled_at, updated_at=now)
+    )
+
+
+async def has_sign_in_method(session: AsyncSession, user_key: int) -> bool:
+    """Whether a person ever set up a way to sign in: a password, a passkey or a linked provider account."""
+    has_passkey = select(Passkey.passkey_key).where(Passkey.user_key == user_key).exists()
+    result = await session.execute(
+        select(
+            User.password_hash.is_not(None) | User.oidc_subject.is_not(None) | has_passkey
+        ).where(User.user_key == user_key)
+    )
+    return bool(result.scalar_one_or_none())
+
+
+async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetime) -> int:
+    """End every live key of a person (their own keys; job keys of their jobs end with the job)."""
+    result = await session.execute(
+        update(ApiKey)
+        .where(ApiKey.user_key == user_key, ApiKey.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    return _changed(result)
+
+
 # --- pruning -------------------------------------------------------------------------------
 
 

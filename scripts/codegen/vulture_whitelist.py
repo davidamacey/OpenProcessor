@@ -320,3 +320,4 @@ _.require_admin  # src/core/auth.py: dependency of admin routes: first caller la
 _.require_session  # src/core/auth.py: dependency of account routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.require_reauth  # src/core/auth.py: dependency of step-up routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.require_scope  # src/core/auth.py: dependency of scoped routes: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.create_person  # src/services/accounts/admin.py: the admin route and single sign-on call it: first route caller is this lane, in the next commits; entry removed by that lane
