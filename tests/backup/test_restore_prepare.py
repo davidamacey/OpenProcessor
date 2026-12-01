@@ -68,7 +68,11 @@ POINT = RunRow(
     db_snapshot='d' * 64,
     files_snapshots=['a' * 64],
     schema_revision='0034_library_backup',
-    manifest={'database_size_bytes': 1000, 'row_counts': {'photos': 3, 'claims': 2, 'events': 9}},
+    manifest={
+        'database_size_bytes': 1000,
+        'row_counts': {'photos': 3, 'claims': 2, 'events': 9},
+        'excluded_table_data': ['events'],
+    },
     bytes_added=10,
     error_code=None,
     verified_at=None,

@@ -57,7 +57,7 @@ from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, RestoreJournal
 from src.schemas.curation.config_common import JobRefWire
-from src.services.backup import dump_restore, maintenance_writer as writer, swap, targets
+from src.services.backup import dump_restore, maintenance_writer as writer, swap, targets, verify
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
@@ -66,7 +66,7 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -156,18 +156,6 @@ def space_needed(database_bytes: int, volume_bytes: int) -> int:
     return int(database_bytes * policy.SPACE_FACTOR + volume_bytes * CRITICAL_SHARE)
 
 
-def count_differences(
-    recorded: Mapping[str, Any], found: Mapping[str, int], excluded: Sequence[str]
-) -> list[str]:
-    """The tables whose restored count is not the manifest's (tables a dump leaves out are not compared; a table the
-    migrations added after the dump is only in ``found`` and is not looked at)."""
-    return [
-        f'{table}: {found.get(table)} restored, {expected} recorded'
-        for table, expected in sorted(recorded.items())
-        if table not in excluded and found.get(table) != expected
-    ]
-
-
 def prepare(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
     """Steps 2 to 8 (the caller refused step 1's cases): the journal written, the swap sent.
 
@@ -202,12 +190,18 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
         raise PrepareError('not_enough_space', words.RESTORE_NO_ROOM)
     deps.restore(request)
     deps.copy_database_settings(request)
-    recorded = (request.point.manifest or {}).get('row_counts') or {}
-    differing = count_differences(recorded, deps.count(request), policy.EXCLUDE_TABLE_DATA)
+    manifest = request.point.manifest or {}
+    _checked, differing = verify.compare_counts(
+        manifest.get('row_counts') or {},
+        deps.count(request),
+        manifest.get('excluded_table_data', []),
+    )
     if differing:
-        raise PrepareError(
-            'verify_mismatch', f'the restored copy differs: {"; ".join(differing[:5])}'
+        named = '; '.join(
+            f'{table}: {found} restored, {recorded} recorded'
+            for table, found, recorded in differing[:5]
         )
+        raise PrepareError('verify_mismatch', f'the restored copy differs: {named}')
     deps.seed(request)
     journal = RestoreJournal(
         run_id=str(request.run_id),
