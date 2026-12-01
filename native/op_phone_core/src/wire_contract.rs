@@ -21,9 +21,9 @@ use serde_json::{Map, Value};
 
 use crate::wire::{
     AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, DeviceConnectAnswer,
-    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, PhoneConfig, PhoneConnect, PhoneDevice,
-    PhoneDevices, PhotoRow, SyncAckRequest, SyncLine, SyncResetRequest, SyncStreamRequest,
-    VerifyAnswer, VerifyRequest,
+    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportBatchResult,
+    PhoneConfig, PhoneConnect, PhoneDevice, PhoneDevices, PhotoRow, SyncAckRequest, SyncLine,
+    SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
 
 /// One side of the comparison: a schema document and the table its `$ref`s name.
@@ -255,6 +255,8 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("DeviceReport", rust_schema::<DeviceReport>()),
         ("PhoneDevice", rust_schema::<PhoneDevice>()),
         ("PhoneDevices", rust_schema::<PhoneDevices>()),
+        ("ImportBatchRequest", rust_schema::<ImportBatchRequest>()),
+        ("ImportBatchResult", rust_schema::<ImportBatchResult>()),
     ]
 }
 

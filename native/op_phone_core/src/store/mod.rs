@@ -9,6 +9,7 @@ use rusqlite::{Connection, Transaction};
 pub mod albums;
 pub mod assets;
 pub mod checkpoints;
+pub mod counts;
 pub mod migrate;
 pub mod photos;
 pub mod schema;

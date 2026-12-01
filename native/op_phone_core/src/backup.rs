@@ -1,0 +1,432 @@
+//! The backup run: hash, check, upload, verify, describe, report (`INTERFACE.md` section 8).
+//!
+//! The planner ([`crate::planner`]) decides from the store; this module is the loop that carries
+//! its batches to the server and applies the answers. Nothing here deletes anything: only a
+//! resource the server verified is `verified`, and the shell offers deletion for those alone.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::cancel::Cancelled;
+use crate::client::tus::{OnProgress, UploadJob, UploadOutcome};
+use crate::client::{ApiClient, CancelToken, ClientError};
+use crate::content_key::{FileHashes, hash_file};
+use crate::planner::{
+    apply_check, apply_verify, check_batch, list_assets, needs_hashing, plan_uploads,
+    record_failure, record_hashes, record_started, record_uploaded, verify_batch,
+};
+use crate::store::assets::{AssetKey, AssetRow, LocalAsset, ResourceKind, SyncSummary};
+use crate::store::counts::{BackupCounts, backup_counts};
+use crate::store::uploads::DueUpload;
+use crate::store::{Store, StoreError};
+use crate::wire::{
+    CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, MAX_IMPORT_ITEMS,
+    PhoneConfig, PhoneDevice, VerifyResult,
+};
+
+/// Why a backup step failed.
+#[derive(Debug, thiserror::Error)]
+pub enum BackupError {
+    /// A call failed.
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    /// The store failed.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// A file could not be read.
+    #[error("the file cannot be read: {0}")]
+    Io(#[from] std::io::Error),
+    /// The upload asked about is not in the plan.
+    #[error("no such upload is due")]
+    NotDue,
+}
+
+impl From<Cancelled> for BackupError {
+    fn from(_: Cancelled) -> Self {
+        Self::Client(ClientError::Cancelled)
+    }
+}
+
+/// What a check pass found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CheckSummary {
+    /// Resources asked about.
+    pub asked: u64,
+    /// The library says it holds them (a plan, never a proof).
+    pub present: u64,
+    /// The library lacks them: queued for upload.
+    pub absent: u64,
+}
+
+/// What a verify pass found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VerifySummary {
+    /// Resources asked about.
+    pub asked: u64,
+    /// Verified byte for byte: the only ones that may be deleted from the phone.
+    pub kept: u64,
+    /// Queued for upload again (`different` or `missing`).
+    pub requeued: u64,
+    /// The server declined the file on purpose; the state is kept.
+    pub not_stored: u64,
+}
+
+/// The shell's description of a photo that is now on the server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Description {
+    /// The asset's local reference (the one its resources were listed under).
+    pub local_ref: String,
+    /// The wall clock of the photo, ISO date-time, no zone.
+    pub taken_local: Option<String>,
+    /// The UTC offset of `taken_local` in minutes.
+    pub offset_minutes: Option<i32>,
+    /// The instant in UTC with `Z`.
+    pub taken_utc: Option<String>,
+    /// Latitude.
+    pub latitude: Option<f64>,
+    /// Longitude.
+    pub longitude: Option<f64>,
+    /// Altitude in metres.
+    pub altitude_m: Option<f64>,
+    /// Favourite.
+    pub favourite: Option<bool>,
+    /// Names of the albums on the phone.
+    pub albums: Vec<String>,
+    /// The caption.
+    pub caption: Option<String>,
+}
+
+/// What the descriptions did, summed over their batches.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DescribeSummary {
+    /// Photos written.
+    pub written: u32,
+    /// Photos already up to date.
+    pub unchanged: u32,
+    /// Photos where the person's change on the server stands.
+    pub kept_person_change: u32,
+    /// Photos refused.
+    pub refused: u32,
+    /// Photos with no description to send (their original is not on the server yet).
+    pub skipped: u32,
+    /// The served sentences of the refusals.
+    pub refusals: Vec<String>,
+}
+
+/// The backup run of one device.
+#[derive(Debug, Clone)]
+pub struct Backup {
+    store: Arc<Mutex<Store>>,
+    client: ApiClient,
+}
+
+impl Backup {
+    /// A runner over the shared store.
+    #[must_use]
+    pub fn new(store: Arc<Mutex<Store>>, client: ApiClient) -> Self {
+        Self { store, client }
+    }
+
+    fn store(&self) -> MutexGuard<'_, Store> {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Take the shell's list of resources.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn list(&self, listed: &[LocalAsset]) -> Result<SyncSummary, BackupError> {
+        Ok(list_assets(&mut self.store(), listed)?)
+    }
+
+    /// Resources the shell must export so the core can read them.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn to_hash(&self, limit: usize) -> Result<Vec<AssetRow>, BackupError> {
+        Ok(needs_hashing(&self.store(), limit)?)
+    }
+
+    /// Read an exported file once (SHA-256 and imohash in one pass, off the async threads) and
+    /// record what it is.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Io`] when the file cannot be read or changed while it was read.
+    pub async fn hash(&self, key: &AssetKey, file: &Path) -> Result<FileHashes, BackupError> {
+        let path = file.to_owned();
+        let hashes = tokio::task::spawn_blocking(move || hash_file(&path))
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
+        record_hashes(&mut self.store(), key, &hashes)?;
+        Ok(hashes)
+    }
+
+    /// Ask the library about every hashed resource, in calls of the served size, and apply the
+    /// answers: `absent` queues the upload.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError`].
+    pub async fn check(
+        &self,
+        config: &PhoneConfig,
+        cancel: &CancelToken,
+    ) -> Result<CheckSummary, BackupError> {
+        let mut summary = CheckSummary::default();
+        let mut seen: HashSet<String> = HashSet::new();
+        loop {
+            let limit = config.check_max_items as usize;
+            let batch: Vec<CheckItem> = check_batch(&self.store())?
+                .into_iter()
+                .filter(|item| !seen.contains(&item.item_ref))
+                .take(limit)
+                .collect();
+            if batch.is_empty() {
+                // A server that leaves an item unanswered does not make this pass ask for ever.
+                return Ok(summary);
+            }
+            seen.extend(batch.iter().map(|item| item.item_ref.clone()));
+            let results = self.client.check(&batch, limit, cancel).await?;
+            apply_check(&mut self.store(), &results)?;
+            for result in &results {
+                summary.asked += 1;
+                match result.state {
+                    crate::wire::BackupPresence::Present => summary.present += 1,
+                    crate::wire::BackupPresence::Absent => summary.absent += 1,
+                }
+            }
+        }
+    }
+
+    /// The uploads that may start at `now` (seconds since the epoch).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn due(&self, now: i64, limit: usize) -> Result<Vec<DueUpload>, BackupError> {
+        Ok(plan_uploads(&self.store(), now, limit)?)
+    }
+
+    /// The shell's own session started sending this resource.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn started(&self, key: &AssetKey) -> Result<(), BackupError> {
+        Ok(record_started(&mut self.store(), key)?)
+    }
+
+    /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn uploaded(&self, key: &AssetKey, server_image_id: &str) -> Result<(), BackupError> {
+        Ok(record_uploaded(&mut self.store(), key, server_image_id)?)
+    }
+
+    /// An attempt failed; returns the time it may start again.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn failed(&self, key: &AssetKey, now: i64, error: &str) -> Result<i64, BackupError> {
+        Ok(record_failure(&mut self.store(), key, now, error)?)
+    }
+
+    /// Upload one due resource over tus 1.0, from the offset the server holds, and record the
+    /// outcome: success moves it to `uploaded`, a lost connection to the back-off, a cancel
+    /// changes nothing (the next call continues).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError`].
+    pub async fn tus_upload(
+        &self,
+        config: &PhoneConfig,
+        key: &AssetKey,
+        file: &Path,
+        now: i64,
+        on_progress: Option<OnProgress>,
+        cancel: &CancelToken,
+    ) -> Result<UploadOutcome, BackupError> {
+        let due = self
+            .due(now, usize::MAX >> 1)?
+            .into_iter()
+            .find(|due| due.key == *key)
+            .ok_or(BackupError::NotDue)?;
+        self.started(key)?;
+        let job = UploadJob {
+            file: file.to_owned(),
+            role: due.role,
+            sha256: due.sha256,
+            image_id: due.image_id,
+            of_image_id: due.of_image_id,
+            local_ref: key.local_ref.clone(),
+        };
+        match self
+            .client
+            .tus_upload(&config.upload_base_url, &job, on_progress, cancel)
+            .await
+        {
+            Ok(outcome) => {
+                self.uploaded(key, &outcome.image_id)?;
+                Ok(outcome)
+            }
+            Err(ClientError::Cancelled) => {
+                // Leave it queued so the next run continues from the server's offset.
+                self.requeue_now(key)?;
+                Err(ClientError::Cancelled.into())
+            }
+            Err(error) => {
+                self.failed(key, now, &error.to_string())?;
+                Err(error.into())
+            }
+        }
+    }
+
+    fn requeue_now(&self, key: &AssetKey) -> Result<(), BackupError> {
+        self.store().write(|tx| {
+            crate::store::uploads::set_state(tx, key, crate::store::uploads::UploadState::Queued)
+        })?;
+        Ok(())
+    }
+
+    /// Prove the stored copies of every resource the library holds, in calls of the served size,
+    /// and apply the verdicts.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError`].
+    pub async fn verify(
+        &self,
+        config: &PhoneConfig,
+        cancel: &CancelToken,
+    ) -> Result<VerifySummary, BackupError> {
+        let mut summary = VerifySummary::default();
+        let mut seen: HashSet<String> = HashSet::new();
+        loop {
+            let limit = config.verify_max_items as usize;
+            let batch: Vec<_> = verify_batch(&self.store())?
+                .into_iter()
+                .filter(|item| !seen.contains(&item.item_ref))
+                .take(limit)
+                .collect();
+            if batch.is_empty() {
+                return Ok(summary);
+            }
+            seen.extend(batch.iter().map(|item| item.item_ref.clone()));
+            let results = self.client.verify(&batch, limit, cancel).await?;
+            apply_verify(&mut self.store(), &results)?;
+            for result in &results {
+                summary.asked += 1;
+                match result.result {
+                    VerifyResult::Kept => summary.kept += 1,
+                    VerifyResult::Different | VerifyResult::Missing => summary.requeued += 1,
+                    VerifyResult::NotStored => summary.not_stored += 1,
+                }
+            }
+        }
+    }
+
+    /// Send what PhotoKit knows of photos now on the server (`POST .../imports/phone/batch`), in
+    /// batches of at most [`MAX_IMPORT_ITEMS`]. The photo is named by the image id its original was
+    /// stored under; one with no uploaded original yet is skipped.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError`].
+    pub async fn describe(
+        &self,
+        descriptions: &[Description],
+        cancel: &CancelToken,
+    ) -> Result<DescribeSummary, BackupError> {
+        let mut summary = DescribeSummary::default();
+        let mut items = Vec::new();
+        for description in descriptions {
+            match self.original_image_id(&description.local_ref)? {
+                Some(image_id) => items.push(self.import_item(description, image_id)),
+                None => summary.skipped += 1,
+            }
+        }
+        for chunk in items.chunks(MAX_IMPORT_ITEMS) {
+            let request = ImportBatchRequest {
+                items: chunk.to_vec(),
+            };
+            let result: ImportBatchResult = self.client.import_batch(&request, cancel).await?;
+            summary.written += result.written;
+            summary.unchanged += result.unchanged;
+            summary.kept_person_change += result.kept_person_change;
+            summary.refused += result.refused;
+            summary.refusals.extend(result.refusals);
+        }
+        Ok(summary)
+    }
+
+    fn original_image_id(&self, local_ref: &str) -> Result<Option<String>, BackupError> {
+        let store = self.store();
+        for kind in [ResourceKind::Photo, ResourceKind::Video] {
+            let key = AssetKey {
+                local_ref: local_ref.to_owned(),
+                kind,
+            };
+            if let Some(row) = crate::store::assets::get(store.conn(), &key)? {
+                return Ok(row.image_id);
+            }
+        }
+        Ok(None)
+    }
+
+    fn import_item(&self, d: &Description, image_id: String) -> ImportItem {
+        ImportItem {
+            subject_kind: "photo".into(),
+            source_ref: format!("{}/{}", self.client.device_id(), d.local_ref),
+            image_id: Some(image_id),
+            title: None,
+            taken_local: d.taken_local.clone(),
+            offset_minutes: d.offset_minutes,
+            taken_utc: d.taken_utc.clone(),
+            albums: (!d.albums.is_empty()).then(|| d.albums.clone()),
+            favourite: d.favourite,
+            archived: None,
+            description: d.caption.clone(),
+            latitude: d.latitude,
+            longitude: d.longitude,
+            altitude_m: d.altitude_m,
+            place_is_estimate: false,
+        }
+    }
+
+    /// The counts of a device report.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn counts(&self) -> Result<BackupCounts, BackupError> {
+        Ok(backup_counts(self.store().conn())?)
+    }
+
+    /// Report the device after a run: `report` carries what the shell knows (name, versions,
+    /// settings, last error, time); the counts come from the store.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError`].
+    pub async fn report(
+        &self,
+        mut report: DeviceReport,
+        cancel: &CancelToken,
+    ) -> Result<PhoneDevice, BackupError> {
+        let counts = self.counts()?;
+        report.backed_up = u32::try_from(counts.backed_up).unwrap_or(u32::MAX);
+        report.waiting = u32::try_from(counts.waiting).unwrap_or(u32::MAX);
+        report.failed = u32::try_from(counts.failed).unwrap_or(u32::MAX);
+        Ok(self.client.put_device(&report, cancel).await?)
+    }
+}

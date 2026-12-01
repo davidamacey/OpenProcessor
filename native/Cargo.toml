@@ -88,6 +88,8 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false }
 turbojpeg = { version = "=1.5.1", default-features = false }
 turbojpeg-sys = { version = "=1.2.0", default-features = false }
+# The tus 1.0 client of the phone core (https://docs.rs/tus-uploader/0.1.0/); the transport is ours.
+tus-uploader = { version = "=0.1.0", default-features = false }
 unicode-general-category = "=1.1.0"
 uuid = { version = "=1.29.3", default-features = false }
 

@@ -586,3 +586,100 @@ pub struct AdoptAnswer {
     /// The size in bytes.
     pub size: u64,
 }
+
+/// The most items one import batch carries (`MAX_IMPORT_ITEMS` of `library_tidy.py`).
+pub const MAX_IMPORT_ITEMS: usize = 500;
+
+/// One photo of a `phone` import batch: what PhotoKit knows beyond the file. A field left out was
+/// not in the source and is never compared or written by the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ImportItem {
+    /// What the item describes (`photo` here).
+    #[serde(default = "photo_subject")]
+    pub subject_kind: String,
+    /// The source's own id: `"<device_id>/<local ref>"`.
+    pub source_ref: String,
+    /// The image id of the uploaded original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<String>,
+    /// Album title or name (not used for a photo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The wall clock of the photo, ISO date-time, no zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_local: Option<String>,
+    /// The UTC offset of `taken_local` in minutes, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_minutes: Option<i32>,
+    /// The instant in UTC, with `Z`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_utc: Option<String>,
+    /// Album `source_ref`s the photo is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub albums: Option<Vec<String>>,
+    /// Whether the person marked it a favourite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favourite: Option<bool>,
+    /// Whether the person archived it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    /// The caption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Latitude in degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latitude: Option<f64>,
+    /// Longitude in degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub longitude: Option<f64>,
+    /// Altitude in metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude_m: Option<f64>,
+    /// The source guessed the position.
+    #[serde(default)]
+    pub place_is_estimate: bool,
+}
+
+fn photo_subject() -> String {
+    "photo".to_owned()
+}
+
+/// What the phone posts to `POST .../imports/phone/batch`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ImportBatchRequest {
+    /// The photos (at most [`MAX_IMPORT_ITEMS`]).
+    pub items: Vec<ImportItem>,
+}
+
+/// What one batch did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ImportBatchResult {
+    /// Items in the batch.
+    pub n_items: u32,
+    /// Items with at least one claim written.
+    pub written: u32,
+    /// Items whose values were already imported.
+    pub unchanged: u32,
+    /// Items where a person's change on the server stands.
+    pub kept_person_change: u32,
+    /// Items refused.
+    pub refused: u32,
+    /// Photos whose time was written with no time zone.
+    pub no_zone: u32,
+    /// One served sentence per refused item.
+    pub refusals: Vec<String>,
+    /// The operation, null when none was written.
+    pub op_id: Option<String>,
+    /// The served summary.
+    pub sentence: String,
+}
+
+/// The feed kinds this version of the app reads, in the order it wants them (albums after the
+/// photos they hold).
+pub const APP_KINDS: [&str; 3] = [KIND_PHOTO, KIND_ALBUM, KIND_ALBUM_MEMBER];

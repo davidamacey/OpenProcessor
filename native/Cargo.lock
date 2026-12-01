@@ -490,8 +490,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
  "serde",
+ "wasm-bindgen",
  "windows-link",
 ]
 
@@ -1373,6 +1375,18 @@ name = "glam"
 version = "0.33.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
+
+[[package]]
+name = "gloo-timers"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "gpu_frame"
@@ -2920,14 +2934,21 @@ dependencies = [
 name = "op_phone_core"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "op_local_file",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tus-uploader",
 ]
 
 [[package]]
@@ -4937,6 +4958,47 @@ dependencies = [
  "anyhow",
  "cmake",
  "libc",
+]
+
+[[package]]
+name = "tus-protocol"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72475b057878ba9db19fb2a3e8e85e31dd562b21269cec08746229b3dda487ea"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "futures-core",
+ "futures-util",
+ "http",
+ "percent-encoding",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tus-uploader"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57714153bab91049826af96543776a6525c5a7cbab8a28c8be0e735bccdb8798"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "fastrand",
+ "gloo-timers",
+ "http",
+ "http-body-util",
+ "js-sys",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "tus-protocol",
+ "url",
 ]
 
 [[package]]
