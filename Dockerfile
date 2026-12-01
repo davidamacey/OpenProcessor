@@ -40,7 +40,7 @@ ARG OS_PACKAGES_REFRESH=initial
 # security fixes.
 # procps -> pgrep, used by the curation worker services' healthchecks
 # (docker-compose.yml `profiles: [curation]`) -- the api image is shared with those workers.
-# postgresql-client -> pg_dump, used by the periodic worker's db_backup tick (src/services/periodic/db_backup.py)
+# postgresql-client -> pg_dump, used by the backup worker's backup run (src/services/backup/runs.py)
 # libimage-exiftool-perl -> exiftool, the lossless GPS strip of a `drop` project's exports
 # (src/clients/exiftool_client.py; https://exiftool.org/). The capture read is the Rust front's.
 # util-linux -> setpriv, which arms the parent-death signal of each ExifTool process without a

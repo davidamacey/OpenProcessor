@@ -24,7 +24,6 @@ KEYS = {
     'OP_BEAT_MEM_LIMIT': '512m',
     'OP_STOP_GRACE_JOBS': '60',
     'OP_DB_BACKUP_KEEP': '7',
-    'OP_DB_BACKUP_INTERVAL_H': '',
     'OP_DB_BACKUP_DIR': './db-backups',
     'OP_UID': '1000',
     'OP_GID': '1000',

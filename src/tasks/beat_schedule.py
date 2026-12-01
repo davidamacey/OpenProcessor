@@ -96,9 +96,6 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     if refresh > 0:
         schedule['cluster_refresh'] = _every('op.periodic.cluster_refresh', refresh)
     schedule['backup'] = _every('op.periodic.backup', BACKUP_TICK_S)
-    backup_hours = env_float('OP_DB_BACKUP_INTERVAL_H', 0.0, minimum=0.0)
-    if backup_hours > 0:
-        schedule['db_backup'] = _every('op.periodic.db_backup', backup_hours * 3600)
     if env_str('OP_GPU_ARBITER_CONTAINERS').strip():
         # Only with the overlay: ``expires`` is checked by the worker that receives the message,
         # so a queue with no consumer (``arbiter`` without gpu-arbiter-worker) would pile up.
