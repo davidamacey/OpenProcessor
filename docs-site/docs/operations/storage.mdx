@@ -16,7 +16,7 @@ A project's photos, items, boxes, labels, clusters and vectors are rows in Postg
 record). A label is a claim in an append-only log; the item's current class, boxes and flags are
 folded from the machine results and the live claims, so a machine write never overwrites what a
 person decided. The core library (photos, vectors, recognised text) is in the same database. Back up the
-database with `./openprocessor db backup`; the commands are on
+database with `./openprocessor backup now`; the commands are on
 [Upgrade, repair and back up](./upgrade-and-backup.mdx#back-up-your-data). The developer page
 [The storage record](../developer-guide/storage-record.mdx) lists the tables.
 

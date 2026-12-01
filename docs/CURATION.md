@@ -2318,3 +2318,14 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   the kept library comes back under the live name and the restored one is removed. A discard closes the kept library
   and drops it; the restore can no longer be undone. The app never removes the kept library on its own.
 
+## Backup from the server's terminal (`./openprocessor backup`)
+
+What the Backup page cannot do (it never takes a password) is done on the server: `backup init` makes the default
+place and prints the recovery sheet; `backup target add NAME --repository URL [--create]` adds a folder below
+`OP_BACKUP_DIR`, an `s3:` bucket or a `rest:` server, asking for its password and keys on the terminal;
+`backup now`, `verify`, `list` and `restore <run id|latest>` work through the API, or with `--offline` on a stopped
+stack (refused while the API answers); `backup restore --offline --fresh` rebuilds an empty new machine from a place
+(the `secrets/` and `.env` you kept come first); `backup maintenance status|resume` shows or carries on a restore that
+stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
+and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
+(back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).
