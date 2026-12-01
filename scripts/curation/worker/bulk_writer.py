@@ -41,7 +41,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
-from src.domain.region_text import TEXT_TIERS, text_tier
+from src.domain.region_text import TEXT_TIERS, ocr_reading_row, text_tier
 from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
 from src.services.curation.identity_text_mode import (
     admitted_readings,
@@ -151,21 +151,19 @@ def _box_texts(box: RegionBox, task: _ItemTask, run_id: uuid.UUID | None) -> lis
     vlm_text = box.text_vlm or (box.text if box.text_source == TEXT_SOURCE_VLM else None)
     rows: list[dict[str, Any]] = []
     if ocr_text is not None:
-        mine = chosen if box.text_source == TEXT_SOURCE_OCR else none
+        chosen_ocr = box.text_source == TEXT_SOURCE_OCR
         rows.append(
-            {
-                'reader': 'ocr',
-                'text': ocr_text,
-                'invalid': None,
-                **mine,
-                'tier': _tier(box, ocr_text, chosen=box.text_source == TEXT_SOURCE_OCR),
-                'run_id': run_id,
-                'analyser': (
-                    'text_reader',
-                    box.text_reader or 'ocr',
-                    box.text_reader_version or '1',
-                ),
-            }
+            ocr_reading_row(
+                text=ocr_text,
+                text_raw=box.text_raw if chosen_ocr else None,
+                text_frame=box.text_frame if chosen_ocr else None,
+                confidence=box.text_confidence if chosen_ocr else None,
+                conf_char_min=box.text_conf_char_min if chosen_ocr else None,
+                tier=_tier(box, ocr_text, chosen=chosen_ocr),
+                reader=box.text_reader or 'ocr',
+                reader_version=box.text_reader_version or '1',
+                run_id=run_id,
+            )
         )
     if vlm_text is not None or box.text_vlm_invalid is not None:
         mine = chosen if box.text_source == TEXT_SOURCE_VLM else none

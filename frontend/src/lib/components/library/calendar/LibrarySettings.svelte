@@ -33,6 +33,7 @@
   import { toastStore } from '$stores/toast.svelte';
   import {
     THINGS_STATE_LABELS,
+    SEARCH_TRANSLATION_LABELS,
     VLM_TITLES_LABELS,
     languageName,
     regionName,
@@ -254,6 +255,68 @@
           <span class="mt-1 block text-meta text-fg-2">
             Templates are filled on this computer. A hosted service gets facts such as
             dates and places as text, never pictures.
+          </span>
+        </label>
+      </div>
+    </Section>
+
+    <Section title="Search" description="Search in the languages your family writes in.">
+      <div class="flex flex-col gap-4">
+        <fieldset class="block text-body" disabled={busy}>
+          <legend class="mb-1 text-meta text-fg-2">
+            Languages search understands besides English
+          </legend>
+          {#each settings.search_language_options as code (code)}
+            <label class="flex items-center gap-2 py-1 touch:min-h-11">
+              <input
+                type="checkbox"
+                checked={settings.search_languages.includes(code)}
+                data-testid={`setting-search-language-${code}`}
+                onchange={async (e) => {
+                  const box = e.currentTarget;
+                  const chosen = settings!.search_languages;
+                  const next = settings!.search_language_options.filter((c) =>
+                    c === code ? box.checked : chosen.includes(c),
+                  );
+                  const done = await apply(
+                    { search_languages: next },
+                    next.length
+                      ? `Search understands ${next.map((c) => languageName(c)).join(', ')}`
+                      : 'Search understands English only',
+                    { search_languages: chosen },
+                  );
+                  if (!done) box.checked = !box.checked;
+                }}
+              />
+              <span>{languageName(code)}</span>
+            </label>
+          {/each}
+        </fieldset>
+        <label class="block text-body">
+          <span class="mb-1 block text-meta text-fg-2">Translating what you type</span>
+          <select
+            class="select w-full max-w-sm touch:min-h-11"
+            value={settings.search_translation}
+            disabled={busy}
+            data-testid="setting-search-translation"
+            onchange={async (e) => {
+              const pick = e.currentTarget;
+              const done = await apply(
+                { search_translation: pick.value },
+                `Search translation: ${wordsOf(SEARCH_TRANSLATION_LABELS, pick.value).toLowerCase()}`,
+                { search_translation: settings!.search_translation },
+              );
+              if (!done) pick.value = settings!.search_translation;
+            }}
+          >
+            {#each Object.entries(SEARCH_TRANSLATION_LABELS) as [code, label] (code)}
+              <option value={code}>{label}</option>
+            {/each}
+          </select>
+          <span class="mt-1 block text-meta text-fg-2">
+            The words a search leaves after its chips are translated to English. A name,
+            place or date the search recognised is not sent; other words are sent as you
+            typed them. A hosted model gets text only, never a picture.
           </span>
         </label>
       </div>

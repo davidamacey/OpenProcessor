@@ -43,14 +43,14 @@
             {#each deprecatedRows as cls (cls.id)}
               <tr class="border-b border-line text-fg-3">
                 <td class="px-3 py-1.5 text-meta"><code>{cls.id}</code></td>
-                <td class="px-3 py-1.5 line-through">{cls.name}</td>
+                <td class="px-3 py-1.5 line-through">{cls.display_name}</td>
                 <td class="px-3 py-1.5">{cls.group ?? '—'}</td>
                 <td class="px-3 py-1.5 text-right">
                   {#if cls.merged_into != null}
                     <!-- 51b05d7: a merged class can't be restored (its
                          crops live on the target); say where they went. -->
                     <span class="text-meta text-fg-3" data-testid="merged-into-{cls.id}">
-                      merged into {classesStore.byId(cls.merged_into)?.name ??
+                      merged into {classesStore.byId(cls.merged_into)?.display_name ??
                         `#${cls.merged_into}`}
                     </span>
                   {:else}

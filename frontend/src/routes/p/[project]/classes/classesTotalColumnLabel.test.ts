@@ -19,16 +19,16 @@ const src = readFileSync(
   'utf-8',
 );
 
-describe('the /classes item-count column is labeled as the served item count', () => {
-  it('the column header says "Items", not the cluster bucket size', () => {
-    expect(src).toMatch(/label: 'Items'/);
+describe('the /classes object-count column is labelled as the served object count', () => {
+  it('the column header says "Objects", not the cluster bucket size', () => {
+    expect(src).toMatch(/label: 'Objects'/);
     expect(src).not.toMatch(/in cluster/i);
     expect(src).not.toMatch(/cluster_size/);
   });
 
   it("carries a tooltip distinguishing it from /export's Total column", () => {
-    const idx = src.indexOf("label: 'Items'");
+    const idx = src.indexOf("label: 'Objects'");
     const column = src.slice(idx, idx + 300);
-    expect(column).toMatch(/title: 'Items carrying this class/);
+    expect(column).toMatch(/title: 'Objects carrying this class/);
   });
 });

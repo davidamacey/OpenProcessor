@@ -246,7 +246,8 @@ utility thing), for a photo blurrier than `blur_max`, and for a near-copy that i
 reasons with the value measured and the limit it was compared with; a photo clipped beyond `exposure_max`
 gets that reason added to a reject. The list is made in three passes (screenshots and documents, blurry
 photos, stacks), a photo is listed once, the list is not counted (`total_unknown`) and `counts` are those of
-the page. `POST {L}/culling/apply` marks the suggested picks and rejects among the selected photos
+the page (`pick_capped` and `reject_capped` mark a count that is the least there are because more follow; a
+count of zero is never marked). `POST {L}/culling/apply` marks the suggested picks and rejects among the selected photos
 (`accept` is `pick`, `reject` or `both`) as one operation the library's undo takes back; a photo that already
 has a mark is left as it is, `dry_run` counts, and at most 200 photos are written at a time (422 otherwise).
 `GET` and `PUT {L}/culling/profile` serve and save the profile (the config kind `culling_profile`, document
@@ -482,7 +483,10 @@ re-detect dropped). The scope is read again in every chunk. See
 Going back to `raw` after a purge: a box where a person typed a reading keeps the person's decision.
 The purge removes the text and keeps the fact that a person typed it, so the box shows no text, no
 machine reading fills it and a vote skips it until a person types again. A drawn box whose text the
-purge removed has no typed reading, so a re-read fills it.
+purge removed has no typed reading and no stored reading either (a drawn box has no stored row to
+keep a machine reading on), so a re-read counts it as `claim_only` and a person types its text. To
+have the plate boxes of an import read, import them with `label_trust` `suggestion` and accept
+them: the boxes then keep a stored row and a re-read reads them.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
@@ -506,9 +510,16 @@ out-voted; typed readings that disagree leave the group without a vote.
 one when a project holds readings newer than its last vote, they have been still for 30 seconds
 and no item waits for the region stage. No write sets a flag: the tick compares the highest key of
 the stored readings with the one the last vote covered.
-`POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
-worker, which reads their boxes again with the reader of the active profile (a filter that names a
-text is refused with 422). Both answer a job reference and
+`POST /curation/projects/{project}/region_text/reread` reads the text of the accepted stored boxes of
+a filter's items with the OCR reader of the active profile (a filter that names a text is refused
+with 422). It includes the boxes of an item whose boxes a person or an import validated, and it
+writes only readings: a box, its state, its class and a reading a person typed are never changed,
+and nothing goes back to the region worker or the VLM. The job ends when the readings are stored,
+is pausable and runs in slices, and an engine that is down fails it so it retries. Its run counts
+`items`, `boxes_read` (`confident`, `partial`, `none`), `typed_skipped`, `claim_only` (a box with no
+stored row), `changed_skipped` (the box moved or was typed while it was read) and `unreadable` (its
+cut could not be made). A re-read replaces readings in place and so starts no vote by itself:
+start one with `POST .../region_text/vote` afterwards. Both answer a job reference and
 refuse with 409 `job_busy` while one of the two runs. `GET /curation/projects/{project}/region_text/runs`
 lists the runs with their counts, newest first; a run holds codes and counts, never a reading.
 
@@ -1687,6 +1698,44 @@ sentence and the same filter set by hand give the same list.
 - **Little words** ("in", "at", "photos of") stay with the chip they introduce and are never searched; the lists are
   the language file `examples/understand/<language>.json`.
 - The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
+
+## Search in other languages
+
+A person can type a search in Spanish, French, German, Portuguese or Chinese and the chips, the words and the
+meanings answer as they do in English. English search is unchanged and no photo is embedded again. The languages
+are the library settings `search_languages` (default all five; `search_language_options` lists what this build
+ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `local`).
+
+- **What is understood.** The sentence's language is detected (a text of Chinese characters is Chinese; any other
+  text by a language detector, Lingua, over English and the shipped languages). The parser then reads it with that
+  language's words file (`examples/understand/<language>.json`): little words, months, seasons, "last", "this",
+  "yesterday", "N weeks ago" and the rest, in the language. "Anna en la playa el verano pasado" is a person chip, a
+  date chip and the word "playa". Meanings are named by their label in the language (`examples/meanings/labels.json`,
+  read at match time, so a library made before this change has them too; a label you edited wins).
+- **Chinese.** Each ideograph is a word of its own and adjacent ideographs join, so a name such as 安娜 or 北京 is
+  matched against the library's names as a run of one to four ideographs. A name of five or more ideographs, and
+  words after the sixtieth ideograph, are not matched.
+- **What goes to a model.** The words a search leaves after its chips are translated to English by the library's
+  active vision model, asked text only, so the English can be encoded by the same text tower as before. A person,
+  place, album, keyword, camera or date the search recognised is not sent; words it did not recognise are sent as
+  you typed them (an unknown nickname, a misspelt name, a person you hide, a place no photo in view holds). With
+  `local` they go only to a model on this computer; with `hosted_text_only` also to a model elsewhere, as text, never
+  a picture. At most 200 characters are sent. Translations are not counted in the model usage table and nothing
+  typed or translated is logged.
+- **What the page says.** The `query_echo` of the answer carries one sentence when the words were not translated, and
+  why: the language is not turned on, translation is off, no model is set up, the model cannot answer in JSON mode,
+  the model is not on this computer under `local`, or the translation did not arrive in time (2 seconds for the
+  gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
+  searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
+- **Limits.** A one-word search in another language is recognised less often than a sentence ("nieve" can read as
+  English): an independent read measured, with no distance threshold, 12 of 18 Spanish, 12 of 16 French, 17 of 20 German, 14 of 16 Portuguese and 25 of 25 Chinese one- and two-word queries found (a miss is searched untranslated). At the shipped
+  word-count bands (Lingua 2.2.0, measured 30 Nov 2026 on `tests/domain/data/query_language_cases.json`, 20 words each) the
+  rates are Spanish 6 of 20, French 9 of 20, German 11 of 19, Portuguese 7 of 20 and Chinese 20 of 20: the bands keep every
+  English word English (0 of 192 called foreign) at the price of finding fewer one- and two-word foreign searches; 78 of 80
+  three- to six-word phrases are found. The test floors are these rates rounded down to 0.05. A
+  running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
+  Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
+  not measured for it. The language detector adds about 290 MB to the API image.
 
 ## What is this?
 

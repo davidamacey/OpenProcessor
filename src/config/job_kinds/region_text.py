@@ -4,9 +4,10 @@ INTERFACE.md section 4 of chapter 5).
 The three kinds (the purge of readings, ``identity_text_purge``, is started by the command line only)
 share the exclusive group ``region_text_write`` over the whole project, so no two
 writers of readings run at once and the vote sweep's start while a re-read is live answers
-``job_busy`` and waits for its next tick. They run on the library queue: the re-read only queues
-items for the region worker and the vote reads and writes rows, so neither needs a card or a
-queue of its own.
+``job_busy`` and waits for its next tick. They run on the library queue. The re-read reads the text of
+stored boxes through the image engine itself (it does not queue items for the region worker), so it is
+pausable and runs in slices: a long re-read does not hold the library worker, and the vote reads and
+writes rows, so neither needs a card or a queue of its own.
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=_DAY_S,
         exclusive_group=GROUP,
         auto_resume=True,
+        pausable=True,
+        slice_s=600,
     ),
     JobKind(
         name='region_text_vote',

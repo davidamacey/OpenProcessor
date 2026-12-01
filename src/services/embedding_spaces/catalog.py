@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import embedding_spaces as repo
 from src.db.session import sync_deployment_tx
+from src.domain.display_names import model_display_name
 from src.domain.embedding_spaces import MODEL_KEY_RE, input_spec_sha256
 from src.schemas.models import EncoderInputSpec, EngineInputContract
 
@@ -179,14 +180,16 @@ def availability(
         return Availability(False, f'This model version is {version.status}')
     for name in (version.triton_image_model, version.triton_text_model):
         if name is not None and name not in ready_engines:
-            return Availability(False, f'The model {name!r} has no ready engine; install it first')
+            return Availability(
+                False, f'The {model_display_name(name)} model has no ready engine; install it first'
+            )
     if version.triton_image_model is not None:
         want = EncoderInputSpec.model_validate(version.input_spec).image
         have = EngineInputContract.model_validate(ready_engines[version.triton_image_model])
         if want != have:
             return Availability(
                 False,
-                f'The installed engine for {version.triton_image_model!r} was built for a different '
-                'image input than this model expects. Rebuild the engine to use it.',
+                f'The installed engine for {model_display_name(version.triton_image_model)} was built '
+                'for a different image input than this model expects. Rebuild the engine to use it.',
             )
     return Availability(True)

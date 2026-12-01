@@ -84,13 +84,20 @@ def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str)
 
 def test_licence_and_gating_agree() -> None:
     for entry in load_catalog():
-        assert _bash(f'vlm_catalog_field {entry.id} licence').strip().lower() == entry.license
+        assert _bash(f'vlm_catalog_field {entry.id} licence').strip() == entry.license
         assert (_bash(f'vlm_catalog_field {entry.id} gated').strip() == 'true') is entry.gated
+
+
+def test_every_entry_has_a_name_a_person_can_read_and_no_two_share_one() -> None:
+    names = [e.display_name for e in load_catalog()]
+    assert all(n and '_' not in n and n != n.lower() for n in names)
+    assert len(set(names)) == len(names)
+    assert catalog_entry('qwen3-vl-8b-fp8').display_name == 'Qwen3-VL 8B (FP8)'  # type: ignore[union-attr]
 
 
 def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured() -> None:
     entries = load_catalog()
-    assert all(e.license == 'apache-2.0' for e in entries)
+    assert all(e.license == 'Apache-2.0' for e in entries)
     assert not any(e.gated for e in entries)
     tested = {e.id for e in entries if e.status == 'tested'}
     assert 'gemma-4-e4b' in tested
@@ -205,6 +212,12 @@ def test_a_restart_is_required_until_the_probe_reports_the_desired_root() -> Non
     assert applied['poll_after_s'] is None
     assert applied['served']['catalog_id'] == qwen.id
 
+    assert waiting['served']['model_label'] == gemma.display_name
+    assert applied['served']['model_label'] == qwen.display_name
+    # never probed: the served alias is no model name, so the label is the service's
+    assert status(None, None)['served']['model_label'] == 'Local VLM'
+    # a model the catalog does not list is named by the repo the server reports
+    assert status('someone/else-7b', None)['served']['model_label'] == 'someone/else-7b'
     # never probed: a desired model is still "not applied"
     assert status(None, qwen.id)['restart_required'] is True
     assert status(gemma.hf_repo, None)['restart_required'] is False

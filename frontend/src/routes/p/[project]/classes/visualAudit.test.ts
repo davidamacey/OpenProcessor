@@ -19,6 +19,7 @@ const CLASSES = {
     {
       class_id: 5,
       class_name: 'widget_a',
+      display_name: 'widget_a',
       group: 'cars',
       sample_count: 271,
       validated_count: 35,
@@ -30,6 +31,7 @@ const CLASSES = {
     {
       class_id: 6,
       class_name: 'widget_b',
+      display_name: 'widget_b',
       group: 'cars',
       sample_count: 12,
       validated_count: 0,

@@ -228,7 +228,7 @@ def test_merged_class_row_has_no_restore(stub, page, app_url):
     toggle = page.get_by_text('Deprecated classes (1)')
     toggle.wait_for(timeout=ACTION_TIMEOUT_MS)
     toggle.click()
-    assert page.get_by_test_id('merged-into-99').inner_text().strip() == 'merged into sedan'
+    assert page.get_by_test_id('merged-into-99').inner_text().strip() == 'merged into Sedan'
     assert page.get_by_test_id('restore-99').count() == 0
 
 

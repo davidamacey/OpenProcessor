@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 MAX_CUTS_PER_CALL = 512
 #: The engine plan of a render on a miss: no branch, only the ``derived`` work.
 _NO_BRANCH_PLAN = wire.EnginePlan(branches=())
-_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
+WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 #: What a client is told to wait when the engine could not take the render (seconds).
 RETRY_AFTER_SECONDS = 5
 #: The engine's ``status`` for an original that is gone, or whose size or hash no longer matches.
@@ -295,7 +295,7 @@ async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
     largest = derived_keys.RENDITIONS[-1]
     if max_dim <= largest.long_side:
         return await rendition_store_key(photo, max_dim)
-    return await crop_store_key(photo, _WHOLE_FRAME, max_side=whole_frame_side(max_dim))
+    return await crop_store_key(photo, WHOLE_FRAME, max_side=whole_frame_side(max_dim))
 
 
 def derived_bytes(key: str) -> bytes:
@@ -338,6 +338,7 @@ def _check_derived_key(key: str) -> None:
 
 __all__ = [
     'MAX_CUTS_PER_CALL',
+    'WHOLE_FRAME',
     'CropCut',
     'DerivedBusyError',
     'DerivedPhoto',

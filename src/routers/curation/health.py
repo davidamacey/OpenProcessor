@@ -74,11 +74,35 @@ async def triton_status(triton: Any) -> dict[str, Any]:
     return status
 
 
+def _vlm_summary(status: dict[str, Any], *, scoped: bool) -> str:
+    """One sentence for the state of the VLM: what a screen says instead of joining the fragments
+    of ``status`` (a sentence that said "not reachable" and then "no endpoint is configured")."""
+    whose = 'for this project' if scoped else 'of this deployment'
+    if status.get('configured') is False:
+        if scoped:
+            return (
+                'No VLM is turned on for this project. Add an endpoint, test it, then activate '
+                'it for this project.'
+            )
+        return 'No VLM is set up for this deployment.'
+    if status['reachable']:
+        model = f' (model {status["model"]})' if status.get('model') else ''
+        return f'The VLM {whose} answers{model}.'
+    said = status.get('last_error') or status.get('detail')
+    problem = f': {said}' if said else ''
+    return f'The VLM {whose} does not answer{problem}. Test its endpoint, or choose another.'
+
+
 async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
-    """``{reachable, configured?, model?, last_error?, detail?}`` for a VLM endpoint
-    (``configured`` false: none is set up, which is not an outage): the
-    bound project's active one (``scoped``), or -- for the project-less
-    global health -- the deployment's ``env`` built-in."""
+    """``{reachable, configured?, model?, last_error?, detail?, summary}`` for a VLM endpoint
+    (``configured`` false: none is set up, which is not an outage; ``summary`` says it in one
+    sentence): the bound project's active one (``scoped``), or -- for the project-less global
+    health -- the deployment's ``env`` built-in."""
+    status = await _probe_vlm(scoped=scoped)
+    return {**status, 'summary': _vlm_summary(status, scoped=scoped)}
+
+
+async def _probe_vlm(*, scoped: bool) -> dict[str, Any]:
     status: dict[str, Any] = {'reachable': False}
     try:
         from src.services.config_store import get_global_config_store

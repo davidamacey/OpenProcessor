@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from src.services.system_status import system_status
 
 
+_VLM_OFF: dict[str, Any] = {'reachable': False, 'configured': False}
+
+
 def _payload(**services: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'database': {'ok': True, 'detail': 'ok'},
@@ -30,13 +33,14 @@ def _payload(**services: Any) -> dict[str, Any]:
     return {'status': 'ready', 'version': '0.7.0', 'api_version': 'v1', 'services': base}
 
 
-def _by_key(payload: dict[str, Any]) -> dict[str, Any]:
-    return {row.key: row for row in system_status(payload).services}
+def _by_key(payload: dict[str, Any], vlm: dict[str, Any] = _VLM_OFF) -> dict[str, Any]:
+    return {row.key: row for row in system_status(payload, vlm).services}
 
 
 def test_every_service_has_a_row_in_the_order_the_page_lists_them() -> None:
-    status = system_status(_payload())
+    status = system_status(_payload(), _VLM_OFF)
     assert [r.key for r in status.services] == [
+        'api',
         'database',
         'queue',
         'inference',
@@ -44,6 +48,7 @@ def test_every_service_has_a_row_in_the_order_the_page_lists_them() -> None:
         'models',
         'faces',
         'disk',
+        'vlm',
     ]
     assert (status.status, status.version) == ('ready', '0.7.0')
     assert all(r.ok for r in status.services)
@@ -51,7 +56,27 @@ def test_every_service_has_a_row_in_the_order_the_page_lists_them() -> None:
     assert rows['inference'].label == 'Inference server'
     assert rows['models'].detail == 'All 6 required models are ready.'
     assert rows['inference'].detail == 'The model server answers.'
-    assert rows['disk'].detail == 'OK: 62.0% of the data volume is free'
+    assert rows['disk'].detail == '62.0% of the data volume is free'
+    assert (rows['api'].detail, rows['api'].label) == ('Version 0.7.0', 'API')
+
+
+def test_a_healthy_service_has_one_word_whichever_service_it_is() -> None:
+    rows = _by_key(_payload(), {'reachable': True, 'configured': True, 'model': 'qwen-vl'})
+    assert {r.level_label for r in rows.values()} == {'OK'}
+    assert rows['vlm'].detail == 'qwen-vl'
+
+
+def test_a_labelling_model_that_is_not_set_up_is_off_not_a_fault() -> None:
+    row = _by_key(_payload())['vlm']
+    assert (row.ok, row.level, row.level_label) == (True, 'off', 'Not set up')
+    assert 'Needed only for labelling' in row.detail
+
+
+def test_a_configured_labelling_model_that_does_not_answer_is_not_reachable() -> None:
+    vlm = {'reachable': False, 'configured': True, 'model': 'qwen-vl', 'last_error': 'timeout'}
+    row = _by_key(_payload(), vlm)['vlm']
+    assert (row.ok, row.level, row.level_label) == (False, 'error', 'Not reachable')
+    assert row.detail == 'qwen-vl: timeout'
 
 
 def test_a_down_service_is_down_with_what_the_probe_said() -> None:
@@ -67,8 +92,8 @@ def test_a_down_service_is_down_with_what_the_probe_said() -> None:
     rows = _by_key(payload)
     assert (rows['database'].ok, rows['database'].detail) == (False, 'timeout after 2.0s')
     assert rows['disk'].ok is False
-    assert rows['disk'].detail == 'Critical: 2.0% of the data volume is free'
-    assert system_status(payload).status == 'not_ready'
+    assert rows['disk'].detail == '2.0% of the data volume is free'
+    assert system_status(payload, _VLM_OFF).status == 'not_ready'
 
 
 @pytest.mark.parametrize(
@@ -98,12 +123,14 @@ def test_a_service_readiness_did_not_judge_has_no_row() -> None:
     payload = _payload()
     for name in ('core_library', 'models'):
         del payload['services'][name]
-    assert [r.key for r in system_status(payload).services] == [
+    assert [r.key for r in system_status(payload, _VLM_OFF).services] == [
+        'api',
         'database',
         'queue',
         'inference',
         'faces',
         'disk',
+        'vlm',
     ]
 
 
@@ -123,7 +150,12 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     async def readiness() -> tuple[int, dict[str, Any]]:
         return 503, {**_payload(database={'ok': False, 'detail': 'down'}), 'status': 'not_ready'}
 
+    async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
+        assert scoped is False
+        return _VLM_OFF
+
     monkeypatch.setattr(global_status, 'readiness_payload', readiness)
+    monkeypatch.setattr(global_status, 'vlm_status', vlm_status)
     app = FastAPI()
     app.include_router(global_status.global_router, prefix='/curation')
     return TestClient(app)

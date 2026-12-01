@@ -47,7 +47,9 @@ from src.domain.query_sentence_text import (
     first_of_word,
     fold,
     folded,
+    join_words,
     load_words,
+    shipped_languages,
     singular,
     split,
     typed,
@@ -82,11 +84,13 @@ __all__ = [
     'dates_in',
     'fold',
     'folded',
+    'join_words',
     'load_words',
     'matched_cameras',
     'merge_terms',
     'parse',
     'rule_of',
+    'shipped_languages',
     'split',
     'warm_dates',
 ]
@@ -116,14 +120,14 @@ def _readings(
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
     and meanings only."""
     out: list[Reading] = []
-    text = ' '.join(run)
+    text = join_words(run)
     for kind in ('person', 'place'):
         out += vocab.names.get(kind, {}).get(text, [])
     out += camera_readings(run, cams, words, before)
     out += vocab.names.get('album', {}).get(text, [])
     for kind in ('keyword', 'class', 'meaning'):
         for variant in singular(run, words.plural_suffixes):
-            joined = ' '.join(variant)
+            joined = join_words(variant)
             if kind == 'meaning':
                 meaning = vocab.meaning_named(joined)
                 hits = [meaning] if meaning else []
@@ -407,7 +411,7 @@ def _assemble(
                 lo -= 1
             hi = parts[-1].end
             extra = [span for p in parts for span in p.folded]
-            said = ' '.join([typed(tokens[lo:hi]), *(typed(tokens[a:b]) for a, b in extra)])
+            said = join_words([typed(tokens[lo:hi]), *(typed(tokens[a:b]) for a, b in extra)])
             chip = ParsedChip(
                 shape,
                 tuple(p.reading for p in parts),

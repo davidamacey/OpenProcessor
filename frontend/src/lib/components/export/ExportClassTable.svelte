@@ -189,7 +189,7 @@
     {#if emptyRows.length > 0}
       <button
         type="button"
-        class="mt-2 inline-flex min-h-6 items-center gap-1 text-meta text-fg-2 hover:text-fg-1"
+        class="mt-2 inline-flex min-h-6 touch:min-h-11 items-center gap-1 text-meta text-fg-2 hover:text-fg-1"
         aria-expanded={showEmptyClasses}
         data-testid="export-empty-classes-toggle"
         onclick={() => (showEmptyClasses = !showEmptyClasses)}

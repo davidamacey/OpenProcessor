@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
-   * The services behind the app and whether each answers. The API and the VLM come from the
-   * global health the shell polls (a healthy API shows nothing in the top bar, so this is where
-   * the whole picture lives); the rest are the rows `GET {API_PREFIX}/system/status` serves from
-   * the readiness probes: database, task queue, inference server, library store, models, faces
-   * and disk space. A service the API does not report has no row.
+   * The services behind the app and whether each answers (a healthy API shows nothing in the
+   * top bar, so this is where the whole picture lives): the rows `GET {API_PREFIX}/system/status`
+   * serves, the API and the labelling model beside the readiness probes (database, task queue,
+   * inference server, library store, models, faces and disk space). Each state has the one word
+   * the API serves; a service the API does not report has no row.
    */
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
@@ -15,11 +15,10 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getSystemStatus } from '$lib/api_stats';
   import { formatTime } from '$lib/format/time';
-  import { apiRow, serviceRow, vlmRow, type StatusRow } from '$lib/settings/systemRows';
+  import { serviceRow, type StatusRow } from '$lib/settings/systemRows';
   import type { SystemServiceRow } from '$lib/types_health';
   import { healthStore } from '$stores/health.svelte';
 
-  const health = $derived(healthStore.health);
   const reachable = $derived(
     healthStore.error === null && healthStore.lastChecked !== null,
   );
@@ -45,12 +44,7 @@
     return () => ctrl.abort();
   });
 
-  const rows = $derived.by((): StatusRow[] => {
-    if (!health || !reachable) return [];
-    const out = [apiRow(health, healthStore.ok), ...(services ?? []).map(serviceRow)];
-    if (health.vlm) out.push(vlmRow(health.vlm));
-    return out;
-  });
+  const rows = $derived<StatusRow[]>(reachable ? (services ?? []).map(serviceRow) : []);
   let checking = $state(false);
 
   async function checkAgain(): Promise<void> {
@@ -64,7 +58,7 @@
 </script>
 
 <div data-testid="system-status">
-  {#if healthStore.lastChecked === null}
+  {#if healthStore.lastChecked === null || (reachable && services === null && !servicesError)}
     <Skeleton block class="h-32 w-full" />
   {:else if !reachable}
     <Card data-testid="system-status-unreachable">
@@ -83,23 +77,24 @@
       </div>
     </Card>
   {:else}
-    <Card padded={false}>
-      <ul class="divide-y divide-line">
-        {#each rows as row (row.id)}
-          <li
-            class="flex items-center justify-between gap-3 px-4 py-3"
-            data-service={row.id}
-          >
-            <div class="min-w-0">
-              <h2 class="text-body font-medium text-fg-1">{row.name}</h2>
-              {#if row.detail}<p class="text-meta text-fg-2">{row.detail}</p>{/if}
-              {#if row.hint}<p class="text-meta text-fg-3">{row.hint}</p>{/if}
-            </div>
-            <Chip tone={row.tone} icon={row.icon}>{row.word}</Chip>
-          </li>
-        {/each}
-      </ul>
-    </Card>
+    {#if rows.length > 0}
+      <Card padded={false}>
+        <ul class="divide-y divide-line">
+          {#each rows as row (row.id)}
+            <li
+              class="flex items-center justify-between gap-3 px-4 py-3"
+              data-service={row.id}
+            >
+              <div class="min-w-0">
+                <h2 class="text-body font-medium text-fg-1">{row.name}</h2>
+                <p class="text-meta text-fg-2">{row.detail}</p>
+              </div>
+              <Chip tone={row.tone} icon={row.icon}>{row.word}</Chip>
+            </li>
+          {/each}
+        </ul>
+      </Card>
+    {/if}
     {#if servicesError}
       <div class="mt-3" data-testid="system-services-failed">
         <ErrorState

@@ -524,13 +524,15 @@ def exclude_identities(
     rule_ids: dict[str, list[str]],
     *,
     strict: bool = False,
+    min_scored: int | None = None,
 ) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """One ``person`` rule at ``block`` per person the identity's own faces (the truth boxes) are linked to
     at least ``MIN_PERSON_FACES`` times, for every excluded identity that has one.
 
     An identity with no such person cannot be excluded by anyone: it gets no rule and is returned in the
     second set. Fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run before any
-    rule is written. ``rule_ids`` receives each identity's rule ids; ``strict`` stops the run when a sweep
+    rule is written; ``min_scored`` replaces that floor for a caller whose registered set is smaller and that
+    scores counts, not a recall bar (the event keep-out run). ``rule_ids`` receives each identity's rule ids; ``strict`` stops the run when a sweep
     does not complete: the body link's scoring is void when its sweep failed (for example
     ``body_cut_missing``). Returns per identity how its faces split over persons."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
@@ -548,10 +550,11 @@ def exclude_identities(
             'photos_without_matching_face': unmatched,
         }
     grouped = {who: ps for who, ps in persons.items() if ps}
-    if len(grouped) < MIN_EXCLUDED_SCORED:
+    floor = MIN_EXCLUDED_SCORED if min_scored is None else min_scored
+    if len(grouped) < floor:
         refuse(
             f'only {len(grouped)} of {len(identities)} excluded identities have a person in the library '
-            f'after a full grouping run; at least {MIN_EXCLUDED_SCORED} are needed, so nothing is scored'
+            f'after a full grouping run; at least {floor} are needed, so nothing is scored'
         )
     for who, people_of in grouped.items():
         for person in people_of:

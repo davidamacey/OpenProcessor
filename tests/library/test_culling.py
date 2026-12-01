@@ -63,8 +63,10 @@ PUT = CullingProfilePut(
 def test_a_full_page_of_rejects_is_counted_as_at_least_that_many_when_more_follow() -> None:
     page = [SimpleNamespace(suggest='reject') for _ in range(100)]
     counts = culling.page_counts(page, more=True)  # type: ignore[arg-type]
-    assert (counts.pick, counts.reject, counts.capped) == (0, 100, True)
-    assert culling.page_counts(page[:3], more=False).capped is False  # type: ignore[arg-type]
+    assert (counts.pick, counts.reject) == (0, 100)
+    assert (counts.pick_capped, counts.reject_capped) == (False, True)
+    done = culling.page_counts(page[:3], more=False)  # type: ignore[arg-type]
+    assert (done.pick_capped, done.reject_capped) == (False, False)
 
 
 # --- the act that applies a suggestion -----------------------------------------------------------

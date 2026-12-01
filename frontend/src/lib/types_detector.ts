@@ -85,6 +85,8 @@ export interface IngestPolicyPutResponse extends IngestPolicyBody {
 /** `PolicyPreviewClass`. */
 export interface PolicyPreviewClass {
   name: string;
+  /** The name to show; `name` is the id. */
+  display_name: string;
   would_embed: number;
   would_not_embed: number;
 }

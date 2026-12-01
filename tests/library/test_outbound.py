@@ -18,6 +18,8 @@ QUIET = Facts(
     any_vlm_endpoint=True,
     active_vlm=None,
     titles_hosted=False,
+    translation_hosted=False,
+    questions_hosted=False,
     calendar_providers=frozenset(),
     tiles=Place('tiles.lan', False),
     bucket=None,
@@ -47,6 +49,40 @@ def test_hosted_titles_turn_on_with_an_outside_endpoint_and_follow_the_setting()
     assert states(replace(hosted, titles_hosted=False))['hosted_titles'] == 'off'
     assert states(replace(hosted, active_vlm=LOCAL))['hosted_titles'] == 'off'
     assert states(replace(hosted, active_vlm=None))['hosted_titles'] == 'not_configured'
+
+
+@pytest.mark.parametrize(
+    ('entry', 'flag'),
+    [
+        ('hosted_search_translation', lambda f, on: replace(f, translation_hosted=on)),
+        ('hosted_questions', lambda f, on: replace(f, questions_hosted=on)),
+    ],
+)
+def test_hosted_text_entries_turn_on_with_an_outside_endpoint_and_follow_their_setting(
+    entry: str, flag: Callable[[Facts, bool], Facts]
+) -> None:
+    hosted = flag(replace(QUIET, active_vlm=FAR), True)
+    assert states(hosted)[entry] == 'on'
+    assert states(flag(hosted, False))[entry] == 'off'
+    assert states(replace(hosted, active_vlm=LOCAL))[entry] == 'off'
+    assert states(replace(hosted, active_vlm=None))[entry] == 'not_configured'
+    assert states(replace(QUIET, active_vlm=FAR))[entry] == 'off'
+    assert {e for e, v in states(hosted).items() if v == 'on'} == {
+        entry,
+        'starter_music',
+        'vlm_images',
+    }
+
+
+def test_the_hosted_text_entries_say_what_is_and_is_not_sent() -> None:
+    page = {e.entry_id: e for e in outbound.entries_of(replace(QUIET, active_vlm=FAR)).entries}
+    translation, questions = page['hosted_search_translation'], page['hosted_questions']
+    assert 'api.example.org' in translation.sends
+    assert 'No picture' in translation.sends
+    assert 'api.example.org' in questions.sends
+    assert 'No picture' in questions.sends
+    assert translation.setting == 'search_translation'
+    assert questions.setting == 'questions'
 
 
 def test_the_model_endpoint_entry_follows_where_the_active_endpoint_points() -> None:

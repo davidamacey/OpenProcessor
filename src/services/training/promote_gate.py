@@ -138,7 +138,7 @@ def evaluate_promote_gate(eval_block: dict[str, Any] | None) -> list[PromoteGate
                     code='per_class_support_below_floor',
                     message=(
                         f'{name}: support {support} < {PROMOTE_GATE_PER_CLASS_SUPPORT_MIN} '
-                        'test crops (promoting on no test data)'
+                        'test objects (promoting on no test data)'
                     ),
                     class_name=name,
                 )

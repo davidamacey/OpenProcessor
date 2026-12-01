@@ -19,13 +19,14 @@ from scripts.curation.worker.verify_policy import project_region_verify
 from src.config.project_context import current_project_id
 from src.db.repos.region_results import PendingRegionItem, pending_region_items
 from src.db.session import async_session_factory, project_tx
+from src.domain.region_boxes import expand_box
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.profile_registry import get_active_region_profile
 
 
 if TYPE_CHECKING:
     from scripts.curation.worker.client import SegmenterClient
-    from scripts.curation.worker.region_cuts import ItemCuts
+    from src.services.curation.item_cuts import ItemCuts
 
 
 def _task(item: PendingRegionItem, policy_verify: str, project: Any) -> _ItemTask:
@@ -86,30 +87,6 @@ async def _fetch_pending(
 # =============================================================================
 
 
-def _source_to_crop(
-    region_in_source: tuple[float, float, float, float],
-    item_in_source: tuple[float, float, float, float],
-) -> tuple[float, float, float, float]:
-    """Inverse of :func:`crop_norm_to_source_norm` — needed to verify a
-    primary-detector region that was already projected into source
-    coordinates.
-
-    Used only for pending-verification crops where the upstream ingest
-    wrote the region bbox in source frame; the VLM needs a tight region
-    JPEG, which we can only carve from the item crop.
-    """
-    vx1, vy1, vx2, vy2 = item_in_source
-    vw = max(vx2 - vx1, 1e-6)
-    vh = max(vy2 - vy1, 1e-6)
-    sx1, sy1, sx2, sy2 = region_in_source
-    return (
-        max(0.0, min(1.0, (sx1 - vx1) / vw)),
-        max(0.0, min(1.0, (sy1 - vy1) / vh)),
-        max(0.0, min(1.0, (sx2 - vx1) / vw)),
-        max(0.0, min(1.0, (sy2 - vy1) / vh)),
-    )
-
-
 # Sub-crop margin around an OCR text hint before re-running the
 # secondary segmenter. The segmenter works better with a tighter view
 # of the text-bearing region than with the full item crop. 1.8x bounds
@@ -117,27 +94,6 @@ def _source_to_crop(
 # body-color edge) which the grounding model uses to disambiguate
 # badges from the real region of interest.
 _TEXT_HINT_SUBCROP_MARGIN = 1.8
-
-
-def _expand_bbox(
-    bbox_in_crop: tuple[float, float, float, float], margin: float
-) -> tuple[float, float, float, float]:
-    """Return an axis-aligned expansion of ``bbox_in_crop`` by ``margin``.
-
-    ``margin=1.8`` means the resulting box is 1.8x the original size,
-    centered on the same point, clipped to ``[0, 1]``.
-    """
-    x1, y1, x2, y2 = bbox_in_crop
-    cx = (x1 + x2) * 0.5
-    cy = (y1 + y2) * 0.5
-    hw = (x2 - x1) * 0.5 * margin
-    hh = (y2 - y1) * 0.5 * margin
-    return (
-        max(0.0, cx - hw),
-        max(0.0, cy - hh),
-        min(1.0, cx + hw),
-        min(1.0, cy + hh),
-    )
 
 
 def _project_subcrop_box_to_parent(
@@ -169,7 +125,7 @@ async def _resegment_from_text_hint(
     treats it identically to a global hit. ``sub_in_parent`` is
     surfaced for trace logging.
     """
-    sub_box = _expand_bbox(hint_in_crop, _TEXT_HINT_SUBCROP_MARGIN)
+    sub_box = expand_box(hint_in_crop, _TEXT_HINT_SUBCROP_MARGIN)
     await cuts.load([sub_box])
     sub_jpeg = cuts.jpeg(sub_box)
     if sub_jpeg is None:

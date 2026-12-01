@@ -1,0 +1,53 @@
+{
+  "language": "pt",
+  "dateparser_language": "pt",
+  "english_name": "Portuguese",
+  "little_words": [
+    "em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das", "a", "o", "as", "os", "um",
+    "uma", "uns", "umas", "com", "desde", "durante", "meu", "minha", "meus", "minhas", "nosso",
+    "nossa", "nossos", "nossas", "fotos", "foto", "imagens", "imagem", "tiradas", "tirada",
+    "tirados", "tirado", "e", "para", "por", "pela", "pelo", "perto", "ao", "aos", "que", "onde",
+    "quando", "foram", "era", "sao", "mostra", "mostre", "procura", "encontra", "todas", "todos"
+  ],
+  "any_words": ["ou"],
+  "none_words": ["nao", "sem"],
+  "months": {
+    "janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7,
+    "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12
+  },
+  "month_needs_cue": ["marco"],
+  "month_cue_words": ["em", "no", "de"],
+  "seasons": {
+    "inverno": "winter", "primavera": "spring", "verao": "summer", "outono": "autumn"
+  },
+  "dates": {
+    "yesterday": ["ontem"],
+    "last": ["passado", "passada", "passados", "passadas", "ultimo", "ultima"],
+    "this": ["este", "esta", "estes", "estas"],
+    "ago": ["atras"],
+    "last_after": true,
+    "units": {
+      "dia": "day", "dias": "day", "semana": "week", "semanas": "week", "fds": "weekend",
+      "mes": "month", "meses": "month", "ano": "year", "anos": "year"
+    },
+    "numbers": {
+      "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6,
+      "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12
+    },
+    "relative_cues": [
+      "ha", "ontem", "anteontem", "hoje", "amanha", "passado", "passada", "passados", "passadas",
+      "proximo", "proxima", "ultimo", "ultima", "atras"
+    ],
+    "time_of_day": ["meio-dia", "meia-noite", "manha", "tarde", "noite", "madrugada"],
+    "time_suffixes": ["am", "pm", "h"]
+  },
+  "camera_make_forms": {
+    "fuji": "fujifilm"
+  },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [
+    ["meu"], ["minha"], ["tirada", "com"], ["tirado", "com"], ["feita", "com"], ["feito", "com"]
+  ],
+  "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
+  "plural_suffixes": ["es", "s"]
+}

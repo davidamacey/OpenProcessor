@@ -14,7 +14,7 @@ import datetime as dt
 import uuid
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _exclusion_worlds import _sql
@@ -24,16 +24,20 @@ from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory
 from src.domain.memory_catalogue import CATALOGUE_ORDER
 from src.domain.memory_selection import Shot
+from src.domain.memory_titles import PLAIN, fill_title, load_templates
 from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.config_store import research_kinds
 from src.services.library.meanings import document as meaning_document
 from src.services.library.memories import builder, detail, edits, job, shots
+from src.services.library.memories.candidate_types import span_facts
 from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.services.library.memories.candidates import Producer
 
 PROJECT = uuid.UUID(int=5)
@@ -249,7 +253,7 @@ def stand_in(kind: str, spans: list[tuple[dt.date, dt.date, int, int]]) -> Produ
         for i, (first, last, lo, hi) in enumerate(spans):
             start = dt.datetime.combine(dt.date(2019, 6, lo), dt.time.min)
             end = dt.datetime.combine(dt.date(2019, 6, hi + 1), dt.time.min)
-            facts = {'month': first.month, 'year': first.year, 'days': (last - first).days + 1}
+            facts = span_facts(first, last)
             out.append(
                 Candidate(
                     kind, f'{kind}:{i}', first, last, hi - lo + 1, facts, ranges=((start, end),)
@@ -258,6 +262,21 @@ def stand_in(kind: str, spans: list[tuple[dt.date, dt.date, int, int]]) -> Produ
         return out
 
     return produce
+
+
+def test_the_stand_in_producers_carry_the_facts_the_real_ones_do() -> None:
+    """The event title row fills from a day, a month and a year: a stand-in whose facts lack one fails the
+    build in the db tests below, so it is held here without a database."""
+    produce = stand_in('event', [JUNE_WEEK])
+
+    async def made_ones() -> list[Candidate]:
+        return await produce(cast('AsyncSession', None), cast('BuildContext', None))
+
+    (made,) = asyncio.run(made_ones())
+    assert dict(made.facts) == span_facts(JUNE_WEEK[0], JUNE_WEEK[1])
+    assert (
+        fill_title('event', None, PLAIN, made.facts, load_templates('en'), 'en') == 'June 1, 2019'
+    )
 
 
 def _yearly(n: int, year: int) -> list[tuple[dt.date, dt.date, int, int]]:

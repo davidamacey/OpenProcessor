@@ -129,7 +129,7 @@ def test_words_fold_case_accents_and_possessive_and_keep_what_was_typed():
 
 
 def test_letters_of_other_scripts_are_words():
-    assert [t.word for t in qs.split('Søren 京都 café')] == ['søren', '京都', 'cafe']
+    assert [t.word for t in qs.split('Søren 京都 café')] == ['søren', '京', '都', 'cafe']
 
 
 def test_candidates_longest_first_and_capped_at_sixty_words():

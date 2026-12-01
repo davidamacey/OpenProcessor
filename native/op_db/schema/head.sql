@@ -1,4 +1,4 @@
--- alembic revision: 0025_gpu_devices_by_host
+-- alembic revision: 0030_collection_words
 --
 -- PostgreSQL database dump
 --
@@ -363,6 +363,23 @@ CREATE FUNCTION public.op_capture_photos_in_polygon(q_ring polygon) RETURNS SETO
 DECLARE v_project uuid := public.op_bound_project_strict();
 BEGIN
   RETURN QUERY SELECT c.photo_key FROM public.photo_capture AS c WHERE c.project_id = v_project AND c.lat IS NOT NULL AND point(c.lon, c.lat) <@ q_ring;
+END $$;
+
+
+--
+-- Name: op_collections_matching(tsquery); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_collections_matching(q_query tsquery) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT s.entity_key FROM public.entity_state AS s
+    WHERE s.project_id = v_project AND s.kind IN ('event', 'trip', 'album', 'memory') AND to_tsvector('public.op_simple', (((coalesce(s.name, '') || ' ') || coalesce(s.description, '')) || ' ') || coalesce(s.note, '')) @@ q_query;
 END $$;
 
 
@@ -1325,6 +1342,9 @@ CREATE TABLE public.calendar_matches (
     reasons jsonb NOT NULL,
     state text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_by text,
+    decided_at timestamp with time zone,
+    CONSTRAINT ck_calendar_matches_decided_by CHECK (((decided_by IS NULL) OR (decided_by = ANY (ARRAY['person'::text, 'auto'::text])))),
     CONSTRAINT ck_calendar_matches_state CHECK ((state = ANY (ARRAY['suggested'::text, 'accepted'::text, 'rejected'::text])))
 );
 
@@ -1361,7 +1381,13 @@ CREATE TABLE public.calendar_sources (
     sync_token text,
     full_synced_at timestamp with time zone,
     instances_from timestamp with time zone,
-    instances_to timestamp with time zone
+    instances_to timestamp with time zone,
+    auto_album_min_photos integer,
+    auto_accept_min_score real,
+    trust_offer_dismissed text,
+    CONSTRAINT ck_calendar_sources_auto_accept_min_score CHECK (((auto_accept_min_score IS NULL) OR ((auto_accept_min_score >= (0.5)::double precision) AND (auto_accept_min_score <= (1)::double precision)))),
+    CONSTRAINT ck_calendar_sources_auto_album_min_photos CHECK (((auto_album_min_photos IS NULL) OR (auto_album_min_photos >= 1))),
+    CONSTRAINT ck_calendar_sources_trust_offer_dismissed CHECK (((trust_offer_dismissed IS NULL) OR (trust_offer_dismissed = ANY (ARRAY['disable'::text, 'auto_accept'::text]))))
 );
 
 ALTER TABLE ONLY public.calendar_sources FORCE ROW LEVEL SECURITY;
@@ -1802,7 +1828,7 @@ CREATE TABLE public.config_documents (
     updated_by text NOT NULL,
     updated_by_user_id uuid,
     CONSTRAINT ck_config_documents_current_revision CHECK ((current_revision >= 1)),
-    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text, 'culling_profile'::text, 'memories_profile'::text, 'meaning_set'::text]))),
+    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text, 'culling_profile'::text, 'memories_profile'::text, 'meaning_set'::text, 'memories_ranking'::text]))),
     CONSTRAINT ck_config_documents_name CHECK ((name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text)),
     CONSTRAINT ck_config_documents_scope CHECK (((kind = ANY (ARRAY['vlm_endpoint'::text, 'serving_profile'::text])) = (project_id IS NULL)))
 );
@@ -2196,6 +2222,8 @@ CREATE TABLE public.entity_state (
     member_count integer DEFAULT 0 NOT NULL,
     revision bigint NOT NULL,
     updated_at timestamp with time zone NOT NULL,
+    note text,
+    CONSTRAINT ck_entity_state_note CHECK (((note IS NULL) OR (char_length(note) <= 2000))),
     CONSTRAINT ck_entity_state_sort CHECK (((sort IS NULL) OR (sort = ANY (ARRAY['position'::text, 'taken_asc'::text, 'taken_desc'::text]))))
 );
 
@@ -3175,8 +3203,15 @@ CREATE TABLE public.memory_details (
     generator_version text NOT NULL,
     seen_at timestamp with time zone,
     analyser_id integer NOT NULL,
-    CONSTRAINT ck_memory_details_kind CHECK ((kind = ANY (ARRAY['on_this_day'::text, 'trip'::text, 'event'::text, 'person'::text, 'holiday'::text, 'birthday'::text, 'calendar'::text, 'theme'::text, 'prompt'::text, 'period'::text]))),
+    stage text DEFAULT 'ready'::text NOT NULL,
+    ready_at timestamp with time zone,
+    built_at timestamp with time zone,
+    n_new_photos integer DEFAULT 0 NOT NULL,
+    score_terms jsonb,
+    event_entity_key bigint,
+    CONSTRAINT ck_memory_details_kind CHECK ((kind = ANY (ARRAY['on_this_day'::text, 'trip'::text, 'event'::text, 'person'::text, 'holiday'::text, 'birthday'::text, 'calendar'::text, 'theme'::text, 'prompt'::text, 'period'::text, 'rediscover'::text, 'tradition'::text]))),
     CONSTRAINT ck_memory_details_mood CHECK (((mood IS NULL) OR (mood = ANY (ARRAY['calm'::text, 'warm'::text, 'upbeat'::text])))),
+    CONSTRAINT ck_memory_details_stage CHECK ((stage = ANY (ARRAY['draft'::text, 'ready'::text]))),
     CONSTRAINT ck_memory_details_title_source CHECK ((title_source = ANY (ARRAY['calendar'::text, 'holiday'::text, 'birthday'::text, 'vlm'::text, 'template'::text])))
 );
 
@@ -3200,6 +3235,24 @@ CREATE TABLE public.memory_member_details (
 );
 
 ALTER TABLE ONLY public.memory_member_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memory_surfaced; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_surfaced (
+    project_id uuid NOT NULL,
+    surfaced_on date NOT NULL,
+    entity_key bigint NOT NULL,
+    slot smallint NOT NULL,
+    reason text NOT NULL,
+    years smallint,
+    opened_at timestamp with time zone,
+    CONSTRAINT ck_memory_surfaced_reason CHECK ((reason = ANY (ARRAY['new'::text, 'anniversary'::text, 'occasion'::text, 'rediscover'::text, 'tradition'::text, 'year_in_review'::text])))
+);
+
+ALTER TABLE ONLY public.memory_surfaced FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3537,6 +3590,25 @@ ALTER TABLE ONLY public.partition_clusters FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: person_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.person_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    birth_month smallint,
+    birth_day smallint,
+    birth_year smallint,
+    CONSTRAINT ck_person_details_birth_day CHECK (((birth_day IS NULL) OR ((birth_day >= 1) AND (birth_day <= 31)))),
+    CONSTRAINT ck_person_details_birth_month CHECK (((birth_month IS NULL) OR ((birth_month >= 1) AND (birth_month <= 12)))),
+    CONSTRAINT ck_person_details_birth_month_day CHECK (((birth_month IS NULL) = (birth_day IS NULL))),
+    CONSTRAINT ck_person_details_birth_year CHECK (((birth_year IS NULL) OR ((birth_year >= 1850) AND (birth_year <= 2200))))
+);
+
+ALTER TABLE ONLY public.person_details FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: photo_capture; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3692,6 +3764,22 @@ CREATE TABLE public.photo_exclusions (
 );
 
 ALTER TABLE ONLY public.photo_exclusions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: photo_exposure; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.photo_exposure (
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    last_shown_at timestamp with time zone,
+    shown_count integer DEFAULT 0 NOT NULL,
+    last_opened_at timestamp with time zone,
+    opened_count integer DEFAULT 0 NOT NULL
+);
+
+ALTER TABLE ONLY public.photo_exposure FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -4269,6 +4357,22 @@ CREATE TABLE public.serving_reports (
 
 
 --
+-- Name: smart_album_overrides; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.smart_album_overrides (
+    smart_album_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    decision text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_smart_album_overrides_decision CHECK ((decision = ANY (ARRAY['added'::text, 'removed'::text, 'pinned'::text])))
+);
+
+ALTER TABLE ONLY public.smart_album_overrides FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: smart_albums; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4284,7 +4388,12 @@ CREATE TABLE public.smart_albums (
     revision bigint NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_smart_albums_kind CHECK ((kind = ANY (ARRAY['smart_album'::text, 'saved_search'::text])))
+    state text DEFAULT 'saved'::text NOT NULL,
+    mode text DEFAULT 'sync'::text NOT NULL,
+    calendar_event_key bigint,
+    CONSTRAINT ck_smart_albums_kind CHECK ((kind = ANY (ARRAY['smart_album'::text, 'saved_search'::text, 'calendar_album'::text]))),
+    CONSTRAINT ck_smart_albums_mode CHECK ((mode = ANY (ARRAY['sync'::text, 'add_only'::text]))),
+    CONSTRAINT ck_smart_albums_state CHECK ((state = ANY (ARRAY['suggested'::text, 'saved'::text, 'dismissed'::text])))
 );
 
 ALTER TABLE ONLY public.smart_albums FORCE ROW LEVEL SECURITY;
@@ -5702,6 +5811,14 @@ ALTER TABLE ONLY public.memory_member_details
 
 
 --
+-- Name: memory_surfaced pk_memory_surfaced; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_surfaced
+    ADD CONSTRAINT pk_memory_surfaced PRIMARY KEY (project_id, surfaced_on, entity_key);
+
+
+--
 -- Name: memory_timelines pk_memory_timelines; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5798,6 +5915,14 @@ ALTER TABLE ONLY public.partition_clusters
 
 
 --
+-- Name: person_details pk_person_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_details
+    ADD CONSTRAINT pk_person_details PRIMARY KEY (entity_key);
+
+
+--
 -- Name: photo_capture pk_photo_capture; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5827,6 +5952,14 @@ ALTER TABLE ONLY public.photo_derivatives
 
 ALTER TABLE ONLY public.photo_exclusions
     ADD CONSTRAINT pk_photo_exclusions PRIMARY KEY (photo_key, rule_key);
+
+
+--
+-- Name: photo_exposure pk_photo_exposure; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exposure
+    ADD CONSTRAINT pk_photo_exposure PRIMARY KEY (photo_key);
 
 
 --
@@ -6019,6 +6152,14 @@ ALTER TABLE ONLY public.renders
 
 ALTER TABLE ONLY public.serving_reports
     ADD CONSTRAINT pk_serving_reports PRIMARY KEY (server, model, version);
+
+
+--
+-- Name: smart_album_overrides pk_smart_album_overrides; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_album_overrides
+    ADD CONSTRAINT pk_smart_album_overrides PRIMARY KEY (smart_album_key, photo_key);
 
 
 --
@@ -7001,6 +7142,13 @@ CREATE INDEX ix_entity_state_parent_key ON public.entity_state USING btree (pare
 
 
 --
+-- Name: ix_entity_state_words; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_entity_state_words ON public.entity_state USING gin (to_tsvector('public.op_simple'::regconfig, ((((COALESCE(name, ''::text) || ' '::text) || COALESCE(description, ''::text)) || ' '::text) || COALESCE(note, ''::text)))) WHERE (kind = ANY (ARRAY['event'::text, 'trip'::text, 'album'::text, 'memory'::text]));
+
+
+--
 -- Name: ix_erasure_jobs_job_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7540,6 +7688,13 @@ CREATE INDEX ix_memory_chapters_project_id ON public.memory_chapters USING btree
 
 
 --
+-- Name: ix_memory_details_event; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_details_event ON public.memory_details USING btree (event_entity_key) WHERE (event_entity_key IS NOT NULL);
+
+
+--
 -- Name: ix_memory_details_period; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7558,6 +7713,13 @@ CREATE INDEX ix_memory_member_details_photo ON public.memory_member_details USIN
 --
 
 CREATE INDEX ix_memory_member_details_project_id ON public.memory_member_details USING btree (project_id);
+
+
+--
+-- Name: ix_memory_surfaced_entity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_surfaced_entity ON public.memory_surfaced USING btree (entity_key, surfaced_on DESC);
 
 
 --
@@ -7624,6 +7786,20 @@ CREATE INDEX ix_near_dup_runs_recent ON public.near_dup_runs USING btree (projec
 
 
 --
+-- Name: ix_person_details_birthday; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_details_birthday ON public.person_details USING btree (project_id, birth_month, birth_day) WHERE (birth_month IS NOT NULL);
+
+
+--
+-- Name: ix_person_details_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_details_project_id ON public.person_details USING btree (project_id);
+
+
+--
 -- Name: ix_photo_capture_location; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7677,6 +7853,13 @@ CREATE INDEX ix_photo_exclusions_project_id ON public.photo_exclusions USING btr
 --
 
 CREATE INDEX ix_photo_exclusions_rule ON public.photo_exclusions USING btree (rule_key, decision);
+
+
+--
+-- Name: ix_photo_exposure_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_exposure_project_id ON public.photo_exposure USING btree (project_id);
 
 
 --
@@ -7946,6 +8129,34 @@ CREATE INDEX ix_renders_music_track_key ON public.renders USING btree (music_tra
 
 
 --
+-- Name: ix_smart_album_overrides_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_smart_album_overrides_photo ON public.smart_album_overrides USING btree (photo_key);
+
+
+--
+-- Name: ix_smart_album_overrides_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_smart_album_overrides_project_id ON public.smart_album_overrides USING btree (project_id);
+
+
+--
+-- Name: ix_smart_albums_calendar_event_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_smart_albums_calendar_event_key ON public.smart_albums USING btree (calendar_event_key) WHERE (calendar_event_key IS NOT NULL);
+
+
+--
+-- Name: ix_smart_albums_state; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_smart_albums_state ON public.smart_albums USING btree (project_id, state, smart_album_key DESC);
+
+
+--
 -- Name: ix_sum_cluster_card_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8188,6 +8399,13 @@ CREATE UNIQUE INDEX uq_promotions_live ON public.promotions USING btree (triton_
 --
 
 CREATE UNIQUE INDEX uq_region_text_runs_open_pass ON public.region_text_runs USING btree (project_id, reader, reader_version, profile_config_id, profile_revision) NULLS NOT DISTINCT WHERE ((trigger = 'region_pass'::text) AND (finished_at IS NULL));
+
+
+--
+-- Name: uq_smart_albums_calendar_event; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_smart_albums_calendar_event ON public.smart_albums USING btree (project_id, calendar_event_key) WHERE (calendar_event_key IS NOT NULL);
 
 
 --
@@ -9918,6 +10136,14 @@ ALTER TABLE ONLY public.memory_details
 
 
 --
+-- Name: memory_details fk_memory_details_event_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_details
+    ADD CONSTRAINT fk_memory_details_event_entity_key_entities FOREIGN KEY (event_entity_key) REFERENCES public.entities(entity_key) ON DELETE SET NULL;
+
+
+--
 -- Name: memory_details fk_memory_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9947,6 +10173,22 @@ ALTER TABLE ONLY public.memory_member_details
 
 ALTER TABLE ONLY public.memory_member_details
     ADD CONSTRAINT fk_memory_member_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_surfaced fk_memory_surfaced_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_surfaced
+    ADD CONSTRAINT fk_memory_surfaced_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_surfaced fk_memory_surfaced_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_surfaced
+    ADD CONSTRAINT fk_memory_surfaced_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -10158,6 +10400,22 @@ ALTER TABLE ONLY public.partition_clusters
 
 
 --
+-- Name: person_details fk_person_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_details
+    ADD CONSTRAINT fk_person_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: person_details fk_person_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_details
+    ADD CONSTRAINT fk_person_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: photo_capture fk_photo_capture_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10243,6 +10501,22 @@ ALTER TABLE ONLY public.photo_exclusions
 
 ALTER TABLE ONLY public.photo_exclusions
     ADD CONSTRAINT fk_photo_exclusions_rule_key_exclusion_rules FOREIGN KEY (rule_key) REFERENCES public.exclusion_rules(rule_key) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_exposure fk_photo_exposure_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exposure
+    ADD CONSTRAINT fk_photo_exposure_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_exposure fk_photo_exposure_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exposure
+    ADD CONSTRAINT fk_photo_exposure_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -10635,6 +10909,38 @@ ALTER TABLE ONLY public.renders
 
 ALTER TABLE ONLY public.renders
     ADD CONSTRAINT fk_renders_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: smart_album_overrides fk_smart_album_overrides_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_album_overrides
+    ADD CONSTRAINT fk_smart_album_overrides_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: smart_album_overrides fk_smart_album_overrides_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_album_overrides
+    ADD CONSTRAINT fk_smart_album_overrides_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: smart_album_overrides fk_smart_album_overrides_smart_album_key_smart_albums; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_album_overrides
+    ADD CONSTRAINT fk_smart_album_overrides_smart_album_key_smart_albums FOREIGN KEY (smart_album_key) REFERENCES public.smart_albums(smart_album_key) ON DELETE CASCADE;
+
+
+--
+-- Name: smart_albums fk_smart_albums_calendar_event_key_calendar_events; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_albums
+    ADD CONSTRAINT fk_smart_albums_calendar_event_key_calendar_events FOREIGN KEY (calendar_event_key) REFERENCES public.calendar_events(calendar_event_key) ON DELETE SET NULL;
 
 
 --
@@ -11452,6 +11758,12 @@ ALTER TABLE public.memory_details ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.memory_member_details ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: memory_surfaced; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_surfaced ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: memory_timelines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -12141,6 +12453,13 @@ CREATE POLICY p_memory_member_details_project ON public.memory_member_details US
 
 
 --
+-- Name: memory_surfaced p_memory_surfaced_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_surfaced_project ON public.memory_surfaced USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: memory_timelines p_memory_timelines_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12250,6 +12569,13 @@ CREATE POLICY p_partition_clusters_project ON public.partition_clusters USING ((
 
 
 --
+-- Name: person_details p_person_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_person_details_project ON public.person_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: photo_capture p_photo_capture_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12275,6 +12601,13 @@ CREATE POLICY p_photo_derivatives_project ON public.photo_derivatives USING ((( 
 --
 
 CREATE POLICY p_photo_exclusions_project ON public.photo_exclusions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: photo_exposure p_photo_exposure_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_photo_exposure_project ON public.photo_exposure USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12415,6 +12748,13 @@ CREATE POLICY p_render_members_project ON public.render_members USING ((( SELECT
 --
 
 CREATE POLICY p_renders_project ON public.renders USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: smart_album_overrides p_smart_album_overrides_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_smart_album_overrides_project ON public.smart_album_overrides USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12568,6 +12908,12 @@ CREATE POLICY p_vlm_usage_hourly_project ON public.vlm_usage_hourly USING ((( SE
 ALTER TABLE public.partition_clusters ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: person_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.person_details ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: photo_capture; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -12590,6 +12936,12 @@ ALTER TABLE public.photo_derivatives ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.photo_exclusions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: photo_exposure; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.photo_exposure ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: photo_files; Type: ROW SECURITY; Schema: public; Owner: -
@@ -12710,6 +13062,12 @@ ALTER TABLE public.render_members ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.renders ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: smart_album_overrides; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.smart_album_overrides ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: smart_albums; Type: ROW SECURITY; Schema: public; Owner: -

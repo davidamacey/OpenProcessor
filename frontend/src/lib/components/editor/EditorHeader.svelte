@@ -33,7 +33,7 @@
 >
   <a
     href={resolve(backHref)}
-    class="inline-flex min-h-6 items-center gap-1 text-body text-info-text hover:underline"
+    class="inline-flex min-h-6 touch:min-h-11 items-center gap-1 text-body text-info-text hover:underline"
     data-testid="editor-back"
   >
     <Icon name="chevron-left" size={14} />Workspace

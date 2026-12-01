@@ -33,11 +33,13 @@ from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
+from src.domain.query_sentence_text import shipped_languages
 from src.domain.storage_tree import BUCKET_REFUSAL, TOKENS
 from src.schemas.curation.library_create import (
     DEFAULT_TREE_TEMPLATE,
     LibrarySettings,
     LibrarySettingsPatch,
+    SearchTranslation,
     VlmTitles,
 )
 from src.schemas.curation.library_organise import PlaceRef
@@ -56,6 +58,8 @@ if TYPE_CHECKING:
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
+DEFAULT_SEARCH_LANGUAGES = ('es', 'fr', 'de', 'pt', 'zh')
+"""The languages a library's search understands besides English until the person changes them."""
 QUARANTINE_DAYS = (1, 365)
 HEALTH_CHECK_MINUTES = (5, 600)
 HEALTH_CHECK_SHARE = (0.001, 1.0)
@@ -74,6 +78,8 @@ class LibraryValues:
     memories_enabled: bool = True
     vlm_titles: str = 'off'
     questions: str = 'off'
+    search_languages: tuple[str, ...] = DEFAULT_SEARCH_LANGUAGES
+    search_translation: str = 'local'
     calendar_store_descriptions: bool = False
     hide_low_quality: bool = False
     body_link: bool = False
@@ -99,13 +105,21 @@ def language_options() -> list[str]:
     return list(TITLE_LANGUAGES)
 
 
+def search_language_options() -> list[str]:
+    """The languages search can understand besides English: those with a sentence words file."""
+    return list(shipped_languages())
+
+
 def time_zone_options() -> list[str]:
     return list(zone_names())
 
 
 def values_of(stored: Mapping[str, Any], revision: int = 0) -> LibraryValues:
     """The settings of a stored ``library`` object: its known keys over the defaults."""
-    return LibraryValues(**{k: v for k, v in stored.items() if k in _KEYS}, revision=revision)
+    known = {k: v for k, v in stored.items() if k in _KEYS}
+    if 'search_languages' in known:
+        known['search_languages'] = tuple(known['search_languages'])
+    return LibraryValues(**known, revision=revision)
 
 
 def _invalid(message: str, valid: list[str] | None = None) -> Exception:
@@ -132,6 +146,19 @@ def _checked_template(value: str) -> None:
         )
 
 
+def _checked_search(name: str, value: Any) -> None:
+    if name == 'search_languages':
+        options = search_language_options()
+        if len(set(value)) != len(value) or not set(value) <= set(options):
+            raise _invalid(
+                f'search_languages: only the codes {", ".join(options)}, each once', options
+            )
+    elif value not in get_args(SearchTranslation):
+        raise _invalid(
+            f'search_translation: {value!r} is not a choice', list(get_args(SearchTranslation))
+        )
+
+
 def _checked(name: str, value: Any) -> Any:
     if value is None:
         if name not in _NULLABLE:
@@ -141,6 +168,8 @@ def _checked(name: str, value: Any) -> Any:
         raise _invalid(f'language: {value!r} is not shipped', language_options())
     if name == 'vlm_titles' and value not in get_args(VlmTitles):
         raise _invalid(f'vlm_titles: {value!r} is not a choice', list(get_args(VlmTitles)))
+    if name in ('search_languages', 'search_translation'):
+        _checked_search(name, value)
     if name == 'time_zone' and value not in zone_names():
         raise _invalid(f'time_zone: {value!r} is not a zone name this build knows')
     if name == 'quarantine_days':
@@ -237,6 +266,15 @@ async def labeler_on_this_host(labeler: VlmLabeler) -> bool:
         return False
 
 
+async def active_labeler_here() -> tuple[VlmLabeler | None, bool]:
+    """The project's active labeler, and whether it runs on this host (never for ``None``). The
+    locality is computed fresh, not from the listing cache."""
+    labeler = await active_labeler()
+    if labeler is None:
+        return None, False
+    return labeler, await labeler_on_this_host(labeler)
+
+
 async def lookup_available() -> bool:
     """Whether "What is this?" may be offered: the bound project's active vision endpoint runs on this
     host. False when no project is bound or no endpoint is active."""
@@ -259,6 +297,9 @@ async def _wire(
         memories_enabled=values.memories_enabled,
         vlm_titles=values.vlm_titles,
         questions=values.questions,
+        search_languages=list(values.search_languages),
+        search_language_options=search_language_options(),
+        search_translation=values.search_translation,
         lookup_available=lookup_available,
         calendar_store_descriptions=values.calendar_store_descriptions,
         hide_low_quality=values.hide_low_quality,

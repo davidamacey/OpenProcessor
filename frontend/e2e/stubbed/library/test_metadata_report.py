@@ -236,3 +236,15 @@ def test_the_report_has_no_axe_violations(stub, page, app_url, width, kind):
         for v in result['violations']
     ]
     assert found == [], json.dumps(found, indent=2)
+
+
+@pytest.mark.parametrize('viewport', [{'width': 360, 'height': 900}, {'width': 768, 'height': 900}])
+def test_the_camera_table_stacks_on_a_phone_and_a_tablet(stub, page, app_url, viewport):
+    serve_report(stub)
+    _open(page, app_url, viewport)
+    _ready(page)
+    table = page.get_by_role('table', name='Cameras in the library')
+    assert table.evaluate('el => getComputedStyle(el).display') == 'block'
+    cell = table.locator('tbody tr').first.locator('td').nth(6)
+    assert cell.get_attribute('data-label') == 'Where the time came from (photos)'
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')

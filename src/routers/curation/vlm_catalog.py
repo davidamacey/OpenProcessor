@@ -61,7 +61,7 @@ async def _local_status() -> VlmLocalStatus:
 def _entry_wire(entry: CatalogEntry, local: VlmLocalStatus) -> VlmCatalogEntry:
     return VlmCatalogEntry(
         id=entry.id,
-        choice=VlmChoice(id=entry.id, label=entry.hf_repo),
+        choice=VlmChoice(id=entry.id, label=entry.display_name),
         hf_repo=entry.hf_repo,
         family=entry.family,
         license=entry.license,
