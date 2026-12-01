@@ -67,6 +67,28 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'photo_locked': 'A photo in the locked folder cannot be changed. Move it out of the folder first.',
 }
 
+LOGIN_ERROR_CODES: Final[tuple[str, ...]] = (
+    'oidc_failed',
+    'oidc_account_not_linked',
+    'oidc_not_configured',
+    'passkey_required',
+    'user_not_active',
+    'too_many_attempts',
+)
+"""The codes a provider round trip can send back to ``/login?error=<code>``."""
+
+LOGIN_MESSAGES: Final[dict[str, str]] = {c: ACCOUNT_REFUSALS[c] for c in LOGIN_ERROR_CODES}
+"""The sentence of each of those codes, served in ``AuthStatus.messages``."""
+
+PASSWORD_HINT: Final[str] = (  # nosec B105
+    f'Use at least {PASSWORD_MIN_LENGTH} characters. A phrase of several words is easy to '
+    'remember and hard to guess.'
+)
+
+API_KEY_SHOWN_ONCE: Final[str] = (
+    'Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one.'
+)
+
 PIN_WORDS: Final[dict[str, str]] = {
     'format': f'A PIN is {PIN_LENGTH} digits.',
     'locked': (

@@ -31,6 +31,7 @@ from src.domain.access import (
     SessionState,
     SignInMethod,
 )
+from src.domain.account_words import API_KEY_SHOWN_ONCE, LOGIN_MESSAGES, PASSWORD_HINT
 from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
@@ -137,6 +138,7 @@ class AuthMethodOffer(LibraryResponse):
         reason_code='passkey_unavailable',
         reason='Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.',
         button_text=None,
+        failure_message='The passkey was not accepted. Try again, or use another way to sign in.',
     )
 
     method: SignInMethod
@@ -146,6 +148,13 @@ class AuthMethodOffer(LibraryResponse):
     reason: str | None = Field(default=None, description=_REASON)
     button_text: str | None = Field(
         default=None, description='The provider button text of single sign-on; else null.'
+    )
+    failure_message: str | None = Field(
+        default=None,
+        description=(
+            'The words to show when the browser step of this method ends without an answer '
+            '(a passkey prompt dismissed, a provider page closed); null for a password.'
+        ),
     )
 
 
@@ -163,6 +172,7 @@ class AuthStatus(LibraryResponse):
                 'reason_code': None,
                 'reason': None,
                 'button_text': None,
+                'failure_message': None,
             },
             {
                 'method': 'passkey',
@@ -171,11 +181,15 @@ class AuthStatus(LibraryResponse):
                 'reason_code': None,
                 'reason': None,
                 'button_text': None,
+                'failure_message': None,
             },
         ],
         password_min_length=15,
         password_max_length=256,
         secure_context=True,
+        messages={
+            'oidc_failed': 'Single sign-on did not complete. Try again, or use another way to sign in.'
+        },
     )
 
     setup_required: bool = Field(description='The install owner has not been set up yet.')
@@ -187,6 +201,13 @@ class AuthStatus(LibraryResponse):
     password_max_length: int
     secure_context: bool = Field(
         description='False when this request did not arrive over HTTPS or on localhost.'
+    )
+    messages: dict[str, str] = Field(
+        default_factory=lambda: dict(LOGIN_MESSAGES),
+        description=(
+            'The sentence of each code that `/login?error=<code>` can carry back from a '
+            'provider round trip, keyed by the code.'
+        ),
     )
 
 
@@ -245,6 +266,17 @@ class SessionInfo(LibraryResponse):
         idle_expires_at='2026-12-15T09:30:00Z',
         reauth_until=None,
         elevated_until=None,
+        reauth_methods=[
+            {
+                'method': 'password',
+                'label': 'Password',
+                'offered': True,
+                'reason_code': None,
+                'reason': None,
+                'button_text': None,
+                'failure_message': None,
+            }
+        ],
     )
 
     user: UserSelf
@@ -259,6 +291,10 @@ class SessionInfo(LibraryResponse):
     )
     elevated_until: str | None = Field(
         description='The locked folder is open until then; null when it is not.'
+    )
+    reauth_methods: list[AuthMethodOffer] = Field(
+        default_factory=list,
+        description='The ways this person can confirm who they are again, for the step-up dialog.',
     )
 
 
@@ -338,6 +374,7 @@ class SetupInfo(LibraryResponse):
         password_min_length=15,
         password_max_length=256,
         require_passkey=False,
+        password_hint=PASSWORD_HINT,
     )
 
     display_name: str
@@ -348,6 +385,9 @@ class SetupInfo(LibraryResponse):
     password_min_length: int
     password_max_length: int
     require_passkey: bool = Field(description='This person must set up a passkey, not a password.')
+    password_hint: str = Field(
+        default=PASSWORD_HINT, description='One line of help under the new-password field.'
+    )
 
 
 class SetupPasswordRequest(LibraryWire):
@@ -448,6 +488,7 @@ class AccountView(LibraryResponse):
         created_at=NOW,
         last_sign_in_at=NOW,
         password_changed_at=None,
+        password_hint=PASSWORD_HINT,
     )
 
     user: UserSelf
@@ -460,6 +501,9 @@ class AccountView(LibraryResponse):
     created_at: str
     last_sign_in_at: str | None
     password_changed_at: str | None
+    password_hint: str = Field(
+        default=PASSWORD_HINT, description='One line of help under the new-password field.'
+    )
 
 
 class AccountPatch(LibraryWire):
@@ -571,22 +615,32 @@ class ApiKeyView(LibraryResponse):
 class ApiKeyCreated(LibraryResponse):
     """The one answer that carries the secret of a key; it is never served again."""
 
-    model_config = examples({'key': sample(ApiKeyView), 'secret': EXAMPLE_KEY})
+    model_config = examples(
+        {'key': sample(ApiKeyView), 'secret': EXAMPLE_KEY, 'warning': API_KEY_SHOWN_ONCE}
+    )
 
     key: ApiKeyView
     secret: str = Field(description='`op_<prefix>_<secret>`; shown once.')
+    warning: str = Field(
+        default=API_KEY_SHOWN_ONCE, description='The words that say the secret is shown once.'
+    )
 
 
 class ApiKeyPage(LibraryResponse):
     model_config = example(
         keys=[sample(ApiKeyView)],
         scope_options=[sample(ScopeOption)],
+        library_options=[{'value': PROJECT_ID, 'label': 'Holiday'}],
         next_cursor=None,
     )
 
     keys: list[ApiKeyView]
     scope_options: list[ScopeOption] = Field(
         description='The scopes this person may give a key (an admin scope only for an admin).'
+    )
+    library_options: list[LabelledChoice] = Field(
+        default_factory=list,
+        description='The libraries this person owns (`value` is the wire id), for the optional limit.',
     )
     next_cursor: str | None
 
