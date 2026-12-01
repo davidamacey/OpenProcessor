@@ -62,6 +62,9 @@ class PhotoAct:
     plan: Plan
     moves_lock: bool = False
     """The act moves photos into or out of the locked folder: the only kind that may name a locked photo."""
+    locked: query.LockedMode = 'with'
+    """Which locked photos its selection reaches (:data:`~src.services.library.query.LockedMode`): ``with`` so
+    an act on a locked photo is refused by name, ``list`` for a move out, which reads the folder."""
 
 
 @dataclass
@@ -133,7 +136,9 @@ def lock_act(*, value: bool) -> PhotoAct:
             return {}
         return {'locked': builders.locked_set(key, value=value, op_id=op_id)}
 
-    return PhotoAct(LOCKED_MOVE, {'locked': value}, plan, moves_lock=True)
+    return PhotoAct(
+        LOCKED_MOVE, {'locked': value}, plan, moves_lock=True, locked='with' if value else 'list'
+    )
 
 
 def refuse_locked(act: PhotoAct, marks: Mapping[int, PhotoMarks]) -> None:
@@ -182,11 +187,12 @@ async def first_chunk(
     *,
     watermark: int | None,
     after: str | None,
+    locked: query.LockedMode = 'out',
 ) -> query.SelectionChunk:
     """The next chunk of the selection after ``after``; the walk is not held open between chunks."""
     scope = await selection_scope(session, project, selection)
     async for chunk in query.resolve_selection(
-        session, scope, selection, watermark=watermark, after=after
+        session, scope, selection, watermark=watermark, after=after, locked=locked
     ):
         return chunk
     return query.SelectionChunk((), None)
@@ -218,7 +224,9 @@ async def dry_run(
     tally = Tally()
     after: str | None = None
     while True:
-        chunk = await first_chunk(session, project, selection, watermark=None, after=after)
+        chunk = await first_chunk(
+            session, project, selection, watermark=None, after=after, locked=act.locked
+        )
         marks = await photo_marks(session, project, chunk.photo_keys)
         refuse_locked(act, marks)
         tally.add({k: act.plan(marks.get(k, PhotoMarks()), k, None) for k in chunk.photo_keys})
@@ -328,11 +336,15 @@ async def run_photo_act(
         if dry:
             return await dry_run(session, project, act, selection)
         scope = await selection_scope(session, project, selection)
-        total = await query.count_selection(session, scope, selection, cap=INLINE_MAX_PHOTOS)
+        total = await query.count_selection(
+            session, scope, selection, cap=INLINE_MAX_PHOTOS, locked=act.locked
+        )
         if not total.capped:
             keys = [
                 k
-                async for chunk in query.resolve_selection(session, scope, selection)
+                async for chunk in query.resolve_selection(
+                    session, scope, selection, locked=act.locked
+                )
                 for k in chunk.photo_keys
             ]
             try:
@@ -341,7 +353,7 @@ async def run_photo_act(
                 return LibraryOpResponse(
                     dry_run=False, n_photos=0, changes={}, op_id=None, job_id=None
                 )
-        selected = (await query.count_selection(session, scope, selection)).n
+        selected = (await query.count_selection(session, scope, selection, locked=act.locked)).n
         watermark = await query.selection_watermark(session, project)
     return await _start_bulk(project, act, selection, selected=selected, watermark=watermark)
 
@@ -375,7 +387,12 @@ async def continue_bulk_op(
     while not cancelled():
         async with async_session_factory()() as session, project_tx(session, project):
             chunk = await first_chunk(
-                session, project, selection, watermark=params['watermark'], after=after
+                session,
+                project,
+                selection,
+                watermark=params['watermark'],
+                after=after,
+                locked=act.locked,
             )
         async with async_session_factory()() as session, project_tx(session, project):
             tally = await write_photo_chunk(session, project, act, list(chunk.photo_keys), op_id)

@@ -1651,6 +1651,12 @@ export interface LockedPage {
   elevated_until: string | null;
 }
 
+export interface LockedQuery {
+  cursor: string | null;
+  limit: number;
+  q: string | null;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;

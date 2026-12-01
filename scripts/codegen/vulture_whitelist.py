@@ -315,6 +315,3 @@ _.oidc_enabled  # src/config/accounts.py: single sign-on switch: first caller la
 _.require_admin  # src/core/auth.py: dependency of admin routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.require_scope  # src/core/auth.py: dependency of scoped routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name
-_.locked_move_sentence  # src/domain/account_words.py: the folder's move service; first caller is step 3 of lane L-LK (chapter 13); entry removed there
-_.require_open  # src/services/accounts/locked_access.py: the folder's routes; first caller is step 3 of lane L-LK (chapter 13); entry removed there
-_.has_pin  # src/services/accounts/pin.py: the folder's move-in route; first caller is step 3 of lane L-LK (chapter 13); entry removed there

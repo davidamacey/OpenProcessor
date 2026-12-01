@@ -14918,6 +14918,55 @@
         "title": "LockedPage",
         "type": "object"
       },
+      "LockedQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/locked/photos``: the page query and the words searched inside the folder.",
+        "examples": [
+          {
+            "cursor": null,
+            "limit": 100,
+            "q": "beach"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Words searched inside the folder only; global search never returns these photos.",
+            "title": "Q"
+          }
+        },
+        "title": "LockedQuery",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "description": "``POST /auth/login``.",
