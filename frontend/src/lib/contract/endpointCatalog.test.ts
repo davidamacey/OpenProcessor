@@ -94,6 +94,7 @@ const SCANNED_FILES = [
   'lib/api_libraryEncoder.ts',
   'lib/api_libraryCalendar.ts',
   'lib/api_libraryMemories.ts',
+  'lib/api_libraryPrints.ts',
   'lib/api_libraryStacks.ts',
   'lib/api_libraryRanking.ts',
   'lib/api_libraryToday.ts',
@@ -641,6 +642,13 @@ const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = 
   { route: 'GET /library/photos/*/lookup/*', lane: 'L-J2', chapter: 10 },
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
+  { route: 'GET /library/prints/profiles', lane: 'L-PD', chapter: 12 },
+  { route: 'GET /library/prints/templates', lane: 'L-PD', chapter: 12 },
+  { route: 'GET /library/prints', lane: 'L-PD', chapter: 12 },
+  { route: 'POST /library/prints', lane: 'L-PD', chapter: 12 },
+  { route: 'GET /library/prints/*', lane: 'L-PD', chapter: 12 },
+  { route: 'PUT /library/prints/*', lane: 'L-PD', chapter: 12 },
+  { route: 'GET /library/prints/*/candidates', lane: 'L-PD', chapter: 12 },
 ];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();

@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * Choose photos to add to a memory or an album: the candidates the server lists (paged by its
-   * cursor), each with the served mark that says why it is not in yet (a utility photo, one the
-   * person took out). Choosing is the person's; the caller's `add` posts the ids and throws the
-   * served refusal, which the dialog shows.
+   * Choose photos to add to a memory or an album, or one photo to put in place of another (a
+   * page's photo in a book): the candidates the server lists (paged by its cursor), each with
+   * the served mark that says why it is not in yet (a utility photo, one the person took out) or
+   * what it would print like. Choosing is the person's; the caller's `add` posts the ids and
+   * throws the served refusal, which the dialog shows. `single` offers one choice at a time.
    */
   import { onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -12,14 +13,30 @@
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { MemoryCandidate } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
   import { plural } from '$lib/format/plural';
 
+  /** What the dialog needs of a candidate; the memory, album and print candidates all carry it. */
+  export interface PickCandidate {
+    image_id: string;
+    alt: string;
+    thumbnail_url: string;
+    /** The served words shown on the photo; null shows nothing. */
+    mark: string | null;
+    /** The tone of the mark; a warning when left out. */
+    markTone?: 'neutral' | 'success' | 'warn' | 'danger';
+  }
+
   interface Props {
     /** The dialog's accessible name: "Add photos to this memory". */
     label: string;
+    /** The heading, "Add photos" when left out. */
+    heading?: string;
+    /** The submit button's words in `single` mode ("Use this photo"). */
+    submitLabel?: string;
+    /** One choice at a time: radio buttons, and `add` gets that one id. */
+    single?: boolean;
     /** One line under the heading. */
     lead: string;
     /** What it says when nothing is left to add. */
@@ -28,22 +45,33 @@
     read: (
       cursor: string | null,
       signal: AbortSignal,
-    ) => Promise<{ photos: MemoryCandidate[]; next_cursor: string | null }>;
+    ) => Promise<{ photos: PickCandidate[]; next_cursor: string | null }>;
     /** Adds the chosen photos; throws when the server refuses. */
     add: (imageIds: string[]) => Promise<void>;
     onclose: () => void;
   }
-  let { label, lead, empty, read, add: addPhotos, onclose }: Props = $props();
+  let {
+    label,
+    heading = 'Add photos',
+    submitLabel = 'Use this photo',
+    single = false,
+    lead,
+    empty,
+    read,
+    add: addPhotos,
+    onclose,
+  }: Props = $props();
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
-  let candidates = $state.raw<MemoryCandidate[]>([]);
+  let candidates = $state.raw<PickCandidate[]>([]);
   let cursor = $state<string | null>(null);
   let loadingMore = $state(false);
   let adding = $state(false);
   let addError = $state<string | null>(null);
   const chosen = new SvelteSet<string>();
   let ctrl = new AbortController();
+  const radioName = $props.id();
 
   async function load(more = false): Promise<void> {
     ctrl.abort();
@@ -80,7 +108,10 @@
   }
 
   function toggle(id: string): void {
-    if (chosen.has(id)) chosen.delete(id);
+    if (single) {
+      chosen.clear();
+      chosen.add(id);
+    } else if (chosen.has(id)) chosen.delete(id);
     else chosen.add(id);
   }
 
@@ -94,7 +125,7 @@
   data-testid="add-photos-dialog"
   panelClass="max-h-full w-full max-w-3xl overflow-y-auto rounded-modal border border-line bg-surface-3 p-5 shadow-e3"
 >
-  <h2 class="mb-1 text-title font-semibold text-fg-1">Add photos</h2>
+  <h2 class="mb-1 text-title font-semibold text-fg-1">{heading}</h2>
   <p class="mb-3 text-meta text-fg-2">
     {lead}
   </p>
@@ -122,11 +153,12 @@
               class="aspect-square w-full bg-surface-2 object-cover"
             />
             <input
-              type="checkbox"
+              type={single ? 'radio' : 'checkbox'}
+              name={single ? radioName : undefined}
               class="absolute right-1 top-1 size-5"
               checked={chosen.has(c.image_id)}
               onchange={() => toggle(c.image_id)}
-              aria-label="Add {c.alt}"
+              aria-label="{single ? 'Use' : 'Add'} {c.alt}"
               data-testid="add-photo-check"
               data-image-id={c.image_id}
             />
@@ -136,7 +168,7 @@
               class="pointer-events-none absolute bottom-1 left-1 rounded-chip bg-surface-1"
               data-testid="add-photo-mark"
             >
-              <Chip tone="warn">{c.mark}</Chip>
+              <Chip tone={c.markTone ?? 'warn'}>{c.mark}</Chip>
             </span>
           {/if}
         </li>
@@ -171,14 +203,22 @@
     <Button
       class="touch:min-h-11"
       variant="primary"
-      icon="plus"
+      icon={single ? 'check' : 'plus'}
       loading={adding}
       disabled={chosen.size === 0}
-      title={chosen.size === 0 ? 'Choose photos first' : undefined}
+      title={chosen.size === 0
+        ? single
+          ? 'Choose a photo first'
+          : 'Choose photos first'
+        : undefined}
       onclick={() => void add()}
       data-testid="add-photos-submit"
     >
-      {chosen.size === 0 ? 'Add photos' : `Add ${plural(chosen.size, 'photo')}`}
+      {single
+        ? submitLabel
+        : chosen.size === 0
+          ? 'Add photos'
+          : `Add ${plural(chosen.size, 'photo')}`}
     </Button>
   </div>
 </Modal>

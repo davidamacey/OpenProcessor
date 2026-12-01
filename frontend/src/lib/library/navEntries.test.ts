@@ -41,6 +41,7 @@ describe('the library sidebar entries', () => {
       'events',
       'memories',
       'music',
+      'prints',
       'library-settings',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
@@ -90,6 +91,18 @@ describe('the library sidebar entries', () => {
     expect(NAV_ENTRIES.find((e) => e.id === 'music')?.group).toBe('create');
     expect(entryOf('/library/memories/m1')?.id).toBe('memories');
     expect(entryOf('/library/music')?.id).toBe('music');
+  });
+
+  it('lists Prints and books under Create, and a document page belongs to it', () => {
+    const entry = NAV_ENTRIES.find((e) => e.id === 'prints');
+    expect(entry).toMatchObject({
+      label: 'Prints and books',
+      path: '/library/prints',
+      group: 'create',
+    });
+    expect(entryOf('/library/prints')?.id).toBe('prints');
+    expect(entryOf('/library/prints/p1')?.id).toBe('prints');
+    expect(entryOf('/library/calendars')?.id).toBe('calendars');
   });
 
   it('marks the entry whose path is the longest prefix of the page', () => {
