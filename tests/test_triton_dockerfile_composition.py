@@ -176,3 +176,16 @@ def test_nothing_names_the_removed_triton_side_folders(rel: str) -> None:
     text = (ROOT / rel).read_text(encoding='utf-8')
     for path in _GONE:
         assert path not in text, f'{rel} still names {path}'
+
+
+@pytest.mark.parametrize(
+    'rel',
+    [
+        'export/export_mobileclip_image_encoder.py',
+        'export/export_mobileclip_text_encoder.py',
+        'export/export_paddleocr_det.py',
+    ],
+)
+def test_no_export_script_sends_a_person_to_trtexec_in_the_triton_container(rel: str) -> None:
+    # The composed image has no trtexec; engines are built in the export image.
+    assert 'triton-server trtexec' not in (ROOT / rel).read_text(encoding='utf-8')
