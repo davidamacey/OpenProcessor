@@ -7,15 +7,86 @@ import re
 from pathlib import Path
 from typing import Any
 
-from scripts.bench import library_eval_video as ev
+from scripts.bench import _video_eval_ctx as ve_ctx, _video_set_v_input as vin
 
 
-# set V's manifest
+# set V's manifest, as DV14 writes it
+
+FACTS = {
+    'h264_1080p': {'video_codec': 'h264', 'width': 1920, 'height': 1080, 'pix_fmt': 'yuv420p'},
+    'hevc_4k_10bit': {
+        'video_codec': 'hevc',
+        'width': 3840,
+        'height': 2160,
+        'pix_fmt': 'yuv420p10le',
+    },
+    'hevc_hdr10': {'video_codec': 'hevc', 'width': 3840, 'height': 2160, 'transfer': 'smpte2084'},
+    'hevc_hlg': {'video_codec': 'hevc', 'width': 3840, 'height': 2160, 'transfer': 'arib-std-b67'},
+    'av1': {'video_codec': 'av1', 'width': 1920, 'height': 1080},
+    'prores': {'video_codec': 'prores', 'width': 1920, 'height': 1080},
+}
+DV_KIND = {
+    'clip': 'source',
+    'crafted_bad': 'video_crafted',
+    'motion_good': 'motion',
+    'motion_crafted': 'motion_crafted',
+    'live_still': 'live_still',
+    'live_collision': 'live_still',
+}
+
+
+def dv_entry(entry_id: str, path: str, kind: str, **extra: Any) -> dict[str, Any]:
+    """A complete entry of DV14's manifest (every key ``validate_manifest`` requires)."""
+    return {
+        'id': entry_id,
+        'path': path,
+        'kind': kind,
+        'source_id': 'commons',
+        'source_url': 'https://commons.wikimedia.org/wiki/File:x',
+        'licence': 'CC0-1.0',
+        'licence_basis': 'api',
+        'author': 'someone',
+        'sha256': 'a' * 64,
+        'size': 1,
+        'truth_ok': True,
+        'facts': {},
+    } | extra
+
+
+def _dv_entries(e: dict[str, Any]) -> list[dict[str, Any]]:
+    """A kit-style row (``file_entry``) as the entries DV14's manifest holds for it."""
+    facts = FACTS[e['codec_class']] | {'duration_s': e['duration_s'], 'fps': e.get('fps', 30.0)}
+    extra: dict[str, Any] = {}
+    out: list[dict[str, Any]] = []
+    if e.get('refusal_code'):
+        extra['expected_refusal'] = e['refusal_code']
+    if e['kind'] in {'live_still', 'live_collision'}:
+        group = {'live_group': e['id']}
+        out.append(
+            dv_entry(
+                f'{e["id"]}_clip',
+                e.get('live_clip', f'{e["id"]}.mov'),
+                'live_clip',
+                facts=facts,
+                **group,
+            )
+        )
+        extra |= group | {'stem_collision': e['kind'] == 'live_collision'}
+    if e['kind'] == 'clip':
+        extra['facts'] = facts
+    for source, cues in e.get('caption_truth', []):
+        extra['caption_track'] = source if source == 'embedded' else 'srt'
+        extra['captions'] = [{'start_s': s, 'end_s': f, 'text': x} for s, f, x in cues]
+    extra |= {k: e[k] for k in ('source_id', 'truth_ok', 'text_spans') if k in e}
+    out.append(dv_entry(e['id'], e['file'], DV_KIND[e['kind']], **extra))
+    return out
 
 
 def manifest(tmp_path: Path, files: list[dict[str, Any]]) -> Path:
+    """Write DV14's manifest of kit-style rows; a row without ``codec_class`` is written as it is."""
+    entries = [d for e in files for d in (_dv_entries(e) if 'codec_class' in e else [e])]
     path = tmp_path / 'video_set_v.json'
-    path.write_text(json.dumps({'root': str(tmp_path), 'files': files}))
+    path.write_text(json.dumps({'schema': 1, 'set': 'video_set_v', 'tools': {}, 'files': entries}))
     return path
 
 
@@ -92,7 +163,7 @@ def detail(name: str, **kw: Any) -> dict[str, Any]:
     return {
         'file_name': name,
         'poster_url': '/p',
-        'analysis': {'state': 'done', 'code': None, 'poster_t_s': 1.0},
+        'analysis': {'state': 'done', 'refusal': None, 'poster_t_s': 1.0},
     } | kw
 
 
@@ -105,12 +176,61 @@ def library(tiles: list[dict[str, Any]], names: dict[str, str]) -> dict[str, Any
     return gets
 
 
-def make_ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ev.Ctx:
-    return ev.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
+JUDGED_VIDEOS = (
+    'a',
+    'b',
+    'v0',
+)  # the clips truth rows name; each is a judged original of the default set
+
+
+def make_ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ve_ctx.Ctx:
+    if set_v is None:
+        set_v = vin.load_set_v(manifest(tmp_path, [file_entry(v) for v in JUDGED_VIDEOS]))
+    return ve_ctx.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
+
+
+def _subject(video: str) -> str:
+    return Path(video).stem
 
 
 def write_truth(tmp_path: Path, name: str, rows: list[dict[str, Any]]) -> Path:
-    (tmp_path / f'{name}.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+    """DV14's truth folder for kit-style rows of one kind: ``<clip>.json`` per video (frames, text and
+    people spans) or ``moment_truth.json``. A clip's id is its file stem."""
+    if name == 'moments':
+        queries = [
+            {
+                'query_id': r['query_id'],
+                'text': r['query'],
+                'labels': [],
+                'spans': [
+                    {'subject': _subject(s['video']), **{k: s[k] for k in ('start_s', 'end_s')}}
+                    for s in r['spans']
+                ],
+            }
+            for r in rows
+        ]
+        (tmp_path / 'moment_truth.json').write_text(json.dumps({'schema': 1, 'queries': queries}))
+        return tmp_path
+    for subject in dict.fromkeys(_subject(r['video']) for r in rows):
+        mine = [r for r in rows if _subject(r['video']) == subject]
+        doc = {
+            'schema': 1, 'subject': subject, 'interval_s': 2.0, 'open_frames': 0, 'label_spans': [],
+            'people_spans': [], 'text_spans': [], 'same_person_pairs': [], 'frames': [],
+        }  # fmt: skip
+        if name == 'frames':
+            doc['frames'] = [
+                {'t_s': r['t_s'], 'status': 'confirmed', 'labels': [], 'people': [], 'text': []}
+                for r in mine
+            ]
+        key = {'text': 'text_spans', 'people': 'people_spans'}.get(name)
+        if key:
+            field = 'string' if name == 'text' else 'label'
+            doc[key] = [
+                {'value': r[field], 'start_s': r['start_s'], 'end_s': r['end_s']}
+                | ({'stills': r['stills']} if 'stills' in r else {})
+                for r in mine
+            ]
+        (tmp_path / f'{subject}.json').write_text(json.dumps(doc))
     return tmp_path
 
 
