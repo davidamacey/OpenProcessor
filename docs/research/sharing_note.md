@@ -28,7 +28,7 @@ Each line is a fact found by reading or probing that a card does not yet say. Th
 | 8 | `frontend/nginx.conf` sends `X-Forwarded-Proto $scheme`; the `$forwarded_proto` map at its top is declared and never used, so behind a TLS-terminating proxy the API sees `http`. No chapter 15 code may decide "is this https" from the request: links and cookies follow OP\_PUBLIC\_URL | 7 | L-SL, L-EM, L-EX |
 | 9 | Chapter 15's own `anyio.CapacityLimiter(4)` for link-password hashing (INTERFACE section 7 step 4) doubles the memory bound chapter 13 sets for the same 64 MiB hash (`CapacityLimiter(2)` per process, RN13 finding 7: 30 workers x 2 x 64 MiB = 3.75 GiB; with 4 more, 11.25 GiB). One hasher means one limiter: link passwords should call chapter 13's `hash_limiter` and answer its 503 | 1 | L-SL (card change) |
 | 10 | RFC 8058 needs an `https` unsubscribe address and a DKIM signature covering both headers: the two headers are written only when OP\_PUBLIC\_URL is `https`, and the signature is the mail provider's (the sender address must be the account's own address) | 6 | L-EM |
-| 11 | Immich's 2026 advisories give 14 shared-link and partner mistakes; eight are answered only if a named test exists (section 8 lists the test each needs) | 8 | every route lane, EK15 |
+| 11 | Seventeen items of Immich's advisories and v3.4.0 notes were read against our design; none exposes it by construction, but two card gaps appear: zip entry names under the `keep` choice need one base-name function, and the slug pattern must be matched with `fullmatch` (Python's `$` accepts a trailing newline). Every row names the test that answers it | 8 | L-SL, L-AL, EK15 |
 
 ---
 
@@ -567,3 +567,82 @@ limiter's key, read from Valkey) must be the real one in (a) and (b); the forged
 a uvicorn trust list that names the front only (not `*`). Chapter 15 keys every limit on chapter 13's `client_address(request)` and
 reads no forwarding header itself. Tests chapter 15 owns: the limiter tests pass an address through that function; EK15's
 live row repeats the spike's three cases against the link routes.
+
+---
+
+# 8. Security lessons from Immich's shared-link service
+
+Pages read (2026-12-01): Immich [release v3.4.0](https://github.com/immich-app/immich/releases/tag/v3.4.0) (10 November 2026;
+the latest release on the day is v3.4.2, 18 November) and the published repository security advisories
+(`gh api repos/immich-app/immich/security-advisories`, 36 published advisories from July 2025 to November 2026; the ids below are theirs). Each row
+says whether our design is exposed, where it is answered and which test proves it. "Ours" refers to `INTERFACE.md` sections
+(chapter 15) and facts C13-n.
+
+| # | Immich (advisory; fixed in) | What went wrong | Exposed? Where answered, and the test |
+|---|---|---|---|
+| 1 | GHSA-78x4-6x83-jx75 (2.6.0 line) | the link password travelled in the query string of a GET and came back in the response | No: the key is in the address fragment and then a POST body, the password is a POST body (fact 12 of part A). Test (L-SL, offline): a walk of the generated contract finds no query parameter named key, password, token or slug on any link-prefix route |
+| 2 | GHSA-gjj9-fvfp-jw63 (3.4.0); release note "apply shared link metadata visibility in asset mapper" | the "show metadata" flag was honoured by one route and not by a metadata search route: EXIF, GPS, file name and disk path leaked | No search or map inside a share (section 16 of the interface); one serializer per details choice in L-SV (section 6). Test: an allow-list of fields per choice on the detail answer; EK15's ExifTool row on the `strip` and `drop` zips and on the pictures (renditions carry no metadata, fact 5) |
+| 3 | GHSA-9g87-8gwq-4xqp (3.4.0) | a share-key upload ran as the link's owner, so every "owner is not the caller" check was always false | The link principal has no user and the link actor binds with a null user key (section 4). Test (database, pending wave): under the link actor the user setting is null; L-GU: an upload through a link adds nothing to any library but the album's, whatever ids the body names |
+| 4 | GHSA-hvq7-hq9r-8gjr (3.0.0) | a share key passed the owner-level "may share assets" check, so a visitor could add the owner's assets | The link routes can only read, upload to the link's album, zip, post a password and set a guest name; every share read runs in a read-only transaction (section 5). Test: the authorisation matrix of section 12 calls every write route as a link visitor |
+| 5 | GHSA-g4w3-c888-cr93 (3.2.0) | a link could be created naming another user's asset ids | The selection of a `photos` link is read through the owner's bound library (row security) and `where_shared` in one statement; an id that is not eligible gets the same 422 as one that does not exist (no existence oracle). Test: ids of another library, of a hidden photo and of a missing one answer identically |
+| 6 | GHSA-xm8q-2hq2-gpxg (3.4.0) | a no-upload link's "duplicate check" call said whether the owner has a file, including trashed and locked ones | Upload is refused unless the link allows it; the answer to an upload must not depend on the rest of the library. Test (L-GU): the same bytes uploaded through a link answer identically when the owner has them (visible, trashed, locked) and when not, and the duplicate rule looks only inside the album's own contributions |
+| 7 | GHSA-rq4j-mp2m-85qp (3.4.0); release note "only serve edited assets to shared links in archive downloads" | the archive route took a client flag that chose the original over the edited file | No client parameter picks a variant; the zip follows the link's details choice and is checked again at download (section 7 step 5). Test: a `strip` or `drop` zip contains none of the source files' metadata bytes (ExifTool on a rich fixture) |
+| 8 | GHSA-jrj8-j4f9-9v85 (3.4.0); release note "do not expose album members to shared link viewers" | the link's album answer held the owner's email, name and the member list | `LinkView` carries a title, counts and what the visitor may do, no owner and no members; a signed-in recipient sees the owner's display name only. Test: a field allow-list on the link answers |
+| 9 | GHSA-24fq-72x8-v7hm (2.7.3 line) | an album name was put into a server-rendered `<meta>` tag: an open redirect | The server renders no HTML: `/s` is the static shell and titles arrive as JSON that Svelte escapes. Test (e2e): an album titled with a closing quote and a refresh `meta` tag is shown as text on the link page |
+| 10 | GHSA-v94m-9pp2-pm59 (3.4.0); release note "escape template variables in custom email templates" | user-controlled names went unescaped into HTML emails | Plain-text mail only (section 6), line breaks refused by `EmailMessage`. Test (L-EM): display names and album titles with markup and with CR and LF produce one text part and no extra header |
+| 11 | GHSA-j722-3hvf-c9vr, GHSA-hv27-723h-qfjq, GHSA-3mh5-gqfm-phgj, GHSA-v7v2-63g5-gwf7 (3.4.0, 3.0.0, 3.1.0, 3.4.0); release notes "restrict partner timeline requests", "exclude partners' locked assets from legacy search" | a partner reached the owner's archived or locked photos (and their GPS) through the timeline when a filter was left out, the map and search | One predicate, `where_shared`, in every page, count and picture read (C13-12 makes a locked photo hidden); partner routes serve photos and month counts only, no search, no map. Test: the planted privacy set (trash, hidden, archived, locked, kept out, unprocessed) on every partner route and its counts |
+| 12 | GHSA-c9mf-h82r-8p4j (3.0.3) | an album editor could promote themself to owner and remove owners | Roles are viewer, contributor and editor; only the library's owner changes grants (C13-3). Test: the matrix calls every grant route as an editor |
+| 13 | GHSA-jrp5-g662-hq92 (3.0.0) | user file names became zip entry names ("zip slip") | Entry names are `photo-<n>.<ext>` unless the choice is `keep`, where the original's name is used: **gap**: L-SL must reduce it to a base name with no path separator, no `..` and no control character, in one function. Test with `../x`, an absolute path, a backslash and a newline in the name |
+| 14 | GHSA-wp5v-5wj6-j2fh (3.4.0); release note "dont follow symlinks" | an external library imported a symlink to any file the server could read | A share sends through the owner routes' existing functions (`send_stored_original`, the source-file branch, allowed source roots), nothing new reads a path. EK15 row: a symlink in a source root that points outside it answers the one 404 through a share |
+| 15 | GHSA-wwfq-95jq-3m3c (3.4.0); release note "sanitize EXIF template variables" | EXIF text became part of a storage path | Not exposed: files are stored under a hash key (`native/op_storage/src/keys.rs:152`); no metadata value is ever a path |
+| 16 | GHSA-wjrq-m9hw-r4vq (3.4.0) | an SVG original served inline ran its script in the app's origin | Pictures are engine renditions (re-encoded); an original is sent with `UNTRUSTED_FILE_HEADERS` (`nosniff` and `default-src 'none'; style-src 'unsafe-inline'; sandbox`, `src/core/untrusted_file.py:15`) and as an attachment. Test: the share download and full-size routes answer with both headers |
+| 17 | GHSA-8xfw-gq8x-8mrr (3.4.0) | an unanchored pattern accepted a host that merely contained the allowed one | No plugin hosts. Same class: the slug pattern (`^[a-z0-9][a-z0-9-]{6,62}[a-z0-9]$`, section 4) and the origin comparison. **Gap**: Python's `$` also matches before a trailing newline, so a pydantic pattern would accept a slug ending in a newline: use `fullmatch` (or `\A` and `\Z`). Test: `"valid-slug\n"` is refused by the wire model; the database check does not match it either |
+
+Also in the v3.4.0 notes: "inline hashes in helmet CSP" and the removal of `'unsafe-inline'` for scripts (ours: section 3; the style exception of
+chapter 13's L-TLS stays as written there); "hide server addresses and tokens in shared logs" (ours: the corner-cut checklist
+line 8; the API log carries no query, nginx logs the path only and a link key is never in a path; an audit row holds codes
+and wire ids only). Advisories on API-key scopes (GHSA-237r-x578-h5mv, GHSA-qcp2-7vph-gq64) map to chapter 13's scope rule: a `shared` route
+needs `library.read` for GET and HEAD and `library.write` otherwise (section 5), tested in the matrix with a read-only key
+that tries a write.
+
+**Decision.** Our design is exposed to none of the seventeen by construction, with two card gaps (rows 13 and 17) and one
+rule worth a shared helper (rows 5 and 6: an ineligible id and a missing id look the same). Each row's test is named for the lane
+that writes it; EK15's matrix and metadata rows carry rows 2, 3, 4, 7, 11 and 14.
+
+---
+
+# 9. Owed to the stage 1 wave, and what goes into `INTERFACE.md` section 17
+
+**Spike results.** Pasted by the coordinator after the wave (the lane ran nothing that needs Docker):
+
+| Spike | Command block | Pass rule | Result (date, tree, output) |
+|---|---|---|---|
+| S1 Caddy internal authority | section 5 | HTTPS 200 from the internal authority (issuer "Caddy Local Authority"); the forged `X-Forwarded-For` does not reach the echo; without the root the call fails with exit 60 | |
+| S2 client address | section 7 | (a) no proxy: the second machine's address; (b) one proxy: the bridge address, never `6.6.6.6`; (c) two proxies: the outer client; then the live leg: the audit row and limiter key hold the real address | |
+| S3 nginx headers | below | every header name once per answer; the page has both policies; `nginx -t` passes; the real-ip module is present | |
+
+```bash
+# against the gate's stack, project name <name>, after L-EX; PORT is the published Cropwright port
+docker compose -p <name> exec cropwright nginx -t
+docker compose -p <name> exec cropwright nginx -V 2>&1 | tr ' ' '\n' | rg 'realip|auth_request'
+for p in /s/abc /s/l/00000000-0000-7000-8000-000000000000 /curation/s/00000000-0000-7000-8000-000000000000 / ; do
+  echo "== $p"; curl -sI "http://127.0.0.1:$PORT$p" | tr -d '\r' | cut -d: -f1 | sort | uniq -d   # any name printed twice is a failure
+  curl -sI "http://127.0.0.1:$PORT$p" | rg -i '^(content-security-policy|referrer-policy|x-robots-tag|cache-control)'
+done
+```
+
+Also owed: the RN13 pending items 2 and 5 (nginx build flags, the pinned image) cover the real-ip module; one manual check of the
+provider's `DKIM-Signature` `h=` list (section 6); the Safari cookie probe on the Mac (RN13 pending item 4) also settles section 2's
+Safari line.
+
+**Decisions for section 17** (the coordinator copies them; each is also stated in its section):
+
+1. Link cookie `__Host-op_link_<link_id>`, `Secure; HttpOnly; SameSite=Strict; Path=/`, one builder for set and delete (both with `secure=True`), a new token when the password is accepted; the two public visitor POST routes join chapter 13's CSRF public-POST list (section 2).
+2. The `/s/` page sends a second `Content-Security-Policy` that only restricts (`img-src`, `connect-src`, `form-action`, `frame-ancestors`, `base-uri`, `object-src`), `Referrer-Policy: no-referrer`, `X-Robots-Tag`, and is served by `try_files /index.html =404` in its own location with its own header snippet; the API share location uses `add_header_inherit merge` and adds only `X-Robots-Tag` (sections 3 and 4).
+3. The remote-access guide has three single-proxy setups (Caddy `tls internal`, Tailscale Serve, Funnel or a public name); Cropwright stays on loopback; no identity from a proxy header (section 5).
+4. Email: plain text, `EmailMessage`, `smtplib` with a 10 s timeout and `ssl.create_default_context()`, the two List headers on the four share kinds only when the public address is https; Mailpit v1.34.1 for EK15 (section 6).
+5. Client address: nginx real-ip with `real_ip_recursive on`, `X-Forwarded-For $remote_addr` in every API location, one setting for the proxies in front of Cropwright with compose passing the front `cropwright` plus the operator's list, a uvicorn trust list that names the front and not `*` (section 7; chapter 13's lanes L-FR and L-AU act, chapter 15 depends on the result).
+6. No chapter 15 code reads `X-Forwarded-Proto` or decides "is https" from the request; the public address decides (section 7).
+7. Link passwords use chapter 13's hasher and its limiter (one bound), not a second `CapacityLimiter(4)` (section 1).
+8. B15, L-UG and L-AL handle deleted people: a deletion hook or an `active` join in every statement (section 1, finding 1).
+9. Zip entry names under `keep` and the slug pattern are written with the two guards of section 8, rows 13 and 17.
