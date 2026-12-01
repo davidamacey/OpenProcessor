@@ -94,6 +94,7 @@ _.RANK_NEUTRAL_TABLES  # src/db/repos/results.py; read by tests/storage/test_app
 _._on_worker_init  # src/tasks/app.py; connected to Celery's worker_init signal by decorator
 _._on_beat_init  # src/tasks/app.py; connected to Celery's beat_init signal by decorator
 _._on_worker_process_shutdown  # src/tasks/app.py; connected to Celery's worker_process_shutdown signal by decorator
+_.SystemActorTask  # src/tasks/runtime/scoped.py; Celery's task_cls, named by its dotted path in build_app (src/tasks/runtime/gpu_app.py)
 _.basic_auth  # scripts/flower/flowerconfig.py; an option Flower reads by name from its --conf file
 _._send_wakes  # src/services/events/publish.py; a SQLAlchemy after_commit listener registered by decorator
 _._drop_wakes  # src/services/events/publish.py; a SQLAlchemy after_rollback listener registered by decorator

@@ -638,6 +638,9 @@ def main(argv: list[str] | None = None) -> int:
         slug = require_project(args.project)
         if args.rows is None or args.rows < 1:
             raise GateScriptError('the number of photos is required and at least 1')
+        from src.services.projects.script_binding import bind_script_actor
+
+        bind_script_actor('seed the gate rows')
         asyncio.run(seed(args.rows, slug, args.vector_dim))
     except GateScriptError as exc:
         sys.stderr.write(f'error: {exc}\n')

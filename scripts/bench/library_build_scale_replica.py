@@ -315,8 +315,10 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     from scripts.validation.ch2_seed_rows import connect_super, raw_of
     from src.db.engine import run_with_engine
+    from src.services.projects.script_binding import bind_script_actor
 
     a = parse(argv)
+    bind_script_actor('library scale replica')
     with connect_super() as sa_read, connect_super() as sa_write:
         read, write = raw_of(sa_read), raw_of(sa_write)
         read.autocommit = True

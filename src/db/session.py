@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.db.engine import current_async_engine, get_sync_engine
 from src.db.scope_allowlist import (
     DEPLOYMENT_TX_MODULES,
+    PROCESS_ACTOR_MODULES,
     REBIND_PROJECT_MODULES,
     SYSTEM_ACTOR_MODULES,
 )
@@ -94,9 +95,33 @@ _scope: contextvars.ContextVar[Scope | None] = contextvars.ContextVar('op_db_sco
 _actor: contextvars.ContextVar[Actor | None] = contextvars.ContextVar('op_db_actor', default=None)
 
 
+@dataclass
+class _ProcessActor:
+    """A script's actor: a context variable does not follow a script into the threads it starts, so a
+    script binds the system for its whole process (``bind_script_actor``). The API and the workers never
+    set it."""
+
+    actor: Actor | None = None
+
+
+_PROCESS = _ProcessActor()
+
+
 def current_actor() -> Actor | None:
-    """The actor the next transaction begin binds, or ``None`` (the database then refuses the bind)."""
-    return _actor.get()
+    """The actor the next transaction begin binds: the context's, else a script's process actor, else
+    ``None`` (the database then refuses the bind)."""
+    return _actor.get() or _PROCESS.actor
+
+
+def bind_process_system_actor(reason: str) -> Actor:
+    """Act as the system for the rest of this process, wherever no context actor is bound. Only for a
+    script (``src.db.scope_allowlist.PROCESS_ACTOR_MODULES``)."""
+    _require(PROCESS_ACTOR_MODULES, 'bind_process_system_actor')
+    if not reason.strip():
+        raise ScopeError('a script actor needs a reason')
+    _PROCESS.actor = Actor('system', None, reason)
+    logger.debug('process_actor reason=%s', reason)
+    return _PROCESS.actor
 
 
 def _bind_params(scope: Scope) -> dict[str, object]:
@@ -329,6 +354,7 @@ __all__ = [
     'ScopeNotAllowedError',
     'actor_refusal',
     'async_session_factory',
+    'bind_process_system_actor',
     'bind_user_actor',
     'current_actor',
     'deployment_tx',

@@ -7,13 +7,16 @@ another project's rows. A deployment-wide job (no project) has no narrower scope
 The actor (chapter 13 INTERFACE section 7): the wrapper's own reads and writes (the claim, the heartbeat,
 the terminal state) are the system's; the handler acts as the person who started the job
 (``jobs.requested_by_user_key``, read from the claimed row, never from the message), or as the system when no
-person did (a tick).
+person did (a tick). Every task body of an app built by ``build_app`` runs as the system first
+(:class:`SystemActorTask`, the app's ``task_cls``), so a task that is not a job never runs without an actor.
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from celery import Task
 
 from src.db.session import (
     bind_user_actor,
@@ -34,6 +37,19 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from src.db.session import Actor
+
+
+class SystemActorTask(Task):
+    """The base class of every task of an app built by ``build_app``: the body runs as the system.
+
+    Celery calls a task class's own ``__call__`` around ``run`` when it defines one (Celery user
+    guide, Tasks, "Custom task classes"; the app's ``task_cls`` is the base of every task it makes).
+    A job task's body (``run_job``) then binds the job's person for its handler.
+    """
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        with system_actor(f'celery task {self.name}'):
+            return super().__call__(*args, **kwargs)
 
 
 def job_actor(user_key: int | None, kind: str) -> AbstractContextManager[Actor]:

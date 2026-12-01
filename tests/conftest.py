@@ -692,7 +692,12 @@ def _system_actor_by_default() -> Iterator[None]:
     binds a person inside it with ``bind_user_actor``; one that proves the refusal of no actor runs its body
     in a fresh ``contextvars.Context``. Requests through ``TestClient`` start in a fresh context (above) and
     get their actor from the app, never from here."""
+    from src.db import session as session_mod
     from src.db.session import system_actor
 
-    with system_actor('test'):
-        yield
+    try:
+        with system_actor('test'):
+            yield
+    finally:
+        # A script entry point run in-process binds the whole process; never let that leak.
+        session_mod._PROCESS.actor = None  # test-only reset

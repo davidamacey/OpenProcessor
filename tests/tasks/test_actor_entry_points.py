@@ -4,16 +4,24 @@ A request gets the principal's person (L-AU). A job's wrapper is the system and 
 started the job (``jobs.requested_by_user_key`` of the claimed row), or the system for a job no person
 started. The database refuses a transaction with no actor (``actor_not_set``), so a missed entry point fails
 closed; these tests find it before a deployment does. The database cases are marked ``db`` (wave run).
+
+The system also runs: each body of every task the real Celery app registers (its task class, Celery
+"Custom task classes", ``task_cls``), the periodic runner, the worker's liveness and inventory writes, the
+API's startup and the tasks it starts. A script binds a process-level system actor, which neither the API
+nor a worker ever sets.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.exc import ProgrammingError
 
+from src.db import session as session_mod
 from src.db.session import Actor, current_actor
 
 
@@ -256,3 +264,205 @@ def test_a_job_whose_person_lost_the_project_fails_with_the_code_and_is_not_retr
     _fresh(run_job, kinds['t_plain'], handler, {}, str(job.id))  # a second delivery claims nothing
     assert ran == []
     assert _row(pg, job.id)[:3] == ('failed', code, retry_count)
+
+
+# --- every task of the app, the ticks, the worker signals, the API startup -----------------------------
+
+
+def test_every_task_the_real_app_registers_runs_its_body_as_the_system(
+    worker_app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = sorted(worker_app.tasks)
+    assert 'op.periodic.reaper' in names  # the registry is populated: the check is not vacuous
+    assert 'op.periodic.vlm_batch_staging_sweep' in names
+    seen: dict[str, Actor | None] = {}
+    for name in names:
+        task = worker_app.tasks[name]
+
+        def body(*_args: Any, _name: str = name, **_kwargs: Any) -> None:
+            seen[_name] = current_actor()
+
+        monkeypatch.setattr(task, 'run', body)
+        _fresh(task)
+    assert {name: actor.kind if actor else None for name, actor in seen.items()} == dict.fromkeys(
+        names, 'system'
+    )
+    assert seen['op.periodic.reaper'] == Actor('system', None, 'celery task op.periodic.reaper')
+
+
+def test_the_actor_ends_with_the_task_body(
+    worker_app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = worker_app.tasks['op.periodic.reaper']
+    monkeypatch.setattr(task, 'run', lambda: None)
+
+    def call_then_read() -> Actor | None:
+        task()
+        return current_actor()
+
+    assert _fresh(call_then_read) is None
+
+
+def test_the_api_and_the_worker_app_set_no_process_actor() -> None:
+    import importlib
+
+    importlib.import_module('src.main')  # importing the API and the worker app is the subject
+    importlib.import_module('src.tasks.app')
+    assert session_mod._PROCESS.actor is None
+    assert _fresh(current_actor) is None
+
+
+def test_the_periodic_runner_reads_the_tick_projects_as_the_system(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.periodic import runner
+
+    seen: list[Actor | None] = []
+
+    class _Session:
+        def __init__(self, *_a: Any, **_k: Any) -> None:
+            pass
+
+        def __enter__(self) -> _Session:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    def deployment(_session: object, _reason: str) -> Any:
+        seen.append(current_actor())
+        return _Session()
+
+    monkeypatch.setattr(runner, 'Session', _Session)
+    monkeypatch.setattr(runner, 'get_sync_engine', lambda: None)
+    monkeypatch.setattr(runner, 'sync_deployment_tx', deployment)
+    monkeypatch.setattr(runner.projects_repo, 'list_projects_sync', lambda _s: [])
+    assert _fresh(runner.read_tick_projects) == []
+    assert [a.kind if a else None for a in seen] == ['system']
+
+
+def test_the_periodic_runner_runs_each_project_body_as_the_system(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uuid
+    from contextlib import asynccontextmanager
+
+    from src.services.periodic import runner
+
+    project = runner.TickProject(uuid.uuid4(), 'default', 1, _default_record())
+    monkeypatch.setattr(runner, 'read_tick_projects', lambda: [project])
+
+    @asynccontextmanager
+    async def held(_cls: int, _obj: int = 0) -> Any:
+        yield True
+
+    monkeypatch.setattr(runner, 'tick_lock', held)
+    seen: list[Actor | None] = []
+
+    async def body(_project: object) -> None:
+        seen.append(current_actor())
+
+    _fresh(asyncio.run, runner.for_each_project(1, body, task='probe'))
+    assert [a.kind if a else None for a in seen] == ['system']
+
+
+def _default_record() -> Any:
+    from _default_record import DEFAULT_RECORD
+
+    return DEFAULT_RECORD
+
+
+class _OpenedError(Exception):
+    """Raised where a transaction would open, after the actor of that moment is recorded."""
+
+
+def _open_records(seen: list[Actor | None]) -> Any:
+    def opened(*_a: Any, **_k: Any) -> Any:
+        seen.append(current_actor())
+        raise _OpenedError
+
+    return opened
+
+
+def test_queue_liveness_touches_its_row_as_the_system(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.db import engine as engine_mod
+    from src.tasks import queue_liveness
+
+    seen: list[Actor | None] = []
+    monkeypatch.setattr(engine_mod, 'one_off_connection', _open_records(seen))
+    with pytest.raises(_OpenedError):
+        _fresh(queue_liveness.touch, 'jobs')
+    assert [a.kind if a else None for a in seen] == ['system']
+
+
+@pytest.mark.parametrize(
+    ('method', 'args'),
+    [('upsert_devices', ([],)), ('touch_devices', ([],)), ('record_capabilities', ({},))],
+)
+def test_the_gpu_inventory_writes_as_the_system(
+    monkeypatch: pytest.MonkeyPatch, method: str, args: tuple[Any, ...]
+) -> None:
+    from src.tasks.runtime import inventory
+
+    seen: list[Actor | None] = []
+    monkeypatch.setattr(inventory.DbInventoryWriter, '_session', _open_records(seen))
+    writer = inventory.DbInventoryWriter('jobs')
+    with pytest.raises(_OpenedError):
+        _fresh(getattr(writer, method), *args)
+    assert [a.kind if a else None for a in seen] == ['system']
+
+
+def test_the_api_startup_and_the_tasks_it_starts_act_as_the_system_and_the_warmup_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.app import lifespan as lifespan_module, startup_gate
+
+    seen: dict[str, Actor | None] = {}
+
+    def record(step: str) -> Any:
+        def sync(*_a: Any, **_k: Any) -> None:
+            seen[step] = current_actor()
+
+        return sync
+
+    def record_async(step: str) -> Any:
+        async def run(*_a: Any, **_k: Any) -> None:
+            seen[step] = current_actor()
+
+        return run
+
+    async def start_tasks() -> None:
+        seen['startup step'] = current_actor()
+
+        async def background() -> None:
+            seen['background task'] = current_actor()
+
+        await asyncio.get_running_loop().create_task(background())
+
+    monkeypatch.setattr(lifespan_module, '_preflight', record('preflight'))
+    monkeypatch.setattr(lifespan_module, '_check_store_versioning', record_async('store'))
+    monkeypatch.setattr(lifespan_module, 'check_direct_upload_config', record('upload config'))
+    monkeypatch.setattr(startup_gate, 'require_control_plane', record_async('control plane'))
+    monkeypatch.setattr(lifespan_module, '_start_pools', record_async('pools'))
+    monkeypatch.setattr(lifespan_module, '_check_core_library', record_async('core library'))
+    monkeypatch.setattr(lifespan_module, '_start_background_tasks', start_tasks)
+    monkeypatch.setattr(lifespan_module, '_start_event_listener', record_async('listener'))
+    monkeypatch.setattr(lifespan_module, '_warm_pe_encoder', record('pe warm'))
+    monkeypatch.setattr(lifespan_module, 'warm_dates', record('dates'))
+    monkeypatch.setattr(lifespan_module, 'warm_detector', record('detector'))
+    monkeypatch.setattr(lifespan_module, '_warm_routes', record_async('route warmup'))
+    monkeypatch.setattr(lifespan_module, '_run_shutdown', record_async('shutdown'))
+
+    async def run() -> None:
+        async with lifespan_module.lifespan(FastAPI()):
+            seen['serving'] = current_actor()
+
+    _fresh(asyncio.run, run())
+    warm = {'route warmup', 'serving'}
+    assert {k: v.kind if v else None for k, v in seen.items() if k not in warm} == {
+        k: 'system' for k in seen if k not in warm
+    }
+    assert len(seen) == 15
+    # a request (the warmup is one) never inherits the system: it gets its actor from the principal
+    assert seen['route warmup'] is None
+    assert seen['serving'] is None

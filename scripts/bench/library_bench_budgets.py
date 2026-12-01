@@ -385,8 +385,10 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     from scripts.validation.ch2_seed_rows import connect_super, project_id_of, raw_of
     from src.db.engine import run_with_engine
+    from src.services.projects.script_binding import bind_script_actor
 
     a = parse(argv)
+    bind_script_actor('library bench budgets')
     with connect_super() as sa:
         project = project_id_of(raw_of(sa), a.project)
     report = asyncio.run(run_with_engine(run(a, project), 'op-library-bench'))

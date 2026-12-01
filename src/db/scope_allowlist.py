@@ -56,3 +56,9 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
 """Who may bind the system actor (``system_actor``): every row a project allows is visible to it, and the
 account tables' deployment-wide branch opens only to it. A person's actor (``bind_user_actor``) narrows and
 needs no entry."""
+
+PROCESS_ACTOR_MODULES: tuple[str, ...] = (
+    'src.services.projects.script_binding',  # bind_script_actor: a script binds the system once per process
+)
+"""Who may set the process-level system actor (a script's, which its threads see). Never the API or a worker:
+their actor is set per request and per task."""

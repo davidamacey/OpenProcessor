@@ -54,9 +54,11 @@ def touch(queue: str, capabilities: dict[str, Any] | None = None) -> None:
 
     from src.db.engine import one_off_connection
     from src.db.repos import worker_liveness
-    from src.db.session import sync_deployment_tx
+    from src.db.session import sync_deployment_tx, system_actor
 
+    # Called from the liveness thread a worker signal starts: no task, so the system binds here.
     with (
+        system_actor('queue liveness'),
         one_off_connection('app', f'op-liveness-{queue}', direct=False) as conn,
         Session(bind=conn) as session,
         sync_deployment_tx(session, 'queue liveness'),

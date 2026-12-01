@@ -40,6 +40,7 @@ from src.db.session import sync_deployment_tx
 from src.services.core_library import ensure_core_library
 from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.projects.bootstrap import bootstrap_default_project
+from src.services.projects.script_binding import bind_script_actor
 from src.services.training.builtin_engines import seed_builtin_engines
 
 
@@ -206,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('upgrade', 'current', 'check'))
     args = parser.parse_args(argv)
+    # post_upgrade seeds rows as the application role, which binds an actor like every transaction
+    bind_script_actor(f'database {args.action}')
     settings = DatabaseSettings.from_env()
     if args.action == 'upgrade':
         upgrade(settings)
