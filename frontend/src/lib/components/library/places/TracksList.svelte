@@ -92,7 +92,7 @@
           <span class="min-w-0">
             <span
               class="block truncate text-body font-medium text-fg-1"
-              title={track.file_name}
+              title={track.title}
             >
               {track.title}
             </span>

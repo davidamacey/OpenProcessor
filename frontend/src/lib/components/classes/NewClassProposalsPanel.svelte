@@ -43,15 +43,17 @@
           {totals.without_term} with no proposed term{/if})
       </span>{/snippet}
     <p class="mb-3 mt-2 text-meta text-fg-3">
-      Crops the VLM flagged as needing a class the registry doesn't have yet. Each row is
-      a proposed term with a few sample thumbnails — create a class or map onto an
-      existing one to resolve <strong>every</strong> pending crop proposing that term (not
-      just the samples shown), after a confirm step showing the real count. Crops can
-      still be triaged one at a time on <code>/review</code>'s "New Class Proposals" tab
-      instead.
+      Objects the VLM flagged as needing a class the registry doesn't have yet. Each row
+      is a proposed term with a few sample thumbnails — create a class or map onto an
+      existing one to resolve <strong>every</strong> pending object proposing that term
+      (not just the samples shown), after a confirm step showing the real count. Objects
+      can still be triaged one at a time on <code>/review</code>'s "New Class Proposals"
+      tab instead.
       {#if p.proposalsSummary.without_term > 0}
-        {p.proposalsSummary.without_term} pending item(s) have no proposed term (a human "needs
-        new class" flag with no name) and aren't listed below — triage those on
+        {p.proposalsSummary.without_term} pending {p.proposalsSummary.without_term === 1
+          ? 'object has'
+          : 'objects have'} no proposed term (a human "needs new class" flag with no name) and
+        aren't listed below — triage those on
         <code>/review</code> instead.
       {/if}
     </p>
@@ -88,7 +90,8 @@
           <div class="min-w-0 shrink-0">
             <div class="text-body text-fg-1">{term.label}</div>
             <div class="text-caption text-fg-3">
-              {term.count} crop(s)
+              {term.count}
+              {term.count === 1 ? 'object' : 'objects'}
               {#if term.flag}
                 · <span class="text-warn-text">{p.flagReason(term)}</span>
               {/if}
@@ -127,7 +130,8 @@
               disabled={p.proposalBusyTerm === term.label}
               onclick={() => void p.mapFlaggedTermToClass(term)}
             >
-              Map to {classesStore.byId(row.fixedMapClassId)?.name ?? row.fixedMapClassId}
+              Map to {classesStore.byId(row.fixedMapClassId)?.display_name ??
+                row.fixedMapClassId}
             </button>
           {/if}
           {#if row.canPickMapTarget}
@@ -147,7 +151,7 @@
               >
                 <option value="">map to existing…</option>
                 {#each allClasses.filter((c) => !c.deprecated) as cls (cls.id)}
-                  <option value={cls.id}>{cls.name}</option>
+                  <option value={cls.id}>{cls.display_name}</option>
                 {/each}
               </select>
               <button
@@ -164,7 +168,7 @@
           <button
             type="button"
             class="btn-sm btn-icon"
-            title="Hide this term from the list until the page reloads. Not saved: the crops stay pending."
+            title="Hide this term from the list until the page reloads. Not saved: the objects stay pending."
             aria-label="Hide {term.label} until reload (not saved)"
             onclick={() => p.dismissProposalTerm(term.label)}
           >

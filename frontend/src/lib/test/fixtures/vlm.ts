@@ -58,6 +58,7 @@ export function summaryFixture(
     description: 'The GPU box',
     base_url: 'http://vlm.internal:8000/v1',
     model: 'example/vision-7b',
+    model_label: 'example/vision-7b',
     catalog_id: null,
     locality: 'private',
     sends_images_externally: false,
@@ -82,6 +83,7 @@ function externalSummaryFixture(
     description: 'A hosted model',
     base_url: 'https://api.example.com/v1',
     model: 'vendor/vision-large',
+    model_label: 'vendor/vision-large',
     locality: 'external',
     sends_images_externally: true,
     warning: EXTERNAL_WARNING,
@@ -361,6 +363,7 @@ export function localFixture(over: Partial<VlmLocalStatus> = {}): VlmLocalStatus
     endpoint: 'local_vlm',
     served: {
       model: 'example/vision-7b',
+      model_label: 'Vision 7B',
       root: 'example/vision-7b',
       catalog_id: 'vision-7b',
       max_model_len: 32768,

@@ -16,7 +16,7 @@
       <span>Item text</span>
       <button
         type="button"
-        class="min-h-6 lowercase tracking-normal text-fg-2 hover:text-fg-1"
+        class="min-h-6 touch:min-h-11 lowercase tracking-normal text-fg-2 hover:text-fg-1"
         onclick={() => (showTextBoxes = !showTextBoxes)}
       >
         {showTextBoxes ? 'hide boxes' : 'show boxes'}

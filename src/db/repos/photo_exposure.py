@@ -10,13 +10,18 @@ Statements and the index each uses (the plan tests are ``tests/db/test_exposure_
   deduplicated batch, arbitrated by the primary key ``pk_photo_exposure``
   (PostgreSQL 18, INSERT, "ON CONFLICT Clause": a key twice in one statement is an error, so the keys
   are deduplicated first).
-* X2, ``unseen_candidates``: a series of years joined laterally to a range walk of
+* X2, ``unseen_candidates``: a series of year ranges joined laterally to a range walk of
   ``ix_photo_state_taken (project_id, taken_local DESC NULLS LAST, photo_key DESC)`` with a probe of the
-  primary key of ``photo_exposure`` per candidate.
+  primary key of ``photo_exposure`` per candidate. The ranges are computed in Python and bound as
+  ``unnest`` arrays: ``make_timestamp`` and ``LEAST`` are not leakproof, so under row-level security
+  (the app role) PostgreSQL does not let a qual built on them become an index condition before the
+  policy's own quals (CREATE POLICY, CREATE FUNCTION ``LEAKPROOF``, "Rules and Privileges" on security
+  barriers); a plain timestamp comparison against a column is leakproof and stays one.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
@@ -25,7 +30,6 @@ from src.db.repos.library_memory_reads import and_conjuncts
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import Mapping, Sequence
 
@@ -44,19 +48,32 @@ _UPSERT: Final = (
 )
 
 _UNSEEN: Final = (
-    'SELECT c.photo_key FROM generate_series(CAST(:first_year AS int), CAST(:last_year AS int)) AS y(year) '
+    'SELECT c.photo_key FROM unnest(CAST(:lo AS timestamp[]), CAST(:hi AS timestamp[])) AS y(lo, hi) '
     'CROSS JOIN LATERAL ('
     'SELECT s.photo_key, s.taken_local FROM photo_state s '
     'LEFT JOIN photo_exposure x ON x.photo_key = s.photo_key '
     'WHERE s.project_id = :project '
-    'AND s.taken_local >= make_timestamp(y.year, 1, 1, 0, 0, 0) '
-    'AND s.taken_local < LEAST(make_timestamp(y.year + 1, 1, 1, 0, 0, 0), :before)'
+    'AND s.taken_local >= y.lo AND s.taken_local < y.hi'
     '{conjuncts} '
     "AND (x.photo_key IS NULL OR COALESCE(GREATEST(x.last_shown_at, x.last_opened_at), '-infinity') "
     '< :cutoff) '
     'ORDER BY s.taken_local DESC, s.photo_key DESC LIMIT :per_year) AS c '
-    'ORDER BY y.year DESC, c.taken_local DESC, c.photo_key DESC'
+    'ORDER BY y.lo DESC, c.taken_local DESC, c.photo_key DESC'
 )
+
+
+def year_bounds(before: dt.datetime, years: int) -> list[tuple[dt.datetime, dt.datetime]]:
+    """The ``[lo, hi)`` range of each of the ``years`` calendar years counted back from the year of
+    ``before`` (not before year 1), newest first; ``hi`` is the start of the next year, capped at ``before``."""
+
+    def start(year: int) -> dt.datetime:
+        return before.replace(year=year, month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    last = before.year
+    return [
+        (start(year), before if year >= dt.MAXYEAR else min(start(year + 1), before))
+        for year in range(last, max(last - years, 0), -1)
+    ]
 
 
 async def _mark(
@@ -114,17 +131,17 @@ async def unseen_candidates(
     years = min(years, MAX_YEARS)
     if years < 1 or per_year < 1:
         return []
+    bounds = year_bounds(before, years)
     sql = _UNSEEN.format(conjuncts=and_conjuncts(where))  # nosec B608  constant fragments; values are bound
     rows = await session.execute(
         text(sql),
         {
             **params,
             'project': project,
-            'before': before,
+            'lo': [lo for lo, _ in bounds],
+            'hi': [hi for _, hi in bounds],
             'cutoff': cutoff,
             'per_year': per_year,
-            'first_year': max(before.year - years + 1, 1),
-            'last_year': before.year,
         },
     )
     return [int(k) for k in rows.scalars()]

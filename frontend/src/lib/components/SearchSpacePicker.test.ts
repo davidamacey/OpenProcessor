@@ -23,6 +23,7 @@ const space = (
   model_key: key,
   model_version: 1,
   dim: 8,
+  dim_label: '8 numbers',
   role: 'optional',
   status: 'ready',
   ready_at: null,

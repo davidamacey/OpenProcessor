@@ -77,7 +77,8 @@
 
   function refText(ref: ActiveRef | null | undefined): string {
     if (!ref || ref.name == null) return 'none';
-    return ref.revision == null ? ref.name : `${ref.name} r${ref.revision}`;
+    const name = ref.display_name ?? ref.name;
+    return ref.revision == null ? name : `${name} r${ref.revision}`;
   }
 
   /** An applied ref: `null` is a worker that never reported the axis
@@ -85,7 +86,7 @@
   function appliedRefText(ref: ActiveRef | null | undefined): string {
     if (ref == null) return 'not reported';
     if (ref.name == null) return copy.appliedNoneText;
-    return ref.revision == null ? ref.name : `${ref.name} r${ref.revision}`;
+    return refText(ref);
   }
 
   function open(kind: 'rollback' | 'deactivate'): void {

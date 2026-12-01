@@ -28,20 +28,20 @@ def test_activate_switch_and_roll_back(vlm_api) -> None:
     vlm_api.ready('beta')
     first = vlm_api.activate('alpha', expected_active=None)
     assert first.status_code == 200, first.text
-    assert first.json()['active'] == {'name': 'alpha', 'revision': 1}
+    assert first.json()['active'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
     assert first.json()['previous'] is None
 
     second = vlm_api.activate('beta', expected_active={'name': 'alpha', 'revision': 1})
     assert second.status_code == 200, second.text
-    assert second.json()['active'] == {'name': 'beta', 'revision': 1}
-    assert second.json()['previous'] == {'name': 'alpha', 'revision': 1}
+    assert second.json()['active'] == {'name': 'beta', 'revision': 1, 'display_name': 'Beta'}
+    assert second.json()['previous'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
 
     back = vlm_api.client.post(
         f'{ACTIVE}/active/rollback', json={'expected_active': {'name': 'beta', 'revision': 1}}
     )
     assert back.status_code == 200, back.text
-    assert back.json()['active'] == {'name': 'alpha', 'revision': 1}
-    assert vlm_api.active()['active'] == {'name': 'alpha', 'revision': 1}
+    assert back.json()['active'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
+    assert vlm_api.active()['active'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
 
 
 def test_rollback_with_no_history_is_a_409(vlm_api) -> None:
@@ -74,7 +74,7 @@ def test_deactivate_turns_the_vlm_off(vlm_api) -> None:
     )
     assert response.status_code == 200
     body = response.json()
-    assert body['active'] == {'name': None, 'revision': None}
+    assert body['active'] == {'name': None, 'revision': None, 'display_name': None}
     assert body['source'] == 'off'
     # explicit off means nothing is active: no expected_active is accepted
     again = vlm_api.activate('alpha', expected_active=None)
@@ -93,7 +93,7 @@ def test_a_stale_expected_active_is_a_conflict_carrying_the_current_state(vlm_ap
     assert response.status_code == 409
     detail = _err(response)
     assert detail['error'] == 'active_conflict'
-    assert detail['current'] == {'name': 'alpha', 'revision': 1}
+    assert detail['current'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
     assert vlm_api.active()['active']['name'] == 'alpha'
 
 
@@ -117,17 +117,17 @@ def test_saving_a_new_revision_changes_nothing_until_it_is_activated(vlm_api) ->
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()['revision'] == 2
-    assert vlm_api.active()['active'] == {'name': 'alpha', 'revision': 1}
+    assert vlm_api.active()['active'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
 
     vlm_api.probe('alpha')
     moved = vlm_api.activate('alpha', expected_active={'name': 'alpha', 'revision': 1})
     assert moved.status_code == 200, moved.text
-    assert moved.json()['active'] == {'name': 'alpha', 'revision': 2}
+    assert moved.json()['active'] == {'name': 'alpha', 'revision': 2, 'display_name': 'Alpha'}
     # each revision keeps its own probe: going back to revision 1 needs none
     old = {'name': 'alpha', 'revision': 2}
     back = vlm_api.activate('alpha', revision=1, expected_active=old)
     assert back.status_code == 200, back.text
-    assert back.json()['active'] == {'name': 'alpha', 'revision': 1}
+    assert back.json()['active'] == {'name': 'alpha', 'revision': 1, 'display_name': 'Alpha'}
     # a revision that was never probed is still refused
     third = vlm_api.client.put(
         f'{GLOBAL_VLM}/alpha',
@@ -208,7 +208,7 @@ def test_activating_an_external_endpoint_needs_an_explicit_acknowledgement(vlm_a
 
     acked = vlm_api.activate('ext', expected_active=None, acknowledge_external=True)
     assert acked.status_code == 200, acked.text
-    assert acked.json()['active'] == {'name': 'ext', 'revision': 1}
+    assert acked.json()['active'] == {'name': 'ext', 'revision': 1, 'display_name': 'Ext'}
 
 
 def test_a_recorded_acknowledgement_covers_rollback_but_not_a_new_revision(vlm_api) -> None:
@@ -224,7 +224,7 @@ def test_a_recorded_acknowledgement_covers_rollback_but_not_a_new_revision(vlm_a
         f'{ACTIVE}/active/rollback', json={'expected_active': {'name': 'lan', 'revision': 1}}
     )
     assert back.status_code == 200, back.text
-    assert back.json()['active'] == {'name': 'ext', 'revision': 1}
+    assert back.json()['active'] == {'name': 'ext', 'revision': 1, 'display_name': 'Ext'}
 
     # an edit is a new revision: it is not acknowledged until someone says so
     saved = vlm_api.client.put(

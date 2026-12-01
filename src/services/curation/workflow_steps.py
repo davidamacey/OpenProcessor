@@ -170,7 +170,7 @@ def _train_step(f: WorkflowFacts) -> WorkflowStep:
         detail = (
             f'{_plural(f.training_finished, "training run", "training runs")} finished; the '
             f'latest left out {_plural(f.training_classes_missing, "class", "classes")} that '
-            'now have enough trainable crops.'
+            'now have enough trainable objects.'
         )
     else:
         detail = f'{_plural(f.training_finished, "training run", "training runs")} finished.'

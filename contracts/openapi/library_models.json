@@ -3986,18 +3986,14 @@
         "additionalProperties": false,
         "examples": [
           {
-            "capped": false,
             "none": 9000,
             "pick": 40,
-            "reject": 120
+            "pick_capped": false,
+            "reject": 120,
+            "reject_capped": false
           }
         ],
         "properties": {
-          "capped": {
-            "description": "True when more suggestions follow this page, so the counts are the least there are: a screen shows \"100+\", not \"100\".",
-            "title": "Capped",
-            "type": "boolean"
-          },
           "none": {
             "title": "None",
             "type": "integer"
@@ -4006,16 +4002,27 @@
             "title": "Pick",
             "type": "integer"
           },
+          "pick_capped": {
+            "description": "True when more suggestions follow this page and it holds at least one pick: the count is the least there are, so a screen shows \"100+\", not \"100\". Never true on a zero.",
+            "title": "Pick Capped",
+            "type": "boolean"
+          },
           "reject": {
             "title": "Reject",
             "type": "integer"
+          },
+          "reject_capped": {
+            "description": "The same for the rejects: true only when more follow and the page holds one.",
+            "title": "Reject Capped",
+            "type": "boolean"
           }
         },
         "required": [
           "pick",
           "reject",
           "none",
-          "capped"
+          "pick_capped",
+          "reject_capped"
         ],
         "title": "CullingCounts",
         "type": "object"
@@ -4371,10 +4378,11 @@
         "examples": [
           {
             "counts": {
-              "capped": false,
               "none": 9000,
               "pick": 40,
-              "reject": 120
+              "pick_capped": false,
+              "reject": 120,
+              "reject_capped": false
             },
             "next_cursor": null,
             "photos": [

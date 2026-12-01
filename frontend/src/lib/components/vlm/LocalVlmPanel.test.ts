@@ -63,6 +63,14 @@ describe('LocalVlmPanel', () => {
     expect(target.textContent).not.toContain('Switch');
   });
 
+  it('names the serving model by its served name, never the alias or the catalog id', () => {
+    render();
+    const served = q('local-vlm-served')!.textContent!;
+    expect(served).toContain('Serving: Vision 7B');
+    expect(served).not.toContain('example/vision-7b');
+    expect(served).not.toContain('catalog');
+  });
+
   it('prints the served facts, unknowns as "—", and the served status label', () => {
     render();
     const a = row('vision-7b').textContent!;

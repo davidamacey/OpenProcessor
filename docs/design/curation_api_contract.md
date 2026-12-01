@@ -2639,8 +2639,8 @@ than the 24 hour retention gets a `reset` event first.
 ## The lock rule
 
 A label or box that a human or a dataset import set is never touched by an
-automated writer. The rule has one implementation (`src/clients/occ_locks.py`)
-and is checked inside the write, not only before it, so an edit that lands
+automated writer. The rule is implemented in `src/domain/fold_locks.py` and its SQL twin
+`src/db/queries/rerun_locks.py`, and is checked inside the write, not only before it, so an edit that lands
 between planning and writing still wins.
 
 | Level | Locked when |
@@ -2651,6 +2651,11 @@ between planning and writing still wins.
 
 An import with `label_trust: suggestion` writes unvalidated labels and
 `proposed` boxes, which the machine pipeline may still replace.
+
+A machine reading of an accepted stored box (`POST region_text/reread`) is a write to the box's text
+aspect only: it changes neither the box (geometry, state, class) nor a typed reading, so it is
+allowed on a locked box. The fold ranks a typed reading above any machine reading, and the re-read
+skips a box with one.
 
 Automated writers that honor the rule: the detection worker (classification
 gate, bulk writer and box merge), `POST /vlm/label_batch`, re-ingest, region

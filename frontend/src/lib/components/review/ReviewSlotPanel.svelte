@@ -75,7 +75,7 @@
       aria-label={slotLabels.statusLabel}
       bind:value={edit.editedSlotStatus}
       onchange={() => void commitSlotStatus()}
-      class="min-h-6 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
+      class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
     >
       <option value="">—</option>
       {#each slotStatusOptions as opt (opt.value)}
@@ -217,7 +217,7 @@
         autocapitalize={activeSlot.capabilities.text?.transform === 'uppercase'
           ? 'characters'
           : 'off'}
-        class="min-h-6 w-28 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 placeholder:italic placeholder:text-fg-3 focus:border-accent focus:outline-none {activeSlot
+        class="min-h-6 touch:min-h-11 w-28 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 placeholder:italic placeholder:text-fg-3 focus:border-accent focus:outline-none {activeSlot
           .capabilities.text?.monospace
           ? ''
           : ''}"
@@ -300,7 +300,7 @@
             }
           }}
           placeholder="e.g. blurred, occluded, glare"
-          class="min-h-6 w-44 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
+          class="min-h-6 touch:min-h-11 w-44 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
         />
       {/if}
     </span>

@@ -230,20 +230,20 @@ def export_unlabeled_objects_check(manifest: dict[str, Any]) -> CheckResult:
         return (
             'unknown',
             (
-                'export manifest records no unlabeled-object counts (exported before per-image '
-                'labels); re-export to check for partially labeled images'
+                'export manifest records no unlabelled-object counts (exported before per-image '
+                'labels); re-export to check for partially labelled images'
             ),
             detail,
         )
     if unlabeled == 0:
-        return 'ok', 'every object on every exported image is labeled', detail
+        return 'ok', 'every object on every exported image is labelled', detail
     total = detail['image_count']
     of_total = f'/{total:,}' if isinstance(total, int) else ''
     return (
         'warn',
         (
-            f'{images_with:,}{of_total} exported image(s) hold {unlabeled:,} unlabeled object(s) '
-            '(unreviewed, or on a class this export leaves out). Training learns an unlabeled '
+            f'{images_with:,}{of_total} exported image(s) hold {unlabeled:,} unlabelled object(s) '
+            '(unreviewed, or on a class this export leaves out). Training learns an unlabelled '
             'object in a training image as background. Review them, or re-export with '
             'require_fully_labeled_images=true to leave those images out.'
         ),

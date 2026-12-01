@@ -244,14 +244,19 @@ def test_back_restores_the_previous_view(stub, page, app_url):
     expect(page.get_by_test_id('detections-view')).to_have_count(0)
 
 
-def test_the_chrome_at_430_is_one_row_of_view_filters_queues_ai_and_details(stub, page, app_url):
+def test_the_chrome_at_430_is_a_title_and_one_row_of_view_filters_queues_ai_and_details(
+    stub, page, app_url
+):
     serve(stub)
     page.set_viewport_size({'width': 430, 'height': 900})
     page.goto(f'{app_url}/p/default/workspace?view=detections')
     bar = page.get_by_test_id('view-bar')
     bar.wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(bar.get_by_test_id('view-bar-title')).to_have_text('Workspace')
+    expect(bar.get_by_test_id('view-bar-title')).to_be_visible()
     box = bar.bounding_box()
-    assert box and box['height'] < 60, box
+    # the title line plus one 44 px row of controls
+    assert box and box['height'] < 100, box
     controls = ['view-select', 'filters-toggle', 'rail-toggle', 'vlm-menu-toggle', 'details-toggle']
     tops = []
     for tid in controls:
@@ -281,3 +286,12 @@ def test_rail_and_details_are_drawers_at_430(stub, page, app_url):
     page.get_by_test_id('workspace-rail').get_by_role('button', name='Close').click()
     page.get_by_test_id('details-toggle').click()
     expect(page.get_by_test_id('details-panel')).to_be_visible()
+
+
+def test_the_workspace_title_is_visible_at_360(stub, page, app_url):
+    serve(stub)
+    page.set_viewport_size({'width': 360, 'height': 800})
+    page.goto(f'{app_url}/p/default/workspace?view=detections')
+    expect(page.get_by_role('heading', level=1, name='Workspace')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )

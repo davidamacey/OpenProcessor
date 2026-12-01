@@ -179,7 +179,8 @@ def test_export_completes_without_polling_and_refreshes_registry_buttons(stub, p
     assert not errors, f'no pageerror expected in the export flow: {errors[:3]}'
 
 
-def test_export_is_blocked_by_the_served_can_export(stub, page, app_url):
+def serve_blocked_export(stub) -> None:
+    """The export screen of a project with nothing validated: the served status blocks Export."""
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
     stub.on('GET', r'/stats/classes(\?|$)', STATS_CLASSES)
     stub.on('GET', r'/stats/dataset(\?|$)', STATS_DATASET)
@@ -208,6 +209,9 @@ def test_export_is_blocked_by_the_served_can_export(stub, page, app_url):
         },
     )
 
+
+def test_export_is_blocked_by_the_served_can_export(stub, page, app_url):
+    serve_blocked_export(stub)
     page.goto(f'{app_url}/p/default/export')
     reasons = page.get_by_test_id('export-blocking-reasons')
     reasons.wait_for(timeout=ACTION_TIMEOUT_MS)

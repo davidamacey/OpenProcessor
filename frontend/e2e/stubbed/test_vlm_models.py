@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from harness.waits import expect_handled
@@ -62,6 +63,7 @@ def summary(**over: Any) -> dict[str, Any]:
         'description': 'The GPU box',
         'base_url': 'http://vlm.internal:8000/v1',
         'model': 'example/vision-7b',
+        'model_label': 'example/vision-7b',
         'catalog_id': None,
         'locality': 'private',
         'sends_images_externally': False,
@@ -89,6 +91,7 @@ def listing() -> dict[str, Any]:
                 description='A hosted model',
                 base_url='https://api.example.com/v1',
                 model='vendor/vision-large',
+                model_label='vendor/vision-large',
                 locality='external',
                 sends_images_externally=True,
                 warning=WARNING,
@@ -275,6 +278,7 @@ def local(**over: Any) -> dict[str, Any]:
         'endpoint': 'local_vlm',
         'served': {
             'model': 'example/vision-7b',
+            'model_label': 'Vision 7B',
             'root': 'example/vision-7b',
             'catalog_id': 'vision-7b',
             'max_model_len': 32768,
@@ -723,6 +727,7 @@ def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, 
     state['local'] = local(
         served={
             'model': 'example/vision-30b',
+            'model_label': 'Vision 30B',
             'root': 'example/vision-30b',
             'catalog_id': 'vision-30b',
             'max_model_len': 32768,
@@ -780,3 +785,33 @@ def test_a_built_in_endpoint_title_row_never_prints_its_id_as_a_source_word(stub
     meta = page.get_by_test_id('config-meta')
     expect(meta).to_have_text('read-only')
     shot(page, 'settings-models-vlm-name', widths=(360, 768, 1440, 2560), height=1800)
+
+
+def test_the_projects_an_endpoint_runs_in_are_one_labelled_sentence(stub, page, app_url):
+    serve_registry(stub)
+    shared = doc(
+        name='env', display_name='Built-in VLM', source='env', read_only=True, revision=None
+    )
+    shared['active_in'] = ['default', 'core']
+    stub.on('GET', r'/vlm/endpoints/env$', shared)
+    stub.on('GET', r'/vlm/endpoints/env/revisions$', {'name': 'env', 'revisions': []})
+    page.goto(f'{app_url}/p/default/settings/models/vlm/env')
+    meta = page.get_by_test_id('vlm-active-in')
+    expect(meta).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(meta).to_contain_text('Active in projects: ')
+    # a bare slug chip ("default", "core") said nothing about what it was
+    expect(page.locator('code', has_text='core')).to_have_count(0)
+
+
+@pytest.mark.parametrize('width', [360, 768, 1440])
+def test_the_model_tables_stack_instead_of_clipping_in_a_narrow_pane(stub, page, app_url, width):
+    serve_registry(stub)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(f'{app_url}/p/default/settings/models')
+    expect(page.get_by_test_id('model-choices')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    for name in ('Model choices', 'Local models'):
+        table = page.get_by_role('table', name=name)
+        assert table.evaluate('el => getComputedStyle(el).display') == 'block', name
+    # a stacked table is never wider than its pane
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    expect(page.get_by_test_id('local-vlm-served')).to_contain_text('Serving: Vision 7B')

@@ -83,7 +83,7 @@ def test_full_lifecycle(client: TestClient) -> None:
 
     r = client.post(f'{PREFIX}/street/activate', json={'expected_active': None})
     assert r.status_code == 200, r.text
-    assert r.json()['active'] == {'name': 'street', 'revision': 2}
+    assert r.json()['active'] == {'name': 'street', 'revision': 2, 'display_name': 'Street'}
     assert client.get(f'{PREFIX}/active').json()['axis'] == 'open_vocab'
     assert client.get(PREFIX).json()['active']['name'] == 'street'
 

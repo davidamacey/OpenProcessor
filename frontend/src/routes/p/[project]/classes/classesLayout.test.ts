@@ -37,7 +37,7 @@ describe('/classes layout', () => {
   });
 
   it('F-58: the per-term hide button says it is not saved', () => {
-    expect(proposalsSrc).toContain('Not saved: the crops stay pending.');
+    expect(proposalsSrc).toContain('Not saved: the objects stay pending.');
     expect(proposalsSrc).not.toContain(
       "Dismiss this term from the list (doesn't touch the crops)",
     );

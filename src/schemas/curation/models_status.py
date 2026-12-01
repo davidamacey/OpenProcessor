@@ -27,6 +27,7 @@ class ModelStatusEntry(BaseModel):
     model_type: str
     status: str
     status_label: str
+    kind_label: str
     next_step: str | None = None
     next_step_path: str | None = None
     version: str | None = None

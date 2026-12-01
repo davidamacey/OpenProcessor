@@ -29,6 +29,12 @@ describe('ClusterRunPanel', () => {
     expect(start.textContent).toContain('Cluster items');
   });
 
+  it("hideStart leaves the run to the screen's own next step", () => {
+    const el = mountUi(ClusterRunPanel, { ctl, hideStart: true });
+    expect(el.querySelector('[data-testid="cluster-run-start"]')).toBeNull();
+    expect(el.querySelector('h2')!.textContent).toBe('Clusters');
+  });
+
   it('compact shows only the activation row, without the heading or a second run button', () => {
     const pending = {
       ...ctl,

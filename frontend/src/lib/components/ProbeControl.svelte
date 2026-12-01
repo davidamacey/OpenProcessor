@@ -196,7 +196,7 @@
       </span>
       <button
         type="button"
-        class="min-h-6 rounded border border-line-strong px-2 py-0.5 text-fg-2 hover:bg-surface-2"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong px-2 py-0.5 text-fg-2 hover:bg-surface-2"
         onclick={() => void cancelRun()}
         disabled={cancelling}
       >
@@ -209,7 +209,7 @@
     {:else}
       <button
         type="button"
-        class="min-h-6 rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-accent-text hover:border-accent hover:bg-accent/10"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-accent-text hover:border-accent hover:bg-accent/10"
         onclick={openConfirm}
         disabled={starting || !eligible}
         title={eligible

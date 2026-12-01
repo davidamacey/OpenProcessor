@@ -49,7 +49,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="@container flex flex-col gap-4">
   {#if !kind || !ed}
     <p class="text-body text-fg-2" data-testid="preset-unknown-kind">
       There is no such kind of preset.
@@ -88,7 +88,7 @@
     {:else}
       <PresetActiveSummary active={ed.active} />
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_24rem]">
         <section class="surface flex min-w-0 flex-col gap-3 p-4" aria-label="Body">
           <ConfigDescriptionField {ed} />
           <label class="flex flex-col gap-1 text-meta text-fg-2">

@@ -31,8 +31,18 @@
     selectLabel?: string;
     /** The width from which the list is a sidebar; below it, the select. */
     collapseBelow?: 'md' | 'lg';
+    /** The label sits left of the select on one row (a 44px row, not a label above a select): for
+     *  a page whose first screen belongs to its content, such as a photo grid. */
+    inlineLabel?: boolean;
   }
-  let { groups, current, label, selectLabel, collapseBelow = 'md' }: Props = $props();
+  let {
+    groups,
+    current,
+    label,
+    selectLabel,
+    collapseBelow = 'md',
+    inlineLabel = false,
+  }: Props = $props();
   // Whole class names, so Tailwind sees them.
   const SELECT_HIDDEN = { md: 'md:hidden', lg: 'lg:hidden' } as const;
   const NAV_SHOWN = { md: 'md:flex', lg: 'lg:flex' } as const;
@@ -46,27 +56,37 @@
   }
 </script>
 
-<label
-  for={selectId}
-  class="mb-1 block text-meta font-medium text-fg-2 {SELECT_HIDDEN[collapseBelow]}"
+<div
+  class={inlineLabel
+    ? `flex items-center gap-2 ${SELECT_HIDDEN[collapseBelow]}`
+    : 'contents'}
 >
-  {selectLabel ?? label}
-</label>
-<select
-  id={selectId}
-  class="select w-full {SELECT_HIDDEN[collapseBelow]}"
-  value={current}
-  {onchange}
-  data-testid="sidebar-select"
->
-  {#each groups as g (g.heading)}
-    <optgroup label={g.heading}>
-      {#each g.items as item (item.id)}
-        <option value={item.id}>{item.label}</option>
-      {/each}
-    </optgroup>
-  {/each}
-</select>
+  <label
+    for={selectId}
+    class="text-meta font-medium text-fg-2 {inlineLabel
+      ? 'shrink-0'
+      : `mb-1 block ${SELECT_HIDDEN[collapseBelow]}`}"
+  >
+    {selectLabel ?? label}
+  </label>
+  <select
+    id={selectId}
+    class="select w-full {SELECT_HIDDEN[collapseBelow]} {inlineLabel
+      ? 'min-w-0 flex-1'
+      : ''}"
+    value={current}
+    {onchange}
+    data-testid="sidebar-select"
+  >
+    {#each groups as g (g.heading)}
+      <optgroup label={g.heading}>
+        {#each g.items as item (item.id)}
+          <option value={item.id}>{item.label}</option>
+        {/each}
+      </optgroup>
+    {/each}
+  </select>
+</div>
 
 <nav
   class="hidden flex-col gap-4 {NAV_SHOWN[collapseBelow]}"

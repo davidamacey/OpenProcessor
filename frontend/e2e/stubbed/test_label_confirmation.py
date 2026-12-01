@@ -38,7 +38,7 @@ CLASSES = [
 
 CLASS_SOURCES = {
     'class_sources': [
-        {'id': 'vlm', 'label': 'Labeled by the VLM', 'role': 'vlm', 'short_label': 'VLM'},
+        {'id': 'vlm', 'label': 'Labelled by the VLM', 'role': 'vlm', 'short_label': 'VLM'},
         {'id': 'human', 'label': 'Human', 'role': 'human', 'short_label': 'H'},
     ]
 }

@@ -20,6 +20,9 @@
     /** Only the activation row and its messages: for a card that already says what is going on
      *  (the Clusters empty state), where the full panel would repeat its heading and button. */
     compact?: boolean;
+    /** No run button: the screen's own next step is this act and already carries it, so a second
+     *  "Cluster items" in another style would be one act drawn twice. */
+    hideStart?: boolean;
   }
 
   let {
@@ -28,6 +31,7 @@
     onserving,
     primary = true,
     compact = false,
+    hideStart = false,
   }: Props = $props();
 
   let lastServing: string | null | undefined;
@@ -60,18 +64,20 @@
           {/if}
         </p>
       </div>
-      <button
-        type="button"
-        class="btn {primary && !ctl.pending ? 'btn-primary' : ''}"
-        disabled={ctl.busy}
-        onclick={() => void ctl.cluster()}
-        data-testid="cluster-run-start"
-      >
-        {#if ctl.busy && ctl.jobStatus}Clustering ({ctl.jobStatus.replaceAll(
-            '_',
-            ' ',
-          )})…{:else}Cluster items{/if}
-      </button>
+      {#if !hideStart}
+        <button
+          type="button"
+          class="btn {primary && !ctl.pending ? 'btn-primary' : ''}"
+          disabled={ctl.busy}
+          onclick={() => void ctl.cluster()}
+          data-testid="cluster-run-start"
+        >
+          {#if ctl.busy && ctl.jobStatus}Clustering ({ctl.jobStatus.replaceAll(
+              '_',
+              ' ',
+            )})…{:else}Cluster items{/if}
+        </button>
+      {/if}
     </div>
   {/if}
 

@@ -260,7 +260,9 @@
     >
       {#snippet cell(r, col)}
         {#if col.id === 'select'}
-          <label class="flex min-h-6 min-w-6 items-center justify-center">
+          <label
+            class="flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center"
+          >
             <input
               type="checkbox"
               checked={!!selected[r.id]}

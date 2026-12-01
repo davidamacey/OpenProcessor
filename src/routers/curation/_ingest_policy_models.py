@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from src.domain.display_names import class_display_name
 from src.services.curation.ingest_policy import IngestPolicy, IngestPolicyBody
 
 
@@ -24,6 +25,11 @@ class PolicyPreviewClass(BaseModel):
     name: str = Field(description='The class NAME as stored / as the detector labels it.')
     would_embed: int
     would_not_embed: int
+
+    @computed_field(description='The name to show; `name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def display_name(self) -> str:
+        return class_display_name(self.name)
 
 
 class IngestPolicyPreview(BaseModel):

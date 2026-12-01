@@ -38,8 +38,8 @@ _TYPES: dict[str, FieldType] = {
 _CORE = frozenset({'display_name', 'prompt', 'class_name', 'enabled', 'min_score'})
 
 _HELP: dict[str, str] = {
-    'prompt': 'What SAM 3 looks for in the whole image, e.g. "traffic cone".',
-    'class_name': 'Registry class the hits are stored as. Empty stores them as unlabeled '
+    'prompt': 'The words the segmenter looks for in the whole photo, for example "traffic cone".',
+    'class_name': 'The class the hits are saved as. Leave it empty to save them as unlabelled '
     'proposals named by the prompt.',
     'min_score': 'Hits scoring below this are dropped.',
     'min_area_frac': 'Boxes smaller than this fraction of the image are dropped.',
