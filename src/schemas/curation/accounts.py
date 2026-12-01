@@ -123,7 +123,7 @@ class AuditQuery(AccountPageQuery):
     )
 
     kind: AuditKind | None = None
-    user_id: str | None = Field(default=None, description='Rows about or by this person.')
+    user_id: str | None = Field(default=None, description='Rows about this person.')
     from_: str | None = Field(
         default=None, alias='from', description='ISO date-time, UTC: rows at or after it.'
     )

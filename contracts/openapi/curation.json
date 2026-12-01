@@ -72275,7 +72275,7 @@
             }
           },
           {
-            "description": "Rows about or by this person.",
+            "description": "Rows about this person.",
             "in": "query",
             "name": "user_id",
             "required": false,
@@ -72288,7 +72288,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Rows about or by this person.",
+              "description": "Rows about this person.",
               "title": "User Id"
             }
           },

@@ -129,3 +129,12 @@ async def test_record_opens_its_own_transaction(
     await audit.record('rate_limited', 'refused', AuditContext(ip='198.51.100.2'))
     assert reasons == ['audit rate_limited']
     assert inserted[0]['kind'] == 'rate_limited'
+
+
+def test_the_audit_filter_by_person_is_described_as_the_rows_about_them() -> None:
+    """The statement keeps the rows whose subject is the person (A12), not the rows they caused."""
+    from src.app.factory import create_app
+
+    parameters = create_app().openapi()['paths']['/curation/admin/audit']['get']['parameters']
+    described = next(p for p in parameters if p['name'] == 'user_id')['description']
+    assert described == 'Rows about this person.'

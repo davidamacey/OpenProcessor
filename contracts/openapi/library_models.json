@@ -2136,7 +2136,7 @@
               }
             ],
             "default": null,
-            "description": "Rows about or by this person.",
+            "description": "Rows about this person.",
             "title": "User Id"
           }
         },
