@@ -13,6 +13,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **A printed book, calendar, set of prints, collage or contact sheet can be started.** `POST /curation/projects/{project}/library/prints` stores the document and queues `library_print_layout` on the interactive queue; the job picks the photos (a memory's own, or the best of an album, a range or a selection), adds the titles, captions, places, holidays and birthdays, lays the pages out and stores them with their photos as members, so a photo that is erased leaves the document. The start refuses with the reason in words: an unknown profile or size, a kind the profile does not print, no photo that may be printed, too many photos; a layout the profile cannot hold ends the document `failed` with its reason as a warning. The `print_*` error codes moved into the list the answers use (the first list took them into the validation codes by mistake).
+
 - **The print catalogue is served.** `GET /curation/projects/{project}/library/prints/profiles` answers the profiles (each with a `summary` such as "PDF/X-4 for print shops, 3 mm bleed"), page sizes, print sizes, the five kinds with their words and this library's defaults (the office profile; Letter or A4 by its holiday country), and `GET .../prints/templates` the page templates, now with the sides a photo place runs to the trim (`to_trim`) and a caption's place and its other place (`for_slot`, `alt_box`). Every `print_*` refusal code is in the error code list.
 
 - **`GET /library/memories` takes `mark_seen` (default true).** A screen that only fills a chooser sends `mark_seen=false` and the memories it lists keep their "new" mark; the print dialog's memory list does.

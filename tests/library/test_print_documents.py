@@ -3,11 +3,30 @@ the documents themselves. Offline: the statements are answered by small fakes, e
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import datetime as dt
+import json
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 
-from src.domain.print_geometry import load_catalogue
+from src.core.exceptions import RequestRejectedError
+from src.domain.framing import PhotoSubject
+from src.domain.job_failure import JobFailedError
+from src.domain.print_geometry import load_catalogue, page_frame
+from src.domain.print_layout import BookPhoto, PageBuilder, load_templates
 from src.domain.print_words import profile_summary
-from src.services.library.prints import documents
+from src.schemas.curation.library_prints import PrintCreate, PrintKind
+from src.services.library.memories.eligibility import Eligibility
+from src.services.library.prints import documents, layout_job, picks
+from src.services.library.prints.calendar_marks import CalendarMarks, DayMark
+from src.services.library.prints.captions import PhotoWords, PrintWords
+from src.services.library.prints.picks import PrintPick
 
 
 # --- the profiles and templates -----------------------------------------------------------------------
@@ -82,3 +101,631 @@ def test_no_kind_asks_for_every_template_and_a_kind_filters() -> None:
     assert [t.template_id for t in documents.templates('calendar').templates] == [
         t.template_id for t in everything if t.kind == 'calendar'
     ]
+
+
+# --- creating a document -------------------------------------------------------------------------------
+
+
+PROJECT = uuid.UUID(int=12)
+MEMORY = '2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72'
+ALBUM = '5b0e2d1a-7c4f-4e6b-9a3d-1f8c6e2b4a70'
+RULES = Eligibility(('MACHINE',), {}, '1.0', ('ADDED',))
+
+
+@dataclass
+class Made:
+    started: list[dict[str, Any]] = field(default_factory=list)
+    inserted: list[dict[str, Any]] = field(default_factory=list)
+    eligible: set[int] = field(default_factory=lambda: {1, 2, 3})
+    memory_photos: int = 5
+    album_keys: list[int] = field(default_factory=lambda: [1, 2, 3])
+    asked_rules: list[tuple[str, ...]] = field(default_factory=list)
+
+
+@pytest.fixture
+def made(monkeypatch: pytest.MonkeyPatch) -> Made:
+    m = Made()
+
+    async def eligible(*_a: Any) -> Eligibility:
+        return RULES
+
+    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID) -> Any:
+        return SimpleNamespace(entity_key=70) if str(memory_id) == MEMORY else None
+
+    async def eligible_counts(_s: Any, _p: Any, keys: Sequence[int], *_a: Any) -> dict[int, int]:
+        return dict.fromkeys(keys, m.memory_photos)
+
+    async def eligible_among(
+        _s: Any, _p: Any, keys: Sequence[int], where: Sequence[str], _params: Any
+    ) -> set[int]:
+        m.asked_rules.append(tuple(where))
+        return {k for k in keys if k in m.eligible}
+
+    async def source_keys(_s: Any, _p: Any, source: Any) -> tuple[list[int], bool]:
+        return list(m.album_keys), source.album_id is not None
+
+    async def album_row(_s: Any, _p: Any, album_id: str) -> Any:
+        if album_id != ALBUM:
+            raise RequestRejectedError(404, {'detail': 'no album'})
+        return SimpleNamespace(entity_key=80)
+
+    async def insert_document(_s: Any, _p: Any, print_id: uuid.UUID, **fields: Any) -> int:
+        m.inserted.append({'print_id': print_id, **fields})
+        return 9
+
+    async def start_job(
+        session: Any, kind: str, project: Any, *, params: Any, requested_by: str, with_rows: Any
+    ) -> Any:
+        job = SimpleNamespace(id=uuid.UUID(int=77))
+        m.started.append({'kind': kind, 'params': params, 'requested_by': requested_by})
+        await with_rows(session, job)
+        return SimpleNamespace(job=job, created=True)
+
+    monkeypatch.setattr(documents, 'eligibility', eligible)
+    monkeypatch.setattr(documents, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(documents.memory_views, 'memory_row', memory_row)
+    monkeypatch.setattr(documents.reads, 'eligible_counts', eligible_counts)
+    monkeypatch.setattr(documents.reads, 'eligible_among', eligible_among)
+    monkeypatch.setattr(documents.picks, 'source_keys', source_keys)
+    monkeypatch.setattr(documents.albums, 'album_row', album_row)
+    monkeypatch.setattr(documents.repo, 'insert_document', insert_document)
+    monkeypatch.setattr(documents, 'start_job', start_job)
+    return m
+
+
+def _body(**over: Any) -> PrintCreate:
+    base: dict[str, Any] = {
+        'kind': 'book',
+        'source': {'memory_id': MEMORY},
+        'profile_id': 'office',
+        'page_size_id': 'a4_portrait',
+        'title': None,
+        'options': {'kind': 'book', 'captions': True},
+    }
+    return PrintCreate.model_validate({**base, **over})
+
+
+def _create(body: PrintCreate) -> Any:
+    return asyncio.run(documents.create(None, PROJECT, body))  # type: ignore[arg-type]
+
+
+def _refused(body: PrintCreate) -> RequestRejectedError:
+    with pytest.raises(RequestRejectedError) as caught:
+        _create(body)
+    return caught.value
+
+
+def _code(error: RequestRejectedError) -> str:
+    return str(error.detail['error'])
+
+
+KIND_OPTIONS: dict[str, dict[str, Any]] = {
+    'book': {'kind': 'book', 'captions': True},
+    'calendar': {'kind': 'calendar', 'year': 2027, 'holidays': True, 'birthdays': True},
+    'prints': {'kind': 'prints', 'size_ids': ['4x6_in'], 'border_mm': 0.0},
+    'collage': {'kind': 'collage'},
+    'contact_sheet': {'kind': 'contact_sheet', 'columns': 4},
+}
+
+
+@pytest.mark.parametrize('kind', list(KIND_OPTIONS))
+def test_a_create_stores_a_document_waiting_for_its_layout_and_queues_the_interactive_job(
+    made: Made, kind: str
+) -> None:
+    started = _create(_body(kind=kind, options=KIND_OPTIONS[kind]))
+    assert started.job_id == str(uuid.UUID(int=77))
+    (job,) = made.started
+    assert job['kind'] == 'library_print_layout'
+    assert job['requested_by'] == 'api'
+    assert job['params'] == {'print_id': started.print_id, 'keep_edited': False}
+    (row,) = made.inserted
+    assert str(row['print_id']) == started.print_id
+    assert row['kind'] == kind
+    assert row['title'] == ''  # the job takes the source's own title
+    assert json.loads(row['options'])['kind'] == kind
+    assert json.loads(row['source_body']) == {'memory_id': MEMORY}
+    assert (row['source_kind'], row['source_entity_key']) == ('memory', 70)
+    assert row['job_id'] == uuid.UUID(int=77)
+
+
+def test_the_title_the_person_gave_is_stored_and_an_album_is_the_source_entity(made: Made) -> None:
+    _create(_body(title='Summer', source={'album_id': ALBUM}))
+    (row,) = made.inserted
+    assert row['title'] == 'Summer'
+    assert (row['source_kind'], row['source_entity_key']) == ('album', 80)
+
+
+def test_a_range_and_a_selection_have_no_source_entity(made: Made) -> None:
+    _create(_body(source={'range': {'start': '2019-06-10', 'end': '2019-06-24'}}))
+    _create(_body(source={'selection': {'image_ids': ['a' * 32]}}))
+    assert [(r['source_kind'], r['source_entity_key']) for r in made.inserted] == [
+        ('range', None),
+        ('selection', None),
+    ]
+
+
+def test_a_kind_the_profile_does_not_print_is_refused_with_its_sentence(made: Made) -> None:
+    error = _refused(
+        _body(kind='calendar', profile_id='prodigi_book', page_size_id='a4_portrait',
+              options=KIND_OPTIONS['calendar'])
+    )  # fmt: skip
+    assert error.status_code == 422
+    assert _code(error) == 'print_kind_not_in_profile'
+    assert 'Prodigi photo book does not print a printed calendar' in error.detail['message']
+    assert not made.started
+    assert not made.inserted
+
+
+@pytest.mark.parametrize(
+    ('over', 'word'),
+    [
+        ({'profile_id': 'nobody'}, 'profile'),
+        ({'page_size_id': 'square_12in'}, 'page size'),
+        ({'kind': 'prints', 'options': {'kind': 'prints', 'size_ids': ['1x1_in']}}, 'print size'),
+    ],
+)
+def test_a_choice_the_catalogue_does_not_hold_is_refused(
+    made: Made, over: dict[str, Any], word: str
+) -> None:
+    error = _refused(_body(**over))
+    assert (error.status_code, _code(error)) == (422, 'print_choice_unknown')
+    assert word in error.detail['message']
+    assert not made.started
+
+
+def test_a_memory_the_library_does_not_hold_is_404_and_one_with_no_printable_photo_is_empty(
+    made: Made,
+) -> None:
+    assert _refused(_body(source={'memory_id': str(uuid.UUID(int=5))})).status_code == 404
+    made.memory_photos = 0
+    error = _refused(_body())
+    assert (error.status_code, _code(error)) == (422, 'print_source_empty')
+    assert not made.started
+
+
+def test_an_album_with_no_photo_that_may_be_printed_is_empty_and_the_rule_is_the_kinds(
+    made: Made,
+) -> None:
+    made.eligible = set()
+    assert _code(_refused(_body(source={'album_id': ALBUM}))) == 'print_source_empty'
+    assert made.asked_rules == [('MACHINE',)]  # a book reads the machine rule
+    made.asked_rules.clear()
+    made.eligible = {2}
+    _create(
+        _body(
+            kind='contact_sheet', source={'album_id': ALBUM}, options=KIND_OPTIONS['contact_sheet']
+        )
+    )
+    assert made.asked_rules == [('ADDED',)]  # a contact sheet prints what the person chose
+
+
+def test_a_source_larger_than_the_choice_reads_is_refused_with_the_served_sentence(
+    made: Made, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def too_many(*_a: Any) -> Any:
+        raise picks.PrintSourceTooLargeError
+
+    monkeypatch.setattr(documents.picks, 'source_keys', too_many)
+    error = _refused(_body(source={'album_id': ALBUM}))
+    assert (error.status_code, _code(error)) == (422, 'print_source_too_large')
+    assert 'more than' in error.detail['message']
+
+
+# --- the layout job -----------------------------------------------------------------------------------
+
+
+TAKEN = dt.datetime(2019, 6, 14, 18, 22, tzinfo=dt.UTC)
+
+
+def _pick(key: int, *, chapter: int = 0, title: str = '', caption: str | None = None) -> PrintPick:
+    wide = key % 2 == 1
+    subject = (
+        PhotoSubject(6000, 4000, faces=((0.4, 0.2, 0.5, 0.35),))
+        if wide
+        else PhotoSubject(4000, 6000, faces=((0.4, 0.2, 0.5, 0.35),))
+    )
+    taken = TAKEN + dt.timedelta(days=key)
+    return PrintPick(key, f'img{key}', subject, taken, chapter, title, caption, key == 1)
+
+
+@dataclass
+class Laying:
+    picks: list[PrintPick] = field(default_factory=list)
+    asked: dict[str, Any] = field(default_factory=dict)
+    marks: CalendarMarks | None = None
+    country: str | None = 'US'
+
+
+@pytest.fixture
+def laying(monkeypatch: pytest.MonkeyPatch) -> Laying:
+    w = Laying()
+
+    async def picks_for(_s: Any, _p: Any, source: Any, kind: str, capacity: int) -> list[PrintPick]:
+        w.asked.update(kind=kind, capacity=capacity, source=source)
+        return w.picks
+
+    async def words_for(
+        _s: Any, _p: Any, _source: Any, found: Sequence[PrintPick], *, title: str | None = None
+    ) -> PrintWords:
+        return PrintWords(
+            title=title or 'Summer in Lisbon',
+            subtitle='A week by the river',
+            period='June 10 to June 24, 2019',
+            places=('Lisbon',),
+            chapter_captions={0: 'A day by the river.'},
+            photos={p.photo_key: PhotoWords('Alfama', 'June 14, 2019') for p in found},
+        )
+
+    async def marks_for(_s: Any, _p: Any, _source: Any, **kw: Any) -> CalendarMarks:
+        w.asked['calendar'] = kw
+        assert w.marks is not None
+        return w.marks
+
+    async def names(_s: Any, _p: Any, keys: Sequence[int]) -> dict[int, tuple[str | None, str]]:
+        return {k: (f'IMG_{k:04d}.JPG', f'originals/{k}') for k in keys}
+
+    async def values(*_a: Any) -> Any:
+        return SimpleNamespace(holiday_country=w.country)
+
+    monkeypatch.setattr(layout_job.picks_service, 'picks_for', picks_for)
+    monkeypatch.setattr(layout_job.captions, 'words_for', words_for)
+    monkeypatch.setattr(layout_job.calendar_marks, 'calendar_marks', marks_for)
+    monkeypatch.setattr(layout_job, 'photo_names', names)
+    monkeypatch.setattr(layout_job, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(layout_job.library_settings, 'read_values', values)
+    return w
+
+
+def _lay_out(kind: PrintKind, options: dict[str, Any], **over: Any) -> layout_job.Laid:
+    body = _body(kind=kind, options=options, **over)
+    return asyncio.run(
+        layout_job.lay_out(
+            None,  # type: ignore[arg-type]
+            PROJECT,
+            kind=kind,
+            source=body.source,
+            options=body.options,
+            profile_id=body.profile_id,
+            page_size_id=body.page_size_id,
+            title=body.title,
+        )
+    )
+
+
+def _wire_text(laid: layout_job.Laid) -> str:
+    return json.dumps(laid.layout)
+
+
+def test_a_book_is_laid_out_and_stored_with_its_photos_title_and_cover(laying: Laying) -> None:
+    laying.picks = [_pick(k, chapter=k // 3, title=f'Day {k // 3}') for k in range(1, 8)]
+    laid = _lay_out('book', KIND_OPTIONS['book'])
+    assert laid.layout['version'] == 'print_layout/1'
+    assert laid.title == 'Summer in Lisbon'
+    assert set(laid.photo_keys) == set(range(1, 8))
+    assert laid.layout['cover_photo_key'] == laid.photo_keys[0]
+    json.loads(_wire_text(laid))  # plain JSON: it is a jsonb column
+    for page in laid.layout['pages']:
+        assert page['trim_mm'] == [210.0, 297.0]
+        assert {s['photo_key'] for s in page['slots']} <= set(range(1, 8))
+        for text in page['texts']:
+            assert text['edited'] is False
+            owner = text['slot_id']
+            if owner is not None:
+                assert owner in {s['slot_id'] for s in page['slots']}, (
+                    'a caption names a slot of its page'
+                )
+
+
+def test_a_book_reads_its_photos_at_the_profiles_capacity(laying: Laying) -> None:
+    laying.picks = [_pick(k) for k in range(1, 4)]
+    _lay_out('book', KIND_OPTIONS['book'])
+    office = load_catalogue().profile('office')
+    assert laying.asked['capacity'] == office.max_pages * layout_job.BOOK_PHOTOS_PER_PAGE
+    assert laying.asked['kind'] == 'book'
+
+
+def test_the_caption_of_a_photo_is_its_place_and_day_and_a_memorys_own_caption_wins(
+    laying: Laying,
+) -> None:
+    said = PrintWords(
+        'T',
+        None,
+        '',
+        (),
+        {},
+        {1: PhotoWords('Alfama', 'June 14, 2019'), 2: PhotoWords(None, 'June 15, 2019')},
+    )
+    assert layout_job.book_photo(_pick(1), said, False).caption == 'Alfama, June 14, 2019'
+    assert layout_job.book_photo(_pick(2), said, False).caption == 'June 15, 2019'
+    assert layout_job.book_photo(_pick(1, caption='The beach'), said, False).caption == 'The beach'
+    assert layout_job.book_photo(_pick(3), said, False).caption is None
+
+
+def test_a_book_page_text_of_a_photo_is_marked_with_its_slot() -> None:
+    template = next(t for t in load_templates() if t.template_id == 'book_1_caption')
+    frame = page_frame(
+        load_catalogue().profile('office'), load_catalogue().page_size('a4_portrait'), 'single'
+    )
+    builder = PageBuilder('page-0003', template, frame)
+    builder.add_photo(0, BookPhoto(1, _pick(1).subject, None, 'Alfama'))
+    builder.add_text(0, 'Alfama')
+    stored = layout_job.stored_page(builder.page())
+    (text,) = stored['texts']
+    assert text['slot_id'] == 'page-0003-s0'
+    assert text['slot_id'] == stored['slots'][0]['slot_id']
+    assert text['edited'] is False
+
+
+def test_a_contact_sheet_marks_each_file_name_and_date_with_its_cell_and_reads_the_names_once(
+    laying: Laying,
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 6)]
+    laid = _lay_out('contact_sheet', KIND_OPTIONS['contact_sheet'])
+    texts = [t for p in laid.layout['pages'] for t in p['texts'] if t['role'] == 'file_name']
+    assert sorted(t['text'] for t in texts) == [f'IMG_000{k}.JPG' for k in range(1, 6)]
+    for page in laid.layout['pages']:
+        slots = {s['slot_id'] for s in page['slots']}
+        for t in page['texts']:
+            if t['role'] in ('file_name', 'date'):
+                assert t['slot_id'] in slots
+            else:
+                assert t['slot_id'] is None  # the header and the page number belong to no photo
+    assert laying.asked['kind'] == 'contact_sheet'
+
+
+def test_a_contact_sheet_without_file_names_or_dates_has_neither(laying: Laying) -> None:
+    laying.picks = [_pick(k) for k in range(1, 4)]
+    laid = _lay_out(
+        'contact_sheet',
+        {'kind': 'contact_sheet', 'columns': 4, 'file_names': False, 'dates': False},
+    )
+    roles = {t['role'] for p in laid.layout['pages'] for t in p['texts']}
+    assert not roles & {'file_name', 'date'}
+
+
+def test_prints_one_page_per_photo_and_size_and_a_collage_one_page(laying: Laying) -> None:
+    laying.picks = [_pick(k) for k in range(1, 4)]
+    prints = _lay_out(
+        'prints', {'kind': 'prints', 'size_ids': ['4x6_in', '5x7_in'], 'border_mm': 0.0}
+    )
+    assert len(prints.layout['pages']) == 6
+    assert laying.asked['capacity'] == layout_job.MAX_PAGES // 2
+    collage = _lay_out('collage', KIND_OPTIONS['collage'])
+    assert len(collage.layout['pages']) == 1
+    assert laying.asked['capacity'] == layout_job.COLLAGE_CAPACITY
+
+
+def test_a_source_with_no_photo_is_refused_with_its_sentence(laying: Laying) -> None:
+    laying.picks = []
+    with pytest.raises(layout_job.LayoutRefusedError) as caught:
+        _lay_out('book', KIND_OPTIONS['book'])
+    assert caught.value.code == 'print_source_empty'
+    assert 'no photos to print' in caught.value.sentence
+
+
+def test_too_few_photos_for_the_shops_page_range_is_refused_with_its_numbers(
+    laying: Laying,
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 4)]
+    with pytest.raises(layout_job.LayoutRefusedError) as caught:
+        _lay_out('book', KIND_OPTIONS['book'], profile_id='prodigi_book')
+    assert caught.value.code == 'print_too_few_photos'
+    assert 'at least 24 pages' in caught.value.sentence
+    assert '3 photos' in caught.value.sentence
+
+
+def test_a_source_larger_than_the_choice_reads_is_refused_by_the_job_too(
+    laying: Laying, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def too_many(*_a: Any) -> Any:
+        raise picks.PrintSourceTooLargeError
+
+    monkeypatch.setattr(layout_job.picks_service, 'picks_for', too_many)
+    with pytest.raises(layout_job.LayoutRefusedError) as caught:
+        _lay_out('book', KIND_OPTIONS['book'])
+    assert caught.value.code == 'print_source_too_large'
+
+
+def _marks(photos: dict[tuple[int, int], PrintPick], note: str | None = None) -> CalendarMarks:
+    months = tuple((2027, m) for m in range(1, 13))
+    return CalendarMarks(
+        months,
+        photos,
+        (DayMark(dt.date(2027, 12, 25), 'Christmas Day'),),
+        (DayMark(dt.date(2027, 6, 14), "Anna's birthday"),),
+        note,
+    )
+
+
+def test_a_calendar_takes_the_month_photos_and_marks_of_the_source_and_names_a_missing_country(
+    laying: Laying,
+) -> None:
+    laying.marks = _marks(
+        {(2027, 6): _pick(1), (2027, 12): _pick(2)}, note='No holidays are shown.'
+    )
+    laid = _lay_out('calendar', KIND_OPTIONS['calendar'])
+    assert len(laid.layout['pages']) == 13  # a cover and twelve months
+    assert laying.asked['calendar']['year'] == 2027
+    assert laying.asked['calendar']['with_holidays']
+    assert laying.asked['calendar']['with_birthdays']
+    assert set(laid.photo_keys) == {1, 2}
+    served = {w['code']: w for w in laid.layout['warnings']}
+    assert served['print_no_holiday_country']['sentence'] == 'No holidays are shown.'
+    assert served['print_month_without_photo']['sentence']  # ten months have none
+    month_texts = [t['text'] for p in laid.layout['pages'] for t in p['texts']]
+    assert 'Christmas Day' in ' '.join(month_texts)
+    assert "Anna's birthday" in ' '.join(month_texts)
+
+
+def test_a_calendar_that_does_not_ask_for_holidays_says_nothing_of_a_missing_country(
+    laying: Laying,
+) -> None:
+    laying.marks = _marks({(2027, 6): _pick(1)}, note='No holidays are shown.')
+    options = {**KIND_OPTIONS['calendar'], 'holidays': False}
+    laid = _lay_out('calendar', options)
+    assert 'print_no_holiday_country' not in {w['code'] for w in laid.layout['warnings']}
+
+
+@pytest.mark.parametrize(
+    ('week_starts', 'country', 'first'),
+    [('sunday', 'DE', 'Sun'), ('monday', 'US', 'Mon'), (None, 'US', 'Sun'), (None, 'DE', 'Mon')],
+)
+def test_the_week_starts_where_the_person_or_the_countrys_default_says(
+    laying: Laying, week_starts: str | None, country: str, first: str
+) -> None:
+    laying.country = country
+    laying.marks = _marks({(2027, 6): _pick(1)})
+    options = {**KIND_OPTIONS['calendar'], 'week_starts': week_starts}
+    laid = _lay_out('calendar', options)
+    june = laid.layout['pages'][6]
+    weekdays = [t['text'] for t in june['texts'] if t['role'] == 'weekday']
+    assert weekdays[0].startswith(first)
+
+
+# --- the job body -------------------------------------------------------------------------------------
+
+
+class _Ctx:
+    def __init__(self, params: dict[str, Any]) -> None:
+        self.params = params
+        self.job_id = uuid.UUID(int=77)
+        self.project_id = PROJECT
+        self.project_slug = 'holiday'
+
+    @contextlib.asynccontextmanager
+    async def session(self) -> AsyncIterator[Any]:
+        yield None
+
+
+@dataclass
+class Stored:
+    row: Any = None
+    finished: list[dict[str, Any]] = field(default_factory=list)
+    failed: list[dict[str, Any]] = field(default_factory=list)
+    members: list[tuple[int, list[int]]] = field(default_factory=list)
+    finish_answer: int | None = 4
+
+
+@pytest.fixture
+def stored(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Stored:
+    s = Stored()
+    s.row = SimpleNamespace(
+        print_key=9,
+        state='laying_out',
+        kind='book',
+        title='',
+        source_body={'memory_id': MEMORY},
+        options={'kind': 'book', 'captions': True},
+        profile_id='office',
+        page_size_id='a4_portrait',
+    )
+
+    @contextlib.asynccontextmanager
+    async def bound(_ctx: Any) -> AsyncIterator[uuid.UUID]:
+        yield PROJECT
+
+    async def load(_s: Any, _p: Any, _print_id: uuid.UUID) -> Any:
+        return s.row
+
+    async def finish(_s: Any, key: int, *, layout: str, n_photos: int, title: str) -> int | None:
+        s.finished.append({'key': key, 'layout': json.loads(layout), 'n': n_photos, 'title': title})
+        return s.finish_answer
+
+    async def fail(_s: Any, key: int, *, refusal_layout: str) -> None:
+        s.failed.append({'key': key, 'layout': json.loads(refusal_layout)})
+
+    async def replace(_s: Any, _p: Any, key: int, keys: Sequence[int]) -> int:
+        s.members.append((key, list(keys)))
+        return len(keys)
+
+    @contextlib.asynccontextmanager
+    async def factory_session() -> AsyncIterator[Any]:
+        yield None
+
+    monkeypatch.setattr(layout_job, 'bound_job_project', bound)
+    monkeypatch.setattr(layout_job.repo, 'load_document', load)
+    monkeypatch.setattr(layout_job.repo, 'finish_layout', finish)
+    monkeypatch.setattr(layout_job.repo, 'fail_layout', fail)
+    monkeypatch.setattr(layout_job.repo, 'replace_members', replace)
+    monkeypatch.setattr(layout_job, 'async_session_factory', lambda: factory_session)
+    return s
+
+
+def _run() -> Any:
+    ctx = _Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': False})
+    return asyncio.run(layout_job.run(ctx))  # type: ignore[arg-type]
+
+
+def test_the_job_stores_the_layout_the_members_and_the_title_in_one_pass(
+    stored: Stored, laying: Laying
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 5)]
+    result = _run()
+    assert result['photos'] == 4
+    assert result['revision'] == 4
+    (done,) = stored.finished
+    assert done['n'] == 4
+    assert done['title'] == 'Summer in Lisbon'  # the document had no title of its own
+    assert stored.members == [(9, [1, 2, 3, 4])] or sorted(stored.members[0][1]) == [1, 2, 3, 4]
+    assert not stored.failed
+
+
+def test_a_layout_that_is_refused_fails_the_document_and_the_job_with_the_same_sentence(
+    stored: Stored, laying: Laying
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 3)]
+    stored.row.profile_id = 'prodigi_book'
+    with pytest.raises(JobFailedError) as caught:
+        _run()
+    assert caught.value.code == 'print_too_few_photos'
+    (failed,) = stored.failed
+    (warning,) = failed['layout']['warnings']
+    assert warning['code'] == 'print_too_few_photos'
+    assert str(caught.value) == warning['sentence']
+    assert failed['layout']['pages'] == []
+    assert not stored.finished
+
+
+def test_an_unexpected_error_does_not_leave_the_document_waiting(
+    stored: Stored, laying: Laying, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError('database went away')
+
+    monkeypatch.setattr(layout_job.picks_service, 'picks_for', boom)
+    with pytest.raises(RuntimeError):
+        _run()
+    (failed,) = stored.failed
+    assert failed['layout']['warnings'][0]['code'] == 'print_layout_failed'
+    assert 'could not be laid out' in failed['layout']['warnings'][0]['sentence']
+
+
+def test_a_document_that_is_gone_or_not_waiting_is_skipped(stored: Stored) -> None:
+    stored.row = None
+    assert 'skipped' in _run()
+    stored.row = SimpleNamespace(state='draft')
+    assert 'skipped' in _run()
+    assert not stored.finished
+    assert not stored.failed
+
+
+def test_a_document_deleted_while_it_was_laid_out_takes_no_members(
+    stored: Stored, laying: Laying
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 4)]
+    stored.finish_answer = None
+    assert 'skipped' in _run()
+    assert stored.members == []
+
+
+def test_the_layout_job_is_on_the_interactive_queue_with_the_limits_of_the_interface() -> None:
+    from src.config.job_kinds import KINDS
+    from src.config.queue import TaskQueues
+    from src.config.task_routes import ROUTES
+
+    kind = KINDS['library_print_layout']
+    assert kind.queue == TaskQueues.INTERACTIVE
+    assert (kind.soft_limit_s, kind.hard_limit_s, kind.max_queue_wait_s) == (120, 150, 60)
+    assert (kind.exclusive_group, kind.exclusive_scope) == ('library_print_layout', 'print_id')
+    assert kind.project_scope == 'project'
+    assert ROUTES[kind.task_name] == TaskQueues.INTERACTIVE

@@ -3497,3 +3497,13 @@ from the served preview, and shows the flat picture when it cannot be loaded as 
 paper size of `src/domain/print_defaults.py`); no statement is read but the settings row. `GET {L}/prints/templates?kind=`
 answers `PrintTemplates` from `examples/print/templates.json`; `to_trim`, `alt_box` and `for_slot` are the template's own fields.
 Every sentence is in `src/domain/print_words.py`.
+
+`POST {L}/prints` checks the catalogue (`print_choice_unknown`, `print_kind_not_in_profile`), reads the source once to refuse an empty
+or oversized one (`print_source_empty` by the kind's own eligibility rule, `print_source_too_large` at `MAX_POOL`), inserts the
+`print_documents` row (`state = laying_out`, `layout = {}`, `title = ''` when the person gave none) and starts `library_print_layout`
+(`INTERACTIVE`, soft 120 s, hard 150 s, queue wait 60 s, `exclusive_scope = print_id`) in one `start_job` transaction. The job reads
+`picks_for` (capacity `max_pages * 2` for a book, `1000 // sizes` for prints, 60 for a collage, 2,000 for a contact sheet) or
+`calendar_marks`, the words of `words_for`, runs the kind's layout and writes `layout` (`print_layout/1`), the member rows,
+`n_photos` and the source's title in one `ctx.session()`; no transaction is held while it reads and computes. A refusal is stored as
+the `layout` of a `failed` document (`pages: []`, one warning) and ends the job with the same code and sentence; any other error
+leaves a document with a layout a draft and one without it `failed`.

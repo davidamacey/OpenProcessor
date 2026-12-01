@@ -5148,6 +5148,33 @@
         "title": "Body_upload_music_curation_projects__project__library_music_post",
         "type": "object"
       },
+      "BookOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "captions": true,
+            "kind": "book"
+          }
+        ],
+        "properties": {
+          "captions": {
+            "default": true,
+            "description": "Place and day under a photo where the template has room.",
+            "title": "Captions",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "book",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "BookOptions",
+        "type": "object"
+      },
       "BoxPatchRequest": {
         "additionalProperties": false,
         "description": "Body for ``PATCH /crops/{crop_id}/regions/{box_id}``.",
@@ -7145,6 +7172,71 @@
           "matches"
         ],
         "title": "CalendarMatches",
+        "type": "object"
+      },
+      "CalendarOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "birthdays": true,
+            "holidays": true,
+            "kind": "calendar",
+            "start_month": 1,
+            "year": 2027
+          }
+        ],
+        "properties": {
+          "birthdays": {
+            "default": true,
+            "title": "Birthdays",
+            "type": "boolean"
+          },
+          "holidays": {
+            "default": true,
+            "title": "Holidays",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "calendar",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_month": {
+            "default": 1,
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Start Month",
+            "type": "integer"
+          },
+          "week_starts": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "sunday",
+                  "saturday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the library's own default, from its holiday country.",
+            "title": "Week Starts"
+          },
+          "year": {
+            "maximum": 2200.0,
+            "minimum": 1900.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "year"
+        ],
+        "title": "CalendarOptions",
         "type": "object"
       },
       "CalendarSource": {
@@ -10422,6 +10514,26 @@
         "title": "CohortRow",
         "type": "object"
       },
+      "CollageOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "kind": "collage"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "const": "collage",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "CollageOptions",
+        "type": "object"
+      },
       "CollectionHit": {
         "additionalProperties": false,
         "description": "A collection (event, trip, album or memory) found by the words of its title or note.",
@@ -11772,7 +11884,25 @@
               "zip_too_large",
               "zip_empty",
               "zip_location_not_allowed",
-              "zip_expired"
+              "zip_expired",
+              "print_source_empty",
+              "print_source_too_large",
+              "print_too_few_photos",
+              "print_too_many_photos",
+              "print_page_count_unreachable",
+              "print_kind_not_in_profile",
+              "print_choice_unknown",
+              "print_laying_out",
+              "print_revision_conflict",
+              "print_photo_not_allowed",
+              "print_cut_face",
+              "print_crop_aspect",
+              "print_text_too_long",
+              "print_page_range",
+              "print_stale_slots",
+              "print_too_large",
+              "print_output_swept",
+              "print_output_stale"
             ],
             "title": "Error",
             "type": "string"
@@ -12195,6 +12325,46 @@
           "reprocess"
         ],
         "title": "ConfigVocabularyResponse",
+        "type": "object"
+      },
+      "ContactSheetOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "columns": 5,
+            "dates": true,
+            "file_names": true,
+            "kind": "contact_sheet"
+          }
+        ],
+        "properties": {
+          "columns": {
+            "default": 5,
+            "maximum": 8.0,
+            "minimum": 3.0,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "dates": {
+            "default": true,
+            "title": "Dates",
+            "type": "boolean"
+          },
+          "file_names": {
+            "default": true,
+            "title": "File Names",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "contact_sheet",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ContactSheetOptions",
         "type": "object"
       },
       "Coverage": {
@@ -43288,6 +43458,116 @@
         "title": "PreviewRateWire",
         "type": "object"
       },
+      "PrintCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/prints``: answers 202 ``PrintStarted``.",
+        "examples": [
+          {
+            "kind": "book",
+            "options": {
+              "captions": true,
+              "kind": "book"
+            },
+            "page_size_id": "prodigi_210x210",
+            "profile_id": "prodigi_book",
+            "source": {
+              "memory_id": "2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72"
+            },
+            "title": "Summer in Lisbon"
+          },
+          {
+            "kind": "calendar",
+            "options": {
+              "birthdays": true,
+              "holidays": true,
+              "kind": "calendar",
+              "start_month": 1,
+              "year": 2027
+            },
+            "page_size_id": "a4_landscape",
+            "profile_id": "office",
+            "source": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+            }
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "discriminator": {
+              "mapping": {
+                "book": "#/components/schemas/BookOptions",
+                "calendar": "#/components/schemas/CalendarOptions",
+                "collage": "#/components/schemas/CollageOptions",
+                "contact_sheet": "#/components/schemas/ContactSheetOptions",
+                "prints": "#/components/schemas/PrintsOptions"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BookOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CalendarOptions"
+              },
+              {
+                "$ref": "#/components/schemas/PrintsOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CollageOptions"
+              },
+              {
+                "$ref": "#/components/schemas/ContactSheetOptions"
+              }
+            ],
+            "title": "Options"
+          },
+          "page_size_id": {
+            "title": "Page Size Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PrintSource"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the source's own title.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "profile_id",
+          "page_size_id",
+          "options"
+        ],
+        "title": "PrintCreate",
+        "type": "object"
+      },
       "PrintKindInfo": {
         "additionalProperties": false,
         "description": "A kind with its served label and sentence.",
@@ -43609,6 +43889,36 @@
         "title": "PrintProfiles",
         "type": "object"
       },
+      "PrintRange": {
+        "additionalProperties": false,
+        "description": "A stretch of dates: both days are included.",
+        "examples": [
+          {
+            "end": "2019-06-24",
+            "start": "2019-06-10"
+          }
+        ],
+        "properties": {
+          "end": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "PrintRange",
+        "type": "object"
+      },
       "PrintSize": {
         "additionalProperties": false,
         "description": "A print size of the `prints` kind.",
@@ -43649,6 +43959,86 @@
           "height_mm"
         ],
         "title": "PrintSize",
+        "type": "object"
+      },
+      "PrintSource": {
+        "additionalProperties": false,
+        "description": "Where the photos come from: exactly one of a memory, an album, a range of dates or a selection.",
+        "examples": [
+          {
+            "memory_id": "2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
+          "memory_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Id"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibrarySelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PrintSource",
+        "type": "object"
+      },
+      "PrintStarted": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "print_id": {
+            "title": "Print Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "print_id",
+          "job_id"
+        ],
+        "title": "PrintStarted",
         "type": "object"
       },
       "PrintTemplate": {
@@ -43813,6 +44203,48 @@
           "templates"
         ],
         "title": "PrintTemplates",
+        "type": "object"
+      },
+      "PrintsOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "border_mm": 0.0,
+            "kind": "prints",
+            "size_ids": [
+              "4x6_in",
+              "10x15_cm"
+            ]
+          }
+        ],
+        "properties": {
+          "border_mm": {
+            "default": 0.0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Border Mm",
+            "type": "number"
+          },
+          "kind": {
+            "const": "prints",
+            "title": "Kind",
+            "type": "string"
+          },
+          "size_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Size Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "size_ids"
+        ],
+        "title": "PrintsOptions",
         "type": "object"
       },
       "ProbeAudio": {
@@ -65536,25 +65968,7 @@
               "vlm_multi_box_unverified",
               "vlm_reads_text_unverified",
               "vlm_json_mode_off",
-              "vlm_open_images_clamped",
-              "print_source_empty",
-              "print_source_too_large",
-              "print_too_few_photos",
-              "print_too_many_photos",
-              "print_page_count_unreachable",
-              "print_kind_not_in_profile",
-              "print_choice_unknown",
-              "print_laying_out",
-              "print_revision_conflict",
-              "print_photo_not_allowed",
-              "print_cut_face",
-              "print_crop_aspect",
-              "print_text_too_long",
-              "print_page_range",
-              "print_stale_slots",
-              "print_too_large",
-              "print_output_swept",
-              "print_output_stale"
+              "vlm_open_images_clamped"
             ],
             "title": "Code",
             "type": "string"
@@ -99819,6 +100233,60 @@
         "tags": [
           "Curation",
           "Library places"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints": {
+      "post": {
+        "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed) and `print_source_too_large`.",
+        "operationId": "create_print_curation_projects__project__library_prints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Print",
+        "tags": [
+          "Curation",
+          "Library prints"
         ]
       }
     },

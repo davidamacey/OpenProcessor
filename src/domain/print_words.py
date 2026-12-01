@@ -167,3 +167,22 @@ def profile_summary(standard: str, bleed_mm: float) -> str:
     """One sentence naming what the file is and its bleed: "PDF/X-4 for print shops, 3 mm bleed"."""
     bleed = 'no bleed' if bleed_mm == 0 else f'{bleed_mm:g} mm bleed'
     return f'{_STANDARD_WORDS[standard]}, {bleed}'
+
+
+SOURCE_EMPTY: Final = 'There are no photos to print here: every photo of this source is hidden, in the trash or left out.'
+LAYOUT_FAILED: Final = 'The pages could not be laid out. Try again in a moment.'
+
+
+def unknown_choice(what: str, name: str) -> str:
+    """The refusal ``print_choice_unknown``: ``what`` is "profile", "page size" or "print size"."""
+    return f'This library has no {what} named {name!r}.'
+
+
+def kind_not_in_profile(profile: str, kind: str) -> str:
+    """The refusal ``print_kind_not_in_profile``."""
+    return f'{profile} does not print a {kind.lower()}. Choose another print shop or another kind.'
+
+
+def size_not_in_profile(profile: str, size: str) -> str:
+    """The refusal ``print_choice_unknown`` for a page size the profile does not take."""
+    return f'{profile} does not take the page size {size}. Choose one of its sizes.'

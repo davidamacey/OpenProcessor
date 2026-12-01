@@ -7,34 +7,47 @@ Every sentence comes from :mod:`src.domain.print_words`; the catalogue and the t
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import uuid
+from typing import TYPE_CHECKING, Final
 
+from src.db.repos import (
+    library_memory_reads as reads,
+    library_memory_views as memory_views,
+    print_documents as repo,
+)
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.print_defaults import paper_size_of
-from src.domain.print_geometry import PrintCatalogue, Profile, load_catalogue
+from src.domain.print_geometry import PrintCatalogue, PrintCatalogueError, Profile, load_catalogue
 from src.domain.print_layout import Template, load_templates
 from src.schemas.curation.library_prints import (
     PageSize,
+    PrintCreate,
     PrintKindInfo,
     PrintProfile,
     PrintProfiles,
     PrintSize,
+    PrintStarted,
     PrintTemplate,
     PrintTemplates,
     TemplateSlot,
     TemplateText,
 )
-from src.services.library import settings as library_settings
+from src.services.jobs.service import start_job
+from src.services.library import albums, settings as library_settings
+from src.services.library.memories.detail import not_found
+from src.services.library.memories.eligibility import eligibility
+from src.services.library.prints import picks
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.schemas.curation.library_prints import PrintKind
+    from src.db.repos.jobs import JobRow
+    from src.schemas.curation.library_prints import PrintKind, PrintSource
 
+LAYOUT_KIND: Final = 'library_print_layout'
 DEFAULT_PROFILE_ID = 'office'
 """The profile of an office printer: the one that takes every kind and needs no shop."""
 
@@ -126,3 +139,140 @@ def templates(kind: PrintKind | None) -> PrintTemplates:
     return PrintTemplates(
         templates=[_template(t) for t in load_templates() if kind is None or t.kind == kind]
     )
+
+
+def _chosen(body: PrintCreate) -> Profile:
+    """The profile of a create request, after every choice is checked against the catalogue.
+
+    Raises:
+        RequestRejectedError: 422 for an unknown profile, page size or print size, or a kind the profile
+            does not print.
+    """
+    catalogue = load_catalogue()
+    try:
+        profile = catalogue.profile(body.profile_id)
+    except PrintCatalogueError:
+        raise rejection(
+            422, 'print_choice_unknown', print_words.unknown_choice('profile', body.profile_id)
+        ) from None
+    if body.kind not in profile.kinds:
+        label = print_words.KIND_WORDS[body.kind][0]
+        raise rejection(
+            422, 'print_kind_not_in_profile', print_words.kind_not_in_profile(profile.title, label)
+        )
+    if body.page_size_id not in profile.page_size_ids:
+        raise rejection(
+            422,
+            'print_choice_unknown',
+            print_words.size_not_in_profile(profile.title, body.page_size_id),
+        )
+    if body.options.kind == 'prints':
+        for size_id in body.options.size_ids:
+            try:
+                catalogue.print_size(size_id)
+            except PrintCatalogueError:
+                raise rejection(
+                    422, 'print_choice_unknown', print_words.unknown_choice('print size', size_id)
+                ) from None
+    return profile
+
+
+async def _any_eligible(
+    session: AsyncSession, project: uuid.UUID, keys: list[int], kind: PrintKind
+) -> bool:
+    """Whether any of ``keys`` may be printed in a document of ``kind`` now (the rule of that kind)."""
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        for start in range(0, len(keys), picks.CHUNK):
+            part = keys[start : start + picks.CHUNK]
+            found = await reads.eligible_among(
+                session, project, part, picks.rule_of(e, kind), e.params
+            )
+            if found:
+                return True
+    return False
+
+
+async def _source_entity(
+    session: AsyncSession, project: uuid.UUID, source: PrintSource, kind: PrintKind
+) -> int | None:
+    """The memory or album a document is made from (``None`` for a range, a selection and Favourites),
+    after the source is found to hold a photo this kind may print.
+
+    Raises:
+        RequestRejectedError: 404 for a memory or album the library does not hold, 422 when the source holds
+            no photo that may be printed, or more than the choice reads.
+    """
+    if source.memory_id is not None:
+        try:
+            wanted = uuid.UUID(source.memory_id)
+        except ValueError:
+            raise not_found(source.memory_id) from None
+        e = await eligibility(session, project)
+        async with project_tx(session, project):
+            row = await memory_views.memory_row(session, project, wanted)
+            if row is None:
+                raise not_found(source.memory_id)
+            counted = await reads.eligible_counts(
+                session, project, [row.entity_key], e.member_where, e.params
+            )
+        if not counted.get(row.entity_key):
+            raise rejection(422, 'print_source_empty', print_words.SOURCE_EMPTY)
+        return row.entity_key
+    entity: int | None = None
+    try:
+        async with project_tx(session, project):
+            if source.album_id is not None and not albums.is_favourites(project, source.album_id):
+                entity = (await albums.album_row(session, project, source.album_id)).entity_key
+            keys, _own_order = await picks.source_keys(session, project, source)
+    except picks.PrintSourceTooLargeError as exc:
+        raise rejection(422, 'print_source_too_large', exc.sentence) from exc
+    if not await _any_eligible(session, project, keys, kind):
+        raise rejection(422, 'print_source_empty', print_words.SOURCE_EMPTY)
+    return entity
+
+
+async def create(session: AsyncSession, project: uuid.UUID, body: PrintCreate) -> PrintStarted:
+    """``POST {L}/prints``: store the document as ``laying_out`` and queue its layout job.
+
+    Raises:
+        RequestRejectedError: 404 for a memory or album the library does not hold; 422 ``print_choice_unknown``,
+            ``print_kind_not_in_profile``, ``print_source_empty`` or ``print_source_too_large``.
+    """
+    _chosen(body)
+    entity = await _source_entity(session, project, body.source, body.kind)
+    print_id = uuid.uuid4()
+
+    async def insert(rows: AsyncSession, job: JobRow) -> None:
+        await repo.insert_document(
+            rows,
+            project,
+            print_id,
+            kind=body.kind,
+            title=body.title or '',
+            source_kind=_source_kind(body.source),
+            source_entity_key=entity,
+            source_body=body.source.model_dump_json(exclude_none=True),
+            profile_id=body.profile_id,
+            page_size_id=body.page_size_id,
+            options=body.options.model_dump_json(),
+            job_id=job.id,
+        )
+
+    started = await start_job(
+        session,
+        LAYOUT_KIND,
+        project,
+        params={'print_id': str(print_id), 'keep_edited': False},
+        requested_by='api',
+        with_rows=insert,
+    )
+    return PrintStarted(print_id=str(print_id), job_id=str(started.job.id))
+
+
+def _source_kind(source: PrintSource) -> str:
+    if source.memory_id is not None:
+        return 'memory'
+    if source.album_id is not None:
+        return 'album'
+    return 'range' if source.range is not None else 'selection'

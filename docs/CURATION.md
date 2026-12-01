@@ -2164,6 +2164,18 @@ serves the page templates, of one `kind` when it is given: each photo place and 
 a place that runs to the trim edge names its sides in `to_trim`; a caption names its place (`for_slot`) and where it goes
 when its first place would cover a face (`alt_box`).
 
+`POST {L}/prints` makes a document: a `kind`, one source (`memory_id`, `album_id`, a `range` of two days or a `selection`), a
+`profile_id`, a `page_size_id`, an optional `title` (left out, the source's own title) and the kind's `options`. It answers 202 with
+the `print_id` and the job; the document is `laying_out` until the job `library_print_layout` (on the `interactive` queue, one per
+document, at most 60 s in the queue and 120 s to run) stores its pages, and then `draft`. A book of a memory keeps the memory's own
+photos, chapters and captions; of an album, a range or a selection it picks the best photos the way a memory does, at the profile's
+capacity; a calendar takes each month's best photo of the source, the holidays of the library's country and, if asked, the
+birthdays of the people it shows; prints, a collage and a contact sheet print the photos the person chose, in their order. A
+layout the profile cannot hold ends `failed` with the reason as a served warning (`print_too_few_photos`, `print_too_many_photos`,
+`print_page_count_unreachable`, `print_source_empty`). The start refuses with 422 `print_choice_unknown` (a profile, page size or
+print size the library does not have), `print_kind_not_in_profile`, `print_source_empty` and `print_source_too_large` (more than
+5,000 photos), and with 404 for a memory or album the library does not hold.
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",

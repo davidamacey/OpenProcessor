@@ -238,8 +238,6 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
-_.PrintCreate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintStarted  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintSourceKind  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintDocument  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.Prints  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
@@ -251,16 +249,7 @@ _.PrintCandidate  # src/schemas/curation/library_prints.py: wire model of a chap
 _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
-_.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
-_.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
-_.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane
-_.words_for  # src/services/library/prints/captions.py: the words of a print: first caller lane L-PD (chapter 12); entry removed by that lane
-_.calendar_marks  # src/services/library/prints/calendar_marks.py: the month photos and day marks of a printed calendar: first caller lane L-PD (chapter 12); entry removed by that lane
-_.layout_calendar  # src/domain/print_calendar.py: the printed calendar layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a library with no holiday country: first caller lane L-PD (chapter 12); entry removed by that lane
-_.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: first caller lane L-PD (chapter 12); entry removed by that lane
-_.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
-_.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane
 _.render_pdf  # src/clients/print_engine.py: runs op-print pdf as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
 _.tag_jpegs  # src/clients/print_engine.py: runs op-print tag-jpeg as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
 _.write_tag_list  # src/clients/print_engine.py: writes the list file tag-jpeg reads: first caller lane L-PX (chapter 12); entry removed by that lane
@@ -271,10 +260,6 @@ _.mark_output_done  # src/db/repos/print_documents.py: an output whose file is s
 _.mark_output_failed  # src/db/repos/print_documents.py: an output that failed: first caller lane L-PX (chapter 12); entry removed by that lane
 _.mark_outputs_swept  # src/db/repos/print_documents.py: outputs whose file was deleted: first caller lane L-PX (chapter 12); entry removed by that lane
 _.output_files_page  # src/db/repos/print_documents.py: the sweep's walk over outputs with a file (P6): first caller lane L-PX (chapter 12); entry removed by that lane
-_.insert_document  # src/db/repos/print_documents.py: a document waiting for its layout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
-_.load_document  # src/db/repos/print_documents.py: one document by wire id (P2): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
-_.finish_layout  # src/db/repos/print_documents.py: the layout job's result: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
-_.fail_layout  # src/db/repos/print_documents.py: a layout job that ended without a layout: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.start_relayout  # src/db/repos/print_documents.py: draft becomes laying_out for a relayout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.edit_document  # src/db/repos/print_documents.py: an edit against its revision: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.newest_output  # src/db/repos/print_documents.py: the newest output of a document (P5): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
