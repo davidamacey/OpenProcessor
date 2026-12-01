@@ -41,9 +41,51 @@ _UNREADABLE_CHECKPOINT = (
 )
 
 
+MIN_PT_BYTES = 1000
+MAX_PT_BYTES = 500 * 1024 * 1024
+_PT_MEMBER = 'data.pkl'
+
+
+def _size_error(file_size: int) -> str | None:
+    if file_size < MIN_PT_BYTES:
+        return 'File too small to be a valid model'
+    if file_size > MAX_PT_BYTES:
+        return 'File too large (max 500MB)'
+    return None
+
+
+def check_pt_structure(file_path: Path) -> str | None:
+    """
+    The route-side check of an uploaded ``.pt``, with the standard library only.
+
+    A file saved by ``torch.save`` is a zip archive with one ``<archive>/data.pkl`` member
+    (https://pytorch.org/docs/stable/notes/serialization.html). Nothing is unpickled here: the
+    restricted load (``validate_pytorch_model``) runs in the export job.
+
+    Returns:
+        ``None`` when the file has the structure, else the reason it was refused.
+    """
+    size_error = _size_error(file_path.stat().st_size)
+    if size_error is not None:
+        return size_error
+    if not zipfile.is_zipfile(file_path):
+        return 'Not a PyTorch checkpoint (not a zip archive)'
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            members = [name for name in archive.namelist() if name.split('/')[-1] == _PT_MEMBER]
+    except zipfile.BadZipFile as e:
+        return f'Not a PyTorch checkpoint (damaged zip archive: {e})'
+    if len(members) != 1 or members[0].count('/') != 1:
+        return f'Not a PyTorch checkpoint (expected exactly one <archive>/{_PT_MEMBER})'
+    return None
+
+
 def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
     """
-    Validate uploaded file is a valid YOLO11 detection model.
+    Validate a ``.pt`` is a YOLO detection model, by the restricted load (runs on ``gpu_export``).
+
+    Imports torch and Ultralytics, which the export image has and the API image does not: only
+    the export job calls it.
 
     Returns:
         Tuple of (is_valid, error_message, model_info)
@@ -57,12 +99,9 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
         if not _SafeLoad.SUPPORTED:
             return False, 'Restricted model loading is unavailable in this build', {}
 
-        # Check file size
-        file_size = file_path.stat().st_size
-        if file_size < 1000:
-            return False, 'File too small to be a valid model', {}
-        if file_size > 500 * 1024 * 1024:
-            return False, 'File too large (max 500MB)', {}
+        size_error = _size_error(file_path.stat().st_size)
+        if size_error is not None:
+            return False, size_error, {}
 
         # Restricted load: torch.load(weights_only=True) plus the Ultralytics
         # allow-list of model classes, requested per call (not via the
@@ -172,6 +211,9 @@ async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
         tmp_path = Path(tmp.name)
 
     try:
+        error_msg = check_pt_structure(tmp_path)
+        if error_msg is not None:
+            raise ValueError(error_msg)
         is_valid, error_msg, model_info = validate_pytorch_model(tmp_path)
         if not is_valid:
             raise ValueError(error_msg)

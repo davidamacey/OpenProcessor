@@ -24,8 +24,10 @@ from src.db.session import async_session_factory
 from src.schemas.model_admin import ExportRequest
 from src.schemas.models import ExportFormat, ExportStatus, ExportTaskResponse, ExportTaskStatus
 from src.services.models.model_export import (
+    MIN_PT_BYTES,
     PYTORCH_MODELS_DIR,
     ExportWorkerUnavailableError,
+    check_pt_structure,
     check_triton_name,
     generate_triton_name,
     stage_uploaded_file,
@@ -115,7 +117,7 @@ async def upload_model(
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
 
-    if len(content) < 1000:
+    if len(content) < MIN_PT_BYTES:
         raise HTTPException(status_code=400, detail='File too small to be a valid model')
 
     # Before anything is saved or queued: nothing would ever run the job.
@@ -200,7 +202,9 @@ async def export_model(
                 detail=f'PyTorch model {model_name} not found. Upload it first via POST /models/upload',
             )
 
-    # Validate the model
+    structure_error = check_pt_structure(pt_file)
+    if structure_error is not None:
+        raise HTTPException(status_code=400, detail=structure_error)
     is_valid, error_msg, model_info = validate_pytorch_model(pt_file)
     if not is_valid:
         raise HTTPException(status_code=400, detail=error_msg)
