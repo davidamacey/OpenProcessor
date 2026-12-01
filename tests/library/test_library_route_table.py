@@ -18,7 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from _route_walk import LIBRARY, list_routes
+from _route_walk import ELIGIBILITY_LISTS, LIBRARY, list_routes
 from fastapi import Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -88,7 +88,9 @@ def _a_calendar_album(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    'route', list_routes(), ids=lambda r: f'{sorted(r.original_route.methods)[0]} {r.path}'
+    'route',
+    [r for r in list_routes() if r.response_model.__name__ not in ELIGIBILITY_LISTS],
+    ids=lambda r: f'{sorted(r.original_route.methods)[0]} {r.path}',
 )
 async def test_every_library_list_route_builds_through_query_build(
     route: Any, monkeypatch: pytest.MonkeyPatch

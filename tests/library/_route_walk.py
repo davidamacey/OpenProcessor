@@ -35,6 +35,11 @@ def _tiles(model: type[BaseModel]) -> bool:
 # the person deciding, so they are not built through ``query.build()``. Another library's rule is a 404
 # and its photos are in no list (tests/library/test_exclusion_review.py).
 COVERED_PHOTO_LISTS = frozenset({'ExclusionCandidates'})
+# Lists of the photos a person may still choose for a place (a print slot), read by the memories' eligibility
+# rule (``Eligibility.where_added``) over ``photo_state`` instead of ``query.build()``; the rule is proved
+# against a database by the memory candidates test the surface table names, and the unit test of the print
+# candidates proves the rule reaches the statement.
+ELIGIBILITY_LISTS = frozenset({'PrintCandidates'})
 
 
 def list_routes() -> list[Any]:
