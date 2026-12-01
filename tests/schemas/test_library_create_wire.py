@@ -78,6 +78,7 @@ EXPECTED = {
     'MemoryCard',
     'MemoryPhoto',
     'MemoryChapter',
+    'TitleDraftView',
     'Memory',
     'MemoriesQuery',
     'Memories',

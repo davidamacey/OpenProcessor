@@ -20,9 +20,9 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     collect_wire_models,
     example,
-    examples,
     sample,
 )
+from src.schemas.curation.wire_base import examples
 
 
 ChipKind = Literal[

@@ -10,6 +10,11 @@ them come in later lanes.
 a line that carries no known ``type`` is refused, never guessed. The union is not a class, so
 ``contracts/json/phone_lines.json`` carries its schema.
 
+Chapter 17 adds ``photo.v2`` (the row gains ``hdr_kind``), the shared-album lines, and the hint models. The
+v2 line types sit beside the v1 ones: the feed still serves v1 until the lane that switches it deletes them.
+The hint payloads and ``PhotoHint`` are in ``phone_hints``, the title drafts in ``phone_titles`` and the
+shared rows in ``phone_shared`` (this file would pass the size cap otherwise).
+
 ``AdoptRequest`` and ``AdoptAnswer`` are the internal hand-off to the front's ``adopt_upload``; they use the
 front's own names (``project_key``, ``landing_key``, as ``UploadedRequest`` does), are never served to a client
 and are not part of ``WIRE_MODELS``.
@@ -17,9 +22,9 @@ and are not part of ``WIRE_MODELS``.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from src.domain import phone_words
 from src.schemas.curation.library_organise import (
@@ -36,9 +41,24 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.phone_hints import HintPayload, LabelsHintPayload, check_hint
+from src.schemas.curation.phone_shared import (
+    SharedAlbumGone,
+    SharedAlbumMemberGone,
+    SharedAlbumMemberRow,
+    SharedAlbumRow,
+    SharedAlbumSet,
+)
 
 
-FeedKind = Literal['photo.v1', 'album.v1', 'album_member.v1']
+FeedKind = Literal[
+    'photo.v1',
+    'photo.v2',
+    'album.v1',
+    'album_member.v1',
+    'shared_album.v1',
+    'shared_album_member.v1',
+]
 Media = Literal['photo', 'video', 'live']
 Platform = Literal['ios', 'android']
 BackupPresence = Literal['present', 'absent']
@@ -65,6 +85,7 @@ MAX_ACKS = 8
 MAX_CHECK_ITEMS = 1_000
 MAX_VERIFY_ITEMS = 500
 MAX_DEVICE_NAME = 80
+MAX_HINTS_PER_BATCH = 200
 MAX_DEVICE_SETTINGS = 32
 MAX_LAST_ERROR = 500
 DEVICE_ID = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
@@ -72,6 +93,7 @@ SHA256_HEX = 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9'
 CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
 PHOTO_ACK = 'photo.v1:7330213:1882:0'
+PHOTO_V2_ACK = 'photo.v2:7330213:1882:0'
 
 
 # --- the feed ---------------------------------------------------------------------------
@@ -111,6 +133,7 @@ class PhotoRow(LibraryResponse):
         stack_pick='none',
         badges=['location', 'raw'],
         alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
+        hdr_kind='gain_map',
         updated='2026-11-30T09:14:02Z',
     )
 
@@ -131,6 +154,9 @@ class PhotoRow(LibraryResponse):
     stack_pick: Pick
     badges: list[Badge]
     alt: str = Field(description='Served alt text: date and place.')
+    hdr_kind: phone_words.HdrKind | None = Field(
+        description='`none`, or how the file carries HDR; null until the file has been read.'
+    )
     updated: str = Field(description='When the row last changed on the server (UTC).')
 
 
@@ -231,6 +257,85 @@ class PhotoDeleteLine(LibraryResponse):
     ack: Ack
 
 
+class PhotoV2Line(LibraryResponse):
+    """``photo.v2``: the row of ``photo.v1`` with ``hdr_kind``."""
+
+    model_config = example(type='photo.v2', data=sample(PhotoRow), ack=PHOTO_V2_ACK)
+
+    type: Literal['photo.v2']
+    data: PhotoRow
+    ack: Ack
+
+
+class PhotoV2DeleteLine(LibraryResponse):
+    model_config = example(
+        type='photo.delete.v2', data=sample(PhotoGone), ack='photo.v2:7330215:1901:0'
+    )
+
+    type: Literal['photo.delete.v2']
+    data: PhotoGone
+    ack: Ack
+
+
+class SharedAlbumLine(LibraryResponse):
+    """An album another library shares with the person (read-only)."""
+
+    model_config = example(
+        type='shared_album.v1', data=sample(SharedAlbumRow), ack='shared_album.v1:7330220:44:0'
+    )
+
+    type: Literal['shared_album.v1']
+    data: SharedAlbumRow
+    ack: Ack
+
+
+class SharedAlbumDeleteLine(LibraryResponse):
+    model_config = example(
+        type='shared_album.delete.v1',
+        data=sample(SharedAlbumGone),
+        ack='shared_album.v1:7330221:45:0',
+    )
+
+    type: Literal['shared_album.delete.v1']
+    data: SharedAlbumGone
+    ack: Ack
+
+
+class SharedAlbumMemberLine(LibraryResponse):
+    model_config = example(
+        type='shared_album_member.v1',
+        data=sample(SharedAlbumMemberRow),
+        ack='shared_album_member.v1:7330222:44:1882',
+    )
+
+    type: Literal['shared_album_member.v1']
+    data: SharedAlbumMemberRow
+    ack: Ack
+
+
+class SharedAlbumMemberDeleteLine(LibraryResponse):
+    model_config = example(
+        type='shared_album_member.delete.v1',
+        data=sample(SharedAlbumMemberGone),
+        ack='shared_album_member.v1:7330223:44:1901',
+    )
+
+    type: Literal['shared_album_member.delete.v1']
+    data: SharedAlbumMemberGone
+    ack: Ack
+
+
+class SharedAlbumSetLine(LibraryResponse):
+    """Sent first on every stream that asks for a shared kind: every shared album readable now. The app
+    drops any shared album, member and cached file not in it. Like a reset line it carries no ack: it is a
+    snapshot, not a position."""
+
+    model_config = example(type='shared_album.set.v1', data=sample(SharedAlbumSet))
+
+    type: Literal['shared_album.set.v1']
+    data: SharedAlbumSet
+
+
 class AlbumLine(LibraryResponse):
     model_config = example(type='album.v1', data=sample(AlbumRow), ack='album.v1:7330220:44:0')
 
@@ -301,6 +406,13 @@ SyncLine = Annotated[
     | AlbumDeleteLine
     | AlbumMemberLine
     | AlbumMemberDeleteLine
+    | PhotoV2Line
+    | PhotoV2DeleteLine
+    | SharedAlbumLine
+    | SharedAlbumDeleteLine
+    | SharedAlbumMemberLine
+    | SharedAlbumMemberDeleteLine
+    | SharedAlbumSetLine
     | ResetLine
     | CompleteLine,
     Field(discriminator='type'),
@@ -568,6 +680,52 @@ class VerifyAnswer(LibraryResponse):
     model_config = example(items=[sample(VerifyOutcome)])
 
     items: list[VerifyOutcome]
+
+
+# --- hints (chapter 17) ------------------------------------------------------------------
+
+
+class HintItem(LibraryWire):
+    """One reading of one photo by the phone. ``payload`` is the shape of ``kind``: ``text`` lines with
+    boxes, ``labels``, or a named score (``quality`` 0 to 1, ``aesthetics`` -1 to 1)."""
+
+    model_config = example(
+        image_id=IMAGE_ID,
+        kind='labels',
+        model='Vision, iOS 26.1',
+        payload=sample(LabelsHintPayload),
+    )
+
+    image_id: str
+    kind: phone_words.HintKind
+    model: Annotated[str, StringConstraints(min_length=1, max_length=100)] = Field(
+        description='The framework and OS version that made it.'
+    )
+    payload: HintPayload
+
+    @model_validator(mode='after')
+    def _payload_fits_kind(self) -> Self:
+        check_hint(self.kind, self.payload)
+        return self
+
+
+class HintBatch(LibraryWire):
+    """``POST {L}/phone/hints``: at most 200 hints; photos outside the phone's view are dropped."""
+
+    model_config = example(device_id=DEVICE_ID, items=[sample(HintItem)])
+
+    device_id: DeviceId
+    items: list[HintItem] = Field(min_length=1, max_length=MAX_HINTS_PER_BATCH)
+
+
+class HintBatchAnswer(LibraryResponse):
+    model_config = example(
+        stored=199, dropped=1, dropped_sentence=phone_words.HINT_WORDS['hint_photo_not_in_view']
+    )
+
+    stored: int = Field(ge=0)
+    dropped: int = Field(ge=0, description='Hints for photos the phone may not send readings for.')
+    dropped_sentence: str | None = Field(description='Served when `dropped` is above 0; else null.')
 
 
 # --- the hand-off to the front (internal) -----------------------------------------------

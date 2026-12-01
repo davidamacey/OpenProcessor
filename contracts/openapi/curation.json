@@ -29671,6 +29671,35 @@
         "title": "KindWord",
         "type": "object"
       },
+      "LabelHint": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "confidence": 0.93,
+            "label": "beach"
+          }
+        ],
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "confidence"
+        ],
+        "title": "LabelHint",
+        "type": "object"
+      },
       "LabelOp": {
         "description": "One recorded bulk label or move. Class ids are never served: identity is the name.",
         "properties": {
@@ -30134,6 +30163,34 @@
           "rows"
         ],
         "title": "LabeledStats",
+        "type": "object"
+      },
+      "LabelsHintPayload": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "labels": [
+              {
+                "confidence": 0.93,
+                "label": "beach"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/LabelHint"
+            },
+            "maxItems": 30,
+            "title": "Labels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "labels"
+        ],
+        "title": "LabelsHintPayload",
         "type": "object"
       },
       "LastScan": {
@@ -35020,6 +35077,17 @@
             "title": "Title",
             "type": "string"
           },
+          "title_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TitleDraftView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The draft a phone offered for the title; null when none is live."
+          },
           "title_source": {
             "enum": [
               "calendar",
@@ -35056,7 +35124,8 @@
           "note",
           "facts",
           "n_added",
-          "score_terms"
+          "score_terms",
+          "title_draft"
         ],
         "title": "Memory",
         "type": "object"
@@ -41106,6 +41175,8 @@
             ],
             "folder": "Trips/2019",
             "has_text_lines": true,
+            "hdr_kind": "gain_map",
+            "hdr_label": "HDR (gain map)",
             "height": 3000,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "keywords": [
@@ -41122,6 +41193,23 @@
                 "age_years": 7,
                 "name": "Ana",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              }
+            ],
+            "phone_hints": [
+              {
+                "at": "2026-12-01T10:12:00Z",
+                "device": "Anna's iPhone",
+                "kind": "labels",
+                "label": "Labels from the phone",
+                "model": "Vision, iOS 26.1",
+                "payload": {
+                  "labels": [
+                    {
+                      "confidence": 0.93,
+                      "label": "beach"
+                    }
+                  ]
+                }
               }
             ],
             "place": {
@@ -41235,6 +41323,36 @@
             "title": "Has Text Lines",
             "type": "boolean"
           },
+          "hdr_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "gain_map",
+                  "pq",
+                  "hlg"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Read from the file's tags; null until the photo has been read.",
+            "title": "Hdr Kind"
+          },
+          "hdr_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served words for `hdr_kind`; else null.",
+            "title": "Hdr Label"
+          },
           "height": {
             "title": "Height",
             "type": "integer"
@@ -41299,6 +41417,14 @@
               "$ref": "#/components/schemas/PhotoPersonWire"
             },
             "title": "People",
+            "type": "array"
+          },
+          "phone_hints": {
+            "description": "What phones read in the photo, after the server's own values and never merged into them; empty when none.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoHint"
+            },
+            "title": "Phone Hints",
             "type": "array"
           },
           "place": {
@@ -41390,7 +41516,10 @@
           "excluded_by",
           "has_text_lines",
           "panorama",
-          "motion_note"
+          "motion_note",
+          "hdr_kind",
+          "hdr_label",
+          "phone_hints"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -41629,6 +41758,90 @@
           "path"
         ],
         "title": "PhotoFileWire",
+        "type": "object"
+      },
+      "PhotoHint": {
+        "additionalProperties": false,
+        "description": "A hint of a photo's detail: served after the server's own values and never merged into them.",
+        "examples": [
+          {
+            "at": "2026-12-01T10:12:00Z",
+            "device": "Anna's iPhone",
+            "kind": "labels",
+            "label": "Labels from the phone",
+            "model": "Vision, iOS 26.1",
+            "payload": {
+              "labels": [
+                {
+                  "confidence": 0.93,
+                  "label": "beach"
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "at": {
+            "description": "When the server stored it (UTC).",
+            "title": "At",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The phone that sent it; null when that phone is gone.",
+            "title": "Device"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "labels",
+              "quality",
+              "aesthetics"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words for the kind, e.g. \"Labels from your iPhone\".",
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "description": "The framework and OS version that made it.",
+            "title": "Model",
+            "type": "string"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextHintPayload"
+              },
+              {
+                "$ref": "#/components/schemas/LabelsHintPayload"
+              },
+              {
+                "$ref": "#/components/schemas/ScoreHintPayload"
+              }
+            ],
+            "title": "Payload"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "device",
+          "model",
+          "at",
+          "payload"
+        ],
+        "title": "PhotoHint",
         "type": "object"
       },
       "PhotoMeaning": {
@@ -56018,6 +56231,35 @@
         "title": "ScopeNow",
         "type": "object"
       },
+      "ScoreHintPayload": {
+        "additionalProperties": false,
+        "description": "One number the framework named: the capture quality or the aesthetics score.",
+        "examples": [
+          {
+            "name": "overallScore",
+            "value": 0.42
+          }
+        ],
+        "properties": {
+          "name": {
+            "description": "The framework's own name for the number.",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ScoreHintPayload",
+        "type": "object"
+      },
       "ScorerCoverage": {
         "properties": {
           "field": {
@@ -61232,6 +61474,88 @@
         "title": "TestHoldoutFreezeResponse",
         "type": "object"
       },
+      "TextHintLine": {
+        "additionalProperties": false,
+        "description": "One line of text the phone read, with its box (normalised ``x1, y1, x2, y2``).",
+        "examples": [
+          {
+            "box": [
+              0.12,
+              0.4,
+              0.48,
+              0.46
+            ],
+            "confidence": 0.97,
+            "text": "Rua Augusta"
+          }
+        ],
+        "properties": {
+          "box": {
+            "items": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "box",
+          "confidence"
+        ],
+        "title": "TextHintLine",
+        "type": "object"
+      },
+      "TextHintPayload": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "lines": [
+              {
+                "box": [
+                  0.12,
+                  0.4,
+                  0.48,
+                  0.46
+                ],
+                "confidence": 0.97,
+                "text": "Rua Augusta"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/TextHintLine"
+            },
+            "maxItems": 200,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "TextHintPayload",
+        "type": "object"
+      },
       "TextReaderModeEntry": {
         "properties": {
           "choice": {
@@ -61971,6 +62295,51 @@
           "duration_s"
         ],
         "title": "TimelineTitleCard",
+        "type": "object"
+      },
+      "TitleDraftView": {
+        "additionalProperties": false,
+        "description": "A title a phone drafted: a suggestion that becomes the title only when the person uses it.",
+        "examples": [
+          {
+            "device": "Anna's iPhone",
+            "state": "offered",
+            "text": "Five days in Lisbon"
+          }
+        ],
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The phone that drafted it; null when that phone is gone.",
+            "title": "Device"
+          },
+          "state": {
+            "enum": [
+              "offered",
+              "used",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "device",
+          "state"
+        ],
+        "title": "TitleDraftView",
         "type": "object"
       },
       "Today": {
