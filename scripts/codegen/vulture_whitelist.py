@@ -255,11 +255,3 @@ _.advance  # src/services/backup/maintenance_writer.py: moves the restore's step
 _.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane
 _.reconcile  # src/services/backup/reconcile.py: bring the index in line with the repository: first caller lane L-SC (chapter 11), the prune; entry removed by that lane
 _.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
-_.drop_database  # src/db/repos/backup_databases.py: drops a scratch database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.list_databases  # src/db/repos/backup_databases.py: scratch databases a killed verify left: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.originals_after  # src/db/repos/backup_databases.py: pages the originals' keys of the copy: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.read_spec  # src/db/repos/backup_databases.py: the live database's owner and collation: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.count_tables  # src/services/backup/dump_restore.py: exact counts of a restored copy: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.dump_to_scratch  # src/services/backup/dump_restore.py: the dump out of the repository: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.restore_into  # src/services/backup/dump_restore.py: loads a dump into a new database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
-_.scratch_server  # src/services/backup/dump_restore.py: the scratch server's settings: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
