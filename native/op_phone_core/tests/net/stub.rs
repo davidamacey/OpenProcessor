@@ -1,0 +1,262 @@
+//! The stub transport: every route the app calls answers with the example of its model in the
+//! generated contract, and the scenarios give the screens their four states.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use op_phone_core::cache::Cache;
+use op_phone_core::client::{
+    ApiClient, CancelToken, ClientError, Credential, RetryPolicy, Route, Transport,
+};
+use op_phone_core::engine::SyncEngine;
+use op_phone_core::store::{Store, albums, checkpoints, photos};
+use op_phone_core::stub::{Scenario, StubTransport};
+use op_phone_core::wire::{
+    CheckItem, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportItem, Platform,
+    VerifyItem,
+};
+use serde_json::Value;
+use tempfile::TempDir;
+
+use super::common::{DEVICE, LIBRARY, kinds, shared_store};
+
+fn contract(file: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(file);
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn example(model: &str) -> Value {
+    contract("contracts/openapi/library_models.json")["components"]["schemas"][model]["examples"][0]
+        .clone()
+}
+
+fn stub(scenario: Scenario) -> ApiClient {
+    ApiClient::new(
+        Transport::Stub(Arc::new(StubTransport::new(scenario))),
+        LIBRARY,
+        DEVICE,
+        Credential::new(None),
+    )
+    .with_retry(RetryPolicy {
+        attempts: 4,
+        base: std::time::Duration::from_millis(2),
+        cap: std::time::Duration::from_millis(10),
+    })
+}
+
+/// Adding a route to the client without teaching the stub is a compile error here.
+fn every_route_is_known(route: Route<'_>) -> bool {
+    match route {
+        Route::SyncStream
+        | Route::SyncAck
+        | Route::SyncReset
+        | Route::Config
+        | Route::PutDevice
+        | Route::BackupCheck
+        | Route::BackupVerify
+        | Route::ImportBatch
+        | Route::Thumbnail(_)
+        | Route::Preview(_)
+        | Route::DeviceToken => true,
+    }
+}
+
+#[tokio::test]
+async fn every_route_the_app_calls_answers_with_its_contract_example() {
+    let client = stub(Scenario::Full);
+    let none = CancelToken::new();
+    assert!(Route::FIXED.iter().all(|r| every_route_is_known(*r)));
+
+    let config = client.config(&none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&config).unwrap(),
+        example("PhoneConfig")
+    );
+
+    let report = DeviceReport {
+        name: "n".into(),
+        platform: Platform::Ios,
+        os_version: "18".into(),
+        app_version: "1".into(),
+        backed_up: 0,
+        waiting: 0,
+        failed: 0,
+        last_backup_at: None,
+        last_error: None,
+        settings: Default::default(),
+    };
+    let device = client.put_device(&report, &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&device).unwrap(),
+        example("PhoneDevice")
+    );
+
+    let asked = [CheckItem {
+        item_ref: "photo:L1".into(),
+        image_id: "i".into(),
+    }];
+    let checked = client.check(&asked, 1000, &none).await.unwrap();
+    assert_eq!(
+        checked[0].item_ref, "photo:L1",
+        "the answer follows the request"
+    );
+    assert_eq!(
+        serde_json::to_value(checked[0].state).unwrap(),
+        example("CheckResult")["state"]
+    );
+
+    let proved = client
+        .verify(
+            &[VerifyItem {
+                item_ref: "photo:L1".into(),
+                image_id: "i".into(),
+                sha256: "a".repeat(64),
+            }],
+            500,
+            &none,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(proved[0].result).unwrap(),
+        example("VerifyOutcome")["result"]
+    );
+
+    let imported = client
+        .import_batch(
+            &ImportBatchRequest {
+                items: vec![ImportItem {
+                    subject_kind: "photo".into(),
+                    source_ref: "d/L1".into(),
+                    image_id: Some("i".into()),
+                    title: None,
+                    taken_local: None,
+                    offset_minutes: None,
+                    taken_utc: None,
+                    albums: None,
+                    favourite: None,
+                    archived: None,
+                    description: None,
+                    latitude: None,
+                    longitude: None,
+                    altitude_m: None,
+                    place_is_estimate: false,
+                }],
+            },
+            &none,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&imported).unwrap(),
+        example("ImportBatchResult")
+    );
+}
+
+#[tokio::test]
+async fn the_acks_the_code_exchange_and_the_pictures_are_served_too() {
+    let client = stub(Scenario::Full);
+    let none = CancelToken::new();
+    client
+        .post_acks(
+            &[op_phone_core::ack::Ack::parse("photo.v1:1:2:3").unwrap()],
+            &none,
+        )
+        .await
+        .unwrap();
+    client.drop_checkpoints(&kinds(), &none).await.unwrap();
+    let key = client
+        .exchange_code(
+            &DeviceTokenRequest {
+                code: "c".repeat(20),
+                code_verifier: "v".repeat(43),
+            },
+            &none,
+        )
+        .await
+        .unwrap();
+    assert!(key.secret.starts_with("op_"));
+    for route in [Route::Thumbnail("p1"), Route::Preview("p1")] {
+        let picture = client.call_bytes(route, &none).await.unwrap();
+        assert_eq!(&picture[1..4], b"PNG");
+    }
+}
+
+fn engine(scenario: Scenario) -> (SyncEngine, Arc<std::sync::Mutex<Store>>, TempDir) {
+    let store = shared_store();
+    let dir = TempDir::new().unwrap();
+    let cache = Arc::new(Cache::open(dir.path(), 1 << 20).unwrap());
+    (
+        SyncEngine::new(Arc::clone(&store), stub(scenario), cache, kinds()),
+        store,
+        dir,
+    )
+}
+
+#[tokio::test]
+async fn the_full_scenario_fills_the_store_with_the_examples_and_ends_at_the_horizon() {
+    let (engine, store, _dir) = engine(Scenario::Full);
+    let report = engine.sync(&CancelToken::new()).await.unwrap();
+    assert_eq!(report.horizon.as_deref(), Some("7330300"));
+    let store = store.lock().unwrap();
+    assert_eq!(photos::count(store.conn()).unwrap(), 1);
+    let photo = &contract("contracts/json/phone_lines.json")["$defs"]["PhotoLine"]["examples"][0];
+    let id = photo["data"]["image_id"].as_str().unwrap();
+    assert!(photos::get(store.conn(), id).unwrap().is_some());
+    let album_id = contract("contracts/json/phone_lines.json")["$defs"]["AlbumLine"]["examples"][0]
+        ["data"]["album_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        albums::get_album(store.conn(), &album_id)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        checkpoints::all(store.conn())
+            .unwrap()
+            .iter()
+            .all(|a| a.xid == 7_330_300)
+    );
+}
+
+#[tokio::test]
+async fn the_empty_scenario_completes_with_nothing_stored() {
+    let (engine, store, _dir) = engine(Scenario::Empty);
+    let report = engine.sync(&CancelToken::new()).await.unwrap();
+    assert_eq!(report.horizon.as_deref(), Some("7330300"));
+    assert_eq!(photos::count(store.lock().unwrap().conn()).unwrap(), 0);
+}
+
+#[tokio::test]
+async fn the_refusing_and_offline_scenarios_give_the_failed_states() {
+    let sentence = example("PhoneConfig")["refusals"]["photo_withheld"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let error = stub(Scenario::Refusing)
+        .config(&CancelToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        ClientError::Refused {
+            status: 410,
+            code: "photo_withheld".into(),
+            message: sentence
+        }
+    );
+    let (engine, _, _dir) = engine(Scenario::Refusing);
+    assert!(matches!(
+        engine.sync(&CancelToken::new()).await.unwrap_err(),
+        op_phone_core::engine::SyncError::Client(ClientError::Refused { .. })
+    ));
+    let offline = stub(Scenario::Offline)
+        .config(&CancelToken::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(offline, ClientError::Offline(_)));
+}

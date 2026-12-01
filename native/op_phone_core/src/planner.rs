@@ -11,8 +11,9 @@
 //!    deletion; `absent` queues the upload.
 //! 4. [`plan_uploads`]: originals before members, oldest first; a member waits for its original's
 //!    image id; a failed attempt waits out a capped back-off ([`record_failure`]).
-//! 5. [`verify_batch`] then [`apply_verify`]: `kept` is `verified`; `different` queues the upload
-//!    again through the normal path (the server's collision rule keeps both files).
+//! 5. [`verify_batch`] then [`apply_verify`]: `kept` is `verified`; `different` and `missing` queue
+//!    the upload again through the normal path (the server's collision rule keeps both files);
+//!    `not_stored` keeps the state and records the reason.
 
 use crate::content_key::FileHashes;
 use crate::store::assets::{
@@ -21,7 +22,7 @@ use crate::store::assets::{
 use crate::store::uploads::{self, DueUpload, UploadState};
 use crate::store::{Store, StoreError};
 use crate::wire::{
-    BackupCheckItem, BackupCheckResult, Presence, VerifyItem, VerifyResult, VerifyState,
+    BackupPresence, CheckItem, CheckResult, VerifyItem, VerifyOutcome, VerifyResult,
 };
 
 /// The most items one `backup/check` call may carry.
@@ -81,12 +82,12 @@ pub fn record_hashes(
 /// # Errors
 ///
 /// A store error.
-pub fn check_batch(store: &Store) -> Result<Vec<BackupCheckItem>, StoreError> {
+pub fn check_batch(store: &Store) -> Result<Vec<CheckItem>, StoreError> {
     let rows = assets::in_state(store.conn(), AssetState::Hashed, CHECK_LIMIT)?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
-            Some(BackupCheckItem {
+            Some(CheckItem {
                 item_ref: item_ref(&row.key),
                 image_id: row.image_id?,
             })
@@ -100,7 +101,7 @@ pub fn check_batch(store: &Store) -> Result<Vec<BackupCheckItem>, StoreError> {
 /// # Errors
 ///
 /// A store error.
-pub fn apply_check(store: &mut Store, results: &[BackupCheckResult]) -> Result<(), StoreError> {
+pub fn apply_check(store: &mut Store, results: &[CheckResult]) -> Result<(), StoreError> {
     store.write(|tx| {
         for result in results {
             let Some(key) = parse_item_ref(&result.item_ref) else {
@@ -113,8 +114,8 @@ pub fn apply_check(store: &mut Store, results: &[BackupCheckResult]) -> Result<(
                 continue;
             }
             match result.state {
-                Presence::Present => assets::set_state(tx, &key, AssetState::Present, None)?,
-                Presence::Absent => {
+                BackupPresence::Present => assets::set_state(tx, &key, AssetState::Present, None)?,
+                BackupPresence::Absent => {
                     assets::set_state(tx, &key, AssetState::Absent, None)?;
                     uploads::enqueue(tx, &key)?;
                 }
@@ -204,40 +205,41 @@ pub fn verify_batch(store: &Store) -> Result<Vec<VerifyItem>, StoreError> {
         .collect())
 }
 
-/// Apply the library's verdicts. `kept` is `verified`; `different` queues the upload again;
-/// `missing` and `not_stored` leave the resource where it is with the reason recorded, so it is
-/// never offered for deletion.
+/// Apply the library's verdicts (the backup practice the coordinator decided on 1 December 2026):
+/// `kept` is `verified`; `different` (other bytes under the id) and `missing` (the server lost its
+/// copy) queue the upload again through the normal path; `not_stored` (the server declined the file
+/// on purpose) leaves the resource where it is with the reason recorded, so it is neither
+/// uploaded in a loop nor offered for deletion.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn apply_verify(store: &mut Store, results: &[VerifyResult]) -> Result<(), StoreError> {
+pub fn apply_verify(store: &mut Store, results: &[VerifyOutcome]) -> Result<(), StoreError> {
     store.write(|tx| {
         for result in results {
             let Some(key) = parse_item_ref(&result.item_ref) else {
                 continue;
             };
-            match result.state {
-                VerifyState::Kept => assets::set_state(tx, &key, AssetState::Verified, None)?,
-                VerifyState::Different => {
-                    assets::set_state(
-                        tx,
-                        &key,
-                        AssetState::Absent,
-                        Some("the library holds other bytes"),
-                    )?;
-                    uploads::enqueue(tx, &key)?;
+            match result.result {
+                VerifyResult::Kept => assets::set_state(tx, &key, AssetState::Verified, None)?,
+                VerifyResult::Different => {
+                    requeue(tx, &key, "the library holds other bytes")?;
                 }
-                VerifyState::Missing => {
-                    keep_state(tx, &key, "the library does not hold it")?;
+                VerifyResult::Missing => {
+                    requeue(tx, &key, "the library lost its copy")?;
                 }
-                VerifyState::NotStored => {
+                VerifyResult::NotStored => {
                     keep_state(tx, &key, "the library has not stored its file")?;
                 }
             }
         }
         Ok(())
     })
+}
+
+fn requeue(conn: &rusqlite::Connection, key: &AssetKey, reason: &str) -> Result<(), StoreError> {
+    assets::set_state(conn, key, AssetState::Absent, Some(reason))?;
+    uploads::enqueue(conn, key)
 }
 
 fn keep_state(conn: &rusqlite::Connection, key: &AssetKey, reason: &str) -> Result<(), StoreError> {

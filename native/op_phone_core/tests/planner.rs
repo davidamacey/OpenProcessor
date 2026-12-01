@@ -10,7 +10,7 @@ use op_phone_core::store::assets::{
     self, AssetKey, AssetState, LocalAsset, ResourceKind, UploadRole,
 };
 use op_phone_core::store::uploads::{self, BACKOFF_CAP_SECS, UploadState, backoff_secs};
-use op_phone_core::wire::{BackupCheckResult, Presence, VerifyResult, VerifyState};
+use op_phone_core::wire::{BackupPresence, CheckResult, VerifyOutcome, VerifyResult};
 
 fn key(local_ref: &str, kind: ResourceKind) -> AssetKey {
     AssetKey {
@@ -55,17 +55,17 @@ fn queued(store: &mut Store, listed: &[LocalAsset], present: &[&str]) {
         )
         .expect("test store");
     }
-    let answers: Vec<BackupCheckResult> = check_batch(store)
+    let answers: Vec<CheckResult> = check_batch(store)
         .expect("test store")
         .into_iter()
         .map(|item| {
             let held = present.iter().any(|p| item.image_id.starts_with(p));
-            BackupCheckResult {
+            CheckResult {
                 item_ref: item.item_ref,
                 state: if held {
-                    Presence::Present
+                    BackupPresence::Present
                 } else {
-                    Presence::Absent
+                    BackupPresence::Absent
                 },
             }
         })
@@ -184,9 +184,9 @@ fn a_member_waits_until_its_original_has_an_image_id() {
     let items = check_batch(&store).unwrap();
     let answers: Vec<_> = items
         .into_iter()
-        .map(|i| BackupCheckResult {
+        .map(|i| CheckResult {
             item_ref: i.item_ref,
-            state: Presence::Absent,
+            state: BackupPresence::Absent,
         })
         .collect();
     apply_check(&mut store, &answers).unwrap();
@@ -325,17 +325,17 @@ fn an_uploaded_item_is_verified_and_a_different_one_is_queued_again() {
     apply_verify(
         &mut store,
         &[
-            VerifyResult {
+            VerifyOutcome {
                 item_ref: item_ref(&a.key),
-                state: VerifyState::Kept,
+                result: VerifyResult::Kept,
             },
-            VerifyResult {
+            VerifyOutcome {
                 item_ref: item_ref(&b.key),
-                state: VerifyState::Different,
+                result: VerifyResult::Different,
             },
-            VerifyResult {
+            VerifyOutcome {
                 item_ref: item_ref(&c.key),
-                state: VerifyState::NotStored,
+                result: VerifyResult::NotStored,
             },
         ],
     )
@@ -366,6 +366,36 @@ fn an_uploaded_item_is_verified_and_a_different_one_is_queued_again() {
         .map(|i| i.item_ref)
         .collect();
     assert!(!again.contains(&item_ref(&a.key)));
+}
+
+#[test]
+fn a_copy_the_server_lost_is_queued_again_like_a_different_one() {
+    let mut store = Store::open_in_memory().unwrap();
+    let a = asset("L1", ResourceKind::Photo, 1);
+    queued(&mut store, std::slice::from_ref(&a), &[]);
+    record_started(&mut store, &a.key).unwrap();
+    record_uploaded(&mut store, &a.key, "srv-L1").unwrap();
+    apply_verify(
+        &mut store,
+        &[VerifyOutcome {
+            item_ref: item_ref(&a.key),
+            result: VerifyResult::Missing,
+        }],
+    )
+    .unwrap();
+    assert_eq!(state(&store, &a.key), AssetState::Absent);
+    let plan = plan_uploads(&store, 0, 10).unwrap();
+    assert_eq!(plan.len(), 1, "the lost copy goes up again");
+    assert_eq!(plan[0].key, a.key);
+    assert_eq!(plan[0].attempts, 0);
+    assert!(
+        assets::get(store.conn(), &a.key)
+            .unwrap()
+            .unwrap()
+            .last_error
+            .is_some(),
+        "the reason is recorded"
+    );
 }
 
 #[test]

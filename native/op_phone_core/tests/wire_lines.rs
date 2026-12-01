@@ -17,8 +17,8 @@ fn every_line_type_of_the_feed_reads() {
         r#"{"type": "album.delete.v1", "data": {"album_id": "b1"}, "ack": "album.v1:2:2:0"}"#,
         r#"{"type": "album_member.v1", "data": {"album_id": "b1", "image_id": "a1", "position": 3.0}, "ack": "album_member.v1:3:1:1"}"#,
         r#"{"type": "album_member.delete.v1", "data": {"album_id": "b1", "image_id": "a1"}, "ack": "album_member.v1:4:1:1"}"#,
-        r#"{"type": "sync.reset.v1", "data": {}}"#,
-        r#"{"type": "sync.complete.v1", "data": {"horizon": "7330300"}, "ack": "photo.v1:7330300:0:0", "acks": ["photo.v1:7330300:0:0", "album.v1:7330300:0:0"]}"#,
+        r#"{"type": "sync.reset.v1", "data": {"reason": "requested"}}"#,
+        r#"{"type": "sync.complete.v1", "data": {"horizon": "7330300", "acks": ["photo.v1:7330300:0:0", "album.v1:7330300:0:0"]}, "ack": "photo.v1:7330300:0:0"}"#,
     ];
     for line in lines {
         let parsed = parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
@@ -52,4 +52,23 @@ fn requests_and_answers_refuse_unknown_fields() {
     assert!(serde_json::from_str::<SyncStreamRequest>(request).is_err());
     let answer = r#"{"items": [], "extra": 1}"#;
     assert!(serde_json::from_str::<BackupCheckAnswer>(answer).is_err());
+}
+
+#[test]
+fn the_front_hand_off_reads_the_examples_of_the_server_models() {
+    use op_phone_core::wire::{AdoptAnswer, AdoptRequest};
+    // The examples of `AdoptRequest` and `AdoptAnswer` in src/schemas/curation/phone.py.
+    let request = r#"{"project_key": 7, "path": "/data/store/phone-uploads/12-0f3a9c1e", "expect_sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"}"#;
+    assert_eq!(
+        serde_json::from_str::<AdoptRequest>(request)
+            .unwrap()
+            .project_key,
+        7
+    );
+    let answer = r#"{"landing_key": "landing/7/0f3a9c1e5b7d.jpg", "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9", "imohash": "1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c", "size": 3481920}"#;
+    assert_eq!(
+        serde_json::from_str::<AdoptAnswer>(answer).unwrap().size,
+        3_481_920
+    );
+    assert!(serde_json::from_str::<AdoptAnswer>(&answer.replace("size", "bytes")).is_err());
 }

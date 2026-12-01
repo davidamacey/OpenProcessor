@@ -14,6 +14,7 @@ members = [
     "op_local_file",
     "op_media",
     "op_phone_core",
+    "op_phone_ffi",
     "op_server",
     "op_storage",
     "op_upload_loadgen",
@@ -88,7 +89,13 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false }
 turbojpeg = { version = "=1.5.1", default-features = false }
 turbojpeg-sys = { version = "=1.2.0", default-features = false }
+# The tus 1.0 client of the phone core (https://docs.rs/tus-uploader/0.1.0/); the transport is ours.
+tus-uploader = { version = "=0.1.0", default-features = false }
 unicode-general-category = "=1.1.0"
+# The phone core's foreign-function layer: proc-macro interfaces and Swift/Kotlin bindings from a built
+# library (https://mozilla.github.io/uniffi-rs/latest/). Default features stay on: `macro-scaffolding` writes the C entry points and
+# `cargo-metadata` lets the bindgen find uniffi.toml; `tokio` is set by the one member that exports async.
+uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
 
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
