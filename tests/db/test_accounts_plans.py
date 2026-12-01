@@ -671,3 +671,48 @@ def test_a17_the_source_roots_of_a_person_read_the_primary_key(planner) -> None:
     )
     assert 'pk_user_source_roots' in found, found
     assert 'Seq Scan' not in found, found
+
+
+def test_the_pin_hash_is_set_by_the_primary_key_of_the_person(planner) -> None:
+    """``account_pin.set_pin_hash``: one person's row."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'UPDATE users SET pin_hash = %(h)s, updated_at = now() WHERE user_key = %(u)s',
+        {**params, 'h': 'x'},
+    )
+    assert 'pk_users' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_the_folder_opens_and_extends_on_the_primary_key_of_one_session(planner) -> None:
+    """``account_pin.open_elevation`` and ``extend_elevation`` (the compare-and-swap on the end read)."""
+    conn, _ = planner
+    opened = _plan(
+        conn,
+        "UPDATE user_sessions SET elevated_at = now(), elevated_until = now() + interval '15 minutes' "
+        'WHERE session_key = %(k)s AND revoked_at IS NULL',
+        {'k': 1},
+    )
+    extended = _plan(
+        conn,
+        "UPDATE user_sessions SET elevated_until = now() + interval '20 minutes' "
+        'WHERE session_key = %(k)s AND elevated_until = now() AND revoked_at IS NULL',
+        {'k': 1},
+    )
+    for found in (opened, extended):
+        assert 'pk_user_sessions' in found, found
+        assert 'Seq Scan' not in found, found
+
+
+def test_a_pin_change_shuts_the_folder_on_the_live_sessions_of_the_person_by_index(planner) -> None:
+    """``account_pin.end_user_elevation``: the person's live sessions, the index of A5."""
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'UPDATE user_sessions SET elevated_at = NULL, elevated_until = NULL WHERE user_key = %(u)s '
+        'AND revoked_at IS NULL AND elevated_until IS NOT NULL',
+        {'u': 1000001},
+    )
+    assert 'ix_user_sessions_user_seen' in found, found
+    assert 'Seq Scan' not in found, found

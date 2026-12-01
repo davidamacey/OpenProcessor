@@ -21,7 +21,12 @@ from src.core.auth import (
     require_reauth,
     require_session,
 )
-from src.domain.account_words import SESSION_NOT_FOUND, SIGN_IN_METHOD_LABELS
+from src.domain.account_words import (
+    ACCOUNT_REFUSALS,
+    PIN_WORDS,
+    SESSION_NOT_FOUND,
+    SIGN_IN_METHOD_LABELS,
+)
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
@@ -32,11 +37,14 @@ from src.schemas.curation.accounts import (
     AccountPatch,
     AccountView,
     AuditPage,
+    ElevationView,
     LabelledChoice,
     PasswordChange,
+    PinSet,
+    PinUnlock,
     SessionPage,
 )
-from src.services.accounts import AccountRefusalError, account
+from src.services.accounts import AccountRefusalError, account, pin
 from src.services.curation.list_cursor import CursorError
 
 
@@ -182,3 +190,50 @@ async def account_activity(principal: PrincipalDep, page: PageQ) -> AuditPage:
     except CursorError as exc:
         raise cursor_refused(exc) from exc
     return audit_page(found, name_subject=False)
+
+
+def _elevation(state: pin.Elevation) -> ElevationView:
+    shut = state.elevated_until is None
+    return ElevationView(
+        elevated=not shut,
+        elevated_until=None if state.elevated_until is None else stamp(state.elevated_until),
+        seconds_left=state.seconds_left,
+        sentence=ACCOUNT_REFUSALS['locked_folder_locked'] if shut else None,
+    )
+
+
+@global_router.put(
+    '/account/pin', status_code=204, tags=['account'], dependencies=[SessionOnly, StepUp]
+)
+async def set_pin(body: PinSet, request: Request) -> Response:
+    """Set or reset the PIN of the locked folder (step-up). Locked photos stay locked; the folder shuts on every
+    session."""
+    await pin.set_pin(_record(request), body.pin, request_context(request))
+    return Response(status_code=204)
+
+
+@global_router.post(
+    '/account/locked/unlock',
+    response_model=ElevationView,
+    tags=['account'],
+    dependencies=[SessionOnly],
+)
+async def unlock_locked_folder(body: PinUnlock, request: Request) -> ElevationView:
+    """Open the locked folder on this session for 15 minutes of use (at most 60). 409 `pin_not_set`, 403
+    `pin_wrong`, 429 after 5 wrong tries in 15 minutes; after 15 in all, `pin_wrong` says to sign in again."""
+    try:
+        state = await pin.unlock(_record(request), body.pin, request_context(request))
+    except pin.PinNeedsSignInError:
+        raise api_error(403, 'pin_wrong', PIN_WORDS['sign_in_again']) from None
+    return _elevation(state)
+
+
+@global_router.post(
+    '/account/locked/lock',
+    response_model=ElevationView,
+    tags=['account'],
+    dependencies=[SessionOnly],
+)
+async def lock_locked_folder(request: Request) -> ElevationView:
+    """Shut the locked folder on this session now."""
+    return _elevation(await pin.lock(_record(request)))

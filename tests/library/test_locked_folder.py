@@ -15,7 +15,7 @@ import pytest
 
 from src.db.queries.library_filter.visibility import summary_vis, visibility_clause
 from src.db.repos.library_annotations import PhotoMarks
-from src.domain import claim_builders_library_photo as builders
+from src.domain import claim_builders_library_photo as builders, locked_elevation
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import FlagSet, Payload
@@ -235,3 +235,56 @@ def test_moving_out_writes_one_claim_for_a_locked_photo_only() -> None:
 def test_a_trashed_photo_cannot_be_moved_in() -> None:
     plan = photo_acts.lock_act(value=True).plan
     assert plan(PhotoMarks(trashed_at=TRASH_TIME), 5, OP) == {}
+
+
+# --- the elevation, on a fake clock ---------------------------------------------------------
+
+
+def _minutes(n: float) -> dt.datetime:
+    return T0 + dt.timedelta(minutes=n)
+
+
+def test_unlocking_opens_the_folder_for_fifteen_minutes() -> None:
+    at, until = locked_elevation.opened(_minutes(0))
+    assert (at, until) == (_minutes(0), _minutes(15))
+    assert locked_elevation.is_open(until, _minutes(14.9))
+    assert not locked_elevation.is_open(until, _minutes(15))
+    assert not locked_elevation.is_open(None, _minutes(1))
+
+
+def test_a_read_moves_the_end_to_fifteen_minutes_after_the_read() -> None:
+    at, until = locked_elevation.opened(_minutes(0))
+    assert locked_elevation.extended_until(at, until, _minutes(10)) == _minutes(25)
+
+
+def test_a_read_that_would_gain_under_thirty_seconds_writes_nothing() -> None:
+    at = _minutes(0)
+    assert locked_elevation.extended_until(at, _minutes(25), _minutes(10.2)) is None
+    assert locked_elevation.extended_until(at, _minutes(25), _minutes(10.6)) == _minutes(25.6)
+
+
+def test_a_shut_folder_is_never_extended() -> None:
+    at, until = locked_elevation.opened(_minutes(0))
+    assert locked_elevation.extended_until(at, until, _minutes(15)) is None
+    assert locked_elevation.extended_until(None, None, _minutes(1)) is None
+
+
+def test_reads_every_minute_keep_the_folder_open_to_sixty_minutes_and_no_longer() -> None:
+    at, until = locked_elevation.opened(_minutes(0))
+    shut_at = None
+    for minute in range(1, 100):
+        now = _minutes(minute)
+        if not locked_elevation.is_open(until, now):
+            shut_at = minute
+            break
+        until = locked_elevation.extended_until(at, until, now) or until
+    assert shut_at == 60
+    assert until == _minutes(60)
+
+
+def test_the_seconds_left_are_whole_and_zero_when_shut() -> None:
+    _at, until = locked_elevation.opened(_minutes(0))
+    assert locked_elevation.seconds_left(until, _minutes(0)) == 900
+    assert locked_elevation.seconds_left(until, _minutes(14.5)) == 30
+    assert locked_elevation.seconds_left(until, _minutes(15)) == 0
+    assert locked_elevation.seconds_left(None, _minutes(0)) == 0
