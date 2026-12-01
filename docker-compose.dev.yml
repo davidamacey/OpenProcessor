@@ -244,8 +244,11 @@ services:
 
   segmenter:
     build:
-      context: docker/segmenter
+      context: .
       dockerfile: Dockerfile
+      target: segmenter
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 
   frame-engine:
     build:

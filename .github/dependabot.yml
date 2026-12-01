@@ -150,7 +150,6 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/"
-      - "/docker/segmenter"
       - "/docker/frame-engine"
       - "/docker/trainer"
       - "/docker/library-render"

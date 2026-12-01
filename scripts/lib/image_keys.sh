@@ -25,7 +25,7 @@ IMAGE_KEYS_TABLE=(
     "ml|OP_ML_IMAGE|build|Dockerfile|openprocessor-ml|ml"
     "media|OP_MEDIA_IMAGE|build|Dockerfile|openprocessor-media|media"
     "triton|OP_TRITON_IMAGE|build|Dockerfile.triton|openprocessor-triton|"
-    "segmenter|OP_SEGMENTER_IMAGE|build|docker/segmenter/Dockerfile|openprocessor-segmenter|"
+    "segmenter|OP_SEGMENTER_IMAGE|build|Dockerfile|openprocessor-segmenter|segmenter"
     "frame_engine|OP_FRAME_ENGINE_IMAGE|build|docker/frame-engine/Dockerfile|openprocessor-frame-engine|"
     "trainer|OP_TRAINER_IMAGE|build|docker/trainer/Dockerfile|openprocessor-trainer|"
     "library_render|OP_LIBRARY_RENDER_IMAGE|build|docker/library-render/Dockerfile|openprocessor-library-render|"

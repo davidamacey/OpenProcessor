@@ -1,18 +1,10 @@
-# Python deps of the segmenter image, exact. The base image supplies torch (pytorch/pytorch);
-# SAM 3 itself is installed from the pinned upstream checkout after this file.
-# numpy stays on 1.26: SAM 3 requires numpy>=1.26,<2, and OpenCV 5 and the 4.12+ wheels need
-# numpy 2, so OpenCV stays on the last 4.x release that accepts numpy 1.26.
-fastapi==0.165.0
-uvicorn[standard]==0.55.0
-pydantic==2.14.4
-numpy==1.26.4
-pillow==13.0.0
-certifi==2026.11.20
-filelock==4.3.2
-dnspython==2.9.2
-opencv-python-headless==4.11.0.86
-scikit-image==0.26.0
-huggingface-hub==2.5.0
-timm==1.0.31
+# Python deps of the segmenter image: its own extras only. The ML layer (requirements.txt and
+# requirements-ml.txt: torch, numpy, OpenCV, Pillow, FastAPI, Hugging Face Hub, ...) is the parent,
+# so no pin of either file is repeated here. Installed by the builder-segmenter stage of the root
+# Dockerfile under the ML freeze; SAM 3 itself is installed after this file with --no-deps because
+# it pins numpy<2 and ftfy==6.1.1 (docs/research/image_slim_note.md, question 4).
 einops==0.8.2
+iopath==0.1.10  # SAM 3 requirement (iopath>=0.1.10)
 pycocotools==2.0.11
+scikit-image==0.26.0
+timm==1.0.31  # SAM 3 requirement (timm>=1.0.17)

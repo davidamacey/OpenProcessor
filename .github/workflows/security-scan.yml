@@ -84,9 +84,9 @@ jobs:
             context: .
             target: ''
           - image: segmenter
-            file: docker/segmenter/Dockerfile
-            context: docker/segmenter
-            target: ''
+            file: Dockerfile
+            context: .
+            target: segmenter
           - image: frame_engine
             file: docker/frame-engine/Dockerfile
             context: .
@@ -131,8 +131,10 @@ jobs:
               - 'docker/library-render/requirements.txt'
               - 'requirements.txt'
             segmenter:
-              - 'docker/segmenter/Dockerfile'
-              - 'docker/segmenter/requirements.txt'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/segmenter/**'
             frame_engine:
               - 'docker/frame-engine/Dockerfile'
               - 'docker/frame-engine/cuda-pins.txt'

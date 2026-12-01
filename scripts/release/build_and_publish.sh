@@ -76,11 +76,9 @@ source "$REPO_ROOT/scripts/lib/image_keys.sh"
 # "${OP_IMAGE_NAMESPACE}/${image_name}:${VERSION}".
 declare -A IMAGE_SPECS=()
 for _key in $(image_keys build); do
-    # The segmenter's Dockerfile COPYs from its own directory (compose builds it
-    # with context docker/segmenter); every other image builds from the repo root.
+    # Every image builds from the repo root except the Cropwright frontend, its own build
+    # context (frontend/).
     _ctx="."
-    [[ "$_key" == segmenter ]] && _ctx="docker/segmenter"
-    # The Cropwright frontend is its own build context (frontend/), like the segmenter.
     [[ "$_key" == cropwright ]] && _ctx="frontend"
     IMAGE_SPECS[$_key]="$(image_key_field "$_key" dockerfile)|${_ctx}|$(image_key_field "$_key" image)|$(image_key_field "$_key" target)"
 done

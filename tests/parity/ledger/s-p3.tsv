@@ -1,0 +1,5 @@
+# Lane P3 (chapter S): the segmenter moves from docker/segmenter/Dockerfile to the `segmenter` target of the root Dockerfile; its Dockerfile tests follow it.
+tests/test_dockerfile_hygiene.py::test_image_builds_dependencies_in_a_separate_stage	python: tests/test_dockerfile_hygiene.py::test_no_runtime_stage_installs_packages_with_pip
+tests/test_dockerfile_hygiene.py::test_segmenter_image_ships_the_sam_license_text	python: tests/test_dockerfile_hygiene.py::test_segmenter_ships_the_sam_license_text
+tests/test_release_build_and_publish.py::test_one_dockerfile_builds_four_targets_in_cache_friendly_order	python: tests/test_release_build_and_publish.py::test_one_dockerfile_builds_five_targets_in_cache_friendly_order
+tests/test_release_build_and_publish.py::test_segmenter_builds_with_its_own_directory_as_context	python: tests/test_release_build_and_publish.py::test_segmenter_builds_as_a_target_of_the_root_dockerfile
