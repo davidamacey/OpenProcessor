@@ -23,9 +23,11 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.domain import phone_words
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.colours import index_of
 from src.domain.library_filter import Quality
+from src.schemas.curation.phone_hints import PhotoHint
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
@@ -489,6 +491,9 @@ class PhotoDetail(LibraryResponse):
         has_text_lines=True,
         panorama=None,
         motion_note=None,
+        hdr_kind='gain_map',
+        hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
+        phone_hints=[sample(PhotoHint)],
     )
 
     image_id: str
@@ -534,6 +539,18 @@ class PhotoDetail(LibraryResponse):
         description='A sentence saying why the clip of a motion photo was not taken out of the file '
         '(a clip that lies outside the file, is not a video, is too large or is in a form not '
         'supported yet); null for every other photo.',
+    )
+
+    hdr_kind: phone_words.HdrKind | None = Field(
+        default=None, description="Read from the file's tags; null until the photo has been read."
+    )
+    hdr_label: str | None = Field(
+        default=None, description='Served words for `hdr_kind`; else null.'
+    )
+    phone_hints: list[PhotoHint] = Field(
+        default_factory=list,
+        description="What phones read in the photo, after the server's own values and never merged "
+        'into them; empty when none.',
     )
 
 

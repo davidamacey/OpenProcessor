@@ -253,3 +253,8 @@ _.DeviceConnectRequest  # src/schemas/curation/phone.py: wire model of a chapter
 _.DeviceConnectAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
 _.DeviceTokenRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
 _.not_seen_words  # src/domain/phone_words.py: the served words of a phone not seen for days: first caller lane L-DV (chapter 16); entry removed by that lane
+_.HintBatch  # src/schemas/curation/phone.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane

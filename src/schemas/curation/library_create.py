@@ -55,6 +55,7 @@ MemoryKind = Literal[
 ]
 MemoryState = Literal['suggested', 'saved', 'dismissed']
 MemoryLifecycleStage = Literal['draft', 'ready']
+TitleDraftState = Literal['offered', 'used', 'dismissed']
 TitleSource = Literal['calendar', 'holiday', 'birthday', 'vlm', 'template', 'user']
 Mood = Literal['calm', 'warm', 'upbeat']
 MemoryRole = Literal['cover', 'key', 'member']
@@ -489,6 +490,18 @@ class MemoryChapter(LibraryResponse):
     photos: list[MemoryPhoto]
 
 
+class TitleDraftView(LibraryResponse):
+    """A title a phone drafted: a suggestion that becomes the title only when the person uses it."""
+
+    model_config = example(text='Five days in Lisbon', device="Anna's iPhone", state='offered')
+
+    text: str
+    device: str | None = Field(
+        description='The phone that drafted it; null when that phone is gone.'
+    )
+    state: TitleDraftState
+
+
 class Memory(MemoryCard):
     """``GET {L}/memories/{memory_id}``."""
 
@@ -503,6 +516,7 @@ class Memory(MemoryCard):
         facts=[],
         n_added=0,
         score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
+        title_draft=None,
     )
 
     chapters: list[MemoryChapter]
@@ -522,6 +536,9 @@ class Memory(MemoryCard):
         default=None,
         description='The named terms of the memory`s score as the build stored them (numbers only); '
         'null for a memory built before the terms were stored.',
+    )
+    title_draft: TitleDraftView | None = Field(
+        default=None, description='The draft a phone offered for the title; null when none is live.'
     )
 
 
