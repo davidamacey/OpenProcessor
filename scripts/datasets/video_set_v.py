@@ -328,12 +328,15 @@ def parse_ffmpeg_info(text: str) -> dict[str, Any]:
             facts['profile'] = profile[0]
         if tag:
             facts['codec_tag'] = tag.group(1)
-        if m.group('colour') and '/' in m.group('colour'):
-            facts['transfer'] = m.group('colour').rsplit('/', 1)[1]
+        transfer = next((t for t in (m.group('colour') or '').split(',') if '/' in t), None)
+        if transfer is not None:
+            facts['transfer'] = transfer.strip().rsplit('/', 1)[1]
         if (f := re.search(r'([\d.]+) fps', text[m.end() :])) is not None:
             facts['fps'] = float(f.group(1))
         if (r := re.search(r'rotation of (-?[\d.]+) degrees', text)) is not None:
             facts['rotation_deg'] = float(r.group(1))
+    if (sub := re.search(r'Subtitle: (\w+)', text)) is not None:
+        facts['subtitle_codec'] = sub.group(1)
     if (a := _AUDIO.search(text)) is not None:
         facts.update(audio_codec=a.group('codec'), audio_rate=int(a.group('rate')))
     return facts

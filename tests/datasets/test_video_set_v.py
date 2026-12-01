@@ -1136,3 +1136,15 @@ def test_librispeech_utterances_are_picked_by_length_and_extracted(tmp_path: Pat
     assert all((tmp_path / 'data' / e['path']).read_bytes().startswith(b'flac') for e in entries)
     assert not any('9999' in e['id'] for e in entries)
     assert {e['licence'] for e in entries} == {'CC-BY-4.0'}
+
+
+def test_the_transfer_is_read_when_the_colour_group_ends_with_the_scan_type() -> None:
+    banner = (
+        "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'h.mp4':\n  Duration: 00:00:02.00, start: 0.0, bitrate: 9 kb/s\n"
+        '  Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/smpte2084, '
+        'progressive), 1920x1080, 30 fps\n'
+        '  Stream #0:2[0x3](eng): Subtitle: mov_text (tx3g / 0x67337874), 0 kb/s (default)\n'
+    )
+    facts = v.parse_ffmpeg_info(banner)
+    assert facts['transfer'] == 'smpte2084'
+    assert facts['subtitle_codec'] == 'mov_text'
