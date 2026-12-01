@@ -225,6 +225,10 @@ _NOT_OPENED = {
         'no list route: a combine job id exists only after a combine has run '
         '(set it by opening /projects/combine/<job_id> by hand)'
     ),
+    '/setup/[token]': (
+        'no list route: a setup link exists only after an admin made one, and opening it spends it '
+        '(the accounts tests of the gate open one)'
+    ),
     VIDEO_PAGE_ROUTE: (
         'the screen writes when it opens (it starts the playable version): covered by the '
         f'writes tier, {VIDEO_PAGE_TEST}'

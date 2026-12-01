@@ -112,6 +112,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- The live route sweep names the setup-link screen (`/setup/[token]`) as not opened, with the reason, instead of failing the route table: a setup link is single-use.
 - **A locked photo is not named by its content or read by an item edit while the folder is shut.** `GET /library/photos/by_content/{image_id}` answers the absent shape for a locked photo unless the session has the folder open, and the inline embed of a drawn or edited box no longer reads a locked photo's file.
 - **The locked folder no longer shows through the people.** A person's stored photo count is over the photos a person sees (not locked, hidden or in the trash) and moves when a photo is locked, unlocked, hidden, trashed or restored; the people list, a person's counts, faces and review counts leave those photos out; and `GET /library/people/{person_id}` answers 404 for a person who is only in the locked folder while the folder is shut.
 - **A taken email on `PATCH /curation/account` is refused.** The route answered 200 with the email unchanged, which told the person a change had happened when it had not. It answers 409 `email_taken`, the code the admin create uses, and changes nothing.
