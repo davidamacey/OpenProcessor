@@ -89,6 +89,7 @@ dependencies = [
     "dnspython==2.9.2",
     "icalendar-searcher==1.3.0",
     "lxml==6.2.0",
+    "lingua-language-detector==2.2.0",
 ]
 
 [project.optional-dependencies]
