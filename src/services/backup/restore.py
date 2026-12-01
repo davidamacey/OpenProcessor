@@ -27,10 +27,11 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import shutil
 import uuid
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.orm import Session
@@ -39,6 +40,7 @@ from src.clients import task_queue
 from src.clients.restic import (
     RepositoryLockedError,
     RepositoryMissingError,
+    ResticClient,
     ResticError,
     WrongPasswordError,
 )
@@ -59,6 +61,8 @@ from src.domain.maintenance import REASON_RESTORE, RestoreJournal
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, maintenance_writer as writer, swap, targets, verify
 from src.services.backup.maintenance_writer import MaintenanceWriteError
+from src.services.backup.manifest import MANIFEST_FILE
+from src.services.backup.runs import MANIFEST_FOLDER
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
 from src.utils import maintenance_state
@@ -85,6 +89,7 @@ CRITICAL_SHARE: Final = 0.05
 room to write while both copies exist."""
 NAME_MAX: Final = 63
 """PostgreSQL's longest identifier (``NAMEDATALEN - 1``)."""
+MANIFEST_TIMEOUT_S: Final = 600.0
 _REASON = 'restore: the targets, the points and the queue controls are deployment-wide'
 
 
@@ -155,6 +160,65 @@ def space_needed(database_bytes: int, volume_bytes: int) -> int:
     return int(database_bytes * policy.SPACE_FACTOR + volume_bytes * CRITICAL_SHARE)
 
 
+def manifest_complete(document: Any) -> bool:
+    """Whether a manifest holds what the prepare checks against: the row counts and the database's size."""
+    return (
+        isinstance(document, dict)
+        and isinstance(document.get('row_counts'), dict)
+        and isinstance(document.get('database_size_bytes'), int)
+    )
+
+
+def _no_manifest(why: str) -> PrepareError:
+    return PrepareError('verify_mismatch', f'{words.RESTORE_NO_MANIFEST} ({why})')
+
+
+def manifest_of(client: ResticClient, point: RunRow, scratch: Path) -> dict[str, Any]:
+    """The point's manifest: its row's, else the ``manifest.json`` of its last file snapshot.
+
+    A point the reconcile listed (a database that never saw the run: a new install, or a restored copy older than
+    the run) has a row without a manifest; the run wrote one into its last file pass, in its ``manifest`` folder.
+
+    Raises:
+        PrepareError: ``verify_mismatch`` when neither holds a complete manifest: a restore never goes on without
+            the counts to check and the size to make room for.
+    """
+    if manifest_complete(point.manifest):
+        return dict(point.manifest or {})
+    found = client.snapshots(
+        timeout_s=MANIFEST_TIMEOUT_S, tags=['op', f'run:{point.run_id}', 'files']
+    )
+    if not found:
+        raise _no_manifest('the backup holds no file copy')
+    last = max(found, key=lambda s: s.time)
+    folders = [p for p in last.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+    if len(folders) != 1:
+        raise _no_manifest('its last file copy holds no manifest folder')
+    written = scratch / MANIFEST_FILE
+    try:
+        client.dump(
+            last.id,
+            str(PurePosixPath(folders[0]) / MANIFEST_FILE),
+            written,
+            timeout_s=MANIFEST_TIMEOUT_S,
+        )
+        document = json.loads(written.read_text(encoding='utf-8'))
+    except (ResticError, OSError, ValueError) as exc:
+        raise _no_manifest(type(exc).__name__) from exc
+    finally:
+        written.unlink(missing_ok=True)
+    if not manifest_complete(document):
+        raise _no_manifest('the manifest has no row counts or database size')
+    return dict(document)
+
+
+def with_manifest(request: PrepareRequest, client: ResticClient, scratch: Path) -> PrepareRequest:
+    """``request`` whose point carries its complete manifest (:func:`manifest_of`)."""
+    return replace(
+        request, point=replace(request.point, manifest=manifest_of(client, request.point, scratch))
+    )
+
+
 def prepare(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
     """Steps 2 to 8 (the caller refused step 1's cases): the journal written, the swap sent.
 
@@ -182,16 +246,18 @@ def prepare(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
 
 
 def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
+    if not manifest_complete(request.point.manifest):
+        raise _no_manifest('the restore point has no manifest')
     deps.drop_leftovers()
     free, total = deps.free_and_total()
-    size = int((request.point.manifest or {}).get('database_size_bytes') or 0)
+    size = int((request.point.manifest or {})['database_size_bytes'])
     if free < space_needed(size, total):
         raise PrepareError('not_enough_space', words.RESTORE_NO_ROOM)
     deps.restore(request)
     deps.copy_database_settings(request)
     manifest = request.point.manifest or {}
     _checked, differing = verify.compare_counts(
-        manifest.get('row_counts') or {},
+        manifest['row_counts'],
         deps.count(request),
         manifest.get('excluded_table_data', []),
     )
@@ -429,6 +495,8 @@ async def run_restore_job(ctx: JobContext) -> dict[str, Any]:
     with ScratchFolder(str(ctx.job_id)) as scratch:
         live = _LiveDeps(settings, request.target, scratch.path)
         try:
+            client = targets.restic_client_for(request.target)
+            request = await asyncio.to_thread(with_manifest, request, client, scratch.path)
             journal = await asyncio.to_thread(prepare, request, live.deps())
         except PrepareError as exc:
             raise JobFailedError(exc.code or 'restore_failed', _served(exc)) from exc

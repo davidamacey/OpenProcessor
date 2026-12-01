@@ -424,3 +424,103 @@ def test_an_undo_that_cannot_seed_leaves_maintenance_and_sends_nothing(state_fil
         finish.undo(_undo_request(), fake.deps())
     assert not any(d.startswith('swap:') for d in fake.done)
     assert not state_file.exists()
+
+
+# --- the manifest: the row's, else the one the run wrote into its last file copy ---------------------------------
+
+
+@dataclass
+class ManifestRestic:
+    """A restic stand-in that holds one run's file snapshots and the manifest each copy carries."""
+
+    held: list[Any] = field(default_factory=list)
+    content: dict[str, bytes] = field(default_factory=dict)
+    calls: list[str] = field(default_factory=list)
+
+    def snapshots(self, *, timeout_s: float, tags: Any = ()) -> list[Any]:
+        self.calls.append(f'snapshots:{",".join(tags)}')
+        return list(self.held)
+
+    def dump(self, snapshot: str, file: str, target: Path, *, timeout_s: float) -> None:
+        self.calls.append(f'dump:{snapshot}:{file}')
+        target.write_bytes(self.content[f'{snapshot}:{file}'])
+
+
+def _snapshot(snapshot_id: str, minute: int, paths: tuple[str, ...]) -> Any:
+    from src.clients.restic import Snapshot
+
+    return Snapshot(
+        id=snapshot_id,
+        time=T0 + dt.timedelta(minutes=minute),
+        tags=('op', 'files'),
+        paths=paths,
+        hostname='openprocessor',
+    )
+
+
+MANIFEST_DIR = '/var/lib/openprocessor/scratch/jobs/0b2c/manifest'
+COMPLETE = {'database_size_bytes': 1000, 'row_counts': {'photos': 3}, 'excluded_table_data': []}
+
+
+def test_a_point_with_its_manifest_reads_nothing_from_the_repository(tmp_path: Path) -> None:
+    client = ManifestRestic()
+    assert restore.manifest_of(client, POINT, tmp_path) == POINT.manifest  # type: ignore[arg-type]
+    assert client.calls == []
+
+
+def test_a_reconciled_point_reads_the_manifest_of_its_last_file_copy(tmp_path: Path) -> None:
+    import json
+
+    first = _snapshot('a' * 8, 0, ('/store/projects',))
+    last = _snapshot('b' * 8, 40, ('/store/projects', MANIFEST_DIR))
+    client = ManifestRestic(
+        held=[last, first],
+        content={f'{"b" * 8}:{MANIFEST_DIR}/manifest.json': json.dumps(COMPLETE).encode()},
+    )
+    point = replace(POINT, manifest=None)
+    assert restore.manifest_of(client, point, tmp_path) == COMPLETE  # type: ignore[arg-type]
+    assert client.calls[0] == f'snapshots:op,run:{POINT.run_id},files'
+    assert client.calls[1] == f'dump:{"b" * 8}:{MANIFEST_DIR}/manifest.json'
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ('snapshots', 'content'),
+    [
+        ([], {}),
+        ([('b' * 8, ('/store/projects',))], {}),
+        ([('b' * 8, (MANIFEST_DIR,))], {'row_counts': {'photos': 3}}),
+        ([('b' * 8, (MANIFEST_DIR,))], None),
+    ],
+    ids=['no_file_copy', 'no_manifest_folder', 'no_database_size', 'unreadable'],
+)
+def test_a_point_without_a_complete_manifest_is_refused(
+    tmp_path: Path, snapshots: list[tuple[str, tuple[str, ...]]], content: Any
+) -> None:
+    import json
+
+    client = ManifestRestic(
+        held=[_snapshot(s, i, p) for i, (s, p) in enumerate(snapshots)],
+        content={
+            f'{s}:{MANIFEST_DIR}/manifest.json': b'{not json'
+            if content is None
+            else json.dumps(content).encode()
+            for s, _ in snapshots
+        },
+    )
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.manifest_of(client, replace(POINT, manifest=None), tmp_path)  # type: ignore[arg-type]
+    assert refused.value.code == 'verify_mismatch'
+    assert words.RESTORE_NO_MANIFEST in str(refused.value)
+
+
+def test_the_prepare_refuses_a_point_without_a_manifest_before_it_makes_anything(
+    state_file: Path,
+) -> None:
+    fake = Fake()
+    request = replace(REQUEST, point=replace(POINT, manifest={'row_counts': {'photos': 3}}))
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.prepare(request, fake.deps())
+    assert refused.value.code == 'verify_mismatch'
+    assert not any(d.startswith('restore:') or d == 'space' for d in fake.done)
+    assert not state_file.exists()

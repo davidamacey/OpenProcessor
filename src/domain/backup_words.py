@@ -88,6 +88,10 @@ RESTORE_NO_ROOM: Final = (
 RESTORE_CONFIRM_MISMATCH: Final = (
     'The words typed do not match the restore point. Type them exactly as shown to confirm.'
 )
+RESTORE_NO_MANIFEST: Final = (
+    'This backup has no record of what it holds, so it cannot be restored safely. Choose another restore '
+    'point. Nothing was changed.'
+)
 NOTHING_KEPT: Final = 'No library is kept from before a restore, so there is nothing to undo or free. Nothing was changed.'
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
 """A run row left ``running`` by a worker that stopped: marked failed with no code."""
