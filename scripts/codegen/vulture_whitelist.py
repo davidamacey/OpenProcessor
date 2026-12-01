@@ -253,8 +253,6 @@ _.LAST_SEEN_WRITE_EVERY  # src/domain/access.py: the chapter 13 catalogue: first
 _.FLOW_TTL  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
 _.HASH_CONCURRENCY  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
 _.HASH_WAIT_SECONDS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
-_.PASSWORD_MAX_LENGTH  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
-_.PASSWORD_MIN_LENGTH  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
 _.RATE_LIMITS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
 _.RATE_LIMIT_KEY_PREFIX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
 _.AUDIT_KINDS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
@@ -268,10 +266,6 @@ _.API_KEY_PREFIX  # src/domain/access.py: the chapter 13 catalogue: first caller
 _.API_KEY_PREFIX_LENGTH  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
 _.PERSON_KEY_SCOPES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
 _.JOB_KEY_MAX_TTL  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
-_.PIN_LENGTH  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
-_.PIN_LOCK  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
-_.PIN_WRONG_LIMIT  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
-_.ELEVATION  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
 _.ELEVATION_MAX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
 _.DELETE_GRACE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.AuthStatus  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
@@ -309,3 +303,13 @@ _.SourceRootOptions  # src/schemas/curation/admin_accounts.py: wire model of a c
 _.LockedMoveAnswer  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
 _.LockedMoveRequest  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
 _.LockedPage  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.ACCOUNT_REFUSALS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
+_.AUTH_METHOD_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_REVOKED_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SESSION_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AUDIT_KIND_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AUDIT_OUTCOME_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.ROLE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
+_.USER_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.KEY_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.PIN_WORDS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-LK (chapter 13); entry removed by that lane
