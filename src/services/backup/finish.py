@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from sqlalchemy.orm import Session
 
 from src.clients import task_queue
-from src.config.database import DatabaseSettings
+from src.config.database import MAINTENANCE_DATABASE, DatabaseSettings
 from src.core.logging import get_logger
 from src.db.repos import (
     backup_databases as databases,
@@ -132,7 +132,7 @@ class _LiveDeps:
     def __init__(self, settings: DatabaseSettings) -> None:
         self.settings = settings
         self.cluster = swap.PgCluster(
-            swap.super_engine(settings, swap.MAINTENANCE_DATABASE, autocommit=True)
+            swap.super_engine(settings, MAINTENANCE_DATABASE, autocommit=True)
         )
 
     def open_kept(self, name: str) -> None:

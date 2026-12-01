@@ -1,7 +1,8 @@
 """Postgres advisory-lock classes: the first key of ``pg_advisory_lock(class, obj)``.
 
 One place so two sections never pick the same number. ``BEAT`` and ``MIGRATE`` are session
-locks on a direct connection; the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
+locks on a direct connection (``BEAT`` on the cluster's ``postgres`` database, its object the live
+database's ``hashtext`` name, so a restore's swap of the live database does not end beat); the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
 by a periodic task body, ``obj`` being the project's ``lock_key`` or 0.
 """
 

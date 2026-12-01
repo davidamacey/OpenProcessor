@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from src.config.database import MAINTENANCE_DATABASE
 from src.domain import backup_policy as policy
 from src.domain.maintenance import REASON_RESTORE_STOPPED, RestoreJournal, words
 from src.services.backup import maintenance_writer as writer, swap
@@ -476,7 +477,7 @@ def scratch_databases(pg_env: PgDatabase) -> Iterator[tuple[swap.PgCluster, str,
     first, second = (f'op_swap_{uuid.uuid4().hex[:8]}' for _ in range(2))
     with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE {first}')
-    engine = swap.super_engine(pg_env.settings, swap.MAINTENANCE_DATABASE, autocommit=True)
+    engine = swap.super_engine(pg_env.settings, MAINTENANCE_DATABASE, autocommit=True)
     try:
         yield swap.PgCluster(engine), first, second
     finally:
@@ -511,8 +512,7 @@ def test_a_second_executor_on_the_server_does_not_get_the_lock_while_the_first_h
     pg_env: PgDatabase,
 ) -> None:
     engines = [
-        swap.super_engine(pg_env.settings, swap.MAINTENANCE_DATABASE, autocommit=True)
-        for _ in range(2)
+        swap.super_engine(pg_env.settings, MAINTENANCE_DATABASE, autocommit=True) for _ in range(2)
     ]
     try:
         first, second = (swap.PgCluster(e) for e in engines)

@@ -48,7 +48,7 @@ from sqlalchemy.orm import Session
 
 from src.clients.restic import ResticError
 from src.config.advisory_locks import LIBRARY_HEALTH_NIGHTLY, RESTORE_SWAP
-from src.config.database import CONNECT_TIMEOUT_S, DatabaseSettings
+from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE, DatabaseSettings
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -115,7 +115,6 @@ restored one is set aside as ``<live>_undone_<stamp>``, dropped at step 10 (a co
 repository)."""
 APPLICATION: Final = 'op-restore-swap'
 SWAP_TASK: Final = 'op.backup.swap'
-MAINTENANCE_DATABASE: Final = 'postgres'
 _REASON = 'restore: the swap stops work and records itself in every library'
 
 Outcome = Literal['nothing', 'done', 'rolled_back', 'busy']
