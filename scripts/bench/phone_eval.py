@@ -21,7 +21,7 @@ Rows that need something the run cannot make are ``not_measured`` with the one t
 ``feed`` the floor case needs ``--prune-cmd``; ``upload`` needs ``--data-root`` and the served upload URL (or
 ``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
-``gate_backup.sh`` exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
+the simulator's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
 ``--restore-target``); ``connect`` needs ``--email``, ``--origin`` and the password in the environment variable named
 by ``--password-env`` (never on the command line).
 
@@ -47,6 +47,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import (
     _eval_sets_ch9 as sets,
+    _phone_rows_device as device_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
 )
@@ -58,7 +59,7 @@ from scripts.bench._phone_kit import BarTable, Kit, SetupError
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-ROWS = ('feed', 'exclusion', 'upload', 'trigger_cost')
+ROWS = ('feed', 'exclusion', 'upload', 'trigger_cost', 'compare', 'restore', 'connect')
 # Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
 # "1 of 1" bars are single events (a refusal, a reset) that must happen.
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
@@ -100,12 +101,38 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
     ),
     # a 5,000-photo ingest takes under 5 percent more time with the mark triggers (the value is a fraction)
     'trigger_cost': (Bar('trigger_cost_overhead_fraction', 0.05, 0.05, 'upper', 5_000),),
+    # the server holds every exported original once, members are their role's bytes, favourites and albums equal
+    'compare': (
+        Bar('compare_originals_not_kept', 0.0, 1.0, 'upper', 2_000),
+        Bar('compare_extra_photos_held', 0.0, 1.0, 'upper', 2_000),
+        Bar('compare_members_wrong', 0.0, 1.0, 'upper', 40),
+        Bar('compare_favourites_differ', 0.0, 1.0, 'upper', 2_000),
+        Bar('compare_album_memberships_differ', 0.0, 1.0, 'upper', 1),
+    ),
+    # a restore (same cluster, then fresh cluster) resets every phone once; the re-sync equals the restored view;
+    # the next stream is not a reset
+    'restore': (
+        Bar('restore_reset_once', 1.0, 0.0, 'lower', 1),
+        Bar('restore_resync_differences', 0.0, 1.0, 'upper', 1),
+        Bar('restore_next_stream_not_reset', 1.0, 0.0, 'lower', 1),
+    ),
+    # the scripted phone makes one key through the browser flow; a wrong verifier, a used code and an expired code
+    # each get the same one 401; a revoked key is refused by the feed, a media route and the upload hook
+    'connect': (
+        Bar('connect_key_made_once', 1.0, 0.0, 'lower', 1),
+        Bar('connect_key_works', 1.0, 0.0, 'lower', 1),
+        Bar('connect_refusals_not_one_401', 0.0, 1.0, 'upper', 2),
+        Bar('connect_revoked_key_accepted', 0.0, 1.0, 'upper', 3),
+    ),
 }
 ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
     'feed': sync_rows.row_feed,
     'exclusion': sync_rows.row_exclusion,
     'upload': upload_rows.row_upload,
     'trigger_cost': upload_rows.row_trigger_cost,
+    'compare': device_rows.row_compare,
+    'restore': device_rows.row_restore,
+    'connect': device_rows.row_connect,
 }
 DEFAULT_API = 'http://localhost:4603'
 DEFAULT_TIMEOUT = 600.0
@@ -177,6 +204,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cost.add_argument('--ingest-folder', help='a folder of public photos as the API sees it')
     cost.add_argument('--photos', type=int, help='photos in that folder (default 5,000)')
+    compare = parser.add_argument_group('compare')
+    compare.add_argument(
+        '--assets', type=Path, help="the asset list the simulator's backup script exports"
+    )
+    compare.add_argument('--device', help='the simulator device id')
+    compare.add_argument(
+        '--baseline-photos', type=int, help='photos in the library before the backup'
+    )
+    restore = parser.add_argument_group("restore (chapter 11's kit)")
+    restore.add_argument('--compose-project')
+    restore.add_argument('--restore-target', dest='restore_targets', action='append', default=[])
+    restore.add_argument('--targets-file', type=Path)
+    restore.add_argument('--claim', action='store_true')
+    connect = parser.add_argument_group('connect')
+    connect.add_argument('--email')
+    connect.add_argument('--origin', help='an allowed origin of the install (chapter 13 CSRF rule)')
+    connect.add_argument('--password-env', default=device_rows.LOGIN_ENV_DEFAULT)
+    connect.add_argument(
+        '--skip-expiry',
+        action='store_true',
+        help='leave out the five-minute wait of the expired code',
+    )
     return parser
 
 

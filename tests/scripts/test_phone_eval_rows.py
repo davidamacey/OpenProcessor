@@ -18,6 +18,7 @@ from scripts.bench import (
     _eval_sets_ch9 as sets,
     _phone_api as api,
     _phone_kit as kit_mod,
+    _phone_rows_device as device_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
     phone_eval,
@@ -53,7 +54,7 @@ def library(**kw: Any) -> FakeLibrary:
 
 
 def test_every_bar_a_row_scores_is_registered_and_every_registered_bar_is_scored() -> None:
-    text = ''.join(Path(str(m.__file__)).read_text() for m in (sync_rows, upload_rows))
+    text = ''.join(Path(str(m.__file__)).read_text() for m in (sync_rows, upload_rows, device_rows))
     used = set(re.findall(r"(?:score|not_measured|score_value)\(\s*bars,\s*'(\w+)'", text))
     registered = {b.name for bars in phone_eval.ROW_BARS.values() for b in bars}
     assert used == registered
