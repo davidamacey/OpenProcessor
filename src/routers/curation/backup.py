@@ -16,6 +16,7 @@ from fastapi import Query
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation.maintenance import current_state
 from src.routers.curation.projects import global_router
 from src.schemas.curation.backup import (
     BackupOverview,
@@ -37,8 +38,8 @@ LimitParam = Annotated[int, Query(ge=1, le=MAX_PAGE)]
 
 
 def current_maintenance() -> MaintenanceState:
-    """The maintenance state the overview carries (the one place the maintenance reader is joined)."""
-    return MaintenanceState()
+    """The maintenance state the overview carries: what ``GET /curation/maintenance`` serves."""
+    return current_state()
 
 
 @global_router.get('/backup', response_model=BackupOverview, tags=[TAG])
