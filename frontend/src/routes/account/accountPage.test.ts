@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   listPasskeys: vi.fn(),
   listApiKeys: vi.fn(),
   getAuthStatus: vi.fn(),
+  getUsage: vi.fn(),
   listActivity: vi.fn(),
 }));
 vi.mock('$lib/api_account', async (orig) => ({

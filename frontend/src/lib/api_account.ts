@@ -33,6 +33,7 @@ import type {
   SessionView,
   SetupInfo,
   SetupPasswordRequest,
+  UsageView,
   UserSelf,
 } from '$contracts/ts/libraryWire';
 import { apiFetch, API_PREFIX, qs } from '$lib/api';
@@ -65,6 +66,7 @@ export type {
   SessionView,
   SetupInfo,
   SetupPasswordRequest,
+  UsageView,
   UserSelf,
 };
 
@@ -257,4 +259,9 @@ export function listActivity(
     {},
     signal,
   );
+}
+
+/** `GET /account/usage`: what the person has used of their space, in the server's words. */
+export function getUsage(signal?: AbortSignal): Promise<UsageView> {
+  return apiFetch<UsageView>(`${ACCOUNT}/usage`, {}, signal);
 }

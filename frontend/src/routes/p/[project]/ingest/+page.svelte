@@ -25,6 +25,7 @@
    */
   import Disclosure from '$components/ui/Disclosure.svelte';
   import ImportWizardPanel from '$lib/components/datasets/ImportWizardPanel.svelte';
+  import UsageMeter from '$components/account/UsageMeter.svelte';
   import IngestDropZone from '$lib/components/ingest/IngestDropZone.svelte';
   import IngestRunPanel from '$lib/components/ingest/IngestRunPanel.svelte';
   import RegionDrainDetails from '$lib/components/ingest/RegionDrainDetails.svelte';
@@ -68,6 +69,7 @@
             </p>
           {/if}
           <section class="space-y-3">
+            <UsageMeter compact />
             <IngestDropZone
               acceptedExtensions={config.acceptedExtensions}
               onselect={(files) => (selectedFiles = files)}

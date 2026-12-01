@@ -21,11 +21,13 @@ from fixtures.wire import (
     elevation,
     library_model,
     session_info,
+    usage_view,
     user_self,
 )
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled, wait_for_paint
 from playwright.sync_api import expect
+from test_ingest import _base_ingest_stubs
 
 
 # The library stubs are imported by plain name, as the tests of that folder do.
@@ -674,3 +676,46 @@ def test_move_photos_into_the_folder_from_the_selection_bar_and_the_viewer(
         timeout=ACTION_TIMEOUT_MS
     )
     assert locked.moved_in[-1]['selection']['image_ids'] == [first]
+
+
+# -- the usage meter ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_usage_meter_shows_the_served_sentence_on_the_profile_and_the_ingest_page(
+    stub, page, app_url, viewport, shot
+):
+    page.set_viewport_size(viewport)
+    usage = usage_view()
+    stub.on('GET', r'/account/usage$', usage)
+    stub.on('GET', r'/account$', library_model('AccountView', user=user_self()))
+    page.goto(f'{app_url}/account')
+    meter = page.get_by_test_id('usage-meter')
+    expect(meter).to_contain_text(usage['sentence'], timeout=ACTION_TIMEOUT_MS)
+    expect(meter.get_by_role('meter')).to_have_attribute('aria-valuenow', '24')
+    _no_sideways_scroll(page)
+    shot('account_usage')
+    _base_ingest_stubs(stub)
+    page.goto(f'{app_url}/p/default/ingest')
+    expect(page.get_by_test_id('usage-meter')).to_contain_text(
+        usage['sentence'], timeout=ACTION_TIMEOUT_MS
+    )
+    _no_sideways_scroll(page)
+    shot('ingest_usage')
+
+
+def test_a_person_without_a_limit_sees_the_sentence_and_no_bar(stub, page, app_url):
+    page.set_viewport_size(DESKTOP)
+    stub.on(
+        'GET',
+        r'/account/usage$',
+        usage_view(
+            quota_bytes=None, bytes_left=None, fraction=None, sentence='You have used 48 GB.'
+        ),
+    )
+    stub.on('GET', r'/account$', library_model('AccountView', user=user_self()))
+    page.goto(f'{app_url}/account')
+    expect(page.get_by_test_id('usage-meter')).to_contain_text(
+        'You have used 48 GB.', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_role('meter')).to_have_count(0)

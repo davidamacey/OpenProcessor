@@ -5,6 +5,7 @@ import { toastStore } from '$stores/toast.svelte';
 import { account, q, refusal, reauthRequired, typeInto, userSelf } from './testSupport';
 
 const api = vi.hoisted(() => ({
+  getUsage: vi.fn(),
   patchAccount: vi.fn(),
   changePassword: vi.fn(),
 }));

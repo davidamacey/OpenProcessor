@@ -5,6 +5,7 @@
    * goes through the step-up dialog.
    */
   import { untrack } from 'svelte';
+  import UsageMeter from '$components/account/UsageMeter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Section from '$components/ui/Section.svelte';
   import { patchAccount, type AccountView } from '$lib/api_account';
@@ -75,6 +76,8 @@
       <dd class="text-fg-1">{formatInstant(account.last_sign_in_at)}</dd>
       <dt class="text-fg-2">Account made</dt>
       <dd class="text-fg-1">{formatInstant(account.created_at)}</dd>
+      <dt class="text-fg-2">Space</dt>
+      <dd><UsageMeter /></dd>
     </dl>
     <Button
       type="submit"

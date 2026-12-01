@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A usage meter shows how much of their space a person has used: the server's sentence ("You have used 48 GB of your 200 GB.") and a bar at the served fraction, with no bar and the sentence alone for a person without a limit. It is on the account's Profile tab and, in a compact form, above the drop zone of the Ingest page's browser upload. It shows nothing when the server cannot say.
+
 - Locked folder (`/p/<project>/library/locked`, "Locked folder" in the library sidebar): a person with no PIN is told to set one and sent to the account's Locked folder tab; otherwise the folder asks for the PIN, shows the server's refusal for a wrong one, and opens for the time the server grants (the seconds left count down on screen and each read of the folder extends them). Open, it is the library's grid over the folder's photos with a search box of its own, Lock, and a selection bar with Move out of the folder (the served count and Undo). Lock, or the time running out, removes the grid and every picture with it. "Move to locked folder" is one act in the selection bar's More menu and in the photo viewer's More menu, with the served count and Undo.
 
 - Audit log page for an administrator (`/admin/audit`, "Audit log" in the account menu): every sign-in, refusal and change on the server, newest first, in the server's own sentences with the result (Done, Refused, Failed), the device and the address. Filter by event (the server's kinds), by user and by a range of days; Load more pages by the server's cursor. The account's Activity tab and this log are one table component.
