@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.db.repos import accounts
-from src.db.session import async_session_factory, deployment_tx, system_actor
+from src.db.session import async_session_factory, bind_user_actor, deployment_tx, system_actor
 from src.domain.access import LAST_SEEN_WRITE_EVERY
 from src.services.accounts import AccountRefusalError, sessions
 
@@ -42,6 +42,18 @@ async def credential_tx(reason: str) -> AsyncIterator[AsyncSession]:
     """A session in a deployment-wide transaction under the system actor; commits on a clean exit."""
     async with async_session_factory()() as session:
         with system_actor(f'accounts: {reason}'):
+            async with deployment_tx(session, reason):
+                yield session
+
+
+@asynccontextmanager
+async def person_tx(user_key: int, reason: str) -> AsyncIterator[AsyncSession]:
+    """A session in a deployment-wide transaction that acts as the person ``user_key`` (never the system):
+    the account tables' policies then show that person's own rows and nothing else, whatever the statement
+    filters. For a person's own keys, passkeys and sessions; a lookup before anyone is known, and the admin,
+    use :func:`credential_tx`."""
+    async with async_session_factory()() as session:
+        with bind_user_actor(user_key):
             async with deployment_tx(session, reason):
                 yield session
 

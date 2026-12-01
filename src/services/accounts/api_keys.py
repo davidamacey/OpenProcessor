@@ -3,9 +3,9 @@
 The key and its digest come from ``src.domain.api_key_secrets``. The secret is returned once, by
 :func:`create_key`, and never logged or audited.
 
-Every function runs as the system under ``credentials.credential_tx`` and filters on the person's own key, so
-the filter, proved by the tests of ``tests/auth/test_api_keys.py``, is what separates one person's keys from
-another's. The audit row of an act commits with the act.
+Every function runs as the person under ``credentials.person_tx``, so the account policies of the database show
+it that person's rows alone; the statements also filter on the person's own key. The audit row of an act
+commits with the act.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from src.db.repos import api_keys as repo
 from src.domain.api_key_records import KeyRow
 from src.domain.api_key_secrets import new_secret
 from src.services.accounts import audit
-from src.services.accounts.credentials import credential_tx
+from src.services.accounts.credentials import person_tx
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, split_rows
 
 
@@ -88,7 +88,7 @@ async def list_keys(user_key: int, *, cursor: str | None, limit: int) -> KeyPage
         state = None if cursor is None else decode_cursor_state(cursor, repo.PERSON_KEY_SORT)
     except CursorError as exc:
         raise KeyRequestError('cursor_invalid') from exc
-    async with credential_tx('api key list') as session:
+    async with person_tx(user_key, 'api key list') as session:
         rows, mappings = await repo.list_person_keys(
             session, user_key, after=None if state is None else state.after, limit=limit
         )
@@ -116,7 +116,7 @@ async def create_key(
     expiry = _expiry(expires_at, now)
     wanted = _project(project_id)
     fresh = new_secret()
-    async with credential_tx('api key create') as session:
+    async with person_tx(user_key, 'api key create') as session:
         if await repo.count_person_keys(session, user_key) >= MAX_KEYS_PER_PERSON:
             raise KeyRequestError('too_many_keys')
         library = None
@@ -165,7 +165,7 @@ async def create_key(
 async def revoke_key(user_key: int, key_id: uuid.UUID, context: audit.AuditContext) -> None:
     """End the person's own key. A key that is another person's, already ended or unknown is
     ``key_not_found`` in every case, so the answer says nothing about other people's keys."""
-    async with credential_tx('api key revoke') as session:
+    async with person_tx(user_key, 'api key revoke') as session:
         project = await repo.revoke_person_key(session, user_key, key_id, utc_now())
         if project is None:
             raise KeyRequestError('key_not_found')

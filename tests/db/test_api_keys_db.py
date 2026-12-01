@@ -20,7 +20,7 @@ from src.db.repos import api_keys as repo
 from src.db.session import sync_deployment_tx
 from src.domain.api_key_secrets import new_secret, secret_digest
 from src.services.accounts import api_keys as service, audit
-from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key
+from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key, person_tx
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -88,6 +88,21 @@ async def test_a_person_lists_and_revokes_only_their_own_keys(people) -> None:
         'a1',
     ]
     assert [k.name for k in (await service.list_keys(bob, cursor=None, limit=10)).keys] == ['b']
+
+
+@pytest.mark.asyncio
+async def test_a_person_transaction_sees_only_that_persons_keys_whatever_the_statement_says(
+    people,
+) -> None:
+    """``person_tx`` binds the person, so the row policy narrows even a statement with no filter."""
+    from sqlalchemy import text
+
+    alice, bob = people
+    await _make(alice)
+    await _make(bob)
+    async with person_tx(alice, 'policy probe') as session:
+        owners = (await session.execute(text('SELECT DISTINCT user_key FROM api_keys'))).scalars()
+        assert set(owners) == {alice}
 
 
 @pytest.mark.asyncio

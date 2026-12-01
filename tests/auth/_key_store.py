@@ -13,9 +13,10 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import api_keys as repo
+from src.db.session import current_actor
 from src.domain.account_records import KeyRecord
 from src.domain.api_key_records import KeyRow, OwnedLibrary
-from src.services.accounts import api_keys as service
+from src.services.accounts import credentials
 
 
 if TYPE_CHECKING:
@@ -25,12 +26,16 @@ if TYPE_CHECKING:
     import pytest
     from _world import World
 
+    from src.db.session import Actor
+
 
 @dataclass
 class KeyStore:
     world: World
     rows: dict[int, dict[str, Any]] = field(default_factory=dict)
     libraries: dict[uuid.UUID, tuple[int, str]] = field(default_factory=dict)
+    actors: list[Actor | None] = field(default_factory=list)
+    """The actor bound each time a transaction opened (what the account policies would see)."""
 
     def add_library(self, owner: int, name: str = 'Holiday') -> uuid.UUID:
         library = uuid.uuid4()
@@ -42,15 +47,24 @@ class KeyStore:
 
 
 class _Session:
-    pass
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
 
 
 def install(store: KeyStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    @asynccontextmanager
-    async def tx(_reason: str) -> AsyncIterator[_Session]:
-        yield _Session()
+    """Fake the statements and the database session; the real ``credentials`` transaction helpers run, so
+    ``store.actors`` records the actor each one binds."""
 
-    monkeypatch.setattr(service, 'credential_tx', tx)
+    @asynccontextmanager
+    async def deployment(session: _Session, _reason: str) -> AsyncIterator[_Session]:
+        store.actors.append(current_actor())
+        yield session
+
+    monkeypatch.setattr(credentials, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(credentials, 'deployment_tx', deployment)
 
     def row_of(r: dict[str, Any]) -> KeyRow:
         library = store.libraries.get(r['project_id'])

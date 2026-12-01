@@ -3,8 +3,8 @@ limited to, a service's key and a job's keys (A7) (chapter 13).
 
 A key holds the SHA-256 of its secret and the first eight characters of the key (``prefix``); no function
 here ever sees a secret. The person-key functions take an ``AsyncSession`` and always filter on ``user_key``:
-they run under the system actor (``credentials.credential_tx``), so the filter is what keeps one person's
-keys from another's, and the plan tests (``tests/db/test_accounts_plans.py``) read each as the application
+they run as the person (``credentials.person_tx``), so the account policies and the filter both keep one
+person's keys from another's, and the plan tests (``tests/db/test_accounts_plans.py``) read each as the application
 role. The two job statements take a synchronous ``Session``, because the job runtime and the reaper are.
 None commits; the caller's transaction does.
 """
