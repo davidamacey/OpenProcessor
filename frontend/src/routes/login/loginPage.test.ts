@@ -155,6 +155,14 @@ describe('sign-in page', () => {
     expect(paste.defaultPrevented).toBe(false);
   });
 
+  it('Sign in is not greyed out for empty fields: the browser asks for them (required)', async () => {
+    const el = await shown(status());
+    expect(q(el, 'signin-submit')!.hasAttribute('aria-disabled')).toBe(false);
+    expect(q(el, 'signin-submit')!.hasAttribute('disabled')).toBe(false);
+    expect((q(el, 'signin-email') as HTMLInputElement).required).toBe(true);
+    expect((q(el, 'signin-password') as HTMLInputElement).required).toBe(true);
+  });
+
   it('signs in with a password and goes to where the person was', async () => {
     api.login.mockResolvedValue({});
     const el = await shown(

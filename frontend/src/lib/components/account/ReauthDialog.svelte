@@ -44,6 +44,9 @@
     return () => controller.abort();
   });
 
+  // A way that is off is explained only when nothing else can be used: next to a working way
+  // its reason is noise.
+  const anyOffered = $derived(methods?.some((m) => m.offered) ?? false);
   const byMethod = (id: AuthMethodOffer['method']): AuthMethodOffer | undefined =>
     methods?.find((m) => m.method === id);
 
@@ -111,12 +114,13 @@
                 variant="primary"
                 loading={busy}
                 disabled={!password}
+                disabledReason="Type your password first"
                 data-testid="reauth-confirm"
               >
                 Confirm
               </Button>
             </form>
-          {:else if offer.reason}
+          {:else if offer.reason && !anyOffered}
             <p class="text-meta text-fg-2">{offer.reason}</p>
           {/if}
         {/if}
@@ -130,7 +134,7 @@
             >
               {offer.label}
             </Button>
-          {:else}
+          {:else if offer.offered || !anyOffered}
             <p class="text-meta text-fg-2">{offer.reason ?? offer.failure_message}</p>
           {/if}
         {/if}
@@ -143,7 +147,7 @@
               {offer.label}
             </a>
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
-          {:else if offer.reason}
+          {:else if offer.reason && !anyOffered}
             <p class="text-meta text-fg-2">{offer.reason}</p>
           {/if}
         {/if}

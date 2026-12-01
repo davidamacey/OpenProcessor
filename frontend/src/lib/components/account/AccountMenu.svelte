@@ -32,7 +32,6 @@
         id: 'account',
         label: 'Account',
         href: '/account',
-        icon: 'person',
         testid: 'account-menu-account',
       },
       {

@@ -32,6 +32,7 @@
   let renaming = $state<PasskeyView | null>(null);
   let removing = $state<PasskeyView | null>(null);
   let busy = $state(false);
+  let adding = $state(false);
 
   onMount(() => {
     void list.load();
@@ -47,7 +48,7 @@
   ];
 
   async function add(): Promise<void> {
-    busy = true;
+    adding = true;
     try {
       const done = await accountAct(async () => {
         const served = await passkeyRegisterOptions();
@@ -64,7 +65,7 @@
       }, 'Passkey added');
       if (done) await list.load();
     } finally {
-      busy = false;
+      adding = false;
     }
   }
 
@@ -87,10 +88,10 @@
   async function remove(): Promise<void> {
     const target = removing;
     if (!target) return;
+    removing = null;
     busy = true;
     const done = await accountAct(() => deletePasskey(target.id), 'Passkey removed');
     busy = false;
-    removing = null;
     if (done) await list.load();
   }
 </script>
@@ -103,7 +104,7 @@
     <Button
       variant="primary"
       icon="plus"
-      loading={busy && !removing && !renaming}
+      loading={adding}
       disabled={!passkeysSupported() || list.status !== 'ready'}
       disabledReason={passkeysSupported()
         ? undefined

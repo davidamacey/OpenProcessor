@@ -107,6 +107,12 @@
       {#if offer('password')}
         <PasswordSignInForm offer={offer('password')!} {busy} onsubmit={withPassword} />
       {/if}
+      {#if error}
+        <p class="text-body text-danger-text" role="alert" data-testid="signin-error">
+          {error}
+        </p>
+      {/if}
+
       {#if offer('passkey')}
         {@const o = offer('passkey')!}
         {@const can = o.offered && passkeysSupported()}
@@ -151,11 +157,6 @@
             {o.reason ?? o.failure_message}
           </p>
         {/if}
-      {/if}
-      {#if error}
-        <p class="text-body text-danger-text" role="alert" data-testid="signin-error">
-          {error}
-        </p>
       {/if}
     </div>
   {/if}

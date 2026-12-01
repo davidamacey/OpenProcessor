@@ -57,7 +57,7 @@
     variant="primary"
     class="w-full justify-center touch:min-h-11"
     loading={busy}
-    disabled={!offer.offered || !email || !password}
+    disabled={!offer.offered}
     disabledReason={offer.offered ? undefined : (offer.reason ?? undefined)}
     data-testid="signin-submit"
   >

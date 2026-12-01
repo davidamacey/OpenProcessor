@@ -109,6 +109,8 @@ describe('SessionList', () => {
     flushSync();
     confirmButton().click();
     await vi.waitFor(() => expect(stepUp.open).toBe(true));
+    // The question was answered: the confirm dialog is gone, so the step-up opens alone.
+    expect(document.body.textContent).not.toContain('will be signed out');
     stepUp.done();
     await vi.waitFor(() => expect(api.revokeSession).toHaveBeenCalledTimes(2));
   });

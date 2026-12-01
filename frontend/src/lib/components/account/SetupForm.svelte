@@ -137,7 +137,7 @@
         variant="primary"
         class="w-full justify-center touch:min-h-11"
         loading={busy}
-        disabled={!o.offered || !name || !password}
+        disabled={!o.offered}
         disabledReason={o.offered ? undefined : (o.reason ?? undefined)}
         data-testid="setup-submit"
       >
@@ -147,6 +147,11 @@
         <p class="text-meta text-fg-2" data-testid="setup-password-reason">{o.reason}</p>
       {/if}
     </form>
+  {/if}
+  {#if error}
+    <p class="text-body text-danger-text" role="alert" data-testid="setup-error">
+      {error}
+    </p>
   {/if}
   {#if offer('passkey')}
     {@const o = offer('passkey')!}
@@ -166,10 +171,5 @@
         {o.reason ?? o.failure_message}
       </p>
     {/if}
-  {/if}
-  {#if error}
-    <p class="text-body text-danger-text" role="alert" data-testid="setup-error">
-      {error}
-    </p>
   {/if}
 </div>

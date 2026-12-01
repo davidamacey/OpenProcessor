@@ -47,22 +47,23 @@
   async function endOne(): Promise<void> {
     const target = ending;
     if (!target) return;
+    // The question is answered: a step-up dialog, if one is needed, opens alone.
+    ending = null;
     busy = true;
     const done = await accountAct(() => revokeSession(target.id), 'Session signed out');
     busy = false;
-    ending = null;
     if (done) await list.load();
   }
 
   async function endOthers(): Promise<void> {
     const count = others.length;
+    endingOthers = false;
     busy = true;
     const done = await accountAct(
       () => revokeOtherSessions(),
       `${plural(count, 'other session')} signed out`,
     );
     busy = false;
-    endingOthers = false;
     if (done) await list.load();
   }
 </script>

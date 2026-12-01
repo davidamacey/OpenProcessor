@@ -44,9 +44,9 @@
     </div>
     <Button
       type="submit"
-      variant="primary"
       loading={busy}
       disabled={!password}
+      disabledReason="Type a new password first"
       data-testid="password-change-submit"
     >
       Change password

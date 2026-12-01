@@ -144,6 +144,23 @@ describe('ReauthDialog', () => {
     await expect(result).rejects.toBeInstanceOf(StepUpCancelled);
   });
 
+  it('next to a way that works, the reason another way is off is not shown', async () => {
+    api.getSession.mockResolvedValue(
+      sessionWith([
+        offer('password', 'Confirm'),
+        offer('oidc', 'Continue with the provider', {
+          offered: false,
+          reason: 'No provider is set up on this server.',
+        }),
+      ]),
+    );
+    const { result } = await ask();
+    await vi.waitFor(() => expect(q(document.body, 'reauth-password')).not.toBeNull());
+    expect(document.body.textContent).not.toContain('No provider is set up');
+    stepUp.cancel();
+    await expect(result).rejects.toBeInstanceOf(StepUpCancelled);
+  });
+
   it('Cancel closes it and ends the act without a retry', async () => {
     api.getSession.mockResolvedValue(sessionWith(BOTH));
     const { result } = await ask();
