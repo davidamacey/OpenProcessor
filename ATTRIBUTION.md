@@ -447,6 +447,30 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 
 ---
 
+## Print PDF writer (`native/op_print`)
+
+The program that writes the printed books, calendars and prints of the photo library. Libraries (exact pins in
+`native/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
+https://github.com/J-F-Liu/lopdf), xmp-writer 0.3.3 (MIT OR Apache-2.0, https://github.com/typst/xmp-writer),
+rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz).
+
+Files vendored under `native/op_print/assets/` (each with its licence file beside it):
+
+- **Noto Sans** (Regular, Bold) and **Noto Serif** (Regular), version 2.015, Copyright 2022 The Noto Project Authors,
+  **SIL Open Font License 1.1** (`assets/fonts/OFL.txt`), https://github.com/notofonts/latin-greek-cyrillic
+  (the `unhinted/ttf` files of the releases `NotoSans-v2.015` and `NotoSerif-v2.015`, unchanged). The fonts are
+  embedded as subsets in the PDFs; they are not sold on their own.
+- **FOGRA39L Coated ICC profile** (`FOGRA39L_coated.icc`), from the colord project (Richard Hughes, version 1.4.7,
+  https://github.com/hughsie/colord, `data/profiles/`), **CC0 1.0**, built from the FOGRA39L characterisation data
+  published by Fogra (www.fogra.org, December 2006). The output intent "FOGRA39" of the PDF/X-4 files embeds it.
+  Fogra's own terms for that data were not found on any page; the CC0 claim rests on the colord project and on
+  Debian's review of it (`assets/profiles/LICENSE.txt`).
+
+Test crops in `native/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
+beside them).
+
+---
+
 ## Datasets used for public sample fetching
 
 ### COCO 2017
