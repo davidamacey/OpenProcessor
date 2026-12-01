@@ -67,3 +67,13 @@ def test_without_a_scratch_folder_the_build_goes_beside_the_git_common_dir() -> 
     )
     assert target == f'CARGO_TARGET_DIR={Path(common).resolve() / "native-target" / ROOT.name}'
     assert ROOT not in Path(target.split('=', 1)[1]).parents
+
+
+def test_hook_builds_keep_line_tables_only_unless_the_caller_chose() -> None:
+    """Full debug info made each checkout's hook build folder about 8 GB (1 Dec 2026, a disk at 99 %)."""
+    names = ('CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG')
+    env = {k: v for k, v in os.environ.items() if k not in names}
+    lines = set(_run('env', env=env).splitlines())
+    assert {f'{name}=line-tables-only' for name in names} <= lines
+    chosen = _run('env', env={**env, 'CARGO_PROFILE_DEV_DEBUG': 'full'}).splitlines()
+    assert 'CARGO_PROFILE_DEV_DEBUG=full' in chosen
