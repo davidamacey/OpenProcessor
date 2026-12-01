@@ -11,7 +11,11 @@
 //!
 //! The second call of this file, `POST /internal/photo-path/v1/location_copy`, makes a copy of one
 //! original with its place rewritten ([`op_media::sidecar::location`]) for a zip export: `{key,
-//! destination, location}`, the destination under `projects/<project key>/derived/exports/`. The
+//! destination, location, allow_list}`, the destination under `projects/<project key>/derived/exports/`.
+//! `location` is `coarse`, `drop` or `strip`. `coarse` and `drop` rewrite only the place unless
+//! `allow_list` is set (a share's copy): then every tag is removed and only what the choice serves
+//! is copied back. `strip` is always the allow-list copy of nothing but the colour profile and the
+//! orientation. A copy that still holds a detail is the item's error, never sent as it was. The
 //! original is read, never written; the copy is kept in the store for the caller to read and remove.
 
 use std::collections::{BTreeMap, HashSet};
@@ -22,7 +26,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_local_file::Root;
-use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
+use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy, share_copy};
 use op_media::sidecar::{SidecarError, TagValues, check_tags, make_xmp};
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
@@ -267,6 +271,9 @@ struct LocationItem {
     key: String,
     destination: String,
     location: String,
+    /// A share's copy: the allow-list form of `coarse` and `drop` (`strip` is always one).
+    #[serde(default)]
+    allow_list: bool,
 }
 
 /// The largest copy this call keeps: the copy goes through memory into the store.
@@ -332,6 +339,10 @@ fn location_failure(error: &LocationError) -> ItemError {
             ErrorKind::Failed,
             "the copy still holds a place that could not be removed",
         ),
+        LocationError::DetailsRemain(_) => ItemError::new(
+            ErrorKind::Failed,
+            "the copy still holds details that could not be removed",
+        ),
         LocationError::ExifTool(e) => pool_failure(e, "location copy"),
     }
 }
@@ -349,8 +360,12 @@ async fn copy_one(
             "a copy is made of a photo of a source folder or a kept original",
         ));
     }
-    let choice = LocationChoice::parse(&item.location)
-        .ok_or_else(|| ItemError::new(ErrorKind::NotAllowed, "location must be coarse or drop"))?;
+    let choice = LocationChoice::parse(&item.location).ok_or_else(|| {
+        ItemError::new(
+            ErrorKind::NotAllowed,
+            "location must be coarse, drop or strip",
+        )
+    })?;
     let destination = key_under(
         project,
         &item.destination,
@@ -372,7 +387,13 @@ async fn copy_one(
     let scratch = scratch_dir().await?;
     let out = scratch.join(format!("copy{}", copy_extension(&source)));
     let made = reads
-        .read(async { Ok(rewrite_copy(&state.exiftool, &source, &out, choice).await) })
+        .read(async {
+            Ok(if item.allow_list {
+                share_copy(&state.exiftool, &source, &out, choice).await
+            } else {
+                rewrite_copy(&state.exiftool, &source, &out, choice).await
+            })
+        })
         .await
         .map_err(|e| pool_failure(&e, "location copy"))
         .and_then(|made| made.map_err(|e| location_failure(&e)));
@@ -490,5 +511,38 @@ mod tests {
         ] {
             assert_eq!(refused(name).0, ErrorKind::BadKey, "{name}");
         }
+    }
+
+    #[test]
+    fn a_copy_item_may_say_it_is_an_allow_list_copy_and_says_not_by_default() {
+        let item = |json: &str| serde_json::from_str::<LocationItem>(json).unwrap();
+        let plain = item(r#"{"key":"k","destination":"d","location":"coarse"}"#);
+        assert!(!plain.allow_list);
+        let share = item(r#"{"key":"k","destination":"d","location":"drop","allow_list":true}"#);
+        assert!(share.allow_list);
+        assert!(
+            serde_json::from_str::<LocationItem>(
+                r#"{"key":"k","destination":"d","location":"drop","other":1}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_refused_strip_is_the_items_failure_and_names_no_tag() {
+        let refused = location_failure(&LocationError::DetailsRemain(vec!["IFD0:Make".to_owned()]));
+        assert_eq!(refused.kind, ErrorKind::Failed);
+        assert_eq!(
+            refused.detail,
+            "the copy still holds details that could not be removed"
+        );
+    }
+
+    #[test]
+    fn the_three_rewrites_are_parsed_and_keep_is_not_one() {
+        for ok in ["coarse", "drop", "strip"] {
+            assert!(LocationChoice::parse(ok).is_some(), "{ok}");
+        }
+        assert!(LocationChoice::parse("keep").is_none());
     }
 }
