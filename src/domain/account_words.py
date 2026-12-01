@@ -205,3 +205,14 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'owner_setup': 'Owner account set up',
     'rate_limited': 'Too many attempts',
 }
+
+KEY_REQUEST_WORDS: Final[dict[str, str]] = {
+    'scope_not_allowed': 'Your account cannot give a key one of those permissions. Choose from the list shown.',
+    'expiry_invalid': 'The expiry is not a date and time with a time zone.',
+    'expiry_past': 'The expiry must be in the future.',
+    'too_many_keys': 'You already hold the most keys allowed. Revoke one you no longer use first.',
+    'library_not_found': 'You do not own that library, so a key cannot be limited to it.',
+    'key_not_found': 'That key does not exist or has already been revoked.',
+    'cursor_invalid': 'That page marker is not one this list gave out.',
+}
+"""The sentence of each way a request about keys is refused (``src.services.accounts.api_keys``)."""

@@ -13,6 +13,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **A person can make API keys.** `GET`, `POST` and `DELETE /curation/account/api_keys` list, make and revoke the caller's own keys (a cookie session only: a key can manage no key). A key has a name, one or more scopes from the closed list (`admin` only for an administrator, never `events.publish`), an optional library the person owns and an optional expiry; making one needs a fresh step-up and, beyond this host, HTTPS. The key is `op_<8 letters or digits>_<64 hex digits>`; its secret is in the answer once and the database keeps only the SHA-256, so a copy of the database or a log holds no usable key. A person holds at most 50 live keys; making and revoking write the audit log.
+
 - **A key can ask who it is.** `GET /curation/auth/session` now answers a key as well as a cookie session: `kind` says `session` or `key`, and for a key the session part (`session_id`, `auth_method`, the expiries) is null while `scopes` are the key's own and `user` is the person it acts for. A service key acts for no person and is still refused.
 
 - **The audit log cannot be edited.** A row of the new audit log is never changed or deleted: a trigger refuses it for every role, row security gives the application no way to touch one, and the only delete is `op_audit_prune`, which removes rows older than 400 days and nothing younger whatever date it is given. A setting an application connection could forge does not open the delete.
