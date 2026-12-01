@@ -640,6 +640,23 @@ class TimelineEndCard(LibraryWire):
     duration_s: float = Field(gt=0)
 
 
+class TimelineClip(LibraryWire):
+    """A shot that plays a span of a video instead of showing a still."""
+
+    model_config = example(image_id=IMAGE_ID, start_s=71.0, end_s=79.0, with_sound=True)
+
+    image_id: str = Field(description='The video, by its image id.')
+    start_s: float = Field(ge=0, description='Where in the video the clip starts.')
+    end_s: float
+    with_sound: bool = Field(description='Its own sound plays and the music is ducked under it.')
+
+    @model_validator(mode='after')
+    def _span(self) -> Self:
+        if self.end_s <= self.start_s:
+            raise ValueError('a clip ends after it starts')
+        return self
+
+
 class TimelineShot(LibraryWire):
     model_config = example(
         image_id=IMAGE_ID,
@@ -650,6 +667,7 @@ class TimelineShot(LibraryWire):
         motion=TimelineMotion.model_config['json_schema_extra']['examples'][0],  # type: ignore[index]
         chapter_title=None,
         caption=None,
+        clip=None,
     )
 
     image_id: str
@@ -660,6 +678,10 @@ class TimelineShot(LibraryWire):
     motion: TimelineMotion
     chapter_title: str | None
     caption: str | None
+    clip: TimelineClip | None = Field(
+        default=None,
+        description='Set when the shot plays a video span; `image_id` is then the video.',
+    )
 
 
 class TimelineDocument(LibraryWire):

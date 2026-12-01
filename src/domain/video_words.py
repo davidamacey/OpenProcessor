@@ -1,0 +1,89 @@
+"""The words a person reads about video: one served sentence per state word (chapter 14).
+
+The frontend fixes none of these. Each table is keyed by the values of one ``Literal`` of
+``src/schemas/curation/library_video_analysis.py`` or ``library_storage.py``;
+``tests/schemas/test_library_video_analysis_wire.py`` fails when a value has no sentence. Lanes
+append their own sentences here (refusals of the trim route, the progress line of a job, the
+highlight's reasons). English, plain words, British spelling.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+
+ANALYSIS_STATE_WORDS: Final[dict[str, str]] = {
+    'off': 'Video analysis is off on this server, so this video is not searched by what is in it.',
+    'waiting': 'Waiting to be analysed.',
+    'analysing': 'Analysing this video.',
+    'done': 'Analysed.',
+    'refused': 'This video could not be analysed.',
+}
+
+REFUSAL_WORDS: Final[dict[str, str]] = {
+    'video_unreadable': 'The file could not be read as a video.',
+    'video_codec': 'This video needs a copy in another format before it can be analysed.',
+    'video_too_long': 'This video is too long to analyse.',
+    'video_too_large': 'The pictures of this video are too large to analyse.',
+    'video_corrupt': 'Too much of this video is damaged to analyse it.',
+}
+
+MOMENT_WHY_WORDS: Final[dict[str, str]] = {
+    'picture': 'What is in the picture matches.',
+    'text': 'Words shown in the picture match.',
+    'caption': 'Words in the captions match.',
+}
+
+CAPTION_SOURCE_WORDS: Final[dict[str, str]] = {
+    'embedded': 'Subtitles stored in the video',
+    'sidecar': 'Subtitle file beside the video',
+    'speech': 'Speech recognised on this server',
+}
+
+CLIP_SOURCE_WORDS: Final[dict[str, str]] = {
+    'trim': 'The part you kept',
+    'highlight': 'The highlight',
+}
+
+CLIP_STATE_WORDS: Final[dict[str, str]] = {
+    'none': 'No copy saved.',
+    'waiting': 'Waiting to save the copy.',
+    'running': 'Saving the copy.',
+    'done': 'The copy is saved.',
+    'failed': 'The copy could not be saved.',
+}
+
+STORAGE_KIND_WORDS: Final[dict[str, str]] = {
+    'photos': 'Photos',
+    'videos': 'Videos',
+    'live_clips': 'Live Photo clips',
+    'thumbnails': 'Thumbnails',
+    'storyboards': 'Video previews',
+    'prepared_videos': 'Videos prepared for your browser',
+    'renders': 'Memory videos',
+    'exports': 'Saved copies and exports',
+}
+
+STORAGE_ROOT_WORDS: Final[dict[str, str]] = {
+    'local': 'A folder on this server',
+    'bucket': 'A bucket; the free space is not known to this server.',
+}
+
+MEDIA_KIND_WORDS: Final[dict[str, str]] = {'photo': 'Photos', 'video': 'Videos'}
+
+_MINUTE_S: Final = 60
+_HOUR_S: Final = 3600
+
+
+def format_duration(seconds: float) -> str:
+    """A length as a clock reads it: ``0:42``, ``12:05``, ``1:02:05``; whole seconds, rounded.
+
+    The one place a duration becomes words; every tile, detail and clip serves this string
+    beside the seconds.
+    """
+    whole = max(0, int(seconds + 0.5))
+    hours, rest = divmod(whole, _HOUR_S)
+    minutes, secs = divmod(rest, _MINUTE_S)
+    if hours:
+        return f'{hours}:{minutes:02d}:{secs:02d}'
+    return f'{minutes}:{secs:02d}'

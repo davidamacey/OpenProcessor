@@ -570,3 +570,43 @@ def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str,
         'IdentityTextGroups',
         **{'groups': groups, 'total': len(groups), 'next_cursor': None, **over},
     )
+
+
+def video_analysis(**over: Any) -> dict[str, Any]:
+    """The `analysis` field of a video: analysing, 2 of 5 windows done."""
+    return library_model('VideoAnalysis', **over)
+
+
+def video_moments(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/moments``: one picture moment at 0:41."""
+    return library_model('VideoMoments', **over)
+
+
+def video_people(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/people``: one named person with one span."""
+    return library_model('VideoPeople', **over)
+
+
+def caption_track(**over: Any) -> dict[str, Any]:
+    """One caption track (a sidecar file, English)."""
+    return library_model('CaptionTrack', **over)
+
+
+def video_trim(**over: Any) -> dict[str, Any]:
+    """The kept span of a video (3.0 to 18.5 s, revision 2)."""
+    return library_model('VideoTrim', **over)
+
+
+def video_highlight(**over: Any) -> dict[str, Any]:
+    """The highlight of a video (8 s from 1:11)."""
+    return library_model('VideoHighlight', **over)
+
+
+def video_clip_state(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/clip``: a saved highlight copy."""
+    return library_model('VideoClipState', **over)
+
+
+def storage_use(**over: Any) -> dict[str, Any]:
+    """``GET {L}/storage``: one local root with one bar."""
+    return library_model('StorageUse', **over)

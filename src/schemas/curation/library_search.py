@@ -20,10 +20,12 @@ from src.schemas.curation.library_organise import (
     SearchTerms,
     collect_wire_models,
     example,
+    examples,
     page_example,
     sample,
 )
 from src.schemas.curation.library_today import CollectionHit
+from src.schemas.curation.library_video_analysis import VideoMoment
 
 
 SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
@@ -34,9 +36,23 @@ class SearchQuery(LibraryFilter, SearchTerms, PageQuery):
 
 
 class SearchTile(PhotoTile):
-    model_config = example(**sample(PhotoTile), score=0.41)
+    model_config = examples(
+        {**sample(PhotoTile), 'score': 0.41, 'moment': None},
+        {
+            **sample(PhotoTile),
+            'media_kind': 'video',
+            'duration_s': 245.3,
+            'duration_words': '4:05',
+            'score': 0.38,
+            'moment': sample(VideoMoment),
+        },
+    )
 
     score: float
+    moment: VideoMoment | None = Field(
+        default=None,
+        description='A video hit: the best moment, where the player opens; null for a photo.',
+    )
 
 
 class LibrarySearch(CountedPage):

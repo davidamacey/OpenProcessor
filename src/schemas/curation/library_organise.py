@@ -37,6 +37,7 @@ FileRole = Literal['motion', 'edited', 'recipe', 'raw', 'sidecar']
 Granularity = Literal['year', 'month', 'day']
 TimelineOrder = Literal['taken', 'added']
 AlbumKind = Literal['manual', 'favourites']
+MediaKind = Literal['photo', 'video']
 AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
 PlaceLevel = Literal['country', 'admin1', 'locality', 'point']
 FacetField = Literal[
@@ -334,6 +335,10 @@ class PhotoTile(LibraryResponse):
         stack_size=None,
         motion_url=None,
         panorama=None,
+        media_kind='photo',
+        duration_s=None,
+        duration_words=None,
+        preview_url=None,
     )
 
     image_id: str
@@ -356,6 +361,10 @@ class PhotoTile(LibraryResponse):
         description='The 360-degree kind: the GPano XMP `ProjectionType` value '
         '(https://developers.google.com/streetview/spherical-metadata); else null.',
     )
+    media_kind: MediaKind = Field(default='photo', description='`video` for a video file.')
+    duration_s: float | None = Field(default=None, description='Length of a video; else null.')
+    duration_words: str | None = Field(default=None, description='`duration_s` as `1:02`.')
+    preview_url: str | None = Field(default=None, description='Silent hover preview, once made.')
 
 
 class PlaceRef(LibraryResponse):

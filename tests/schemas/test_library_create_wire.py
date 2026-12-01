@@ -89,6 +89,7 @@ EXPECTED = {
     'TimelineMusic',
     'TimelineTitleCard',
     'TimelineEndCard',
+    'TimelineClip',
     'TimelineShot',
     'TimelineDocument',
     'MemoryTimeline',
