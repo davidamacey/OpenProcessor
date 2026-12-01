@@ -21,6 +21,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
+from src.domain.birthday_rule import FEBRUARY, LEAP_DAY, kept_day
 from src.domain.date_words import month_words, weekday_words
 from src.domain.print_defaults import first_weekday_of
 from src.domain.print_geometry import (
@@ -80,8 +81,6 @@ _COLOURS: Final = {
     'birthday': '#1b5fa8',
     'caption': '#444444',
 }
-_LEAP_DAY: Final = 29
-_FEBRUARY: Final = 2
 _MIN_MARK_LINES: Final = 2
 
 
@@ -167,8 +166,10 @@ def mark_day(mark: CalendarMark, year: int, month: int) -> int | None:
     only in a leap year."""
     if mark.month != month or (mark.year is not None and mark.year != year):
         return None
-    if mark.month == _FEBRUARY and mark.day == _LEAP_DAY and not calendar.isleap(year):
-        return _LEAP_DAY - 1 if mark.kind == 'birthday' else None
+    if mark.kind == 'birthday':
+        return kept_day(year, mark.month, mark.day)
+    if mark.month == FEBRUARY and mark.day == LEAP_DAY and not calendar.isleap(year):
+        return None
     return mark.day
 
 
