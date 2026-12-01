@@ -268,6 +268,133 @@
         "title": "AcceptedModel",
         "type": "object"
       },
+      "AccountPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /account``: the name, and the email of a password account (step-up).",
+        "examples": [
+          {
+            "display_name": "Anna M"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "title": "AccountPatch",
+        "type": "object"
+      },
+      "AccountView": {
+        "additionalProperties": false,
+        "description": "``GET /account``.",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "email_editable": true,
+            "last_sign_in_at": "2026-12-01T09:30:00Z",
+            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "sign_in_methods": [
+              {
+                "label": "Email and password",
+                "value": "password"
+              }
+            ],
+            "user": {
+              "display_name": "Anna",
+              "email": "anna@example.test",
+              "has_password": true,
+              "has_pin": false,
+              "is_owner": true,
+              "passkey_count": 1,
+              "require_passkey": false,
+              "role": "admin",
+              "role_label": "Administrator",
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            }
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email_editable": {
+            "description": "A person who signs in through a provider cannot change it.",
+            "title": "Email Editable",
+            "type": "boolean"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "password_changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Changed At"
+          },
+          "password_hint": {
+            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "description": "One line of help under the new-password field.",
+            "title": "Password Hint",
+            "type": "string"
+          },
+          "sign_in_methods": {
+            "description": "The ways this person can sign in now.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Sign In Methods",
+            "type": "array"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSelf"
+          }
+        },
+        "required": [
+          "user",
+          "email_editable",
+          "sign_in_methods",
+          "created_at",
+          "last_sign_in_at",
+          "password_changed_at",
+          "password_hint"
+        ],
+        "title": "AccountView",
+        "type": "object"
+      },
       "ActivateResponse": {
         "description": "``POST /{prompt_packs,region_profiles}/{name}/activate``: the new\nactive state plus the activation gate's validation report.",
         "properties": {
@@ -2277,6 +2404,188 @@
         "title": "AuditClassStat",
         "type": "object"
       },
+      "AuditEventView": {
+        "additionalProperties": false,
+        "description": "One row of the audit log; names are resolved when read, never stored.",
+        "examples": [
+          {
+            "actor_name": "Anna",
+            "actor_user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31",
+            "address": "192.168.1.20",
+            "at": "2026-12-01T09:30:00Z",
+            "detail": {
+              "method": "password"
+            },
+            "device": "Firefox on Linux",
+            "event_id": "0192f3ab-4f10-7e83-9c26-1a7d5b0e8f49",
+            "kind": "sign_in",
+            "kind_label": "Signed in",
+            "outcome": "ok",
+            "outcome_label": "Done",
+            "summary": "Anna signed in with a password."
+          }
+        ],
+        "properties": {
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "description": "Codes, counts and public ids only.",
+            "title": "Detail",
+            "type": "object"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "sign_in",
+              "sign_in_failed",
+              "sign_out",
+              "session_revoked",
+              "reauth",
+              "setup_link_issued",
+              "setup_completed",
+              "password_changed",
+              "passkey_added",
+              "passkey_removed",
+              "api_key_created",
+              "api_key_revoked",
+              "pin_set",
+              "pin_failed",
+              "locked_unlocked",
+              "locked_moved_in",
+              "locked_moved_out",
+              "user_created",
+              "user_changed",
+              "user_disabled",
+              "user_enabled",
+              "user_delete_scheduled",
+              "user_delete_cancelled",
+              "user_deleted",
+              "source_roots_changed",
+              "oidc_claims_applied",
+              "owner_setup",
+              "rate_limited"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "refused",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "outcome_label": {
+            "title": "Outcome Label",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name"
+          },
+          "subject_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject User Id"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "at",
+          "kind",
+          "kind_label",
+          "outcome",
+          "outcome_label",
+          "actor_user_id",
+          "actor_name",
+          "subject_user_id",
+          "subject_name",
+          "project_id",
+          "address",
+          "device",
+          "summary",
+          "detail"
+        ],
+        "title": "AuditEventView",
+        "type": "object"
+      },
       "AuditGateClass": {
         "properties": {
           "audited": {
@@ -2307,6 +2616,72 @@
           "precision"
         ],
         "title": "AuditGateClass",
+        "type": "object"
+      },
+      "AuditPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "actor_name": "Anna",
+                "actor_user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31",
+                "address": "192.168.1.20",
+                "at": "2026-12-01T09:30:00Z",
+                "detail": {
+                  "method": "password"
+                },
+                "device": "Firefox on Linux",
+                "event_id": "0192f3ab-4f10-7e83-9c26-1a7d5b0e8f49",
+                "kind": "sign_in",
+                "kind_label": "Signed in",
+                "outcome": "ok",
+                "outcome_label": "Done",
+                "summary": "Anna signed in with a password."
+              }
+            ],
+            "kind_options": [
+              {
+                "label": "Signed in",
+                "value": "sign_in"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventView"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind_options": {
+            "description": "Every kind a row can have, with words, for the kind filter of the log.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "events",
+          "kind_options",
+          "next_cursor"
+        ],
+        "title": "AuditPage",
         "type": "object"
       },
       "AuditReport": {
@@ -30335,6 +30710,32 @@
         "title": "LabeledStats",
         "type": "object"
       },
+      "LabelledChoice": {
+        "additionalProperties": false,
+        "description": "One option of a served list: the value the API takes and the words the screen shows.",
+        "examples": [
+          {
+            "label": "Read your libraries",
+            "value": "library.read"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "LabelledChoice",
+        "type": "object"
+      },
       "LastScan": {
         "properties": {
           "finished_at": {
@@ -40545,6 +40946,36 @@
           "draft"
         ],
         "title": "PackTestVlmRef",
+        "type": "object"
+      },
+      "PasswordChange": {
+        "additionalProperties": false,
+        "description": "``POST /account/password``: every other session ends.",
+        "examples": [
+          {
+            "current_password": "an example phrase, not a real one",
+            "new_password": "a much longer example phrase than before"
+          }
+        ],
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChange",
         "type": "object"
       },
       "PatchProjectRequest": {
@@ -59023,6 +59454,179 @@
         "title": "SessionInfo",
         "type": "object"
       },
+      "SessionPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "sessions": [
+              {
+                "address": "192.168.1.20",
+                "auth_method": "password",
+                "auth_method_label": "Password",
+                "created_at": "2026-12-01T09:30:00Z",
+                "current": true,
+                "device": "Firefox on Linux",
+                "expires_at": "2027-03-01T09:30:00Z",
+                "last_seen_at": "2026-12-01T09:30:00Z",
+                "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+                "state": "current",
+                "state_label": "This device"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionView"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions",
+          "next_cursor"
+        ],
+        "title": "SessionPage",
+        "type": "object"
+      },
+      "SessionView": {
+        "additionalProperties": false,
+        "description": "One session in the list of a person's sessions.",
+        "examples": [
+          {
+            "address": "192.168.1.20",
+            "auth_method": "password",
+            "auth_method_label": "Password",
+            "created_at": "2026-12-01T09:30:00Z",
+            "current": true,
+            "device": "Firefox on Linux",
+            "expires_at": "2027-03-01T09:30:00Z",
+            "last_seen_at": "2026-12-01T09:30:00Z",
+            "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+            "state": "current",
+            "state_label": "This device"
+          }
+        ],
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "auth_method": {
+            "enum": [
+              "password",
+              "passkey",
+              "oidc",
+              "setup"
+            ],
+            "title": "Auth Method",
+            "type": "string"
+          },
+          "auth_method_label": {
+            "title": "Auth Method Label",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "A served label made from the browser and system, not the raw agent.",
+            "title": "Device",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it ended, in words; null while it lasts.",
+            "title": "Revoked Label"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "current",
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "current",
+          "state",
+          "state_label",
+          "auth_method",
+          "auth_method_label",
+          "device",
+          "address",
+          "created_at",
+          "last_seen_at",
+          "expires_at",
+          "revoked_at",
+          "revoked_label"
+        ],
+        "title": "SessionView",
+        "type": "object"
+      },
       "SetupInfo": {
         "additionalProperties": false,
         "description": "``GET /auth/setup/{token}``: what a person sees before choosing a way to sign in.",
@@ -69354,6 +69958,430 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/account": {
+      "get": {
+        "description": "The signed-in person, how they can sign in and whether they may change their email.",
+        "operationId": "get_account_curation_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Get Account",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      },
+      "patch": {
+        "description": "Change the name, and the email of a password account (step-up). An email another person uses leaves\nthe email as it was, with no answer that says so: it must not tell which addresses exist.",
+        "operationId": "patch_account_curation_account_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Account",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/activity": {
+      "get": {
+        "description": "The security events about this person, newest first.",
+        "operationId": "account_activity_curation_account_activity_get",
+        "parameters": [
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account Activity",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/password": {
+      "post": {
+        "description": "A new password; every other session ends.",
+        "operationId": "change_password_curation_account_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/sessions": {
+      "get": {
+        "description": "The person's live sessions, the one making this request marked.",
+        "operationId": "list_sessions_curation_account_sessions_get",
+        "parameters": [
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/sessions/revoke_others": {
+      "post": {
+        "description": "End every session but this one.",
+        "operationId": "revoke_other_sessions_curation_account_sessions_revoke_others_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Revoke Other Sessions",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/sessions/{session_id}": {
+      "delete": {
+        "description": "End one of the person's sessions. This one signs them out; another needs step-up.",
+        "operationId": "revoke_session_curation_account_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Session",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/auth/admin_check": {
       "get": {
         "description": "204 for an administrator: the target of nginx's ``auth_request`` for the gateway sub-paths.",

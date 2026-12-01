@@ -306,9 +306,6 @@ _.LockedMoveRequest  # src/schemas/curation/library_locked.py: wire model of a c
 _.LockedPage  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
 _.AUTH_METHOD_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
 _.SESSION_REVOKED_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
-_.SESSION_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
-_.AUDIT_KIND_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
-_.AUDIT_OUTCOME_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.ROLE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
 _.USER_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.KEY_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-KEY (chapter 13); entry removed by that lane
@@ -317,7 +314,5 @@ _.allowed_origins  # src/config/accounts.py: the origin rule of CORS and CSRF: f
 _.oidc_client_secret  # src/config/accounts.py: the provider secret from its file: first caller lane L-OIDC (chapter 13); entry removed by that lane
 _.oidc_enabled  # src/config/accounts.py: single sign-on switch: first caller lane L-AU (chapter 13); entry removed by that lane
 _.require_admin  # src/core/auth.py: dependency of admin routes: first caller lane L-ADM (chapter 13); entry removed by that lane
-_.require_session  # src/core/auth.py: dependency of account routes: first caller lane L-ADM (chapter 13); entry removed by that lane
-_.require_reauth  # src/core/auth.py: dependency of step-up routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.require_scope  # src/core/auth.py: dependency of scoped routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.create_person  # src/services/accounts/admin.py: the admin route and single sign-on call it: first route caller is this lane, in the next commits; entry removed by that lane

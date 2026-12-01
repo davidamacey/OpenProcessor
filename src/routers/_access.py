@@ -127,7 +127,21 @@ _ADMIN = {
     ),
 }
 
-_SESSION = _routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth')
+_SESSION = {
+    **_routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth'),
+    **_routes(
+        'session',
+        'GET',
+        '/curation/account',
+        '/curation/account/sessions',
+        '/curation/account/activity',
+    ),
+    **_routes('session', 'PATCH', '/curation/account'),
+    **_routes(
+        'session', 'POST', '/curation/account/password', '/curation/account/sessions/revoke_others'
+    ),
+    **_routes('session', 'DELETE', '/curation/account/sessions/{session_id}'),
+}
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 

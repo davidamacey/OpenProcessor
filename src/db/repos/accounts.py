@@ -13,10 +13,10 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
-from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
+from src.domain.account_records import KeyRecord, SessionRecord, SessionRow, SetupLink, UserRecord
 
 
 if TYPE_CHECKING:
@@ -110,6 +110,14 @@ async def activate(session: AsyncSession, user_key: int, now: dt.datetime) -> bo
         .values(state='active', updated_at=now)
     )
     return _changed(result) == 1
+
+
+async def oidc_linked(session: AsyncSession, user_key: int) -> bool:
+    """Whether the person signs in through a provider account."""
+    result = await session.execute(
+        select(User.oidc_subject.is_not(None)).where(User.user_key == user_key)
+    )
+    return bool(result.scalar_one_or_none())
 
 
 async def set_profile(
@@ -250,6 +258,68 @@ async def revoke_user_sessions(
         stmt = stmt.where(UserSession.session_key != except_session_key)
     result = await session.execute(stmt)
     return _changed(result)
+
+
+async def sessions_page(
+    session: AsyncSession,
+    user_key: int,
+    *,
+    now: dt.datetime,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[SessionRow]:
+    """A person's live sessions, most recently seen first (A5, ``ix_user_sessions_user_seen``: user, last seen
+    desc, key desc, live). ``after`` is the (last seen, key) of the last row of the page before; one row past
+    ``limit`` is read so the caller knows whether a next page exists."""
+    stmt = (
+        select(
+            UserSession.session_key,
+            UserSession.id,
+            UserSession.auth_method,
+            UserSession.created_at,
+            UserSession.last_seen_at,
+            UserSession.expires_at,
+            func.host(UserSession.ip).label('ip'),
+            UserSession.user_agent,
+        )
+        .where(
+            UserSession.user_key == user_key,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+            UserSession.idle_expires_at > now,
+        )
+        .order_by(UserSession.last_seen_at.desc(), UserSession.session_key.desc())
+        .limit(limit + 1)
+    )
+    if after is not None:
+        stmt = stmt.where(
+            tuple_(UserSession.last_seen_at, UserSession.session_key) < tuple_(*after)
+        )
+    return [SessionRow(**row._mapping) for row in (await session.execute(stmt)).all()]
+
+
+async def live_session_key(
+    session: AsyncSession, user_key: int, public_id: uuid.UUID
+) -> int | None:
+    """The key of a person's own live session by its public id (``user_sessions.id`` unique); ``None`` when it is
+    another person's, unknown or already ended."""
+    result = await session.execute(
+        select(UserSession.session_key).where(
+            UserSession.id == public_id,
+            UserSession.user_key == user_key,
+            UserSession.revoked_at.is_(None),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def end_elevation(session: AsyncSession, session_key: int) -> None:
+    """Close the locked folder on a session (a password change ends it)."""
+    await session.execute(
+        update(UserSession)
+        .where(UserSession.session_key == session_key)
+        .values(elevated_at=None, elevated_until=None)
+    )
 
 
 # --- API keys ------------------------------------------------------------------------------

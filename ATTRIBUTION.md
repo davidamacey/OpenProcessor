@@ -284,6 +284,17 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## ua-parser (the device label of a session)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `ua-parser` 1.0.2 (https://github.com/ua-parser/uap-python) and `ua-parser-builtins` 202610 (its precompiled rules, from https://github.com/ua-parser/uap-core)
+- **Licenses:** both Apache-2.0.
+
+### Usage in This Project
+- `src/services/accounts/devices.py` turns the stored user agent of a session into "Firefox on Linux" at read time. Neither package is vendored or modified.
+
+---
+
 ## Common-password list (accounts)
 
 ### Repository Information

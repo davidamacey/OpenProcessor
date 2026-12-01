@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
@@ -81,3 +81,36 @@ class SetupLink:
     flow_id: uuid.UUID
     expires_at: dt.datetime
     user: UserRecord
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRow:
+    """One session of a person as the list shows it (statement A5)."""
+
+    session_key: int
+    id: uuid.UUID
+    auth_method: str
+    created_at: dt.datetime
+    last_seen_at: dt.datetime
+    expires_at: dt.datetime
+    ip: str | None
+    user_agent: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuditRow:
+    """One audit event with the person it was about and the one who did it, names read now (statement A12)."""
+
+    event_key: int
+    id: uuid.UUID
+    at: dt.datetime
+    kind: str
+    outcome: str
+    actor_user_id: uuid.UUID | None
+    actor_name: str | None
+    subject_user_id: uuid.UUID | None
+    subject_name: str | None
+    project_id: uuid.UUID | None
+    ip: str | None
+    user_agent: str
+    detail: dict[str, Any]

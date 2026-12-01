@@ -7,21 +7,32 @@ services call, over the same :class:`World`. The statements themselves are prove
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from _world import NOW, World, install
 from sqlalchemy.exc import IntegrityError
 
-from src.db.repos import accounts
-from src.domain.account_records import UserRecord
+from src.db.repos import accounts, audit_events
+from src.domain.account_records import AuditRow, SessionRow, UserRecord
+from src.services.accounts import account
 
 
 if TYPE_CHECKING:
-    import datetime as dt
+    from collections.abc import AsyncIterator
 
     import pytest
+
+
+class FakeSession:
+    """What ``credential_tx`` yields: the fakes ignore it, but a savepoint must open and close."""
+
+    @asynccontextmanager
+    async def begin_nested(self) -> AsyncIterator[None]:
+        yield
 
 
 @dataclass
@@ -34,6 +45,7 @@ class AdminWorld:
     oidc: dict[int, tuple[str, str]] = field(default_factory=dict)
     created_by: dict[int, int | None] = field(default_factory=dict)
     keys_revoked: list[int] = field(default_factory=list)
+    elevation_ended: list[int] = field(default_factory=list)
 
 
 def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
@@ -90,7 +102,106 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
         extra.keys_revoked.append(key)
         return 2
 
+    async def sessions_page(
+        _s: Any,
+        user_key: int,
+        *,
+        now: dt.datetime,
+        after: tuple[dt.datetime, int] | None,
+        limit: int,
+    ) -> list[SessionRow]:
+        rows = [
+            r
+            for r in world.sessions.values()
+            if r['user_key'] == user_key
+            and r['revoked_at'] is None
+            and r['expires_at'] > now
+            and r['idle_expires_at'] > now
+        ]
+        rows.sort(key=lambda r: (r['last_seen_at'], r['session_key']), reverse=True)
+        if after is not None:
+            rows = [r for r in rows if (r['last_seen_at'], r['session_key']) < after]
+        return [
+            SessionRow(
+                session_key=r['session_key'],
+                id=r['id'],
+                auth_method=r['auth_method'],
+                created_at=r['created_at'],
+                last_seen_at=r['last_seen_at'],
+                expires_at=r['expires_at'],
+                ip=r['ip'],
+                user_agent=r['user_agent'],
+            )
+            for r in rows[: limit + 1]
+        ]
+
+    async def live_session_key(_s: Any, user_key: int, public_id: uuid.UUID) -> int | None:
+        row = next((r for r in world.sessions.values() if r['id'] == public_id), None)
+        if row is None or row['user_key'] != user_key or row['revoked_at'] is not None:
+            return None
+        return int(row['session_key'])
+
+    async def end_elevation(_s: Any, session_key: int) -> None:
+        extra.elevation_ended.append(session_key)
+
+    async def oidc_linked(_s: Any, key: int) -> bool:
+        return key in extra.oidc
+
+    async def audit_page(
+        _s: Any,
+        *,
+        subject_user_key: int | None = None,
+        kind: str | None = None,
+        at_or_after: dt.datetime | None = None,
+        before: dt.datetime | None = None,
+        after: tuple[dt.datetime, int] | None = None,
+        limit: int,
+    ) -> list[AuditRow]:
+        rows = []
+        for index, raw in enumerate(world.audit, start=1):
+            at = NOW + dt.timedelta(seconds=index)
+            actor = world.users.get(raw['actor_user_key'] or 0)
+            subject = world.users.get(raw['subject_user_key'] or 0)
+            rows.append(
+                AuditRow(
+                    event_key=index,
+                    id=uuid.uuid4(),
+                    at=at,
+                    kind=raw['kind'],
+                    outcome=raw['outcome'],
+                    actor_user_id=None if actor is None else actor.id,
+                    actor_name=None if actor is None else actor.display_name,
+                    subject_user_id=None if subject is None else subject.id,
+                    subject_name=None if subject is None else subject.display_name,
+                    project_id=raw['project_id'],
+                    ip=raw['ip'],
+                    user_agent=raw['user_agent'],
+                    detail=raw['detail'],
+                )
+            )
+        rows = [
+            r
+            for r in rows
+            if (subject_user_key is None or raw_subject(world, r) == subject_user_key)
+            and (kind is None or r.kind == kind)
+            and (at_or_after is None or r.at >= at_or_after)
+            and (before is None or r.at < before)
+            and (after is None or (r.at, r.event_key) < after)
+        ]
+        rows.sort(key=lambda r: (r.at, r.event_key), reverse=True)
+        return rows[: limit + 1]
+
+    @asynccontextmanager
+    async def tx(_reason: str) -> AsyncIterator[FakeSession]:
+        yield FakeSession()
+
+    monkeypatch.setattr(account, 'credential_tx', tx)
+    monkeypatch.setattr(audit_events, 'page', audit_page)
     for name, function in (
+        ('sessions_page', sessions_page),
+        ('live_session_key', live_session_key),
+        ('end_elevation', end_elevation),
+        ('oidc_linked', oidc_linked),
         ('insert_user', insert_user),
         ('set_role', set_role),
         ('set_quota', set_quota),
@@ -103,3 +214,8 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
 
 
 __all__ = ['NOW', 'AdminWorld', 'install_admin']
+
+
+def raw_subject(world: World, row: AuditRow) -> int | None:
+    """The subject key of an audit row of the fake log (rows keep ids, the fake log keeps keys)."""
+    return next((u.user_key for u in world.users.values() if u.id == row.subject_user_id), None)
