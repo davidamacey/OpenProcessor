@@ -25,6 +25,18 @@ RESOLUTION_WORDS: Final[dict[str, str]] = {
 
 # The words of the sources (section 10): what a title page, a chapter page and a refusal say.
 
+SELECTED_PHOTOS_TITLE: Final = 'Selected photos'
+
+
+def period_words(start: dt.date, end: dt.date) -> str:
+    """The days a print covers in words: "June 14, 2019", "June 10 to June 24, 2019" inside a year,
+    "December 30, 2019 to January 2, 2020" across two."""
+    if start == end:
+        return day_words(start)
+    if start.year == end.year:
+        return f'{day_words(start, with_year=False)} to {day_words(end)}'
+    return f'{day_words(start)} to {day_words(end)}'
+
 
 def chapter_title(first: dt.date, last: dt.date) -> str:
     """The title of a chapter of a range or a selection, never a model's words: its day when it lies on

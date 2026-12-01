@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import ARRAY, UUID, Text, bindparam, text
+from sqlalchemy import ARRAY, UUID, BigInteger, Text, bindparam, text
 
 
 if TYPE_CHECKING:
@@ -61,6 +61,16 @@ _ADMIN1_NAMES = text(
 _POINT_NAMES = text('SELECT gers_id, name FROM geo_points WHERE gers_id = ANY(:ids)').bindparams(
     bindparam('ids', type_=ARRAY(UUID(as_uuid=True)))
 )
+
+
+PHOTO_TOWNS_SQL = text(
+    'SELECT pp.photo_key, pp.locality FROM photo_places pp '
+    'WHERE pp.photo_key = ANY(:keys) AND pp.project_id = :project AND pp.locality IS NOT NULL'
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())), bindparam('project', type_=UUID(as_uuid=True))
+)
+"""Statement P8, the town of each photo of a set: the primary key of ``photo_places`` (``photo_key``). The town's
+name is the row's own ``locality``, the same text :func:`places_sql` names a town group by, so nothing is joined."""
 
 
 @dataclass(frozen=True)
@@ -137,4 +147,26 @@ async def point_names(session: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[u
     return {r.gers_id: r.name for r in rows}
 
 
-__all__ = ['Level', 'PlaceGroup', 'admin1_names', 'place_groups', 'places_sql', 'point_names']
+async def photo_towns(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """The town of each photo of ``photo_keys`` that has one, in one statement for the whole set (a
+    caption's place; a photo with no town is absent)."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(
+        PHOTO_TOWNS_SQL, {'keys': sorted(set(photo_keys)), 'project': project}
+    )
+    return {int(r.photo_key): str(r.locality) for r in rows}
+
+
+__all__ = [
+    'PHOTO_TOWNS_SQL',
+    'Level',
+    'PlaceGroup',
+    'admin1_names',
+    'photo_towns',
+    'place_groups',
+    'places_sql',
+    'point_names',
+]

@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from src.db.repos import library_place_reads
 from src.domain.framing import PhotoSubject
 from src.domain.memory_selection import Shot
 from src.schemas.curation.library_organise import LibrarySelection
@@ -29,7 +30,7 @@ from src.schemas.curation.library_prints import PrintRange, PrintSource
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
-from src.services.library.prints import picks
+from src.services.library.prints import captions, picks
 
 
 PROJECT = uuid.UUID(int=12)
@@ -434,3 +435,209 @@ def test_an_empty_source_gives_no_photo(world: World) -> None:
     for photo in world.photos.values():
         photo.machine = photo.added = False
     assert _picks(source, 'book', 10) == []
+
+
+# --- the towns of a set of photos ---------------------------------------------------------------
+
+
+class _Session:
+    """Records every statement it is asked to run and answers with the rows it was given."""
+
+    def __init__(self, rows: list[Any]) -> None:
+        self.rows = rows
+        self.asked: list[tuple[Any, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> list[Any]:
+        self.asked.append((statement, params))
+        return self.rows
+
+
+def test_the_towns_of_a_set_of_photos_are_read_by_one_statement() -> None:
+    session = _Session(
+        [
+            SimpleNamespace(photo_key=3, locality='Lisbon'),
+            SimpleNamespace(photo_key=9, locality='Sintra'),
+        ]
+    )
+    found = asyncio.run(library_place_reads.photo_towns(session, PROJECT, [9, 3, 3, 12]))  # type: ignore[arg-type]
+    assert found == {3: 'Lisbon', 9: 'Sintra'}
+    ((statement, params),) = session.asked
+    assert statement is library_place_reads.PHOTO_TOWNS_SQL
+    assert params == {'keys': [3, 9, 12], 'project': PROJECT}
+
+
+def test_no_photos_ask_nothing() -> None:
+    session = _Session([])
+    assert asyncio.run(library_place_reads.photo_towns(session, PROJECT, [])) == {}  # type: ignore[arg-type]
+    assert session.asked == []
+
+
+# --- the words ----------------------------------------------------------------------------------
+
+
+@dataclass
+class Words:
+    towns: dict[int, str] = field(default_factory=dict)
+    places: list[str] = field(default_factory=lambda: ['Lisbon', 'Sintra'])
+    policy: str = 'store'
+    calls: dict[str, int] = field(default_factory=dict)
+    asked: dict[str, Any] = field(default_factory=dict)
+
+
+@pytest.fixture
+def words_world(monkeypatch: pytest.MonkeyPatch) -> Words:
+    w = Words()
+    patch = monkeypatch.setattr
+
+    async def eligibility(*_a: Any) -> Eligibility:
+        return ELIGIBLE
+
+    @asynccontextmanager
+    async def tx(session: Any, _project: Any) -> AsyncIterator[Any]:
+        yield session
+
+    async def memory_row(_s: Any, _p: Any, memory_id: uuid.UUID) -> Any:
+        w.asked['memory'] = memory_id
+        return SimpleNamespace(
+            entity_key=5,
+            name='Summer in Lisbon',
+            subtitle='with Ana',
+            description=None,
+            period_start=dt.date(2019, 6, 3),
+            period_end=dt.date(2019, 6, 24),
+        )
+
+    async def chapters(_s: Any, _entity: int) -> list[Any]:
+        return [
+            SimpleNamespace(idx=0, title='Arrival', caption='The first days'),
+            SimpleNamespace(idx=1, title='Beach', caption=None),
+        ]
+
+    async def album_row(*_a: Any) -> Any:
+        return SimpleNamespace(name='Lisbon 2019', description='Our trip')
+
+    async def get_settings(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(location_policy=w.policy)
+
+    async def top_places(
+        _s: Any, _p: Any, lo: dt.datetime, hi: dt.datetime, where: Any, _params: Any
+    ) -> list[Any]:
+        w.calls['top_places'] = w.calls.get('top_places', 0) + 1
+        w.asked['range'] = (lo, hi, tuple(where))
+        return [SimpleNamespace(name=n, key=f'locality:{n}') for n in w.places]
+
+    async def photo_towns(_s: Any, _p: Any, keys: Sequence[int]) -> dict[int, str]:
+        w.calls['photo_towns'] = w.calls.get('photo_towns', 0) + 1
+        w.asked['town_keys'] = list(keys)
+        return {k: t for k, t in w.towns.items() if k in keys}
+
+    patch(captions, 'eligibility', eligibility)
+    patch(captions, 'project_tx', tx)
+    patch(captions.views, 'memory_row', memory_row)
+    patch(captions.views, 'chapters', chapters)
+    patch(captions.albums, 'album_row', album_row)
+    patch(captions.albums, 'is_favourites', lambda _p, _id: False)
+    patch(captions.settings_repo, 'get_settings', get_settings)
+    patch(captions.library_memory_facts, 'top_places', top_places)
+    patch(captions.library_place_reads, 'photo_towns', photo_towns)
+    return w
+
+
+def _pick(key: int, day: dt.date) -> picks.PrintPick:
+    return picks.PrintPick(
+        key,
+        f'img{key}',
+        PhotoSubject(4000, 3000),
+        dt.datetime.combine(day, dt.time(10)),
+        0,
+        '',
+        None,
+        False,
+    )
+
+
+PICKS = [
+    _pick(1, dt.date(2019, 6, 3)),
+    _pick(2, dt.date(2019, 6, 9)),
+    _pick(3, dt.date(2019, 6, 24)),
+]
+MEMORY_ID = '2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72'
+
+
+def _words(
+    source: PrintSource, given: list[picks.PrintPick] | None = None, **kw: Any
+) -> captions.PrintWords:
+    return asyncio.run(
+        captions.words_for(None, PROJECT, source, PICKS if given is None else given, **kw)  # type: ignore[arg-type]
+    )
+
+
+def test_a_memory_s_title_page_and_chapter_captions_are_its_own(words_world: Words) -> None:
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert (got.title, got.subtitle) == ('Summer in Lisbon', 'with Ana')
+    assert got.period == 'June 3 to June 24, 2019'
+    assert dict(got.chapter_captions) == {0: 'The first days'}
+    assert words_world.asked['memory'] == uuid.UUID(MEMORY_ID)
+
+
+def test_the_places_of_the_title_page_are_the_towns_of_the_period_under_the_machine_rule(
+    words_world: Words,
+) -> None:
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert got.places == ('Lisbon', 'Sintra')
+    lo, hi, where = words_world.asked['range']
+    assert (lo, hi) == (
+        dt.datetime.combine(dt.date(2019, 6, 3), dt.time.min),
+        dt.datetime.combine(dt.date(2019, 6, 25), dt.time.min),
+    )
+    assert where == MACHINE
+    assert words_world.calls['top_places'] == 1
+
+
+def test_every_photo_s_town_is_read_by_one_call_for_the_whole_set(words_world: Words) -> None:
+    words_world.towns = {1: 'Lisbon', 3: 'Sintra'}
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert words_world.calls['photo_towns'] == 1
+    assert words_world.asked['town_keys'] == [1, 2, 3]
+    assert got.photos[1] == captions.PhotoWords('Lisbon', 'June 3, 2019')
+    assert got.photos[2] == captions.PhotoWords(None, 'June 9, 2019')
+    assert got.photos[3] == captions.PhotoWords('Sintra', 'June 24, 2019')
+
+
+def test_under_the_location_policy_drop_no_place_is_read_or_served(words_world: Words) -> None:
+    words_world.policy = 'drop'
+    words_world.towns = {1: 'Lisbon'}
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert got.places == ()
+    assert all(w.place is None for w in got.photos.values())
+    assert 'top_places' not in words_world.calls
+    assert 'photo_towns' not in words_world.calls
+
+
+def test_an_album_is_titled_by_its_name_and_the_period_of_its_photos(words_world: Words) -> None:
+    got = _words(PrintSource(album_id='5b0e2d1a-7c4f-4e6b-9a3d-1f8c6e2b4a70'))
+    assert (got.title, got.subtitle) == ('Lisbon 2019', 'Our trip')
+    assert got.period == 'June 3 to June 24, 2019'
+
+
+def test_a_range_is_titled_by_its_period_and_a_selection_by_the_selected_photos(
+    words_world: Words,
+) -> None:
+    ranged = _words(PrintSource(range=PrintRange(start='2019-06-10', end='2019-06-24')))
+    assert ranged.title == ranged.period == 'June 10 to June 24, 2019'
+    chosen = _words(PrintSource(selection=LibrarySelection(image_ids=['img1'])))
+    assert chosen.title == 'Selected photos'
+    assert chosen.period == 'June 3 to June 24, 2019'
+
+
+def test_the_person_s_own_title_replaces_the_source_s(words_world: Words) -> None:
+    got = _words(PrintSource(memory_id=MEMORY_ID), title='For Mum')
+    assert got.title == 'For Mum'
+    assert got.subtitle == 'with Ana'
+
+
+def test_a_print_with_no_photo_has_no_period_and_asks_for_no_town(words_world: Words) -> None:
+    got = _words(PrintSource(selection=LibrarySelection(image_ids=['img1'])), given=[])
+    assert got.period == ''
+    assert got.places == ()
+    assert got.photos == {}
