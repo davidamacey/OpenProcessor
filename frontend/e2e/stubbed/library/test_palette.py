@@ -10,6 +10,7 @@ import re
 from browse_stub import PRESETS, serve_browse
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from running_stub import serve_running
 from stub_data import LIBRARY_URL
 
 
@@ -56,6 +57,9 @@ def test_cmd_k_opens_it_too_and_from_inside_a_text_box(stub, page, app_url):
 
 
 def test_typing_narrows_the_list_and_enter_goes_to_the_screen(stub, page, app_url):
+    # The screen it goes to reads the queues and the jobs; the browse stub (served after, so it
+    # keeps the library routes) does not answer them.
+    serve_running(stub)
     _open(stub, page, app_url)
     page.keyboard.press('Control+k')
     page.keyboard.type('jobs')
