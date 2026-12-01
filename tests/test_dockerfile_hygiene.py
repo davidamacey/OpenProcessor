@@ -28,7 +28,6 @@ _USER_FROM_BASE = {'docs-site/Dockerfile': 'nginx-unprivileged sets USER 101'}
 _ROOT_CONTEXT = (
     'Dockerfile',
     'Dockerfile.triton',
-    'docker/trainer/Dockerfile',
     'docker/library-render/Dockerfile',
 )
 
@@ -109,7 +108,6 @@ def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
         'docker/segmenter/Dockerfile',
-        'docker/trainer/Dockerfile',
         'frontend/Dockerfile',
     } <= set(_upgrading_dockerfiles())
 
@@ -166,11 +164,13 @@ _STAGE_PARENTS = {
     'ml': 'ml-base',
     'ffmpeg-fetch': 'builder',
     'media': 'runtime-base',
+    'builder-trainer': 'builder-ml',
+    'trainer': 'ml-base',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
-_TARGETS = ['api', 'export', 'ml', 'media']
-_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'api']
+_TARGETS = ['api', 'export', 'ml', 'media', 'trainer']
+_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'trainer', 'api']
 
 
 def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
@@ -197,7 +197,7 @@ def test_root_dockerfile_stage_graph() -> None:
 
 
 def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
-    for target in ('ml', 'export'):
+    for target in ('ml', 'export', 'trainer'):
         assert 'ml-base' in _stage_chain(target)
     for target in ('api', 'media'):
         assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
@@ -242,7 +242,7 @@ def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     assert not [1 for k, r in runtime_base if k == 'ARG' and r.startswith('OP_BUILD_SHA')]
 
 
-@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'media'])
+@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'media', 'trainer'])
 def test_stage_puts_the_app_dir_on_the_import_path(stage: str) -> None:
     # Celery imports the app with the working directory on sys.path only for that import; a job
     # importing `scripts.` later needs /app on PYTHONPATH.
@@ -310,6 +310,7 @@ _FREEZE_OF_PARENT = {
     'builder-ml': 'runtime.freeze',
     'builder-export': 'ml.freeze',
     'builder-eval': 'ml.freeze',
+    'builder-trainer': 'ml.freeze',
 }
 
 
@@ -664,7 +665,6 @@ def _distribution_names(import_name: str) -> set[str]:
 
 
 _STORE_IMAGES = [
-    ('docker/trainer/Dockerfile', None, 'docker/trainer/requirements.txt'),
     *[('Dockerfile', t, 'requirements.txt') for t in _TARGETS],
 ]
 
@@ -742,7 +742,7 @@ def test_media_target_copies_what_the_worker_imports() -> None:
 
 
 def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:
-    stage = _stages('docker/trainer/Dockerfile')[-1]
+    stage = _named_stages()['trainer']
     sha_at = next(
         i for i, (k, r) in enumerate(stage) if k == 'ARG' and r.startswith('OP_BUILD_SHA')
     )
@@ -754,14 +754,50 @@ def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:
     assert sha_pin > last_copy
 
 
-@pytest.mark.parametrize(
-    ('rel', 'python_minor'),
-    [('docker/trainer/Dockerfile', '3.14'), ('docker/segmenter/Dockerfile', '3.12')],
-)
-def test_runtime_stage_strips_the_base_images_pip(rel: str, python_minor: str) -> None:
-    runs = ' '.join(r for k, r in _stages(rel)[-1] if k == 'RUN')
-    pattern = rf'rm -rf /usr/local/lib/python{re.escape(python_minor)}/(site|dist)-packages/pip\b'
-    assert re.search(pattern, runs)
+def test_segmenter_runtime_stage_strips_the_base_images_pip() -> None:
+    runs = ' '.join(r for k, r in _stages('docker/segmenter/Dockerfile')[-1] if k == 'RUN')
+    assert re.search(r'rm -rf /usr/local/lib/python3\.12/(site|dist)-packages/pip\b', runs)
+
+
+def test_trainer_gets_the_stripped_pip_and_the_python_of_the_root_graph() -> None:
+    """The trainer runs on the root graph's Python 3.13 (note RS answer 9) and inherits the
+    stripped base, so its own stage runs no pip removal."""
+    assert {'base', 'ml-base'} <= set(_stage_chain('trainer'))
+    base = ' '.join(r for k, r in _named_stages()['base'] if k == 'RUN')
+    assert re.search(r'rm -rf /usr/local/lib/python3\.13/site-packages/pip\b', base)
+    assert not [1 for k, r in _named_stages()['trainer'] if k == 'RUN' and 'pip' in r]
+    assert 'YOLO_AUTOINSTALL=False' in ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
+
+
+def _stage_text(name: str) -> str:
+    """The raw text of one stage of the root Dockerfile (ENTRYPOINT, HEALTHCHECK and LABEL
+    included, which ``_instructions`` does not parse), continuations joined, comments dropped."""
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    blocks = re.split(r'^FROM ', text, flags=re.M)
+    (mine,) = [b for b in blocks if re.match(rf'\S+(?: --\S+)* AS {re.escape(name)}\n', b)]
+    lines = [ln for ln in mine.splitlines(keepends=True) if not ln.lstrip().startswith('#')]
+    return ''.join(lines).replace('\\\n', ' ')
+
+
+def test_trainer_stage_keeps_what_the_old_image_ran() -> None:
+    """The keep-list of the standalone trainer Dockerfile: queue, one pool child per run, health
+    check, run folders, environment, the flat module copy and the recipe commit."""
+    text = _stage_text('trainer')
+    entry = re.search(r'^ENTRYPOINT (\[.*\])$', text, re.M)
+    assert entry, 'the trainer stage has no ENTRYPOINT'
+    assert '"celery_tasks:app"' in entry.group(1)
+    assert '"gpu_train"' in entry.group(1)
+    assert '"--concurrency=1"' in entry.group(1)
+    assert '"--max-tasks-per-child=1"' in entry.group(1)
+    assert re.search(r'^HEALTHCHECK .*inspect ping', text, re.M)
+    assert 'mkdir -p /var/lib/openprocessor/training_runs' in text
+    assert 'OP_TRAIN_RUNS_ROOT=/var/lib/openprocessor/training_runs' in text
+    assert 'YOLO_CONFIG_DIR=/home/appuser/.config/Ultralytics' in text
+    assert 'docker/trainer/*.py' in text
+    assert 'ENV ULTRALYTICS_SHA=${ULTRALYTICS_SHA}' in text
+    assert 'org.opencontainers.image.title="OpenProcessor Curation Trainer"' in text
+    assert '--from=builder-trainer' in text
+    assert '--from=builder-ml' not in text, 'the ML set arrives once, through ml-base'
 
 
 def test_segmenter_has_no_wget_probe_or_package() -> None:

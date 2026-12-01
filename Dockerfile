@@ -382,6 +382,109 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
+# builder-trainer: the trainer's own extras on top of the ML set
+# -----------------------------------------------------------------------------
+FROM builder-ml AS builder-trainer
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+COPY docker/trainer/requirements.txt trainer-requirements.txt
+
+RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
+    && pip install --user --no-warn-script-location \
+        -c /tmp/ml.freeze \
+        -r trainer-requirements.txt \
+    && pip freeze --user | LC_ALL=C sort > /tmp/trainer.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/trainer.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
+    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
+        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
+        /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
+    && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/trainer
+
+# -----------------------------------------------------------------------------
+# trainer: the YOLO training worker, the consumer of the gpu_train queue (compose service curation-trainer)
+# -----------------------------------------------------------------------------
+# A Celery worker (one pool child per run, `--max-tasks-per-child=1`, so GPU memory is released
+# when a run ends) that runs the `train` job kind through Ultralytics. The API half is
+# src/services/training/jobs.py; this image carries the job runtime (src/tasks/runtime) and the
+# database layer (src/db, src/config, src/domain) and no web code. Nothing domain-specific is
+# baked in: the dataset, class subset, hyperparameters and augmentation arrive in the run's spec
+# (training_runs.spec), and deployment paths and the queue and database URLs arrive as OP_* env vars
+# (env.template). Torch, Ultralytics and OpenCV arrive through ml-base, the same layer the ml and
+# export images share; GPU access is granted by compose (`deploy.resources.reservations.devices`).
+#
+# Runtime mounts (docker-compose.yml, profile `training`):
+#   /var/lib/openprocessor/training_runs -> Ultralytics run outputs
+#   the projects data root               -> run logs and artifacts (storage root `projects`)
+#   the export root                      -> frozen dataset exports (read-only)
+#
+# IMPORTANT: the runs dir must be mounted at the SAME absolute path in this container and in api.
+# The trainer records `checkpoint_path` verbatim in the run's progress and manifest, and promote
+# resolves that exact string from the API container.
+FROM ml-base AS trainer
+
+COPY --from=builder-trainer --chown=appuser:appuser /delta/trainer/ /home/appuser/.local/
+
+RUN mkdir -p /var/lib/openprocessor/training_runs /home/appuser/.config/Ultralytics \
+    && chown appuser:appuser /var/lib/openprocessor/training_runs /home/appuser/.config \
+        /home/appuser/.config/Ultralytics
+
+ENV PYTHONPATH=/app
+
+ENV YOLO_CONFIG_DIR=/home/appuser/.config/Ultralytics \
+    OP_TRAIN_RUNS_ROOT=/var/lib/openprocessor/training_runs
+
+# Flat module layout: /app is on PYTHONPATH, so `celery -A celery_tasks:app` resolves
+# celery_tasks.py and its siblings as top-level modules.
+COPY --chown=appuser:appuser docker/trainer/*.py ./
+# The job runtime and what it imports; no web or service code
+# (tests/trainer/test_runtime_import_minimal.py). `src` is a namespace package: no top __init__.
+COPY --chown=appuser:appuser src/tasks/__init__.py ./src/tasks/__init__.py
+COPY --chown=appuser:appuser src/tasks/runtime/ ./src/tasks/runtime/
+COPY --chown=appuser:appuser src/clients/__init__.py ./src/clients/__init__.py
+COPY --chown=appuser:appuser src/clients/s3_client.py ./src/clients/s3_client.py
+COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
+COPY --chown=appuser:appuser src/db/ ./src/db/
+COPY --chown=appuser:appuser src/config/ ./src/config/
+COPY --chown=appuser:appuser src/domain/ ./src/domain/
+COPY --chown=appuser:appuser src/utils/ ./src/utils/
+# The augmentation preset catalog is shared with the API (which validates and
+# serves it); copied flat so augment.py imports it as a top-level module.
+COPY --chown=appuser:appuser src/services/training/augmentation_presets.py ./augmentation_presets.py
+
+USER appuser
+
+LABEL org.opencontainers.image.title="OpenProcessor Curation Trainer" \
+      org.opencontainers.image.description="YOLO training worker for the gpu_train job queue" \
+      org.opencontainers.image.vendor="OpenProcessor" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
+
+# Healthy while the worker answers a control ping on its own node name.
+HEALTHCHECK --interval=60s --timeout=15s --start-period=60s --retries=3 \
+    CMD ["sh", "-c", "celery -A celery_tasks:app inspect ping --timeout 10 -d \"celery@$(hostname)\" > /dev/null || exit 1"]
+
+# Concurrency 1 and a fresh child per run: a run holds the card and releases its memory on exit.
+ENTRYPOINT ["celery", "-A", "celery_tasks:app", "worker", "-Q", "gpu_train", "--pool=prefork", "--concurrency=1", "--max-tasks-per-child=1"]
+
+# Build identity: see the export target. Read by job_manifest.build_lineage() as
+# code_versions.trainer_sha (preferred over the API's submit-time trainer_image_revision
+# observation, since this is the image actually running the code).
+ARG OP_BUILD_SHA=""
+ENV OP_BUILD_SHA=${OP_BUILD_SHA}
+LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
+
+# The installed Ultralytics is the PyPI release of every image (requirements-ml.txt, through
+# ml-base). This SHA is the commit of that release's tag: it names the training recipe, not the
+# installed bytes, and every run's manifest records it under code_versions.ultralytics_sha, so it
+# is an ENV and readable at run time (`os.environ['ULTRALYTICS_SHA']`); an ARG alone is not.
+# ULTRALYTICS_VERSION=8.4.220
+# SHA of tag v8.4.220 (`gh api repos/ultralytics/ultralytics/commits/v8.4.220 --jq .sha`).
+ARG ULTRALYTICS_SHA=b62088e5cd032d92de9476ac84a00013b8da9256
+ENV ULTRALYTICS_SHA=${ULTRALYTICS_SHA}
+
+# -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)
 # -----------------------------------------------------------------------------
 # docker-compose.yml overrides CMD with environment-specific worker counts.

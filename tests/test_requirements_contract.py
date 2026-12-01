@@ -140,29 +140,40 @@ def _ultralytics_specs() -> dict[str, str]:
 
 
 def _trainer_ultralytics() -> tuple[str, list[str]]:
-    """The release the trainer image documents and the commit SHAs it builds from.
+    """The release the trainer stage documents and the recipe commit SHAs it declares.
 
-    The trainer installs Ultralytics from the commit of the release tag (so a run's manifest
-    records the SHA); ``# ULTRALYTICS_VERSION=<X>`` next to the ARG names that release.
+    The trainer gets the PyPI release of every image through ``ml-base``; the SHA of the release
+    tag stays as ``ARG ULTRALYTICS_SHA`` and is recorded in each run's manifest. It names the
+    recipe, not the installed bytes. ``# ULTRALYTICS_VERSION=<X>`` next to the ARG names the release.
     """
-    text = (ROOT / 'docker' / 'trainer' / 'Dockerfile').read_text(encoding='utf-8')
-    (version,) = re.findall(r'^# ULTRALYTICS_VERSION=(\S+)$', text, re.M)
-    return version, re.findall(r'^ARG ULTRALYTICS_SHA=(\S+)$', text, re.M)
+    text = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    (stage,) = [
+        b for b in re.split(r'^FROM ', text, flags=re.M) if b.startswith('ml-base AS trainer')
+    ]
+    (version,) = re.findall(r'^# ULTRALYTICS_VERSION=(\S+)$', stage, re.M)
+    return version, re.findall(r'^ARG ULTRALYTICS_SHA=(\S+)$', stage, re.M)
 
 
 def test_ultralytics_is_one_exact_version_everywhere() -> None:
     """A range lets each image build resolve a different release, and the export head
     changed inside 8.4.x without notice (#447). The ML, test and pyproject manifests carry the
-    same ``==``; the trainer image documents the same release next to the commit it builds."""
+    same ``==``; the trainer stage documents the same release next to the recipe commit."""
     specs = _ultralytics_specs()
     assert set(specs) == {'requirements-ml.txt', 'requirements-test.txt', 'pyproject.toml'}
     assert all(re.fullmatch(r'ultralytics==\d+\.\d+\.\d+', s) for s in specs.values()), specs
     assert len(set(specs.values())) == 1, specs
     trainer_version, trainer_shas = _trainer_ultralytics()
     assert f'ultralytics=={trainer_version}' in specs.values(), (trainer_version, specs)
-    assert len(trainer_shas) == 2, trainer_shas
-    assert len(set(trainer_shas)) == 1, trainer_shas
+    assert len(trainer_shas) == 1, trainer_shas
     assert re.fullmatch(r'[0-9a-f]{40}', trainer_shas[0]), trainer_shas
+
+
+def test_the_trainer_installs_no_second_ultralytics_from_git() -> None:
+    """The recipe commit is metadata: no line of the root Dockerfile or the trainer extras
+    installs Ultralytics from a git URL (the installed bytes are the one PyPI release)."""
+    assert 'ultralytics.git' not in (ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    extras = (ROOT / 'docker' / 'trainer' / 'requirements.txt').read_text(encoding='utf-8')
+    assert not re.search(r'^\s*ultralytics', extras, re.M)
 
 
 def test_tensorrt_pin_matches_the_triton_image_everywhere() -> None:

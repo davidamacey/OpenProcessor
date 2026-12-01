@@ -14,4 +14,4 @@ opencv-python-headless==5.1.0.95  # the bake-off; Ultralytics needs OpenCV: the 
 pandas==3.1.1  # required by MLflow 3.18.0 (pandas<4), installed by the bake-off set
 torch==2.15.0
 torchvision==0.29.1
-ultralytics-opencv-headless==8.4.220  # exact, the release of ultralytics in requirements-test.txt and docker/trainer/Dockerfile (ULTRALYTICS_VERSION): the export head changed inside 8.4.x (#447). The same code under the import name `ultralytics`, but it requires opencv-python-headless where `ultralytics` requires the GUI wheel (PyPI metadata of 8.4.220; Ultralytics quickstart, Docker)
+ultralytics-opencv-headless==8.4.220  # exact, the release of ultralytics in requirements-test.txt and the `trainer` stage of the root Dockerfile (ULTRALYTICS_VERSION): the export head changed inside 8.4.x (#447). The same code under the import name `ultralytics`, but it requires opencv-python-headless where `ultralytics` requires the GUI wheel (PyPI metadata of 8.4.220; Ultralytics quickstart, Docker)
