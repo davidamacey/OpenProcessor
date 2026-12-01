@@ -29,6 +29,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.datasets._common import write_json
 from scripts.datasets.proxy_manifest import LABELS_NAME, read_labels
+from scripts.lib import api_auth
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -65,7 +66,9 @@ def filter_rows(
     return kept, report
 
 
-def detect_count(api: str, image: Path, confidence: float) -> int:
+def detect_count(
+    api: str, image: Path, confidence: float, headers: dict[str, str] | None = None
+) -> int:
     boundary = uuid.uuid4().hex
     head = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="image"; '
@@ -75,7 +78,7 @@ def detect_count(api: str, image: Path, confidence: float) -> int:
     req = urllib.request.Request(
         f'{api.rstrip("/")}/faces/detect?confidence={confidence}',
         data=body,
-        headers={'Content-Type': f'multipart/form-data; boundary={boundary}'},
+        headers={'Content-Type': f'multipart/form-data; boundary={boundary}', **(headers or {})},
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:  # nosec B310
@@ -88,15 +91,17 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dataset', type=Path, required=True)
     p.add_argument('--api', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(p)
     p.add_argument('--confidence', type=float, default=0.5)
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--limit', type=int, default=20)
     args = p.parse_args(argv)
+    headers = api_auth.headers_for(args.api, args)
     rows = read_labels(args.dataset / LABELS_NAME)
     if args.dry_run:
         rows = rows[: args.limit]
     kept, report = filter_rows(
-        rows, lambda rel: detect_count(args.api, args.dataset / rel, args.confidence)
+        rows, lambda rel: detect_count(args.api, args.dataset / rel, args.confidence, headers)
     )
     print(report)
     if args.dry_run:

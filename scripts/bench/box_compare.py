@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from scripts.lib import api_auth
 from src.domain.detector_ids import detector_id, parse_detector_id
 
 
@@ -156,6 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='cmd', required=True)
     d = sub.add_parser('dump')
     d.add_argument('--api-url', required=True)
+    api_auth.add_api_key_argument(d)
     d.add_argument('--project', required=True)
     d.add_argument('--out', type=Path, required=True)
     c = sub.add_parser('compare')
@@ -166,7 +168,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     c.add_argument('--tolerance', type=float, default=0.0)
     ns = parser.parse_args(argv)
     if ns.cmd == 'dump':
-        with httpx.Client(timeout=TIMEOUT_S) as client:
+        with httpx.Client(
+            headers=api_auth.headers_for(ns.api_url, ns), timeout=TIMEOUT_S
+        ) as client:
             rows = dump(client, ns.api_url, ns.project)
         ns.out.write_text(json.dumps({'project': ns.project, 'boxes': rows}))
         print(f'{len(rows)} boxes written to {ns.out}')

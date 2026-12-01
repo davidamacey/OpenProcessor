@@ -48,13 +48,18 @@ def _auth_headers(environ: dict[str, str] | None) -> dict[str, str]:
 class LiveApi:
     """GET, POST and DELETE of JSON, and a bounded wait for the next event of a project."""
 
-    def __init__(self, base_url: str, environ: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        environ: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         if not base_url.startswith(('http://', 'https://')):
             raise ApiError(
                 0, 'init', base_url, 'the API address must start with http:// or https://'
             )
         self.base_url = base_url.rstrip('/')
-        self._headers = _auth_headers(environ)
+        self._headers = {**_auth_headers(environ), **(headers or {})}
 
     def request(
         self, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None

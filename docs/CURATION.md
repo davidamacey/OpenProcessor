@@ -2097,6 +2097,12 @@ then sends what the other service knows about it in batches of at most 500 to `P
 .venv/bin/python -m scripts.library.import_takeout --project holiday --zips /data/zips --unpack-to /data/unpacked
 ```
 
+Every script that calls the API (these importers, `bulk_ingest.py`, `ingest_upload.py`, `import_labeled_dataset.py`, the
+validation loaders and the evaluation kits) sends your API key as `Authorization: Bearer`. Give it with `--api-key` or, better,
+the `OP_API_KEY` variable (a flag shows in the process list); a script that finds neither stops and says so. The key is never
+stored, printed or put in a URL, and a plain `http://` address that is not this machine is refused unless you pass
+`--allow-insecure-http`.
+
 A Takeout comes in several archives; `--zips` refuses to start when one is missing, when an archive holds a path that would
 leave the folder or is no zip, and when the export would unpack to more than `--max-unpacked-gb` (default 2,000) or more than
 the free disk; every archive is checked before the first is unpacked. The script reads only the capture time

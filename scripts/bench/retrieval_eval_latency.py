@@ -26,6 +26,7 @@ import httpx
 
 from scripts.bench.retrieval_eval_metrics import latency_summary
 from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -162,7 +163,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(f'only {len(queries)} distinct captions, need {need}')
     load0 = os.getloadavg()
     conditions: dict[str, Any] = {}
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(headers=api_auth.headers_for(a.api, a), timeout=120.0) as client:
         offset = 0
         step = a.warmup + a.measured
         conditions['unfiltered'] = run_condition(

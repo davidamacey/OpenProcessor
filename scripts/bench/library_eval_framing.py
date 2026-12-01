@@ -38,6 +38,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import Bar, HttpApi, Reader, exit_code, judge, paged
+from scripts.lib import api_auth
 
 
 MEMORIES = 40
@@ -184,8 +185,11 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
     )
     ap.add_argument('--project', required=True)
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     args = ap.parse_args(argv)
-    result, code = score(api or HttpApi(args.api, args.project))
+    result, code = score(
+        api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
+    )
     for row in result['bars']:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '

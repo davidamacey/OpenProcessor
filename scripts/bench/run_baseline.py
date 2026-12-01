@@ -65,6 +65,7 @@ from scripts.bench.baseline_report import (
     to_markdown,
 )
 from scripts.bench.select_baseline_set import read_manifest
+from scripts.lib import api_auth
 
 
 STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
@@ -337,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('manifest', type=Path)
     p.add_argument('--api-url', required=True)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     p.add_argument('--slug-prefix', required=True)
     p.add_argument('--policy', choices=('all', 'selected', 'lazy'), required=True)
@@ -414,7 +416,10 @@ def run(
     wait = {'poll': args.poll_s, 'timeout': args.timeout_s, 'sleep': sleep, 'clock': clock}
 
     with httpx.Client(
-        timeout=httpx.Timeout(3600.0), transport=transport, base_url=api_base
+        headers=api_auth.headers_for(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        transport=transport,
+        base_url=api_base,
     ) as client:
         client.post('/projects', json={'slug': slug, 'display_name': slug}).raise_for_status()
         _set_policy(client, slug, args.policy, args.selected_classes)

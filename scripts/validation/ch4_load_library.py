@@ -52,7 +52,10 @@ from typing import Any, Final
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
+
+from scripts.lib import api_auth
 
 
 API_PREFIX: Final = '/curation'
@@ -312,6 +315,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument('--api', default=os.environ.get('OP_API', DEFAULT_API))
+    api_auth.add_api_key_argument(parser)
     sub = parser.add_subparsers(dest='command', required=True)
     create = sub.add_parser('create', help='create a library or workspace project')
     create.add_argument('slug')
@@ -339,7 +343,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        api = LiveApi(args.api)
+        api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
         if args.command == 'create':
             report, code = ensure_project(api, args.slug, args.kind, args.display_name), 0
         elif args.command == 'run':

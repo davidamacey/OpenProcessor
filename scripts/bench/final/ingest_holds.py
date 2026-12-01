@@ -57,6 +57,7 @@ from ch4_load_library import ensure_source, project_row
 
 from scripts.bench.final.stitch import MAX_HOLD_S, mean_cores
 from scripts.bench.scale_run import take_sample
+from scripts.lib import api_auth
 
 
 DEFAULT_API: Final = 'http://127.0.0.1:4603'
@@ -329,7 +330,7 @@ def next_index(folder: Path) -> int:
 
 
 def run_hold_command(args: argparse.Namespace) -> int:
-    api = LiveApi(args.api)
+    api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     row = project_row(api, args.project)
     if row is None:
         raise HoldError(f'no project {args.project!r}')
@@ -461,7 +462,7 @@ def bytes_per_photo(total_bytes: int | None, photos: int | None) -> float | None
 
 
 def run_finish_command(args: argparse.Namespace) -> int:
-    api = LiveApi(args.api)
+    api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     row = project_row(api, args.project)
     if row is None:
         raise HoldError(f'no project {args.project!r}')
@@ -496,6 +497,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument('--api', default=os.environ.get('OP_API', DEFAULT_API))
+    api_auth.add_api_key_argument(parser)
     sub = parser.add_subparsers(dest='command', required=True)
     hold = sub.add_parser('hold', help='run one hold of the ingest of a folder and record it')
     hold.add_argument('--project', required=True)

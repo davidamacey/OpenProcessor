@@ -34,6 +34,7 @@ if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTH
 
 from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
 from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 from scripts.validation.ch4_live_api import ApiError, LiveApi
 from scripts.validation.ch4_load_library import jobs_of_kind, wait_for_job
 
@@ -52,7 +53,14 @@ def select_files(args: argparse.Namespace) -> int:
     if not args.source_root:
         raise RoundtripError('give --source-root (or set OP_SOURCE_ROOT_HOST)')
     hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
-    source = ApiSource.connect(args.api_base, args.project, [], hosts, root)
+    source = ApiSource.connect(
+        args.api_base,
+        args.project,
+        [],
+        hosts,
+        root,
+        headers=api_auth.headers_for(args.api_base, args),
+    )
     index = source.photo_index(args.count)
     if len(index) < args.count:
         raise RoundtripError(f'library {args.project} serves {len(index)} photos under {root}')
@@ -63,7 +71,7 @@ def select_files(args: argparse.Namespace) -> int:
 
 def export_sidecars(args: argparse.Namespace) -> int:
     files: dict[str, str] = json.loads(args.files.read_text(encoding='utf-8'))
-    api = LiveApi(args.api_base)
+    api = LiveApi(args.api_base, headers=api_auth.headers_for(args.api_base, args))
     prefix = f'{curation_api_prefix()}/projects/{args.project}'
     known = {j['id'] for j in jobs_of_kind(api, prefix, EXPORT_KIND)}
     api.post(
@@ -107,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest='step', required=True)
     sel = sub.add_parser('select')
     sel.add_argument('--api-base', required=True)
+    api_auth.add_api_key_argument(sel)
     sel.add_argument('--project', required=True)
     sel.add_argument('--root', type=Path, required=True)
     sel.add_argument(
@@ -121,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     sel.add_argument('--out', type=Path, required=True)
     exp = sub.add_parser('export')
     exp.add_argument('--api-base', required=True)
+    api_auth.add_api_key_argument(exp)
     exp.add_argument('--project', required=True)
     exp.add_argument('--files', type=Path, required=True)
     stg = sub.add_parser('stage')

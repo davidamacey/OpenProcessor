@@ -563,7 +563,7 @@ def test_a_reread_run_that_read_no_box_stops_with_the_job_code(
 ) -> None:
     truth = ev.load_truth(data)
     api = FakeApi(truth, wrong={}, boxes_read=0)
-    monkeypatch.setattr(ev, 'HttpApi', lambda *_a: api)
+    monkeypatch.setattr(ev, 'HttpApi', lambda *_a, **_k: api)
     code = ev.main(
         [
             '--profile',

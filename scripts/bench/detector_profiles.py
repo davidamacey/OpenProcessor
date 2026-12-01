@@ -11,9 +11,18 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -66,10 +75,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument('--api-url', required=True)
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--project', required=True)
     parser.add_argument('models', nargs='+', metavar='MODEL[:fused|raw]')
     ns = parser.parse_args(argv)
-    with httpx.Client(timeout=TIMEOUT_S) as client:
+    with httpx.Client(headers=api_auth.headers_for(ns.api_url, ns), timeout=TIMEOUT_S) as client:
         print(setup_profile(client, ns.api_url, ns.project, ns.models))
     return 0
 

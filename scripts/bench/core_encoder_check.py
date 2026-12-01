@@ -45,6 +45,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
+
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -392,6 +399,7 @@ def _parser() -> argparse.ArgumentParser:
     for name in ('record', 'run', 'switch'):
         s = sub.add_parser(name)
         s.add_argument('--api', default='http://127.0.0.1:4603')
+        api_auth.add_api_key_argument(s)
         s.add_argument('--dataset', type=Path, required=True)
     sub.choices['record'].add_argument('--out', type=Path, required=True)
     sub.choices['run'].add_argument('--encoder', choices=sorted(WIDTHS), required=True)
@@ -411,7 +419,9 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    with httpx.Client(base_url=args.api, timeout=TIMEOUT_S) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api, args), base_url=args.api, timeout=TIMEOUT_S
+    ) as client:
         if args.mode == 'record':
             result = measure(client, args.dataset)
             args.out.write_text(json.dumps(result, indent=2))

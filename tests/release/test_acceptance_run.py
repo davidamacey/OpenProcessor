@@ -22,6 +22,7 @@ SCRIPT = Path(
     or REPO_ROOT / 'scripts' / 'release' / 'acceptance_run.sh'
 )
 SLUG = 'acc-test'
+KEY = 'op_abcdefgh_' + 'a1' * 32
 P = f'/curation/projects/{SLUG}'
 
 GOOD_DOCS = '<html><script src="/docs-assets/swagger-ui-bundle.js"></script></html>'
@@ -168,6 +169,7 @@ class Fake:
         self.routes = routes
         self.requests: list[tuple[str, str]] = []
         self.raw: list[tuple[str, str, str]] = []  # method, path?query, body
+        self.auth: list[str | None] = []  # the Authorization header of every request
         self.query: dict[str, list[str]] = {}  # the query of the request being answered
         fake = self
 
@@ -178,6 +180,7 @@ class Fake:
                 path = self.path.split('?')[0]
                 fake.requests.append((self.command, path))
                 fake.raw.append((self.command, self.path, payload))
+                fake.auth.append(self.headers.get('Authorization'))
                 fake.query = parse_qs(urlsplit(self.path).query)
                 code, body = fake.routes.get((self.command, path), (404, {'detail': 'nf'}))
                 if callable(body):  # (payload) or (payload, query)
@@ -212,7 +215,7 @@ def run(
             '--report', str(report), '--workdir', str(tmp_path / 'work'), *args,
         ],
         capture_output=True, text=True, timeout=120, check=False,
-        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), **(extra_env or {})},
+        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), 'OP_API_KEY': KEY, **(extra_env or {})},
     )  # fmt: skip
     data = json.loads(report.read_text()) if report.exists() else {}
     return proc, data
@@ -444,7 +447,7 @@ def test_cleanup_trap_runs_on_sigterm(fake, tmp_path):
         ['bash', str(SCRIPT), '--base-url', f.url, '--project', SLUG,
          '--report', str(tmp_path / 'r.json'), '--workdir', str(tmp_path / 'w'),
          '--only', 'project_create,ingest', '--images-dir', str(imgs)],
-        env={'PATH': '/usr/bin:/bin', 'ACC_POLL_S': '0.2', 'HOME': str(tmp_path)},
+        env={'PATH': '/usr/bin:/bin', 'ACC_POLL_S': '0.2', 'HOME': str(tmp_path), 'OP_API_KEY': KEY},
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )  # fmt: skip
     deadline = time.time() + 20
@@ -619,6 +622,35 @@ def test_teardown_fails_with_the_last_state_when_the_project_never_goes(fake, tm
     ph = by_name(data)['teardown']
     assert ph['status'] == 'fail', ph
     assert 'still resolves after 1s (last HTTP 200)' in ph['message'], ph
+
+
+def test_every_call_carries_the_key_and_the_key_is_not_left_on_disk(fake, tmp_path):
+    f = fake()
+    proc, _ = run(f, tmp_path, '--only', 'health,project_create,teardown')
+    assert proc.returncode == 0, proc.stderr
+    assert f.auth
+    assert set(f.auth) == {f'Bearer {KEY}'}
+    assert KEY not in proc.stdout + proc.stderr
+    assert not any(KEY in p.read_text(errors='ignore') for p in tmp_path.rglob('*') if p.is_file())
+
+
+def test_a_run_without_a_key_is_refused_naming_both_ways(fake, tmp_path):
+    f = fake()
+    proc, _ = run(f, tmp_path, '--only', 'health', extra_env={'OP_API_KEY': ''})
+    assert proc.returncode == 2
+    assert '--api-key' in proc.stderr
+    assert 'OP_API_KEY' in proc.stderr
+    assert f.auth == []
+
+
+def test_the_key_is_not_sent_over_plain_http_to_another_machine(tmp_path):
+    proc = subprocess.run(
+        ['bash', str(SCRIPT), '--base-url', 'http://192.168.1.20:4603', '--only', 'health'],
+        capture_output=True, text=True, timeout=30, check=False, env={'PATH': '/usr/bin:/bin', 'OP_API_KEY': KEY},
+    )  # fmt: skip
+    assert proc.returncode == 2
+    assert '--allow-insecure-http' in proc.stderr
+    assert KEY not in proc.stderr
 
 
 def test_list_prints_every_phase():

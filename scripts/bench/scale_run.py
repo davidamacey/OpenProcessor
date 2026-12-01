@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench.host_pressure import PRESSURE_IO, pressure_io
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
+from scripts.lib import api_auth
 
 
 POLL_S = 15.0
@@ -140,12 +141,18 @@ def render_markdown(
     return '\n'.join(out) + '\n'
 
 
-def call(url: str, body: dict[str, Any] | None = None, *, post: bool = False) -> Any:
+def call(
+    url: str,
+    body: dict[str, Any] | None = None,
+    *,
+    post: bool = False,
+    headers: dict[str, str] | None = None,
+) -> Any:
     data = json.dumps(body if body is not None else {}).encode() if post else None
     req = urllib.request.Request(
         url,
         data=data,
-        headers={'content-type': 'application/json'},
+        headers={'content-type': 'application/json', **(headers or {})},
         method='POST' if post else 'GET',
     )
     with urllib.request.urlopen(req, timeout=120) as r:  # nosec B310  operator-supplied http API base
@@ -244,8 +251,10 @@ def source_body(folder: str | None, manifest: str | None) -> dict[str, str]:
     return {'folder': folder} if folder is not None else {'manifest': manifest or ''}
 
 
-def preview_total(base: str, source: dict[str, str], expected: int | None) -> int:
-    pv = call(f'{base}/ingest/bulk/preview', source, post=True)
+def preview_total(
+    base: str, source: dict[str, str], expected: int | None, headers: dict[str, str]
+) -> int:
+    pv = call(f'{base}/ingest/bulk/preview', source, post=True, headers=headers)
     if pv.get('partial'):
         if expected is None:
             raise SystemExit(
@@ -290,7 +299,8 @@ def drive(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     series = out / f'{args.label}.jsonl'
     body = source_body(args.folder, args.manifest)
-    total = preview_total(base, body, args.expected_total)
+    headers = api_auth.headers_for(args.api, args)
+    total = preview_total(base, body, args.expected_total, headers)
     stop_at = stop_count(total, args.stop_at) if args.stop_at > 0 else None
     print(f'total={total} stop_at={stop_at}', flush=True)
     sampler = Sampler(series, args.container_prefix, SAMPLE_S)
@@ -300,12 +310,12 @@ def drive(args: argparse.Namespace) -> int:
     cancelled = False
     with series.open('a') as log:
         for leg in (1, 2):
-            run = call(f'{base}/ingest/bulk', body, post=True)
+            run = call(f'{base}/ingest/bulk', body, post=True, headers=headers)
             rid, t0 = run['run_id'], time.time()
             window: list[tuple[float, int]] = []
             while True:
                 time.sleep(POLL_S)
-                run = call(f'{base}/ingest/bulk/{rid}')
+                run = call(f'{base}/ingest/bulk/{rid}', headers=headers)
                 prog = run['progress']
                 now = time.time()
                 window = [*window, (now, int(prog.get('processed') or 0))][-5:]
@@ -334,7 +344,7 @@ def drive(args: argparse.Namespace) -> int:
                     stop_at=stop_at,
                     already_cancelled=cancelled,
                 ):
-                    call(f'{base}/ingest/bulk/{rid}/cancel', {}, post=True)
+                    call(f'{base}/ingest/bulk/{rid}/cancel', {}, post=True, headers=headers)
                     cancelled = True
                     print(f'cancel sent at processed={prog.get("processed")}', flush=True)
                 if run['status'] in TERMINAL or (cancelled and run['status'] in STOPPED):
@@ -384,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument('--api', required=True, help='API base, e.g. http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(p)
     p.add_argument('--project', required=True)
     p.add_argument('--folder', default=None, help='Folder path as the API container sees it')
     p.add_argument(

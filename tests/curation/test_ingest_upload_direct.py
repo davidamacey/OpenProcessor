@@ -30,6 +30,12 @@ POST_LIMIT = 8
 PART_SIZE = 4
 
 
+@pytest.fixture(autouse=True)
+def _person_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts under test send the person's key (`OP_API_KEY`); their fake APIs ignore it."""
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
+
+
 class FakeServer:
     """The curation API and the bucket in one handler."""
 
@@ -247,7 +253,14 @@ def test_the_command_line_looks_photos_up_on_the_direct_path_unless_forced_to_re
         'AsyncClient',
         lambda: real_client(transport=httpx.MockTransport(server)),
     )
-    argv = ['--root', str(root), '--api-base', 'http://x/curation', '--path-map']
+    argv = [
+        '--root',
+        str(root),
+        '--api-base',
+        'http://x/curation',
+        '--allow-insecure-http',
+        '--path-map',
+    ]
     argv += [f'{root}=archive://', '--source', 'archive_2024']
     argv += ['--force-rehash'] if force_rehash else []
     args = ingest_upload.build_parser().parse_args(argv)

@@ -42,6 +42,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import EXIT_BARS_MISSED, EXIT_TOO_FEW, Api, Bar, HttpApi, judge, paged
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -173,6 +174,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     )
     ap.add_argument('--project', required=True)
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--encoder', choices=sorted(BUDGET_SECONDS), required=True)
     ap.add_argument('--memory')
     ap.add_argument('--runs', type=int, default=RUNS_MIN)
@@ -181,7 +183,9 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     args = ap.parse_args(argv)
     if args.runs < RUNS_MIN:
         ap.error(f'--runs is at least {RUNS_MIN} (the registered minimum sample)')
-    client = api or HttpApi(args.api, args.project, timeout=120.0)
+    client = api or HttpApi(
+        args.api, args.project, timeout=120.0, headers=api_auth.headers_for(args.api, args)
+    )
     memory = args.memory or pick_memory(client)
     if memory is None:
         print(

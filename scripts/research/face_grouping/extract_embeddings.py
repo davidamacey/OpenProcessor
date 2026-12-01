@@ -21,6 +21,12 @@ import httpx
 import numpy as np
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
+
+
 def recognize(client: httpx.Client, url: str, path: Path) -> dict:
     with path.open('rb') as fh:
         resp = client.post(f'{url}/faces/recognize', files={'image': (path.name, fh, 'image/jpeg')})
@@ -34,12 +40,16 @@ def main() -> int:
     ap.add_argument('set_dir', type=Path)
     ap.add_argument('out', type=Path)
     ap.add_argument('--url', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--clients', type=int, default=8)
     args = ap.parse_args()
 
     rows = [json.loads(line) for line in (args.set_dir / 'labels.jsonl').read_text().splitlines()]
     paths = [args.set_dir / r['path'] for r in rows]
-    with httpx.Client(timeout=120) as client, ThreadPoolExecutor(args.clients) as pool:
+    with (
+        httpx.Client(timeout=120, headers=api_auth.headers_for(args.url, args)) as client,
+        ThreadPoolExecutor(args.clients) as pool,
+    ):
         results = list(pool.map(lambda p: recognize(client, args.url, p), paths))
 
     face_img, box, lm, score, quality, emb = [], [], [], [], [], []

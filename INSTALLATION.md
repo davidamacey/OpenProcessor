@@ -780,6 +780,15 @@ rm -rf cache/ logs/ outputs/ test_results/
 
 ---
 
+## Scripts and your API key
+
+The command-line scripts that call the API (the library importers, the upload and bulk-ingest tools, the labelled-dataset
+import, the validation loaders and the evaluation kits) send your API key as `Authorization: Bearer`. Set it once in the
+shell, `export OP_API_KEY=<your key>` (or pass `--api-key`, which shows in the process list). A script without a key stops and
+names both ways. A plain `http://` address that is not this machine is refused unless you pass `--allow-insecure-http`.
+
+---
+
 ## Getting Help
 
 - **Documentation:** See [README.md](README.md) and [CLAUDE.md](CLAUDE.md)

@@ -99,6 +99,7 @@ from scripts.bench.exclusion_truth import (
     load_truth,
     oriented_size,
 )
+from scripts.lib import api_auth
 from scripts.research.face_grouping import face_table as ft
 from src.domain.exclusion_person_score import person_centre
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
@@ -799,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument('--sweep-timeout', type=float, default=1800.0)
     ap.add_argument(
@@ -842,7 +844,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         return 0
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
     if not args.truth:

@@ -50,6 +50,8 @@ from typing import TYPE_CHECKING, Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_hero_frames import _guard_api, _multipart, _terminal_html
 
+from scripts.lib import api_auth
+
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
@@ -86,8 +88,10 @@ def _public_images(cache: Path, n: int) -> list[tuple[str, bytes]]:
     return out
 
 
-def _post(url: str, body: bytes, ctype: str) -> int:
-    req = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': ctype})
+def _post(url: str, body: bytes, ctype: str, auth: dict[str, str]) -> int:
+    req = urllib.request.Request(
+        url, data=body, method='POST', headers={'Content-Type': ctype, **auth}
+    )
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:  # nosec B310  URL is the local API or the public COCO host
             resp.read()
@@ -97,7 +101,7 @@ def _post(url: str, body: bytes, ctype: str) -> int:
         return exc.code
 
 
-def traffic(api: str, seconds: int, workers: int, cache: Path) -> None:
+def traffic(api: str, seconds: int, workers: int, cache: Path, auth: dict[str, str]) -> None:
     images = _public_images(cache, 24)
     deadline = time.monotonic() + seconds
     jobs = itertools.cycle(
@@ -109,9 +113,9 @@ def traffic(api: str, seconds: int, workers: int, cache: Path) -> None:
         route, img = job
         if img is None:
             body = json.dumps({'text': random.choice(TEXT_QUERIES)}).encode()
-            return route, _post(f'{api}{route}', body, 'application/json')
+            return route, _post(f'{api}{route}', body, 'application/json', auth)
         body, ctype = _multipart('image', img[0], img[1])
-        return route, _post(f'{api}{route}', body, ctype)
+        return route, _post(f'{api}{route}', body, ctype, auth)
 
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         pending = {pool.submit(one, next(jobs)) for _ in range(workers)}
@@ -154,8 +158,8 @@ def _shot(page: Page, path: Path, full_page: bool = False) -> None:
     print(f'wrote {path}')
 
 
-def capture_models(page: Page, api: str, out: Path) -> None:
-    models = _get_json(f'{api}/models/').get('models', [])
+def capture_models(page: Page, api: str, out: Path, auth: dict[str, str]) -> None:
+    models = _get_json(f'{api}/models/', headers=auth).get('models', [])
     # Loaded models first; the rest are in the repository but not loaded
     # (Triton runs in explicit model-control mode).
     models.sort(key=lambda m: (m.get('status') != 'READY', m.get('name', '')))
@@ -332,7 +336,7 @@ def capture(args: argparse.Namespace) -> None:
                 viewport={'width': WIDTH, 'height': 1000}, color_scheme='dark'
             ).new_page()
 
-        capture_models(fresh(), args.api, out)
+        capture_models(fresh(), args.api, out, api_auth.headers_for(args.api, args))
         capture_swagger(fresh(), args.api, out)
         if args.prometheus:
             capture_prometheus(fresh(), args.prometheus, out)
@@ -350,11 +354,13 @@ def main() -> int:
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('traffic', help='read-only inference load')
     t.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(t)
     t.add_argument('--seconds', type=int, default=240)
     t.add_argument('--workers', type=int, default=6)
     t.add_argument('--cache', type=Path, default=Path('cache/docs-hero'))
     c = sub.add_parser('capture', help='screenshot every tool')
     c.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(c)
     c.add_argument('--prometheus')
     c.add_argument('--grafana')
     c.add_argument('--mlflow')
@@ -369,7 +375,13 @@ def main() -> int:
             _guard_api(url)
             setattr(args, name, url)
     if args.cmd == 'traffic':
-        traffic(args.api, args.seconds, args.workers, args.cache)
+        traffic(
+            args.api,
+            args.seconds,
+            args.workers,
+            args.cache,
+            api_auth.headers_for(args.api, args),
+        )
     else:
         capture(args)
     return 0

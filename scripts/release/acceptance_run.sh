@@ -94,6 +94,8 @@ usage() {
 
 Options:
   --base-url URL         API origin (default $OP_BASE_URL or http://127.0.0.1:4603)
+  --api-key KEY          the person's API key (default $OP_API_KEY; prefer the variable, a flag shows in the process list)
+  --allow-insecure-http  send the key to a plain http:// address that is not this machine
   --project-name NAME    compose project of the stack under test (log/lifecycle phases)
   --install-dir DIR      installer-managed directory (enables installer_* phases)
   --models-dir DIR       host models dir (promote/delete verify the model dir appears/vanishes)
@@ -155,6 +157,8 @@ die_usage() { echo "acceptance_run.sh: $*" >&2; exit 2; }
 while (($#)); do
     case "$1" in
         --base-url) BASE_URL="${2:?}"; shift 2 ;;
+        --api-key) OP_API_KEY="${2:?}"; shift 2 ;;
+        --allow-insecure-http) ALLOW_INSECURE_HTTP=1; shift ;;
         --project-name) PROJECT_NAME="${2:?}"; shift 2 ;;
         --install-dir) INSTALL_DIR="${2:?}"; shift 2 ;;
         --models-dir) MODELS_DIR="${2:?}"; shift 2 ;;
@@ -199,6 +203,14 @@ command -v jq >/dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
+[[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
+if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then
+    _host="${BASE_URL#http://}"; _host="${_host%%[/:]*}"
+    case "$_host" in
+        localhost|127.*|\[::1\]) ;;
+        *) die_usage "refusing to send the API key over plain http to ${_host}: use https, or pass --allow-insecure-http" ;;
+    esac
+fi
 for list in "$ONLY" "$SKIP"; do
     IFS=',' read -ra _names <<< "$list"
     for n in "${_names[@]}"; do
@@ -210,6 +222,11 @@ for list in "$ONLY" "$SKIP"; do
 done
 
 if [[ -z "$WORKDIR" ]]; then WORKDIR="$(mktemp -d)"; fi
+# curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
+# file is removed by the exit handler of acceptance_lib.sh.
+AUTH_HEADER_FILE="$(mktemp)"
+printf 'Authorization: Bearer %s\n' "$OP_API_KEY" > "$AUTH_HEADER_FILE"
+export AUTH_HEADER_FILE
 mkdir -p "$WORKDIR/state" || die_usage "cannot create $WORKDIR"
 PHASES_JSONL="$WORKDIR/phases.jsonl"
 : > "$PHASES_JSONL"

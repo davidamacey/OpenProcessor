@@ -52,7 +52,10 @@ from typing import Any, Final
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
+
+from scripts.lib import api_auth
 
 
 API_PREFIX: Final = '/curation'
@@ -625,6 +628,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             '--psql', required=True, help='the psql command line (split like a shell)'
         )
         step.add_argument('--api', required=True, help='the API or Cropwright origin')
+        api_auth.add_api_key_argument(step)
         step.add_argument('--out', type=Path)
     snap = sub.choices['snapshot']
     snap.add_argument('--project', required=True)
@@ -642,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         psql = Psql(shlex.split(args.psql))
-        api = LiveApi(args.api)
+        api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
         if args.command == 'snapshot':
             report: dict[str, Any] = take_snapshot(psql, api, args)
             code = 0
