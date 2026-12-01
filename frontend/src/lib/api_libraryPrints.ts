@@ -1,0 +1,39 @@
+/**
+ * The library's print routes (`{prefix}/library/prints`): the profiles and sizes a document can
+ * be made for, starting one, and reading it. Wire models are the generated
+ * `contracts/ts/libraryWire.ts`. The picture bytes are never fetched here: a page requests the
+ * served `thumb_url`.
+ */
+import { apiFetch, scoped } from '$lib/api';
+import type {
+  PrintCreate,
+  PrintDocument,
+  PrintProfiles,
+  PrintStarted,
+} from '$contracts/ts/libraryWire';
+
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+const id = encodeURIComponent;
+
+/** `GET {L}/prints/profiles`: the kinds, profiles, page sizes and print sizes, with the
+ *  library's default profile and page size. */
+export function getPrintProfiles(signal?: AbortSignal): Promise<PrintProfiles> {
+  return apiFetch<PrintProfiles>(`${scoped()}/library/prints/profiles`, {}, signal);
+}
+
+/** `POST {L}/prints`: starts the layout job; 422 with the served sentence when the source is
+ *  empty or too small. */
+export function createPrint(body: PrintCreate): Promise<PrintStarted> {
+  return apiFetch<PrintStarted>(`${scoped()}/library/prints`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET {L}/prints/{print_id}`: the document as it stands, a slot whose photo may no longer be
+ *  printed served as `stale`. */
+export function getPrint(printId: string, signal?: AbortSignal): Promise<PrintDocument> {
+  return apiFetch<PrintDocument>(`${scoped()}/library/prints/${id(printId)}`, {}, signal);
+}
