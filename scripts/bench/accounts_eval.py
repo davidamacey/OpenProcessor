@@ -32,7 +32,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import _accounts_contract as contract, _accounts_wire as wire
+from scripts.bench import (
+    _accounts_contract as contract,
+    _accounts_dex as dex,
+    _accounts_wire as wire,
+)
 from scripts.bench._accounts_bars import BARS, ROWS
 from scripts.bench._accounts_ctx import Ctx, Options
 from scripts.bench._accounts_rows import ROW_FUNCS
@@ -120,6 +124,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=960.0,
         help='locked row: the real wait for the 15-minute elevation to lapse',
     )
+    parser.add_argument(
+        '--dex-dir',
+        type=Path,
+        help='oidc row: the folder OP_TEST_DEX_DIR points at (holds config.yaml)',
+    )
+    parser.add_argument(
+        '--print-dex-env',
+        action='store_true',
+        help='make the Dex users and print the export lines the overlay needs, then stop',
+    )
     parser.add_argument('--bars', action='store_true', help='print every bar and stop')
     return parser
 
@@ -157,7 +171,7 @@ def make_ctx(args: argparse.Namespace, stack: Stack, specs: list[dict[str, Any]]
         py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link,
         a_libraries=parse_libraries(args.a_library), b_upload_folder=args.b_upload_folder,
         expiry_wait_s=args.expiry_wait_s,
-        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params},
+        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir},
     )  # fmt: skip
     ctx = Ctx(stack, args.work, options, contract.all_operations(specs), specs)
     ctx.load()
@@ -194,6 +208,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.bars:
         print(bars_text())
+        return 0
+    if args.print_dex_env:
+        if not args.work:
+            parser.error('--print-dex-env needs --work')
+        print(dex.env_lines(dex.make_env(args.work)))
         return 0
     if not (args.compose_project and args.work and args.row):
         parser.error('scoring needs --compose-project, --work and --row')

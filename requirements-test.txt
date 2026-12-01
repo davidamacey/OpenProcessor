@@ -176,3 +176,7 @@ schemathesis==4.34.4
 # scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
 # (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
 pgvector==0.5.1
+
+# scripts/bench/accounts_eval.py (the accounts gate's single sign-on overlay): Dex reads its static users'
+# passwords as bcrypt hashes, which the kit makes from random passwords at run time.
+bcrypt==5.0.0

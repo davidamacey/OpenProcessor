@@ -159,3 +159,30 @@ def judge_keys(o: Mapping[str, Any]) -> dict[str, Any]:
     if o.get('dump_hits') != 0:
         failed.append('pg_dump holds an issued secret')
     return verdict(BARS['keys'], dict(o) | {'failed': failed[:SHOWN]}, not failed, judged=bool(o))
+
+
+OIDC_REQUIRED = (
+    'auto_create', 'role_up', 'role_down', 'owner_kept', 'replayed_state', 'wrong_nonce',
+    'unbound_browser', 'end_session',
+)  # fmt: skip
+PASSKEY_TESTS = 4
+
+
+def judge_oidc(o: Mapping[str, Any]) -> dict[str, Any]:
+    """Every case of the provider's walk must hold; the cases this provider cannot carry are listed as owed."""
+    failed = [c for c in OIDC_REQUIRED if o.get(c) is not True]
+    owed = list(o.get('owed') or [])
+    return verdict(
+        BARS['oidc'], dict(o) | {'failed': failed, 'owed': owed}, not failed, judged=bool(o)
+    )
+
+
+def judge_passkeys(counts: Mapping[str, int]) -> dict[str, Any]:
+    """The summary of the browser test's JUnit file: every test ran and none failed, errored or was skipped."""
+    ok = (
+        counts.get('tests', 0) >= PASSKEY_TESTS
+        and not counts.get('failures')
+        and not counts.get('errors')
+        and not counts.get('skipped')
+    )
+    return verdict(BARS['passkeys'], dict(counts), ok, judged=bool(counts))

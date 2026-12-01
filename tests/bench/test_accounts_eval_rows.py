@@ -6,7 +6,10 @@ Every judge is fed an answer a correct server gives (pass) and the answer of the
 
 from __future__ import annotations
 
+import base64
 import json
+import re
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -14,6 +17,7 @@ import pytest
 
 from scripts.bench import (
     _accounts_contract as contract,
+    _accounts_dex as dex,
     _accounts_judge as judge,
     _accounts_judge_creds as jc,
     _accounts_judge_data as jd,
@@ -22,6 +26,9 @@ from scripts.bench import (
 )
 from scripts.bench._accounts_http import Client
 from scripts.bench._accounts_stack import Stack, StackError
+
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 def obs(method: str, path: str, status: int, error: str | None = None) -> dict[str, Any]:
@@ -563,3 +570,84 @@ def test_every_row_has_a_bar_and_a_function() -> None:
     assert set(ROW_FUNCS) <= set(ROWS) == set(BARS)
     assert ROWS[-1] == 'limits'  # it stops Valkey: it runs last
     assert 'sessions' in accounts_eval.bars_text()
+
+
+# --- single sign-on and passkeys -----------------------------------------------------------------------------
+
+OIDC_OK: dict[str, Any] = dict.fromkeys(jc.OIDC_REQUIRED, True) | {
+    'owed': ['quota_claim: not carried by this provider']
+}
+
+
+def test_oidc_passes_when_every_case_holds_and_lists_what_is_owed() -> None:
+    out = jc.judge_oidc(OIDC_OK)
+    assert out['verdict'] == 'pass'
+    assert out['measured']['owed'] == ['quota_claim: not carried by this provider']
+
+
+@pytest.mark.parametrize('case', jc.OIDC_REQUIRED)
+def test_oidc_fails_when_any_case_breaks(case: str) -> None:
+    assert jc.judge_oidc({**OIDC_OK, case: False})['verdict'] == 'fail'
+    assert jc.judge_oidc({**OIDC_OK, case: None})['verdict'] == 'fail'
+
+
+def test_passkeys_need_every_test_to_run_and_none_skipped() -> None:
+    ok = {'tests': 4, 'failures': 0, 'errors': 0, 'skipped': 0}
+    assert jc.judge_passkeys(ok)['verdict'] == 'pass'
+    for broken in ({'failures': 1}, {'errors': 1}, {'skipped': 1}, {'tests': 2}):
+        assert jc.judge_passkeys({**ok, **broken})['verdict'] == 'fail'
+    assert jc.judge_passkeys({})['verdict'] == 'not_measured'
+
+
+def test_a_junit_file_is_summed_and_a_missing_one_is_empty(tmp_path: Any) -> None:
+    from scripts.bench._accounts_rows_sso import junit_counts
+
+    path = tmp_path / 'j.xml'
+    path.write_text(
+        '<testsuites><testsuite tests="4" failures="1" errors="0" skipped="2"/></testsuites>'
+    )
+    assert junit_counts(path) == {'tests': 4, 'failures': 1, 'errors': 0, 'skipped': 2}
+    assert junit_counts(tmp_path / 'none.xml') == {}
+
+
+def test_dex_subject_is_the_base64url_protobuf_of_user_and_connector() -> None:
+    sub = dex.subject('abc', 'local')
+    raw = base64.urlsafe_b64decode(sub + '=' * (-len(sub) % 4))
+    assert raw == b'\x0a\x03abc\x12\x05local'
+    assert '=' not in sub
+
+
+def test_groups_are_added_to_one_user_only_and_the_login_snippet_parses() -> None:
+    compile(
+        dex.SNIPPET, 'dex snippet', 'exec'
+    )  # it runs inside a container: at least it must parse
+    base = (REPO / 'docker/test/dex/config.yaml').read_text()
+    changed = dex.with_groups(base, 'c', [dex.ADMIN_GROUP])
+    assert changed.count('groups: [openprocessor-admin]') == 1
+    assert changed.index('groups: [openprocessor-admin]') > changed.index(dex.user_id('c'))
+    assert dex.with_groups(base, 'c', []) == base
+    with pytest.raises(ValueError, match='no static user'):
+        dex.with_groups(base, 'z', ['x'])
+
+
+def test_the_overlay_pins_dex_by_digest_publishes_nothing_and_reads_its_secrets_from_the_environment() -> (
+    None
+):
+    import yaml
+
+    overlay = yaml.safe_load((REPO / 'docker/test/compose.oidc.yml').read_text())
+    provider = overlay['services']['dex']
+    assert re.search(r'@sha256:[0-9a-f]{64}$', provider['image'])
+    assert 'ports' not in provider
+    assert provider['environment']['DEX_SESSIONS_ENABLED'] == 'true'
+    assert overlay['secrets']['oidc_client_secret'] == {'environment': 'OP_TEST_OIDC_SECRET'}
+    config = yaml.safe_load((REPO / 'docker/test/dex/config.yaml').read_text())
+    assert all('hashFromEnv' in u and 'hash' not in u for u in config['staticPasswords'])
+    assert [u['email'] for u in config['staticPasswords']] == [
+        'a@example.test',
+        'b@example.test',
+        'c@example.test',
+    ]
+    assert 'sessions' in config  # the end-session endpoint
+    assert config['staticClients'][0]['secretEnv'] == 'DEX_CLIENT_SECRET'
+    assert overlay['services']['api']['environment']['OP_OIDC_ROLE_CLAIM'] == 'groups'

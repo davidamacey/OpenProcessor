@@ -1,0 +1,42 @@
+# Dex 2.46.1 as the gate's single sign-on provider (docker/test/compose.oidc.yml). A disposable identity
+# provider on the compose network only: no port is published and its storage is memory.
+#
+# Dex puts only standard claims in an ID token. A static user's `groups` list is the one documented way to
+# carry a role in it (https://dexidp.io/docs/configuration/static-passwords/ and the claims in
+# https://dexidp.io/docs/configuration/custom-scopes-claims-clients/): there is no custom numeric claim, so the
+# role claim of the gate is `groups` and a quota claim cannot be carried by this provider.
+issuer: http://dex:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: [code]
+# End-session endpoint (RP-initiated logout): needs the DEX_SESSIONS_ENABLED flag the overlay sets.
+sessions:
+  absoluteLifetime: 1h
+  validIfNotUsedFor: 30m
+enablePasswordDB: true
+staticClients:
+  - id: op-gate
+    name: OpenProcessor gate
+    secretEnv: DEX_CLIENT_SECRET
+    redirectURIs:
+      - https://localhost:5184/curation/auth/oidc/callback
+    postLogoutRedirectURIs:
+      - https://localhost:5184/
+# The password hashes come from the environment (the kit makes bcrypt hashes of random passwords at run time).
+staticPasswords:
+  - email: a@example.test
+    hashFromEnv: DEX_HASH_A
+    username: a
+    userID: 00000000-0000-4000-8000-00000000000a
+  - email: b@example.test
+    hashFromEnv: DEX_HASH_B
+    username: b
+    userID: 00000000-0000-4000-8000-00000000000b
+  - email: c@example.test
+    hashFromEnv: DEX_HASH_C
+    username: c
+    userID: 00000000-0000-4000-8000-00000000000c

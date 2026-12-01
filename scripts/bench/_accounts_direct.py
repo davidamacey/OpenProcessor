@@ -60,8 +60,15 @@ def direct(
         'port': port, 'method': method, 'path': path, 'headers': dict(headers), 'body': body,
         'poll_until': poll_until, 'poll_seconds': poll_seconds,
     }  # fmt: skip
-    out = stack.exec(service, 'python', '-c', SNIPPET, json.dumps(args), index=index)
-    answer = json.loads(out.stdout.strip().splitlines()[-1])
+    answer = json.loads(run_snippet(stack, service, SNIPPET, args, index))
     return Reply(answer['status'], httpx.Headers(answer['headers']), answer['body']), float(
         answer['t']
     )
+
+
+def run_snippet(
+    stack: Stack, service: str, snippet: str, args: Mapping[str, Any], index: int = 1
+) -> str:
+    """The last line a snippet prints inside API container ``index`` (arguments are one JSON argv)."""
+    out = stack.exec(service, 'python', '-c', snippet, json.dumps(dict(args)), index=index)
+    return out.stdout.strip().splitlines()[-1]
