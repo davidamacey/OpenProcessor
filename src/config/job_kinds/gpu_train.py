@@ -15,5 +15,7 @@ KINDS: tuple[JobKind, ...] = (
         soft_limit_s=72 * 3600,
         hard_limit_s=72 * 3600 + 900,
         max_queue_wait_s=7 * 24 * 3600,
+        # a campaign's last run promotes its best sibling and may queue a bake-off, both through the API
+        api_scopes=('curation.write',),
     ),
 )

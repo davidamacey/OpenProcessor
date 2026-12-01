@@ -1853,6 +1853,345 @@
         "title": "ApiErrorResponse",
         "type": "object"
       },
+      "ApiKeyCreate": {
+        "additionalProperties": false,
+        "description": "``POST /account/api_keys`` (step-up).",
+        "examples": [
+          {
+            "expires_at": "2027-12-01T00:00:00Z",
+            "name": "Backup script",
+            "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+            "scopes": [
+              "library.read",
+              "upload"
+            ]
+          }
+        ],
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date-time, UTC; null never expires.",
+            "title": "Expires At"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limit the key to one library of yours; null is all of them.",
+            "title": "Project Id"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "ApiKeyCreate",
+        "type": "object"
+      },
+      "ApiKeyCreated": {
+        "additionalProperties": false,
+        "description": "The one answer that carries the secret of a key; it is never served again.",
+        "examples": [
+          {
+            "key": {
+              "created_at": "2026-12-01T09:30:00Z",
+              "expires_at": "2027-12-01T00:00:00Z",
+              "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+              "name": "Backup script",
+              "prefix": "k3Jd9fQa",
+              "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+              "project_name": "Holiday",
+              "scopes": [
+                "library.read",
+                "upload"
+              ],
+              "state": "active",
+              "state_label": "In use"
+            },
+            "secret": "op_k3Jd9fQa_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "warning": "Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one."
+          }
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ApiKeyView"
+          },
+          "secret": {
+            "description": "`op_<prefix>_<secret>`; shown once.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "warning": {
+            "default": "Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one.",
+            "description": "The words that say the secret is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "warning"
+        ],
+        "title": "ApiKeyCreated",
+        "type": "object"
+      },
+      "ApiKeyPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keys": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "expires_at": "2027-12-01T00:00:00Z",
+                "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+                "name": "Backup script",
+                "prefix": "k3Jd9fQa",
+                "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+                "project_name": "Holiday",
+                "scopes": [
+                  "library.read",
+                  "upload"
+                ],
+                "state": "active",
+                "state_label": "In use"
+              }
+            ],
+            "library_options": [
+              {
+                "label": "Holiday",
+                "value": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04"
+              }
+            ],
+            "scope_options": [
+              {
+                "help": "List and open photos, albums and people.",
+                "label": "Read libraries",
+                "scope": "library.read"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyView"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "library_options": {
+            "description": "The libraries this person owns (`value` is the wire id), for the optional limit.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Library Options",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "scope_options": {
+            "description": "The scopes this person may give a key (an admin scope only for an admin).",
+            "items": {
+              "$ref": "#/components/schemas/ScopeOption"
+            },
+            "title": "Scope Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys",
+          "scope_options",
+          "library_options",
+          "next_cursor"
+        ],
+        "title": "ApiKeyPage",
+        "type": "object"
+      },
+      "ApiKeyView": {
+        "additionalProperties": false,
+        "description": "A key as listed: the prefix identifies it, the secret is never served again.",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "expires_at": "2027-12-01T00:00:00Z",
+            "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+            "name": "Backup script",
+            "prefix": "k3Jd9fQa",
+            "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+            "project_name": "Holiday",
+            "scopes": [
+              "library.read",
+              "upload"
+            ],
+            "state": "active",
+            "state_label": "In use"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "maxLength": 8,
+            "minLength": 8,
+            "title": "Prefix",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "state": {
+            "description": "`active`, `expired` or `revoked`.",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "name",
+          "prefix",
+          "scopes",
+          "project_id",
+          "project_name",
+          "state",
+          "state_label",
+          "created_at",
+          "last_used_at",
+          "expires_at",
+          "revoked_at"
+        ],
+        "title": "ApiKeyView",
+        "type": "object"
+      },
       "AppliedRuntime": {
         "description": "One worker process's \"what did I actually apply\" record,\nserved under ``ActiveConfigResponse.applied[]`` from the\n``config_runtime_reports`` rows each worker writes.\n``lagging`` is ``true`` when ``applied_config_revision`` is\nbehind the axis's current ``config_revision`` for longer than the\ndrain-plus-poll grace period (§4.5) -- a stuck/slow worker, not a\nmomentary swap in progress.",
         "properties": {
@@ -57232,6 +57571,48 @@
         "title": "ScopeNow",
         "type": "object"
       },
+      "ScopeOption": {
+        "additionalProperties": false,
+        "description": "One scope a key may hold, with words.",
+        "examples": [
+          {
+            "help": "List and open photos, albums and people.",
+            "label": "Read libraries",
+            "scope": "library.read"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "library.read",
+              "library.write",
+              "upload",
+              "curation.read",
+              "curation.write",
+              "inference",
+              "admin",
+              "events.publish"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "label",
+          "help"
+        ],
+        "title": "ScopeOption",
+        "type": "object"
+      },
       "ScorerCoverage": {
         "properties": {
           "field": {
@@ -59829,13 +60210,15 @@
       },
       "SessionInfo": {
         "additionalProperties": false,
-        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.",
+        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.\n\nA key calls ``GET /auth/session`` too (``kind`` is ``key``): it has no session, so the session part\n(``session_id``, ``auth_method``, the expiries) is null and ``scopes`` are the key's own. ``user`` is\nthe person the key acts for; a service key acts for no person and is refused (403).",
         "examples": [
           {
             "auth_method": "password",
             "auth_method_label": "Password",
             "expires_at": "2027-03-01T09:30:00Z",
             "idle_expires_at": "2026-12-15T09:30:00Z",
+            "kind": "session",
+            "kind_label": "Signed in on this device",
             "reauth_methods": [
               {
                 "label": "Password",
@@ -59867,18 +60250,33 @@
         ],
         "properties": {
           "auth_method": {
-            "enum": [
-              "password",
-              "passkey",
-              "oidc",
-              "setup"
+            "anyOf": [
+              {
+                "enum": [
+                  "password",
+                  "passkey",
+                  "oidc",
+                  "setup"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Auth Method",
-            "type": "string"
+            "description": "How the session was made; null for a key.",
+            "title": "Auth Method"
           },
           "auth_method_label": {
-            "title": "Auth Method Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method Label"
           },
           "elevated_until": {
             "anyOf": [
@@ -59893,11 +60291,43 @@
             "title": "Elevated Until"
           },
           "expires_at": {
-            "title": "Expires At",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session ends then regardless; null for a key.",
+            "title": "Expires At"
           },
           "idle_expires_at": {
-            "title": "Idle Expires At",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a key.",
+            "title": "Idle Expires At"
+          },
+          "kind": {
+            "default": "session",
+            "description": "`session` for a cookie session, `key` for an API key.",
+            "enum": [
+              "session",
+              "key"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "default": "Signed in on this device",
+            "description": "`kind` in words, for a screen or a script.",
+            "title": "Kind Label",
             "type": "string"
           },
           "reauth_methods": {
@@ -59917,7 +60347,7 @@
                 "type": "null"
               }
             ],
-            "description": "Step-up is fresh until then; null when it is not.",
+            "description": "Step-up is fresh until then; null when it is not, and for a key.",
             "title": "Reauth Until"
           },
           "scopes": {
@@ -59938,14 +60368,24 @@
             "type": "array"
           },
           "session_id": {
-            "title": "Session Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session; null for a key.",
+            "title": "Session Id"
           },
           "user": {
             "$ref": "#/components/schemas/UserSelf"
           }
         },
         "required": [
+          "kind",
+          "kind_label",
           "user",
           "session_id",
           "auth_method",
@@ -70687,6 +71127,210 @@
         ]
       }
     },
+    "/curation/account/api_keys": {
+      "get": {
+        "description": "The caller's live keys, newest first, with the scopes and libraries a new key may use.",
+        "operationId": "list_api_keys_curation_account_api_keys_get",
+        "parameters": [
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Api Keys",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      },
+      "post": {
+        "description": "Make a key. Its secret is in this answer and is never shown again.",
+        "operationId": "create_api_key_curation_account_api_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Api Key",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/api_keys/{key_id}": {
+      "delete": {
+        "description": "Revoke one of the caller's keys: it stops working at once.",
+        "operationId": "revoke_api_key_curation_account_api_keys__key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Api Key",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/account/password": {
       "post": {
         "description": "A new password; every other session ends.",
@@ -71978,7 +72622,7 @@
     },
     "/curation/auth/session": {
       "get": {
-        "description": "The signed-in person and this session.",
+        "description": "The signed-in person and this session; for a key, the person it acts for and its scopes.",
         "operationId": "session_info_curation_auth_session_get",
         "responses": {
           "200": {

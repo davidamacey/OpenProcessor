@@ -38,6 +38,7 @@ from src.domain.account_words import (
     ACCOUNT_REFUSALS,
     AUTH_METHOD_LABELS,
     ROLE_LABELS,
+    SESSION_KIND_LABELS,
     SIGN_IN_METHOD_LABELS,
 )
 from src.routers.curation.projects import global_router
@@ -217,13 +218,32 @@ async def logout(request: Request, response: Response) -> LogoutAnswer:
     return LogoutAnswer(end_session_url=None)
 
 
+def _info_from_key(user: UserRecord, passkeys: int, scopes: frozenset[str]) -> SessionInfo:
+    """What a key is told about itself: the person it acts for, its own scopes and no session."""
+    return SessionInfo(
+        kind='key',
+        kind_label=SESSION_KIND_LABELS['key'],
+        user=_user_self(user, passkeys),
+        session_id=None,
+        auth_method=None,
+        auth_method_label=None,
+        scopes=sorted(scopes),
+        expires_at=None,
+        idle_expires_at=None,
+        reauth_until=None,
+        elevated_until=None,
+    )
+
+
 @global_router.get('/auth/session', response_model=SessionInfo, tags=['auth'])
 async def session_info(request: Request, principal: PrincipalDep) -> SessionInfo:
-    """The signed-in person and this session."""
+    """The signed-in person and this session; for a key, the person it acts for and its scopes."""
     record: SessionRecord | None = request.state.session_record
-    if record is None or principal.user_key is None:
+    if principal.user_key is None:  # a service key acts for no person
         raise AccountRefusalError(403, 'scope_missing')
     user, passkeys = await credentials.load_self(principal.user_key)
+    if record is None:
+        return _info_from_key(user, passkeys, principal.scopes)
     return _info_from_record(user, passkeys, record)
 
 

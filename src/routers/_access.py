@@ -162,6 +162,9 @@ _SESSION = {
         'session', 'POST', '/curation/account/password', '/curation/account/sessions/revoke_others'
     ),
     **_routes('session', 'DELETE', '/curation/account/sessions/{session_id}'),
+    **_routes('session', 'GET', '/curation/account/api_keys'),
+    **_routes('session', 'POST', '/curation/account/api_keys'),
+    **_routes('session', 'DELETE', '/curation/account/api_keys/{key_id}'),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))

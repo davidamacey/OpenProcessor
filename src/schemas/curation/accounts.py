@@ -17,7 +17,7 @@ the exporter (``contracts/openapi/library_models.json``).
 from __future__ import annotations
 
 import re
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -31,7 +31,12 @@ from src.domain.access import (
     SessionState,
     SignInMethod,
 )
-from src.domain.account_words import API_KEY_SHOWN_ONCE, LOGIN_MESSAGES, PASSWORD_HINT
+from src.domain.account_words import (
+    API_KEY_SHOWN_ONCE,
+    LOGIN_MESSAGES,
+    PASSWORD_HINT,
+    SESSION_KIND_LABELS,
+)
 from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
@@ -253,10 +258,21 @@ class UserSelf(LibraryResponse):
     require_passkey: bool
 
 
+SessionKind = Literal['session', 'key']
+"""What the caller signed in with: a cookie session, or an API key (a person's, a job's or a service's)."""
+
+
 class SessionInfo(LibraryResponse):
-    """``GET /auth/session`` and the answer of every sign-in: the person and this session."""
+    """``GET /auth/session`` and the answer of every sign-in: the person and this session.
+
+    A key calls ``GET /auth/session`` too (``kind`` is ``key``): it has no session, so the session part
+    (``session_id``, ``auth_method``, the expiries) is null and ``scopes`` are the key's own. ``user`` is
+    the person the key acts for; a service key acts for no person and is refused (403).
+    """
 
     model_config = example(
+        kind='session',
+        kind_label='Signed in on this device',
         user=sample(UserSelf),
         session_id=SESSION_ID,
         auth_method='password',
@@ -279,15 +295,22 @@ class SessionInfo(LibraryResponse):
         ],
     )
 
+    kind: SessionKind = Field(
+        default='session', description='`session` for a cookie session, `key` for an API key.'
+    )
+    kind_label: str = Field(
+        default=SESSION_KIND_LABELS['session'],
+        description='`kind` in words, for a screen or a script.',
+    )
     user: UserSelf
-    session_id: str
-    auth_method: AuthMethod
-    auth_method_label: str
+    session_id: str | None = Field(description='The session; null for a key.')
+    auth_method: AuthMethod | None = Field(description='How the session was made; null for a key.')
+    auth_method_label: str | None
     scopes: list[Scope]
-    expires_at: str
-    idle_expires_at: str
+    expires_at: str | None = Field(description='The session ends then regardless; null for a key.')
+    idle_expires_at: str | None = Field(description='Null for a key.')
     reauth_until: str | None = Field(
-        description='Step-up is fresh until then; null when it is not.'
+        description='Step-up is fresh until then; null when it is not, and for a key.'
     )
     elevated_until: str | None = Field(
         description='The locked folder is open until then; null when it is not.'

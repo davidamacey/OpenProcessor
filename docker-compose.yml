@@ -1646,6 +1646,8 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # chapter 13: this service's own API key (made by `./openprocessor user service-keys`)
+      - ${OP_SECRETS_DIR:-./secrets}/service_keys/detection-worker:/run/secrets/op_service_key:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1741,6 +1743,8 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # chapter 13: this service's own API key (made by `./openprocessor user service-keys`)
+      - ${OP_SECRETS_DIR:-./secrets}/service_keys/vlm-worker:/run/secrets/op_service_key:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro

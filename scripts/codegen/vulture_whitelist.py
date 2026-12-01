@@ -312,4 +312,6 @@ _.PIN_WORDS  # src/domain/account_words.py: served words of chapter 13: first ca
 _.allowed_origins  # src/config/accounts.py: the origin rule of CORS and CSRF: first caller lane L-AU (chapter 13); entry removed by that lane
 _.oidc_client_secret  # src/config/accounts.py: the provider secret from its file: first caller lane L-OIDC (chapter 13); entry removed by that lane
 _.oidc_enabled  # src/config/accounts.py: single sign-on switch: first caller lane L-AU (chapter 13); entry removed by that lane
+_.require_admin  # src/core/auth.py: dependency of admin routes: first caller lane L-ADM (chapter 13); entry removed by that lane
 _.require_scope  # src/core/auth.py: dependency of scoped routes: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name

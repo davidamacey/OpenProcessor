@@ -42,6 +42,8 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='bulk_ingest',
         auto_resume=True,
         gpu_affinity='any_card',
+        # the run posts its batches to the project's ingest routes, which are workspace routes
+        api_scopes=('curation.write',),
     ),
     JobKind(
         name='source_poll',

@@ -140,6 +140,12 @@ AUTH_METHOD_LABELS: Final[dict[str, str]] = {
     'setup': 'Setup link',
 }
 
+SESSION_KIND_LABELS: Final[dict[str, str]] = {
+    'session': 'Signed in on this device',
+    'key': 'Signed in with a key',
+}
+"""What ``GET /auth/session`` says the caller signed in with."""
+
 SESSION_STATE_LABELS: Final[dict[str, str]] = {
     'current': 'This device',
     'active': 'Signed in',
@@ -213,3 +219,14 @@ AUDIT_PLAIN: Final[str] = '{what}.'
 SESSION_NOT_FOUND: Final[str] = 'That session has already ended, or it is not yours.'
 
 PERSON_NOT_FOUND: Final[str] = 'There is no such person.'
+
+KEY_REQUEST_WORDS: Final[dict[str, str]] = {
+    'scope_not_allowed': 'Your account cannot give a key one of those permissions. Choose from the list shown.',
+    'expiry_invalid': 'The expiry is not a date and time with a time zone.',
+    'expiry_past': 'The expiry must be in the future.',
+    'too_many_keys': 'You already hold the most keys allowed. Revoke one you no longer use first.',
+    'library_not_found': 'You do not own that library, so a key cannot be limited to it.',
+    'key_not_found': 'That key does not exist or has already been revoked.',
+    'cursor_invalid': 'That page marker is not one this list gave out.',
+}
+"""The sentence of each way a request about keys is refused (``src.services.accounts.api_keys``)."""

@@ -8,6 +8,9 @@ statement. A lane that writes a statement of INTERFACE section 4 appends one fun
 A3 (lane B13): the membership of a (project, person) pair, read by ``op_bind_scope`` and by ``bind_path_project``,
 on the primary key of ``project_members``.
 
+A6 and the libraries a key may be limited to (lane L-KEY): the person's key page, its count and the owned
+libraries, read from ``src/db/repos/api_keys.py``.
+
 A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
@@ -18,6 +21,7 @@ keyset-paged and read from the index named for it with no sort step.
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -321,4 +325,118 @@ def test_a15_people_due_for_deletion_are_found_by_the_partial_index(planner) -> 
     )
     assert 'ix_users_delete_after' in found, found
     assert 'Sort' not in found, found
+
+
+# --- lane L-KEY: the key statements of src/db/repos/api_keys.py --------------------------------------
+
+PERSON_WITH_KEYS = 1_000_000
+"""The person the key list is planned for: the seeded ``api_keys`` give every person about one key, so this
+one is given sixty more (a person who has made many)."""
+
+
+@seeded('api_keys')
+def _person_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes, created_at, '
+        'revoked_at) '
+        f"SELECT 'person', {PERSON_WITH_KEYS}, 'many', 'abcd1234', {_HASH % 'm'}, "
+        "ARRAY['library.read'], now() - n * interval '1 minute', "
+        'CASE WHEN n % 10 = 0 THEN now() ELSE NULL END FROM generate_series(1, 60) AS n'
+    )
+
+
+def _named(statement: str) -> str:
+    """The application's ``:name`` parameters as psycopg's ``%(name)s``."""
+    import re
+
+    return re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', statement)
+
+
+def test_a6_a_persons_key_page_reads_the_list_index_in_order_without_a_sort(planner) -> None:
+    from src.db.repos.api_keys import person_keys_statement
+
+    conn, _ = planner
+    statement, params = person_keys_statement(PERSON_WITH_KEYS, after=None, limit=20)
+    found = _plan(conn, _named(statement), params)
+    assert 'ix_api_keys_user_created' in found, found
+    assert 'Seq Scan' not in found, found
+    assert 'Sort' not in found, found
+    later, params = person_keys_statement(
+        PERSON_WITH_KEYS,
+        after=[dt.datetime.now(dt.UTC), 1_000_000],
+        limit=20,
+    )
+    found = _plan(conn, _named(later), params)
+    assert 'ix_api_keys_user_created' in found, found
+    assert 'Sort' not in found, found
+
+
+def test_a6_counting_a_persons_live_keys_reads_the_same_partial_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "SELECT count(*) FROM api_keys WHERE user_key = %(u)s AND kind = 'person' "
+        'AND revoked_at IS NULL',
+        {'u': PERSON_WITH_KEYS},
+    )
+    assert 'ix_api_keys_user_created' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_the_libraries_a_person_may_limit_a_key_to_read_the_membership_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT p.id, p.display_name FROM projects p JOIN project_members m ON m.project_id = p.id '
+        "WHERE m.user_key = %(u)s AND m.role = 'owner' AND p.status <> 'deleting' "
+        'ORDER BY m.project_id DESC LIMIT 200',
+        params,
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan on project_members' not in found, found
+
+
+JOB_KEYS = 20_000
+JOBS = 5_000
+
+
+@seeded('api_keys')
+def _job_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Job keys of ``JOBS`` jobs (a few each), most revoked: the live ones are what A7 finds."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, '
+        'expires_at, revoked_at) '
+        f"SELECT 'job', 1000000 + (n % {USERS}), "
+        "('00000000-0000-4000-8000-' || lpad((n %% %s)::text, 12, '0'))::uuid, 'job', 'abcd1234', "
+        f"{_HASH % 'j'}, ARRAY['curation.write'], now() + interval '1 hour', "
+        'CASE WHEN n % 20 = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
+        (JOBS, JOB_KEYS),
+    )
+
+
+def test_a7_the_live_keys_of_a_job_are_found_by_the_job_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'UPDATE api_keys SET revoked_at = now() WHERE job_id = ANY(%(ids)s::uuid[]) '
+        'AND revoked_at IS NULL',
+        {'ids': ['00000000-0000-4000-8000-000000000007']},
+    )
+    assert 'ix_api_keys_job' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a_service_key_is_revoked_by_the_digest_of_its_secret(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "UPDATE api_keys SET revoked_at = now() WHERE secret_sha256 = %(h)s AND kind = 'service' "
+        "AND service_name = 'vlm-worker' AND revoked_at IS NULL",
+        {'h': _digest(conn, '1-k')},
+    )
+    assert 'uq_api_keys_secret_sha256' in found, found
     assert 'Seq Scan' not in found, found
