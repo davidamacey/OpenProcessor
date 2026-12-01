@@ -55,6 +55,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import (
     _eval_fake_endpoint as fake,
+    _eval_languages as languages,
     _eval_understand_data as data,
     _eval_wire_ch9 as wire,
 )
@@ -100,7 +101,6 @@ ROWS = (
     'pets',
 )
 STUB_ROWS = {
-    'languages': 'L-ML supplies its queries',
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
 }
@@ -135,7 +135,9 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('privacy_private_text_in_requests', 0.0, 1.0, 'upper', 1),
         Bar('privacy_lookup_requests_without_exactly_one_picture', 0.0, 1.0, 'upper', 1),
         Bar('privacy_question_requests_with_a_picture', 0.0, 1.0, 'upper', 1),
+        languages.PRIVACY_BAR,
     ),
+    'languages': languages.language_bars(),
 }
 
 
@@ -394,6 +396,8 @@ class Ctx:
     lookup_verdicts: Path | None = None
     lookup_rate: tuple[float, int] | None = None
     captions: Path | None = None
+    languages_captions: Path | None = None
+    languages_sample: int = languages.DEFAULT_SAMPLE
     names: Matcher = field(default_factory=Matcher)
 
     @property
@@ -630,7 +634,10 @@ def row_privacy(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
                 bars, 'privacy_private_text_in_requests', f'recorder cannot be trusted: {exc}'
             )
         ]
-    return score_privacy(bars, needles, slices)
+    return [
+        *score_privacy(bars, needles, slices),
+        *_privacy_translation(ctx, bars),
+    ]
 
 
 def score_privacy(
@@ -837,6 +844,29 @@ def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     ]
 
 
+def row_languages(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """Recall at 10 of the XM3600 captions in the five languages, through the search (lane L-ML)."""
+    path = ctx.work / 'languages_manifest.json'
+    if not path.is_file():
+        return [not_measured(bars, 'languages_english_unchanged', 'run --build-languages first')]
+    return languages.row_languages(
+        ctx.api, bars, json.loads(path.read_text()), ctx.languages_captions, ctx.languages_sample
+    )
+
+
+def _privacy_translation(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """The translator's requests for 30 Spanish sentences naming the kit's people and places."""
+    assert ctx.recording is not None
+    return languages.check_translation_requests(
+        ctx.api,
+        bars,
+        ctx.recording,
+        [p['name'] for p in paged(ctx.api, '/library/people', 'people', named=True)],
+        [n for _, n in ctx.manifest['held']['places']],
+        lambda sentence: fetch_understood(ctx.api, sentence)['words'],
+    )
+
+
 def row_not_built(lane: str) -> list[dict[str, Any]]:
     return [{'bar': lane, 'verdict': 'not_measured', 'reason': f'not built: {STUB_ROWS[lane]}'}]
 
@@ -848,6 +878,7 @@ ROW_FUNCS: dict[str, Callable[[Ctx, Mapping[str, Bar]], list[dict[str, Any]]]] =
     'privacy': row_privacy,
     'lookup': row_lookup,
     'recall': row_recall,
+    'languages': row_languages,
 }
 
 
@@ -883,7 +914,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
             client, project, args.work, data.load_sets(vocabulary=args.vocabulary), manifest, args.recording,
             args.questions_expected, args.lookup_verdicts,
             (args.lookup_rate, args.lookup_n) if args.lookup_rate is not None and args.lookup_n else None,
-            args.captions,
+            args.captions, args.languages_captions, args.languages_sample,
         )  # fmt: skip
         if any(r not in STUB_ROWS for r in chosen):
             check_preconditions(ctx)
@@ -1003,6 +1034,22 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     return 0
 
 
+def build_languages_library(args: argparse.Namespace, api: Any | None = None) -> int:
+    """Ingest the present photos of the pinned XM3600 set into the project (row ``languages``)."""
+    if not args.xm3600_root:
+        raise SystemExit('--build-languages needs --xm3600-root')
+    client = api or HttpApi(args.api, args.project[0], timeout=args.timeout)
+    pin = json.loads((data.REPO_ROOT / 'scripts/datasets/manifests/xm3600.json').read_text())
+    failed = languages.build_languages(
+        client,
+        pin,
+        args.xm3600_root / 'images',
+        args.ingest_root or str(args.xm3600_root / 'images'),
+        args.work / 'languages_manifest.json',
+    )
+    return report_ingest_failures(failed, len(pin['photos'])) if failed else 0
+
+
 def write_walk_sheet(path: Path) -> None:
     """The owner's walk: 20 lines of his own sentence, the chips shown, found what he meant (yes or no), a note."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1068,6 +1115,21 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="the judges' verdicts (JSONL of file and right or wrong)",
     )
+    ap.add_argument(
+        '--build-languages',
+        action='store_true',
+        help='ingest the present photos of the pinned XM3600 set (--xm3600-root)',
+    )
+    ap.add_argument('--xm3600-root', type=Path, help='the XM3600 folder: its pin and its images/')
+    ap.add_argument(
+        '--languages-captions', type=Path, help='the XM3600 captions zip (row languages)'
+    )
+    ap.add_argument(
+        '--languages-sample',
+        type=int,
+        default=languages.DEFAULT_SAMPLE,
+        help='photos sampled per language (seed 4)',
+    )
     ap.add_argument('--lookup-rate', type=float, help="RQ12's held-out right rate")
     ap.add_argument('--lookup-n', type=int, help="the photos RQ12's rate was measured on")
     return ap
@@ -1096,6 +1158,8 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         return prepare_library(args)
     if not args.project:
         ap.error('--build and the rows need --project')
+    if args.build_languages:
+        return build_languages_library(args, api)
     if args.build:
         return build_library(args, api)
     if not args.row:
