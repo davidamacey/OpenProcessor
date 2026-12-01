@@ -67,9 +67,9 @@ jobs:
             context: .
             target: evaluator
           - image: trainer
-            file: docker/trainer/Dockerfile
+            file: Dockerfile
             context: .
-            target: ''
+            target: trainer
           # The build refuses to run until the Dockerfile's BEAT_THIS_CHECKPOINT_SHA256 default is set.
           - image: library_render
             file: docker/library-render/Dockerfile
@@ -112,8 +112,10 @@ jobs:
             export: *root
             evaluator: *root
             trainer:
-              - 'docker/trainer/Dockerfile'
-              - 'docker/trainer/requirements.txt'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/trainer/**'
             library_render:
               - 'docker/library-render/Dockerfile'
               - 'docker/library-render/requirements.txt'

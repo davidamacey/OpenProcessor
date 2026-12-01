@@ -769,6 +769,31 @@ def test_trainer_gets_the_stripped_pip_and_the_python_of_the_root_graph() -> Non
     assert 'YOLO_AUTOINSTALL=False' in ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
 
 
+def test_trainer_dockerfile_is_gone_and_nothing_names_it() -> None:
+    assert not (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile').exists()
+    tracked = subprocess.run(  # nosec B603 B607 - fixed git invocation
+        ['git', 'ls-files'], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.split()
+    # .test_durations is pytest-split's timing cache: it keeps the ids of tests that no longer exist.
+    skip = (
+        'docs/',
+        'docs-site/',
+        'artifacts_local/',
+        'CHANGELOG.md',
+        '.test_durations',
+        Path(__file__).name,
+    )
+    naming = [
+        rel
+        for rel in tracked
+        if not rel.startswith(skip)
+        and not rel.endswith(skip)
+        and (REPO_ROOT / rel).is_file()
+        and 'docker/trainer/Dockerfile' in (REPO_ROOT / rel).read_text(errors='ignore')
+    ]
+    assert naming == [], naming
+
+
 def _stage_text(name: str) -> str:
     """The raw text of one stage of the root Dockerfile (ENTRYPOINT, HEALTHCHECK and LABEL
     included, which ``_instructions`` does not parse), continuations joined, comments dropped."""
