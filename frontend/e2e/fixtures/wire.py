@@ -570,3 +570,80 @@ def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str,
         'IdentityTextGroups',
         **{'groups': groups, 'total': len(groups), 'next_cursor': None, **over},
     )
+
+
+# -- accounts (`src/schemas/curation/accounts.py`) -----------------
+# Written out by hand until those models are in `contracts/`: then these build through the
+# contract like `library_model` does and a renamed field fails here first.
+
+
+def auth_method_offer(method: str, label: str, **over: Any) -> dict[str, Any]:
+    """One served way to sign in."""
+    return {
+        'method': method,
+        'label': label,
+        'offered': True,
+        'reason': None,
+        'failure_message': 'That did not work. Try again, or use another way to sign in.',
+        **over,
+    }
+
+
+def auth_methods(**offers: dict[str, Any]) -> list[dict[str, Any]]:
+    """The three ways, password and passkey on, a provider off, each overridable by name."""
+    base = {
+        'password': auth_method_offer('password', 'Sign in'),
+        'passkey': auth_method_offer('passkey', 'Sign in with a passkey'),
+        'oidc': auth_method_offer(
+            'oidc',
+            'Sign in with the household provider',
+            offered=False,
+            reason='A sign-in provider has not been set up on this server.',
+        ),
+    }
+    return [{**base[k], **offers.get(k, {})} for k in ('password', 'passkey', 'oidc')]
+
+
+def auth_status(**over: Any) -> dict[str, Any]:
+    """``GET /auth/status``: set up, password and passkey offered."""
+    return {
+        'setup_required': False,
+        'setup_message': None,
+        'methods': auth_methods(),
+        'messages': {},
+        **over,
+    }
+
+
+def session_view(**over: Any) -> dict[str, Any]:
+    return {
+        'id': '0197a000-0000-7000-8000-000000000001',
+        'auth_method': 'password',
+        'auth_method_label': 'Password',
+        'device_label': 'Firefox on Linux',
+        'ip': '192.168.1.20',
+        'created_at': '2026-12-01T08:00:00Z',
+        'last_seen_at': '2026-12-01T09:30:00Z',
+        'expires_at': '2026-12-31T08:00:00Z',
+        'current': True,
+        **over,
+    }
+
+
+def session_info(**over: Any) -> dict[str, Any]:
+    """``GET /auth/session``: the install owner, signed in with a password."""
+    return {
+        'user': {
+            'id': '0197a000-0000-7000-8000-0000000000a1',
+            'display_name': 'Sam Owner',
+            'email': 'sam@example.test',
+            'role': 'admin',
+            'role_label': 'Owner',
+            'is_owner': True,
+        },
+        'session': session_view(),
+        'reauth_until': None,
+        'elevated_until': None,
+        'reauth_methods': auth_methods(),
+        **over,
+    }

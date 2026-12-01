@@ -1,0 +1,75 @@
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mountUi } from '$lib/test/mountUi';
+
+const state = vi.hoisted(() => ({
+  page: {
+    url: new URL('http://x/p/default/dashboard'),
+    data: {} as Record<string, unknown>,
+  },
+}));
+vi.mock('$app/state', () => state);
+
+const api = vi.hoisted(() => ({ logout: vi.fn() }));
+vi.mock('$lib/api_account', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_account')>()),
+  logout: api.logout,
+}));
+
+import { setNavigator } from '$lib/api';
+import AccountMenu from './AccountMenu.svelte';
+
+const session = {
+  user: { display_name: 'Sam Owner', role_label: 'Owner' },
+};
+
+describe('AccountMenu', () => {
+  const left = vi.fn();
+  beforeEach(() => {
+    left.mockReset();
+    api.logout.mockReset();
+    setNavigator(left, true);
+  });
+  afterEach(() => setNavigator(null, true));
+
+  it('shows nothing without a session (a public page)', () => {
+    state.page.data = {};
+    const el = mountUi(AccountMenu);
+    expect(el.querySelector('[data-testid="account-menu"]')).toBeNull();
+  });
+
+  it('names the person, links to the account page and signs out to the sign-in page', async () => {
+    state.page.data = { session };
+    api.logout.mockResolvedValue({ end_session_url: null });
+    const el = mountUi(AccountMenu);
+    const trigger = el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!;
+    expect(trigger.getAttribute('aria-label')).toBe('Account: Sam Owner');
+    trigger.click();
+    flushSync();
+    const who = document.querySelector('[data-testid="account-menu-who"]')!;
+    expect(who.textContent).toContain('Sam Owner (Owner)');
+    expect(
+      document
+        .querySelector('[data-testid="account-menu-account"]')!
+        .getAttribute('href'),
+    ).toBe('/account');
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="account-menu-sign-out"]')!
+      .click();
+    await vi.waitFor(() => expect(left).toHaveBeenCalledWith('/login'));
+  });
+
+  it("goes to the provider's end-session address when the answer carries one", async () => {
+    state.page.data = { session };
+    api.logout.mockResolvedValue({ end_session_url: 'https://idp.example.test/logout' });
+    const el = mountUi(AccountMenu);
+    el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="account-menu-sign-out"]')!
+      .click();
+    await vi.waitFor(() =>
+      expect(left).toHaveBeenCalledWith('https://idp.example.test/logout'),
+    );
+  });
+});

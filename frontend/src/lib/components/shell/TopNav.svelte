@@ -18,6 +18,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import AboutModal from '$components/AboutModal.svelte';
+  import AccountMenu from '$components/account/AccountMenu.svelte';
   import AppLogo from '$components/AppLogo.svelte';
   import ProjectSwitcher from '$components/ProjectSwitcher.svelte';
   import ResourcesMenu from '$components/ResourcesMenu.svelte';
@@ -204,6 +205,7 @@
   </nav>
 
   <ResourcesMenu />
+  <AccountMenu />
 
   <!-- The live region is always present, so a notice that appears is announced. -->
   <span role="status" class="shrink-0">
