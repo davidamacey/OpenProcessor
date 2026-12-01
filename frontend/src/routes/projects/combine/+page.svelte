@@ -64,7 +64,7 @@
     <span class="text-fg-3">/</span>
     <a
       href={resolve('/projects')}
-      class="inline-flex min-h-6 items-center text-body text-fg-2 hover:text-white"
+      class="inline-flex min-h-6 touch:min-h-11 items-center text-body text-fg-2 hover:text-white"
     >
       Projects
     </a>

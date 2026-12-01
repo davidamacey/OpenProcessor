@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from src.domain.display_names import endpoint_display_name
 from src.schemas.curation.config_common import ActiveConfigResponse, ActiveRef, AppliedRuntime
 from src.services.config_store import documents, get_config_store
 from src.services.config_store.activation_apply import AXIS_STORAGE
+from src.services.labeling.vlm_endpoints import ENV_ENDPOINT_NAME
 
 
 if TYPE_CHECKING:
@@ -38,6 +40,18 @@ def _env_default_ref(axis: Axis) -> ActiveRef:
     return ActiveRef(name=profile.name) if profile is not None else ActiveRef()
 
 
+def endpoint_ref(name: str | None, revision: int | None) -> ActiveRef:
+    """A VLM endpoint as an active ref, with the endpoint's own words for it (the built-in
+    endpoint is not spelt out from its id)."""
+    if name is None:
+        return ActiveRef()
+    return ActiveRef(
+        name=name,
+        revision=revision,
+        display_name=endpoint_display_name(name, built_in=name == ENV_ENDPOINT_NAME),
+    )
+
+
 def applied_runtime(report: RuntimeReport, snapshot: ConfigSnapshot) -> AppliedRuntime:
     """One worker's "what did I apply" row from its epoch report.
 
@@ -47,11 +61,15 @@ def applied_runtime(report: RuntimeReport, snapshot: ConfigSnapshot) -> AppliedR
     """
     current = report.config_epoch >= snapshot.config_revision
 
-    def ref(axis_ref: AxisRef, default: ActiveRef) -> ActiveRef:
+    def ref(axis_ref: AxisRef, default: ActiveRef, *, vlm: bool = False) -> ActiveRef:
         if not current:
             return ActiveRef()
         if isinstance(axis_ref, tuple):
-            return ActiveRef(name=axis_ref[0], revision=axis_ref[1])
+            return (
+                endpoint_ref(*axis_ref)
+                if vlm
+                else ActiveRef(name=axis_ref[0], revision=axis_ref[1])
+            )
         return default if axis_ref is None else ActiveRef()
 
     return AppliedRuntime(
@@ -60,7 +78,7 @@ def applied_runtime(report: RuntimeReport, snapshot: ConfigSnapshot) -> AppliedR
         applied_config_revision=report.config_epoch,
         profile=ref(snapshot.active_profile, _env_default_ref('detection_profile')),
         pack=ref(snapshot.active_pack, _env_default_ref('prompt_pack')),
-        vlm=ref(snapshot.active_vlm, ActiveRef()),
+        vlm=ref(snapshot.active_vlm, ActiveRef(), vlm=True),
         applied_at=report.applied_at.isoformat(),
         lagging=not current,
     )

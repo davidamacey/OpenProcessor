@@ -116,6 +116,23 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'Settings, Memories: set titles to "off".',
     ),
     OutboundSpec(
+        'hosted_search_translation',
+        'Search words translated by a hosted model',
+        'The words a search leaves after its chips, as text only, to {where}, when the search is in another language. '
+        'No picture; a name, place or date the search recognised is not sent.',
+        'library',
+        'search_translation',
+        'Settings, Search: set translation to "local" or "off".',
+    ),
+    OutboundSpec(
+        'hosted_questions',
+        'Typed questions put to a hosted model',
+        'A typed question, as text only with names and places replaced, to {where}. No picture.',
+        'library',
+        'questions',
+        'Settings, Search: set questions to "local" or "off".',
+    ),
+    OutboundSpec(
         'calendar_google',
         'Google Calendar',
         'A sign-in and a request for the entries of the calendars you switched on, to {where}.',
@@ -176,6 +193,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'deployment',
         'none: only when you start the download',
         'Settings, Places: do not start the download; the places stay as they are.',
+        ('src.utils.http_download',),
     ),
     OutboundSpec(
         'model_downloads',

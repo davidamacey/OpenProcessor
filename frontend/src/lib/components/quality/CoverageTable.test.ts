@@ -4,6 +4,7 @@ import CoverageTable from './CoverageTable.svelte';
 
 const row = (n: number) => ({
   class_name: `class_${n}`,
+  display_name: `Class ${n}`,
   validated: n,
   machine_only: 0,
   detector_only: 0,
@@ -17,5 +18,15 @@ describe('CoverageTable', () => {
     expect(el.querySelector('[data-testid="coverage-total"]')!.textContent).toMatch(
       /41\s+classes/,
     );
+  });
+
+  it('names a class by its served display name, not by the id it is stored by', () => {
+    const el = mountUi(CoverageTable, {
+      coverage: [
+        { ...row(1), class_name: 'dining_table', display_name: 'Dining table' },
+      ] as never,
+    });
+    expect(el.textContent).toContain('Dining table');
+    expect(el.textContent).not.toContain('dining_table');
   });
 });

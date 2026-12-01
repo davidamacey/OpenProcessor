@@ -49,7 +49,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="@container flex flex-col gap-4">
   <PageHeader
     title="New VLM endpoint"
     back={{ label: 'Models and VLM', href: projectHref('/settings/models') }}
@@ -68,7 +68,7 @@
     {:else if !creator.schema}
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section
           class="surface flex min-w-0 flex-col gap-4 p-4"
           aria-label="Endpoint fields"
@@ -114,7 +114,7 @@
         </section>
 
         <aside
-          class="order-first flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:order-none lg:self-start"
+          class="order-first flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:order-none @4xl:self-start"
         >
           <section class="surface flex flex-col gap-2 p-4 text-body" aria-label="Create">
             <div

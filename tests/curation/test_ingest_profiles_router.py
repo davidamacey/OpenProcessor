@@ -69,7 +69,7 @@ def test_full_lifecycle(client: TestClient) -> None:
 
     r = client.post(f'{PREFIX}/birds/activate', json={})
     assert r.status_code == 200, r.text
-    assert r.json()['active'] == {'name': 'birds', 'revision': 2}
+    assert r.json()['active'] == {'name': 'birds', 'revision': 2, 'display_name': 'Birds'}
     assert r.json()['axis'] == 'ingest_profile'
     assert client.get(PREFIX).json()['active']['name'] == 'birds'
 

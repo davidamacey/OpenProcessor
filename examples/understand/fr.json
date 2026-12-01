@@ -1,0 +1,53 @@
+{
+  "language": "fr",
+  "dateparser_language": "fr",
+  "english_name": "French",
+  "little_words": [
+    "a", "au", "aux", "de", "des", "du", "d", "l", "la", "le", "les", "un", "une", "en", "dans",
+    "sur", "avec", "depuis", "pendant", "mon", "ma", "mes", "notre", "nos", "photos", "photo",
+    "images", "image", "prises", "prise", "pris", "et", "pour", "pres", "autour", "que", "qui",
+    "quand", "etaient", "etait", "est", "sont", "je", "nous", "me", "toutes", "tous", "montre",
+    "trouve", "il", "y", "chez"
+  ],
+  "any_words": ["ou"],
+  "none_words": ["pas", "sans"],
+  "months": {
+    "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7,
+    "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12
+  },
+  "month_needs_cue": [],
+  "month_cue_words": ["en"],
+  "seasons": {
+    "hiver": "winter", "printemps": "spring", "ete": "summer", "automne": "autumn"
+  },
+  "dates": {
+    "yesterday": ["hier"],
+    "last": ["dernier", "derniere", "derniers", "dernieres", "passe", "passee"],
+    "this": ["ce", "cet", "cette", "ces"],
+    "ago": [],
+    "last_after": true,
+    "units": {
+      "jour": "day", "jours": "day", "semaine": "week", "semaines": "week", "weekend": "weekend",
+      "mois": "month", "an": "year", "ans": "year", "annee": "year", "annees": "year"
+    },
+    "numbers": {
+      "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
+      "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12
+    },
+    "relative_cues": [
+      "il y a", "hier", "aujourd", "demain", "dernier", "derniere", "derniers", "dernieres",
+      "prochain", "prochaine"
+    ],
+    "time_of_day": ["midi", "minuit", "matin", "apres midi", "apres-midi", "soir", "nuit"],
+    "time_suffixes": ["h"]
+  },
+  "camera_make_forms": {
+    "fuji": "fujifilm"
+  },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [
+    ["mon"], ["ma"], ["pris", "avec"], ["prise", "avec"], ["pris", "sur"], ["prise", "sur"]
+  ],
+  "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
+  "plural_suffixes": ["s", "x"]
+}

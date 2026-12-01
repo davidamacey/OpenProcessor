@@ -279,6 +279,19 @@ describe('create', () => {
     expect(checked!.textContent!.trim()).toBe('Photo library');
   });
 
+  it('puts focus on New project when the link-opened dialog closes', async () => {
+    // Arriving by the space switch's link, the opener was on the screen left behind, so focus
+    // would fall to the body; this page has no top bar to hand it back to.
+    pageState.page.url = new URL('http://x/projects?create=workspace');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    q('create-project-dialog')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    await vi.waitFor(() => expect(q('create-project-dialog')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(q('projects-create')));
+  });
+
   it('stays closed without the link, and a workspace link opens on a workspace', async () => {
     await render();
     expect(q('create-project-dialog')).toBeNull();

@@ -88,7 +88,7 @@ CLASS_SOURCE_ROLES: tuple[str, ...] = (
 
 _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
     (DEFAULT_PROPOSAL_CLASS_SOURCE, 'Unclassified proposal', 'proposal', 'Proposal'),
-    (VLM_CLASS_SOURCE, 'Labeled by the VLM', 'vlm', 'VLM'),
+    (VLM_CLASS_SOURCE, 'Labelled by the VLM', 'vlm', 'VLM'),
     (
         VLM_UNMATCHED_CLASS_SOURCE,
         'VLM answer not in the class registry',
@@ -107,7 +107,7 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
         'vlm_reclassified',
         'VLM rematch',
     ),
-    (HUMAN_CLASS_SOURCE, 'Labeled by a human', 'human', 'Human'),
+    (HUMAN_CLASS_SOURCE, 'Labelled by a human', 'human', 'Human'),
     (HUMAN_MOVE_CLASS_SOURCE, 'Moved to a cluster by a human', 'human', 'Human move'),
     (CLASS_MERGE_CLASS_SOURCE, 'Relabeled by a class merge', 'merge', 'Merge'),
     (LABEL_IMPORT_CLASS_SOURCE, 'Imported label', 'label_import', 'Imported'),
@@ -131,7 +131,7 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
     ),
     (
         PROPAGATED_CLASS_SOURCE,
-        'Carried over from a VLM-labeled sample of its cluster',
+        'Carried over from a VLM-labelled sample of its cluster',
         'propagated',
         'Propagated',
     ),

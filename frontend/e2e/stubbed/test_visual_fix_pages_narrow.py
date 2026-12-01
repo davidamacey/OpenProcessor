@@ -45,7 +45,7 @@ CLUSTERS = cluster_list(cluster_card(CLUSTER_UID, size=616, dominant_class_name=
 
 CLASS_SOURCES = {
     'class_sources': [
-        {'id': 'vlm', 'label': 'Labeled by the VLM', 'role': 'vlm'},
+        {'id': 'vlm', 'label': 'Labelled by the VLM', 'role': 'vlm'},
     ]
 }
 

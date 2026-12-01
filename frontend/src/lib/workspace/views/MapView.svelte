@@ -107,7 +107,7 @@
       {#if withoutLocation > 0}
         <button
           type="button"
-          class="inline-flex min-h-6 items-center underline decoration-dotted underline-offset-2 hover:text-white"
+          class="inline-flex min-h-6 touch:min-h-11 items-center underline decoration-dotted underline-offset-2 hover:text-white"
           data-testid="map-without-location"
           onclick={() => ctl.showWithoutLocation()}
         >

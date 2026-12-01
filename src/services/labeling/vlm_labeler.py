@@ -51,11 +51,14 @@ from src.services.labeling.vlm_labeler_assist import AssistOps
 from src.services.labeling.vlm_labeler_combined import CombinedOps
 from src.services.labeling.vlm_labeler_lookup import LookUpOps
 from src.services.labeling.vlm_labeler_text import TextOps
+from src.services.labeling.vlm_labeler_translate import TranslateOps
 from src.services.labeling.vlm_labeler_verify import VerifyOps
 from src.services.labeling.vlm_labeler_visibility import VisibilityOps
 
 
-class VlmLabeler(AssistOps, VerifyOps, VisibilityOps, CombinedOps, TextOps, LookUpOps):
+class VlmLabeler(
+    AssistOps, VerifyOps, VisibilityOps, CombinedOps, TextOps, LookUpOps, TranslateOps
+):
     """Async client for an OpenAI-compatible vision-chat VLM endpoint."""
 
 

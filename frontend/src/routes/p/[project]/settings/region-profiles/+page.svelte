@@ -122,7 +122,7 @@
           {#snippet cell(p, col)}
             {#if col.id === 'name'}
               <a
-                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                 href={resolve(
                   projectHref(`/settings/region-profiles/${encodeURIComponent(p.name)}`),
                 )}

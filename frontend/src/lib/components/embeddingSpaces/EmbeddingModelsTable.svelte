@@ -42,7 +42,7 @@
       {:else if col.id === 'modalities'}
         <span class="text-meta">{m.modalities.join(', ')}</span>
       {:else if col.id === 'native'}
-        <span class="text-meta">{m.native_dim}</span>
+        <span class="text-meta">{m.native_dim_label}</span>
       {:else if col.id === 'smaller'}
         <span class="block min-w-24 text-meta tabular-nums">{m.smaller_sizes_label}</span>
       {:else if col.id === 'licence'}

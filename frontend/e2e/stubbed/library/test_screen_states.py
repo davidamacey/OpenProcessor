@@ -39,29 +39,24 @@ def _report_at(stub, page, app_url, viewport):
     page.get_by_test_id('data-table').wait_for(timeout=ACTION_TIMEOUT_MS)
 
 
-def test_the_camera_table_scrolls_inside_its_card_with_a_fade_and_sortable_headers(
+def test_the_camera_table_stacks_in_a_narrow_pane_with_nothing_clipped_or_scrolling(
     stub, page, app_url
 ):
     _report_at(stub, page, app_url, NARROW)
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     table = page.get_by_test_id('data-table')
-    assert table.evaluate('(el) => el.scrollWidth > el.clientWidth')
-    expect(page.get_by_test_id('data-table-fade')).to_be_visible()
-    buttons = table.locator('thead th button')
-    assert buttons.count() >= 6
-    heights = buttons.evaluate_all('(els) => els.map((e) => e.getBoundingClientRect().height)')
-    assert min(heights) >= 24, heights
-    for i in range(buttons.count()):
-        assert buttons.nth(i).locator('svg').count() == 1
-    table.evaluate('(el) => { el.scrollLeft = el.scrollWidth; }')
+    assert not table.evaluate('(el) => el.scrollWidth > el.clientWidth')
     expect(page.get_by_test_id('data-table-fade')).to_have_count(0)
+    row = table.locator('tbody tr').first
+    assert row.evaluate('el => getComputedStyle(el).display') == 'block'
+    labels = row.locator('td').evaluate_all('els => els.map(e => e.dataset.label)')
+    assert labels[:3] == ['Camera', 'Serial ending', 'Photos']
 
 
-@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
 def test_a_long_camera_name_is_one_line_cut_by_the_cell_with_the_whole_name_as_the_tooltip(
-    stub, page, app_url, viewport
+    stub, page, app_url
 ):
-    _report_at(stub, page, app_url, viewport)
+    _report_at(stub, page, app_url, DESKTOP)
     full = f'Canon {LONG_MODEL}'
     cell = page.get_by_test_id('data-table').locator('tbody td:first-child').first
     assert cell.get_attribute('title') == full
@@ -161,3 +156,13 @@ def test_a_capped_list_total_reads_10000_plus_in_every_photo_list_header(
     header = page.locator('header').filter(has=page.get_by_role('heading', level=1)).first
     expect(header).to_contain_text('10,000+ photos', timeout=ACTION_TIMEOUT_MS)
     expect(header).not_to_contain_text('or more')
+
+
+def test_a_long_camera_name_wraps_whole_in_the_stacked_table_on_a_phone(stub, page, app_url):
+    _report_at(stub, page, app_url, NARROW)
+    full = f'Canon {LONG_MODEL}'
+    cell = page.get_by_test_id('data-table').locator('tbody td:first-child').first
+    assert cell.get_attribute('title') == full
+    assert cell.inner_text() == full
+    assert cell.evaluate('(e) => getComputedStyle(e).textOverflow') != 'ellipsis'
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0

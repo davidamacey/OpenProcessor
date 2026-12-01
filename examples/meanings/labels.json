@@ -1,0 +1,265 @@
+{
+  "meanings": {
+    "hiking": {
+      "es": "Senderismo",
+      "fr": "Randonnée",
+      "de": "Wandern",
+      "pt": "Caminhada",
+      "zh": "徒步"
+    },
+    "beach_day": {
+      "es": "Día de playa",
+      "fr": "Journée à la plage",
+      "de": "Strandtag",
+      "pt": "Dia de praia",
+      "zh": "海滩日"
+    },
+    "winter_sport": {
+      "es": "Deportes de invierno",
+      "fr": "Sports d'hiver",
+      "de": "Wintersport",
+      "pt": "Desportos de inverno",
+      "zh": "冬季运动"
+    },
+    "dinner": {
+      "es": "Cena",
+      "fr": "Dîner",
+      "de": "Abendessen",
+      "pt": "Jantar",
+      "zh": "晚餐"
+    },
+    "concert": {
+      "es": "Concierto",
+      "fr": "Concert",
+      "de": "Konzert",
+      "pt": "Concerto",
+      "zh": "音乐会"
+    },
+    "birthday": {
+      "es": "Cumpleaños",
+      "fr": "Anniversaire",
+      "de": "Geburtstag",
+      "pt": "Aniversário",
+      "zh": "生日"
+    },
+    "wedding": {
+      "es": "Boda",
+      "fr": "Mariage",
+      "de": "Hochzeit",
+      "pt": "Casamento",
+      "zh": "婚礼"
+    },
+    "graduation": {
+      "es": "Graduación",
+      "fr": "Remise de diplôme",
+      "de": "Abschlussfeier",
+      "pt": "Formatura",
+      "zh": "毕业典礼"
+    },
+    "christmas": {
+      "es": "Navidad",
+      "fr": "Noël",
+      "de": "Weihnachten",
+      "pt": "Natal",
+      "zh": "圣诞节"
+    },
+    "fireworks": {
+      "es": "Fuegos artificiales",
+      "fr": "Feux d'artifice",
+      "de": "Feuerwerk",
+      "pt": "Fogos de artifício",
+      "zh": "烟花"
+    },
+    "festival": {
+      "es": "Festival",
+      "fr": "Festival",
+      "de": "Festival",
+      "pt": "Festival",
+      "zh": "节日"
+    },
+    "picnic": {
+      "es": "Picnic",
+      "fr": "Pique-nique",
+      "de": "Picknick",
+      "pt": "Piquenique",
+      "zh": "野餐"
+    },
+    "camping": {
+      "es": "Acampada",
+      "fr": "Camping",
+      "de": "Camping",
+      "pt": "Acampamento",
+      "zh": "露营"
+    },
+    "cycling": {
+      "es": "Ciclismo",
+      "fr": "Cyclisme",
+      "de": "Radfahren",
+      "pt": "Ciclismo",
+      "zh": "骑行"
+    },
+    "swimming": {
+      "es": "Natación",
+      "fr": "Natation",
+      "de": "Schwimmen",
+      "pt": "Natação",
+      "zh": "游泳"
+    },
+    "party": {
+      "es": "Fiesta",
+      "fr": "Fête",
+      "de": "Party",
+      "pt": "Festa",
+      "zh": "派对"
+    },
+    "sports_match": {
+      "es": "Partido",
+      "fr": "Match",
+      "de": "Spiel",
+      "pt": "Jogo",
+      "zh": "比赛"
+    },
+    "sightseeing": {
+      "es": "Turismo",
+      "fr": "Visite touristique",
+      "de": "Sehenswürdigkeiten",
+      "pt": "Passeio turístico",
+      "zh": "观光"
+    },
+    "snow": {
+      "es": "Nieve",
+      "fr": "Neige",
+      "de": "Schnee",
+      "pt": "Neve",
+      "zh": "雪"
+    },
+    "sunset": {
+      "es": "Atardeceres",
+      "fr": "Couchers de soleil",
+      "de": "Sonnenuntergänge",
+      "pt": "Pores do sol",
+      "zh": "日落"
+    },
+    "food": {
+      "es": "Comida",
+      "fr": "Nourriture",
+      "de": "Essen",
+      "pt": "Comida",
+      "zh": "美食"
+    },
+    "mountains": {
+      "es": "Montañas",
+      "fr": "Montagnes",
+      "de": "Berge",
+      "pt": "Montanhas",
+      "zh": "山"
+    },
+    "forest": {
+      "es": "Bosques",
+      "fr": "Forêts",
+      "de": "Wälder",
+      "pt": "Florestas",
+      "zh": "森林"
+    },
+    "water": {
+      "es": "Agua",
+      "fr": "Eau",
+      "de": "Wasser",
+      "pt": "Água",
+      "zh": "水"
+    },
+    "screenshot": {
+      "es": "Capturas de pantalla",
+      "fr": "Captures d'écran",
+      "de": "Bildschirmfotos",
+      "pt": "Capturas de ecrã",
+      "zh": "截图"
+    },
+    "receipt": {
+      "es": "Recibos",
+      "fr": "Reçus",
+      "de": "Belege",
+      "pt": "Recibos",
+      "zh": "收据"
+    },
+    "document": {
+      "es": "Documentos",
+      "fr": "Documents",
+      "de": "Dokumente",
+      "pt": "Documentos",
+      "zh": "文件"
+    },
+    "whiteboard": {
+      "es": "Pizarras",
+      "fr": "Tableaux blancs",
+      "de": "Whiteboards",
+      "pt": "Quadros brancos",
+      "zh": "白板"
+    },
+    "slide": {
+      "es": "Diapositivas",
+      "fr": "Diapositives",
+      "de": "Folien",
+      "pt": "Diapositivos",
+      "zh": "幻灯片"
+    },
+    "city": {
+      "es": "Ciudad",
+      "fr": "Ville",
+      "de": "Stadt",
+      "pt": "Cidade",
+      "zh": "城市"
+    },
+    "nature": {
+      "es": "Naturaleza",
+      "fr": "Nature",
+      "de": "Natur",
+      "pt": "Natureza",
+      "zh": "自然"
+    },
+    "indoor": {
+      "es": "Interior",
+      "fr": "Intérieur",
+      "de": "Drinnen",
+      "pt": "Interior",
+      "zh": "室内"
+    },
+    "pets": {
+      "es": "Mascotas",
+      "fr": "Animaux de compagnie",
+      "de": "Haustiere",
+      "pt": "Animais de estimação",
+      "zh": "宠物"
+    }
+  },
+  "group_labels": {
+    "theme": {
+      "es": "Temas",
+      "fr": "Thèmes",
+      "de": "Themen",
+      "pt": "Temas",
+      "zh": "主题"
+    },
+    "event_kind": {
+      "es": "Actividades y eventos",
+      "fr": "Activités et événements",
+      "de": "Aktivitäten und Veranstaltungen",
+      "pt": "Atividades e eventos",
+      "zh": "活动和事件"
+    },
+    "utility": {
+      "es": "Documentos y capturas",
+      "fr": "Documents et captures",
+      "de": "Dokumente und Bildschirmfotos",
+      "pt": "Documentos e capturas",
+      "zh": "文档和截图"
+    },
+    "setting": {
+      "es": "Lugares y entornos",
+      "fr": "Lieux et cadres",
+      "de": "Orte und Umgebungen",
+      "pt": "Locais e ambientes",
+      "zh": "地点和环境"
+    }
+  }
+}

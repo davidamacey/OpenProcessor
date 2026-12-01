@@ -70,7 +70,7 @@ serde = "=1.0.229"
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
 # other crates' wire models read); `op_config/tests/workspace_features.rs` guards both.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
-sha2 = "=0.11.2"
+sha2 = "=0.11.3"
 tempfile = "=3.27.0"
 testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }
 thiserror = "=2.0.21"

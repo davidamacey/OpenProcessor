@@ -11,7 +11,7 @@
 
   type ClassRow = NonNullable<IngestPolicyEditor['preview']>['by_class'][number];
   const columns: Column<ClassRow>[] = [
-    { id: 'class', label: 'Class', value: (c) => c.name },
+    { id: 'class', label: 'Class', value: (c) => c.display_name },
     {
       id: 'embed',
       label: 'Would embed',
@@ -80,7 +80,7 @@
         >
           {#snippet cell(row, col)}
             {#if col.id === 'class'}
-              <span class="text-fg-1">{row.name}</span>
+              <span class="text-fg-1">{row.display_name}</span>
             {:else if col.id === 'embed'}
               {row.would_embed.toLocaleString()}
             {:else}

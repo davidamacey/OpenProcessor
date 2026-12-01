@@ -512,7 +512,8 @@ export interface CullingCounts {
   pick: number;
   reject: number;
   none: number;
-  capped: boolean;
+  pick_capped: boolean;
+  reject_capped: boolean;
 }
 
 export interface CullingProfile {
@@ -1387,6 +1388,9 @@ export interface LibrarySettings {
   memories_enabled: boolean;
   vlm_titles: string;
   questions: string;
+  search_languages: string[];
+  search_language_options: string[];
+  search_translation: string;
   lookup_available: boolean;
   calendar_store_descriptions: boolean;
   hide_low_quality: boolean;
@@ -1414,6 +1418,8 @@ export interface LibrarySettingsPatch {
   memories_enabled: boolean | null;
   vlm_titles: string | null;
   questions: string | null;
+  search_languages: string[] | null;
+  search_translation: string | null;
   calendar_store_descriptions: boolean | null;
   hide_low_quality: boolean | null;
   body_link: boolean | null;

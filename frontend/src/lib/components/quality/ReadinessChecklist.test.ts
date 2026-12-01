@@ -40,14 +40,15 @@ describe('ReadinessChecklist', () => {
     const el = render([
       check({
         classes: [
-          { class_name: 'bottle', count: 0 },
-          { class_name: 'book', count: 1131 },
+          { class_name: 'wine_glass', display_name: 'Wine glass', count: 0 },
+          { class_name: 'book', display_name: 'Book', count: 1131 },
         ],
       }),
     ]);
     expect(el.textContent).toContain('Test set');
     expect(el.textContent).toContain('2 classes have under 5 test examples.');
-    expect(el.textContent).toContain('bottle 0 · book 1,131');
+    expect(el.textContent).toContain('Wine glass 0 · Book 1,131');
+    expect(el.textContent).not.toContain('wine_glass');
   });
 
   it('opens the served section and query, with no link when none is served', () => {

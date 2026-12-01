@@ -54,7 +54,7 @@ def build() -> list[Any]:
             birth,
             press('person-birth', '[data-testid=birth-remove]'),
         ),
-        State('dialog-refused', person(), birth, refused),
+        State('dialog-refused', person(), birth, refused, refusals=(422,)),
     )
 
     def ranking(state: str) -> Callable[[Any], None]:

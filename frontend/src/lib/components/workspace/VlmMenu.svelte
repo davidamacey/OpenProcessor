@@ -81,7 +81,7 @@
       {/if}
       <span class="grow"></span>
       <a
-        class="inline-flex min-h-6 items-center text-meta text-fg-2 underline"
+        class="inline-flex min-h-6 touch:min-h-11 items-center text-meta text-fg-2 underline"
         data-testid="vlm-menu-models"
         href={resolve(projectHref('/settings/models'))}
       >

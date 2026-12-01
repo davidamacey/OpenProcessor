@@ -65,6 +65,7 @@ RenderEncoder = Literal['hardware', 'cpu']
 Transition = Literal['cut', 'dissolve']
 VlmTitles = Literal['off', 'hosted_text_only']
 QuestionsSetting = Literal['off', 'local', 'hosted_text_only']
+SearchTranslation = QuestionsSetting
 MeaningKind = Literal['theme', 'event_kind', 'utility', 'setting']
 MeaningsState = Literal['on', 'off']
 RebuildScope = Literal['incremental', 'full']
@@ -231,6 +232,9 @@ class LibrarySettings(LibraryResponse):
         memories_enabled=True,
         vlm_titles='off',
         questions='off',
+        search_languages=['es', 'fr', 'de', 'pt', 'zh'],
+        search_language_options=['de', 'es', 'fr', 'pt', 'zh'],
+        search_translation='local',
         lookup_available=False,
         calendar_store_descriptions=False,
         hide_low_quality=False,
@@ -267,6 +271,22 @@ class LibrarySettings(LibraryResponse):
         description='Whether a typed question may be put to the model: `off`; `local` (a model on this '
         'host only); `hosted_text_only` (text only, with names and places replaced, to the active model '
         'wherever it is). Words the parser did not recognise are sent as typed.',
+    )
+    search_languages: list[str] = Field(
+        default_factory=list,
+        description='The languages search understands besides English: codes of `search_language_options`.',
+    )
+    search_language_options: list[str] = Field(
+        default_factory=list,
+        description='The language codes with a words file other than English; read only.',
+    )
+    search_translation: SearchTranslation = Field(
+        default='local',
+        description='What may translate the words a search leaves after its chips: `off`; `local`: the '
+        'words are translated by the model on this computer; a name, place or date the search '
+        'recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as '
+        'text; a name, place or date the search recognised is not sent; words it did not recognise are '
+        'sent as typed.',
     )
     lookup_available: bool = Field(
         default=False,
@@ -333,6 +353,12 @@ class LibrarySettingsPatch(LibraryWire):
     memories_enabled: bool | None = None
     vlm_titles: VlmTitles | None = None
     questions: QuestionsSetting | None = None
+    search_languages: list[str] | None = Field(
+        default=None,
+        max_length=16,
+        description='Codes of `search_language_options`; an empty list turns every other language off.',
+    )
+    search_translation: SearchTranslation | None = None
     calendar_store_descriptions: bool | None = None
     hide_low_quality: bool | None = None
     body_link: bool | None = None

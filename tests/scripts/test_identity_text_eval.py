@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -63,6 +64,9 @@ class FakeApi(ev.HttpApi):
         wrong: dict[str, set[str]],
         policy_status: int = 200,
         kind: str = 'workspace',
+        boxes_read: int | None = None,
+        batch_limit: int = 74,
+        accept_answer: dict[str, Any] | None = None,
     ) -> None:
         self.kind = kind
         self.truth = truth
@@ -80,6 +84,11 @@ class FakeApi(ev.HttpApi):
         self.imported = False
         self.posted: dict[str, Any] = {}
         self.rereads: list[dict[str, Any]] = []
+        self.boxes_read = len(truth) if boxes_read is None else boxes_read
+        self.batch_limit = batch_limit
+        self.accept_answer = accept_answer or {'updated': 0, 'conflicts': [], 'invalid': []}
+        self.accepts: list[dict[str, Any]] = []
+        self.extra_boxes = False  # a region-stage box beside the import's box, same rectangle
 
     def get(self, path: str, **params: Any) -> Any:
         self.calls.append(('GET', path))
@@ -98,9 +107,39 @@ class FakeApi(ev.HttpApi):
             return {'models': self.models}
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
+        served = self._lists(path)
+        if served is not None:
+            return served
+        raise AssertionError(f'unexpected route GET {path}')
+
+    def _lists(self, path: str) -> dict[str, Any] | None:
+        if path == '/regions/vocabulary':
+            return {'limits': {'max_boxes_per_write': self.batch_limit}}
+        if path == '/region_text/runs':
+            # newest first: a vote run is newer than the re-read run and must not be taken for it
+            return {
+                'runs': [
+                    {'run_id': 'r2', 'trigger': 'vote', 'job_id': 'j-vote', 'counts': {}},
+                    {
+                        'run_id': 'r1',
+                        'trigger': 'reread',
+                        'job_id': 'j-read',
+                        'counts': {'boxes_read': self.boxes_read},
+                    },
+                ],
+                'next_cursor': None,
+            }
         if path == '/crops':
             return {'crops': [self._crop(t) for t in self.truth], 'next_cursor': None}
-        raise AssertionError(f'unexpected route GET {path}')
+        if path == '/images':
+            return {
+                'items': [
+                    {'image_id': f'i-{t.id}', 'file_name': posixpath.basename(t.file_name)}
+                    for t in self.truth
+                ],
+                'next_cursor': None,
+            }
+        return None
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.calls.append(('POST', path))
@@ -127,6 +166,9 @@ class FakeApi(ev.HttpApi):
             self.posted['import'] = body
             self.imported = True
             return {'job_id': 'j-import', 'reused': False}
+        if path == '/regions/batch_box_state':
+            self.accepts.append(body)
+            return self.accept_answer
         if path == '/region_text/reread':
             self.rereads.append(body)
             return {'kind': 'region_text_reread', 'kind_label': 'Reread', 'id': 'j-read'}
@@ -154,7 +196,15 @@ class FakeApi(ev.HttpApi):
         box = [round(v, 4) for v in t.box]
         return {
             'crop_id': f'c-{t.id}',
-            'region_boxes': [{'box_id': 'b1', 'bbox_norm': box, 'text': text}],
+            'image_id': f'i-{t.id}',
+            'region_boxes': [
+                *(
+                    [{'box_id': 'b0', 'bbox_norm': box, 'detector': 'detector_x', 'text': 'REGION'}]
+                    if self.extra_boxes
+                    else []
+                ),
+                {'box_id': 'b1', 'bbox_norm': box, 'detector': ev.IMPORT_DETECTOR, 'text': text},
+            ],
         }
 
 
@@ -206,10 +256,49 @@ def test_class_name_comes_from_the_profile_file(tmp_path: Path) -> None:
 
 def test_match_is_unique_and_tolerant(data: Path) -> None:
     truth = ev.load_truth(data)
-    crop = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.1005, 0.1, 0.4, 0.4]}]}
-    assert ev.match_crops([crop], truth) == {'us/p0': ('c', 'b')}
-    far = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.5, 0.5, 0.9, 0.9]}]}
-    assert ev.match_crops([far], truth) == {}
+    names = {'i': 'p0.jpg'}
+    crop = {
+        'crop_id': 'c',
+        'image_id': 'i',
+        'region_boxes': [
+            {'box_id': 'b', 'detector': 'import', 'bbox_norm': [0.1005, 0.1, 0.4, 0.4]}
+        ],
+    }
+    assert ev.match_crops([crop], truth, names) == {'us/p0': ('c', 'b')}
+    far = {
+        **crop,
+        'region_boxes': [{'box_id': 'b', 'detector': 'import', 'bbox_norm': [0.5, 0.5, 0.9, 0.9]}],
+    }
+    assert ev.match_crops([far], truth, names) == {}
+
+
+def _truth(row_id: str, file_name: str, box: tuple[float, float, float, float]) -> ev.Truth:
+    return ev.Truth(row_id, 'us', 'AB12CD', box, f'us/{file_name}', 200, 100, (20, 10, 60, 30))
+
+
+def test_a_box_matches_only_the_truth_of_its_own_picture() -> None:
+    # two frames of one plate: nearly the same box, so a box-only match hits both rows
+    truth = [
+        _truth('us/a', 'a.jpg', (0.1, 0.1, 0.4, 0.4)),
+        _truth('us/b', 'b.jpg', (0.1002, 0.1, 0.4, 0.4)),
+    ]
+    names = {'i-a': 'a.jpg', 'i-b': 'b.jpg'}
+    crops = [
+        {
+            'crop_id': f'c-{k}',
+            'image_id': f'i-{k}',
+            'region_boxes': [
+                {'box_id': 'b1', 'detector': 'import', 'bbox_norm': [0.1, 0.1, 0.4, 0.4]}
+            ],
+        }
+        for k in 'ab'
+    ]
+    assert ev.match_crops(crops, truth, names) == {
+        'us/a': ('c-a', 'b1'),
+        'us/b': ('c-b', 'b1'),
+    }
+    # a picture the image list does not name matches nothing
+    assert ev.match_crops(crops, truth, {'i-a': 'a.jpg'}) == {'us/a': ('c-a', 'b1')}
 
 
 def test_exact_rows_use_score_wilson(data: Path) -> None:
@@ -426,3 +515,86 @@ def test_the_shared_client_puts_a_json_body_under_the_projects_prefix() -> None:
         '/curation/projects/proj/identity_text/policy',
     )
     assert json.loads(request.content) == {'mode': 'raw', 'expected_revision': 0}
+
+
+def test_the_import_is_a_suggestion_and_the_matched_boxes_are_accepted_before_the_reread(
+    tmp_path: Path, data: Path
+) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert api.posted['import']['options']['label_trust'] == 'suggestion'
+    (accept,) = api.accepts
+    assert accept['state'] == 'accepted'
+    assert sorted(t['crop_id'] for t in accept['targets']) == sorted(
+        f'c-{t.id}' for t in ev.load_truth(data)
+    )
+    assert {t['box_id'] for t in accept['targets']} == {'b1'}
+    posts = [c for c in api.calls if c[0] == 'POST']
+    assert posts.index(('POST', '/regions/batch_box_state')) < posts.index(
+        ('POST', '/region_text/reread')
+    )
+
+
+def test_the_accept_goes_once_for_the_first_reader_in_chunks_of_the_served_limit(
+    tmp_path: Path, data: Path
+) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={}, batch_limit=3)
+    args = _args(tmp_path, data, _profile(tmp_path / 'p.json', offers_line_reader=True))
+    ev.run(args, api)
+    assert [len(a['targets']) for a in api.accepts] == [3, 1]
+    assert api.calls.count(('GET', '/regions/vocabulary')) == 1
+    assert len(api.rereads) == 2
+
+
+@pytest.mark.parametrize('key', ['conflicts', 'invalid'])
+def test_an_accept_that_names_a_conflict_or_an_invalid_box_is_a_route_refusal(
+    tmp_path: Path, data: Path, key: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answer: dict[str, Any] = {'updated': 0, 'conflicts': [], 'invalid': []}
+    answer[key] = [{'crop_id': 'c'}]
+    api = FakeApi(ev.load_truth(data), wrong={}, accept_answer=answer)
+    with pytest.raises(ev.RouteRefusedError, match=key):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert api.rereads == []
+
+
+def test_a_reread_run_that_read_no_box_stops_with_the_job_code(
+    tmp_path: Path, data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    truth = ev.load_truth(data)
+    api = FakeApi(truth, wrong={}, boxes_read=0)
+    monkeypatch.setattr(ev, 'HttpApi', lambda *_a: api)
+    code = ev.main(
+        [
+            '--profile',
+            str(_profile(tmp_path / 'p.json')),
+            '--work',
+            str(tmp_path / 'work'),
+            '--data',
+            str(data),
+        ]
+    )
+    assert code == ev.EXIT_JOB
+    assert 'read 0 of 4' in capsys.readouterr().err
+
+
+def test_a_run_that_read_fewer_boxes_than_matched_is_refused(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={}, boxes_read=3)
+    with pytest.raises(ev.ReadRefusedError, match='3 of 4'):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+
+
+def test_the_run_is_found_by_the_jobs_id_not_by_being_newest(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    assert ev.run_of_job(api, 'j-read')['counts'] == {'boxes_read': 4}
+    with pytest.raises(ev.ReadRefusedError, match='no re-read run'):
+        ev.run_of_job(api, 'j-vote')  # a vote run is not a re-read run
+
+
+def test_a_region_stage_box_never_stands_in_for_a_truth_box(tmp_path: Path, data: Path) -> None:
+    truth = ev.load_truth(data)
+    api = FakeApi(truth, wrong={})
+    api.extra_boxes = True
+    report = ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert report['readers'][ev.TODAYS]['exact'][ev.ALL]['k'] == 4  # never the 'REGION' text
+    assert {t['box_id'] for a in api.accepts for t in a['targets']} == {'b1'}

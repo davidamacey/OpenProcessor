@@ -61,7 +61,7 @@
       label: 'Where',
       value: (e) => label(list.labels.locality, e.locality),
     },
-    { id: 'model', label: 'Model', value: (e) => e.model, full: (e) => e.model },
+    { id: 'model', label: 'Model', value: (e) => e.model_label, full: (e) => e.model },
     { id: 'connection', label: 'Connection' },
     {
       id: 'tested',
@@ -93,7 +93,7 @@
       {#snippet cell(e, col)}
         {#if col.id === 'name'}
           <a
-            class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+            class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
             data-testid="vlm-endpoint-row"
             data-name={e.name}
             href={resolve(
@@ -130,7 +130,7 @@
             </span>
           {/if}
         {:else if col.id === 'model'}
-          <span class="text-meta" title={e.model}>{e.model}</span>
+          <span class="text-meta" title={e.model}>{e.model_label}</span>
         {:else if col.id === 'connection'}
           <code class="block max-w-64 break-all text-meta text-fg-2">{e.base_url}</code>
           {#if e.api_key_ref}

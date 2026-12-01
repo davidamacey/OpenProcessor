@@ -1,0 +1,59 @@
+{
+  "language": "de",
+  "dateparser_language": "de",
+  "english_name": "German",
+  "little_words": [
+    "in", "im", "am", "an", "auf", "bei", "von", "vom", "mit", "aus", "der", "die", "das", "den",
+    "dem", "des", "ein", "eine", "einen", "einem", "einer", "mein", "meine", "meinen", "unser",
+    "unsere", "unseren", "fotos", "foto", "bilder", "bild", "aufgenommen", "und", "fur", "nahe",
+    "um", "dass", "wo", "wann", "waren", "war", "ist", "sind", "zeig", "zeige", "finde", "alle",
+    "ich", "wir", "mir", "uns", "zu", "zum", "zur"
+  ],
+  "any_words": ["oder"],
+  "none_words": ["nicht", "ohne", "kein"],
+  "months": {
+    "januar": 1, "februar": 2, "marz": 3, "april": 4, "mai": 5, "juni": 6, "juli": 7,
+    "august": 8, "september": 9, "oktober": 10, "november": 11, "dezember": 12
+  },
+  "month_needs_cue": ["august"],
+  "month_cue_words": ["im", "seit"],
+  "seasons": {
+    "winter": "winter", "fruhling": "spring", "sommer": "summer", "herbst": "autumn"
+  },
+  "dates": {
+    "yesterday": ["gestern"],
+    "last": [
+      "letzten", "letzte", "letztes", "letzter", "vergangenen", "vergangene", "vergangenes",
+      "vergangener"
+    ],
+    "this": ["diesen", "diese", "dieses", "dieser", "diesem"],
+    "ago": ["her"],
+    "last_after": false,
+    "units": {
+      "tag": "day", "tage": "day", "woche": "week", "wochen": "week", "wochenende": "weekend",
+      "monat": "month", "monate": "month", "jahr": "year", "jahre": "year"
+    },
+    "numbers": {
+      "ein": 1, "eine": 1, "einen": 1, "eins": 1, "zwei": 2, "drei": 3, "vier": 4, "funf": 5,
+      "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwolf": 12
+    },
+    "relative_cues": [
+      "vor", "gestern", "heute", "morgen", "letzte", "letzten", "letztes", "letzter", "vergangene",
+      "vergangenen", "nachste", "nachsten"
+    ],
+    "time_of_day": [
+      "mittag", "mitternacht", "morgens", "vormittag", "nachmittag", "abend", "abends", "nacht",
+      "nachts"
+    ],
+    "time_suffixes": ["uhr", "h"]
+  },
+  "camera_make_forms": {
+    "fuji": "fujifilm"
+  },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [
+    ["mein"], ["meine"], ["aufgenommen", "mit"], ["gemacht", "mit"], ["fotografiert", "mit"]
+  ],
+  "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
+  "plural_suffixes": ["en", "n", "e"]
+}

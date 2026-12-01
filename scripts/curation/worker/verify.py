@@ -11,7 +11,6 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from scripts.curation.worker.cascade import _source_to_crop
 from scripts.curation.worker.state import region_profile
 from src.config.region_rejection import (
     REJECT_REASON_NO_VERDICT,
@@ -28,7 +27,10 @@ from src.domain.region_boxes import (
     new_box_placeholder,
 )
 from src.services.curation.vlm_rows import assist_answer_row, combined_opinion
-from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
+from src.services.detection.cascade_detect.sanity import (
+    is_plausible_region_bbox,
+    source_norm_to_crop_norm,
+)
 from src.utils.timeutil import now_iso
 
 
@@ -226,7 +228,7 @@ def task_box_from_stored(
     single-scalar fields.
     """
     return TaskBoxInput(
-        bbox_in_crop=_source_to_crop(box.bbox_norm, item_bbox_norm),
+        bbox_in_crop=source_norm_to_crop_norm(box.bbox_norm, item_bbox_norm),
         bbox_in_source=box.bbox_norm,
         score=box.score or 0.0,
         detector=box.detector or 'human',

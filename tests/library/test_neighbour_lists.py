@@ -59,7 +59,7 @@ def test_the_reach_is_one_by_default_and_bounded() -> None:
 
 
 def _ranked(monkeypatch: pytest.MonkeyPatch, keys: list[int], *, bounded: bool = False) -> None:
-    async def prepared(_terms: Any, _encoder: Any) -> Any:
+    async def prepared(*_a: Any) -> Any:
         return search._Prepared('beach', cast('Any', object()), None, None)
 
     async def ranked_in(*_a: Any, **_k: Any) -> Any:

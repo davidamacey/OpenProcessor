@@ -21,7 +21,6 @@ from scripts.curation.worker.region_text_stage import (
     apply_region_text,
     apply_text_hint_fallback,
     resolve_rejected_box_text,
-    text_region_box,
 )
 from scripts.curation.worker.verify import (
     _combined_class_update,
@@ -36,15 +35,16 @@ from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
 from src.domain.ingest_class_sources import classifier_class_sources
 from src.domain.region_boxes import derive_status, has_human_text, new_box_placeholder
+from src.services.detection.region_text_read import text_region_box
 from src.services.labeling.region_overlay import VlmBoxVerdict
 
 
 if TYPE_CHECKING:
-    from scripts.curation.worker.region_cuts import ItemCuts
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.assist.slot_write import RunMeta
+    from src.services.curation.item_cuts import ItemCuts
     from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
     from src.services.detection.region_text_rules import RegionTextRules
     from src.services.labeling.vlm_models import VlmCombinedReply

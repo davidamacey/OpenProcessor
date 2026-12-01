@@ -55,7 +55,7 @@
   const WIDTH: Record<string, string> = {
     space: 'min-w-20',
     encoder: 'min-w-20',
-    size: 'min-w-12',
+    size: 'block whitespace-normal',
     role: 'min-w-20',
     status: 'min-w-16',
     ready: 'min-w-24',
@@ -94,7 +94,7 @@
           <CopyId what="Encoder id" value="{s.model_key} v{s.model_version}" />
         </span>
       {:else if col.id === 'size'}
-        <span class="text-meta {WIDTH.size}">{s.dim}</span>
+        <span class="text-meta {WIDTH.size}">{s.dim_label}</span>
       {:else if col.id === 'role'}
         <span class="block text-meta {WIDTH.role}" data-testid="space-role">
           {s.role_label}
@@ -108,7 +108,7 @@
           class="text-meta text-fg-2 {WIDTH.ready}"
           title={s.ready_at ? formatInstant(s.ready_at) : undefined}
         >
-          {s.ready_at ? formatDay(s.ready_at) : 'Not yet'}
+          {s.ready_at ? formatDay(s.ready_at) : (s.ready_at_note ?? '')}
         </span>
       {:else if col.id === 'docs'}
         <span class="text-meta {WIDTH.docs}">
@@ -136,7 +136,7 @@
           {/if}
         </span>
       {:else if col.id === 'actions'}
-        <div class="flex min-w-36 flex-wrap justify-end gap-1">
+        <div class="flex min-w-28 flex-wrap justify-end gap-1">
           <button
             type="button"
             class="btn btn-sm"

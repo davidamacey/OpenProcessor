@@ -1,8 +1,9 @@
 """The words ``GET /models/status`` serves for each card: what its status says, and the next step.
 
-A status id (``not_configured``, ``unprobed``) is for code; a card shows ``status_label``. A card
-that is not working also says what to do about it (``next_step``) and, when the step is a page of
-this app, which one (``next_step_path``, a project path such as ``/settings/models``).
+A status id (``not_configured``, ``unprobed``) is for code; a card shows ``status_label``, and
+``kind_label`` names its ``kind`` (``triton``) in words. A card that is not working also says what
+to do about it (``next_step``) and, when the step is a page of this app, which one
+(``next_step_path``, a project path such as ``/settings/models``).
 """
 
 from __future__ import annotations
@@ -21,6 +22,19 @@ SERVICE_STATUS_LABELS: dict[str, str] = {
     'not_installed': 'Not installed',
 }
 
+#: What a card's ``kind`` says to a person.
+KIND_LABELS: dict[str, str] = {
+    'triton': 'Model server',
+    'vlm': 'Vision-language model',
+    'external': 'Separate service',
+}
+
+#: A VLM card's own statuses (`_models_vlm`), which are not the registry's endpoint statuses.
+_VLM_CARD_LABELS: dict[str, str] = {
+    'unknown': VLM_STATUS_LABELS['unprobed'],
+    'unavailable': SERVICE_STATUS_LABELS['unavailable'],
+}
+
 VLM_DOWN = 'Test the endpoint on Models and VLM, or switch to another one.'
 MODEL_LOADING = (
     'The model server is still loading it, or it failed to load. Check the model server log.'
@@ -30,8 +44,8 @@ SETTINGS_MODELS_PATH = '/settings/models'
 
 def _label(entry: dict[str, Any]) -> str:
     status = str(entry['status'])
-    if entry.get('kind') == 'vlm' and status in VLM_STATUS_LABELS:
-        return VLM_STATUS_LABELS[status]
+    if entry.get('kind') == 'vlm' and status in _VLM_CARD_LABELS | VLM_STATUS_LABELS:
+        return (_VLM_CARD_LABELS | VLM_STATUS_LABELS)[status]
     if status == 'not_installed' and entry.get('optional'):
         return 'Optional, not installed'
     return SERVICE_STATUS_LABELS.get(status, status.replace('_', ' ').capitalize())
@@ -52,10 +66,11 @@ def _next_step(entry: dict[str, Any]) -> tuple[str | None, str | None]:
 
 
 def attach_status_words(models: list[dict[str, Any]]) -> None:
-    """Add ``status_label``, ``next_step`` and ``next_step_path`` to every card, in place."""
+    """Add ``status_label``, ``kind_label``, ``next_step`` and ``next_step_path`` to every card."""
     for entry in models:
         step, path = _next_step(entry)
         entry['status_label'] = _label(entry)
+        entry['kind_label'] = KIND_LABELS.get(str(entry['kind']), str(entry['kind']))
         entry['next_step'] = step
         entry['next_step_path'] = path
 

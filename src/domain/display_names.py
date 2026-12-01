@@ -112,8 +112,10 @@ def humanize_id(identifier: str) -> str:
 
 
 def class_display_name(class_name: str) -> str:
-    """The name a class is shown by; the class itself stays its `class_name`."""
-    return humanize_id(class_name)
+    """The name a class is shown by; the class itself stays its `class_name`. A name with a capital
+    letter was typed by a person ("Toyota Corolla") and is shown as typed; a lower-case id
+    (`dining_table`) is spelt out."""
+    return class_name if class_name != class_name.lower() else humanize_id(class_name)
 
 
 def model_display_name(model_id: str) -> str:
@@ -146,6 +148,23 @@ def docs_count_note(status: str) -> str:
     """Why a space shows no document count: it holds no vector field in this state, or (for a space
     that should have one) the index could not answer."""
     return _NO_COUNT_NOTES.get(status, 'Count unavailable right now')
+
+
+def numbers_label(dim: int) -> str:
+    """A vector size with its unit: `1,024 numbers`."""
+    return f'{dim:,} number' if dim == 1 else f'{dim:,} numbers'
+
+
+_NO_READY_DAY_NOTES: dict[str, str] = {
+    'pending': 'Not ready yet',
+    'building': 'Not ready yet',
+    'failed': 'Never became ready',
+}
+
+
+def ready_at_note(status: str) -> str:
+    """Why a space shows no ready day: it is not ready, or it is but no day was recorded."""
+    return _NO_READY_DAY_NOTES.get(status, 'Day not recorded')
 
 
 def smaller_sizes_label(dims: Sequence[int]) -> str:
@@ -194,6 +213,8 @@ __all__ = [
     'label_of',
     'licence_label',
     'model_display_name',
+    'numbers_label',
     'pack_display_name',
+    'ready_at_note',
     'smaller_sizes_label',
 ]

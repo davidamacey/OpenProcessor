@@ -427,7 +427,10 @@ MAIN_ACTS_JS = """
 (max) => {
   const usable = (el) => {
     const r = el.getBoundingClientRect();
-    return !el.disabled && r.width > 0 && r.height > 0 && el.checkVisibility();
+    // A control the keyboard cannot reach (`visibility: hidden`, or inside an `inert` branch such as
+    // the tab strip a narrow screen replaces with a select) is no main act.
+    return !el.disabled && r.width > 0 && r.height > 0 && !el.closest('[inert]')
+      && el.checkVisibility({ visibilityProperty: true });
   };
   const nameOf = (el) => (el.innerText || el.getAttribute('aria-label') || '').trim();
   const isMain = (el) => el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
@@ -702,6 +705,7 @@ class Plan:
     analyse_name: str
     route: tuple[str, ...] | None
     live_routes: tuple[Any, ...] | None = None  # the resolved routes of a live run; None: stub
+    report: str = ''  # the name of the run's JSON file: `<out>/<report>.json`
 
     @property
     def live(self) -> bool:
@@ -712,9 +716,23 @@ def _analyse_of(plan: Plan) -> Analyse:
     return getattr(importlib.import_module(plan.analyse_module), plan.analyse_name)  # type: ignore[no-any-return]
 
 
-def audit_views(views: list[Any], plan: Plan, analyse: Analyse) -> list[list[dict[str, Any]]]:
+Checkpoint = Callable[[list[list[dict[str, Any]]]], None]
+
+
+def write_json_atomically(path: Path, body: dict[str, Any]) -> None:
+    """`body` as `path`, replaced in one step so a run killed while writing leaves the last whole file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(f'{path.name}.tmp')
+    scratch.write_text(json.dumps(body, indent=2))
+    scratch.replace(path)
+
+
+def audit_views(
+    views: list[Any], plan: Plan, analyse: Analyse, checkpoint: Checkpoint | None = None
+) -> list[list[dict[str, Any]]]:
     """Open each state of `views` at each width of `plan`, picture it and run `analyse`; one list of
-    results per view."""
+    results per view. `checkpoint` gets the results so far after every state, so a run that is
+    killed (a timeout) has kept the states it finished."""
     per_view: list[list[dict[str, Any]]] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-gl=angle', '--use-angle=gl-egl'])
@@ -740,16 +758,34 @@ def audit_views(views: list[Any], plan: Plan, analyse: Analyse) -> list[list[dic
                             live=plan.live,
                         )
                     )
+                if checkpoint is not None:
+                    checkpoint(per_view)
         browser.close()
     return per_view
 
 
+def _share_path(plan: Plan, indices: list[int]) -> Path:
+    return plan.out / f'{plan.report}.share-{indices[0]}.json'
+
+
 def _audit_share(plan: Plan, indices: list[int]) -> list[list[dict[str, Any]]]:
-    """One worker process: the views at `indices` of the selected registry."""
+    """One worker process: the views at `indices` of the selected registry. It keeps its finished
+    states in `<report>.share-<first view>.json` (the run's own shape), removed when the run is whole."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     registry = live_views.views_of(list(plan.live_routes)) if plan.live else states.all_views()
     chosen = states.select(registry, list(plan.route) if plan.route else None)
-    return audit_views([chosen[i] for i in indices], plan, _analyse_of(plan))
+    return audit_views(
+        [chosen[i] for i in indices],
+        plan,
+        _analyse_of(plan),
+        lambda per_view: write_json_atomically(
+            _share_path(plan, indices), {'results': _flatten(per_view), 'uncovered_routes': []}
+        ),
+    )
+
+
+def _flatten(per_view: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [r for view_results in per_view for r in view_results]
 
 
 def run_audit(
@@ -766,7 +802,8 @@ def run_audit(
     `analyse(session)` returns a dict with a `failures` list. Returns the exit code:
     1 when any failure, an uncovered route or a state that would not open was recorded. With
     `focus`, the first state of each view also gets pictures of a control focused: the first
-    keyboard stop and each main act. With `--jobs N` (and no `views` given, so each worker can
+    keyboard stop and each main act. The file is rewritten after every state, so a run that is
+    killed keeps the states it finished. With `--jobs N` (and no `views` given, so each worker can
     read the registry itself) N browsers each take their share of the views.
     """
     args = parse_args(__doc__ or name, argv)
@@ -790,17 +827,26 @@ def run_audit(
             analyse.__name__,
             tuple(args.route) if args.route else None,
             live_routes,
+            name,
         )
         shares = split_work(selected, args.jobs) if views is None else [list(range(len(selected)))]
         per_view = (
-            audit_views(selected, plan, analyse)
+            audit_views(
+                selected,
+                plan,
+                analyse,
+                lambda so_far: write_json_atomically(
+                    args.out / f'{name}.json',
+                    {'results': _flatten(so_far), 'uncovered_routes': uncovered},
+                ),
+            )
             if len(shares) <= 1
             else _audit_in_workers(plan, shares)
         )
-    results = [r for view_results in per_view for r in view_results]
+    results = _flatten(per_view)
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
-    args.out.mkdir(parents=True, exist_ok=True)
+    sampled = sum(r.get('sampled', 0) for r in results)
     report: dict[str, Any] = {'results': results, 'uncovered_routes': uncovered}
     if live_routes is not None:
         report['unresolved_routes'] = [
@@ -808,9 +854,12 @@ def run_audit(
             for r in live_routes
             if not r.resolved
         ]
-    (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
+    write_json_atomically(args.out / f'{name}.json', report)
+    for part in args.out.glob(f'{name}.share-*.json'):
+        part.unlink()
     sys.stdout.write(
-        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps -> {args.out}\n'
+        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps'
+        f'{f", {sampled} controls sampled" if sampled else ""} -> {args.out}\n'
     )
     return 1 if failures else 0
 
@@ -990,9 +1039,10 @@ def _audit_one(
 
 
 def progress_line(entry: dict[str, Any], seconds: float) -> str:
+    sampled = f', {entry["sampled"]} sampled' if entry.get('sampled') else ''
     return (
         f'{entry["view"]}/{entry["state"]} at {entry["width"]} px: '
-        f'{len(entry["failures"])} failures, {seconds:.0f} s\n'
+        f'{len(entry["failures"])} failures{sampled}, {seconds:.0f} s\n'
     )
 
 
