@@ -41,7 +41,7 @@ pub struct ImageReport {
     pub pixel_width: u32,
     /// Height of the file in pixels.
     pub pixel_height: u32,
-    /// Pixels per inch along the width.
+    /// Pixels per inch along the long side of the box (what the print shops quote).
     pub ppi: f64,
 }
 

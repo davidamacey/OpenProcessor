@@ -10,12 +10,14 @@ publish.workspace = true
 
 [dependencies]
 krilla = { workspace = true }
+lopdf = { workspace = true }
 rustybuzz = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-
-[dev-dependencies]
+sha2 = { workspace = true }
 tempfile = { workspace = true }
+uuid = { workspace = true, features = ["v8"] }
+xmp-writer = { workspace = true }
 
 [lints]
 workspace = true

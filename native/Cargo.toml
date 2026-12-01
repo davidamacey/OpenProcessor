@@ -48,6 +48,7 @@ image = { version = "=0.25.10", default-features = false }
 krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
+lopdf = { version = "=0.47.0", default-features = false }
 murmur3 = "=0.5.2"
 nvml-wrapper = "=0.13.0"
 object_store = { version = "=0.14.2", default-features = false }
@@ -90,6 +91,7 @@ turbojpeg = { version = "=1.5.1", default-features = false }
 turbojpeg-sys = { version = "=1.2.0", default-features = false }
 unicode-general-category = "=1.1.0"
 uuid = { version = "=1.29.3", default-features = false }
+xmp-writer = "=0.3.3"
 
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
 # https://rust-lang.github.io/rust-clippy/stable/index.html. `unwrap` stays allowed inside
