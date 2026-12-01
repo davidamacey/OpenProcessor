@@ -6,6 +6,8 @@ here. Nothing outside the scratch root is ever created or removed through this m
 
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 from typing import TYPE_CHECKING
 
@@ -13,6 +15,7 @@ from src.config.storage import scratch_root
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from src.clients.storage.roots import RootedStore
@@ -97,3 +100,17 @@ class ScratchFolder:
 
     def __exit__(self, *_: object) -> None:
         self.remove()
+
+
+def place_all(sources: Sequence[Path], targets: Sequence[Path]) -> None:
+    """Give a tool each file under the name it expects: a hard link when the volumes allow, else a copy.
+
+    The targets are scratch files; a source is only read.
+    """
+    for source, target in zip(sources, targets, strict=True):
+        try:
+            os.link(source, target)
+        except OSError as exc:
+            if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK):
+                raise
+            shutil.copyfile(source, target)
