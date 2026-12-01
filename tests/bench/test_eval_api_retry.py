@@ -204,7 +204,8 @@ def test_a_scoring_run_with_failed_photos_reports_them_and_does_not_score(
 ) -> None:
     main = importlib.import_module(f'scripts.bench.{module}').main
     _manifest(tmp_path)
-    truth = ['--truth', str(tmp_path / 'truth.jsonl')] if module == 'library_eval_exclusion' else []
+    option = {'library_eval_exclusion': '--truth', 'library_eval_memories': '--truth-jsonl'}
+    truth = [option[module], str(tmp_path / 'truth.jsonl')] if module in option else []
     code = main(
         ['--project', 'p', '--work', str(tmp_path), '--ingest-root', '/data', *truth],
         api=_Refusing(),
@@ -282,3 +283,8 @@ def test_a_photo_the_library_already_holds_is_taken_with_its_stored_id() -> None
     failed = ingest(_api(handler), photos, '/data', 'src')
     assert photos[0] == {'file': 'a.jpg', 'image_id': 'held-a'}
     assert [f['reason'] for f in failed] == ['status duplicate']
+
+
+def test_a_204_with_no_body_returns_none() -> None:
+    api = _api(lambda _request: httpx.Response(204))
+    assert api.post('/library/photos/viewed', {'image_ids': ['a']}) is None

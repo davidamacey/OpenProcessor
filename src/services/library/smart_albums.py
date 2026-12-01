@@ -22,7 +22,14 @@ from sqlalchemy import text
 
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter import ORDERS, rule_fields, smart_album_page_sql
+from src.db.queries.library_filter import (
+    ORDERS,
+    calendar as calendar_filter,
+    calendar_page_sql,
+    calendar_page_test,
+    rule_fields,
+    smart_album_page_sql,
+)
 from src.db.queries.library_filter.calendar import ALBUM_EVENT_FIELD
 from src.db.queries.library_filter.collections import (
     SMART_ALBUM_COUNT_SQL,
@@ -74,10 +81,12 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.library_filter.objects import LibraryScope
     from src.schemas.curation.library_calendar import CalendarEventRow
     from src.schemas.curation.library_organise import PageQuery, TimelinePhotos, TimelinePhotosQuery
     from src.schemas.curation.library_rules import RulePreviewRequest, SearchSaveRequest
@@ -170,31 +179,11 @@ async def counted(
         rules=[r['rule'] for r in rows if r['kind'] != 'calendar_album'],
         smart_albums=calendar_ids,
     )
-    # a saved search that holds a meaning search is ranked by the search route, not counted here
-    counted_rows = [i for i, r in enumerate(rows) if not _is_search(r)]
-    branches: list[tuple[str, ...]] = []
-    params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
-    lessening = Binder(prefix='sl')
-    for slot, i in enumerate(counted_rows):
-        row = rows[i]
-        spec = (
-            query.ListSpec(LibraryFilterSpec(smart_album=str(row['smart_album_id'])))
-            if row['kind'] == 'calendar_album'
-            else query.ListSpec(LibraryFilterSpec(), rule=row['rule'])
-        )
-        built = query.build(scope, spec, prefix=f'sa{slot}p')
-        branches.append(built.where)
-        params.update(built.params)
-    less = show_less_test(rules_of(scope), ExclusionSql(scope, lessening))
-    params.update(lessening.params)
-    lessened = [less if rows[i]['kind'] == 'calendar_album' else None for i in counted_rows]
-    found: Sequence[Any] | None = []
-    if branches:
-        sql = smart_album_page_sql(
-            branches, ORDERS['taken'].sort, cap_param='cap_plus', lessened=lessened
-        )
-        found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
-    by_row = {} if found is None else {counted_rows[int(r[0])]: (int(r[1]), r[2]) for r in found}
+    sql, params = page_statement(scope, rows)
+    found = (
+        await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS) if sql else []
+    )
+    by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
     events, private = await _entries_of(session, project_id, rows)
     overrides = await calendar_albums_repo.override_counts(
         session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
@@ -229,6 +218,96 @@ async def counted(
 def _is_search(row: Mapping[str, Any]) -> bool:
     """A stored rule that holds a meaning search: it is opened from search and has no count here."""
     return row['kind'] != 'calendar_album' and holds_meaning(row['rule'])
+
+
+def page_statement(
+    scope: LibraryScope, rows: Sequence[Mapping[str, Any]]
+) -> tuple[str, dict[str, Any]]:
+    """The statement that counts and covers every album of ``rows`` (rows ``(i, n, cover)``, ``i`` the place in
+    ``rows``) and its values. The calendar albums whose rule is one ``during`` are one correlated statement
+    planned once (:func:`calendar_page_sql`); every other album is an arm of a ``UNION ALL``. A saved search
+    that holds a meaning search is ranked by the search route, not counted here; the statement is empty when
+    nothing on the page is counted."""
+    params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
+    lessening = Binder(prefix='sl')
+    less = show_less_test(rules_of(scope), ExclusionSql(scope, lessening))
+    params.update(lessening.params)
+    windows = _windows_of(scope, rows)
+    parts: list[str] = []
+    if windows:
+        parts.append(_window_sql(scope, rows, windows, less, params))
+    arms = [i for i in range(len(rows)) if i not in windows and not _is_search(rows[i])]
+    if arms:
+        branches: list[tuple[str, ...]] = []
+        for i in arms:
+            row = rows[i]
+            spec = (
+                query.ListSpec(LibraryFilterSpec(smart_album=str(row['smart_album_id'])))
+                if row['kind'] == 'calendar_album'
+                else query.ListSpec(LibraryFilterSpec(), rule=row['rule'])
+            )
+            built = query.build(scope, spec, prefix=f'sa{i}p')
+            branches.append(built.where)
+            params.update(built.params)
+        parts.append(
+            smart_album_page_sql(
+                branches,
+                ORDERS['taken'].sort,
+                cap_param='cap_plus',
+                lessened=[less if rows[i]['kind'] == 'calendar_album' else None for i in arms],
+                rows=arms,
+            )
+        )
+    return ' UNION ALL '.join(parts), params
+
+
+def _windows_of(
+    scope: LibraryScope, rows: Sequence[Mapping[str, Any]]
+) -> dict[int, tuple[dt.datetime, dt.datetime]]:
+    """The window of each row of ``rows`` that is a calendar album whose whole rule is one ``during`` (by its
+    place in ``rows``): a page counts those from one correlated statement. Every other album is an arm of a
+    ``UNION ALL``."""
+    found: dict[int, tuple[dt.datetime, dt.datetime]] = {}
+    meanings: set[bool] = set()
+    for i, row in enumerate(rows):
+        album = scope.calendar_albums.get(str(row['smart_album_id']))
+        window = (
+            None
+            if row['kind'] != 'calendar_album' or album is None or album.candidates
+            else calendar_filter.single_window(row['rule'], album.windows)
+        )
+        if window is not None and album is not None:
+            found[i] = window
+            meanings.add(album.meanings_on)
+    return found if len(meanings) == 1 else {}
+
+
+def _window_sql(
+    scope: LibraryScope,
+    rows: Sequence[Mapping[str, Any]],
+    windows: Mapping[int, tuple[dt.datetime, dt.datetime]],
+    less: str | None,
+    params: dict[str, Any],
+) -> str:
+    """The count and cover of the albums of ``windows`` (:func:`calendar_page_sql`); its values go into
+    ``params``."""
+    first = rows[next(iter(windows))]
+    album = scope.calendar_albums[str(first['smart_album_id'])]
+    b = Binder(prefix='cw')
+    base = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='cb')
+    test = calendar_page_test(album, scope, b)
+    params.update(base.params)
+    params.update(b.params)
+    order = sorted(windows)
+    params.update(
+        cal_idx=order,
+        cal_lo=[windows[i][0] for i in order],
+        cal_hi=[windows[i][1] for i in order],
+        cal_key=[int(rows[i]['smart_album_key']) for i in order],
+    )
+    return calendar_page_sql(
+        base.where, test, ORDERS['taken'].sort, cap_param='cap_plus', less=less
+    )
 
 
 async def _entries_of(

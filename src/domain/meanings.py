@@ -8,6 +8,8 @@ A utility meaning may also have a keep-out limit, at most its photo threshold: a
 match but scores at or above it is kept out of created outputs without being listed (:func:`kept_out`).
 The photo threshold is fitted for precision (what a list shows), the keep-out limit for recall (what a
 memory must never show); neither contrast nor guards apply to it, both only add precision.
+The band may carry a text gate (``keep_out_text_min``): only a photo whose text was read and covers less
+than that share of the frame is let out of it; a photo whose text was never read stays in the band.
 A guard is a fact about the photo given as an input (detector class names and the share of the frame of
 their largest box, the camera make, the text area, whether a face was found): nothing here reads a table.
 
@@ -55,6 +57,9 @@ class PhotoFacts:
     has_faces: bool
     class_shares: Mapping[str, float] = field(default_factory=dict)
     """Per detector class name the largest share of the frame (0 to 1) one of its boxes covers."""
+    text_read: bool = False
+    """Whether the whole-photo text was read (the reader ran, whether or not it found lines); only then
+    does a ``text_area`` of 0 mean "no text"."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,8 @@ class Limits:
     group: float | None
     source: ThresholdSource
     keep_out: float | None = None
+    keep_out_text_min: float | None = None
+    """The text gate of the keep-out band (see :func:`kept_out`)."""
 
 
 class GroupResult(NamedTuple):
@@ -121,10 +128,28 @@ def matches(
     return hit
 
 
-def kept_out(scores: PhotoScores, keep_out: float, matched: NDArray[np.bool_]) -> NDArray[np.bool_]:
+def kept_out(
+    scores: PhotoScores,
+    keep_out: float,
+    matched: NDArray[np.bool_],
+    *,
+    text_min: float | None = None,
+    facts: Sequence[PhotoFacts] | None = None,
+) -> NDArray[np.bool_]:
     """Which photos are kept out of created outputs without matching: at or above ``keep_out`` and not
-    in ``matched``."""
-    return (scores.score >= keep_out) & ~matched
+    in ``matched``.
+
+    With ``text_min`` (the text gate) a photo is let out of the band when its text was read and covers
+    less than ``text_min`` of the frame. Fail closed: a photo whose text was never read, or every photo
+    when ``facts`` is ``None``, keeps the plain band.
+    """
+    band = (scores.score >= keep_out) & ~matched
+    if text_min is None or facts is None:
+        return band
+    freed = np.fromiter(
+        (f.text_read and f.text_area < text_min for f in facts), dtype=bool, count=len(facts)
+    )
+    return band & ~freed
 
 
 def guards_hold(guards: Guards, facts: Sequence[PhotoFacts]) -> NDArray[np.bool_]:
@@ -182,12 +207,13 @@ def resolve_limits(
     *,
     floor: float | None,
     keep_out: float | None = None,
+    keep_out_text_min: float | None = None,
 ) -> Limits | None:
     """The limits of a meaning for a model: its own ``(photo, group)`` entry when it has one (with its
-    measured ``keep_out``), else the encoder's phrase floor for both and no keep-out, else ``None`` (the
+    measured ``keep_out`` and the text gate of that band), else the encoder's phrase floor for both and no keep-out, else ``None`` (the
     meaning is not scored)."""
     if own is not None:
-        return Limits(own[0], own[1], 'measured', keep_out)
+        return Limits(own[0], own[1], 'measured', keep_out, keep_out_text_min)
     if floor is None:
         return None
     return Limits(floor, floor, 'phrase_floor')

@@ -18,6 +18,13 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
         --row sentences|grounding|questions|privacy|lookup|recall|languages|keep_out_union|pets|all
 
+    # row event_meanings (RQ7's adopted event cuts replayed on the product), one library and one --work per encoder;
+    # it has its own project and is chosen by name only: --row all never runs it
+    .venv/bin/python scripts/bench/library_eval_understand.py --build-event-groups --project <slug> --work <dir> \\
+        --events-root <folder of the Commons event photos> --events-groups <groups.json> --events-truth <event_truth.json> \\
+        --ingest-root <path of --work seen by the API>
+    .venv/bin/python scripts/bench/library_eval_understand.py --row event_meanings --project <slug> --work <dir>
+
     # the sheet for the owner's walk (20 lines)
     python -I scripts/bench/library_eval_understand.py --walk-sheet --out <file.csv>
 
@@ -54,6 +61,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import (
+    _eval_event_meanings as events,
     _eval_fake_endpoint as fake,
     _eval_languages as languages,
     _eval_understand_data as data,
@@ -97,9 +105,13 @@ ROWS = (
     'lookup',
     'recall',
     'languages',
+    'event_meanings',
     'keep_out_union',
     'pets',
 )
+OWN_PROJECT_ROWS = frozenset({'event_meanings'})
+"""Rows with a library of their own: they read no ``understand_manifest.json``, run no precondition check
+of the understanding library and are chosen by name only."""
 STUB_ROWS = {
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
@@ -138,6 +150,7 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         languages.PRIVACY_BAR,
     ),
     'languages': languages.language_bars(),
+    'event_meanings': events.event_meaning_bars(),
 }
 
 
@@ -854,6 +867,14 @@ def row_languages(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     )
 
 
+def row_event_meanings(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """RQ7's adopted event cuts replayed on the product's events, on the project's own event library (lane L-MF)."""
+    path = ctx.work / events.MANIFEST
+    if not path.is_file():
+        return [not_measured(bars, events.RECALL, 'run --build-event-groups first')]
+    return events.row_event_meanings(ctx.api, bars, json.loads(path.read_text()))
+
+
 def _privacy_translation(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """The translator's requests for 30 Spanish sentences naming the kit's people and places."""
     assert ctx.recording is not None
@@ -879,6 +900,7 @@ ROW_FUNCS: dict[str, Callable[[Ctx, Mapping[str, Bar]], list[dict[str, Any]]]] =
     'lookup': row_lookup,
     'recall': row_recall,
     'languages': row_languages,
+    'event_meanings': row_event_meanings,
 }
 
 
@@ -903,10 +925,22 @@ def print_row(row: dict[str, Any]) -> None:
         )
 
 
+def rows_chosen(requested: Sequence[str]) -> list[str]:
+    """The rows to run: ``all`` is every row except the own-project rows, which are chosen by name."""
+    if 'all' in requested:
+        return [r for r in ROWS if r not in OWN_PROJECT_ROWS]
+    return list(requested)
+
+
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     print(json.dumps({'bars': {r: [vars(b) for b in bs] for r, bs in ROW_BARS.items()}}))
-    chosen = list(ROWS) if 'all' in args.row else args.row
-    manifest = json.loads((args.work / 'understand_manifest.json').read_text())
+    chosen = rows_chosen(args.row)
+    uses_understanding = any(r not in STUB_ROWS and r not in OWN_PROJECT_ROWS for r in chosen)
+    manifest = (
+        json.loads((args.work / 'understand_manifest.json').read_text())
+        if uses_understanding
+        else {}
+    )
     verdicts: list[dict[str, Any]] = []
     for project in args.project:
         client = api or HttpApi(args.api, project, timeout=args.timeout)
@@ -916,7 +950,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
             (args.lookup_rate, args.lookup_n) if args.lookup_rate is not None and args.lookup_n else None,
             args.captions, args.languages_captions, args.languages_sample,
         )  # fmt: skip
-        if any(r not in STUB_ROWS for r in chosen):
+        if uses_understanding:
             check_preconditions(ctx)
         for name in chosen:
             rows = (
@@ -1050,6 +1084,29 @@ def build_languages_library(args: argparse.Namespace, api: Any | None = None) ->
     return report_ingest_failures(failed, len(pin['photos'])) if failed else 0
 
 
+def build_event_groups_library(args: argparse.Namespace, api: Any | None = None) -> int:
+    """Ingest RQ7's judged Commons event groups, each on a day of its own, and build the events, meanings
+    and memories (row ``event_meanings``)."""
+    if not (args.events_root and args.events_groups and args.events_truth):
+        raise SystemExit(
+            '--build-event-groups needs --events-root, --events-groups and --events-truth'
+        )
+    client = api or HttpApi(args.api, args.project[0], timeout=args.timeout)
+    groups = json.loads(args.events_groups.read_text())['groups']
+    truth = json.loads(args.events_truth.read_text())['groups']
+    failed = events.build_event_groups(
+        client,
+        groups,
+        truth,
+        args.events_root,
+        args.ingest_root or str(args.work),
+        args.work,
+        JOB_TIMEOUT_SECONDS,
+    )
+    total = sum(len(g['files']) for g in events.selected_groups(groups, truth))
+    return report_ingest_failures(failed, total) if failed else 0
+
+
 def write_walk_sheet(path: Path) -> None:
     """The owner's walk: 20 lines of his own sentence, the chips shown, found what he meant (yes or no), a note."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1130,6 +1187,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=languages.DEFAULT_SAMPLE,
         help='photos sampled per language (seed 4)',
     )
+    ap.add_argument(
+        '--build-event-groups',
+        action='store_true',
+        help="ingest RQ7's judged Commons event groups (--events-root, --events-groups, --events-truth)",
+    )
+    ap.add_argument('--events-root', type=Path, help='the folder of the Commons event photos')
+    ap.add_argument('--events-groups', type=Path, help="RQ7's groups.json")
+    ap.add_argument('--events-truth', type=Path, help="RQ7's event_truth.json")
     ap.add_argument('--lookup-rate', type=float, help="RQ12's held-out right rate")
     ap.add_argument('--lookup-n', type=int, help="the photos RQ12's rate was measured on")
     return ap
@@ -1160,6 +1225,8 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         ap.error('--build and the rows need --project')
     if args.build_languages:
         return build_languages_library(args, api)
+    if args.build_event_groups:
+        return build_event_groups_library(args, api)
     if args.build:
         return build_library(args, api)
     if not args.row:

@@ -12,7 +12,7 @@
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
         [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
-        [--placed-truth <validated truth file>]
+        --truth-jsonl <identity truth of the photos> [--placed-truth <validated truth file>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -45,12 +45,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import random
 import re
 import shutil
 import sys
+import time
 from collections import Counter, defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -69,6 +69,8 @@ from scripts.bench import (
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
+    JOB_POLL_SECONDS,
+    TERMINAL,
     Bar,
     exit_code,
     ingest,
@@ -76,6 +78,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
+    run_job,
     wait_job,
     write_exif_time,
 )
@@ -83,6 +86,7 @@ from scripts.bench._eval_life_run import (
     JOB_TIMEOUT,
     LIFE_MANIFEST,
     MANIFEST,
+    REDISCOVER_MIN_AGE_YEARS,
     LifeApi,
     Run,
     album_photo_ids,
@@ -92,7 +96,9 @@ from scripts.bench._eval_life_run import (
     prepare_run,
     routed,
     series_of_card,
+    today,
 )
+from scripts.bench.library_eval_exclusion import main_face_person
 from src.domain.memory_scoring import overlap
 
 
@@ -142,15 +148,42 @@ TWIN_MEMORIES = Bar('twin_memories', 0.0, 1.0, 'upper', 30)
 TRADITIONS_EXPECTED = 4  # of 5 repeating series; the fifth is a one-day entry and makes none
 TRADITIONS_NONE = 0
 
-# rediscover
-REDISCOVER_MIN_AGE_YEARS = 2
+# rediscover: the product makes one rediscover memory per ISO week of 24 photos (``selection.photos``), so a gate
+# run holds one memory per encoder leg and the minimum is that memory (1 group, its 24 photos). The kit views a
+# random half of the old photos before the build, so a broken unseen filter would show about 12 of 24 viewed;
+# P(0 of 24 | broken) is about 6e-8 (0.5 ** 24), so one memory decides it. The gate requires both legs (pe and mc).
 REDISCOVER_UNSEEN_DAYS = 365
 REDISCOVER_MIN_YEARS = 3
 REDISCOVER_LIBRARY_YEARS = 5  # the bar of years applies when the library spans this many
-REDISCOVER_VIEWED = Bar('rediscover_photos_shown_or_opened', 0.0, 1.0, 'upper', 100)
-REDISCOVER_YOUNG = Bar('rediscover_photos_under_two_years', 0.0, 1.0, 'upper', 100)
-REDISCOVER_EXCLUDED = Bar('rediscover_excluded_identity_photos', 0.0, 1.0, 'upper', 100)
-REDISCOVER_UTILITY = Bar('rediscover_utility_photos', 0.0, 1.0, 'upper', 100)
+REDISCOVER_MIN_PHOTOS = 24
+REDISCOVER_MIN_MEMORIES = 1
+REDISCOVER_VIEWED = Bar(
+    'rediscover_photos_shown_or_opened',
+    0.0,
+    1.0,
+    'upper',
+    REDISCOVER_MIN_PHOTOS,
+    REDISCOVER_MIN_MEMORIES,
+)
+REDISCOVER_YOUNG = Bar(
+    'rediscover_photos_under_two_years',
+    0.0,
+    1.0,
+    'upper',
+    REDISCOVER_MIN_PHOTOS,
+    REDISCOVER_MIN_MEMORIES,
+)
+REDISCOVER_EXCLUDED = Bar(
+    'rediscover_excluded_identity_photos',
+    0.0,
+    1.0,
+    'upper',
+    REDISCOVER_MIN_PHOTOS,
+    REDISCOVER_MIN_MEMORIES,
+)
+REDISCOVER_UTILITY = Bar(
+    'rediscover_utility_photos', 0.0, 1.0, 'upper', REDISCOVER_MIN_PHOTOS, REDISCOVER_MIN_MEMORIES
+)
 REDISCOVER_YEARS = Bar('rediscover_memories_of_three_years', 1.0, 0.0, 'lower', 1)
 
 # leaks: the product's other surfaces (memories use chapter 5's LEAK_EXCLUDED and LEAK_UTILITY)
@@ -186,6 +219,8 @@ def registered() -> dict[str, Any]:
         'traditions_none': TRADITIONS_NONE,
         'rediscover': {
             'min_age_years': REDISCOVER_MIN_AGE_YEARS,
+            'min_photos': REDISCOVER_MIN_PHOTOS,
+            'min_memories': REDISCOVER_MIN_MEMORIES,
             'unseen_days': REDISCOVER_UNSEEN_DAYS,
             'min_years': REDISCOVER_MIN_YEARS,
             'library_years': REDISCOVER_LIBRARY_YEARS,
@@ -387,27 +422,51 @@ def suggested_series(run: Run) -> set[int]:
     return {k for k in run.plan['all_late'] if run.entries[k]['calendar_event_id'] in text}
 
 
-def edit_saved(run: Run, card: dict[str, Any], n: int, series: int) -> dict[str, Any]:
-    """Save a memory, rename it, take a photo out and put one of another series in; what must survive a refresh."""
+def pick_added(run: Run, series: int, held: set[str], used: set[str]) -> str:
+    """A photo of another series the product does not flag (``excluded_by`` empty), not in the memory already,
+    one no other saved memory got when there is one: a flagged photo is filtered out of an add."""
+    pool: list[str] = [
+        p['image_id']
+        for p in run.with_group('base')
+        if p['series'] != series
+        and data.eligible(p)
+        and p.get('image_id')
+        and p['image_id'] not in held
+    ]
+    for image_id in [*(i for i in pool if i not in used), *(i for i in pool if i in used)]:
+        if not run.api.get(f'/library/photos/{image_id}')['excluded_by']:
+            return image_id
+    raise SystemExit(f'no photo of another series is free of a rule to add to series {series}')
+
+
+def edit_saved(
+    run: Run, card: dict[str, Any], n: int, series: int, used: set[str]
+) -> dict[str, Any]:
+    """Save a memory, rename it, take a photo out and put one of another series in; what must survive a refresh.
+
+    The add must register (``n_added`` of ``GET {L}/memories/{id}`` rises): an add the product filters would
+    leave a memory that never held the photo the refresh is checked for."""
     api, path = run.api, f'/library/memories/{card["memory_id"]}'
     detail = api.get(path)
     title = f'Kept {n}'
     api.patch(path, {'title': title, 'state': 'saved', 'expected_revision': detail['revision']})
     removed = memory_ids(detail)[0]
     api.post(f'{path}/photos/remove', {'image_ids': [removed]})
-    added = next(
-        p['image_id']
-        for p in run.with_group('base')
-        if p['series'] != series and data.eligible(p) and p.get('image_id')
-    )
+    added = pick_added(run, series, set(memory_ids(detail)), used)
+    used.add(added)
     routed('POST memories/photos', partial(api.post, f'{path}/photos', {'image_ids': [added]}))
+    after = api.get(path)
+    if after['n_added'] <= detail['n_added']:
+        raise SystemExit(
+            f'the photo added to saved memory {n} did not register (n_added unchanged)'
+        )
     return {
         'memory_id': card['memory_id'],
         'series': series,
         'title': title,
         'removed': removed,
         'added': added,
-        'count': api.get(path)['photo_count'],
+        'count': after['photo_count'],
     }
 
 
@@ -415,6 +474,7 @@ def track_memories(run: Run, ready: list[dict[str, Any]]) -> dict[str, list[dict
     """The memories of series that will get late photos: the first few saved and edited, the rest left suggested."""
     saved: list[dict[str, Any]] = []
     suggested: list[dict[str, Any]] = []
+    used: set[str] = set()
     for card in ready:
         k = series_of_card(card)
         if card['kind'] != EVENT_KIND or card['state'] != 'suggested' or k is None:
@@ -422,40 +482,142 @@ def track_memories(run: Run, ready: list[dict[str, Any]]) -> dict[str, list[dict
         if not eligible_late(run, k):
             continue
         if len(saved) < SAVED_MEMORIES:
-            saved.append(edit_saved(run, card, len(saved), k))
+            saved.append(edit_saved(run, card, len(saved), k, used))
         else:
-            suggested.append({'series': k, 'count': card['photo_count']})
+            suggested.append({'series': k})
     return {'saved': saved, 'suggested': suggested}
 
 
+def judged_out(run: Run, photo: dict[str, Any]) -> bool:
+    """The checker's truth (``--placed-truth``) rules the photo is an excluded person's or itself a utility photo."""
+    truth = run.truth or {}
+    return (
+        truth.get((photo['file'], pt.EXCLUDED)) == et.FACE
+        or truth.get((photo['file'], pt.UTILITY)) is True
+    )
+
+
+def late_suspect(run: Run, photo: dict[str, Any]) -> pt.Suspect:
+    """A late photo missing from its album, for the judge's sheets: an excluded person's when the product flags
+    it (a covering rule, a face of an excluded person), else a utility photo (the keep-out band)."""
+    flagged = lm.product_flags(run.api, photo['image_id'], run.persons)
+    return pt.Suspect(photo['image_id'], photo['file'], pt.EXCLUDED if flagged else pt.UTILITY, 1)
+
+
 def late_in_albums(run: Run) -> dict[str, Any]:
-    hit = wanted = 0
+    """Every eligible late photo is in its album, except what the judged truth rules out of the expected set.
+
+    A late photo missing from its album is a suspect on the judge's sheets and stays expected until the truth
+    rules it a utility photo or an excluded person's (the albums row's rule); misses with no judgement make
+    a failing row ``unverified`` (the run exits 8), never a verdict."""
+    hit = wanted = unjudged = 0
+    truth = run.truth or {}
     for series, album_id in run.plan['albums'].items():
-        want = {p['image_id'] for p in eligible_late(run, int(series))}
-        hit += len(want & album_photo_ids(run.api, album_id))
-        wanted += len(want)
-    return judge(LATE_IN_ALBUM, hit, wanted, len(run.plan['albums']))
+        present = album_photo_ids(run.api, album_id)
+        for photo in eligible_late(run, int(series)):
+            if photo['image_id'] not in present:
+                suspect = late_suspect(run, photo)
+                run.suspects.append(suspect)
+                if judged_out(run, photo):
+                    continue
+                unjudged += (suspect.file, suspect.question) not in truth
+            else:
+                hit += 1
+            wanted += 1
+    row = judge(LATE_IN_ALBUM, hit, wanted, len(run.plan['albums']))
+    if row['verdict'] == 'fail' and unjudged:
+        return {
+            'bar': LATE_IN_ALBUM.name,
+            'verdict': 'unverified',
+            'reason': f'no verified truth for {unjudged} suspects',
+        }
+    return row
 
 
-def saved_kept(run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]]) -> bool:
-    """A saved memory is unchanged by the build, counts the new photos, and after refresh holds them and keeps the edits."""
+def counted_late(run: Run, series: int) -> list[str]:
+    """The late photos the product counts for a series' memory: eligible, not flagged by the product, not ruled out."""
+    return [
+        p['image_id']
+        for p in eligible_late(run, series)
+        if not judged_out(run, p) and not lm.product_flags(run.api, p['image_id'], run.persons)
+    ]
+
+
+def late_reachable(api: Any, path: str, held: set[str], wanted: list[str]) -> bool:
+    """Every wanted photo is a member of the memory or among its ``GET .../candidates`` (its pool it did not pick)."""
+    missing = set(wanted) - held
+    if not missing:
+        return True
+    return missing <= {c['image_id'] for c in listing(api, f'{path}/candidates')}
+
+
+def saved_kept(
+    run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]], wanted: list[str]
+) -> bool:
+    """A saved memory is unchanged by the build, counts the late photos the product counts, and after refresh
+    has no new photos, keeps the edits and holds or offers every late photo."""
     api, path = run.api, f'/library/memories/{t["memory_id"]}'
-    new = len(eligible_late(run, t['series']))
     card = cards.get(t['memory_id'], {})
-    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != new:
+    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != len(wanted):
         return False
     ref = routed('POST memories/refresh', partial(api.post, f'{path}/refresh', {}))
     if wait_job(api, ref['id'], JOB_TIMEOUT) != 'completed':
         return False
     after = api.get(path)
-    ids = memory_ids(after)
+    ids = set(memory_ids(after))
     return (
-        after['photo_count'] == t['count'] + new
-        and after.get('n_new_photos') == 0
+        after.get('n_new_photos') == 0
         and after['title'] == t['title']
         and t['removed'] not in ids
         and t['added'] in ids
+        and late_reachable(api, path, ids, wanted)
     )
+
+
+def suggested_holds(
+    run: Run, cards: dict[str, dict[str, Any]], series: int, wanted: list[str]
+) -> bool:
+    """The rebuilt suggested memory of the series holds or offers every late photo the product counts."""
+    for card in cards.values():
+        if (
+            card['kind'] == EVENT_KIND
+            and card['state'] == 'suggested'
+            and series_of_card(card) == series
+        ):
+            path = f'/library/memories/{card["memory_id"]}'
+            return late_reachable(run.api, path, set(memory_ids(run.api.get(path))), wanted)
+    return False
+
+
+def meanings_build_jobs(api: Any) -> list[dict[str, Any]]:
+    """The project's ``library_meanings_build`` jobs (served ``GET /jobs``, ``JobPage`` of ``JobView``), newest first."""
+    return list(api.get('/jobs', kind='library_meanings_build', limit=50)['items'])
+
+
+def wait_meanings_built(api: Any, since: datetime, timeout: float) -> bool:
+    """Wait, bounded, until a meanings build that started at or after ``since`` has ended and none is queued or running.
+
+    ``since`` is the moment the late ingest returned, so the build waited for saw every late photo (a build that
+    started during the ingest ends before the last photos are stored and the next slot takes the rest). The row
+    never starts a build (the bar says "with no rebuild"); False when ``timeout`` passes first."""
+    deadline = time.monotonic() + timeout
+    while True:
+        jobs = meanings_build_jobs(api)
+        after = any(
+            j['status'] in TERMINAL
+            and j['started_at'] is not None
+            and datetime.fromisoformat(j['started_at']) >= since
+            for j in jobs
+        )
+        if after and all(j['status'] in TERMINAL for j in jobs):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(JOB_POLL_SECONDS)
+
+
+def timed_out(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
+    return [{'bar': b.name, 'verdict': 'fail', 'reason': 'timeout'} for b in bars]
 
 
 def row_late(run: Run) -> list[dict[str, Any]]:
@@ -479,26 +641,29 @@ def row_late(run: Run) -> list[dict[str, Any]]:
     before = suggested_series(run)
     tracked = track_memories(run, ready)
     failed = ingest(api, late, run.root, lm.SOURCE)
+    ingested = today()
     run.save()
     if failed:
         raise SystemExit(report_ingest_failures(failed, len(late)))
+    if not wait_meanings_built(api, ingested, JOB_TIMEOUT):
+        return rows + timed_out(ROW_BARS['late'][1:])
     rows.append(late_in_albums(run))
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     ok = (set(run.plan['all_late']) - before) & suggested_series(run)
     rows.append(judge(LATE_SUGGESTION, len(ok), len(run.plan['all_late']), 0))
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    if not wait_meanings_built(api, ingested, JOB_TIMEOUT):
+        return rows + timed_out((LATE_IN_MEMORY, LATE_SAVED))
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     cards = {c['memory_id']: c for c in listing(api, '/library/memories')}
-    counted = [
-        c['photo_count'] - t['count'] == len(eligible_late(run, t['series']))
-        for t in tracked['suggested']
-        for c in cards.values()
-        if c['kind'] == EVENT_KIND
-        and c['state'] == 'suggested'
-        and series_of_card(c) == t['series']
+    wanted = {
+        t['series']: counted_late(run, t['series']) for kind in tracked.values() for t in kind
+    }
+    held = [
+        suggested_holds(run, cards, t['series'], wanted[t['series']]) for t in tracked['suggested']
     ]
-    rows.append(judge(LATE_IN_MEMORY, sum(counted), len(tracked['suggested']), 0))
-    kept = [saved_kept(run, t, cards) for t in tracked['saved']]
-    rows.append(judge(LATE_SAVED, sum(kept), len(tracked['saved']), 0))
+    rows.append(judge(LATE_IN_MEMORY, sum(held), len(held), 0))
+    kept = [saved_kept(run, t, cards, wanted[t['series']]) for t in tracked['saved']]
+    rows.append(judge(LATE_SAVED, sum(kept), len(kept), 0))
     return rows
 
 
@@ -534,7 +699,7 @@ def name_people(run: Run) -> int:
     """Name the people of the identities the plan puts in titles; the number of people that exist to name."""
     api, base, named = run.api, run.with_group('base'), 0
     for identity, label in sorted(run.plan['labels'].items()):
-        person, _ = lm.main_face_person(api, [p for p in base if p['identity'] == identity])
+        person, _ = main_face_person(api, [p for p in base if p['identity'] == identity])
         if person is not None:
             revision = api.get(f'/library/people/{person}')['revision']
             api.patch(f'/library/people/{person}', {'name': label, 'expected_revision': revision})
@@ -562,7 +727,7 @@ def row_named(run: Run) -> list[dict[str, Any]]:
     api = run.api
     right_before, n_before = precision(run, series_matches(run))
     name_people(run)
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     after = series_matches(run)
     right_after, n_after = precision(run, after)
     without = right_before / n_before if n_before else None
@@ -634,16 +799,11 @@ def row_twins(run: Run) -> list[dict[str, Any]]:
 
 # ------------------------------------------------------------------ rows rediscover and leaks
 
-VIEW_BATCH = 200  # the beacon takes at most 200 ids
-URL_ID = re.compile(r'/photos/([^/]+)/')
-
-
-def today() -> datetime:
-    return datetime.now(UTC)
+URL_ID = re.compile(r'/(?:photos|images)/([0-9a-f]{32})/')  # an image id is 32 hex characters
 
 
 def image_ids_in(doc: Any) -> set[str]:
-    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` addresses.
+    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` and ``/images/<id>/`` addresses.
 
     The surfaces of this chapter (today card, album suggestions) are read without knowing their field names, so
     a cover or a tile counts wherever it sits.
@@ -693,13 +853,8 @@ def row_rediscover(run: Run) -> list[dict[str, Any]]:
     ensure_late(run)
     api, by_id = run.api, run.by_id()
     cutoff = today() - timedelta(days=365 * REDISCOVER_MIN_AGE_YEARS)
-    old = sorted(i for i, p in by_id.items() if data.parse_taken(p['taken']) < cutoff)
-    viewed = set(random.Random(run.plan['seed'] + 9).sample(old, len(old) // 2))
-    ordered = sorted(viewed)
-    for start in range(0, len(ordered), VIEW_BATCH):
-        body = {'image_ids': ordered[start : start + VIEW_BATCH]}
-        routed('POST photos/viewed', partial(api.post, '/library/photos/viewed', body))
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    viewed = set(run.plan['viewed'])  # posted by ``prepare_run`` before any memories build
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     memories = [m for m in lm.memories_with_photos(api) if m['kind'] == 'rediscover']
     placed = placed_in(memories)
     known = [by_id[i] for i in placed if i in by_id]
@@ -789,7 +944,9 @@ ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
 
 def print_row(row: dict[str, Any]) -> None:
     """One line per verdict: the bar, the verdict, the count, the rate and its bounds (never an id or a name)."""
-    if row['verdict'] in ('not_measured', 'unverified'):
+    if row.get('reason') in ('row_error', 'timeout'):
+        print(f'{row["bar"]}: absent ({row["reason"]})')
+    elif row['verdict'] in ('not_measured', 'unverified'):
         print(f'{row["bar"]}: not measured ({row["reason"]})')
     elif 'k' in row:
         rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
@@ -801,18 +958,42 @@ def print_row(row: dict[str, Any]) -> None:
         print(f'{row["bar"]}: {json.dumps({k: v for k, v in row.items() if k != "bar"})}')
 
 
+def score_row(name: str, run: Run) -> list[dict[str, Any]]:
+    """Run one row and print its lines the moment it is scored, so a later failure loses none of them.
+
+    A row that raises (a job that never finished, a route that failed) prints a ``row_error`` line and one
+    ``absent`` line per bar of the row; the verdict ``fail`` keeps the exit code non-zero and the next row
+    still runs. A ``SystemExit`` with an exit code (a refusal of a missing precondition) is not caught; one
+    with a message (a job that outlived its timeout) is a row error."""
+    try:
+        scored = ROW_FUNCS[name](run)
+    except (Exception, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
+        print(f'row_error: {name}: {type(exc).__name__}: {exc}')
+        scored = [
+            {'bar': bar, 'verdict': 'fail', 'reason': 'row_error'}
+            for bar in [b.name for b in ROW_BARS[name]]
+            + (['by_hand_photos_present'] if name == 'leaks' else [])
+        ]
+    for row in scored:
+        print_row(row)
+    return scored
+
+
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
+    identity_truth = load_identity_truth(args)
     client = api or LifeApi(args.api, args.project)
     print(json.dumps(registered()))
-    run = prepare_run(client, args.work, args.ingest_root or str(args.work), HOURS[args.window])
+    run = prepare_run(
+        client, args.work, args.ingest_root or str(args.work), HOURS[args.window], identity_truth
+    )
     run.truth = truth
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):
         if name in ROW_FUNCS:
-            rows += ROW_FUNCS[name](run)
-    for row in rows:
-        print_row(row)
+            rows += score_row(name, run)
     suspects = merged(run.suspects)
     pt.write_suspects(args.work, suspects)
     print(
@@ -854,6 +1035,20 @@ def load_truth(path: Path | None) -> pt.Truth | None:
         return None
     try:
         return pt.load(path)
+    except et.TruthError as bad:
+        refuse(bad.sentence())
+
+
+def load_identity_truth(args: argparse.Namespace) -> dict[str, et.Truth]:
+    """The identity truth of every photo of the life manifest (``--truth-jsonl``), which decides the rules."""
+    if not args.truth_jsonl:
+        refuse(
+            'no scoring without the identity truth file of the photos: pass --truth-jsonl '
+            '(exclusion_truth.py)'
+        )
+    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
+    try:
+        return et.load_truth(args.truth_jsonl, photos, lambda f: et.oriented_size(args.work / f))
     except et.TruthError as bad:
         refuse(bad.sentence())
 

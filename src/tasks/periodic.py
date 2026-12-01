@@ -193,6 +193,12 @@ def library_meanings_tick() -> None:
     run_periodic('library_meanings', library_meanings.tick())
 
 
+@app.task(name='op.periodic.library_meanings_incremental', **_TICK)
+def library_meanings_incremental_tick() -> None:
+    """Start a meanings build in every library whose newest photos wait for it (any ingest path)."""
+    run_periodic('library_meanings_incremental', library_meanings.incremental_tick())
+
+
 @app.task(name='op.periodic.library_calendar', **_TICK)
 def library_calendar_tick() -> None:
     """Start the calendar sync of every connected Google account in each library."""

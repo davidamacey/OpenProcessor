@@ -8,14 +8,17 @@ names it and exits 8.
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from scripts.bench import (
     _eval_life_data as data,
+    exclusion_truth as et,
     library_eval_memories as lm,
     memories_placed_truth as pt,
 )
@@ -27,7 +30,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
-    wait_job,
+    run_job,
 )
 from scripts.bench.library_eval_exclusion import require_main_boxes
 
@@ -42,6 +45,8 @@ JOB_TIMEOUT = lm.JOB_TIMEOUT_SECONDS
 ENTRY_SPAN_DAYS = 700  # GET {L}/calendar/events answers at most 800 days a call
 LIBRARY_FIRST_DAY = date(2019, 1, 1)
 LIBRARY_LAST_DAY = date(2028, 1, 1)
+REDISCOVER_MIN_AGE_YEARS = 2
+VIEW_BATCH = 200  # the beacon takes at most 200 ids
 
 
 class LifeApi(HttpApi):
@@ -111,16 +116,55 @@ def routed(label: str, call: Callable[[], Any], also: tuple[int, ...] = ()) -> A
         raise
 
 
+def today() -> datetime:
+    return datetime.now(UTC)
+
+
+def set_memories_enabled(api: Any, on: bool) -> None:
+    """``PATCH {L}/settings`` ``memories_enabled`` (``LibrarySettingsPatch``): off, the nightly tick starts no
+    build and ``POST {L}/memories/build`` answers 409 ``memories_disabled`` (``memories/job.py``)."""
+    api.patch(
+        '/library/settings',
+        {'memories_enabled': on, 'expected_revision': api.get('/library/settings')['revision']},
+    )
+
+
+def record_views(run: Run) -> None:
+    """Post the views of a random half of the first part's photos at least two years old, and keep their ids.
+
+    The product keeps a week's rediscover memory stable, so a view that comes after the build that picked a photo
+    does not remove it (``builder.pool_keys_of``): the views are in before any memories build."""
+    by_id = {p['image_id']: p for p in first_part(run) if p.get('image_id')}
+    cutoff = today() - timedelta(days=365 * REDISCOVER_MIN_AGE_YEARS)
+    old = sorted(i for i, p in by_id.items() if data.parse_taken(p['taken']) < cutoff)
+    viewed = sorted(random.Random(run.plan['seed'] + 9).sample(old, len(old) // 2))
+    for start in range(0, len(viewed), VIEW_BATCH):
+        body = {'image_ids': viewed[start : start + VIEW_BATCH]}
+        routed('POST photos/viewed', partial(run.api.post, '/library/photos/viewed', body))
+    run.plan['viewed'] = viewed
+    run.save()
+
+
+def first_part(run: Run) -> list[dict[str, Any]]:
+    """The photos of the first import: everything but the held-back ones."""
+    return [p for p in run.photos if p['group'] != 'late']
+
+
 def ingest_first(run: Run) -> None:
-    first = [p for p in run.photos if p['group'] != 'late']
+    first = first_part(run)
     failed = ingest(run.api, first, run.root, lm.SOURCE)
     run.save()
     if failed:
         raise SystemExit(report_ingest_failures(failed, len(first)))
 
 
-def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
-    """Ingest the first part of the library, group people, exclude, set the profile, build, add the calendar."""
+def prepare_run(
+    api: Any, work: Path, root: str, hours: tuple[int, int], identity_truth: dict[str, et.Truth]
+) -> Run:
+    """Ingest the first part of the library with memories off, post the views, group people, exclude, set the
+    profile, add the calendar, switch memories on and build.
+
+    ``identity_truth`` (``--truth-jsonl``, by file name) decides which persons the rules exclude."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
     life = json.loads((work / LIFE_MANIFEST).read_text())
@@ -133,18 +177,23 @@ def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
         life['photos'],
         data.windows_of((work / 'calendar.ics').read_text()),
     )
+    set_memories_enabled(api, False)
     ingest_first(run)
+    record_views(run)
     group_people(api, JOB_TIMEOUT)
     base = run.with_group('base', 'late')
-    run.persons, _, not_grouped = lm.exclude(api, run.with_group('base'), JOB_TIMEOUT)
+    run.persons, _, not_grouped = lm.exclude(
+        api, run.with_group('base'), JOB_TIMEOUT, identity_truth
+    )
     for p in base:
         p['excluded'] = p['excluded'] and p['identity'] not in not_grouped
     run.meanings_on = api.get('/library/meanings/status')['state'] == 'on'
     numbers, _ = lm.profile_numbers(base, run.meanings_on)
     lm.set_memories_profile(api, numbers)
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     connect_calendar(run)
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    set_memories_enabled(api, True)
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     return run
 
 
@@ -234,4 +283,4 @@ def ensure_late(run: Run) -> None:
         ('/library/events/rebuild', {'scope': 'full'}),
         ('/library/memories/build', {}),
     ):
-        wait_job(run.api, run.api.post(path, body)['id'], JOB_TIMEOUT)
+        run_job(run.api, path, body, JOB_TIMEOUT)

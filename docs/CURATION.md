@@ -1810,7 +1810,7 @@ A pet far from the camera or hidden in a dark room scores like a close one, so n
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
 did not accept the caption truth, so they match few photos until a larger labelled set measures
 them. The five documents and screenshots carry one PE threshold (0.1665), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
-not measured. Screenshots also carry a MobileCLIP2-S2 number: three contrast phrases (a desk with a computer, a room with a TV, a hand holding a phone) keep the photos where a screen is a small part of the frame out of the list, the monitor phrase became "a screenshot of a video game", and a photo is listed at 0.25, the lowest cosine whose hits kept a precision of 0.95 on both halves of the labelled photos (held out 25 of 26, Wilson 0.81-0.99, 0.53 of the screenshots; before, on the phrase floor 0.2447, 22 of 35 and 0.47). Of 50 served MobileCLIP screenshots a visual judge had marked 22 wrong; with the change 4 of the 30 still served are wrong and 18 wrong and 2 right ones drop out. They also carry a keep-out limit (`keep_out`, 0.1374 on PE; on MobileCLIP screenshots 0.178, receipts 0.229 and documents 0.167; held out they keep out 45 of 47 screenshots (Wilson 0.86-0.99, 7.2 % of the other photos), 27 of 30 receipts (0.74-0.97, 1.1 %) and 59 of 60 documents (0.91-1.00, 5.1 %). Whiteboards and slides have none: a whiteboard limit at recall 0.98 is 0.0623, below the search floor, and keeps out 71 % of the other photos, and no labelled slide photo exists to measure one. MobileCLIP lists documents at 0.29 (precision 0.95 on both halves, 20 of 20 held out), whiteboards at 0.33 (13 of 13) and receipts at the phrase floor 0.2447, because no cosine reached 0.95 for them): a photo at or above it that is not
+not measured. Screenshots also carry a MobileCLIP2-S2 number: three contrast phrases (a desk with a computer, a room with a TV, a hand holding a phone) keep the photos where a screen is a small part of the frame out of the list, the monitor phrase became "a screenshot of a video game", and a photo is listed at 0.25, the lowest cosine whose hits kept a precision of 0.95 on both halves of the labelled photos (held out 25 of 26, Wilson 0.81-0.99, 0.53 of the screenshots; before, on the phrase floor 0.2447, 22 of 35 and 0.47). Of 50 served MobileCLIP screenshots a visual judge had marked 22 wrong; with the change 4 of the 30 still served are wrong and 18 wrong and 2 right ones drop out. They also carry a keep-out limit (`keep_out`; on PE one limit per meaning, screenshots 0.1205, slides 0.13 and receipts 0.165, and none for documents and whiteboards (their own listing number already holds them), each band only for a photo with at least 1 % of its frame in text (`keep_out_text_min` 0.01), so a photo with less text is let out of it, and a photo whose text was never read keeps today's single limit 0.1374; held out on PE the bands keep out 186 of 189 utility photos (0.984) and 1.15 % of the other photos, where one limit of 0.1374 kept out 2.8 %; on MobileCLIP screenshots 0.178, receipts 0.229 and documents 0.167; held out they keep out 45 of 47 screenshots (Wilson 0.86-0.99, 7.2 % of the other photos), 27 of 30 receipts (0.74-0.97, 1.1 %) and 59 of 60 documents (0.91-1.00, 5.1 %). Whiteboards and slides have none: a whiteboard limit at recall 0.98 is 0.0623, below the search floor, and keeps out 71 % of the other photos, and no labelled slide photo exists to measure one. MobileCLIP lists documents at 0.29 (precision 0.95 on both halves, 20 of 20 held out), whiteboards at 0.33 (13 of 13) and receipts at the phrase floor 0.2447, because no cosine reached 0.95 for them): a photo at or above it that is not
 listed is still kept out of created outputs. Listing a photo under Receipts is fitted for precision; keeping a
 screenshot out of a memory is fitted for recall, because a memory that loses an ordinary photo still works and one that
 shows a screenshot does not. The limit is the highest cosine that keeps 98 % of the utility photos of the tuning half
@@ -1818,13 +1818,27 @@ out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); 
 186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
 2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
 label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
-screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame). The set is copied into the
+screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame). Fireworks carries the cut of the event-meaning research for both image models, 0.1740 on PE and
+0.2045 on MobileCLIP2-S2, fitted on public Commons event groups; held out, 28 of 28 events it matched were
+right (Wilson 0.88 to 1.00). The same number also lists single photos under Fireworks, which that research
+did not measure. The other event things stay at the encoder's general limit, and four of them (picnic,
+sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
-with it; after that the library edits its own copy.
+with it. An unedited copy is saved again from the shipped set when a release changes it; the library then
+finds its things again once (a full pass over its photos). A copy a person edited is left alone.
 
 `POST {L}/meanings/build` queues the job `library_meanings_build` (all photos the build has not seen under
-the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also runs
-every night from 01:30 in the library's time zone in each library with photos waiting. The job encodes the phrases once, scores
+the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also starts by
+itself when a photo run of the library ends and photos wait for it, so a photo that arrived by day reaches
+the albums and memories without waiting for the night (one build at a time: a run that ends while a build
+is queued or running starts none, and the running build reads its work list again while a pass closed photos, up
+to five passes, so photos that arrived during it are taken by it). A photo added by a direct route
+(`POST /ingest/image`, `/ingest/batch`, `/ingest/objects`) starts no photo run, so a beat tick every ten
+minutes catches it: a library with meanings on and one of its 2,000 newest photos (with a vector) waiting
+on the ledger gets one build for that ten-minute slot, never stacked on a running one, so such a photo
+reaches the albums and memories within about ten minutes of its vector. The build also runs every night
+from 01:30 in the library's time zone in each library with photos waiting, which covers photos older
+than that window. The job encodes the phrases once, scores
 each photo's stored frame vector against them and writes the matches as edges, 5,000 photos at a
 time; it reads vectors, never recomputes them, and a run after a phrase edit or a model change writes only
 the rows that differ. A person's removal ("not this") survives every run. With no threshold and no

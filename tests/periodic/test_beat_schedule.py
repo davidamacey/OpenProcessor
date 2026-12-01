@@ -41,6 +41,7 @@ EXPECTED = {
     'library_calendar',
     'library_memories',
     'library_meanings',
+    'library_meanings_incremental',
     'library_render_sweep',
     'library_exclusion',
     'library_statistics',
@@ -123,3 +124,11 @@ def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour(
     assert schedule['library_memories']['schedule'] == crontab(minute=0)
     for name in ('library_meanings', 'library_exclusion', 'library_memories'):
         assert schedule[name]['task'] == f'op.periodic.{name}'
+
+
+def test_the_incremental_meanings_tick_runs_every_slot_of_the_job_key() -> None:
+    from src.services.periodic.library_meanings import INCREMENTAL_SLOT_S
+
+    entry = build_schedule()['library_meanings_incremental']
+    assert entry['schedule'] == float(INCREMENTAL_SLOT_S)
+    assert entry['task'] == 'op.periodic.library_meanings_incremental'

@@ -3,18 +3,28 @@
 A library with no document ``default`` of kind ``meaning_set`` gets the shipped one when the build
 runs, but only when the template can be scored for the library's image model (a number of its own for
 the model, or the encoder's phrase floor): otherwise nothing is stored and the status says off. The copy
-is a normal first save of the document, so the library edits it from there and the template is never
-read again.
+is a normal first save of the document, stamped with the digest of its body.
+
+An unedited copy follows the shipped set: when a release changes the set, the build saves it again over
+every copy a person has not edited (a new revision, so the library's meanings run once more over its
+photos). A copy a person edited is left alone.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Any, Final
 
+from src.db.repos.config import body_sha256
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.config_store import research_kinds, templates
 from src.services.library.meanings import document
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.db.repos.config_base import ConfigDoc
 
 
 _TEMPLATES_DIR: Final = Path(__file__).resolve().parents[4] / 'examples' / 'meanings'
@@ -50,18 +60,40 @@ def scorable_for(model: str | None) -> bool:
 
 
 COPY_DESCRIPTION: Final = 'the shipped set of meanings'
+_DIGEST_CHARS: Final = 16
+
+
+def copy_description(body_json: Mapping[str, Any]) -> str:
+    """The description of a copy: :data:`COPY_DESCRIPTION` and the digest of the body saved with it.
+
+    The digest is ``body_sha256`` of the JSON body, the one the config store keeps with every revision.
+    A later save by a person keeps this description but changes the body, so the two stop agreeing.
+    """
+    return f'{COPY_DESCRIPTION} (sha256 {body_sha256(body_json)[:_DIGEST_CHARS]})'
+
+
+def _is_unedited(doc: ConfigDoc) -> bool:
+    """Whether the stored copy is still what a release saved.
+
+    Either the digest in its description matches the raw stored body (at any revision), or it is at
+    revision 1 with the plain description (a copy made before the digest existed).
+    """
+    if doc.revision == 1 and doc.description == COPY_DESCRIPTION:
+        return True
+    return doc.description == copy_description(doc.body)
 
 
 async def install() -> bool:
     """Save the shipped set as the bound project's document ``default``; ``False`` when the project
     already has one (a concurrent first save)."""
+    body = shipped().model_dump(mode='json')
     try:
         await research_kinds.save_document(
             document.KIND,
             document.DOCUMENT,
-            shipped().model_dump(mode='json'),
+            body,
             expected_revision=None,
-            description=COPY_DESCRIPTION,
+            description=copy_description(body),
         )
     except research_kinds.RevisionConflictError:
         return False
@@ -69,33 +101,36 @@ async def install() -> bool:
 
 
 async def refresh_unedited(model: str | None) -> bool:
-    """Save the shipped set again over an unedited copy of it that has no number for ``model``.
+    """Save the shipped set again over an unedited copy of it that differs from it.
 
-    A library that was copied the shipped set while it held no thresholds for the library's model
-    (its encoder changed since) would show its things off for good. The copy is still the shipped one
-    when it is at revision 1 with the description :data:`COPY_DESCRIPTION` and holds no entry for
-    ``model``; then, and only when the shipped set can be scored for ``model``, it is saved again from
-    the shipped body at ``expected_revision=1``. An edited document is left alone (its status lists
-    the meanings as not measured), and a save that loses to a concurrent one changes nothing.
-    Returns whether a new revision was saved.
+    A copy is unedited when :func:`_is_unedited` says so. It differs when the two bodies, each
+    validated with the current body model and dumped, are unequal; comparing validated dumps keeps a
+    field the model later adds with a default from making every copy look different. Only when the
+    shipped set can be scored for ``model`` is the copy saved again, at ``expected_revision`` of the
+    one read of the document, so an edit made since is never overwritten (a save that loses to a
+    concurrent one changes nothing). A stored body that no longer validates is not a copy to refresh.
+    An edited document is left alone: its status lists the meanings as not measured. Returns whether a
+    new revision was saved.
     """
     if model is None or not scorable_for(model):
         return False
-    loaded = await document.load_set()
     doc = await research_kinds.get_document(document.KIND, document.DOCUMENT)
-    if loaded is None or doc is None:
+    if doc is None or not _is_unedited(doc):
         return False
-    if loaded.revision != 1 or doc.description != COPY_DESCRIPTION:
+    try:
+        stored = MeaningSetBody.model_validate(doc.body).model_dump(mode='json')
+    except ValueError:
         return False
-    if document.n_not_measured(loaded.body, model) != len(loaded.body.meanings):
+    body = shipped().model_dump(mode='json')
+    if stored == body:
         return False
     try:
         await research_kinds.save_document(
             document.KIND,
             document.DOCUMENT,
-            shipped().model_dump(mode='json'),
-            expected_revision=1,
-            description=COPY_DESCRIPTION,
+            body,
+            expected_revision=doc.revision,
+            description=copy_description(body),
         )
     except research_kinds.RevisionConflictError:
         return False
@@ -106,6 +141,7 @@ __all__ = [
     'COPY_DESCRIPTION',
     'NAME',
     'TemplateUnreadableError',
+    'copy_description',
     'install',
     'refresh_unedited',
     'scorable_for',
