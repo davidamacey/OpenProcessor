@@ -28,6 +28,27 @@ Pre-registered, before anything is scored (``chapters/14_video.md`` section 5; a
   ``False`` until the coordinator writes the value by a change note; the speed row refuses to score before;
 * a timing taken while the 1-minute load average is above ``LOAD_AVERAGE_MAX`` is ``void, re-run alone``.
 
+What the kit reads (one place; DV14's manifest and judge write them, the coordinator supplies the rest):
+
+* ``--set-v``: ``{"root": <folder>, "files": [{id, file, kind, codec_class, duration_s, container?, fps?,
+  refusal_code?, live_clip?, caption_truth?: [[source, srt file]]}]}``; ``kind`` is one of ``clip``,
+  ``crafted_bad``, ``tombstone``, ``live_still``, ``live_collision``, ``motion_crafted``, ``motion_good``;
+* ``--truth``: ``moments.jsonl`` (query_id, query, spans[video, start_s, end_s]), ``frames.jsonl`` (video,
+  t_s, file: the judged frames every 2 s), ``text.jsonl`` (video, string, start_s, end_s) and
+  ``people.jsonl`` (video, label, start_s, end_s, live_action, stills?: file names of that person's stills);
+* ``--measurements``: ``decode`` (codec_class, engine_fps[], ffmpeg_fps[], load_average[]), ``photo``
+  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders) and ``db`` (bytes per video hour);
+* the wire names of the routes and models are listed in ``NAMES_TO_CONFIRM`` and ``ENGINE_SERIES``;
+  ``--check-names`` compares them with the generated contract.
+
+Two-step rows: ``moments --prepare`` ingests the judged frames as photos into the library given as
+``--project`` (run it once per encoder); ``moments`` then takes ``--reference-project``. ``highlight
+--prepare`` writes the frames, the loudness and the rubric for the vision judge, ``highlight --score`` reads
+the judge's answers; ``memories --prepare`` renders memories with clips and measures them, ``memories
+--score`` judges the measurements. The kit changes the library only where a row says so: ``exclusion`` makes
+a rule and switches it off again, ``trim`` leaves trims on three clips (use a fresh library), ``--prepare``
+makes photos or renders.
+
 Exit codes: 0 every check passed; 1 a bar was missed; 3 a sample was too small, a timing void or a value not
 measured; 8 a precondition is missing (``_eval_api.EXIT_PRECONDITION``).
 """
@@ -416,6 +437,8 @@ ROUTE_MOTION_PLAYBACK = '/library/photos/{}/motion/playback'
 ROUTE_TRIM = '/library/videos/{}/trim'
 ROUTE_CLIP = '/library/videos/{}/clip'
 ROUTE_STORAGE = '/library/storage'
+ROUTE_RENDERS = '/library/memories/{}/renders'
+ROUTE_RENDER = '/library/renders/{}'
 DERIVED_KINDS = ('thumbnails', 'storyboards', 'prepared', 'renders', 'exports')  # INTERFACE D13
 NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoDetail', 'file_name'),
@@ -453,6 +476,13 @@ NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('StorageRoot', 'path'),
     ('StorageRoot', 'free_bytes'),
     ('StorageRoot', 'known'),
+    ('VideoDetail', 'highlight'),
+    ('VideoHighlight', 'start_s'),
+    ('VideoHighlight', 'end_s'),
+    ('TimelineShot', 'clip'),
+    ('RenderStarted', 'render_id'),
+    ('RenderStarted', 'job_id'),
+    ('Render', 'file_url'),
 )
 ROUTES_TO_CONFIRM: tuple[str, ...] = (
     ROUTE_BUCKETS,
@@ -632,6 +662,10 @@ class Ctx:
     frame_checks: Callable[[Path, Path, float], tuple[float | None, float | None]] | None = None
     storyboard_cues: Callable[[str], list[Cue]] | None = None
     sleep: Callable[[float], None] = time.sleep
+    project: str = ''
+    ingest_root: str | None = None
+    run_ffmpeg: Callable[[list[str]], None] | None = None
+    answers: Path | None = None
     store_root: Path | None = None
     truth: Path | None = None
     ref_api: Any = None
@@ -998,7 +1032,7 @@ def _speed_rep(ctx: Ctx, image_ids: list[str], video_s: float) -> dict[str, Any]
     }
 
 
-# --- step 3: truth, search, people, exclusions, captions ----------------------------------------------
+# --- truth files, search and the helpers of the search, people, exclusion and caption rows -------------
 
 MOMENT_SLACK_S = 2.0  # "with 2 s slack": a served moment may sit this far outside a judged span
 TEXT_SLACK_S = 2.0  # "moment within 2 s"
@@ -1149,15 +1183,15 @@ def reference_path_of(work: Path, project: str) -> Path:
     return work / f'reference_{project}.json'
 
 
-def prepare_moments(ctx: Ctx, project: str, ingest_root: str | None) -> int:
+def prepare_moments(ctx: Ctx) -> int:
     """Ingest the judged frames of set V as photos into this (reference) library and record which video
     each belongs to. The moment bar is a ratio to the score of the same queries over these photos."""
     frames = load_truth(ctx.truth, 'frames', ('video', 't_s', 'file'))
-    if ingest_root is None:
+    if ctx.ingest_root is None:
         refuse('--prepare needs --ingest-root (the truth folder as the API sees it)')
     photos = [{'file': f['file'], 'video': f['video']} for f in frames]
-    failed = ingest(ctx.api, photos, ingest_root, 'video_set_v_frames')
-    reference_path_of(ctx.work, project).write_text(
+    failed = ingest(ctx.api, photos, ctx.ingest_root, 'video_set_v_frames')
+    reference_path_of(ctx.work, ctx.project).write_text(
         json.dumps({p['image_id']: p['video'] for p in photos if p.get('image_id')})
     )
     return report_ingest_failures(failed, len(photos))
@@ -1452,7 +1486,7 @@ def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
     ]
 
 
-# --- step 4: playback, motion, trim, storage ----------------------------------------------------------
+# --- constants and helpers of the playback, motion, trim and storage rows --------------------------------
 
 PLAYBACK_POLL_S = 2.0
 PLAYBACK_TIMEOUT_S = 900.0
@@ -1800,6 +1834,233 @@ def row_storage(ctx: Ctx) -> list[dict[str, Any]]:
     ]  # fmt: skip
 
 
+# --- highlights and memories with clips: --prepare writes what is judged, --score judges it ----------------
+
+HIGHLIGHT_SAMPLE = 40
+MEMORY_SAMPLE = 10
+SPAN_FRACTIONS = (0.1, 0.5, 0.9)  # the three frames of a span
+JUDGE_FRAME_WIDTH_PX = 640
+RENDER_PRESET = 'landscape_1080p'
+SHEET_NAME = 'highlight_sheet.jsonl'
+ANSWERS_NAME = 'highlight_answers.jsonl'
+MEMORIES_NAME = 'memories_prepare.json'
+
+
+def span_times(start_s: float, end_s: float) -> list[float]:
+    """The times of the three frames of a span."""
+    return [round(start_s + f * (end_s - start_s), 3) for f in SPAN_FRACTIONS]
+
+
+def _ffmpeg(ctx: Ctx, argv: list[str]) -> None:
+    (ctx.run_ffmpeg or (lambda a: rub.run_ffmpeg(ctx.ffmpeg, a)))(argv)
+
+
+def _curve(
+    ctx: Ctx, src: Path, start_s: float, duration_s: float, out_file: Path
+) -> list[tuple[float, float]]:
+    """The momentary loudness of a span, through ebur128 and ametadata into ``out_file``."""
+    _ffmpeg(ctx, rub.loudness_argv(src, start_s, duration_s, out_file))
+    return rub.parse_momentary(out_file.read_text())
+
+
+def excluded_label(ctx: Ctx, items: dict[str, Item], judged: list[dict[str, Any]]) -> str | None:
+    """The judged person the exclusion rows rule out: the first label whose stills the library groups."""
+    people = persons_of_stills(ctx.api, items, judged)
+    return sorted(people)[0] if people else None
+
+
+def _excluded_spans(
+    judged: list[dict[str, Any]], label: str | None, video: str
+) -> list[tuple[float, float]]:
+    return [
+        (r['start_s'], r['end_s']) for r in judged if r['label'] == label and r['video'] == video
+    ]
+
+
+def _overlaps(start_s: float, end_s: float, spans: list[tuple[float, float]]) -> bool:
+    return any(overlap_s(start_s, end_s, s, e) > 0 for s, e in spans)
+
+
+def prepare_highlight(ctx: Ctx) -> int:
+    """Write what the judge reads: three frames of each highlight (the ffmpeg CLI) and the loudness at the
+    span's ends (ebur128 into a metadata file), as one sheet row per highlight, with the rubric beside."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    judged = (
+        load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
+        if ctx.truth
+        else []
+    )
+    label = excluded_label(ctx, items, judged) if judged else None
+    folder = ctx.work / 'highlight'
+    rows: list[dict[str, Any]] = []
+    for f in set_v.of_kind('clip'):
+        item = items.get(f.name)
+        span = item.detail.get('highlight') if item else None
+        if not span or len(rows) >= HIGHLIGHT_SAMPLE:
+            continue
+        src = set_v.root / f.file
+        frames = []
+        for n, t in enumerate(span_times(span['start_s'], span['end_s'])):
+            out = folder / f.id / f'{n}.jpg'
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _ffmpeg(ctx, rub.reference_frame_argv(src, t, out, JUDGE_FRAME_WIDTH_PX))
+            frames.append(str(out))
+        curve = _curve(
+            ctx,
+            src,
+            max(0.0, span['start_s'] - 1.0),
+            span['end_s'] - span['start_s'] + 2.0,
+            folder / f.id / 'loudness.txt',
+        )
+        rows.append(
+            {
+                'id': f.id, 'video': f.name, 'start_s': span['start_s'], 'end_s': span['end_s'], 'frames': frames,
+                'loud_at_start': rub.loudness_near(curve, span['start_s']),
+                'loud_at_end': rub.loudness_near(curve, span['end_s']),
+                'in_excluded_span': _overlaps(span['start_s'], span['end_s'], _excluded_spans(judged, label, f.name)) if judged else None,
+            }
+        )  # fmt: skip
+    (ctx.work / SHEET_NAME).write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    (ctx.work / 'highlight_rubric.txt').write_text(rub.HIGHLIGHT_RUBRIC)
+    print(
+        f'{len(rows)} highlights written to {ctx.work / SHEET_NAME}; the rubric is highlight_rubric.txt'
+    )
+    return 0 if len(rows) >= HIGHLIGHT_SAMPLE else EXIT_TOO_FEW
+
+
+def row_highlight(ctx: Ctx) -> list[dict[str, Any]]:
+    """The judge's answers against the rubric: at least 0.80 of the highlights good; none in an excluded
+    person's span."""
+    sheet = [
+        json.loads(line)
+        for line in (ctx.work / SHEET_NAME).read_text().splitlines()
+        if line.strip()
+    ]
+    answers_path = ctx.answers or ctx.work / ANSWERS_NAME
+    if not answers_path.is_file():
+        refuse(f'{answers_path} is missing: the judge has not answered the sheet yet')
+    answers = [json.loads(line) for line in answers_path.read_text().splitlines() if line.strip()]
+    problems = rub.answer_problems(answers, [r['id'] for r in sheet])
+    if problems:
+        refuse('the judge file is not valid: ' + '; '.join(problems[:5]))
+    good = sum(rub.good_by_rubric(a) for a in answers)
+    flagged = [r['in_excluded_span'] for r in sheet]
+    return [
+        judge_rate(HIGHLIGHT_GOOD, good, len(sheet)),
+        judge_threshold(
+            HIGHLIGHT_EXCLUDED_PERSON,
+            sum(1 for x in flagged if x) if all(x is not None for x in flagged) else None,
+            len(sheet),
+            note=None if all(x is not None for x in flagged) else 'no judged people truth: --truth was not given to --prepare',
+        ),
+    ]  # fmt: skip
+
+
+# --- row: memories with clips -----------------------------------------------------------------------
+
+
+def clip_measures(
+    ctx: Ctx, set_v: SetV, name: str, item: dict[str, Any], render: Path, folder: Path
+) -> dict[str, Any]:
+    """SSIM of three frames of a clip against the render, and the speech and mix loudness over its span."""
+    clip = item['clip']
+    src = set_v.root / next(f.file for f in set_v.files if f.name == name)
+    ssims = []
+    pairs = zip(
+        span_times(clip['start_s'], clip['end_s']),
+        span_times(item['start_s'], item['start_s'] + item['duration_s']),
+        strict=True,
+    )
+    for n, (t_src, t_render) in enumerate(pairs):
+        a, b, stats = folder / f'src{n}.png', folder / f'ren{n}.png', folder / f'ssim{n}.txt'
+        _ffmpeg(ctx, rub.reference_frame_argv(src, t_src, a))
+        _ffmpeg(ctx, rub.reference_frame_argv(render, t_render, b))
+        _ffmpeg(ctx, rub.ssim_argv(a, b, stats))
+        ssims.append(rub.parse_ssim_all(stats.read_text()))
+    speech = rub.energy_mean_lufs(
+        [
+            v
+            for _, v in _curve(
+                ctx, src, clip['start_s'], clip['end_s'] - clip['start_s'], folder / 'speech.txt'
+            )
+        ]
+    )
+    mix = rub.energy_mean_lufs(
+        [v for _, v in _curve(ctx, render, item['start_s'], item['duration_s'], folder / 'mix.txt')]
+    )
+    return {
+        'video': name, 'with_sound': bool(clip.get('with_sound')),
+        'ssim': mean_of(ssims), 'speech_lufs': speech, 'mix_lufs': mix,
+    }  # fmt: skip
+
+
+def prepare_memories(ctx: Ctx) -> int:
+    """Render up to ten memories that hold clips and measure every clip: frames against the source span
+    (ssim) and the loudness of the speech and of the mix (ebur128); written to ``memories_prepare.json``."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    names = video_names(items)
+    judged = (
+        load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
+        if ctx.truth
+        else []
+    )
+    label = excluded_label(ctx, items, judged) if judged else None
+    records: list[dict[str, Any]] = []
+    for card in paged(ctx.api, ROUTE_MEMORIES, 'memories'):
+        shots = ctx.api.get(ROUTE_MEMORY_TIMELINE.format(card['memory_id']))['timeline']['items']
+        clips = [s for s in shots if s.get('clip')]
+        if not clips or len(records) >= MEMORY_SAMPLE:
+            continue
+        started = ctx.api.post(ROUTE_RENDERS.format(card['memory_id']), {'preset': RENDER_PRESET})
+        if wait_job(ctx.api, started['job_id'], JOB_TIMEOUT_S) != 'completed':
+            refuse(f'the render of memory {card["memory_id"]} did not complete')
+        render = ctx.api.get(ROUTE_RENDER.format(started['render_id']))
+        folder = ctx.work / 'memories' / card['memory_id']
+        file = ctx.fetch.get_file(render['file_url'], folder / 'render.mp4')
+        measured = []
+        for n, shot in enumerate(clips):
+            name = names[shot['clip']['image_id']]
+            sub = folder / f'clip{n}'
+            sub.mkdir(parents=True, exist_ok=True)
+            row = clip_measures(ctx, set_v, name, shot, file, sub)
+            spans = _excluded_spans(judged, label, name)
+            row['in_excluded_span'] = (
+                _overlaps(shot['clip']['start_s'], shot['clip']['end_s'], spans) if judged else None
+            )
+            measured.append(row)
+        records.append({'memory_id': card['memory_id'], 'clips': measured})
+    (ctx.work / MEMORIES_NAME).write_text(json.dumps(records, indent=2))
+    print(f'{len(records)} memories with clips rendered and measured: {ctx.work / MEMORIES_NAME}')
+    return 0 if len(records) >= MEMORY_SAMPLE else EXIT_TOO_FEW
+
+
+def row_memories(ctx: Ctx) -> list[dict[str, Any]]:
+    """Each clip's frames match its source span, speech is audible and the music sits at least 6 dB below
+    it, and no clip is of an excluded person (the worst clip of the 10 memories decides each bar)."""
+    records = json.loads((ctx.work / MEMORIES_NAME).read_text())
+    clips = [c for r in records for c in r['clips']]
+    sound = [
+        c
+        for c in clips
+        if c['with_sound'] and c['speech_lufs'] is not None and c['mix_lufs'] is not None
+    ]
+    ducks = [rub.music_below_speech_db(c['speech_lufs'], c['mix_lufs']) for c in sound]
+    flagged = [c['in_excluded_span'] for c in clips]
+    n = len(records)
+    return [
+        judge_threshold(MEMORY_CLIP_SSIM, min((c['ssim'] for c in clips if c['ssim'] is not None), default=None), n, clips=len(clips)),
+        judge_threshold(MEMORY_MUSIC_BELOW_SPEECH_DB, min(ducks, default=None), n, clips_with_sound=len(sound)),
+        judge_threshold(MEMORY_SPEECH_AUDIBLE, min((c['speech_lufs'] for c in sound), default=None), n),
+        judge_threshold(
+            MEMORY_EXCLUDED_CLIPS,
+            sum(1 for x in flagged if x) if clips and all(x is not None for x in flagged) else None,
+            n,
+        ),
+    ]  # fmt: skip
+
+
 # --- the command line -------------------------------------------------------------------------------
 
 ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
@@ -1816,8 +2077,16 @@ ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
     'motion': row_motion,
     'trim': row_trim,
     'storage': row_storage,
+    'highlight': row_highlight,
+    'memories': row_memories,
 }
-PREPARE_ROWS = {'moments'}  # rows with a --prepare step
+
+
+PREPARE_ROWS: dict[str, Callable[[Ctx], int]] = {
+    'moments': prepare_moments,
+    'highlight': prepare_highlight,
+    'memories': prepare_memories,
+}
 ROW_HELP = {
     'ingest': 'every file of set V registered, crafted files refused with their code, erased videos absent, a re-scan adds nothing',
     'poster': 'poster against the ffmpeg frame at its time (SSIM, luma) and the storyboard tile count and cues',
@@ -1832,6 +2101,8 @@ ROW_HELP = {
     'motion': 'crafted range files refused with their code, good motion photos play, no wrong Live pairs',
     'trim': 'the served trim, a saved copy within one frame, the original unchanged, the trim kept by a re-scan',
     'storage': 'served bars against a walk of the store, free space against df, bucket roots not known',
+    'highlight': '--prepare writes frames and loudness for the vision judge; --score reads its answers against the rubric',
+    'memories': '--prepare renders memories with clips and measures frames (ssim) and loudness (ebur128); --score judges them',
 }
 
 
@@ -1861,6 +2132,16 @@ def build_parser() -> argparse.ArgumentParser:
         '--prepare',
         action='store_true',
         help='build what the row scores against (moments: the photo reference library, into --project)',
+    )
+    ap.add_argument(
+        '--score',
+        action='store_true',
+        help='score what --prepare wrote (the default of a row that has a --prepare)',
+    )
+    ap.add_argument(
+        '--answers',
+        type=Path,
+        help='highlight --score: the judge answers (default <work>/highlight_answers.jsonl)',
     )
     ap.add_argument('--ingest-root', help='--prepare: the truth folder as the API sees it')
     ap.add_argument(
@@ -1900,7 +2181,10 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         engine_metrics_url=args.engine_metrics,
         rescan=(lambda: _rescan(api, args.set_root)) if args.set_root else None,
         truth=args.truth,
+        project=args.project,
+        ingest_root=args.ingest_root,
         store_root=args.store_root,
+        answers=args.answers,
         ref_api=HttpApi(args.api, args.reference_project) if args.reference_project else None,
         reference_map=reference_path_of(args.work, args.reference_project)
         if args.reference_project
@@ -1921,11 +2205,13 @@ def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> i
     if not args.row:
         ap.print_help()
         return 0
+    if args.prepare and args.score:
+        ap.error('--prepare and --score are two runs: give one')
+    if args.prepare and args.row not in PREPARE_ROWS:
+        ap.error(f'--prepare is not a step of the {args.row} row')
     ctx = _build_ctx(ap, args, api, fetch)
     if args.prepare:
-        if args.row not in PREPARE_ROWS:
-            ap.error(f'--prepare is not a step of the {args.row} row')
-        return prepare_moments(ctx, args.project, args.ingest_root)
+        return PREPARE_ROWS[args.row](ctx)
     rows = ROWS[args.row](ctx)
     report = {
         'row': args.row,

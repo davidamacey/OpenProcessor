@@ -1,4 +1,4 @@
-"""library_eval_video: every scoring function of the video gate rows, on small fixtures with a known answer."""
+"""library_eval_video: the bars, the speed formulas and the rows up to storage, on small fixtures with a known answer."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from scripts.bench import _video_rubrics as rub, library_eval_video as ev
+from tests.bench import _video_eval_fakes as fx
 
 
 if TYPE_CHECKING:
@@ -186,194 +187,97 @@ def test_storyboard_check_counts_tiles_and_cues_outside() -> None:
     assert ev.check_storyboard(9.5, [*inside[:4], ('s0.jpg', 1600, 0, 160, 90)]) == (True, 1)
 
 
-# set V's manifest
-
-
-def _manifest(tmp_path: Path, files: list[dict[str, Any]]) -> Path:
-    path = tmp_path / 'video_set_v.json'
-    path.write_text(json.dumps({'root': str(tmp_path), 'files': files}))
-    return path
-
-
-def _file(fid: str, **kw: Any) -> dict[str, Any]:
-    return {
-        'id': fid,
-        'file': f'{fid}.mp4',
-        'kind': 'clip',
-        'codec_class': 'h264_1080p',
-        'duration_s': 10.0,
-    } | kw
-
-
 def test_a_manifest_missing_a_key_the_kit_reads_is_refused(tmp_path: Path) -> None:
-    bad = _manifest(tmp_path, [{'id': 'a', 'file': 'a.mp4'}])
+    bad = fx.manifest(tmp_path, [{'id': 'a', 'file': 'a.mp4'}])
     with pytest.raises(SystemExit) as exc:
         ev.load_set_v(bad)
     assert exc.value.code == 8
-    good = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
+    good = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
     assert good.files[0].duration_s == 10.0
 
 
-# fakes
-
-
-class FakeApi:
-    """GET answers by path (a list is served in turn); POST answers by path; every call is recorded."""
-
-    def __init__(self, gets: dict[str, Any], posts: dict[str, Any] | None = None) -> None:
-        self.gets, self.posts = gets, posts or {}
-        self.calls: list[tuple[str, str, Any]] = []
-        self.put_answer: Any = lambda path, body: {}
-
-    def get(self, path: str, **params: Any) -> Any:
-        self.calls.append(('GET', path, params))
-        found = self.gets[path]
-        if isinstance(found, list):
-            return found.pop(0) if len(found) > 1 else found[0]
-        return found(params) if callable(found) else found
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        self.calls.append(('POST', path, body))
-        found = self.posts[path]
-        return found(body) if callable(found) else found
-
-    def put(self, path: str, body: dict[str, Any]) -> Any:
-        self.calls.append(('PUT', path, body))
-        return self.put_answer(path, body)
-
-    def patch(self, path: str, body: dict[str, Any]) -> Any:
-        self.calls.append(('PATCH', path, body))
-        return {'level': body.get('level', 'hide')}
-
-
-class FakeFetch:
-    def __init__(self, texts: dict[str, str] | None = None) -> None:
-        self.texts: dict[str, Any] = texts or {}
-
-    def get_text(self, path: str) -> str:
-        return self.texts[path]
-
-    def get_file(self, path: str, dest: Path) -> Path:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(self.texts.get(path, 'x').encode())
-        return dest
-
-    def get_url_text(self, url: str) -> str:
-        text = self.texts[url]
-        return str(text.pop(0) if isinstance(text, list) else text)
-
-
-def _tile(image_id: str, **kw: Any) -> dict[str, Any]:
-    return {
-        'image_id': image_id,
-        'media_kind': 'video',
-        'taken_local': '2026-01-01T10:00:00',
-        'duration_s': 10.0,
-        'motion_url': None,
-    } | kw
-
-
-def _detail(name: str, **kw: Any) -> dict[str, Any]:
-    return {
-        'file_name': name,
-        'poster_url': '/p',
-        'analysis': {'state': 'done', 'code': None, 'poster_t_s': 1.0},
-    } | kw
-
-
-def _library(tiles: list[dict[str, Any]], names: dict[str, str]) -> dict[str, Any]:
-    gets: dict[str, Any] = {
-        '/library/timeline/buckets': {'buckets': [{'key': '2026-01'}], 'undated_count': 0},
-        '/library/timeline/photos': {'photos': tiles, 'next_cursor': None},
-    }
-    gets.update({f'/library/videos/{i}': _detail(n) for i, n in names.items()})
-    return gets
-
-
-def _ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ev.Ctx:
-    return ev.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
-
-
 def test_ingest_row_fails_a_file_that_was_not_registered(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a'), _file('b')]))
-    api = FakeApi(_library([_tile('i1')], {'i1': 'a.mp4'}))
-    rows = ev.row_ingest(_ctx(api, set_v, tmp_path))
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a'), fx.file_entry('b')]))
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
+    rows = ev.row_ingest(fx.make_ctx(api, set_v, tmp_path))
     failed = next(r for r in rows if r['bar'] == ev.INGEST_FAILED_FILES.name)
     assert (failed['verdict'], failed['value']) == ('fail', 1)
 
 
 def test_ingest_row_refuses_an_erased_video_that_came_back(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a'), _file('t', kind='tombstone')]))
-    api = FakeApi(_library([_tile('i1'), _tile('i2')], {'i1': 'a.mp4', 'i2': 't.mp4'}))
-    rows = ev.row_ingest(_ctx(api, set_v, tmp_path))
+    set_v = ev.load_set_v(
+        fx.manifest(tmp_path, [fx.file_entry('a'), fx.file_entry('t', kind='tombstone')])
+    )
+    api = fx.FakeApi(fx.library([fx.tile('i1'), fx.tile('i2')], {'i1': 'a.mp4', 'i2': 't.mp4'}))
+    rows = ev.row_ingest(fx.make_ctx(api, set_v, tmp_path))
     tomb = next(r for r in rows if r['bar'] == ev.INGEST_TOMBSTONES_REGISTERED.name)
     assert (tomb['verdict'], tomb['value']) == ('fail', 1)
 
 
 def test_ingest_row_checks_the_code_a_crafted_file_is_refused_with(tmp_path: Path) -> None:
-    crafted = _file('c', kind='crafted_bad', refusal_code='video_unreadable')
-    set_v = ev.load_set_v(_manifest(tmp_path, [crafted]))
-    gets = _library([_tile('i1')], {'i1': 'c.mp4'})
-    gets['/library/videos/i1'] = _detail(
+    crafted = fx.file_entry('c', kind='crafted_bad', refusal_code='video_unreadable')
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [crafted]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'c.mp4'})
+    gets['/library/videos/i1'] = fx.detail(
         'c.mp4', analysis={'state': 'refused', 'code': 'video_codec'}
     )
     row = next(
         r
-        for r in ev.row_ingest(_ctx(FakeApi(gets), set_v, tmp_path))
+        for r in ev.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
         if r['bar'] == ev.INGEST_REFUSAL_CODE_WRONG.name
     )
     assert (row['verdict'], row['value']) == ('fail', 1)
-    gets['/library/videos/i1'] = _detail(
+    gets['/library/videos/i1'] = fx.detail(
         'c.mp4', analysis={'state': 'refused', 'code': 'video_unreadable'}
     )
     row = next(
         r
-        for r in ev.row_ingest(_ctx(FakeApi(gets), set_v, tmp_path))
+        for r in ev.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
         if r['bar'] == ev.INGEST_REFUSAL_CODE_WRONG.name
     )
     assert row['verdict'] == 'pass'
 
 
 def test_ingest_row_a_rescan_that_adds_an_item_fails(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
-    api = FakeApi(_library([_tile('i1')], {'i1': 'a.mp4'}))
-    after = {'photos': [_tile('i1'), _tile('i2')], 'next_cursor': None}
-    api.gets['/library/timeline/photos'] = [{'photos': [_tile('i1')], 'next_cursor': None}, after]
-    ctx = _ctx(api, set_v, tmp_path, rescan=lambda: None)
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
+    after = {'photos': [fx.tile('i1'), fx.tile('i2')], 'next_cursor': None}
+    api.gets['/library/timeline/photos'] = [{'photos': [fx.tile('i1')], 'next_cursor': None}, after]
+    ctx = fx.make_ctx(api, set_v, tmp_path, rescan=lambda: None)
     row = next(r for r in ev.row_ingest(ctx) if r['bar'] == ev.INGEST_RESCAN_NEW_ITEMS.name)
     assert (row['verdict'], row['value']) == ('fail', 1)
 
 
 def test_ingest_row_without_a_rescan_hook_does_not_pass_the_rescan_bar(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
-    api = FakeApi(_library([_tile('i1')], {'i1': 'a.mp4'}))
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
     row = next(
         r
-        for r in ev.row_ingest(_ctx(api, set_v, tmp_path))
+        for r in ev.row_ingest(fx.make_ctx(api, set_v, tmp_path))
         if r['bar'] == ev.INGEST_RESCAN_NEW_ITEMS.name
     )
     assert row['verdict'] == 'not_measured'
 
 
 def test_ingest_row_an_item_without_date_length_or_poster_fails(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
-    gets = _library([_tile('i1', duration_s=None)], {'i1': 'a.mp4'})
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    gets = fx.library([fx.tile('i1', duration_s=None)], {'i1': 'a.mp4'})
     row = next(
         r
-        for r in ev.row_ingest(_ctx(FakeApi(gets), set_v, tmp_path))
+        for r in ev.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
         if r['bar'] == ev.INGEST_INCOMPLETE_ITEMS.name
     )
     assert (row['verdict'], row['value']) == ('fail', 1)
 
 
 def test_ingest_row_a_live_still_without_its_clip_fails(tmp_path: Path) -> None:
-    pairs = _file('s', kind='live_still', live_clip='m.mov') | {'file': 's.jpg'}
-    set_v = ev.load_set_v(_manifest(tmp_path, [pairs]))
-    gets = _library([_tile('i1', media_kind='photo', motion_url=None)], {})
+    pairs = fx.file_entry('s', kind='live_still', live_clip='m.mov') | {'file': 's.jpg'}
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [pairs]))
+    gets = fx.library([fx.tile('i1', media_kind='photo', motion_url=None)], {})
     gets['/library/photos/i1'] = {'file_name': 's.jpg'}
     row = next(
         r
-        for r in ev.row_ingest(_ctx(FakeApi(gets), set_v, tmp_path))
+        for r in ev.row_ingest(fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path))
         if r['bar'] == ev.INGEST_LIVE_PAIRS_MISSING.name
     )
     assert (row['verdict'], row['value']) == ('fail', 1)
@@ -383,14 +287,14 @@ def test_ingest_row_a_live_still_without_its_clip_fails(tmp_path: Path) -> None:
 
 
 def test_poster_row_fails_a_dark_or_dissimilar_poster(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
     texts = {'/library/videos/i1/storyboard.vtt': 'WEBVTT'}
-    ctx = _ctx(
-        FakeApi(gets),
+    ctx = fx.make_ctx(
+        fx.FakeApi(gets),
         set_v,
         tmp_path,
-        fetch=FakeFetch(texts),
+        fetch=fx.FakeFetch(texts),
         frame_checks=lambda src, poster, t_s: (0.90, 12.0),
     )
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
@@ -402,11 +306,13 @@ def test_poster_row_fails_a_dark_or_dissimilar_poster(tmp_path: Path) -> None:
 
 
 def test_poster_row_counts_an_analysed_video_with_no_poster(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a')]))
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
-    gets['/library/videos/i1'] = _detail('a.mp4', poster_url=None)
-    fetch = FakeFetch({'/library/videos/i1/storyboard.vtt': 'WEBVTT'})
-    ctx = _ctx(FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda *a: (1.0, 100.0))
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/videos/i1'] = fx.detail('a.mp4', poster_url=None)
+    fetch = fx.FakeFetch({'/library/videos/i1/storyboard.vtt': 'WEBVTT'})
+    ctx = fx.make_ctx(
+        fx.FakeApi(gets), set_v, tmp_path, fetch=fetch, frame_checks=lambda *a: (1.0, 100.0)
+    )
     ctx.storyboard_cues = lambda text: [('s0.jpg', i * 160, 0, 160, 90) for i in range(5)]
     rows = {r['bar']: r for r in ev.row_poster(ctx)}
     assert rows[ev.POSTER_MISSING.name]['verdict'] == 'fail'
@@ -432,27 +338,33 @@ def _all_classes(engine: float = 900.0) -> list[dict[str, Any]]:
 
 def test_decode_row_passes_at_exactly_nine_tenths_and_fails_below(tmp_path: Path) -> None:
     ok = ev.row_decode(
-        _ctx(None, None, tmp_path, measurements={'decode': _all_classes(900.0)}, timing=True)
+        fx.make_ctx(None, None, tmp_path, measurements={'decode': _all_classes(900.0)}, timing=True)
     )
     assert {r['verdict'] for r in ok} == {'pass'}
     low = ev.row_decode(
-        _ctx(None, None, tmp_path, measurements={'decode': _all_classes(899.0)}, timing=True)
+        fx.make_ctx(None, None, tmp_path, measurements={'decode': _all_classes(899.0)}, timing=True)
     )
     assert {r['verdict'] for r in low} == {'fail'}
 
 
 def test_decode_row_needs_the_av1_class_and_reports_it_missing(tmp_path: Path) -> None:
     entries = [e for e in _all_classes() if e['codec_class'] != 'av1']
-    rows = ev.row_decode(_ctx(None, None, tmp_path, measurements={'decode': entries}, timing=True))
+    rows = ev.row_decode(
+        fx.make_ctx(None, None, tmp_path, measurements={'decode': entries}, timing=True)
+    )
     assert [r['verdict'] for r in rows if r['codec_class'] == 'av1'] == ['not_measured']
 
 
 def test_decode_row_with_timing_needs_three_repetitions_and_a_quiet_host(tmp_path: Path) -> None:
     short = [_decode_entry(c, [900.0], [1000.0]) for c in ev.DECODE_CLASSES]
-    rows = ev.row_decode(_ctx(None, None, tmp_path, measurements={'decode': short}, timing=True))
+    rows = ev.row_decode(
+        fx.make_ctx(None, None, tmp_path, measurements={'decode': short}, timing=True)
+    )
     assert {r['verdict'] for r in rows} == {'too_few'}
     busy = [_decode_entry(c, [900.0] * 3, [1000.0] * 3, load=5.0) for c in ev.DECODE_CLASSES]
-    rows = ev.row_decode(_ctx(None, None, tmp_path, measurements={'decode': busy}, timing=True))
+    rows = ev.row_decode(
+        fx.make_ctx(None, None, tmp_path, measurements={'decode': busy}, timing=True)
+    )
     assert {r['verdict'] for r in rows} == {'void'}
 
 
@@ -482,14 +394,14 @@ def _metrics(
 
 
 def _speed_ctx(tmp_path: Path, after: str, wall_s: float = 30.0, load: float = 0.2) -> ev.Ctx:
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a', duration_s=600.0)]))
-    gets = _library([_tile('i1', duration_s=600.0)], {'i1': 'a.mp4'})
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=600.0)]))
+    gets = fx.library([fx.tile('i1', duration_s=600.0)], {'i1': 'a.mp4'})
     gets['/jobs/j1'] = {'status': 'completed'}
-    api = FakeApi(gets, {'/library/videos/analyse': {'id': 'j1'}})
+    api = fx.FakeApi(gets, {'/library/videos/analyse': {'id': 'j1'}})
     ticks = iter([0.0, wall_s] * 4)
-    fetch = FakeFetch()
+    fetch = fx.FakeFetch()
     fetch.texts[ENGINE] = [_metrics(0, 0, 0, 0, 0, 0, 0), after]
-    return _ctx(
+    return fx.make_ctx(
         api, set_v, tmp_path, fetch=fetch, engine_metrics_url=ENGINE, clock=lambda: next(ticks),
         load_average=lambda: load, measurements={'photo': {'photos_per_s': [20.0]}},
     )  # fmt: skip
@@ -658,22 +570,13 @@ def test_load_truth_stops_on_a_missing_file_or_key(tmp_path: Path) -> None:
         ev.load_truth(tmp_path, 'moments', ('query', 'spans'))
 
 
-def _truth(tmp_path: Path, name: str, rows: list[dict[str, Any]]) -> Path:
-    (tmp_path / f'{name}.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
-    return tmp_path
-
-
-def _search(by_q: Any) -> Any:
-    return lambda params: {'photos': by_q(params['q']) if callable(by_q) else by_q}
-
-
 def _moment_ctx(
     tmp_path: Path,
     main_tiles: list[dict[str, Any]],
     ref_tiles: list[dict[str, Any]] | None,
     n_queries: int = 60,
 ) -> ev.Ctx:
-    truth = _truth(
+    truth = fx.write_truth(
         tmp_path,
         'moments',
         [
@@ -685,13 +588,13 @@ def _moment_ctx(
             for i in range(n_queries)
         ],
     )
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
-    gets['/library/search'] = _search(main_tiles)
-    ctx = _ctx(FakeApi(gets), None, tmp_path)
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/search'] = fx.search_answer(main_tiles)
+    ctx = fx.make_ctx(fx.FakeApi(gets), None, tmp_path)
     ctx.truth = truth
     if ref_tiles is not None:
-        ref_gets = {'/library/search': _search(ref_tiles)}
-        ctx.ref_api = FakeApi(ref_gets)
+        ref_gets = {'/library/search': fx.search_answer(ref_tiles)}
+        ctx.ref_api = fx.FakeApi(ref_gets)
         ctx.reference_map = tmp_path / 'ref.json'
         ctx.reference_map.write_text(json.dumps({'r1': 'a.mp4'}))
     return ctx
@@ -732,7 +635,7 @@ def test_moments_row_with_fewer_than_sixty_queries_is_too_few(tmp_path: Path) ->
 
 
 def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_path: Path) -> None:
-    truth = _truth(
+    truth = fx.write_truth(
         tmp_path,
         'frames',
         [
@@ -741,12 +644,13 @@ def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_p
         ],
     )
     counter = iter(['r1', 'r2'])
-    api = FakeApi(
+    api = fx.FakeApi(
         {}, {'/ingest/image': lambda body: {'status': 'success', 'image_id': next(counter)}}
     )
-    ctx = _ctx(api, None, tmp_path)
+    ctx = fx.make_ctx(api, None, tmp_path)
     ctx.truth = truth
-    assert ev.prepare_moments(ctx, 'ref', '/data/truth') == 0
+    ctx.project, ctx.ingest_root = 'ref', '/data/truth'
+    assert ev.prepare_moments(ctx) == 0
     assert json.loads((tmp_path / 'reference_ref.json').read_text()) == {
         'r1': 'a.mp4',
         'r2': 'b.mp4',
@@ -755,15 +659,15 @@ def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_p
 
 
 def test_text_row_needs_the_moment_within_two_seconds(tmp_path: Path) -> None:
-    truth = _truth(
+    truth = fx.write_truth(
         tmp_path, 'text', [{'video': 'a.mp4', 'string': 'EXIT 42', 'start_s': 10.0, 'end_s': 14.0}]
     )
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
-    gets['/library/search'] = _search([{'image_id': 'i1', 'moment': {'t_s': 15.5}}])
-    ctx = _ctx(FakeApi(gets), None, tmp_path)
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/search'] = fx.search_answer([{'image_id': 'i1', 'moment': {'t_s': 15.5}}])
+    ctx = fx.make_ctx(fx.FakeApi(gets), None, tmp_path)
     ctx.truth = truth
     assert ev.row_text(ctx)[0]['verdict'] == 'pass'
-    gets['/library/search'] = _search([{'image_id': 'i1', 'moment': {'t_s': 17.0}}])
+    gets['/library/search'] = fx.search_answer([{'image_id': 'i1', 'moment': {'t_s': 17.0}}])
     row = ev.row_text(ctx)[0]
     assert (row['verdict'], row['found_any_moment']) == ('fail', 1)
 
@@ -787,7 +691,7 @@ def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ev.Ctx:
             'stills': [],
         },
     ]
-    gets = _library([_tile('i1'), _tile('ph1', media_kind='photo')], {'i1': 'a.mp4'})
+    gets = fx.library([fx.tile('i1'), fx.tile('ph1', media_kind='photo')], {'i1': 'a.mp4'})
     gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
     gets['/library/videos/i1/people'] = {'persons': persons}
     gets['/library/people'] = {'people': [{'person_id': 'p1'}], 'next_cursor': None}
@@ -796,8 +700,8 @@ def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ev.Ctx:
         'next_cursor': None,
     }
     gets['/library/people/p1'] = {'face_count': 2}
-    ctx = _ctx(FakeApi(gets), None, tmp_path)
-    ctx.truth = _truth(tmp_path, 'people', rows)
+    ctx = fx.make_ctx(fx.FakeApi(gets), None, tmp_path)
+    ctx.truth = fx.write_truth(tmp_path, 'people', rows)
     return ctx
 
 
@@ -849,12 +753,12 @@ def _exclusion_ctx(
     tmp_path: Path, timeline_tiles: list[dict[str, Any]], memory_items: list[dict[str, Any]]
 ) -> ev.Ctx:
     ctx = _people_ctx(tmp_path, [])
-    _truth(tmp_path, 'moments', [{'query_id': 'q', 'query': 'dog', 'spans': []}])
+    fx.write_truth(tmp_path, 'moments', [{'query_id': 'q', 'query': 'dog', 'spans': []}])
     gets = ctx.api.gets
-    gets.update(_library(timeline_tiles, {'i1': 'a.mp4', 'i2': 'b.mp4', 'ph1': 'sx.jpg'}))
+    gets.update(fx.library(timeline_tiles, {'i1': 'a.mp4', 'i2': 'b.mp4', 'ph1': 'sx.jpg'}))
     gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
     gets['/library/videos/i1/people'] = {'persons': []}
-    gets['/library/search'] = _search([])
+    gets['/library/search'] = fx.search_answer([])
     gets['/library/memories'] = {'memories': [{'memory_id': 'm1'}], 'next_cursor': None}
     gets['/library/memories/m1/timeline'] = {'timeline': {'items': memory_items}}
     gets['/library/exclusions/r1'] = {'revision': 2}
@@ -866,7 +770,7 @@ def _exclusion_ctx(
 
 
 def test_exclusion_row_passes_when_no_video_of_the_person_shows_anywhere(tmp_path: Path) -> None:
-    tiles = [_tile('i2'), _tile('ph1', media_kind='photo')]  # b.mp4 holds nobody judged
+    tiles = [fx.tile('i2'), fx.tile('ph1', media_kind='photo')]  # b.mp4 holds nobody judged
     ctx = _exclusion_ctx(tmp_path, tiles, [{'image_id': 'i2'}])
     rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
     assert rows[ev.EXCLUSION_HIDE_LEAKS.name]['verdict'] == 'pass'
@@ -877,7 +781,7 @@ def test_exclusion_row_passes_when_no_video_of_the_person_shows_anywhere(tmp_pat
 
 def test_exclusion_row_a_leak_of_one_video_in_a_view_or_a_memory_fails(tmp_path: Path) -> None:
     ctx = _exclusion_ctx(
-        tmp_path, [_tile('i1'), _tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
+        tmp_path, [fx.tile('i1'), fx.tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
     )
     rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
     assert (
@@ -885,11 +789,11 @@ def test_exclusion_row_a_leak_of_one_video_in_a_view_or_a_memory_fails(tmp_path:
         rows[ev.EXCLUSION_HIDE_LEAKS.name]['value'],
     ) == ('fail', 1)
     ctx = _exclusion_ctx(
-        tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [{'image_id': 'i1'}]
+        tmp_path, [fx.tile('i2'), fx.tile('ph1', media_kind='photo')], [{'image_id': 'i1'}]
     )
-    photos = [_tile('i2'), _tile('ph1', media_kind='photo')]
+    photos = [fx.tile('i2'), fx.tile('ph1', media_kind='photo')]
     shown = {'photos': photos, 'next_cursor': None}
-    everything = {'photos': [_tile('i1'), *photos], 'next_cursor': None}
+    everything = {'photos': [fx.tile('i1'), *photos], 'next_cursor': None}
     ctx.api.gets['/library/timeline/photos'] = [
         everything,
         shown,
@@ -902,14 +806,14 @@ def test_exclusion_row_a_leak_of_one_video_in_a_view_or_a_memory_fails(tmp_path:
 
 
 def test_exclusion_row_without_any_memory_shot_is_too_few_not_a_pass(tmp_path: Path) -> None:
-    ctx = _exclusion_ctx(tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [])
+    ctx = _exclusion_ctx(tmp_path, [fx.tile('i2'), fx.tile('ph1', media_kind='photo')], [])
     rows = {r['bar']: r for r in ev.row_exclusion(ctx)}
     assert rows[ev.EXCLUSION_BLOCK_LEAKS.name]['verdict'] == 'too_few'
 
 
 def test_exclusion_row_switches_the_rule_off_again(tmp_path: Path) -> None:
     ctx = _exclusion_ctx(
-        tmp_path, [_tile('i2'), _tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
+        tmp_path, [fx.tile('i2'), fx.tile('ph1', media_kind='photo')], [{'image_id': 'i2'}]
     )
     ev.row_exclusion(ctx)
     patches = [c[2] for c in ctx.api.calls if c[0] == 'PATCH']
@@ -917,15 +821,15 @@ def test_exclusion_row_switches_the_rule_off_again(tmp_path: Path) -> None:
 
 
 def _caption_ctx(tmp_path: Path, served: list[ev.SrtCue]) -> ev.Ctx:
-    entry = _file('a') | {'caption_truth': [['embedded', 'a.srt']]}
-    set_v = ev.load_set_v(_manifest(tmp_path, [entry]))
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
-    gets['/library/videos/i1'] = _detail(
+    entry = fx.file_entry('a') | {'caption_truth': [['embedded', 'a.srt']]}
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [entry]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/videos/i1'] = fx.detail(
         'a.mp4', captions=[{'source': 'embedded', 'caption_id': 'c1'}]
     )
-    gets['/library/search'] = _search([{'image_id': 'i1'}])
-    fetch = FakeFetch({'/library/videos/i1/captions/c1.vtt': 'WEBVTT'})
-    ctx = _ctx(FakeApi(gets), set_v, tmp_path, fetch=fetch)
+    gets['/library/search'] = fx.search_answer([{'image_id': 'i1'}])
+    fetch = fx.FakeFetch({'/library/videos/i1/captions/c1.vtt': 'WEBVTT'})
+    ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path, fetch=fetch)
     ctx.srt_cues = lambda path: [(1.0, 2.0, 'zebra crossing ahead')]
     ctx.vtt_cues = lambda text: served
     return ctx
@@ -953,7 +857,7 @@ def test_captions_row_fails_a_cue_two_milliseconds_off(tmp_path: Path) -> None:
 
 def test_captions_row_counts_a_source_the_library_does_not_serve(tmp_path: Path) -> None:
     ctx = _caption_ctx(tmp_path, [])
-    ctx.api.gets['/library/videos/i1'] = _detail('a.mp4', captions=[])
+    ctx.api.gets['/library/videos/i1'] = fx.detail('a.mp4', captions=[])
     row = next(r for r in ev.row_captions(ctx) if r['bar'] == ev.CAPTION_CUE_MISMATCHES.name)
     assert (row['verdict'], row['value']) == ('fail', 1)
 
@@ -1015,17 +919,17 @@ def _probe(key: str, codec: str) -> dict[str, Any]:
 
 
 def _playback_ctx(tmp_path: Path, served: Any, cls: str = 'hevc_4k_10bit') -> ev.Ctx:
-    entry = _file('a', codec_class=cls)
-    set_v = ev.load_set_v(_manifest(tmp_path, [entry]))
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    entry = fx.file_entry('a', codec_class=cls)
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [entry]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
     probes: list[dict[str, Any]] = [
         _probe('original', 'hvc1.2.4.L153.B0'),
         _probe('remux', 'hvc1.2.4.L153.B0'),
         _probe('transcode', 'avc1.640028'),
     ]
-    gets['/library/videos/i1'] = _detail('a.mp4', probe_types=probes)
+    gets['/library/videos/i1'] = fx.detail('a.mp4', probe_types=probes)
     gets['/library/videos/i1/playback'] = lambda params: served(params['supported'])
-    return _ctx(FakeApi(gets), set_v, tmp_path)
+    return fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path)
 
 
 def _decision(supported: list[str]) -> dict[str, Any]:
@@ -1071,7 +975,7 @@ def _sdr_ctx(
         cls='prores',
     )
     ctx.api.posts['/library/videos/i1/playback'] = {'state': 'preparing'}
-    ctx.fetch = FakeFetch({'/index': '#EXTM3U\nseg_00000.m4s\n#EXT-X-ENDLIST'})
+    ctx.fetch = fx.FakeFetch({'/index': '#EXTM3U\nseg_00000.m4s\n#EXT-X-ENDLIST'})
     ctx.sleep = lambda s: None
     monkeypatch.setattr(rub, 'run_ffprobe', lambda probe, argv: json.dumps({'streams': [tags]}))
     return ctx
@@ -1111,7 +1015,7 @@ def test_hover_preview_longer_than_six_seconds_or_with_sound_fails(
 ) -> None:
     ctx = _playback_ctx(tmp_path, _decision)
     ctx.api.gets['/library/timeline/photos'] = {
-        'photos': [_tile('i1', preview_url='/pv')],
+        'photos': [fx.tile('i1', preview_url='/pv')],
         'next_cursor': None,
     }
     media = {
@@ -1137,18 +1041,18 @@ def _motion_ctx(
     mode: str = 'direct',
 ) -> ev.Ctx:
     files = [
-        _file('c', kind='motion_crafted', refusal_code='motion_range') | {'file': 'c.jpg'},
-        _file('g', kind='motion_good') | {'file': 'g.jpg'},
-        _file('k', kind='live_collision') | {'file': 'k.jpg'},
+        fx.file_entry('c', kind='motion_crafted', refusal_code='motion_range') | {'file': 'c.jpg'},
+        fx.file_entry('g', kind='motion_good') | {'file': 'g.jpg'},
+        fx.file_entry('k', kind='live_collision') | {'file': 'k.jpg'},
     ]
-    set_v = ev.load_set_v(_manifest(tmp_path, files))
-    gets = _library(
-        [_tile(i, media_kind='photo', **tiles.get(i, {})) for i in ('i1', 'i2', 'i3')], {}
+    set_v = ev.load_set_v(fx.manifest(tmp_path, files))
+    gets = fx.library(
+        [fx.tile(i, media_kind='photo', **tiles.get(i, {})) for i in ('i1', 'i2', 'i3')], {}
     )
     for i, name in (('i1', 'c.jpg'), ('i2', 'g.jpg'), ('i3', 'k.jpg')):
         gets[f'/library/photos/{i}'] = {'file_name': name} | details.get(i, {})
     gets['/library/photos/i2/motion/playback'] = {'mode': mode}
-    return _ctx(FakeApi(gets), set_v, tmp_path)
+    return fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path)
 
 
 def test_motion_row_passes_the_right_code_a_playing_clip_and_no_pairing(tmp_path: Path) -> None:
@@ -1181,14 +1085,14 @@ def _trim_ctx(
     rescan_trim: dict[str, Any] | None,
 ) -> ev.Ctx:
     (tmp_path / 'a.mp4').write_bytes(b'original bytes')
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a', duration_s=10.0)]))
-    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
-    gets['/library/videos/i1'] = [_detail('a.mp4'), _detail('a.mp4', trim=rescan_trim)]
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=10.0)]))
+    gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/videos/i1'] = [fx.detail('a.mp4'), fx.detail('a.mp4', trim=rescan_trim)]
     gets['/library/videos/i1/clip'] = {'state': 'done', 'file_url': '/f'}
     gets['/jobs/j1'] = {'status': 'completed'}
-    api = FakeApi(gets, {'/library/videos/i1/clip': {'id': 'j1'}})
+    api = fx.FakeApi(gets, {'/library/videos/i1/clip': {'id': 'j1'}})
     api.put_answer = lambda path, body: {'trim': served_trim}
-    ctx = _ctx(api, set_v, tmp_path, rescan=lambda: None)
+    ctx = fx.make_ctx(api, set_v, tmp_path, rescan=lambda: None)
     monkeypatch.setattr(
         rub,
         'run_ffprobe',
@@ -1257,9 +1161,9 @@ def _storage_ctx(
     ]
     roots += [bucket] if bucket else []
     use = {'bars': [{'kind': 'storyboards', 'bytes': served_bytes}], 'roots': roots}
-    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a', duration_s=3600.0)]))
-    ctx = _ctx(
-        FakeApi({'/library/storage': use}),
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=3600.0)]))
+    ctx = fx.make_ctx(
+        fx.FakeApi({'/library/storage': use}),
         set_v,
         tmp_path,
         measurements={'kind_dirs': {'storyboards': ['derived']}},

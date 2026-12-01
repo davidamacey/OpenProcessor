@@ -16,6 +16,7 @@ This module builds the argument lists and parses those files. The one place that
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess  # nosec B404  fixed argument lists, no shell
 from pathlib import Path
@@ -50,11 +51,13 @@ def run_ffmpeg(ffmpeg: str, argv: list[str], timeout_s: float = FFMPEG_TIMEOUT_S
 # --- poster ---------------------------------------------------------------------------------------
 
 
-def reference_frame_argv(src: Path, t_s: float, out: Path) -> list[str]:
-    """One frame of the original at ``t_s``, scaled to ``POSTER_WIDTH_PX`` wide (the poster's source frame)."""
+def reference_frame_argv(
+    src: Path, t_s: float, out: Path, width: int = POSTER_WIDTH_PX
+) -> list[str]:
+    """One frame of a video at ``t_s``, scaled to ``width`` wide (the poster's source frame by default)."""
     return [
         '-ss', f'{t_s:.3f}', '-i', str(src), '-frames:v', '1',
-        '-vf', f'scale={POSTER_WIDTH_PX}:-2', str(out),
+        '-vf', f'scale={width}:-2', str(out),
     ]  # fmt: skip
 
 
@@ -158,3 +161,110 @@ def parse_media(json_text: str) -> dict[str, float | int | None]:
         'width_px': max(widths) if widths else None,
         'audio_streams': sum(1 for s in streams if s.get('codec_type') == 'audio'),
     }
+
+
+# --- loudness (ebur128) ----------------------------------------------------------------------------------
+
+SPEECH_MIN_LUFS = (
+    -45.0
+)  # a momentary loudness above this in a span means there is sound to cut through
+SILENCE_LUFS = -70.0  # ebur128's absolute gate: below it nothing is audible
+
+
+def loudness_argv(src: Path, start_s: float, duration_s: float, out_file: Path) -> list[str]:
+    """Momentary loudness of ``duration_s`` of the audio from ``start_s``, written by ``ametadata`` to ``out_file``."""
+    graph = f'ebur128=metadata=1,ametadata=mode=print:file={out_file}'
+    return [
+        '-ss', f'{start_s:.3f}', '-t', f'{duration_s:.3f}', '-i', str(src),
+        '-vn', '-af', graph, '-f', 'null', '-',
+    ]  # fmt: skip
+
+
+def parse_momentary(text: str) -> list[tuple[float, float]]:
+    """``(pts_time, momentary LUFS)`` pairs of an ``ametadata=mode=print`` file of ``ebur128=metadata=1``."""
+    curve: list[tuple[float, float]] = []
+    at = 0.0
+    for line in text.splitlines():
+        t = _PTS_TIME.search(line)
+        if t:
+            at = float(t.group('t'))
+            continue
+        m = _R128_M.search(line)
+        if m:
+            curve.append((at, float(m.group('v'))))
+    return curve
+
+
+def energy_mean_lufs(values: list[float]) -> float | None:
+    """The loudness of the mean energy of momentary values (``-inf`` is silence); ``None`` with no value."""
+    if not values:
+        return None
+    mean = sum(10.0 ** (v / 10.0) for v in values) / len(values)
+    return 10.0 * math.log10(mean) if mean > 0 else float('-inf')
+
+
+def loudness_near(curve: list[tuple[float, float]], t_s: float) -> float | None:
+    """The momentary loudness of the curve point nearest ``t_s`` (``None`` for an empty curve)."""
+    return min(curve, key=lambda p: abs(p[0] - t_s))[1] if curve else None
+
+
+def music_below_speech_db(speech_lufs: float, mix_lufs: float) -> float:
+    """How far below the clip's speech the music sits, from two loudness readings, in dB.
+
+    The mix holds the speech and the ducked music, which do not correlate, so their energies add:
+    ``music = mix - speech`` in energy. A mix no louder than the speech alone leaves no music to hear
+    (reported as ``MUSIC_INAUDIBLE_DB``)."""
+    music = 10.0 ** (mix_lufs / 10.0) - 10.0 ** (speech_lufs / 10.0)
+    if music <= 0.0:
+        return MUSIC_INAUDIBLE_DB
+    return min(MUSIC_INAUDIBLE_DB, speech_lufs - 10.0 * math.log10(music))
+
+
+MUSIC_INAUDIBLE_DB = 99.0
+
+
+# --- the judge's rubric for a highlight ------------------------------------------------------------------
+
+HIGHLIGHT_RUBRIC = f"""\
+You are shown the frames of one highlight clip of a home video (the start, the middle and the end of the
+span), and two numbers: the loudness of the sound at the first and the last second of the span (LUFS,
+momentary; {SILENCE_LUFS:g} or lower is silence; above {SPEECH_MIN_LUFS:g} there is sound). Answer three questions about this clip only.
+
+1. subject_in_view: is there a clear subject (a person, an animal or an object the shot is about) in view in
+   the frames? true or false.
+2. blurred: is the picture blurred (motion blur or out of focus) so that the subject is hard to see in
+   more than one of the frames? true or false.
+3. cut_mid_word: if the sound at the start or the end of the span is above {SPEECH_MIN_LUFS:g} LUFS, does the clip begin or
+   end in the middle of speech or of a sound? true or false; null when the sound at both ends is silence.
+
+Write one JSON object per clip on its own line: {{"id": "<id of the sheet row>", "subject_in_view": true,
+"blurred": false, "cut_mid_word": null}}. Do not name anyone. Do not add keys.
+"""
+ANSWER_KEYS = ('id', 'subject_in_view', 'blurred', 'cut_mid_word')
+
+
+def good_by_rubric(answer: dict[str, object]) -> bool:
+    """A highlight is good: a subject in view, not blurred, and not cut mid-word (null counts as not cut)."""
+    return (
+        bool(answer['subject_in_view'])
+        and not answer['blurred']
+        and answer['cut_mid_word'] is not True
+    )
+
+
+def answer_problems(answers: list[dict[str, object]], sheet_ids: list[str]) -> list[str]:
+    """What is wrong with the judge's file: a missing or repeated id, an unknown id, a key left out or not
+    a true/false (``cut_mid_word`` may also be null)."""
+    problems: list[str] = []
+    ids = [a.get('id') for a in answers]
+    problems += [f'no answer for {i}' for i in sheet_ids if i not in ids]
+    problems += [f'unknown id {i}' for i in ids if i not in sheet_ids]
+    problems += [f'id {i} answered twice' for i in set(ids) if ids.count(i) > 1]
+    for a in answers:
+        for key in ANSWER_KEYS[1:]:
+            ok = key in a and (
+                isinstance(a[key], bool) or (key == 'cut_mid_word' and a[key] is None)
+            )
+            if not ok:
+                problems.append(f'id {a.get("id")}: "{key}" is missing or not true or false')
+    return problems
