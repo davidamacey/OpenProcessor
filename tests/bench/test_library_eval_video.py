@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import json
 import shutil
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts.bench import _video_rubrics as rub, library_eval_video as ev
 from tests.bench import _video_eval_fakes as fx
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _bars() -> list[ev.Threshold]:
@@ -219,7 +216,7 @@ def test_ingest_row_checks_the_code_a_crafted_file_is_refused_with(tmp_path: Pat
     set_v = ev.load_set_v(fx.manifest(tmp_path, [crafted]))
     gets = fx.library([fx.tile('i1')], {'i1': 'c.mp4'})
     gets['/library/videos/i1'] = fx.detail(
-        'c.mp4', analysis={'state': 'refused', 'code': 'video_codec'}
+        'c.mp4', analysis={'state': 'refused', 'refusal': 'video_codec'}
     )
     row = next(
         r
@@ -228,7 +225,7 @@ def test_ingest_row_checks_the_code_a_crafted_file_is_refused_with(tmp_path: Pat
     )
     assert (row['verdict'], row['value']) == ('fail', 1)
     gets['/library/videos/i1'] = fx.detail(
-        'c.mp4', analysis={'state': 'refused', 'code': 'video_unreadable'}
+        'c.mp4', analysis={'state': 'refused', 'refusal': 'video_unreadable'}
     )
     row = next(
         r
@@ -469,13 +466,23 @@ def test_help_lists_every_row_of_this_step(capsys: pytest.CaptureFixture[str]) -
 
 
 def test_check_names_reports_what_the_contract_lacks() -> None:
-    contract: dict[str, Any] = {
-        'paths': {},
-        'components': {'schemas': {'VideoDetail': {'properties': {'file_name': {}}}}},
+    contract: dict[str, Any] = {'paths': {}, 'components': {'schemas': {}}}
+    models: dict[str, Any] = {
+        'components': {'schemas': {'VideoDetail': {'properties': {'file_name': {}}}}}
     }
-    missing = ev.check_names(contract)
+    missing = ev.check_names(contract, models)
     assert any('VideoDetail.poster_url' in m for m in missing)
     assert not any('VideoDetail.file_name' in m for m in missing)
+
+
+def test_check_names_reads_the_models_file_beside_the_routes_file() -> None:
+    root = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi'
+    missing = ev.check_names(
+        json.loads((root / 'curation.json').read_text()),
+        json.loads((root / 'library_models.json').read_text()),
+    )
+    owed_fields = {'VideoAnalysis.poster_t_s', 'PhotoDetail.motion'}  # no wire model has them yet
+    assert {m for m in missing if not m.startswith('/')} == owed_fields
 
 
 @pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
@@ -693,7 +700,7 @@ def _people_ctx(tmp_path: Path, persons: list[dict[str, Any]]) -> ev.Ctx:
     ]
     gets = fx.library([fx.tile('i1'), fx.tile('ph1', media_kind='photo')], {'i1': 'a.mp4'})
     gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
-    gets['/library/videos/i1/people'] = {'persons': persons}
+    gets['/library/videos/i1/people'] = {'people': persons}
     gets['/library/people'] = {'people': [{'person_id': 'p1'}], 'next_cursor': None}
     gets['/library/people/p1/photos'] = {
         'photos': [{'image_id': 'ph1', 'media_kind': 'photo'}],
@@ -757,7 +764,7 @@ def _exclusion_ctx(
     gets = ctx.api.gets
     gets.update(fx.library(timeline_tiles, {'i1': 'a.mp4', 'i2': 'b.mp4', 'ph1': 'sx.jpg'}))
     gets['/library/photos/ph1'] = {'file_name': 'sx.jpg'}
-    gets['/library/videos/i1/people'] = {'persons': []}
+    gets['/library/videos/i1/people'] = {'people': []}
     gets['/library/search'] = fx.search_answer([])
     gets['/library/memories'] = {'memories': [{'memory_id': 'm1'}], 'next_cursor': None}
     gets['/library/memories/m1/timeline'] = {'timeline': {'items': memory_items}}
@@ -1157,16 +1164,24 @@ def _storage_ctx(
     (tmp_path / 'derived').mkdir(exist_ok=True)
     (tmp_path / 'derived' / 'f').write_bytes(b'x' * 1000)
     roots = [
-        {'root': 'store', 'kind': 'local', 'path': str(tmp_path), 'free_bytes': 500, 'known': True}
+        {
+            'root_id': 'store',
+            'kind': 'local',
+            'free_bytes': 500,
+            'bars': [{'kind': 'storyboards', 'size_bytes': served_bytes}],
+        }
     ]
     roots += [bucket] if bucket else []
-    use = {'bars': [{'kind': 'storyboards', 'bytes': served_bytes}], 'roots': roots}
+    use = {'roots': roots}
     set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=3600.0)]))
     ctx = fx.make_ctx(
         fx.FakeApi({'/library/storage': use}),
         set_v,
         tmp_path,
-        measurements={'kind_dirs': {'storyboards': ['derived']}},
+        measurements={
+            'kind_dirs': {'storyboards': ['derived']},
+            'root_paths': {'store': str(tmp_path)},
+        },
     )
     ctx.store_root = tmp_path
     monkeypatch.setattr(ev.shutil, 'disk_usage', lambda path: type('U', (), {'free': 500})())
@@ -1186,13 +1201,13 @@ def test_storage_row_passes_within_one_percent_and_fails_beyond(
 def test_storage_row_a_bucket_root_must_say_not_known(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    claims = {'root': 's3', 'kind': 'bucket', 'path': None, 'free_bytes': 12345, 'known': True}
+    claims = {'root_id': 's3', 'kind': 'bucket', 'bars': [], 'free_bytes': 12345}
     rows = {
         r['bar']: r
         for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1000, bucket=claims))
     }
     assert rows[ev.STORAGE_BUCKET_NOT_UNKNOWN.name]['verdict'] == 'fail'
-    honest = claims | {'free_bytes': None, 'known': False}
+    honest = claims | {'free_bytes': None}
     rows = {
         r['bar']: r
         for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1000, bucket=honest))

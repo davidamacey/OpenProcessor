@@ -37,7 +37,7 @@ What the kit reads (one place; DV14's manifest and judge write them, the coordin
   t_s, file: the judged frames every 2 s), ``text.jsonl`` (video, string, start_s, end_s) and
   ``people.jsonl`` (video, label, start_s, end_s, live_action, stills?: file names of that person's stills);
 * ``--measurements``: ``decode`` (codec_class, engine_fps[], ffmpeg_fps[], load_average[]), ``photo``
-  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders) and ``db`` (bytes per video hour);
+  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders), ``root_paths`` (a local root's id to its folder, for free space) and ``db`` (bytes per video hour);
 * the wire names of the routes and models are listed in ``NAMES_TO_CONFIRM`` and ``ENGINE_SERIES``;
   ``--check-names`` compares them with the generated contract.
 
@@ -439,7 +439,13 @@ ROUTE_CLIP = '/library/videos/{}/clip'
 ROUTE_STORAGE = '/library/storage'
 ROUTE_RENDERS = '/library/memories/{}/renders'
 ROUTE_RENDER = '/library/renders/{}'
-DERIVED_KINDS = ('thumbnails', 'storyboards', 'prepared', 'renders', 'exports')  # INTERFACE D13
+DERIVED_KINDS = (
+    'thumbnails',
+    'storyboards',
+    'prepared_videos',
+    'renders',
+    'exports',
+)  # INTERFACE D13
 NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoDetail', 'file_name'),
     ('VideoDetail', 'duration_s'),
@@ -456,7 +462,7 @@ NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoDetail', 'captions'),
     ('CaptionTrack', 'caption_id'),
     ('CaptionTrack', 'source'),
-    ('VideoPeople', 'persons'),
+    ('VideoPeople', 'people'),
     ('VideoPerson', 'person_id'),
     ('VideoPerson', 'spans'),
     ('VideoPersonSpan', 'start_s'),
@@ -467,16 +473,17 @@ NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoTrimEdit', 'expected_revision'),
     ('VideoClipRequest', 'source'),
     ('VideoClipState', 'file_url'),
-    ('StorageUse', 'bars'),
     ('StorageUse', 'roots'),
     ('StorageBar', 'kind'),
-    ('StorageBar', 'bytes'),
-    ('StorageRoot', 'root'),
+    ('StorageBar', 'size_bytes'),
+    ('StorageRoot', 'root_id'),
     ('StorageRoot', 'kind'),
-    ('StorageRoot', 'path'),
+    ('StorageRoot', 'bars'),
     ('StorageRoot', 'free_bytes'),
-    ('StorageRoot', 'known'),
     ('VideoDetail', 'highlight'),
+    # Owed: the wire has neither yet; the engine lane that serves them adds them, or the kit changes by a coordinator note.
+    ('VideoAnalysis', 'poster_t_s'),
+    ('PhotoDetail', 'motion'),
     ('VideoHighlight', 'start_s'),
     ('VideoHighlight', 'end_s'),
     ('TimelineShot', 'clip'),
@@ -521,9 +528,14 @@ def _template(route: str) -> str:
     )
 
 
-def check_names(contract: dict[str, Any]) -> list[str]:
-    """What the generated API contract lacks of the names this kit reads (empty when all are there)."""
-    schemas = contract.get('components', {}).get('schemas', {})
+def check_names(contract: dict[str, Any], models: dict[str, Any] | None = None) -> list[str]:
+    """What the generated contracts lack of the names this kit reads (empty when all are there).
+
+    The routes and the app's own models are in ``curation.json``; the gallery's wire models are in
+    ``library_models.json`` (``models``), which wins for a model both files carry."""
+    schemas = contract.get('components', {}).get('schemas', {}) | (
+        (models or {}).get('components', {}).get('schemas', {})
+    )
     paths = contract.get('paths', {})
     missing = [
         f'{model}.{name}'
@@ -737,7 +749,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
         f.name
         for f in crafted
         if f.name not in items
-        or items[f.name].detail.get('analysis', {}).get('code') != f.refusal_code
+        or items[f.name].detail.get('analysis', {}).get('refusal') != f.refusal_code
     ]
     erased = [f.name for f in set_v.of_kind('tombstone') if f.name in items]
     lives = set_v.of_kind('live_still')
@@ -1264,7 +1276,7 @@ def row_text(ctx: Ctx) -> list[dict[str, Any]]:
 def served_spans(api: Any, image_id: str) -> list[tuple[str, float, float]]:
     """(person id, start, end) of every span the people route serves for a video."""
     body = api.get(ROUTE_VIDEO_PEOPLE.format(image_id))
-    return [(p['person_id'], s['start_s'], s['end_s']) for p in body['persons'] for s in p['spans']]
+    return [(p['person_id'], s['start_s'], s['end_s']) for p in body['people'] for s in p['spans']]
 
 
 def persons_of_stills(
@@ -1815,21 +1827,30 @@ def row_storage(ctx: Ctx) -> list[dict[str, Any]]:
     video hour and the database bytes per video hour the coordinator measured (``--measurements``)."""
     use = ctx.api.get(ROUTE_STORAGE)
     kind_dirs: dict[str, list[str]] = ctx.measurements.get('kind_dirs', {})
+    root_paths: dict[str, str] = ctx.measurements.get('root_paths', {})
+    roots = use['roots']
+    local = [r for r in roots if r.get('kind') != 'bucket']
     errors = {
-        b['kind']: relative_error(b['bytes'], walk_bytes(ctx.store_root, kind_dirs[b['kind']]))
-        for b in use['bars']
+        f'{r["root_id"]}/{b["kind"]}': relative_error(
+            b['size_bytes'], walk_bytes(ctx.store_root, kind_dirs[b['kind']])
+        )
+        for r in local
+        for b in r['bars']
         if ctx.store_root and b['kind'] in kind_dirs
     }
-    local = [r for r in use['roots'] if r.get('kind') != 'bucket' and r.get('path')]
     free_errors = {
-        r['path']: relative_error(r['free_bytes'], shutil.disk_usage(r['path']).free) for r in local
+        r['root_id']: relative_error(
+            r['free_bytes'], shutil.disk_usage(root_paths[r['root_id']]).free
+        )
+        for r in local
+        if r['root_id'] in root_paths and r.get('free_bytes') is not None
     }
-    buckets = [r for r in use['roots'] if r.get('kind') == 'bucket']
-    claimed = [r['root'] for r in buckets if r.get('known') or r.get('free_bytes') is not None]
+    buckets = [r for r in roots if r.get('kind') == 'bucket']
+    claimed = [r['root_id'] for r in buckets if r.get('free_bytes') is not None]
     hours = (
         sum(f.duration_s for f in ctx.need_set_v().of_kind('clip')) / 3600.0 if ctx.set_v else 0.0
     )
-    derived = sum(b['bytes'] for b in use['bars'] if b['kind'] in DERIVED_KINDS)
+    derived = sum(b['size_bytes'] for r in local for b in r['bars'] if b['kind'] in DERIVED_KINDS)
     return [
         judge_threshold(STORAGE_BAR_VS_WALK, max(errors.values()) if errors else None, len(errors), errors=errors),
         judge_threshold(STORAGE_FREE_VS_DF, max(free_errors.values()) if free_errors else None, len(free_errors)),
@@ -2208,7 +2229,11 @@ def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> i
         print(json.dumps(bars_table(), indent=2))
         return 0
     if args.check_names:
-        missing = check_names(json.loads(args.check_names.read_text()))
+        models = args.check_names.with_name('library_models.json')
+        missing = check_names(
+            json.loads(args.check_names.read_text()),
+            json.loads(models.read_text()) if models.exists() else None,
+        )
         print('\n'.join(missing) or 'every name the kit reads is in the contract')
         return 1 if missing else 0
     if not args.row:

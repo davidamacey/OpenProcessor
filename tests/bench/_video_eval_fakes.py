@@ -92,7 +92,7 @@ def detail(name: str, **kw: Any) -> dict[str, Any]:
     return {
         'file_name': name,
         'poster_url': '/p',
-        'analysis': {'state': 'done', 'code': None, 'poster_t_s': 1.0},
+        'analysis': {'state': 'done', 'refusal': None, 'poster_t_s': 1.0},
     } | kw
 
 
