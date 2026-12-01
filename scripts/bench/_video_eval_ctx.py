@@ -1,0 +1,133 @@
+"""The video kit's run context and its reading of the library."""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
+
+import httpx
+
+from scripts.bench._eval_api import API_PREFIX, Api, paged, refuse
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from scripts.bench._video_set_v_input import Cue as SrtCue, SetV
+
+from scripts.bench._video_eval_names import ROUTE_BUCKETS, ROUTE_PHOTO, ROUTE_TIMELINE, ROUTE_VIDEO
+
+
+class Fetcher(Protocol):
+    """What the API serves that is not JSON, and the engine's metrics text; paths are project-relative."""
+
+    def get_text(self, path: str) -> str: ...
+    def get_file(self, path: str, dest: Path) -> Path: ...
+    def get_url_text(self, url: str) -> str: ...
+
+
+class HttpFetcher:
+    """``Fetcher`` over HTTP with a timeout on every call."""
+
+    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
+        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+        self._prefix = f'{API_PREFIX}/projects/{project}'
+
+    def _path(self, path: str) -> str:
+        return (
+            path if path.startswith(API_PREFIX) else self._prefix + path
+        )  # a served url is absolute
+
+    def get_text(self, path: str) -> str:
+        r = self._client.get(self._path(path))
+        r.raise_for_status()
+        return r.text
+
+    def get_file(self, path: str, dest: Path) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self._client.stream('GET', self._path(path)) as r, dest.open('wb') as out:
+            r.raise_for_status()
+            for chunk in r.iter_bytes():
+                out.write(chunk)
+        return dest
+
+    def get_url_text(self, url: str) -> str:
+        r = httpx.get(url, timeout=self._client.timeout)
+        r.raise_for_status()
+        return r.text
+
+
+Cue = tuple[str, int, int, int, int]  # sheet, x, y, w, h
+
+
+@dataclass
+class Ctx:
+    """Everything a row reads; the clock, the load and the ffmpeg steps are injectable for tests."""
+
+    api: Any
+    fetch: Fetcher
+    set_v: SetV | None
+    work: Path
+    ffmpeg: str = 'ffmpeg'
+    timing: bool = False
+    measurements: dict[str, Any] = field(default_factory=dict)
+    engine_metrics_url: str | None = None
+    rescan: Callable[[], None] | None = None
+    clock: Callable[[], float] = time.monotonic
+    load_average: Callable[[], float] = lambda: os.getloadavg()[0]
+    frame_checks: Callable[[Path, Path, float], tuple[float | None, float | None]] | None = None
+    storyboard_cues: Callable[[str], list[Cue]] | None = None
+    sleep: Callable[[float], None] = time.sleep
+    project: str = ''
+    ingest_root: str | None = None
+    run_ffmpeg: Callable[[list[str]], None] | None = None
+    answers: Path | None = None
+    store_root: Path | None = None
+    truth: Path | None = None
+    ref_api: Any = None
+    reference_map: Path | None = None
+    vtt_cues: Callable[[str], list[SrtCue]] | None = None
+
+    def need_set_v(self) -> SetV:
+        if self.set_v is None:
+            refuse('this row needs --set-v (the manifest of video set V)')
+        return self.set_v
+
+
+def library_tiles(api: Api) -> list[dict[str, Any]]:
+    """Every tile of the library, bucket by bucket (the timeline's own paging)."""
+    buckets = api.get(ROUTE_BUCKETS)
+    keys = [b['key'] for b in buckets['buckets']]
+    if buckets.get('undated_count'):
+        keys.append('undated')
+    tiles: list[dict[str, Any]] = []
+    for key in keys:
+        tiles.extend(paged(api, ROUTE_TIMELINE, 'photos', bucket=key))
+    return tiles
+
+
+@dataclass(frozen=True)
+class Item:
+    """A registered item: its tile, the manifest-facing file name and (for a video) its detail."""
+
+    image_id: str
+    name: str
+    tile: dict[str, Any]
+    detail: dict[str, Any]
+
+
+def library_items(api: Api, tiles: list[dict[str, Any]]) -> dict[str, Item]:
+    """The items by file name; a video's detail is read from the video route, a photo's from the photo route."""
+    items: dict[str, Item] = {}
+    for tile in tiles:
+        route = ROUTE_VIDEO if tile.get('media_kind') == 'video' else ROUTE_PHOTO
+        detail = api.get(route.format(tile['image_id']))
+        items[detail['file_name']] = Item(tile['image_id'], detail['file_name'], tile, detail)
+    return items
+
+
+def video_count(tiles: list[dict[str, Any]]) -> int:
+    return sum(1 for t in tiles if t.get('media_kind') == 'video')

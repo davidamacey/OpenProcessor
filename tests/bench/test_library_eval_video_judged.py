@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench import _video_rubrics as rub, library_eval_video as ev
+from scripts.bench import (
+    _video_eval_bars as ve_bars,
+    _video_eval_ctx as ve_ctx,
+    _video_eval_rows_judged as ve_rows_judged,
+    _video_rubrics as rub,
+    _video_set_v_input as vin,
+    library_eval_video as ev,
+)
 from tests.bench import _video_eval_fakes as fx
 
 
@@ -49,7 +56,7 @@ def test_music_below_speech_on_worked_numbers() -> None:
     assert (
         rub.music_below_speech_db(-20.0, -20.5) == rub.MUSIC_INAUDIBLE_DB
     )  # a mix quieter than the speech
-    assert ev.MEMORY_MUSIC_BELOW_SPEECH_DB.bar == 6.0
+    assert ve_bars.MEMORY_MUSIC_BELOW_SPEECH_DB.bar == 6.0
 
 
 def test_a_highlight_is_good_with_a_subject_unblurred_and_not_cut_mid_word() -> None:
@@ -86,12 +93,12 @@ def test_rubric_names_the_three_questions_and_forbids_names() -> None:
 
 
 def test_span_times_are_three_frames_inside_the_span() -> None:
-    assert ev.span_times(10.0, 20.0) == [11.0, 15.0, 19.0]
+    assert ve_rows_judged.span_times(10.0, 20.0) == [11.0, 15.0, 19.0]
 
 
-def _highlight_ctx(tmp_path: Path, n: int = 2, with_truth: bool = True) -> ev.Ctx:
+def _highlight_ctx(tmp_path: Path, n: int = 2, with_truth: bool = True) -> ve_ctx.Ctx:
     files = [fx.file_entry(f'v{i}', duration_s=60.0) for i in range(n)]
-    set_v = ev.load_set_v(fx.manifest(tmp_path, files))
+    set_v = vin.load_set_v(fx.manifest(tmp_path, files))
     tiles = [fx.tile(f'i{i}') for i in range(n)]
     gets = fx.library(tiles, {f'i{i}': f'v{i}.mp4' for i in range(n)})
     for i in range(n):
@@ -125,7 +132,7 @@ def _highlight_ctx(tmp_path: Path, n: int = 2, with_truth: bool = True) -> ev.Ct
 def test_prepare_highlight_writes_frames_loudness_and_the_excluded_flag(tmp_path: Path) -> None:
     ctx = _highlight_ctx(tmp_path)
     assert (
-        ev.prepare_highlight(ctx) == 3
+        ve_rows_judged.prepare_highlight(ctx) == 3
     )  # fewer than 40 highlights: too few, but the sheet is written
     rows = [json.loads(x) for x in (tmp_path / 'highlight_sheet.jsonl').read_text().splitlines()]
     assert [r['video'] for r in rows] == ['v0.mp4', 'v1.mp4']
@@ -154,43 +161,45 @@ def _sheet(tmp_path: Path, n: int, flagged: int = 0) -> list[str]:
 def test_score_highlight_passes_at_32_of_40_and_fails_at_31(tmp_path: Path) -> None:
     ids = _sheet(tmp_path, 40)
     _answers(tmp_path, ids, 32)
-    rows = {r['bar']: r for r in ev.row_highlight(fx.make_ctx(None, None, tmp_path))}
-    assert rows[ev.HIGHLIGHT_GOOD.name]['verdict'] == 'pass'
-    assert rows[ev.HIGHLIGHT_EXCLUDED_PERSON.name]['verdict'] == 'pass'
+    rows = {r['bar']: r for r in ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))}
+    assert rows[ve_bars.HIGHLIGHT_GOOD.name]['verdict'] == 'pass'
+    assert rows[ve_bars.HIGHLIGHT_EXCLUDED_PERSON.name]['verdict'] == 'pass'
     _answers(tmp_path, ids, 31)
-    assert ev.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['verdict'] == 'fail'
+    assert ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['verdict'] == 'fail'
 
 
 def test_score_highlight_with_fewer_than_forty_rated_is_too_few(tmp_path: Path) -> None:
     ids = _sheet(tmp_path, 12)
     _answers(tmp_path, ids, 12)
-    assert ev.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['verdict'] == 'too_few'
+    assert (
+        ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))[0]['verdict'] == 'too_few'
+    )
 
 
 def test_score_highlight_one_highlight_in_an_excluded_span_fails(tmp_path: Path) -> None:
     ids = _sheet(tmp_path, 40, flagged=1)
     _answers(tmp_path, ids, 40)
-    rows = {r['bar']: r for r in ev.row_highlight(fx.make_ctx(None, None, tmp_path))}
+    rows = {r['bar']: r for r in ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))}
     assert (
-        rows[ev.HIGHLIGHT_EXCLUDED_PERSON.name]['verdict'],
-        rows[ev.HIGHLIGHT_EXCLUDED_PERSON.name]['value'],
+        rows[ve_bars.HIGHLIGHT_EXCLUDED_PERSON.name]['verdict'],
+        rows[ve_bars.HIGHLIGHT_EXCLUDED_PERSON.name]['value'],
     ) == ('fail', 1)
 
 
 def test_score_highlight_refuses_an_invalid_judge_file_and_a_missing_one(tmp_path: Path) -> None:
     ids = _sheet(tmp_path, 3)
     with pytest.raises(SystemExit) as exc:
-        ev.row_highlight(fx.make_ctx(None, None, tmp_path))
+        ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))
     assert exc.value.code == 8
     _answers(tmp_path, ids[:2], 2)
     with pytest.raises(SystemExit):
-        ev.row_highlight(fx.make_ctx(None, None, tmp_path))
+        ve_rows_judged.row_highlight(fx.make_ctx(None, None, tmp_path))
 
 
 def _memory_ctx(
     tmp_path: Path, ffmpeg: fx.FakeFfmpeg, n_memories: int = 1, with_truth: bool = False
-) -> ev.Ctx:
-    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=60.0)]))
+) -> ve_ctx.Ctx:
+    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=60.0)]))
     gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
     gets['/library/memories'] = {
         'memories': [{'memory_id': f'm{k}'} for k in range(n_memories)],
@@ -222,7 +231,7 @@ def _memory_ctx(
 
 def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path) -> None:
     ctx = _memory_ctx(tmp_path, fx.FakeFfmpeg(speech='-20', mix='-26', ssim=0.97))
-    assert ev.prepare_memories(ctx) == 3  # one memory: fewer than ten
+    assert ve_rows_judged.prepare_memories(ctx) == 3  # one memory: fewer than ten
     clip = json.loads((tmp_path / 'memories_prepare.json').read_text())[0]['clips'][0]
     assert clip['ssim'] == pytest.approx(0.97)
     assert (clip['speech_lufs'], clip['mix_lufs']) == (pytest.approx(-20.0), pytest.approx(-26.0))
@@ -231,7 +240,7 @@ def test_prepare_memories_renders_measures_and_writes_the_records(tmp_path: Path
     assert posted[0][2] == {'preset': 'landscape_1080p'}
 
 
-def _records(tmp_path: Path, clips: list[dict[str, Any]], memories: int = 10) -> ev.Ctx:
+def _records(tmp_path: Path, clips: list[dict[str, Any]], memories: int = 10) -> ve_ctx.Ctx:
     records = [{'memory_id': f'm{k}', 'clips': clips} for k in range(memories)]
     (tmp_path / 'memories_prepare.json').write_text(json.dumps(records))
     return fx.make_ctx(None, None, tmp_path)
@@ -251,13 +260,15 @@ def _clip(**kw: Any) -> dict[str, Any]:
 def test_score_memories_passes_matching_frames_audible_speech_and_ducked_music(
     tmp_path: Path,
 ) -> None:
-    assert {r['verdict'] for r in ev.row_memories(_records(tmp_path, [_clip()]))} == {'pass'}
+    assert {r['verdict'] for r in ve_rows_judged.row_memories(_records(tmp_path, [_clip()]))} == {
+        'pass'
+    }
 
 
 def test_score_memories_fails_each_broken_fact(tmp_path: Path) -> None:
     rows = {
         r['bar']: r
-        for r in ev.row_memories(
+        for r in ve_rows_judged.row_memories(
             _records(
                 tmp_path,
                 [_clip(ssim=0.85, mix_lufs=-19.0, speech_lufs=-55.0, in_excluded_span=True)],
@@ -265,19 +276,24 @@ def test_score_memories_fails_each_broken_fact(tmp_path: Path) -> None:
         )
     }
     assert {r['verdict'] for r in rows.values()} == {'fail'}
-    assert rows[ev.MEMORY_EXCLUDED_CLIPS.name]['value'] == 10
+    assert rows[ve_bars.MEMORY_EXCLUDED_CLIPS.name]['value'] == 10
 
 
 def test_score_memories_with_fewer_than_ten_memories_is_too_few(tmp_path: Path) -> None:
-    assert ev.row_memories(_records(tmp_path, [_clip()], memories=9))[0]['verdict'] == 'too_few'
+    assert (
+        ve_rows_judged.row_memories(_records(tmp_path, [_clip()], memories=9))[0]['verdict']
+        == 'too_few'
+    )
 
 
 def test_score_memories_a_silent_clip_is_left_out_of_the_sound_bars(tmp_path: Path) -> None:
     rows = {
         r['bar']: r
-        for r in ev.row_memories(_records(tmp_path, [_clip(with_sound=False, mix_lufs=None)]))
+        for r in ve_rows_judged.row_memories(
+            _records(tmp_path, [_clip(with_sound=False, mix_lufs=None)])
+        )
     }
-    assert rows[ev.MEMORY_MUSIC_BELOW_SPEECH_DB.name]['verdict'] == 'not_measured'
+    assert rows[ve_bars.MEMORY_MUSIC_BELOW_SPEECH_DB.name]['verdict'] == 'not_measured'
 
 
 def test_help_lists_highlight_memories_and_the_two_steps(

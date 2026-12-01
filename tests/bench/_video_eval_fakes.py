@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from scripts.bench import library_eval_video as ev
+from scripts.bench import _video_eval_ctx as ve_ctx, _video_set_v_input as vin
 
 
 # set V's manifest, as DV14 writes it
@@ -183,10 +183,10 @@ JUDGED_VIDEOS = (
 )  # the clips truth rows name; each is a judged original of the default set
 
 
-def make_ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ev.Ctx:
+def make_ctx(api: Any, set_v: Any, tmp_path: Path, **kw: Any) -> ve_ctx.Ctx:
     if set_v is None:
-        set_v = ev.load_set_v(manifest(tmp_path, [file_entry(v) for v in JUDGED_VIDEOS]))
-    return ev.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
+        set_v = vin.load_set_v(manifest(tmp_path, [file_entry(v) for v in JUDGED_VIDEOS]))
+    return ve_ctx.Ctx(api=api, fetch=kw.pop('fetch', FakeFetch()), set_v=set_v, work=tmp_path, **kw)
 
 
 def _subject(video: str) -> str:
