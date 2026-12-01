@@ -300,3 +300,20 @@ def test_a_served_sentence_missing_from_an_older_answer_falls_back_to_the_served
         ).messages
         == words.LOGIN_MESSAGES
     )
+
+
+def test_the_admin_screens_get_their_options_and_sentences_served() -> None:
+    from src.domain import account_words as words
+
+    page = admin_accounts.AdminUserPage.model_validate(_example(admin_accounts.AdminUserPage))
+    assert {o.value for o in page.role_options} == {'user', 'admin'}
+    assert [o.value for o in page.state_options] == ['active', 'disabled']
+    for model in (admin_accounts.AdminUserCreated, admin_accounts.SetupLinkAnswer):
+        assert model.model_validate(_example(model)).warning == words.SETUP_LINK_SHOWN_ONCE
+    audit = accounts.AuditPage.model_validate(_example(accounts.AuditPage))
+    assert [o.value for o in audit.kind_options] == ['sign_in']
+
+
+def test_a_list_answer_without_its_options_still_validates_with_none() -> None:
+    bare = {k: v for k, v in _example(admin_accounts.AdminUserPage).items() if k != 'role_options'}
+    assert admin_accounts.AdminUserPage.model_validate(bare).role_options == []

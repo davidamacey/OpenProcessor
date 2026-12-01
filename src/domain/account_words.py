@@ -89,6 +89,10 @@ API_KEY_SHOWN_ONCE: Final[str] = (
     'Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one.'
 )
 
+SETUP_LINK_SHOWN_ONCE: Final[str] = (
+    'Copy this link now and give it to the person. It is shown once and works for one set-up only.'
+)
+
 PIN_WORDS: Final[dict[str, str]] = {
     'format': f'A PIN is {PIN_LENGTH} digits.',
     'locked': (

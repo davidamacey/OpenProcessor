@@ -35,10 +35,13 @@ export interface AdminUserCreated {
   user: AdminUserView;
   setup_link: string;
   setup_expires_at: string;
+  warning: string;
 }
 
 export interface AdminUserPage {
   users: AdminUserView[];
+  role_options: LabelledChoice[];
+  state_options: LabelledChoice[];
   next_cursor: string | null;
 }
 
@@ -217,6 +220,7 @@ export interface AuditEventView {
 
 export interface AuditPage {
   events: AuditEventView[];
+  kind_options: LabelledChoice[];
   next_cursor: string | null;
 }
 
@@ -2863,6 +2867,7 @@ export interface SetupInfo {
 export interface SetupLinkAnswer {
   setup_link: string;
   setup_expires_at: string;
+  warning: string;
 }
 
 export interface SetupPasswordRequest {

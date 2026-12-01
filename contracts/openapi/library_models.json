@@ -259,7 +259,8 @@
               "state_label": "Active",
               "used_bytes": 48000000000,
               "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
-            }
+            },
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
           }
         ],
         "properties": {
@@ -273,12 +274,19 @@
           },
           "user": {
             "$ref": "#/components/schemas/AdminUserView"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
           }
         },
         "required": [
           "user",
           "setup_link",
-          "setup_expires_at"
+          "setup_expires_at",
+          "warning"
         ],
         "title": "AdminUserCreated",
         "type": "object"
@@ -288,6 +296,26 @@
         "examples": [
           {
             "next_cursor": null,
+            "role_options": [
+              {
+                "label": "Member",
+                "value": "user"
+              },
+              {
+                "label": "Administrator",
+                "value": "admin"
+              }
+            ],
+            "state_options": [
+              {
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Disabled",
+                "value": "disabled"
+              }
+            ],
             "users": [
               {
                 "created_at": "2026-11-20T10:00:00Z",
@@ -331,6 +359,22 @@
             ],
             "title": "Next Cursor"
           },
+          "role_options": {
+            "description": "The roles a person can be given, with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Role Options",
+            "type": "array"
+          },
+          "state_options": {
+            "description": "The states an administrator can set (`active`, `disabled`), with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "State Options",
+            "type": "array"
+          },
           "users": {
             "items": {
               "$ref": "#/components/schemas/AdminUserView"
@@ -341,6 +385,8 @@
         },
         "required": [
           "users",
+          "role_options",
+          "state_options",
           "next_cursor"
         ],
         "title": "AdminUserPage",
@@ -1919,6 +1965,12 @@
                 "summary": "Anna signed in with a password."
               }
             ],
+            "kind_options": [
+              {
+                "label": "Signed in",
+                "value": "sign_in"
+              }
+            ],
             "next_cursor": null
           }
         ],
@@ -1928,6 +1980,14 @@
               "$ref": "#/components/schemas/AuditEventView"
             },
             "title": "Events",
+            "type": "array"
+          },
+          "kind_options": {
+            "description": "Every kind a row can have, with words, for the kind filter of the log.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
             "type": "array"
           },
           "next_cursor": {
@@ -1944,6 +2004,7 @@
         },
         "required": [
           "events",
+          "kind_options",
           "next_cursor"
         ],
         "title": "AuditPage",
@@ -25856,7 +25917,8 @@
         "examples": [
           {
             "setup_expires_at": "2026-12-04T09:30:00Z",
-            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
           }
         ],
         "properties": {
@@ -25867,11 +25929,18 @@
           "setup_link": {
             "title": "Setup Link",
             "type": "string"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
           }
         },
         "required": [
           "setup_link",
-          "setup_expires_at"
+          "setup_expires_at",
+          "warning"
         ],
         "title": "SetupLinkAnswer",
         "type": "object"

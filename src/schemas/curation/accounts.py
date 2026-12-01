@@ -735,9 +735,17 @@ class AuditEventView(LibraryResponse):
 
 
 class AuditPage(LibraryResponse):
-    model_config = example(events=[sample(AuditEventView)], next_cursor=None)
+    model_config = example(
+        events=[sample(AuditEventView)],
+        kind_options=[{'value': 'sign_in', 'label': 'Signed in'}],
+        next_cursor=None,
+    )
 
     events: list[AuditEventView]
+    kind_options: list[LabelledChoice] = Field(
+        default_factory=list,
+        description='Every kind a row can have, with words, for the kind filter of the log.',
+    )
     next_cursor: str | None
 
 

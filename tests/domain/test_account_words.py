@@ -122,3 +122,8 @@ def test_the_password_hint_names_the_minimum_length() -> None:
 def test_the_key_sentence_says_it_is_shown_once() -> None:
     assert 'shown once' in words.API_KEY_SHOWN_ONCE
     assert words.API_KEY_SHOWN_ONCE.endswith('.')
+
+
+def test_the_setup_link_sentence_says_it_is_shown_once() -> None:
+    assert 'shown once' in words.SETUP_LINK_SHOWN_ONCE
+    assert words.SETUP_LINK_SHOWN_ONCE.endswith('.')
