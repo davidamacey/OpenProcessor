@@ -131,6 +131,7 @@ flower==2.2.0  # the monitoring-profile Flower service runs from the api image
 # Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
 argon2-cffi==25.1.0  # src/services/accounts/passwords.py
 limits==5.8.0  # src/services/accounts/rate_limits.py
+webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration and authentication ceremonies)
 
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the

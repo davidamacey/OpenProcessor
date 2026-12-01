@@ -12,7 +12,6 @@ when the server is published beyond this host (finding F11).
 from __future__ import annotations
 
 import datetime as dt
-import ipaddress
 from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlsplit
 
@@ -27,7 +26,7 @@ from src.core.auth import (
     require_admin,
     set_session_cookie,
 )
-from src.core.client_ip import request_is_https
+from src.core.client_ip import request_is_https, request_scheme
 from src.domain.access import (
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
@@ -46,13 +45,15 @@ from src.schemas.curation.accounts import (
     AuthStatus,
     LoginRequest,
     LogoutAnswer,
+    PasskeyOptions,
+    PasskeyVerifyRequest,
     ReauthRequest,
     SessionInfo,
     SetupInfo,
     SetupPasswordRequest,
     UserSelf,
 )
-from src.services.accounts import AccountRefusalError, credentials, setup_links, sign_in
+from src.services.accounts import AccountRefusalError, credentials, passkeys, setup_links, sign_in
 from src.services.accounts.sessions import IssuedSession, utc_now
 
 
@@ -85,23 +86,21 @@ def _host_is_loopback(request: Request) -> bool:
     return name in LOOPBACK_NAMES
 
 
-def _public_host_is_domain() -> bool:
-    origin = account_settings().public_origin
-    if origin is None or not origin.startswith('https://'):
-        return False
-    host = urlsplit(origin).hostname or ''
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return False
+def _page_origin(request: Request) -> str | None:
+    """The origin of the page asking: the ``Origin`` header when the browser sent one, else the scheme
+    and ``Host`` of a plain read (a GET carries no ``Origin``). Only an offer is judged by it; a
+    ceremony is judged by its own ``Origin`` header."""
+    origin = request.headers.get('origin')
+    if origin:
+        return origin
+    host = request.headers.get('host')
+    return f'{request_scheme(request)}://{host}' if host else None
 
 
 def _offers(request: Request) -> list[AuthMethodOffer]:
     """The ways to sign in and whether this server offers each one now, with the reason when it does not."""
     settings = account_settings()
-    secure = request_is_https(request) or _host_is_loopback(request)
-    passkeys_ok = _public_host_is_domain() or (_host_is_loopback(request) and secure)
+    passkeys_ok = passkeys.passkeys_offered(_page_origin(request))
     state = {
         'password': (settings.password_sign_in, None),
         'passkey': (passkeys_ok, None if passkeys_ok else 'passkey_unavailable'),
@@ -274,6 +273,39 @@ async def setup_password(
         display_name=body.display_name,
         email=body.email,
         context=request_context(request),
+    )
+    set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
+    return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')
+
+
+@global_router.post(
+    '/auth/setup/{token}/passkey/options', response_model=PasskeyOptions, tags=['auth']
+)
+async def setup_passkey_options(
+    token: str, request: Request, _secure: SecureTransport
+) -> PasskeyOptions:
+    """The browser's options for the first passkey of the person a setup link is for."""
+    ceremony = await passkeys.setup_options(
+        token, request.headers.get('origin'), request_context(request)
+    )
+    return PasskeyOptions(flow_id=str(ceremony.flow_id), options=ceremony.options)
+
+
+@global_router.post('/auth/setup/{token}/passkey/verify', response_model=SessionInfo, tags=['auth'])
+async def setup_passkey_verify(
+    token: str,
+    body: PasskeyVerifyRequest,
+    request: Request,
+    response: Response,
+    _secure: SecureTransport,
+) -> SessionInfo:
+    """Redeem a setup link with a passkey: signed in with a new session."""
+    done = await passkeys.setup_register(
+        token,
+        body.flow_id,
+        body.credential,
+        request.headers.get('origin'),
+        request_context(request),
     )
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')

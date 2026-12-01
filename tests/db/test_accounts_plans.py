@@ -8,6 +8,9 @@ statement. A lane that writes a statement of INTERFACE section 4 appends one fun
 A3 (lane B13): the membership of a (project, person) pair, read by ``op_bind_scope`` and by ``bind_path_project``,
 on the primary key of ``project_members``.
 
+A8 (lane L-PK): the passkey statements of ``src/db/repos/accounts.py`` and the single-use spend of a passkey
+ceremony in ``auth_flows`` (A9, by its public id).
+
 A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
@@ -232,3 +235,69 @@ def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner)
         {},
     )
     assert 'ix_auth_flows_expires' in flows, flows
+
+
+PASSKEYS = 100_000
+
+
+@seeded('passkeys')
+def _passkeys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """A few passkeys for each of ``USERS`` people, so a person's list is a short range of a big table."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO passkeys (user_key, credential_id, public_key, sign_count, backup_eligible, backed_up, name) '
+        f"SELECT 1000000 + (n %% {USERS}), {_HASH % 'p'}, {_HASH % 'q'}, 0, false, false, 'seed' "
+        'FROM generate_series(1, %s) AS n',
+        (PASSKEYS,),
+    )
+
+
+def test_a8_a_persons_passkeys_are_a_keyset_range_of_the_person_and_creation_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT passkey_key, id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, '
+        'backed_up, name, created_at, last_used_at FROM passkeys WHERE user_key = %(u)s '
+        "AND (created_at, passkey_key) > (now() - interval '1 day', 0) "
+        'ORDER BY created_at, passkey_key LIMIT 51',
+        params,
+    )
+    assert 'ix_passkeys_user' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a8_a_passkey_by_the_credential_id_the_authenticator_answered_reads_the_unique_index(
+    planner,
+) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT passkey_key, user_key, public_key, sign_count FROM passkeys WHERE credential_id = %(c)s',
+        {'c': _digest(conn, '1-p')},
+    )
+    assert 'uq_passkeys_credential_id' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a8_a_persons_own_passkey_by_its_public_id_reads_the_unique_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn,
+        'DELETE FROM passkeys WHERE id = %(id)s AND user_key = %(u)s',
+        {**params, 'id': uuid.uuid4()},
+    )
+    assert 'uq_passkeys_id' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a9_a_ceremony_is_spent_by_its_public_id_in_one_update(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "UPDATE auth_flows SET used_at = now() WHERE id = %(id)s AND kind = 'passkey_sign_in' "
+        'AND used_at IS NULL AND expires_at > now() RETURNING challenge, user_key, session_key',
+        {'id': uuid.uuid4()},
+    )
+    assert 'uq_auth_flows_id' in found, found
+    assert 'Seq Scan' not in found, found

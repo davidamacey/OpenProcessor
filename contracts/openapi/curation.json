@@ -40547,6 +40547,144 @@
         "title": "PackTestVlmRef",
         "type": "object"
       },
+      "PasskeyOptions": {
+        "additionalProperties": false,
+        "description": "The options of a WebAuthn ceremony (registration, sign-in or step-up).\n\n``options`` is the object the browser gives to ``navigator.credentials`` (parsed by\n``@simplewebauthn/browser``); ``flow_id`` comes back with the answer.",
+        "examples": [
+          {
+            "flow_id": "0192f3ac-2b95-7d41-a6f3-8c1e4d9a7b60",
+            "options": {
+              "challenge": "Zm9v",
+              "rpId": "photos.example.test",
+              "timeout": 300000
+            }
+          }
+        ],
+        "properties": {
+          "flow_id": {
+            "title": "Flow Id",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "required": [
+          "flow_id",
+          "options"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyVerifyRequest": {
+        "additionalProperties": false,
+        "description": "The browser's answer to a ceremony, with the flow it belongs to.",
+        "examples": [
+          {
+            "credential": {
+              "id": "AQID",
+              "type": "public-key"
+            },
+            "flow_id": "0192f3ac-2b95-7d41-a6f3-8c1e4d9a7b60"
+          }
+        ],
+        "properties": {
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "flow_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Flow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "credential"
+        ],
+        "title": "PasskeyVerifyRequest",
+        "type": "object"
+      },
+      "PasskeyView": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "backed_up": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "name": "Anna phone",
+            "passkey_id": "0192f3a9-5e21-7f08-a3c7-9b04d2e8f165",
+            "synced_label": "Synced across your devices",
+            "transports": [
+              "internal",
+              "hybrid"
+            ]
+          }
+        ],
+        "properties": {
+          "backed_up": {
+            "title": "Backed Up",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passkey_id": {
+            "title": "Passkey Id",
+            "type": "string"
+          },
+          "synced_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In words, when the passkey is synced; else null.",
+            "title": "Synced Label"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passkey_id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "transports",
+          "backed_up",
+          "synced_label"
+        ],
+        "title": "PasskeyView",
+        "type": "object"
+      },
       "PatchProjectRequest": {
         "additionalProperties": false,
         "description": "``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422.",
@@ -69354,6 +69492,112 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/account/passkeys": {
+      "post": {
+        "description": "Verify what the authenticator made and store the passkey.",
+        "operationId": "passkey_register_curation_account_passkeys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passkey Register",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/passkeys/options": {
+      "post": {
+        "description": "The browser's options for adding a passkey to this account.",
+        "operationId": "passkey_register_options_curation_account_passkeys_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Passkey Register Options",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/auth/admin_check": {
       "get": {
         "description": "204 for an administrator: the target of nginx's ``auth_request`` for the gateway sub-paths.",
@@ -69653,6 +69897,144 @@
           }
         },
         "summary": "Setup Info",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/setup/{token}/passkey/options": {
+      "post": {
+        "description": "The browser's options for the first passkey of the person a setup link is for.",
+        "operationId": "setup_passkey_options_curation_auth_setup__token__passkey_options_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup Passkey Options",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/setup/{token}/passkey/verify": {
+      "post": {
+        "description": "Redeem a setup link with a passkey: signed in with a new session.",
+        "operationId": "setup_passkey_verify_curation_auth_setup__token__passkey_verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup Passkey Verify",
         "tags": [
           "Projects",
           "auth"

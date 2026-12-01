@@ -1,4 +1,5 @@
-"""The statements of sign-in: people, sessions, keys and setup links (chapter 13, statements A1, A2, A9, A11, A14).
+"""The statements of sign-in: people, sessions, keys, setup links, passkeys and their ceremonies (chapter 13,
+statements A1, A2, A8, A9, A11, A14).
 
 Every function takes a session already inside a transaction and never commits. They run under the
 system actor (``src.services.accounts.credentials``): a lookup happens before anyone is known. A
@@ -16,7 +17,14 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, func, insert, select, text, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
-from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
+from src.domain.account_records import (
+    FlowRecord,
+    KeyRecord,
+    PasskeyRecord,
+    SessionRecord,
+    SetupLink,
+    UserRecord,
+)
 
 
 if TYPE_CHECKING:
@@ -369,6 +377,126 @@ async def redeem_setup_flow(
         .returning(AuthFlow.user_key)
     )
     return result.scalar_one_or_none()
+
+
+# --- passkeys and passkey flows (statements A8 and A9) -------------------------------------
+
+
+_PASSKEY_COLUMNS = (
+    Passkey.passkey_key,
+    Passkey.id,
+    Passkey.user_key,
+    Passkey.credential_id,
+    Passkey.public_key,
+    Passkey.sign_count,
+    Passkey.transports,
+    Passkey.aaguid,
+    Passkey.backup_eligible,
+    Passkey.backed_up,
+    Passkey.name,
+    Passkey.created_at,
+    Passkey.last_used_at,
+)
+
+
+def _passkey(row: Any) -> PasskeyRecord:
+    return PasskeyRecord(**row._mapping)
+
+
+async def passkey_descriptors(
+    session: AsyncSession, user_key: int, *, limit: int
+) -> list[tuple[bytes, list[str]]]:
+    """The credential ids and transports of a person's passkeys, what a ceremony excludes or allows
+    (A8, ``ix_passkeys_user``)."""
+    rows = await session.execute(
+        select(Passkey.credential_id, Passkey.transports)
+        .where(Passkey.user_key == user_key)
+        .order_by(Passkey.created_at, Passkey.passkey_key)
+        .limit(limit)
+    )
+    return [(row.credential_id, list(row.transports)) for row in rows]
+
+
+async def insert_passkey(
+    session: AsyncSession,
+    *,
+    user_key: int,
+    credential_id: bytes,
+    public_key: bytes,
+    sign_count: int,
+    transports: list[str],
+    aaguid: uuid.UUID | None,
+    backup_eligible: bool,
+    backed_up: bool,
+    name: str,
+    now: dt.datetime,
+) -> PasskeyRecord:
+    """Store a verified registration; a credential id already stored raises ``IntegrityError``."""
+    result = await session.execute(
+        insert(Passkey)
+        .values(
+            user_key=user_key,
+            credential_id=credential_id,
+            public_key=public_key,
+            sign_count=sign_count,
+            transports=transports,
+            aaguid=aaguid,
+            backup_eligible=backup_eligible,
+            backed_up=backed_up,
+            name=name,
+            created_at=now,
+        )
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    return _passkey(result.one())
+
+
+async def insert_flow(
+    session: AsyncSession,
+    *,
+    kind: str,
+    challenge: bytes,
+    user_key: int | None,
+    session_key: int | None,
+    now: dt.datetime,
+    expires_at: dt.datetime,
+) -> uuid.UUID:
+    """Start a passkey ceremony: its challenge, whom it is for and when it ends."""
+    result = await session.execute(
+        insert(AuthFlow)
+        .values(
+            kind=kind,
+            challenge=challenge,
+            user_key=user_key,
+            session_key=session_key,
+            created_at=now,
+            expires_at=expires_at,
+        )
+        .returning(AuthFlow.id)
+    )
+    return result.scalar_one()
+
+
+async def consume_flow(
+    session: AsyncSession, flow_id: uuid.UUID, kind: str, now: dt.datetime
+) -> FlowRecord | None:
+    """Spend a ceremony once (A9, ``uq_auth_flows_id``): one ``UPDATE ... RETURNING``, so of two
+    concurrent verifications one wins. ``None`` when it is unknown, of another kind, used or expired."""
+    result = await session.execute(
+        update(AuthFlow)
+        .where(
+            AuthFlow.id == flow_id,
+            AuthFlow.kind == kind,
+            AuthFlow.used_at.is_(None),
+            AuthFlow.expires_at > now,
+        )
+        .values(used_at=now)
+        .returning(AuthFlow.challenge, AuthFlow.user_key, AuthFlow.session_key)
+    )
+    row = result.one_or_none()
+    if row is None or row.challenge is None:
+        return None
+    return FlowRecord(bytes(row.challenge), row.user_key, row.session_key)
 
 
 # --- pruning -------------------------------------------------------------------------------
