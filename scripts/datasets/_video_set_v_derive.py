@@ -118,9 +118,10 @@ def format_vtt(cues: list[Cue]) -> str:
 
 def pick_windows(cues: list[Cue], n: int, length_s: float, min_cues: int = 3) -> list[float]:
     """Start times of ``n`` windows of ``length_s`` holding at least ``min_cues`` cues, in order, not overlapping
-    while the film has room, then overlapping by half a window."""
+    while the film has room, then overlapping by half and then by three quarters of a window (the 12-minute Tears of
+    Steel holds only 11 half-overlapping windows; each clip is still its own file with its own cues)."""
     starts: list[float] = []
-    for step in (length_s, length_s / 2):
+    for step in (length_s, length_s / 2, length_s / 4):
         starts = []
         edge = 0.0
         for c in sorted(cues, key=lambda x: x.start_s):

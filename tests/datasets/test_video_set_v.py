@@ -1227,3 +1227,13 @@ def test_a_fetch_writes_the_manifest_the_attribution_and_the_sample_list(
     assert vs_core.validate_manifest(doc) == []
     assert not (tmp_path / 'data/librispeech/test-clean.tar.gz').exists()
     assert 'CC-BY-4.0' in (tmp_path / 'data/ATTRIBUTION.txt').read_text()
+
+
+def test_a_short_film_still_gives_twenty_caption_windows_by_overlapping_more() -> None:
+    """Tears of Steel (12 minutes) gave 11 half-overlapping windows on 1 Dec 2026; quarter steps give 20."""
+    from scripts.datasets._video_set_v_derive import CAPTION_WINDOW_S, Cue, pick_windows
+
+    cues = [Cue(start_s=float(t), end_s=float(t) + 2.0, text=f'line {t}') for t in range(0, 360, 3)]
+    starts = pick_windows(cues, 20, CAPTION_WINDOW_S)
+    assert len(starts) == 20
+    assert starts == sorted(starts)
