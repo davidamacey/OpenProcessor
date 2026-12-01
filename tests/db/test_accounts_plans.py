@@ -307,3 +307,35 @@ def test_the_libraries_a_person_may_limit_a_key_to_read_the_membership_index(pla
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan on project_members' not in found, found
+
+
+JOB_KEYS = 20_000
+JOBS = 5_000
+
+
+@seeded('api_keys')
+def _job_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Job keys of ``JOBS`` jobs (a few each), most revoked: the live ones are what A7 finds."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, '
+        'expires_at, revoked_at) '
+        f"SELECT 'job', 1000000 + (n % {USERS}), "
+        "('00000000-0000-4000-8000-' || lpad((n %% %s)::text, 12, '0'))::uuid, 'job', 'abcd1234', "
+        f"{_HASH % 'j'}, ARRAY['curation.write'], now() + interval '1 hour', "
+        'CASE WHEN n % 20 = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
+        (JOBS, JOB_KEYS),
+    )
+
+
+def test_a7_the_live_keys_of_a_job_are_found_by_the_job_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'UPDATE api_keys SET revoked_at = now() WHERE job_id = ANY(%(ids)s::uuid[]) '
+        'AND revoked_at IS NULL',
+        {'ids': ['00000000-0000-4000-8000-000000000007']},
+    )
+    assert 'ix_api_keys_job' in found, found
+    assert 'Seq Scan' not in found, found

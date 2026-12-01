@@ -1,11 +1,12 @@
-"""The statements of a person's API keys: list, count, create and revoke (A6), and the libraries a key may be
-limited to (chapter 13).
+"""The statements of API keys: a person's list, count, create and revoke (A6), the libraries a key may be
+limited to, and a job's keys (A7) (chapter 13).
 
 A key holds the SHA-256 of its secret and the first eight characters of the key (``prefix``); no function
 here ever sees a secret. The person-key functions take an ``AsyncSession`` and always filter on ``user_key``:
 they run under the system actor (``credentials.credential_tx``), so the filter is what keeps one person's
 keys from another's, and the plan tests (``tests/db/test_accounts_plans.py``) read each as the application
-role. None commits; the caller's transaction does.
+role. The two job statements take a synchronous ``Session``, because the job runtime and the reaper are.
+None commits; the caller's transaction does.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 PERSON_KEY_SORT = sort_spec(
     'api_keys_newest',
@@ -191,3 +193,64 @@ async def revoke_person_key(
     if row is None:
         return None
     return row[0] if row[0] is not None else uuid.UUID(int=0)
+
+
+# --- a job's keys (synchronous: the job runtime and the reaper) -------------------------------
+
+
+def insert_job_key(
+    session: Session,
+    *,
+    user_key: int,
+    job_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    name: str,
+    prefix: str,
+    secret_sha256: bytes,
+    scopes: Sequence[str],
+    created_at: dt.datetime,
+    expires_at: dt.datetime,
+) -> tuple[int, uuid.UUID]:
+    """Store a job's key (it always expires); answers its internal key and public id."""
+    row = session.execute(
+        insert(ApiKey)
+        .values(
+            kind='job',
+            user_key=user_key,
+            job_id=job_id,
+            project_id=project_id,
+            name=name,
+            prefix=prefix,
+            secret_sha256=secret_sha256,
+            scopes=list(scopes),
+            created_at=created_at,
+            expires_at=expires_at,
+        )
+        .returning(ApiKey.key_key, ApiKey.id)
+    ).one()
+    return int(row[0]), row[1]
+
+
+def revoke_job_keys(session: Session, job_ids: Sequence[uuid.UUID], now: dt.datetime) -> int:
+    """A7: end the live keys of these jobs (``ix_api_keys_job``). Answers how many were live."""
+    if not job_ids:
+        return 0
+    result = session.execute(
+        update(ApiKey)
+        .where(
+            ApiKey.job_id.in_(list(job_ids)),
+            ApiKey.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult.rowcount
+
+
+def project_owner(session: Session, project_id: uuid.UUID) -> int | None:
+    """The person who owns a project (``uq_project_members_owner``): whom a job nobody started acts as."""
+    result = session.execute(
+        select(ProjectMember.user_key).where(
+            ProjectMember.project_id == project_id, ProjectMember.role == 'owner'
+        )
+    )
+    return result.scalar_one_or_none()

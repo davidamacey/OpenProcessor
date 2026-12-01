@@ -32,7 +32,7 @@ import socket
 import time
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -46,7 +46,7 @@ from src.db.session import actor_refusal, system_actor
 from src.domain import job_perf, job_states as js, job_timing
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.job_failure import JobFailedError
-from src.tasks.runtime import hooks, job_metrics
+from src.tasks.runtime import hooks, job_keys, job_metrics
 from src.tasks.runtime.context import JobContext, JobResult, Paused, Yield
 from src.tasks.runtime.event_wakeup import wake
 from src.tasks.runtime.heartbeat import JobHeartbeat
@@ -69,6 +69,7 @@ _ACTOR_REFUSED = {
     'not_a_member': 'the person who started the job is not a member of its project',
     'user_not_active': 'the person who started the job is not an active account',
     'actor_not_set': 'the job could not bind an actor',
+    'job_key_unavailable': 'the job has no person to call the API as: nobody started it and its project has no owner',
 }
 
 
@@ -85,6 +86,7 @@ class _Ran:
 class _Claim:
     job: repo.JobRow
     head: repo.JobHead
+    api_key: job_keys.JobKeyHolder | None = None
 
 
 def owner_id() -> str:
@@ -116,6 +118,11 @@ def _run_claimed(
     if refusal is not None:
         _fail_claimed(claim, refusal)
         return
+    try:
+        claim = replace(claim, api_key=_job_key_holder(kind, claim.job))
+    except job_keys.JobKeyUnavailableError:
+        _fail_claimed(claim, 'job_key_unavailable')
+        return
     beat = JobHeartbeat(job_id, claim.job.project_id, claim.job.fencing_token)
     beat.start()
     ran: _Ran | None = None
@@ -124,6 +131,7 @@ def _run_claimed(
         ran = _execute(kind, handler, client_factories, claim, beat)
     finally:
         beat.stop()
+        _end_job_keys(job_id, kind)
         if ran is None:  # something outside the handler's own failures ended the delivery
             _write_interrupted(claim)
     _finalize(kind, claim, beat, ran, time.monotonic() - started)
@@ -172,6 +180,42 @@ def _refused_actor(job: repo.JobRow) -> str | None:
             raise
         return refusal
     return None
+
+
+def _make_job_key(kind: JobKind, job: repo.JobRow) -> job_keys.JobKey:
+    """One new key for the job, committed in a transaction of its own (a key must be readable by the
+    API process the moment the handler sends it)."""
+    assert job.project_id is not None  # ``api_scopes`` need a project kind
+    with Session(get_sync_engine()) as session, head_transaction(session):
+        return job_keys.mint(
+            session,
+            job_id=job.id,
+            project_id=job.project_id,
+            requested_by=job.requested_by_user_key,
+            scopes=kind.api_scopes,
+            kind=kind.name,
+            soft_limit_s=kind.soft_limit_s,
+        )
+
+
+def _job_key_holder(kind: JobKind, job: repo.JobRow) -> job_keys.JobKeyHolder | None:
+    """The job's API key, for a kind that calls the API (``JobKind.api_scopes``); ``None`` for the rest."""
+    if not kind.api_scopes:
+        return None
+    return job_keys.JobKeyHolder(_make_job_key(kind, job), lambda: _make_job_key(kind, job))
+
+
+def _end_job_keys(job_id: uuid.UUID, kind: JobKind) -> None:
+    """Revoke every key of the job as its handler ends, whatever the outcome. A failed write is logged:
+    the reaper revokes the keys of a job whose lease it loses and a key expires within a day, so a
+    revoke that did not land is bounded, never silent."""
+    if not kind.api_scopes:
+        return
+    try:
+        with Session(get_sync_engine()) as session, head_transaction(session):
+            job_keys.revoke_for_job(session, [job_id])
+    except (SQLAlchemyError, OSError):
+        logger.exception('job_key_revoke_failed job_id=%s', job_id)
 
 
 def _fail_claimed(claim: _Claim, code: str) -> None:
@@ -290,7 +334,11 @@ async def _main(
     # The handler task copies the context it is created in, so every service it awaits (or
     # spawns a task for) reaches the database through this task's engine, not the API engine,
     # and acts as the job's person.
-    with bind_async_engine(engine), job_actor(claim.job.requested_by_user_key, kind.name):
+    with (
+        bind_async_engine(engine),
+        job_actor(claim.job.requested_by_user_key, kind.name),
+        job_keys.carrying(claim.api_key),
+    ):
         task = asyncio.ensure_future(handler(ctx))
     timed_out = False
 

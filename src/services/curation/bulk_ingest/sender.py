@@ -8,7 +8,7 @@ on every ``api`` worker process rather than only the one that owns the run.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from prometheus_client.parser import text_string_to_metric_families
@@ -22,6 +22,11 @@ from tenacity import (
 
 from src.services.curation.bulk_ingest.limits import BATCH_REQUEST_TIMEOUT_S, MAX_SENDER_CONNECTIONS
 from src.services.curation.bulk_ingest.object_store import ObjectRef
+from src.tasks.runtime.job_keys import authorization_header
+
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 _STAGE_METRIC = 'op_pipeline_stage_seconds'
@@ -238,9 +243,23 @@ class ObjectBatchSender(HttpBatchSender):
         return body
 
 
+class JobKeyAuth(httpx.Auth):
+    """Every request of the run carries its job's current API key, and a request made outside a job that
+    holds one is refused before it is sent (httpx custom authentication schemes,
+    https://www.python-httpx.org/advanced/authentication/#custom-authentication-schemes)."""
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+        request.headers.update(authorization_header())
+        yield request
+
+
 def make_client(base_url: str) -> httpx.AsyncClient:
+    """A client of the run's job: every request carries the job's API key (``bulk_ingest_run`` has
+    ``api_scopes``), and a client made outside a job refuses to send."""
     return httpx.AsyncClient(
-        base_url=base_url, limits=httpx.Limits(max_connections=MAX_SENDER_CONNECTIONS)
+        base_url=base_url,
+        limits=httpx.Limits(max_connections=MAX_SENDER_CONNECTIONS),
+        auth=JobKeyAuth(),
     )
 
 
