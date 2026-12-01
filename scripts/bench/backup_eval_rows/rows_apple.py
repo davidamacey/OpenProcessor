@@ -10,7 +10,7 @@ from scripts.bench._eval_rows_intake import field_matches
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import DEFAULT_SEED, WorkTree
 from scripts.bench._eval_wire_ch9 import photo_detail
-from scripts.bench.backup_eval_rows.apple_sample import make_apple_sample
+from scripts.bench.backup_eval_rows.apple_sample import MAC_FOLDER, make_apple_sample
 from scripts.bench.backup_eval_rows.bars import APPLE_PHOTOS, bars_for
 
 
@@ -19,9 +19,7 @@ if TYPE_CHECKING:
 
     from scripts.bench.backup_eval_rows.context import Ctx
 
-SCRIPT_MODULE = (
-    'scripts.library.import_apple'  # lane L-IA: --icloud <folder of parts>, --api-base, --project
-)
+SCRIPT_MODULE = 'scripts.library.import_apple'  # lane L-IA: --icloud <folder of parts>, --osxphotos <folder>, --api-base, --project
 SCRIPT_SECONDS = 1800.0
 SOURCE = 'backup-eval-apple'
 
@@ -39,10 +37,10 @@ def public_photos(root: Path | None) -> list[Path]:
     return photos
 
 
-def run_import(ctx: Ctx, sample: Path) -> None:
+def run_import(ctx: Ctx, sample: Path, mac: Path) -> None:
     out = ctx.stack.run(
         [sys.executable, '-m', SCRIPT_MODULE, '--project', ctx.op_project, '--icloud', str(sample),
-         '--api-base', ctx.base_url],
+         '--osxphotos', str(mac), '--api-base', ctx.base_url],
         SCRIPT_SECONDS,
     )  # fmt: skip
     if out.returncode != 0:
@@ -64,11 +62,11 @@ def row_apple(ctx: Ctx) -> list[dict[str, Any]]:
     if failed:
         refuse(f'{len(failed)} photos of the apple sample did not ingest: {failed[0]}')
     ids = {e['file'].rsplit('.', 1)[0]: e['image_id'] for e in entries}
-    sample = ctx.work / 'apple'
-    run_import(ctx, sample)
+    sample, mac = ctx.work / 'apple', ctx.work / MAC_FOLDER
+    run_import(ctx, sample, mac)
     hits = field_matches(truth, ids, ctx.papi)
     first = {i: photo_detail(ctx.papi, i) for i in ids.values()}
-    run_import(ctx, sample)
+    run_import(ctx, sample, mac)
     changed = sum(photo_detail(ctx.papi, i) != d for i, d in first.items())
     n = len(truth)
     return [

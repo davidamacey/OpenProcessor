@@ -365,7 +365,214 @@ def test_a_member_that_would_leave_the_folder_refuses_the_whole_copy(tmp_path: P
     assert not (tmp_path / 'escape.txt').exists()
 
 
+# ------------------------------------------------------------------ a Mac library exported by osxphotos
+
+
+def _mac(root: Path) -> Path:
+    """An ``osxphotos export --sidecar xmp --directory "{folder_album}"`` tree: one folder per album (``_`` for
+    no album), a photo in two albums exported twice, each photo with its ``<name>.jpg.xmp``."""
+
+    def photo(folder: str, name: str, data: bytes, sidecar: str | None) -> None:
+        target = root / folder
+        target.mkdir(parents=True, exist_ok=True)
+        (target / name).write_bytes(data)
+        if sidecar:
+            shutil.copy(FIXTURES / 'osxphotos' / f'{sidecar}.jpg.xmp', target / f'{name}.xmp')
+
+    photo('Trip', 'IMG_A.jpg', b'mac photo a', 'full')
+    photo('Food', 'IMG_A.jpg', b'mac photo a', 'full')
+    photo('_', 'IMG_B.jpg', b'mac photo b', 'plain')
+    photo('Folder/Sub', 'IMG_C.jpg', b'mac photo c', 'elements')
+    photo('_', 'IMG_D.jpg', b'mac photo d', None)
+    photo('Trip', 'IMG_E.mov', b'mac video e', None)
+    return root
+
+
+def test_the_sidecar_gives_description_favourite_time_and_place(tmp_path: Path) -> None:
+    root = _mac(tmp_path / 'mac')
+    product = Product(KIND)
+    report = tmp_path / 'report.json'
+    assert _run(product, '--osxphotos', str(root), report=report) == 0
+    full = next(i for i in _items(product).values() if i.get('description'))
+    assert full['description'] == 'The first pastel de nata'
+    assert full['favourite'] is True
+    assert full['taken_utc'] == '2019-06-14T16:22:05Z'  # 17:22:05 at +01:00
+    assert (round(full['latitude'], 4), round(full['longitude'], 4)) == (38.7223, -9.1393)
+    assert full['albums'] == ['album:Food', 'album:Trip']  # exported twice, one photo
+    assert len([i for i in product.ingested if i.endswith('IMG_A.jpg')]) == 1
+    counts = json.loads(report.read_text())['counts']
+    # counted per file: IMG_A is exported twice, once into each of its albums
+    assert counts['photos with keywords (keywords are not imported)'] == 2
+    assert counts['photos naming people (names come in through face regions only)'] == 2
+    assert counts['videos not imported'] == 1
+
+
+def test_a_rating_other_than_five_and_a_date_in_another_form_say_nothing_and_are_reported(
+    tmp_path: Path,
+) -> None:
+    root = _mac(tmp_path / 'mac')
+    product = Product(KIND)
+    report = tmp_path / 'report.json'
+    assert _run(product, '--osxphotos', str(root), report=report) == 0
+    plain = _items(product)['osxphotos/_/IMG_B.jpg']
+    assert not {'favourite', 'taken_utc', 'taken_local', 'albums'} & plain.keys()  # "_" is no album
+    lines = json.loads(report.read_text())['lists']['values not read']
+    assert any('IMG_B.jpg' in line and '2019:06:14 17:22:05' in line for line in lines)
+
+
+def test_an_element_form_and_a_time_with_no_zone_and_a_nested_album_folder(tmp_path: Path) -> None:
+    root = _mac(tmp_path / 'mac')
+    product = Product(KIND)
+    assert _run(product, '--osxphotos', str(root)) == 0
+    item = _items(product)['osxphotos/Folder/Sub/IMG_C.jpg']
+    assert item['favourite'] is True
+    assert item['taken_local'] == '2019-06-14T17:22:05'
+    assert 'offset_minutes' not in item
+    assert item['albums'] == ['album:Folder/Sub']
+    album = next(i for i in product.sent if i.get('source_ref') == 'album:Folder/Sub')
+    assert album['title'] == 'Sub'
+
+
+def test_a_photo_with_no_sidecar_is_uploaded_and_listed(tmp_path: Path) -> None:
+    root = _mac(tmp_path / 'mac')
+    product = Product(KIND)
+    report = tmp_path / 'report.json'
+    assert _run(product, '--osxphotos', str(root), report=report) == 0
+    assert any(i.endswith('IMG_D.jpg') for i in product.ingested)
+    lines = json.loads(report.read_text())['lists']['photos with no sidecar']
+    assert any('IMG_D.jpg' in line for line in lines)
+
+
+def test_a_sidecar_named_without_the_photos_extension_is_found(tmp_path: Path) -> None:
+    root = tmp_path / 'mac'
+    (root / 'Trip').mkdir(parents=True)
+    (root / 'Trip' / 'IMG_A.jpg').write_bytes(b'x')
+    shutil.copy(FIXTURES / 'osxphotos' / 'full.jpg.xmp', root / 'Trip' / 'IMG_A.xmp')
+    product = Product(KIND)
+    assert _run(product, '--osxphotos', str(root)) == 0
+    assert _items(product)['osxphotos/Trip/IMG_A.jpg']['favourite'] is True
+
+
+@pytest.mark.parametrize(
+    'xml',
+    [
+        '<!DOCTYPE x [<!ENTITY a "b">]><x/>',
+        '<not xml',
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"/>' + ' ' * (apple.MAX_XMP_BYTES + 1),
+    ],
+)
+def test_a_sidecar_that_is_hostile_or_broken_is_reported_and_the_photo_still_comes_in(
+    tmp_path: Path, xml: str
+) -> None:
+    root = tmp_path / 'mac'
+    (root / 'Trip').mkdir(parents=True)
+    (root / 'Trip' / 'IMG_A.jpg').write_bytes(b'x')
+    (root / 'Trip' / 'IMG_A.jpg.xmp').write_text(xml)
+    product = Product(KIND)
+    report = tmp_path / 'report.json'
+    assert _run(product, '--osxphotos', str(root), report=report) == 0
+    assert 'osxphotos/Trip/IMG_A.jpg' in _items(product)
+    assert json.loads(report.read_text())['lists']['sidecars not read']
+
+
+@pytest.mark.parametrize(
+    ('text', 'want'),
+    [
+        ('2019-06-14T17:22:05+01:00', ('taken_utc', '2019-06-14T16:22:05Z')),
+        ('2019-06-14T17:22:05Z', ('taken_utc', '2019-06-14T17:22:05Z')),
+        ('2019-06-14T17:22:05.250-03:30', ('taken_utc', '2019-06-14T20:52:05Z')),
+        ('2019-06-14T17:22:05', ('taken_local', '2019-06-14T17:22:05')),
+        ('2019-06-14', None),
+        ('2019:06:14 17:22:05', None),
+        ('last Tuesday', None),
+    ],
+)
+def test_a_sidecar_time_is_read_by_a_strict_iso_parser(
+    text: str, want: tuple[str, str] | None
+) -> None:
+    assert apple.parse_xmp_time(text) == want
+
+
+@pytest.mark.parametrize(
+    ('lat', 'lon', 'want'),
+    [
+        ('38,43.338N', '9,8.358W', (38.7223, -9.1393)),
+        ('33,52,7.2S', '151,12,32.4E', (-33.868667, 151.209)),
+        ('38.7223', '9.1393', None),
+        ('38,43.338', '9,8.358W', None),
+        ('91,0.0N', '9,8.358W', None),
+        ('38,43.338N', '', None),
+    ],
+)
+def test_a_sidecar_position_is_the_xmp_degrees_and_minutes_text(
+    lat: str, lon: str, want: tuple[float, float] | None
+) -> None:
+    got = apple.parse_xmp_position(lat, lon)
+    assert (got is None) == (want is None)
+    if got and want:
+        assert got == pytest.approx(want, abs=1e-4)
+
+
+def test_the_two_sources_agree_on_one_photo_and_a_clash_is_left_out_and_reported(
+    tmp_path: Path,
+) -> None:
+    root = _copy(tmp_path / 'copy')
+    mac = tmp_path / 'mac'
+    for name, data in (('IMG_0403.JPG', b'part one 0403'), ('IMG_0500.JPG', b'part one 0500')):
+        (mac / 'Trip').mkdir(parents=True, exist_ok=True)
+        (mac / 'Trip' / name).write_bytes(data)
+    shutil.copy(FIXTURES / 'osxphotos' / 'full.jpg.xmp', mac / 'Trip' / 'IMG_0403.JPG.xmp')
+    # the same instant as part one's row for IMG_0500 (Fri 3 Jan 2014 23:45 GMT), spelled with an offset
+    xmp = (FIXTURES / 'osxphotos' / 'full.jpg.xmp').read_text()
+    (mac / 'Trip' / 'IMG_0500.JPG.xmp').write_text(
+        xmp.replace('2019-06-14T17:22:05+01:00', '2014-01-04T00:45:00+01:00')
+    )
+    product = Product(KIND)
+    report = tmp_path / 'report.json'
+    assert _run(product, '--icloud', str(root), '--osxphotos', str(mac), report=report) == 0
+    items = _items(product)
+    clash = items[f'{PART1}/Photos/IMG_0403.JPG']  # iCloud says 2013, the sidecar says 2019
+    assert 'taken_utc' not in clash
+    assert clash['description'] == 'The first pastel de nata'  # the sources add up where they agree
+    assert clash['favourite'] is True
+    agree = items[f'{PART1}/Photos/IMG_0500.JPG']
+    assert agree['taken_utc'] == '2014-01-03T23:45:00Z'
+    assert (
+        agree['favourite'] is True
+    )  # from the sidecar's rating 5 (the CSV said "no", which says nothing)
+    lines = json.loads(report.read_text())['lists']['claims that disagree']
+    assert any('IMG_0403.JPG' in line and 'taken_utc' in line for line in lines)
+
+
+def test_a_second_osxphotos_run_sends_the_same_details_and_a_dry_run_sends_nothing(
+    tmp_path: Path,
+) -> None:
+    root = _mac(tmp_path / 'mac')
+    first, second, dry = Product(KIND), Product(KIND), Product(KIND)
+    assert _run(first, '--osxphotos', str(root)) == 0
+    assert _run(second, '--osxphotos', str(root)) == 0
+    assert first.batches == second.batches
+    assert first.batches
+    assert _run(dry, '--osxphotos', str(root), '--dry-run') == 0
+    assert dry.uploads == []
+    assert dry.batches == []
+
+
+def test_a_folder_that_does_not_exist_is_a_bad_option(tmp_path: Path) -> None:
+    assert _run(Product(KIND), '--osxphotos', str(tmp_path / 'nope')) == 2
+
+
 def test_help_cites_the_note_and_names_the_data_copy() -> None:
     text = apple.build_parser().format_help()
     assert 'docs/research/import_apple_photos.md' in text
     assert '--icloud' in text
+
+
+def test_help_names_both_sources_and_cites_the_note() -> None:
+    text = apple.build_parser().format_help()
+    assert 'docs/research/import_apple_photos.md' in text
+    assert '--icloud' in text
+    assert '--osxphotos' in text
+    assert 'osxphotos export' in text
+    assert '--sidecar xmp' in text
+    assert 'json' not in text.split('--sidecar xmp')[1][:40]  # the JSON sidecar is not read

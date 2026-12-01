@@ -2083,6 +2083,25 @@ Hidden photos are skipped and counted; `--include-hidden` brings them in as arch
 skipped and counted. Memories, videos and the video half of a Live Photo are not imported. A copy made with Advanced Data
 Protection on holds no photos at all.
 
+A Mac library comes in from an export you make on your own Mac with
+[osxphotos](https://rhettbull.github.io/osxphotos/) (the script never opens a Photos library and reads no database):
+
+```bash
+osxphotos export /data/photos-export --sidecar xmp --favorite-rating --directory "{folder_album}"
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --report apple-report.json
+```
+
+It reads each photo's XMP sidecar (`<name>.jpg.xmp`, or `<name>.xmp`): the description, the capture time (ISO 8601; with a
+zone it is an instant, without one a floating wall clock the answer counts), the position, and the favourite mark (a rating
+of 5, which `--favorite-rating` writes; any other rating says nothing). Each album folder is an album (the last folder name is
+its title; `_`, what osxphotos writes for a photo in no album, is none), and a photo exported into two albums is uploaded
+once. Keywords and named people are counted but not imported: the import has no field for keywords, and a named person comes
+in through face regions only. A sidecar that is not valid XML, has a DOCTYPE, or is over 1 MB is listed and its photo still
+comes in. `--icloud` and `--osxphotos` may be given together: the sources add up where they agree, and a field on which
+they disagree is left out and listed, never chosen. The note lists what each export does not carry (edited versions, shared
+albums, memories).
+
 Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
 again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
 place or a favourite you set in the product stays; the batch answer counts it as "kept your change". A Takeout gives times in

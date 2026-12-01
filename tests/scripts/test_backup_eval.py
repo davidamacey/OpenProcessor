@@ -974,8 +974,13 @@ def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Pa
         False,
     }  # both kinds are in the sample
     for name, t in truth.items():
-        xmp = part / apple_sample.PHOTOS_FOLDER / f'{name}.xmp'
-        assert xmp.is_file() == bool(t['description'])
+        mac = tmp_path / 'work' / apple_sample.MAC_FOLDER
+        found = list(mac.glob(f'*/{name}.xmp'))
+        assert bool(found) == bool(t['description'])
+        assert {f.parent.name for f in found} == (
+            set(t['albums'] or [apple_sample.UNFILED_FOLDER]) if t['description'] else set()
+        )
+        assert not (part / apple_sample.PHOTOS_FOLDER / f'{name}.xmp').exists()
 
 
 def test_the_apple_row_needs_three_hundred_public_photos(tmp_path: Path) -> None:

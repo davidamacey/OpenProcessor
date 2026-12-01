@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bring an iCloud Photos data copy into a library: the capture times, favourites and albums.
+"""Bring an iCloud Photos data copy, or a Mac library exported by osxphotos, into a library.
 
 Runs outside the product (Apple's files change without notice), against the product's own routes and the shared
 import parts of ``scripts/library/_import_common.py``: the photos go in through ``POST /ingest/upload``, then the
@@ -9,6 +9,7 @@ field you changed in the product since is kept. It never logs in to an Apple ser
     python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts
     python -m scripts.library.import_apple --project holiday --icloud /data/icloud-zips \\
         --unpack-to /data/icloud-unpacked          # ZIP parts, unpacked one by one first
+    python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export
     python -m scripts.library.import_apple --project holiday --icloud ... --dry-run   # pair and report only
 
 ``--icloud`` is the data copy the person downloads from Apple (privacy.apple.com): a folder of ZIP parts
@@ -23,12 +24,23 @@ guessed) and, from an ``Albums`` folder, a CSV whose header has ``imgName``. Hid
 ``--include-hidden`` brings them in as archived. Deleted photos are always skipped and counted. Memories, views
 and Apple's checksum are not imported. Every column, date or file it did not understand is in the report.
 
+``--osxphotos`` is a folder written on the person's own Mac by ``osxphotos export <dir> --sidecar xmp
+--favorite-rating --directory "{folder_album}"`` (osxphotos 0.78, MIT; the script never opens a Photos library
+database and never reads the JSON sidecar). It reads each photo's ``<name>.jpg.xmp`` (or ``<name>.xmp``):
+``dc:description``, ``xmp:CreateDate`` (ISO 8601; a zone makes it an instant), ``exif:GPSLatitude`` and
+``GPSLongitude`` (XMP degrees and minutes) and ``xmp:Rating`` (5 is a favourite, anything else says nothing). A
+folder is an album (nested folders: the last name is the title; ``_``, the name osxphotos gives a photo in no
+album, is none). Keywords and named people are counted, not imported: the import has no field for keywords, and
+a named person comes in through face regions only. Both options may be given: the sources add up where they
+agree, and a field they disagree on is left out and reported.
+
 Exit codes: 0 done, 1 something failed (the report says what), 2 a bad option, 3 a missing precondition.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
@@ -48,6 +60,7 @@ from scripts.library import _apple_pairing as pairing, _import_common as common
 from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from scripts.library.import_takeout import DEFAULT_MAX_UNPACKED_BYTES, _check_archives, _free_bytes
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS, VIDEO_EXTENSIONS
+from src.services.curation.dataset_import.safe_xml import parse_xml_bytes
 
 
 if TYPE_CHECKING:
@@ -64,6 +77,22 @@ MAX_DEPTH = 3
 """How far below a part's folder a ``Photos`` or ``Albums`` folder is looked for (a ZIP may add a top folder)."""
 NEEDS_UNPACK = 'ZIP parts need --unpack-to, a new folder to unpack them into'
 DESCRIPTION_MAX = 5000
+XMP_SUFFIX = '.xmp'
+MAX_XMP_BYTES = 1_000_000
+"""A sidecar is a few hundred bytes; a bigger one is not read."""
+UNFILED_FOLDER = '_'
+"""What osxphotos puts in a template for a photo with no album (its documented default for a missing value)."""
+FAVOURITE_RATING = 5
+RDF = '{http://www.w3.org/1999/02/22-rdf-syntax-ns#}'
+NS_DC, NS_XMP = 'http://purl.org/dc/elements/1.1/', 'http://ns.adobe.com/xap/1.0/'
+NS_EXIF, NS_IPTC_EXT = (
+    'http://ns.adobe.com/exif/1.0/',
+    'http://iptc.org/std/Iptc4xmpExt/2008-02-29/',
+)
+_ISO_TIME = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$')
+_COORD = re.compile(
+    r'^(?P<deg>\d{1,3}),(?P<min>\d{1,2}(?:\.\d+)?)(?:,(?P<sec>\d{1,2}(?:\.\d+)?))?(?P<hemi>[NSEW])$'
+)
 FIELD_KEYS = ('taken_utc', 'taken_local', 'favourite', 'archived', 'description', 'place')
 
 
@@ -311,6 +340,170 @@ def read_part(
     return list(entries.values()), titles
 
 
+# --- a Mac library exported by osxphotos ---------------------------------------------------------
+
+
+def parse_xmp_time(text: str) -> tuple[str, str] | None:
+    """``('taken_utc', 'YYYY-MM-DDTHH:MM:SSZ')`` for an ISO 8601 date-time with a zone, ``('taken_local',
+    'YYYY-MM-DDTHH:MM:SS')`` for one without; ``None`` for any other form (never guessed)."""
+    value = text.strip()
+    if not _ISO_TIME.match(value):
+        return None
+    try:
+        moment = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return 'taken_local', moment.strftime('%Y-%m-%dT%H:%M:%S')
+    return 'taken_utc', moment.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _degrees(text: str, hemispheres: str, limit: int) -> float | None:
+    found = _COORD.match(text.strip())
+    if found is None or found['hemi'] not in hemispheres:
+        return None
+    minutes = float(found['min'])
+    seconds = found['sec']
+    if seconds is not None and '.' in found['min']:
+        return None  # degrees, minutes and seconds: the minutes are whole
+    if minutes >= 60 or (seconds is not None and float(seconds) >= 60):
+        return None
+    value = int(found['deg']) + minutes / 60 + (float(seconds) / 3600 if seconds else 0.0)
+    if value > limit:
+        return None
+    return -value if found['hemi'] in 'SW' else value
+
+
+def parse_xmp_position(latitude: str, longitude: str) -> tuple[float, float] | None:
+    """The position of XMP's ``deg,min.mmK`` or ``deg,min,secK`` text, or ``None``."""
+    lat, lon = _degrees(latitude, 'NS', 90), _degrees(longitude, 'EW', 180)
+    return None if lat is None or lon is None else (lat, lon)
+
+
+@dataclass
+class Sidecar:
+    """What one XMP sidecar says: claims, what was counted but not imported, what could not be read."""
+
+    fields: dict[str, Any] = field(default_factory=dict)
+    keywords: bool = False
+    people: bool = False
+    unreadable: bool = False
+    problems: list[str] = field(default_factory=list)
+
+
+def _property(root: Any, namespace: str, name: str) -> tuple[str | None, list[str]]:
+    """A simple XMP property as an attribute or a child element: its text, and its ``rdf:li`` items."""
+    scalar: str | None = None
+    items: list[str] = []
+    for description in root.iter(f'{RDF}Description'):
+        attribute = description.get(f'{{{namespace}}}{name}')
+        if attribute is not None:
+            scalar = attribute.strip()
+        child = description.find(f'{{{namespace}}}{name}')
+        if child is None:
+            continue
+        listed = [(li.text or '').strip() for li in child.iter(f'{RDF}li')]
+        if listed:
+            items = [i for i in listed if i]
+        else:
+            scalar = (child.text or '').strip()
+    return scalar, items
+
+
+def read_sidecar(path: Path) -> Sidecar:
+    """Read one XMP sidecar (``dc:description``, ``xmp:CreateDate``, ``xmp:Rating``, GPS; the keywords and
+    the people are only noticed). Any DOCTYPE, bad XML or oversize file is a problem, not a crash."""
+    found = Sidecar()
+    try:
+        if path.stat().st_size > MAX_XMP_BYTES:
+            found.problems.append(f'over {MAX_XMP_BYTES:,} bytes')
+            found.unreadable = True
+            return found
+        root = parse_xml_bytes(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        found.problems.append(str(exc)[:200])
+        found.unreadable = True
+        return found
+    scalar, items = _property(root, NS_DC, 'description')
+    text = (items[0] if items else scalar) or ''
+    if text:
+        found.fields['description'] = text[:DESCRIPTION_MAX]
+    rating, _ = _property(root, NS_XMP, 'Rating')
+    if rating is not None:
+        if not re.fullmatch(r'-?\d+', rating):
+            found.problems.append(f'xmp:Rating {rating!r} is not a whole number')
+        elif int(rating) == FAVOURITE_RATING:
+            found.fields['favourite'] = (
+                True  # any other rating says nothing: we keep favourites, not ratings
+            )
+    created, _ = _property(root, NS_XMP, 'CreateDate')
+    if created:
+        moment = parse_xmp_time(created)
+        if moment is None:
+            found.problems.append(f'xmp:CreateDate {created!r} is not an ISO 8601 date-time')
+        else:
+            found.fields[moment[0]] = moment[1]
+    lat, _ = _property(root, NS_EXIF, 'GPSLatitude')
+    lon, _ = _property(root, NS_EXIF, 'GPSLongitude')
+    if lat or lon:
+        place = parse_xmp_position(lat or '', lon or '')
+        if place is None:
+            found.problems.append(
+                f'exif:GPSLatitude {lat!r} and GPSLongitude {lon!r} are not XMP degrees'
+            )
+        else:
+            found.fields['place'] = place
+    found.keywords = bool(_property(root, NS_DC, 'subject')[1])
+    found.people = bool(_property(root, NS_IPTC_EXT, 'PersonInImage')[1])
+    return found
+
+
+def _sidecar_path(media: Path) -> Path | None:
+    for candidate in (media.with_name(media.name + XMP_SUFFIX), media.with_suffix(XMP_SUFFIX)):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def read_osxphotos(root: Path, report: common.Report) -> tuple[list[Entry], dict[str, str]]:
+    """The files of an osxphotos export to upload with their sidecars' claims, and the albums its folders are."""
+    entries: list[Entry] = []
+    albums: dict[str, str] = {}
+    for path in sorted(p for p in root.rglob('*') if p.is_file()):
+        relative = path.relative_to(root)
+        if path.suffix.lower() == XMP_SUFFIX:
+            continue
+        kind = _kind(path.name)
+        if kind != 'image':
+            report.count('videos not imported' if kind == 'video' else 'other files ignored')
+            continue
+        report.count('photo files')
+        ref = f'osxphotos/{relative.as_posix()}'
+        entry = Entry(ref, path)
+        folder = relative.parent
+        if folder != Path() and folder != Path(UNFILED_FOLDER):
+            album = f'album:{folder.as_posix()}'
+            albums[album] = folder.name
+            entry.albums.add(album)
+        sidecar_path = _sidecar_path(path)
+        if sidecar_path is None:
+            report.note('photos with no sidecar', ref)
+        else:
+            sidecar = read_sidecar(sidecar_path)
+            entry.fields.update(sidecar.fields)
+            for problem in sidecar.problems:
+                report.note(
+                    'sidecars not read' if sidecar.unreadable else 'values not read',
+                    f'{ref}: {problem}',
+                )
+            if sidecar.keywords:
+                report.count('photos with keywords (keywords are not imported)')
+            if sidecar.people:
+                report.count('photos naming people (names come in through face regions only)')
+        entries.append(entry)
+    return entries, albums
+
+
 # --- what the claims add up to ------------------------------------------------------------------
 
 
@@ -385,13 +578,21 @@ def collect(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
-        epilog=f'What is read from each source, and what is not: {NOTE}',
+        epilog=(
+            'On your own Mac: osxphotos export <dir> --sidecar xmp --favorite-rating '
+            f'--directory "{{folder_album}}". What is read from each source, and what is not: {NOTE}'
+        ),
     )
     parser.add_argument('--project', required=True, help='the library project slug')
     parser.add_argument(
         '--icloud',
         type=Path,
         help='an iCloud Photos data copy: a folder of ZIP parts or of unpacked parts, or one part',
+    )
+    parser.add_argument(
+        '--osxphotos',
+        type=Path,
+        help='a folder osxphotos export wrote on your Mac (XMP sidecars, one folder per album)',
     )
     parser.add_argument(
         '--unpack-to', type=Path, help='a new, empty folder for the ZIP parts of --icloud'
@@ -435,6 +636,12 @@ def _gather(
             found, titles = read_part(name, root, args.include_hidden, report)
             entries += found
             albums.update(titles)
+    if args.osxphotos is not None:
+        if not args.osxphotos.is_dir():
+            return common.fail('--osxphotos must name a folder that exists', EXIT_BAD_OPTION)
+        found, titles = read_osxphotos(args.osxphotos, report)
+        entries += found
+        albums.update(titles)
     return entries, albums
 
 
@@ -444,8 +651,8 @@ def run(
     api_factory: Callable[[str, str, float], common.ImportApi] | None = None,
 ) -> int:
     args = build_parser().parse_args(argv)
-    if args.icloud is None:
-        return common.fail('give --icloud (an iCloud Photos data copy)', EXIT_BAD_OPTION)
+    if args.icloud is None and args.osxphotos is None:
+        return common.fail('give --icloud or --osxphotos (or both)', EXIT_BAD_OPTION)
     report = common.Report()
     gathered = _gather(args, report)
     if isinstance(gathered, int):
