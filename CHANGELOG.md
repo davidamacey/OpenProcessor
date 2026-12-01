@@ -17,6 +17,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The live tools sign in through one reader, `frontend/e2e/fixtures/live_auth.py` (`sign_in_headers`: the owner's key, a session file, or an owner login), which the live harness of `tests/live` now loads too; the retired basic-auth login (`OP_CROPWRIGHT_LIVE_USER`, `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`, `http_credentials`, the browser's 401 answer) is gone from the live tier and the audit scripts.
 - The chapter 4 gate scripts' client (`ch4_live_api.LiveApi`) no longer adds the retired Cropwright basic-auth header or reads `OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`; it sends the headers it is given (the person's key).
 - **The shared basic-auth login in front of Cropwright.** `OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, `./openprocessor cropwright password` is gone, and the installer no longer creates `secrets/cropwright/`. People sign in with their own accounts.
 

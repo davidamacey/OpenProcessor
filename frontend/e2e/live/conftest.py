@@ -120,15 +120,6 @@ def _env_live_url() -> str | None:
     return url.rstrip('/') if url else None
 
 
-def basic_auth() -> tuple[str, str] | None:
-    """Basic-auth credentials for a deployment behind the installer's login (see
-    `fixtures.live_auth`); a half-set or unreadable login is a usage error, not an anonymous run."""
-    try:
-        return live_auth.basic_auth()
-    except live_auth.LiveAuthError as exc:
-        raise pytest.UsageError(str(exc)) from exc
-
-
 def _origin_of(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     return f'{parts.scheme}://{parts.netloc}'
@@ -143,11 +134,11 @@ def _session_token(base_url: str) -> str | None:
 
 
 def _auth_headers(base_url: str | None = None) -> dict[str, str]:
-    """What a plain HTTP read of the deployment sends: the owner's key or session (accounts), and the
-    installer's basic login while it still exists. No address means the deployment under test."""
+    """What a plain HTTP read of the deployment sends: the owner's key or session. No address means the
+    deployment under test."""
     target = base_url or _env_live_url() or ''
     try:
-        return {**live_auth.auth_headers(), **live_auth.account_headers(target)}
+        return live_auth.sign_in_headers(target)
     except live_auth.LiveAuthError as exc:
         raise pytest.UsageError(str(exc)) from exc
 
@@ -241,10 +232,7 @@ def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[s
 
 @pytest.fixture(scope='session')
 def browser_context_args(browser_context_args: dict[str, Any], live_url: str) -> dict[str, Any]:
-    creds = basic_auth()
     extra: dict[str, Any] = {}
-    if creds is not None:
-        extra['http_credentials'] = {'username': creds[0], 'password': creds[1]}
     token = _session_token(live_url)
     if token is not None:
         host = urllib.parse.urlsplit(live_url).hostname or 'localhost'

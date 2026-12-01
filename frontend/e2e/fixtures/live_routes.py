@@ -89,11 +89,11 @@ def app_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
 
 
 def http_get_json(base_url: str, path: str, environ: dict[str, str] | None = None) -> Any:
-    """A GET with the deployment's login; the answer parsed as JSON."""
+    """A GET signed in as the owner (`live_auth.sign_in_headers`); the answer parsed as JSON."""
     request = urllib.request.Request(  # the URL is the operator's own deployment
         f'{base_url.rstrip("/")}{path}',
         method='GET',
-        headers=live_auth.auth_headers(environ),
+        headers=live_auth.sign_in_headers(base_url, environ),
     )
     with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:  # same
         return json.loads(response.read())
@@ -364,7 +364,7 @@ def resolve_live(
     environ: dict[str, str] | None = None,
 ) -> list[LiveRoute]:
     """All routes of the app, resolved against the deployment at `base_url` (its nginx, which
-    proxies the API prefix), with the project names and login of the environment."""
+    proxies the API prefix), with the project names and sign-in of the environment."""
     env = os.environ if environ is None else environ
 
     def api(path: str) -> Any:

@@ -90,8 +90,9 @@ All of this reads a running deployment and writes nothing to it.
 - `collect_controls.py`, `press_controls.py` and `collect_words.py` take `--live --app-url URL`
   (or `E2E_APP_URL`). No stub: the views are every `+page.svelte` route with ids read from the
   deployment's own list routes (`fixtures/live_routes.py`); a library screen whose id cannot be read
-  fails the run and is listed under `unresolved_routes` in the JSON. The login is
-  `OP_CROPWRIGHT_LIVE_USER` plus `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path). The projects are
+  fails the run and is listed under `unresolved_routes` in the JSON. The owner signs
+  in as `fixtures/live_auth.py` says: `OP_API_KEY`, or `OP_LIVE_SESSION_FILE` (a file holding a session
+  cookie value), or `OP_LIVE_OWNER_EMAIL` plus `OP_LIVE_OWNER_PASSWORD_FILE` (a path). The projects are
   `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` (library routes) and `OP_CROPWRIGHT_LIVE_PROJECT` (the rest),
   else the first served of each kind.
 - Writes are refused in the browser before they leave (`live_views.guard_live_page`; the live
