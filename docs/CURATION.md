@@ -1688,6 +1688,40 @@ sentence and the same filter set by hand give the same list.
   the language file `examples/understand/<language>.json`.
 - The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
 
+## Search in other languages
+
+A person can type a search in Spanish, French, German, Portuguese or Chinese and the chips, the words and the
+meanings answer as they do in English. English search is unchanged and no photo is embedded again. The languages
+are the library settings `search_languages` (default all five; `search_language_options` lists what this build
+ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `local`).
+
+- **What is understood.** The sentence's language is detected (a text of Chinese characters is Chinese; any other
+  text by a language detector, Lingua, over English and the shipped languages). The parser then reads it with that
+  language's words file (`examples/understand/<language>.json`): little words, months, seasons, "last", "this",
+  "yesterday", "N weeks ago" and the rest, in the language. "Anna en la playa el verano pasado" is a person chip, a
+  date chip and the word "playa". Meanings are named by their label in the language (`examples/meanings/labels.json`,
+  read at match time, so a library made before this change has them too; a label you edited wins).
+- **Chinese.** Each ideograph is a word of its own and adjacent ideographs join, so a name such as 安娜 or 北京 is
+  matched against the library's names as a run of one to four ideographs. A name of five or more ideographs, and
+  words after the sixtieth ideograph, are not matched.
+- **What goes to a model.** The words a search leaves after its chips are translated to English by the library's
+  active vision model, asked text only, so the English can be encoded by the same text tower as before. A person,
+  place, album, keyword, camera or date the search recognised is not sent; words it did not recognise are sent as
+  you typed them (an unknown nickname, a misspelt name, a person you hide, a place no photo in view holds). With
+  `local` they go only to a model on this computer; with `hosted_text_only` also to a model elsewhere, as text, never
+  a picture. At most 200 characters are sent. Translations are not counted in the model usage table and nothing
+  typed or translated is logged.
+- **What the page says.** The `query_echo` of the answer carries one sentence when the words were not translated, and
+  why: the language is not turned on, translation is off, no model is set up, the model cannot answer in JSON mode,
+  the model is not on this computer under `local`, or the translation did not arrive in time (2 seconds for the
+  gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
+  searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
+- **Limits.** A one-word search in another language is recognised less often than a sentence ("nieve" can read as
+  English): an independent read measured, with no distance threshold, 12 of 18 Spanish, 12 of 16 French, 17 of 20 German, 14 of 16 Portuguese and 25 of 25 Chinese one- and two-word queries found (a miss is searched untranslated); the rates at the shipped word-count bands are recorded by the first run with the detector. A
+  running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
+  Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
+  not measured for it. The language detector adds about 290 MB to the API image.
+
 ## What is this?
 
 A person presses "What is this?" on a photo and, a few seconds later, reads what the vision model on their own
