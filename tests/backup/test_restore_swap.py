@@ -1,0 +1,456 @@
+"""The restore's executor: the swap of databases driven by the journal.
+
+Offline: a fake cluster plays ``pg_database`` (a rename onto an existing name or of a database with sessions is
+refused, as PostgreSQL refuses it) and every other step; the real maintenance file is written in a temporary
+folder. A crash (an exception nothing catches, like a killed worker) is simulated after every statement of a whole
+run, then the executor runs again. Against PostgreSQL (``-m db``, pending the wave run): the cluster statements.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+from sqlalchemy.exc import OperationalError
+
+from src.domain import backup_policy as policy
+from src.domain.maintenance import RestoreJournal
+from src.services.backup import maintenance_writer as writer, swap
+from src.utils import maintenance_state
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+    from pathlib import Path
+
+    from fixtures.postgres import PgDatabase
+
+    from src.services.backup.post_restore import KeptFacts
+
+LIVE = 'openprocessor'
+STAMP = '20261201030000'
+RESTORE = f'{LIVE}_restore_{STAMP}'
+BEFORE = f'{LIVE}_before_{STAMP}'
+RUN_ID = '5d0f3c1a-7e2b-4a69-9c84-1b6e2d7f0a35'
+TARGET_ID = '9a4c2e71-3b8d-4f06-8e15-c7d0b2a6f394'
+
+
+class Crash(BaseException):
+    """Raised after the n-th statement: nothing in the executor catches it."""
+
+
+def _refused(why: str) -> OperationalError:
+    return OperationalError('fake statement', {}, Exception(why))
+
+
+@dataclass
+class World:
+    """The cluster, the work and the record of everything the executor did."""
+
+    dbs: dict[str, bool] = field(default_factory=lambda: {LIVE: True, RESTORE: True})
+    sessions: dict[str, int] = field(default_factory=lambda: {LIVE: 4, RESTORE: 0})
+    running: int = 0
+    crash_at: int | None = None
+    count: int = 0
+    renames: list[tuple[str, str]] = field(default_factory=list)
+    calls: dict[str, int] = field(default_factory=dict)
+    rollbacks: list[str | None] = field(default_factory=list)
+    kept: list[KeptFacts] = field(default_factory=list)
+    fail: dict[str, int] = field(default_factory=dict)
+    sessions_stay: bool = False
+    clock: float = 0.0
+    slept: float = 0.0
+    snapshots: list[dict[str, bool]] = field(default_factory=list)
+
+    def tick(self, what: str) -> None:
+        self.snapshots.append(dict(self.dbs))
+        self.calls[what] = self.calls.get(what, 0) + 1
+        self.count += 1
+        if self.crash_at is not None and self.count == self.crash_at:
+            raise Crash(what)
+
+    def failing(self, what: str) -> None:
+        if self.fail.get(what, 0) > 0:
+            self.fail[what] -= 1
+            raise _refused(f'{what} failed')
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+        self.slept += seconds
+
+
+class FakeCluster:
+    def __init__(self, world: World) -> None:
+        self.w = world
+
+    def databases(self, names: Sequence[str]) -> dict[str, bool]:
+        self.w.failing('databases')
+        found = {n: self.w.dbs[n] for n in names if n in self.w.dbs}
+        self.w.tick('databases')
+        return found
+
+    def set_allow_connections(self, name: str, *, allow: bool) -> None:
+        self.w.failing('allow')
+        if name not in self.w.dbs:
+            raise _refused(f'database "{name}" does not exist')
+        self.w.dbs[name] = allow
+        self.w.tick('allow')
+
+    def terminate_sessions(self, name: str) -> int:
+        self.w.failing('terminate')
+        if not self.w.sessions_stay:
+            self.w.sessions[name] = 0
+        self.w.tick('terminate')
+        return self.w.sessions.get(name, 0)
+
+    def rename(self, old: str, new: str) -> None:
+        self.w.failing('rename')
+        if old not in self.w.dbs:
+            raise _refused(f'database "{old}" does not exist')
+        if new in self.w.dbs:
+            raise _refused(f'database "{new}" already exists')
+        if self.w.sessions.get(old, 0):
+            raise _refused(f'database "{old}" is being accessed by other users')
+        self.w.dbs[new] = self.w.dbs.pop(old)
+        self.w.sessions[new] = self.w.sessions.pop(old, 0)
+        self.w.renames.append((old, new))
+        self.w.tick('rename')
+
+    def drop(self, name: str) -> None:
+        self.w.dbs.pop(name, None)
+        self.w.sessions.pop(name, None)
+        self.w.tick('drop')
+
+    def size_bytes(self, name: str) -> int:
+        if name not in self.w.dbs:
+            raise _refused(f'database "{name}" does not exist')
+        self.w.tick('size')
+        return 1000 if name == LIVE else 2000
+
+
+def _deps(world: World) -> swap.SwapDeps:
+    def stop_work() -> int:
+        world.tick('stop_work')
+        return world.running
+
+    def step(name: str):
+        def done(journal: RestoreJournal, *rest: Any) -> None:
+            world.failing(name)
+            if name == 'settle':
+                world.kept.append(rest[0])
+            world.tick(name)
+
+        return done
+
+    def record(journal: RestoreJournal, code: str | None) -> None:
+        world.rollbacks.append(code)
+        world.tick('record_rollback')
+
+    return swap.SwapDeps(
+        live=LIVE,
+        cluster=FakeCluster(world),
+        stop_work=stop_work,
+        settle=step('settle'),
+        reconcile=step('reconcile'),
+        restore_files=step('files'),
+        start_health=step('health'),
+        record_rollback=record,
+        sleep=world.sleep,
+        clock=lambda: world.clock,
+    )
+
+
+@pytest.fixture
+def state_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / 'maintenance' / 'state.json'
+    path.parent.mkdir()
+    monkeypatch.setattr(maintenance_state, 'state_path', lambda: path)
+    return path
+
+
+def _counting(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every maintenance write count as a statement (a crash may come after any of them)."""
+    real_advance, real_leave = writer.advance, writer.leave
+
+    def advance(step: int, level: str, journal: RestoreJournal | None = None) -> Any:
+        out = real_advance(step, level, journal)
+        w.tick(f'advance:{step}:{level}')
+        return out
+
+    def leave() -> None:
+        real_leave()
+        w.tick('leave')
+
+    monkeypatch.setattr(writer, 'advance', advance)
+    monkeypatch.setattr(writer, 'leave', leave)
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    w = World()
+    _counting(w, monkeypatch)
+    return w
+
+
+def _prepared(state_file: Path) -> RestoreJournal:
+    journal = RestoreJournal(
+        run_id=RUN_ID,
+        target_id=TARGET_ID,
+        stamp=STAMP,
+        step=0,
+        restore_db=RESTORE,
+        before_db=BEFORE,
+        updated_at='2026-12-01T03:00:00+00:00',
+    )
+    writer.enter('read_only', 'restore', RUN_ID, journal=journal)
+    return journal
+
+
+def _end(world: World, state_file: Path) -> tuple[Any, ...]:
+    return (
+        sorted(world.dbs.items()),
+        state_file.exists(),
+        world.calls.get('settle', 0) > 0,
+        world.calls.get('reconcile', 0) > 0,
+        world.calls.get('files', 0) > 0,
+        world.calls.get('health', 0),
+        world.rollbacks,
+    )
+
+
+def _whole_run(state_file: Path) -> tuple[World, tuple[Any, ...]]:
+    w = World()
+    _prepared(state_file)
+    assert swap.run(_deps(w)) == 'done'
+    return w, _end(w, state_file)
+
+
+def test_an_uninterrupted_run_swaps_the_names_and_ends_maintenance(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    assert swap.run(_deps(world)) == 'done'
+    assert world.dbs == {LIVE: True, BEFORE: False}
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+    assert not state_file.exists()
+    assert world.calls['health'] == 1
+    assert world.kept[0].name == BEFORE
+    assert (world.kept[0].size_bytes, world.kept[0].restored_size_bytes) == (2000, 1000)
+    assert world.slept >= policy.DRAIN_S
+
+
+@pytest.fixture(scope='module')
+def whole_run_count(tmp_path_factory: pytest.TempPathFactory) -> int:
+    path = tmp_path_factory.mktemp('count') / 'maintenance' / 'state.json'
+    path.parent.mkdir()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(maintenance_state, 'state_path', lambda: path)
+        w = World()
+        _counting(w, mp)
+        _prepared(path)
+        swap.run(_deps(w))
+        return w.count
+
+
+CRASH_POINTS = range(1, 36)
+
+
+@pytest.mark.parametrize('crash_at', CRASH_POINTS)
+def test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupted_run(
+    world: World, state_file: Path, crash_at: int, whole_run_count: int
+) -> None:
+    if crash_at > whole_run_count:
+        pytest.skip(f'a whole run has {whole_run_count} statements')
+    _prepared(state_file)
+    world.crash_at = crash_at
+    with pytest.raises(Crash) as crashed:
+        swap.run(_deps(world))
+    world.crash_at = None
+    swap.run(_deps(world))
+    ended = _end(world, state_file)
+    expected: tuple[Any, ...] = (
+        sorted({LIVE: True, BEFORE: False}.items()),
+        False,
+        True,
+        True,
+        True,
+        1,
+        [],
+    )
+    if str(crashed.value) == 'leave':
+        # The file is gone with the journal: the health report of this restore is not started again. The
+        # nightly health tick of every library (chapter 9) still runs it.
+        expected = (*expected[:5], 0, [])
+    assert ended == expected, f'crash after statement {crash_at} ({crashed.value})'
+
+
+@pytest.mark.parametrize('crash_at', CRASH_POINTS)
+def test_at_every_point_one_live_database_at_most_and_none_only_between_the_renames(
+    world: World, state_file: Path, crash_at: int, whole_run_count: int
+) -> None:
+    if crash_at > whole_run_count:
+        pytest.skip(f'a whole run has {whole_run_count} statements')
+    _prepared(state_file)
+    world.crash_at = crash_at
+    with pytest.raises(Crash):
+        swap.run(_deps(world))
+    world.crash_at = None
+    swap.run(_deps(world))
+    for seen in world.snapshots:
+        if LIVE not in seen:
+            assert BEFORE in seen, seen
+            assert RESTORE in seen, seen
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+
+
+def test_the_whole_run_count_covers_every_crash_point(whole_run_count: int) -> None:
+    assert 20 < whole_run_count <= max(CRASH_POINTS)
+
+
+def test_steps_4_to_6_cannot_be_left_by_hand_while_a_crash_leaves_them_pending(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.fail['settle'] = swap.FORWARD_TRIES
+    with pytest.raises(swap.SwapStoppedError, match='restore stopped at step 6'):
+        swap.run(_deps(world))
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.journal is not None
+    assert held.journal.step == swap.STEP_SWITCH
+    assert held.state.level == 'offline'
+    with pytest.raises(writer.MaintenanceWriteError):
+        writer.leave()
+    assert swap.run(_deps(world)) == 'done'
+    assert world.dbs == {LIVE: True, BEFORE: False}
+
+
+def test_a_failed_step_after_the_renames_is_tried_again_and_never_runs_backwards(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.fail['rename'] = 1
+    world.fail['reconcile'] = swap.FORWARD_TRIES - 1
+    assert swap.run(_deps(world)) == 'done'
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+    assert world.calls['reconcile'] == 1
+
+
+def test_a_failure_after_step_3_takes_it_back_and_the_live_database_accepts_connections(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.sessions_stay = True
+    assert swap.run(_deps(world)) == 'rolled_back'
+    assert world.dbs == {LIVE: True}
+    assert world.renames == []
+    assert world.rollbacks == [None]
+    assert not state_file.exists()
+
+
+def test_a_job_still_running_stops_the_restore_with_its_code_and_swaps_nothing(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.running = 1
+    assert swap.run(_deps(world)) == 'rolled_back'
+    assert world.rollbacks == ['jobs_still_running']
+    assert world.dbs == {LIVE: True}
+    assert world.renames == []
+    assert world.calls.get('allow', 0) == 0
+    assert world.slept >= policy.DRAIN_S + policy.QUIESCE_S
+    assert not state_file.exists()
+
+
+def test_a_long_wait_rewrites_the_journal_so_the_stall_tick_does_not_send_a_second_executor(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.running = 1
+    swap.run(_deps(world))
+    beats = world.calls.get(f'advance:{swap.STEP_OFFLINE}:offline', 0)
+    assert beats >= (policy.DRAIN_S + policy.QUIESCE_S) // swap.HEARTBEAT_S
+    assert swap.HEARTBEAT_S < policy.EXECUTOR_STALL_S
+
+
+def test_a_rollback_never_drops_the_restore_database_when_no_live_database_exists(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    del world.dbs[LIVE]
+    with pytest.raises(swap.SwapError, match='is kept'):
+        swap.run(_deps(world))
+    assert RESTORE in world.dbs
+    assert state_file.exists()
+
+
+def test_a_second_run_after_a_rollback_that_dropped_the_restore_database_only_finishes_it(
+    world: World, state_file: Path
+) -> None:
+    journal = _prepared(state_file)
+    writer.advance(2, 'offline', journal.model_copy(update={'step': 2}))
+    del world.dbs[RESTORE]
+    assert swap.run(_deps(world)) == 'rolled_back'
+    assert world.dbs == {LIVE: True}
+    assert world.renames == []
+    assert not state_file.exists()
+
+
+def test_without_a_journal_the_executor_does_nothing(world: World, state_file: Path) -> None:
+    assert swap.run(_deps(world)) == 'nothing'
+    assert world.count == 0
+
+
+def test_the_start_of_a_restore_is_read_from_its_stamp() -> None:
+    started = swap.started_at(STAMP)
+    assert (started.year, started.hour, started.tzinfo is not None) == (2026, 3, True)
+
+
+# --- the cluster statements against PostgreSQL (pending the wave run) -------------------------------------
+
+
+@pytest.fixture
+def scratch_databases(pg_env: PgDatabase) -> Iterator[tuple[swap.PgCluster, str, str]]:
+    first, second = (f'op_swap_{uuid.uuid4().hex[:8]}' for _ in range(2))
+    with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE {first}')
+    engine = swap.super_engine(pg_env.settings, swap.MAINTENANCE_DATABASE, autocommit=True)
+    try:
+        yield swap.PgCluster(engine), first, second
+    finally:
+        with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+            for name in (first, second):
+                conn.execute(f'DROP DATABASE IF EXISTS {name} WITH (FORCE)')
+        engine.dispose()
+
+
+@pytest.mark.db
+def test_the_server_refuses_a_rename_while_a_session_is_connected(
+    pg_env: PgDatabase, scratch_databases: tuple[swap.PgCluster, str, str]
+) -> None:
+    cluster, first, second = scratch_databases
+    with psycopg.connect(pg_env.server.conninfo(first)):
+        with pytest.raises(OperationalError, match='being accessed by other users'):
+            cluster.rename(first, second)
+        cluster.set_allow_connections(first, allow=False)
+        assert cluster.terminate_sessions(first) == 0
+    cluster.rename(first, second)
+    assert cluster.databases([first, second]) == {second: False}
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(pg_env.server.conninfo(second)).close()
+    cluster.set_allow_connections(second, allow=True)
+    assert cluster.size_bytes(second) > 0
+    cluster.drop(second)
+    assert cluster.databases([second]) == {}
+
+
+@pytest.mark.db
+def test_the_superuser_ends_the_application_roles_sessions(
+    pg_env: PgDatabase, scratch_databases: tuple[swap.PgCluster, str, str]
+) -> None:
+    cluster, _first, _second = scratch_databases
+    with psycopg.connect(pg_env.conninfo('app')):
+        assert cluster.terminate_sessions(pg_env.settings.name) == 0

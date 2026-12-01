@@ -8,12 +8,15 @@ per row). Functions take the caller's session and never commit.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
+
+from src.db.repos.queue_controls import RunningJob
 
 
 if TYPE_CHECKING:
@@ -391,6 +394,122 @@ def ping(conn: Connection) -> None:
 def keys_held_in(conn: Connection, keys: Sequence[str]) -> set[str]:
     """The storage keys among ``keys`` a photo holds in the connection's snapshot."""
     return {r[0] for r in conn.execute(KEYS_HELD_SQL, {'keys': list(keys)})}
+
+
+# --- the restore: the database swap, on the cluster's maintenance database as the superuser ------------------
+# PostgreSQL 18: ALTER DATABASE (``RENAME TO`` is refused for the current database, so these run connected to
+# ``postgres``; ``ALLOW_CONNECTIONS false``: "no one can connect"), DROP DATABASE (not in a transaction block;
+# ``WITH (FORCE)`` terminates the sessions left), ``pg_terminate_backend(pid, timeout)`` (waits up to ``timeout`` ms
+# for the process and answers false when it is still there). Identifiers cannot be bound, so a database name is
+# checked against the identifier pattern and quoted by the dialect before it is written into a statement.
+
+_DATABASE_NAME = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
+DATABASES_SQL: Final = text(
+    'SELECT datname, datallowconn FROM pg_database WHERE datname = ANY(:names)'
+).bindparams(bindparam('names', type_=ARRAY(Text())))
+"""Which of the names exist and whether each accepts connections (the catalogue, a handful of rows)."""
+TERMINATE_SQL: Final = text(
+    'SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(a.pid, :timeout_ms)) AS left_over '
+    'FROM pg_stat_activity a WHERE a.datname = :name AND a.pid <> pg_backend_pid()'
+)
+"""End every other session on one database, waiting for each; how many did not end in time."""
+OTHER_SESSIONS_SQL: Final = text(
+    'SELECT count(*) FROM pg_stat_activity a WHERE a.datname = :name AND a.pid <> pg_backend_pid()'
+)
+DATABASE_SIZE_SQL: Final = text('SELECT pg_database_size(:name)')
+
+
+def quoted_database(conn: Connection, name: str) -> str:
+    """``name`` quoted for a statement, after the identifier check.
+
+    Raises:
+        ValueError: ``name`` is not a plain lower-case PostgreSQL identifier.
+    """
+    if not _DATABASE_NAME.fullmatch(name):
+        raise ValueError(f'not a database name this install makes: {name!r}')
+    return str(conn.dialect.identifier_preparer.quote_identifier(name))
+
+
+def databases(conn: Connection, names: Sequence[str]) -> dict[str, bool]:
+    """``{name: accepts connections}`` for those of ``names`` that exist."""
+    rows = conn.execute(DATABASES_SQL, {'names': list(names)})
+    return {str(r.datname): bool(r.datallowconn) for r in rows}
+
+
+def set_allow_connections(conn: Connection, name: str, *, allow: bool) -> None:
+    flag = 'true' if allow else 'false'
+    conn.execute(
+        text(f'ALTER DATABASE {quoted_database(conn, name)} WITH ALLOW_CONNECTIONS {flag}')
+    )
+
+
+def terminate_sessions(conn: Connection, name: str, timeout_ms: int) -> int:
+    """End the other sessions on ``name``; how many are still there afterwards."""
+    conn.execute(TERMINATE_SQL, {'name': name, 'timeout_ms': timeout_ms})
+    return int(conn.execute(OTHER_SESSIONS_SQL, {'name': name}).scalar_one())
+
+
+def rename_database(conn: Connection, old: str, new: str) -> None:
+    conn.execute(
+        text(f'ALTER DATABASE {quoted_database(conn, old)} RENAME TO {quoted_database(conn, new)}')
+    )
+
+
+def drop_database(conn: Connection, name: str) -> None:
+    conn.execute(text(f'DROP DATABASE IF EXISTS {quoted_database(conn, name)} WITH (FORCE)'))
+
+
+def database_size(conn: Connection, name: str) -> int:
+    return int(conn.execute(DATABASE_SIZE_SQL, {'name': name}).scalar_one())
+
+
+# --- the restore: the work that must stop before the swap (the live database, deployment scope) -------------
+
+LIVE_WORK_CAP: Final = 1000
+"""Most running jobs one look reads; a server runs as many jobs as it has workers, far fewer."""
+RS1_LIVE_WORK_SQL: Final = text(
+    'SELECT id, project_id, kind, status FROM jobs '
+    "WHERE status IN ('running', 'cancelling') AND exclusive_group IS DISTINCT FROM 'backup' "
+    'ORDER BY id LIMIT :cap'
+)
+"""RS1, the running jobs outside the group ``backup`` in every project (``ix_jobs_live``)."""
+
+
+async def live_work(session: AsyncSession) -> list[RunningJob]:
+    """RS1: what still runs outside the backup group (at most :data:`LIVE_WORK_CAP`)."""
+    rows = await session.execute(RS1_LIVE_WORK_SQL, {'cap': LIVE_WORK_CAP})
+    return [RunningJob(r.id, r.project_id, r.kind, r.status) for r in rows]
+
+
+INSERT_RESTORE_FAILED_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, finished_at, error_code) '
+    "SELECT :run_id, t.target_key, :kind, 'failed', :started_at, now(), :error_code FROM backup_targets t "
+    'WHERE t.target_id = :target_id ON CONFLICT (run_id) DO NOTHING RETURNING run_key'
+)
+"""A restore that was taken back before the swap, recorded in the live database (``uq_backup_runs_run_id``)."""
+
+
+async def insert_restore_failed(
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID,
+    target_id: uuid.UUID,
+    kind: str,
+    started_at: dt.datetime,
+    error_code: str | None,
+) -> bool:
+    """Record a restore stopped before the swap; false when the row exists or the target is gone."""
+    rows = await session.execute(
+        INSERT_RESTORE_FAILED_SQL,
+        {
+            'run_id': run_id,
+            'target_id': target_id,
+            'kind': kind,
+            'started_at': started_at,
+            'error_code': error_code,
+        },
+    )
+    return rows.first() is not None
 
 
 # --- the restore: the post-restore transaction, in the restored database as the superuser --------------------

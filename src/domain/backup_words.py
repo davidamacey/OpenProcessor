@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.domain.backup_policy import QUIESCE_S
 from src.domain.export_words import photos_words, size_words
 from src.domain.library_day import zone
 
@@ -42,6 +43,10 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
     'source_unreadable': (
         'Some of your files could not be read, so this backup was not kept as complete. '
         'Your library and your earlier backups are untouched.'
+    ),
+    'jobs_still_running': (
+        f'Some work on the server did not stop within {QUIESCE_S // 60} minutes, so the restore was not '
+        'done. Your library is as it was. Try again when that work has finished, or pause it first.'
     ),
 }
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'

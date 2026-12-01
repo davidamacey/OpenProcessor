@@ -239,8 +239,6 @@ _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chap
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
 _.RESTORE_JOBS  # src/domain/backup_policy.py: pg_restore -j: first caller lane L-VF (chapter 11); entry removed by that lane
-_.DRAIN_S  # src/domain/backup_policy.py: the swap's wait for requests in flight: first caller lane L-RS (chapter 11); entry removed by that lane
-_.QUIESCE_S  # src/domain/backup_policy.py: the swap's wait for running jobs: first caller lane L-RS (chapter 11); entry removed by that lane
 _.EXECUTOR_STALL_S  # src/domain/backup_policy.py: the stall before the executor is sent again: first caller lane L-RS (chapter 11); entry removed by that lane
 _.SPACE_FACTOR  # src/domain/backup_policy.py: free space a restore needs, times the dump size: first caller lane L-RS (chapter 11); entry removed by that lane
 _.TARGET_NAME_PATTERN  # src/domain/backup_policy.py: the backup_targets name check: first caller lane B11 (chapter 11); entry removed by that lane
@@ -252,8 +250,5 @@ _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 ro
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
 _.enter  # src/services/backup/maintenance_writer.py: starts maintenance for a restore: first caller lane L-RS (chapter 11); entry removed by that lane
-_.advance  # src/services/backup/maintenance_writer.py: moves the restore's step and level: first caller lane L-RS (chapter 11); entry removed by that lane
-_.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane
-_.reconcile  # src/services/backup/reconcile.py: bring the index in line with the repository: first caller lane L-SC (chapter 11), the prune; entry removed by that lane
 _.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
-_.settle  # src/services/backup/post_restore.py: step 6 of the restore: first caller the swap executor of lane L-RS (chapter 11), next commit; entry removed by it
+_.swap_deps  # src/services/backup/swap.py: the restore executor's real collaborators: first caller the task op.backup.swap of lane L-RS (chapter 11), step 4 after its checkpoint; entry removed by it

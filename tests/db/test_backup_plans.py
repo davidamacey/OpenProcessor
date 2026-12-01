@@ -181,3 +181,33 @@ def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_in
     )
     assert 'ix_backup_runs' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+# --- lane L-RS: the work the restore stops before its swap ------------------------------------------------
+
+LIVE_JOBS = 40_000
+"""A busy server's history: a few jobs still running among tens of thousands done."""
+
+
+@seeded('jobs')
+def _jobs(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Done jobs of two queues, one in 5,000 still running (a backup among them, which the restore keeps)."""
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, owner, '
+        'lease_expires_at, exclusive_group, finished_at, created_at) '
+        "SELECT %(p)s, 'library_places', 'library', "
+        "CASE WHEN mod(g, 5000) = 0 THEN 'running' ELSE 'completed' END, interval '1 hour', 'api', "
+        "CASE WHEN mod(g, 5000) = 0 THEN 'worker' END, "
+        "CASE WHEN mod(g, 5000) = 0 THEN now() + interval '1 minute' END, "
+        "CASE WHEN mod(g, 10000) = 0 THEN 'backup' END, "
+        "CASE WHEN mod(g, 5000) <> 0 THEN now() - g * interval '1 minute' END, "
+        "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'n': LIVE_JOBS},
+    )
+
+
+def test_rs1_the_running_work_outside_the_backup_group_reads_the_live_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.RS1_LIVE_WORK_SQL.text, {'cap': runs_repo.LIVE_WORK_CAP})
+    assert 'ix_jobs_live' in plan, plan
+    assert 'Seq Scan on jobs' not in plan, plan
