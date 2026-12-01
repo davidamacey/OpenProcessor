@@ -42,7 +42,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import _print_eval_rows_book as rows_book, library_eval_memories as mem
+from scripts.bench import (
+    _print_eval_rows_book as rows_book,
+    _print_eval_rows_layout as rows_layout,
+    library_eval_memories as mem,
+)
 from scripts.bench._eval_api import (
     exit_code,
     group_people,
@@ -55,18 +59,6 @@ from scripts.bench._eval_api import (
 from scripts.bench._print_eval_kit import JOB_TIMEOUT, KIT_ALBUM, Kit, PrintApi, Prints
 
 
-ROWS = (
-    'book',
-    'book_sources',
-    'faces',
-    'resolution',
-    'profiles',
-    'eligibility',
-    'calendar',
-    'prints',
-    'sheets',
-    'vision',
-)
 SOURCE = 'prints-kit'
 ALBUM_SIZE = 300
 ALBUM_ADD_TIMEOUT = 600.0
@@ -144,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         '--score', action='store_true', help='--row vision: score the filled judgements.json'
     )
-    ap.add_argument('--row', choices=[*ROWS, 'all'])
+    ap.add_argument('--row', choices=[*ROW_FUNCTIONS, 'all'])
     ap.add_argument(
         '--timing', action='store_true', help='print the measurements of chapter section 6'
     )
@@ -175,7 +167,13 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
             )
 
 
-ROW_FUNCTIONS = {'book': rows_book.row_book, 'book_sources': rows_book.row_book_sources}
+ROW_FUNCTIONS = {
+    'book': rows_book.row_book,
+    'book_sources': rows_book.row_book_sources,
+    'faces': rows_layout.row_faces,
+    'resolution': rows_layout.row_resolution,
+    'profiles': rows_layout.row_profiles,
+}
 
 
 def ensure_album(api: Prints, plan: dict[str, Any], manifest: dict[str, Any]) -> None:
@@ -224,7 +222,7 @@ def main(argv: list[str] | None = None, api: Prints | None = None) -> int:
             return 0
     started = time.monotonic()
     kit = Kit(api, args)
-    selected = ROWS if args.row == 'all' else (args.row,)
+    selected = tuple(ROW_FUNCTIONS) if args.row == 'all' else (args.row,)
     rows: list[dict[str, Any]] = []
     for name in selected:
         rows += ROW_FUNCTIONS[name](kit)

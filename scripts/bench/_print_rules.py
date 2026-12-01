@@ -38,6 +38,7 @@ PDF_X4 = 'pdf_x4'
 PDF_PLAIN = 'pdf_plain'
 MAX_HEADER_VERSION = (1, 6)
 PT_PER_INCH = 72.0
+MM_PER_INCH = 25.4
 PPI_TOLERANCE = 0.01  # rule 7: the ppi the report lists, within 1 percent
 BOX_EPS_PT = 1e-3
 ICC_CLASS_OFFSET = 12
@@ -536,6 +537,43 @@ def measured_ppis(path: Path) -> list[float | None]:
         ]
 
 
+def image_pixels(path: Path) -> list[tuple[int, int]]:
+    """``(width, height)`` in pixels of every placed image in drawing order (the dictionary's ``Width`` and ``Height``)."""
+    opened = _open(path)
+    if isinstance(opened, Finding):
+        return []
+    with opened as pdf:
+        return [
+            (int(image['/Width']), int(image['/Height']))
+            for page in pdf.pages
+            for image, _w, _h in _placed_images(page, page.obj.get('/Resources'), Matrix(), set())
+        ]
+
+
+def page_boxes_mm(path: Path) -> list[dict[str, tuple[float, float, float, float]]]:
+    """The ``media``, ``trim`` and ``bleed`` boxes of every page in millimetres (a missing box is the media box)."""
+    opened = _open(path)
+    if isinstance(opened, Finding):
+        return []
+    scale = MM_PER_INCH / PT_PER_INCH
+    with opened as pdf:
+        boxes = []
+        for page in pdf.pages:
+            media = [float(v) for v in page.mediabox]
+            found = {
+                'media': media,
+                'trim': _box(page, '/TrimBox') or media,
+                'bleed': _box(page, '/BleedBox') or media,
+            }
+            boxes.append(
+                {
+                    k: (box[0] * scale, box[1] * scale, box[2] * scale, box[3] * scale)
+                    for k, box in found.items()
+                }
+            )
+        return boxes
+
+
 def _squash(text: str) -> str:
     return ''.join(text.split())
 
@@ -595,5 +633,7 @@ __all__ = [
     'ExpectedImage',
     'Finding',
     'check_all',
+    'image_pixels',
     'measured_ppis',
+    'page_boxes_mm',
 ]

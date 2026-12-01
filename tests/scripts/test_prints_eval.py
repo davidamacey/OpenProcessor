@@ -12,8 +12,11 @@ import pytest
 from test_print_rules import Plan, _real_font, build
 
 from scripts.bench import (
+    _print_eval_geometry as geo,
     _print_eval_kit as kit_mod,
     _print_eval_rows_book as rows_book,
+    _print_eval_rows_layout as rows_layout,
+    _print_rules as pr,
     library_eval_memories as mem,
     library_eval_prints as kit,
 )
@@ -184,24 +187,45 @@ needs_font = pytest.mark.skipif(
 )
 PROFILE: dict[str, Any] = {
     'profile_id': 'office', 'title': 'Office', 'description': '', 'kinds': ['book'], 'standard': 'pdf_x4',
-    'bleed_mm': 1.0, 'safe_mm': 5.0, 'gutter_mm': 0.0, 'page_size_ids': ['a4'], 'min_pages': 2,
+    'bleed_mm': 3 * 25.4 / 72, 'safe_mm': 5.0, 'gutter_mm': 0.0, 'page_size_ids': ['a4'], 'min_pages': 2,
     'max_pages': 20, 'page_step': 1, 'cover_pages': 'none', 'first_page_side': 'any',
     'source_url': None, 'checked_on': None,
 }  # fmt: skip
+SHOP: dict[str, Any] = {
+    **PROFILE, 'profile_id': 'shop', 'title': 'Shop', 'bleed_mm': 0.0, 'safe_mm': 5.0, 'gutter_mm': 6.0,
+    'page_size_ids': ['sq'], 'cover_pages': 'first_last', 'first_page_side': 'right',
+}  # fmt: skip
+PT_MM = (
+    25.4 / 72
+)  # the rules test's builder draws in points: a 210 x 216 pt trim box inside 3 pt of bleed
+PAGE_SIZES = {
+    'a4': {'page_size_id': 'a4', 'title': 'A4', 'width_mm': 210 * PT_MM, 'height_mm': 216 * PT_MM},
+    'sq': {
+        'page_size_id': 'sq',
+        'title': 'Square',
+        'width_mm': 216 * PT_MM,
+        'height_mm': 222 * PT_MM,
+    },
+}
 FEWEST_PHOTOS = 4  # the fake's minimum for a selection
 MEMORY = {'title': 'Summer in Lisbon', 'chapters': ['Alfama', 'Belem']}
 
 
 def _page(
-    number: int, role: str, texts: list[str], image_ids: tuple[str, ...] = ()
+    number: int,
+    role: str,
+    texts: list[str],
+    image_ids: tuple[str, ...] = (),
+    crops: dict[str, list[float]] | None = None,
 ) -> dict[str, Any]:
     return {
         'page_id': f'pg{number}', 'role': role, 'trim_mm': [210.0, 216.0], 'bleed_mm': 1.0, 'safe_mm': 5.0,
         'gutter_mm': 0.0, 'side': 'single',
-        'texts': [{'text_id': f't{number}_{i}', 'role': role, 'text': t, 'box_mm': [10, 10, 50, 20]} for i, t in enumerate(texts)],
+        'texts': [{'text_id': f't{number}_{i}', 'role': role, 'text': t, 'box_mm': [20, 10, 60, 20]} for i, t in enumerate(texts)],
         'slots': [
             {'slot_id': f's{number}_{i}', 'image_id': image_id, 'ppi': 300.0, 'ppi_level': 'ok',
-             'box_mm': [10, 30, 100, 100], 'crop': [0, 0, 1, 1], 'fit': 'fill', 'stale': False}
+             'box_mm': [8, 30, 66, 68], 'crop': (crops or {}).get(image_id, [0, 0, 1, 1]), 'fit': 'fill',
+             'stale': False}
             for i, image_id in enumerate(image_ids)
         ],
     }  # fmt: skip
@@ -222,6 +246,12 @@ class FakePrints:
             for i in range(300)
         }  # fmt: skip
         self.photos.update(faults.get('photos', {}))
+        for photo in self.photos.values():
+            if faults.get('faces'):
+                photo['faces'] = [{'box': [0.45, 0.45, 0.55, 0.6]}]
+            if 'photo_size' in faults:
+                photo['width'], photo['height'] = faults['photo_size']
+        self.profile_list = faults.get('profiles', [PROFILE])
         self.album_order = [
             f'img{i}' for i in range(299, -1, -1)
         ]  # the album's own order, not the capture order
@@ -230,7 +260,9 @@ class FakePrints:
     def get(self, path: str, **params: Any) -> Any:
         fixed = {
             '/library/prints/profiles': {
-                'profiles': [PROFILE], 'default_profile_id': 'office', 'default_page_size_id': 'a4'
+                'profiles': self.profile_list, 'default_profile_id': 'office', 'default_page_size_id': 'a4',
+                'page_sizes': [{**size, 'width_mm': size['width_mm'] + self.faults.get('size_off', 0.0)}
+                               for size in PAGE_SIZES.values()],
             },
             '/library/memories': {
                 'memories': [{'memory_id': 'm1', 'kind': 'event', 'title': MEMORY['title']}],
@@ -255,7 +287,17 @@ class FakePrints:
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
         if path.endswith('/output'):
-            return {'status': 'done', 'media': 'pdf', 'warnings': []}
+            document = self.documents[path.split('/')[3]]
+            warned = [
+                {'code': 'low_resolution', 'slot_id': s['slot_id']}
+                for p in document['pages']
+                for s in p['slots']
+            ]
+            return {
+                'status': 'done',
+                'media': 'pdf',
+                'warnings': warned if self.faults.get('warn_all') else [],
+            }
         return self.documents[path.rsplit('/', 1)[1]]
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -291,17 +333,46 @@ class FakePrints:
             ids = self._source_ids(source)
             if self.faults.get('shuffle'):
                 ids = ids[::-1]
+            crops = self.faults.get('crops')
             pages = [
-                _page(1 + i, 'photos', [], (image_id,))
+                _page(1 + i, 'photos', [], (image_id,), crops)
                 for i, image_id in enumerate(ids[: self.faults.get('pages', 6)])
             ]
+            for slot in (s for p in pages for s in p['slots']):
+                slot['ppi'] = self.faults.get('served_ppi', 300.0)
+                slot['ppi_level'] = self.faults.get('level', 'ok')
+        profile = next(p for p in self.profile_list if p['profile_id'] == body['profile_id'])
+        pages = self._by_profile(pages, profile)
         document = {'print_id': print_id, 'kind': body['kind'], 'pages': pages}
         self.documents[print_id] = document
         texts = tuple(tuple(t['text'] for t in p['texts']) for p in pages)
-        plan = Plan(real_font=FONT, pages=texts, **self.faults.get('pdf', {}))
+        plan = Plan(
+            real_font=FONT, pages=texts, bleed=profile['bleed_mm'] > 0, **self.faults.get('pdf', {})
+        )
         path = build(self.tmp, plan, f'{print_id}.pdf')
         self.pdfs[print_id] = path
         return {'print_id': print_id, 'job_id': f'j-{print_id}'}
+
+    def _by_profile(
+        self, pages: list[dict[str, Any]], profile: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Covers, the first page's side, the gutter and the page size the profile asks (each fault of the fake undoes one)."""
+        if profile['cover_pages'] == 'first_last' and not self.faults.get('no_covers'):
+            pages = [_page(0, 'cover', ['A cover']), *pages, _page(99, 'back', [])]
+        size = PAGE_SIZES[profile['page_size_ids'][0]]
+        for i, page in enumerate(pages):
+            page['trim_mm'] = [size['width_mm'], size['height_mm']]
+            page['gutter_mm'] = profile['gutter_mm']
+            page['safe_mm'] = profile['safe_mm']
+            if profile['first_page_side'] == 'right':
+                page['side'] = (
+                    'right' if (i % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
+                )
+        if self.faults.get('text_in_gutter'):
+            pages[0]['texts'] = [
+                {'text_id': 'g', 'role': 'title', 'text': 'x', 'box_mm': [0, 10, 8, 20]}
+            ]
+        return pages
 
     def _source_ids(self, source: dict[str, Any]) -> list[str]:
         if 'album_id' in source:
@@ -465,3 +536,231 @@ def test_a_too_small_source_that_is_accepted_fails_the_refusal_bar(tmp_path: Pat
 def test_a_refusal_with_another_code_does_not_count_as_the_too_few_refusal(tmp_path: Path) -> None:
     k, _api = _kit(tmp_path, code='print_source_empty')
     assert not rows_book.too_few_refused(k, k.album()[1])
+
+
+# ------------------------------------------------------------------ the faces on a page
+
+
+def _geo_page(**over: Any) -> dict[str, Any]:
+    page: dict[str, Any] = {
+        'trim_mm': [210.0, 216.0],
+        'bleed_mm': 3.0,
+        'safe_mm': 10.0,
+        'gutter_mm': 6.0,
+        'side': 'single',
+        'texts': [],
+    }
+    page.update(over)
+    return page
+
+
+def _slot(box: list[float], crop: list[float] | None = None, fit: str = 'fill') -> dict[str, Any]:
+    return {'box_mm': box, 'crop': crop or [0.0, 0.0, 1.0, 1.0], 'fit': fit}
+
+
+# a face that, grown for hair (0.4 of its height up) and 0.2 of its width to each side, stays well inside
+FACE = [0.45, 0.45, 0.55, 0.6]
+SLOT = [20.0, 20.0, 190.0, 190.0]
+
+
+def test_a_face_in_the_middle_of_a_slot_is_not_cut() -> None:
+    assert geo.cut_reasons(FACE, _slot(SLOT), _geo_page(), 1.0) == []
+
+
+def test_the_face_is_grown_before_it_is_tested() -> None:
+    # the stored box is inside the crop (it starts at 0.32 of a crop that starts at 0.3), its grown box is not
+    crop = [0.0, 0.3, 1.0, 1.0]
+    near_top = [0.45, 0.32, 0.55, 0.42]
+    assert geo.cut_reasons(near_top, _slot(SLOT, crop), _geo_page(), 1.0) == ['slot_edge']
+    lower = [0.45, 0.45, 0.55, 0.55]
+    assert geo.cut_reasons(lower, _slot(SLOT, crop), _geo_page(), 1.0) == []
+
+
+def test_a_face_outside_the_crop_is_cut_by_the_slot_edge() -> None:
+    crop = [0.0, 0.0, 0.5, 1.0]  # the face straddles the crop's right edge
+    small = [20.0, 20.0, 100.0, 100.0]
+    assert geo.cut_reasons(FACE, _slot(small, crop), _geo_page(), 1.0) == ['slot_edge']
+
+
+def test_a_face_in_the_bleed_is_cut() -> None:
+    slot = _slot([-3.0, -3.0, 213.0, 100.0])  # a full-bleed slot: its top 3 mm are trimmed away
+    face = [0.45, 0.0, 0.55, 0.05]
+    assert 'bleed' in geo.cut_reasons(face, slot, _geo_page(), 1.0)
+
+
+def test_a_face_under_the_gutter_is_cut_on_the_inner_side_only() -> None:
+    slot = _slot([100.0, 20.0, 210.0, 120.0])
+    face = [
+        0.9,
+        0.4,
+        0.98,
+        0.6,
+    ]  # the right edge of the slot, past the gutter band of a left page (from 204 mm)
+    assert 'gutter' in geo.cut_reasons(face, slot, _geo_page(side='left'), 1.0)
+    assert 'gutter' not in geo.cut_reasons(face, slot, _geo_page(side='right'), 1.0)
+
+
+def test_a_face_outside_the_safe_area_but_inside_the_page_is_cut() -> None:
+    slot = _slot([0.0, 0.0, 210.0, 216.0])
+    face = [0.45, 0.4, 0.55, 0.5]
+    assert geo.cut_reasons(face, slot, _geo_page(), 1.0) == []
+    near_edge = [0.01, 0.4, 0.05, 0.5]
+    assert geo.cut_reasons(near_edge, slot, _geo_page(), 1.0) == ['safe_area']
+
+
+def test_a_text_box_over_a_face_cuts_it_and_an_empty_text_does_not() -> None:
+    placed = geo.placed_face(FACE, _slot(SLOT), 1.0)
+    box = [placed[0], placed[1], placed[2], placed[3]]
+    assert geo.cut_reasons(
+        FACE, _slot(SLOT), _geo_page(texts=[{'box_mm': box, 'text': 'Lisbon'}]), 1.0
+    ) == ['text']
+    assert (
+        geo.cut_reasons(FACE, _slot(SLOT), _geo_page(texts=[{'box_mm': box, 'text': ''}]), 1.0)
+        == []
+    )
+
+
+def test_a_photo_set_whole_places_its_face_by_the_photo_not_the_crop() -> None:
+    slot = _slot(
+        [20.0, 20.0, 190.0, 100.0], fit='whole'
+    )  # a wide box, a square photo: 80 mm square, centred
+    placed = geo.placed_face(FACE, slot, 1.0)
+    assert placed[0] == pytest.approx(20.0 + (170.0 - 80.0) / 2 + 0.43 * 80.0)
+    assert placed[3] == pytest.approx(20.0 + 0.6 * 80.0)
+    assert geo.cut_reasons(FACE, slot, _geo_page(), 1.0) == []
+
+
+# ------------------------------------------------------------------ the rows faces, resolution and profiles
+
+
+def _made(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
+    """A kit that has made the three source books (the documents the rows below read)."""
+    k, api = _kit(tmp_path, **faults)
+    rows_book.row_book_sources(k)
+    return k, api
+
+
+@needs_font
+def test_faces_placed_clear_of_every_edge_are_not_cut(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path, faces=True)
+    [row] = rows_layout.row_faces(k)
+    assert (row['k'], row['n']) == (0, 18)
+
+
+@needs_font
+def test_a_face_the_crop_cuts_is_counted_once_per_placement(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path, faces=True, crops={'img299': [0.0, 0.0, 0.5, 1.0]})
+    [row] = rows_layout.row_faces(k)
+    assert row['k'] == 1
+
+
+def test_the_rows_that_read_outputs_stop_without_any(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, _api = _kit(tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        rows_layout.row_faces(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'no outputs recorded' in capsys.readouterr().err
+
+
+@needs_font
+def test_a_served_ppi_that_the_pdf_confirms_passes(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path)
+    rows = {r['bar']: r for r in rows_layout.row_resolution(k)}
+    assert [
+        rows[b]['k'] for b in ('resolution_mismatch', 'resolution_enlarged', 'resolution_unlisted')
+    ] == [0, 0, 0]
+    assert rows['resolution_mismatch']['n'] == 18
+
+
+@needs_font
+def test_a_served_ppi_the_pdf_does_not_hold_is_counted(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path, served_ppi=150.0)
+    row = next(r for r in rows_layout.row_resolution(k) if r['bar'] == 'resolution_mismatch')
+    assert row['k'] == 18
+
+
+@needs_font
+def test_an_image_with_more_pixels_than_its_crop_is_enlarged(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path, photo_size=(300, 150))  # the PDF's 600 x 300 px image
+    row = next(r for r in rows_layout.row_resolution(k) if r['bar'] == 'resolution_enlarged')
+    assert row['k'] == 18
+
+
+@needs_font
+def test_a_low_slot_missing_from_the_export_warnings_is_counted(tmp_path: Path) -> None:
+    k, _api = _made(tmp_path, level='low')
+    row = next(r for r in rows_layout.row_resolution(k) if r['bar'] == 'resolution_unlisted')
+    assert row['k'] == 18
+    k2, _api2 = _made(tmp_path / 'listed', level='low', warn_all=True)
+    row2 = next(r for r in rows_layout.row_resolution(k2) if r['bar'] == 'resolution_unlisted')
+    assert row2['k'] == 0
+
+
+@needs_font
+def test_a_pdf_with_another_image_count_than_the_document_fails_every_slot(tmp_path: Path) -> None:
+    k, api = _made(tmp_path)
+    api.documents['doc0']['pages'] = api.documents['doc0']['pages'][:-1]
+    row = next(r for r in rows_layout.row_resolution(k) if r['bar'] == 'resolution_mismatch')
+    assert row['k'] >= 5
+
+
+def test_the_pixels_of_a_crop_are_the_photos_times_its_fraction() -> None:
+    photo = {'width': 4000, 'height': 3000}
+    assert rows_layout.crop_pixels(photo, {'crop': [0.0, 0.0, 0.5, 1.0]}) == (2000.0, 3000.0)
+
+
+def test_page_boxes_are_compared_to_the_profiles_size_and_bleed_in_mm() -> None:
+    size = {'width_mm': 100.0, 'height_mm': 150.0}
+    good = {
+        'media': (0.0, 0.0, 103.0, 153.0),
+        'trim': (1.5, 1.5, 101.5, 151.5),
+        'bleed': (0.0, 0.0, 103.0, 153.0),
+    }
+    assert not rows_layout.boxes_differ(good, size, 1.5)
+    assert rows_layout.boxes_differ(good, {'width_mm': 100.5, 'height_mm': 150.0}, 1.5)
+    assert rows_layout.boxes_differ(good, size, 3.0)
+    assert not rows_layout.boxes_differ(
+        {
+            'media': (0.0, 0.0, 100.0, 150.0),
+            'trim': (0.0, 0.0, 100.0, 150.0),
+            'bleed': (0.0, 0.0, 100.0, 150.0),
+        },
+        size,
+        0.0,
+    )
+
+
+@needs_font
+def test_every_served_profile_gets_a_book_with_the_boxes_and_structure_it_asks(
+    tmp_path: Path,
+) -> None:
+    k, _api = _kit(tmp_path, profiles=[PROFILE, SHOP])
+    rows = {r['bar']: r for r in rows_layout.row_profiles(k)}
+    assert (rows['profiles_boxes']['k'], rows['profiles_boxes']['n']) == (0, 2)
+    assert rows['profiles_structure']['k'] == 0
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('faults', 'bar'),
+    [
+        ({'size_off': 2.0}, 'profiles_boxes'),
+        ({'no_covers': True}, 'profiles_structure'),
+        ({'bad_sides': True}, 'profiles_structure'),
+        ({'text_in_gutter': True}, 'profiles_structure'),
+    ],
+)
+def test_a_profile_fault_is_counted_by_its_bar(
+    tmp_path: Path, faults: dict[str, Any], bar: str
+) -> None:
+    k, _api = _kit(tmp_path, profiles=[PROFILE, SHOP], **faults)
+    row = next(r for r in rows_layout.row_profiles(k) if r['bar'] == bar)
+    assert row['k'] >= 1
+
+
+def test_the_boxes_of_a_pdf_are_read_in_millimetres(tmp_path: Path) -> None:
+    [boxes] = pr.page_boxes_mm(build(tmp_path))
+    assert boxes['media'][2] == pytest.approx(216 * 25.4 / 72)
+    assert boxes['trim'][0] == pytest.approx(3 * 25.4 / 72)
