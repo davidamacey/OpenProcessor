@@ -3,7 +3,7 @@
 Run inside the API image (the database is reachable there, the host has no credentials) with the folder
 that holds ``secrets/service_keys`` mounted writable at ``--out-dir``; ``./openprocessor user service-keys``
 wires that. For each service of ``SERVICE_KEY_SCOPES`` it keeps a key whose file holds a live key with the
-right scopes, and makes a new key (revoking the one the file held) when the file is missing, stale or
+right scopes, and makes a new key (revoking every earlier live key of that service) when the file is missing, stale or
 ``--rotate`` is given. Each file is written at mode 0600 through a temporary file and an atomic rename, so a
 service never reads half a key. The key is written to the file and nowhere else: it is not printed.
 
@@ -59,7 +59,7 @@ async def ensure(out_dir: Path, names: list[str], *, rotate: bool) -> dict[str, 
         if not rotate and await service_keys.is_current(name, held):
             outcome[name] = 'kept'
             continue
-        issued = await service_keys.issue(name, previous=held)
+        issued = await service_keys.issue(name)
         write_secret(path, issued.raw)
         outcome[name] = 'rotated' if issued.replaced else 'made'
     return outcome

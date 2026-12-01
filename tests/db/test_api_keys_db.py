@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from src.db.engine import get_sync_engine
 from src.db.repos import api_keys as repo
 from src.db.session import sync_deployment_tx
-from src.domain.api_key_secrets import new_secret, secret_digest
+from src.domain.api_key_secrets import new_secret
 from src.services.accounts import api_keys as service, audit
 from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key, person_tx
 
@@ -169,24 +169,17 @@ def test_a_jobs_keys_are_revoked_together_and_another_jobs_are_not(pg, people) -
 
 
 @pytest.mark.asyncio
-async def test_a_service_key_is_replaced_by_revoking_the_one_its_file_held() -> None:
+async def test_minting_a_service_key_revokes_that_services_earlier_live_keys_only() -> None:
     from src.services.accounts import service_keys
 
-    first = await service_keys.issue('detection-worker', previous=None)
-    assert await service_keys.is_current('detection-worker', first.raw)
-    assert not await service_keys.is_current('vlm-worker', first.raw)
-    second = await service_keys.issue('detection-worker', previous=first.raw)
-    assert second.replaced
+    first = await service_keys.issue('detection-worker')
+    other = await service_keys.issue('vlm-worker')
+    lost = await service_keys.issue(
+        'detection-worker'
+    )  # the file of `first` was lost: no `previous`
+    assert lost.replaced
     assert not await service_keys.is_current('detection-worker', first.raw)
-    assert await service_keys.is_current('detection-worker', second.raw)
+    assert await service_keys.is_current('detection-worker', lost.raw)
+    assert await service_keys.is_current('vlm-worker', other.raw)
     async with credential_tx('test') as session:
-        assert (
-            await repo.revoke_service_key(session, 'vlm-worker', new_secret().digest, NOW) is None
-        )
-        # another service's key is not revoked through this one's name
-        assert (
-            await repo.revoke_service_key(
-                session, 'vlm-worker', secret_digest(parse_api_key(second.raw) or ''), NOW
-            )
-            is None
-        )
+        assert await repo.revoke_live_service_keys(session, 'no-such-service', NOW) == []

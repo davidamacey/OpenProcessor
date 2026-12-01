@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Final
 
 from src.db.repos import api_keys as repo
-from src.domain.api_key_secrets import new_secret, secret_digest
+from src.domain.api_key_secrets import new_secret
 from src.services.accounts import audit
 from src.services.accounts.api_keys import utc_now
 from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key
@@ -91,26 +91,22 @@ async def is_current(name: str, raw: str | None) -> bool:
     )
 
 
-async def issue(name: str, *, previous: str | None) -> IssuedServiceKey:
-    """Make a new key for service ``name`` and, in the same transaction, revoke ``previous`` (the key its
-    file held, if any). Raises ``KeyError`` for a name that is not a service."""
+async def issue(name: str) -> IssuedServiceKey:
+    """Make a new key for service ``name`` and, in the same transaction, revoke every earlier live key of
+    that service by name (the one its file held and any whose file was lost). Raises ``KeyError`` for a name
+    that is not a service."""
     scopes = SERVICE_KEY_SCOPES[name]
     fresh = new_secret()
     now = utc_now()
-    old = None if previous is None else parse_api_key(previous)
     async with credential_tx(f'service key {name}') as session:
-        revoked = (
-            None
-            if old is None
-            else await repo.revoke_service_key(session, name, secret_digest(old), now)
-        )
-        if revoked is not None:
+        revoked = await repo.revoke_live_service_keys(session, name, now)
+        for key_id in revoked:
             await audit.record_in(
                 session,
                 'api_key_revoked',
                 'ok',
                 AUDIT_CONTEXT,
-                detail={'key_id': str(revoked), 'service': name},
+                detail={'key_id': str(key_id), 'service': name},
             )
         _key_key, key_id = await repo.insert_key(
             session,
@@ -132,4 +128,4 @@ async def issue(name: str, *, previous: str | None) -> IssuedServiceKey:
             AUDIT_CONTEXT,
             detail={'key_id': str(key_id), 'service': name, 'scopes': list(scopes)},
         )
-    return IssuedServiceKey(name, key_id, fresh.raw, revoked is not None)
+    return IssuedServiceKey(name, key_id, fresh.raw, bool(revoked))

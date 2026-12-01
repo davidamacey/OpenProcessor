@@ -44,6 +44,11 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_api_keys_job ON api_keys (job_id) '
         'WHERE job_id IS NOT NULL AND revoked_at IS NULL'
     ),
+    # A7b: minting a service key revokes that service's earlier live keys by name
+    (
+        'CREATE INDEX ix_api_keys_service_live ON api_keys (service_name) '
+        "WHERE kind = 'service' AND revoked_at IS NULL"
+    ),
     # A8: a person's passkeys (a passkey by credential id is the unique key)
     'CREATE INDEX ix_passkeys_user ON passkeys (user_key, created_at)',
     # A10: the admin list of people, keyset by (created_at desc, user_key desc)

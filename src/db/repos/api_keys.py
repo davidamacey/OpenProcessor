@@ -195,17 +195,15 @@ async def revoke_person_key(
     return row[0] if row[0] is not None else uuid.UUID(int=0)
 
 
-async def revoke_service_key(
-    session: AsyncSession, service_name: str, secret_sha256: bytes, now: dt.datetime
-) -> uuid.UUID | None:
-    """End the live key of service ``service_name`` whose secret hashes to ``secret_sha256``
-    (``uq_api_keys_secret_sha256``): a rotation revokes the key its file held, and never another
-    service's key that was copied into the wrong file. Answers the key's public id, ``None`` when the
-    service has no live key with that secret."""
+async def revoke_live_service_keys(
+    session: AsyncSession, service_name: str, now: dt.datetime
+) -> list[uuid.UUID]:
+    """End every live key of service ``service_name`` (``ix_api_keys_service_live``, a partial index on the
+    live service keys by name): minting a new key retires the earlier ones, so a key whose file was lost
+    never stays valid. Answers the public ids of the keys ended."""
     result = await session.execute(
         update(ApiKey)
         .where(
-            ApiKey.secret_sha256 == secret_sha256,
             ApiKey.kind == 'service',
             ApiKey.service_name == service_name,
             ApiKey.revoked_at.is_(None),
@@ -213,7 +211,7 @@ async def revoke_service_key(
         .values(revoked_at=now)
         .returning(ApiKey.id)
     )
-    return result.scalar_one_or_none()
+    return list(result.scalars())
 
 
 # --- a job's keys (synchronous: the job runtime and the reaper) -------------------------------
