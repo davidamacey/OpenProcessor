@@ -18,12 +18,13 @@ Pydantic v2 models, one example each (``json_schema_extra``), exported to
 from __future__ import annotations
 
 import datetime as dt
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, model_validator
 
 from src.schemas.curation.library_organise import (
     ALBUM_ID,
+    IMAGE_ID,
     LibraryResponse,
     LibrarySelection,
     LibraryWire,
@@ -36,7 +37,11 @@ from src.schemas.curation.library_organise import (
 
 PrintKind = Literal['book', 'calendar', 'prints', 'collage', 'contact_sheet']
 PrintSourceKind = Literal['memory', 'album', 'range', 'selection']
+PrintState = Literal['laying_out', 'draft', 'failed']
 PageRole = Literal['cover', 'title', 'chapter', 'photos', 'month', 'sheet', 'back']
+PageSide = Literal['left', 'right', 'single']
+SlotFit = Literal['fill', 'whole']
+PpiLevel = Literal['ok', 'soft', 'low']
 TextRole = Literal[
     'title',
     'subtitle',
@@ -52,16 +57,30 @@ TextRole = Literal[
     'file_name',
     'page_number',
 ]
+TextFont = Literal['sans', 'sans_bold', 'serif']
+TextAlign = Literal['left', 'centre', 'right']
 PrintStandard = Literal['pdf_x4', 'pdf_plain']
 CoverPages = Literal['none', 'first_last']
 FirstPageSide = Literal['right', 'any']
 WeekStart = Literal['monday', 'sunday', 'saturday']
+OutputMedia = Literal['pdf', 'zip']
+OutputStatus = Literal['queued', 'running', 'done', 'failed']
 
 MAX_PRINT_SIZES = 12
 
+MAX_EDIT_PAGES = 1_000
+MAX_LIST_PAGE = 50
+MAX_PAGE_SLOTS = 200
+MAX_PAGE_TEXTS = 300
+MAX_PAGE_SHAPES = 300
+MAX_TEXT_CHARS = 2_000
+MAX_WARNINGS = 1_000
+
 PRINT_ID = '01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10'
+OUTPUT_ID = '01934f30-2a44-7c10-9b6e-5d1e8f3a7c21'
 JOB_ID = 'f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba'
 MEMORY_ID = '2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72'
+_LIB = '/curation/projects/holiday/library'
 
 
 def _ordered_box(box: list[float]) -> list[float]:
@@ -79,7 +98,9 @@ def _unit_box(box: list[float]) -> list[float]:
 
 
 _FOUR = Field(min_length=4, max_length=4)
+BoxMm = Annotated[list[float], _FOUR, AfterValidator(_ordered_box)]
 UnitBox = Annotated[list[float], _FOUR, AfterValidator(_unit_box)]
+SizeMm = Annotated[list[float], Field(min_length=2, max_length=2)]
 Colour = Annotated[
     str, Field(pattern=r'^#[0-9a-f]{6}$', description='Opaque `#rrggbb`, lower case.')
 ]
@@ -390,6 +411,482 @@ class PrintStarted(LibraryResponse):
 
     print_id: str
     job_id: str
+
+
+# --- the document: pages, slots, texts, shapes -----------------------------------------
+
+
+class PrintSlot(LibraryResponse):
+    """A photo box of a page, in millimetres from the top-left of the trim box.
+
+    A slot whose photo may no longer be printed (erased, or not eligible now) is `stale`: its photo
+    and thumbnail are null and the texts that came from it are served empty.
+    """
+
+    model_config = example(
+        slot_id='s1',
+        box_mm=[10.0, 10.0, 200.0, 150.0],
+        image_id=IMAGE_ID,
+        thumb_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
+        crop=[0.0, 0.1, 1.0, 0.9],
+        fit='fill',
+        ppi=212.0,
+        ppi_level='soft',
+        ppi_words='May look soft at this size.',
+        locked=False,
+        stale=False,
+    )
+
+    slot_id: str
+    box_mm: BoxMm
+    image_id: str | None = Field(description='Null when the photo was erased.')
+    thumb_url: str | None = Field(description='Null when `stale`.')
+    crop: UnitBox = Field(description='A rectangle of the oriented photo, as fractions.')
+    fit: SlotFit
+    ppi: float | None = Field(
+        ge=0.0, description='Pixels per inch of the crop in this box; null when `stale`.'
+    )
+    ppi_level: PpiLevel | None = Field(
+        description='`ok` from 300, `soft` from 150, `low` below; null when `stale`.'
+    )
+    ppi_words: str | None = Field(description='The sentence for `ppi_level`; null when `stale`.')
+    locked: bool = Field(description='The person chose the photo or the crop.')
+    stale: bool
+
+
+class PrintText(LibraryResponse):
+    """A text box of a page."""
+
+    model_config = example(
+        text_id='t1',
+        role='caption',
+        text='Alfama, June 14, 2019',
+        box_mm=[20.0, 160.0, 196.0, 175.0],
+        size_pt=11.0,
+        min_size_pt=8.0,
+        font='sans',
+        align='centre',
+        colour='#1f2328',
+        editable=True,
+        max_chars=80,
+    )
+
+    text_id: str
+    role: TextRole
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    box_mm: BoxMm
+    size_pt: float = Field(gt=0.0, le=500.0)
+    min_size_pt: float = Field(gt=0.0, le=500.0)
+    font: TextFont
+    align: TextAlign
+    colour: Colour
+    editable: bool
+    max_chars: int = Field(ge=1, le=MAX_TEXT_CHARS)
+
+
+class PrintShape(LibraryResponse):
+    """A filled or stroked rectangle (a page colour, a calendar grid line)."""
+
+    model_config = example(
+        box_mm=[0.0, 0.0, 210.0, 210.0], fill='#ffffff', stroke=None, stroke_pt=0.0
+    )
+
+    box_mm: BoxMm
+    fill: Colour | None
+    stroke: Colour | None
+    stroke_pt: float = Field(ge=0.0, le=100.0)
+
+
+class PrintPage(LibraryResponse):
+    """One page with its served geometry."""
+
+    model_config = example(
+        page_id='p1',
+        role='photos',
+        template_id='book_1_caption',
+        slots=[sample(PrintSlot)],
+        texts=[sample(PrintText)],
+        shapes=[sample(PrintShape)],
+        trim_mm=[210.0, 210.0],
+        bleed_mm=0.0,
+        safe_mm=10.0,
+        gutter_mm=0.0,
+        side='right',
+    )
+
+    page_id: str = Field(description='Stable through edits.')
+    role: PageRole
+    template_id: str
+    slots: list[PrintSlot] = Field(max_length=MAX_PAGE_SLOTS)
+    texts: list[PrintText] = Field(max_length=MAX_PAGE_TEXTS)
+    shapes: list[PrintShape] = Field(max_length=MAX_PAGE_SHAPES)
+    trim_mm: SizeMm = Field(description='[width, height] of the finished page.')
+    bleed_mm: Millimetres
+    safe_mm: Millimetres
+    gutter_mm: Millimetres
+    side: PageSide
+
+
+class PrintWarning(LibraryResponse):
+    """Something the person should know, with its words."""
+
+    model_config = example(
+        code='print_slot_stale',
+        sentence='A photo of this page can no longer be printed.',
+        page_id='p3',
+        slot_id='s1',
+    )
+
+    code: str
+    sentence: str
+    page_id: str | None
+    slot_id: str | None
+
+
+class PrintOutput(LibraryResponse):
+    """``GET {L}/prints/{print_id}/output``: the newest export of a document."""
+
+    model_config = example(
+        output_id=OUTPUT_ID,
+        status='done',
+        progress=1.0,
+        media='pdf',
+        size_bytes=48_000_000,
+        page_count=24,
+        warnings=[sample(PrintWarning)],
+        file_url=f'{_LIB}/prints/{PRINT_ID}/output/file',
+        created_at='2026-12-04T10:15:00Z',
+    )
+
+    output_id: str
+    status: OutputStatus
+    progress: float = Field(ge=0.0, le=1.0)
+    media: OutputMedia
+    size_bytes: int | None = Field(ge=0)
+    page_count: int | None = Field(ge=0)
+    warnings: list[PrintWarning] = Field(max_length=MAX_WARNINGS)
+    file_url: str | None = Field(description='Null until `done`, and once the file is swept.')
+    created_at: str
+
+
+def _slot_row(
+    slot_id: str, box: list[float], ppi: float, level: str, words: str, crop: list[float]
+) -> dict[str, Any]:
+    return {
+        'slot_id': slot_id,
+        'box_mm': box,
+        'image_id': IMAGE_ID,
+        'thumb_url': f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
+        'crop': crop,
+        'fit': 'fill',
+        'ppi': ppi,
+        'ppi_level': level,
+        'ppi_words': words,
+        'locked': False,
+        'stale': False,
+    }
+
+
+def _text_row(
+    text_id: str, role: str, text: str, box: list[float], size: float, align: str, max_chars: int
+) -> dict[str, Any]:
+    return {
+        'text_id': text_id,
+        'role': role,
+        'text': text,
+        'box_mm': box,
+        'size_pt': size,
+        'min_size_pt': 8.0,
+        'font': 'serif' if role in ('title', 'chapter') else 'sans',
+        'align': align,
+        'colour': '#1f2328',
+        'editable': True,
+        'max_chars': max_chars,
+    }
+
+
+def _page_row(
+    page_id: str,
+    role: str,
+    template: str,
+    side: str,
+    slots: list[dict[str, Any]],
+    texts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return {
+        'page_id': page_id,
+        'role': role,
+        'template_id': template,
+        'slots': slots,
+        'texts': texts,
+        'shapes': [],
+        'trim_mm': [210.0, 210.0],
+        'bleed_mm': 0.0,
+        'safe_mm': 10.0,
+        'gutter_mm': 0.0,
+        'side': side,
+    }
+
+
+_SHARP = 'Prints sharp at this size.'
+_SOFT = 'May look soft at this size.'
+_PAGES = [
+    _page_row(
+        'p1',
+        'cover',
+        'book_cover',
+        'single',
+        [_slot_row('s1', [0.0, 0.0, 210.0, 210.0], 341.0, 'ok', _SHARP, [0.0, 0.0, 1.0, 1.0])],
+        [
+            _text_row(
+                't1', 'title', 'Summer in Lisbon', [20.0, 150.0, 190.0, 175.0], 28.0, 'centre', 40
+            )
+        ],
+    ),
+    _page_row(
+        'p2',
+        'title',
+        'book_title',
+        'right',
+        [],
+        [
+            _text_row(
+                't2', 'title', 'Summer in Lisbon', [20.0, 80.0, 190.0, 110.0], 28.0, 'centre', 40
+            ),
+            _text_row(
+                't3',
+                'subtitle',
+                'June 10 to June 24, 2019',
+                [20.0, 115.0, 190.0, 130.0],
+                12.0,
+                'centre',
+                60,
+            ),
+        ],
+    ),
+    _page_row(
+        'p3',
+        'photos',
+        'book_1_caption',
+        'left',
+        [_slot_row('s1', [10.0, 10.0, 200.0, 165.0], 212.0, 'soft', _SOFT, [0.0, 0.1, 1.0, 0.9])],
+        [
+            _text_row(
+                't4',
+                'caption',
+                'Alfama, June 14, 2019',
+                [10.0, 172.0, 200.0, 190.0],
+                11.0,
+                'centre',
+                80,
+            )
+        ],
+    ),
+    _page_row(
+        'p4',
+        'photos',
+        'book_2_stacked',
+        'right',
+        [
+            _slot_row('s1', [10.0, 10.0, 200.0, 98.0], 336.0, 'ok', _SHARP, [0.0, 0.2, 1.0, 0.8]),
+            _slot_row('s2', [10.0, 112.0, 200.0, 200.0], 322.0, 'ok', _SHARP, [0.0, 0.1, 1.0, 0.7]),
+        ],
+        [],
+    ),
+    _page_row(
+        'p5',
+        'chapter',
+        'book_chapter',
+        'left',
+        [],
+        [
+            _text_row('t5', 'chapter', 'Belem', [20.0, 85.0, 190.0, 105.0], 24.0, 'left', 40),
+            _text_row(
+                't6',
+                'caption',
+                'A day by the river.',
+                [20.0, 110.0, 190.0, 130.0],
+                11.0,
+                'left',
+                120,
+            ),
+        ],
+    ),
+]
+DOCUMENT_EXAMPLE: dict[str, Any] = {
+    'print_id': PRINT_ID,
+    'kind': 'book',
+    'title': 'Summer in Lisbon',
+    'source': {'memory_id': MEMORY_ID},
+    'profile_id': 'prodigi_book',
+    'page_size_id': 'prodigi_210x210',
+    'options': {'kind': 'book', 'captions': True},
+    'state': 'draft',
+    'revision': 3,
+    'pages': _PAGES,
+    'warnings': [
+        {
+            'code': 'print_resolution_soft',
+            'sentence': _SOFT,
+            'page_id': 'p3',
+            'slot_id': 's1',
+        }
+    ],
+    'output': None,
+}
+
+
+class PrintDocument(LibraryResponse):
+    """``GET {L}/prints/{print_id}`` and the answer of an edit."""
+
+    model_config = example(**DOCUMENT_EXAMPLE)
+
+    print_id: str
+    kind: PrintKind
+    title: str
+    source: PrintSource
+    profile_id: str
+    page_size_id: str
+    options: PrintOptions
+    state: PrintState
+    revision: int = Field(description='Send as `expected_revision` with an edit.')
+    pages: list[PrintPage] = Field(max_length=MAX_EDIT_PAGES)
+    warnings: list[PrintWarning] = Field(max_length=MAX_WARNINGS)
+    output: PrintOutput | None = Field(
+        description='The newest output; null before the first export.'
+    )
+
+
+class PrintCard(LibraryResponse):
+    """One document in the list."""
+
+    model_config = example(
+        print_id=PRINT_ID,
+        kind='book',
+        title='Summer in Lisbon',
+        state='draft',
+        page_count=24,
+        cover_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
+        output_status='done',
+        created_at='2026-12-04T09:58:00Z',
+        updated_at='2026-12-04T10:15:00Z',
+    )
+
+    print_id: str
+    kind: PrintKind
+    title: str
+    state: PrintState
+    page_count: int = Field(ge=0)
+    cover_url: str | None
+    output_status: OutputStatus | None = Field(
+        description='The newest output; null before the first export.'
+    )
+    created_at: str
+    updated_at: str
+
+
+class Prints(LibraryResponse):
+    """``GET {L}/prints?after=&limit=``: newest first, a keyset cursor."""
+
+    model_config = example(prints=[sample(PrintCard)], next_cursor=None)
+
+    prints: list[PrintCard] = Field(max_length=MAX_LIST_PAGE)
+    next_cursor: str | None = Field(description='Pass as `after`; null at the end.')
+
+
+# --- the edits ------------------------------------------------------------------------
+
+
+class SlotEdit(LibraryWire):
+    """A change to one slot: swap its photo, set its crop, lock it, or hand it back to the layout."""
+
+    model_config = example(
+        slot_id='s1', image_id=None, crop=[0.0, 0.1, 1.0, 0.9], locked=True, reset=False
+    )
+
+    slot_id: str
+    image_id: str | None = Field(default=None, description='Swap in this photo.')
+    crop: UnitBox | None = Field(
+        default=None, description="A new crop; its aspect must be the slot's."
+    )
+    locked: bool | None = None
+    reset: bool = Field(
+        default=False, description='Lay this slot out again, as if the person had not touched it.'
+    )
+
+    @model_validator(mode='after')
+    def _one_change(self) -> Self:
+        if self.reset and (self.image_id is not None or self.crop is not None or self.locked):
+            raise ValueError('`reset` stands alone')
+        if not self.reset and self.image_id is None and self.crop is None and self.locked is None:
+            raise ValueError('a slot edit changes something')
+        return self
+
+
+class TextEdit(LibraryWire):
+    model_config = example(text_id='t1', text='Alfama at dusk')
+
+    text_id: str
+    text: str = Field(
+        max_length=MAX_TEXT_CHARS, description="Checked against the box's `max_chars` on save."
+    )
+
+
+class PageEdit(LibraryWire):
+    """A change to one page; a null `page_id` adds a page of `template_id`."""
+
+    model_config = example(
+        page_id='p1',
+        template_id=None,
+        after_page_id=None,
+        remove=False,
+        slots=[sample(SlotEdit)],
+        texts=[sample(TextEdit)],
+    )
+
+    page_id: str | None
+    template_id: str | None = Field(default=None, description='Another template for this page.')
+    after_page_id: str | None = Field(
+        default=None, description='For a new page: it follows this page (null: first).'
+    )
+    remove: bool = False
+    slots: list[SlotEdit] = Field(default_factory=list, max_length=MAX_PAGE_SLOTS)
+    texts: list[TextEdit] = Field(default_factory=list, max_length=MAX_PAGE_TEXTS)
+
+    @model_validator(mode='after')
+    def _one_act(self) -> Self:
+        if self.page_id is None:
+            if self.template_id is None or self.remove or self.slots or self.texts:
+                raise ValueError('a new page names its `template_id` and nothing else')
+        elif self.remove and (self.template_id or self.slots or self.texts):
+            raise ValueError('`remove` stands alone')
+        return self
+
+
+class PrintEdit(LibraryWire):
+    """``PUT {L}/prints/{print_id}``: answers the new ``PrintDocument``; 409 on an old revision."""
+
+    model_config = example(
+        expected_revision=3,
+        title=None,
+        page_order=None,
+        pages=[sample(PageEdit)],
+    )
+
+    expected_revision: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    page_order: list[str] | None = Field(
+        default=None, max_length=MAX_EDIT_PAGES, description='Every page id, in the new order.'
+    )
+    pages: list[PageEdit] = Field(max_length=MAX_EDIT_PAGES)
+
+
+class PrintRelayout(LibraryWire):
+    """``POST {L}/prints/{print_id}/relayout``: answers a ``JobRefWire``."""
+
+    model_config = example(keep_edited=True)
+
+    keep_edited: bool = Field(default=True, description='Keep locked slots and edited texts.')
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

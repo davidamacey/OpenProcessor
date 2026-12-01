@@ -1860,6 +1860,15 @@ export interface OverrideRow {
   op_id: string;
 }
 
+export interface PageEdit {
+  page_id: string | null;
+  template_id: string | null;
+  after_page_id: string | null;
+  remove: boolean;
+  slots: SlotEdit[];
+  texts: TextEdit[];
+}
+
 export interface PageQuery {
   cursor: string | null;
   limit: number;
@@ -2251,6 +2260,18 @@ export interface PointsStatus {
   attribution_sentence: string;
 }
 
+export interface PrintCard {
+  print_id: string;
+  kind: string;
+  title: string;
+  state: string;
+  page_count: number;
+  cover_url: string | null;
+  output_status: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PrintCreate {
   kind: string;
   source: PrintSource;
@@ -2260,10 +2281,58 @@ export interface PrintCreate {
   options: BookOptions | CalendarOptions | PrintsOptions | CollageOptions | ContactSheetOptions;
 }
 
+export interface PrintDocument {
+  print_id: string;
+  kind: string;
+  title: string;
+  source: PrintSource;
+  profile_id: string;
+  page_size_id: string;
+  options: BookOptions | CalendarOptions | PrintsOptions | CollageOptions | ContactSheetOptions;
+  state: string;
+  revision: number;
+  pages: PrintPage[];
+  warnings: PrintWarning[];
+  output: PrintOutput | null;
+}
+
+export interface PrintEdit {
+  expected_revision: number;
+  title: string | null;
+  page_order: string[] | null;
+  pages: PageEdit[];
+}
+
 export interface PrintKindInfo {
   kind: string;
   label: string;
   description: string;
+}
+
+export interface PrintOutput {
+  output_id: string;
+  status: string;
+  progress: number;
+  media: string;
+  size_bytes: number | null;
+  page_count: number | null;
+  warnings: PrintWarning[];
+  file_url: string | null;
+  created_at: string;
+}
+
+export interface PrintPage {
+  page_id: string;
+  role: string;
+  template_id: string;
+  slots: PrintSlot[];
+  texts: PrintText[];
+  shapes: PrintShape[];
+  trim_mm: number[];
+  bleed_mm: number;
+  safe_mm: number;
+  gutter_mm: number;
+  side: string;
 }
 
 export interface PrintProfile {
@@ -2299,11 +2368,36 @@ export interface PrintRange {
   end: string;
 }
 
+export interface PrintRelayout {
+  keep_edited: boolean;
+}
+
+export interface PrintShape {
+  box_mm: number[];
+  fill: string | null;
+  stroke: string | null;
+  stroke_pt: number;
+}
+
 export interface PrintSize {
   print_size_id: string;
   title: string;
   width_mm: number;
   height_mm: number;
+}
+
+export interface PrintSlot {
+  slot_id: string;
+  box_mm: number[];
+  image_id: string | null;
+  thumb_url: string | null;
+  crop: number[];
+  fit: string;
+  ppi: number | null;
+  ppi_level: string | null;
+  ppi_words: string | null;
+  locked: boolean;
+  stale: boolean;
 }
 
 export interface PrintSource {
@@ -2330,6 +2424,32 @@ export interface PrintTemplate {
 
 export interface PrintTemplates {
   templates: PrintTemplate[];
+}
+
+export interface PrintText {
+  text_id: string;
+  role: string;
+  text: string;
+  box_mm: number[];
+  size_pt: number;
+  min_size_pt: number;
+  font: string;
+  align: string;
+  colour: string;
+  editable: boolean;
+  max_chars: number;
+}
+
+export interface PrintWarning {
+  code: string;
+  sentence: string;
+  page_id: string | null;
+  slot_id: string | null;
+}
+
+export interface Prints {
+  prints: PrintCard[];
+  next_cursor: string | null;
 }
 
 export interface PrintsOptions {
@@ -2670,6 +2790,14 @@ export interface SidecarExportRequest {
   destination: string;
 }
 
+export interface SlotEdit {
+  slot_id: string;
+  image_id: string | null;
+  crop: number[] | null;
+  locked: boolean | null;
+  reset: boolean;
+}
+
 export interface SmartAlbum {
   smart_album_id: string;
   title: string;
@@ -2876,6 +3004,11 @@ export interface TemplateText {
   role: string;
   box: number[];
   max_chars: number;
+}
+
+export interface TextEdit {
+  text_id: string;
+  text: string;
 }
 
 export interface TextRequest {

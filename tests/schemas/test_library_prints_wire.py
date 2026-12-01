@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -38,7 +38,23 @@ STEP_1 = {
     'PrintCreate',
     'PrintStarted',
 }
-EXPECTED = STEP_1
+STEP_2 = {
+    'PrintSlot',
+    'PrintText',
+    'PrintShape',
+    'PrintPage',
+    'PrintWarning',
+    'PrintOutput',
+    'PrintDocument',
+    'PrintCard',
+    'Prints',
+    'SlotEdit',
+    'TextEdit',
+    'PageEdit',
+    'PrintEdit',
+    'PrintRelayout',
+}
+EXPECTED = STEP_1 | STEP_2
 
 
 def _examples(model: type[BaseModel]) -> list[dict[str, Any]]:
@@ -182,6 +198,129 @@ def test_the_book_example_is_summer_in_lisbon_on_the_prodigi_profile() -> None:
         'prodigi_book',
         'prodigi_210x210',
     )
+
+
+# --- the document and its edits ---------------------------------------------------------
+
+
+def _document() -> dict[str, Any]:
+    return json.loads(json.dumps(sample(wire.PrintDocument)))
+
+
+def test_the_document_example_is_a_cover_a_title_two_photo_pages_and_a_chapter() -> None:
+    pages = wire.PrintDocument.model_validate(wire.DOCUMENT_EXAMPLE).pages
+    assert [p.role for p in pages] == ['cover', 'title', 'photos', 'photos', 'chapter']
+    slots = [s for p in pages for s in p.slots]
+    assert [s.ppi_level for s in slots].count('soft') == 1
+    assert {s.ppi_level for s in slots} <= {'ok', 'soft'}
+
+
+def test_the_document_example_keeps_every_box_inside_the_trim_or_the_bleed() -> None:
+    for page in wire.PrintDocument.model_validate(wire.DOCUMENT_EXAMPLE).pages:
+        width, height = page.trim_mm
+        for box in (*(s.box_mm for s in page.slots), *(t.box_mm for t in page.texts)):
+            assert -page.bleed_mm <= box[0] < box[2] <= width + page.bleed_mm
+            assert -page.bleed_mm <= box[1] < box[3] <= height + page.bleed_mm
+
+
+@pytest.mark.parametrize('colour', ['#fff', '#ffffff80', 'ffffff', '#GGGGGG', 'white', '#FFFFFF'])
+def test_a_colour_that_is_not_lower_case_rrggbb_is_refused(colour: str) -> None:
+    for model, field in (
+        (wire.PrintText, 'colour'),
+        (wire.PrintShape, 'fill'),
+        (wire.PrintShape, 'stroke'),
+    ):
+        with pytest.raises(ValidationError):
+            model.model_validate({**sample(model), field: colour})
+
+
+@pytest.mark.parametrize(
+    'crop', [[-0.1, 0.0, 1.0, 1.0], [0.0, 0.0, 1.2, 1.0], [0.5, 0.0, 0.5, 1.0], [0.0, 0.0, 1.0]]
+)
+def test_a_slot_crop_outside_zero_to_one_is_refused(crop: list[float]) -> None:
+    with pytest.raises(ValidationError):
+        wire.PrintSlot.model_validate({**sample(wire.PrintSlot), 'crop': crop})
+    with pytest.raises(ValidationError):
+        wire.SlotEdit.model_validate({'slot_id': 's1', 'crop': crop})
+
+
+def test_a_box_with_its_corners_reversed_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        wire.PrintSlot.model_validate({**sample(wire.PrintSlot), 'box_mm': [10.0, 10.0, 5.0, 20.0]})
+
+
+def test_a_slot_in_the_bleed_may_start_below_zero() -> None:
+    wire.PrintSlot.model_validate({**sample(wire.PrintSlot), 'box_mm': [-3.0, -3.0, 213.0, 100.0]})
+
+
+def test_a_stale_slot_has_no_photo_and_no_resolution() -> None:
+    stale = {
+        **sample(wire.PrintSlot),
+        'image_id': None,
+        'thumb_url': None,
+        'ppi': None,
+        'ppi_level': None,
+        'ppi_words': None,
+        'stale': True,
+    }
+    assert wire.PrintSlot.model_validate(stale).stale is True
+
+
+def test_the_resolution_level_is_one_of_three() -> None:
+    assert set(get_args(wire.PpiLevel)) == {'ok', 'soft', 'low'}
+    with pytest.raises(ValidationError):
+        wire.PrintSlot.model_validate({**sample(wire.PrintSlot), 'ppi_level': 'great'})
+
+
+def _edit(pages: int) -> dict[str, Any]:
+    return {
+        **sample(wire.PrintEdit),
+        'pages': [{'page_id': f'p{i}', 'remove': True} for i in range(pages)],
+    }
+
+
+def test_an_edit_of_a_thousand_pages_is_accepted_and_one_more_is_refused() -> None:
+    wire.PrintEdit.model_validate(_edit(1_000))
+    with pytest.raises(ValidationError):
+        wire.PrintEdit.model_validate(_edit(1_001))
+
+
+def test_an_edit_needs_its_revision() -> None:
+    body = {k: v for k, v in sample(wire.PrintEdit).items() if k != 'expected_revision'}
+    with pytest.raises(ValidationError):
+        wire.PrintEdit.model_validate(body)
+
+
+def test_an_edit_that_changes_nothing_in_a_slot_is_refused() -> None:
+    with pytest.raises(ValidationError, match='changes something'):
+        wire.SlotEdit.model_validate({'slot_id': 's1'})
+    with pytest.raises(ValidationError, match='stands alone'):
+        wire.SlotEdit.model_validate({'slot_id': 's1', 'reset': True, 'locked': True})
+    assert wire.SlotEdit.model_validate({'slot_id': 's1', 'reset': True}).reset is True
+
+
+def test_a_new_page_names_a_template_and_a_removed_page_nothing_else() -> None:
+    wire.PageEdit.model_validate(
+        {'page_id': None, 'template_id': 'book_3_row', 'after_page_id': 'p2'}
+    )
+    for bad in (
+        {'page_id': None},
+        {'page_id': None, 'template_id': 't', 'remove': True},
+        {'page_id': 'p1', 'remove': True, 'template_id': 't'},
+    ):
+        with pytest.raises(ValidationError):
+            wire.PageEdit.model_validate(bad)
+
+
+def test_a_relayout_keeps_edited_work_unless_told_not_to() -> None:
+    assert wire.PrintRelayout.model_validate({}).keep_edited is True
+
+
+def test_the_list_is_at_most_fifty_cards() -> None:
+    body = sample(wire.Prints)
+    wire.Prints.model_validate({**body, 'prints': [sample(wire.PrintCard)] * 50})
+    with pytest.raises(ValidationError):
+        wire.Prints.model_validate({**body, 'prints': [sample(wire.PrintCard)] * 51})
 
 
 # --- the export ------------------------------------------------------------------------
