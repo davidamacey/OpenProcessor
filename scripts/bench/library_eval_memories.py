@@ -13,6 +13,7 @@ Steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
     #    when the manifest has no image ids). Without verified truth both leak rows print "not measured" and
     #    the exit code is EXIT_PRECONDITION (8). Use a fresh --project slug for every attempt.
     python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> \
+        --truth-jsonl <identity truth of the photos> \
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
         [--rating-sheet <csv>] [--ratings <csv>]
 
@@ -71,14 +72,15 @@ lower bound, other non-period kinds not predicted), prints it with meanings on a
 
 Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
 photo at a time ingests only later). An excluded identity that still has no person cannot be excluded by
-anyone, so it is left out of the exclusions and listed with its vote numbers (``identities_not_grouped``);
+anyone, so it is left out of the exclusions and listed with its vote counts (``identities_not_grouped``);
 fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run with exit 8
 (``EXIT_PRECONDITION``) and a sentence naming both counts, never a score. The leak bar covers every photo of
 every scored identity, the photos whose faces the grouping never assigned included: the exclusion sweep
-has to catch those. The person of an identity is the one its own
-face is linked to (``main_face_person``: the served face at the photo's recorded ``main_box`` votes, bystanders
-never do); the result reports per identity how its main faces split (``identity_persons``). A manifest without
-the main face boxes is refused: re-run ``--prepare``.
+has to catch those. The rules are made as
+the exclusion evaluation makes them (``exclude_identities``): every person the identity's own face of the truth
+file (``--truth-jsonl``) is linked to at least ``MIN_PERSON_FACES`` times gets a rule, so a person split in two is
+ruled twice and a bystander at the photo's centre never decides; the result reports per identity how its faces
+split (``identity_persons``). A manifest without the main face boxes is refused: re-run ``--prepare``.
 
 Then it saves the library's memories profile (``PUT {L}/memories_profiles/default``) with the most the model
 allows new memories per day and period memories, and the least ``selection.photos`` that lets the period
@@ -141,13 +143,14 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
-    wait_job,
+    run_job,
     write_exif_time,
 )
 from scripts.bench._eval_stats import wilson
 from scripts.bench.library_eval_exclusion import (
+    attach_truth,
+    exclude_identities,
     identity_eligibility,
-    main_face_person,
     photo_records,
     require_main_boxes,
 )
@@ -585,46 +588,36 @@ def prepare(
 
 
 def exclude(
-    api: Api, photos: list[dict[str, Any]], timeout: float, minimum: int = MIN_EXCLUDED_SCORED
+    api: Api,
+    photos: list[dict[str, Any]],
+    timeout: float,
+    truth: dict[str, et.Truth],
+    minimum: int = MIN_EXCLUDED_SCORED,
 ) -> tuple[set[str], dict[str, dict[str, Any]], set[str]]:
-    """One ``person`` rule per excluded identity that has a person; the person ids excluded, per identity how
-    its main faces split over persons (``main_face_person``), and the identities with no person.
+    """The exclusion rules of the run (``exclude_identities``: a ``LEVEL`` rule for every person the identity's
+    own truth faces are linked to at least ``MIN_PERSON_FACES`` times); the person ids excluded, per identity
+    how its faces split over persons, and the identities with no person.
 
     An identity with no person after the grouping run cannot be excluded, so it gets no rule and is returned
     in the third set. Fewer than ``minimum`` identities with a person refuses the run before any rule is
     written: the leak row would rest on too few identities. A person that already has an enabled ``LEVEL``
     rule (an earlier attempt in the same project) gets no second one; the gate uses a fresh project slug per attempt.
     """
-    found = {
-        who: main_face_person(api, [p for p in photos if p['identity'] == who])
-        for who in sorted({p['identity'] for p in photos if p['excluded']})
-    }
-    persons = {who: person for who, (person, _) in found.items() if person is not None}
-    not_grouped = set(found) - set(persons)
-    if len(persons) < minimum:
-        refuse(
-            f'only {len(persons)} of {len(found)} excluded identities have a person in the library '
-            f'after a full grouping run; at least {minimum} are needed, so nothing is scored'
-        )
-    ruled = {
-        r['subject'].get('person_id')
-        for r in api.get('/library/exclusions')['rules']
-        if r['subject_kind'] == 'person' and r['level'] == LEVEL and r['enabled']
-    }
-    for person in persons.values():
-        if person in ruled:
-            continue
-        rule = api.post(
-            '/library/exclusions',
-            {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': LEVEL},
-        )
-        if rule.get('sweep_job_id'):
-            wait_job(api, rule['sweep_job_id'], timeout)
-    return (
-        set(persons.values()),
-        {who: report for who, (_, report) in found.items()},
-        not_grouped,
+    rule_ids: dict[str, list[str]] = {}
+    report, not_grouped = exclude_identities(
+        api,
+        attach_truth([p for p in photos if p['excluded']], truth),
+        timeout,
+        rule_ids,
+        strict=True,
+        min_scored=minimum,
     )
+    person_of = {
+        r['rule_id']: r['subject']['person_id']
+        for r in api.get('/library/exclusions')['rules']
+        if r['subject_kind'] == 'person'
+    }
+    return {person_of[rule_id] for ids in rule_ids.values() for rule_id in ids}, report, not_grouped
 
 
 class Writer(Api, Protocol):
@@ -708,10 +701,10 @@ def build(api: Api, timeout: float) -> int:
 
     One build makes at most one new memory per non-period kind and the day budget caps the rest
     (``MAX_BUILDS`` is that cap plus two), so the framing sample is reached by repeating the build."""
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], timeout)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, timeout)
     known = count_memories(api)
     for built in range(1, MAX_BUILDS + 1):
-        wait_job(api, api.post('/library/memories/build', {})['id'], timeout)
+        run_job(api, '/library/memories/build', {}, timeout)
         total = count_memories(api)
         if total == known:
             return built
@@ -947,6 +940,11 @@ def build_parser() -> argparse.ArgumentParser:
         '--placed-truth', type=Path, help='the validated truth file of the placed suspects'
     )
     ap.add_argument(
+        '--truth-jsonl',
+        type=Path,
+        help='the identity truth of the library photos (exclusion_truth.py); a scoring run needs it',
+    )
+    ap.add_argument(
         '--suspects', action='store_true', help='write the contact sheets of the placed suspects'
     )
     ap.add_argument(
@@ -1052,6 +1050,11 @@ def _validate_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int
 def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer | None) -> int:
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
+    if not args.truth_jsonl:
+        refuse(
+            'no scoring without the identity truth file of the photos: pass --truth-jsonl '
+            '(exclusion_truth.py)'
+        )
     truth: pt.Truth | None = None
     if args.placed_truth:
         try:
@@ -1061,6 +1064,12 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
+    try:
+        identity_truth = et.load_truth(
+            args.truth_jsonl, manifest['photos'], lambda f: et.oriented_size(args.work / f)
+        )
+    except et.TruthError as bad:
+        refuse(bad.sentence())
     if args.ingest_root:
         failed = ingest(client, manifest['photos'], args.ingest_root, SOURCE)
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
@@ -1072,7 +1081,7 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
     if not args.score_only:
         group_people(client, JOB_TIMEOUT_SECONDS)
     persons, identity_persons, not_grouped = exclude(
-        client, manifest['photos'], JOB_TIMEOUT_SECONDS
+        client, manifest['photos'], JOB_TIMEOUT_SECONDS, identity_truth
     )
     # An identity with no person is not excluded: its photos are ordinary photos for the rest of the run.
     photos = [

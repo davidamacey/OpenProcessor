@@ -11,6 +11,7 @@ from src.domain.meanings import (
     Guards,
     Limits,
     PhotoFacts,
+    PhotoScores,
     group_matches,
     guards_hold,
     kept_out,
@@ -216,6 +217,62 @@ def test_a_photo_at_or_above_the_keep_out_limit_that_does_not_match_is_kept_out(
     assert list(kept_out(scores, 0.4 - 1e-6, listed)) == [False, True, False]
 
 
+def _band_world() -> tuple[PhotoScores, np.ndarray]:
+    """Four photos all above the keep-out limit 0.3 and none matching."""
+    photos = np.stack([_mix(_axis(0), _axis(1), 0.4)] * 4)
+    scores = score_photos(photos, np.stack([_axis(0)]))
+    return scores, matches(scores, 0.5)
+
+
+def _read(area: float, *, read: bool = True) -> PhotoFacts:
+    return _facts(text_area=area, text_read=read)
+
+
+def test_the_text_gate_keeps_a_photo_with_enough_text_in_the_band_and_frees_one_below_it() -> None:
+    scores, listed = _band_world()
+    facts = [_read(0.02), _read(0.01), _read(0.0099), _read(0.0)]
+    got = kept_out(scores, 0.3, listed, text_min=0.01, facts=facts)
+    assert list(got) == [True, True, False, False]
+
+
+def test_a_photo_whose_text_was_never_read_stays_in_the_band_whatever_its_area() -> None:
+    scores, listed = _band_world()
+    facts = [_read(0.0, read=False), _read(0.5, read=False), _read(0.0), _read(0.0, read=False)]
+    assert list(kept_out(scores, 0.3, listed, text_min=0.01, facts=facts)) == [
+        True,
+        True,
+        False,
+        True,
+    ]
+    # no facts at all (nothing was read): the plain band
+    assert list(kept_out(scores, 0.3, listed, text_min=0.01)) == [True] * 4
+
+
+def test_without_a_text_gate_the_band_ignores_the_text_area() -> None:
+    scores, listed = _band_world()
+    facts = [_read(0.0)] * 4
+    assert list(kept_out(scores, 0.3, listed, facts=facts)) == [True] * 4
+
+
+def test_the_text_gate_never_frees_a_listed_match_or_a_photo_below_the_limit() -> None:
+    photos = np.stack([_axis(0), _mix(_axis(0), _axis(1), 0.1)])
+    scores = score_photos(photos, np.stack([_axis(0)]))
+    listed = matches(scores, 0.5)
+    assert list(kept_out(scores, 0.3, listed, text_min=0.01, facts=[_read(0.5), _read(0.5)])) == [
+        False,
+        False,
+    ]
+
+
+def test_the_limits_of_a_meaning_carry_its_text_gate() -> None:
+    assert resolve_limits(
+        (0.17, None), floor=0.18, keep_out=0.14, keep_out_text_min=0.01
+    ) == Limits(0.17, None, 'measured', 0.14, 0.01)
+    assert resolve_limits(None, floor=0.18, keep_out=0.14, keep_out_text_min=0.01) == Limits(
+        0.18, 0.18, 'phrase_floor'
+    )
+
+
 def test_a_meaning_with_no_entry_uses_the_phrase_floor_and_is_not_measured() -> None:
     assert resolve_limits(None, floor=0.18) == Limits(0.18, 0.18, 'phrase_floor')
 
@@ -377,3 +434,26 @@ def test_a_keep_out_limit_belongs_to_utility_meanings_only() -> None:
         MeaningEntry.model_validate(
             _entry(thresholds={'pe_core_l14_336@1': {'photo': 0.2, 'keep_out': 0.15}})
         )
+
+
+def test_a_text_gate_needs_a_keep_out_limit_and_stays_within_the_frame() -> None:
+    entry = MeaningEntry.model_validate(
+        _utility(photo=0.1665, keep_out=0.13, keep_out_text_min=0.01)
+    )
+    assert entry.thresholds['pe_core_l14_336@1'].keep_out_text_min == pytest.approx(0.01)
+    with pytest.raises(ValidationError, match='keep_out_text_min needs a keep_out'):
+        MeaningEntry.model_validate(_utility(photo=0.1665, keep_out_text_min=0.01))
+    for bad in (0.0, -0.1, 1.5):
+        with pytest.raises(ValidationError):
+            MeaningEntry.model_validate(
+                _utility(photo=0.1665, keep_out=0.13, keep_out_text_min=bad)
+            )
+
+
+def test_a_text_gate_round_trips_through_the_wire_body() -> None:
+    body = MeaningSetBody.model_validate(
+        _body(_utility(photo=0.1665, keep_out=0.13, keep_out_text_min=0.01))
+    )
+    dumped = body.model_dump(mode='json')
+    assert dumped['meanings'][0]['thresholds']['pe_core_l14_336@1']['keep_out_text_min'] == 0.01
+    assert MeaningSetBody.model_validate(dumped) == body

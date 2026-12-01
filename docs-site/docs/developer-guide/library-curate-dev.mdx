@@ -34,6 +34,8 @@ behaviour (levels, codes, counts, jobs) is in
 - **Jobs.** The person search, the stack ranking (`library_stack_rank`) and the things build are
   queued jobs; `409 job_busy` while one of the kind runs; `409 meanings_off` while the library's image
   model has nothing to score with.
+  The things build also starts when a photo run of a library ends and photos wait on the ledger
+  (`services/library/meanings/chain.py`, beside the stack and people chains); the exclusive group keeps it to one.
 - **Stack size.** More than 30 photos by hand is 422 `stack_too_large`.
 - **Holiday dates.** A yearly date given by holiday name is resolved when the rule is made, from
   `GET {L}/holidays` and the library's holiday country; changing the country later does not change an

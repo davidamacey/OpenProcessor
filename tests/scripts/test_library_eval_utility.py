@@ -323,3 +323,60 @@ def test_at_values_parse_and_refuse_a_non_utility_meaning() -> None:
     photos, scores = _world()
     with pytest.raises(lu.EvalInputError, match='snow'):
         lu.run_score(SearchApi(scores), photos, _profiles(), at={'snow': [0.1]})
+
+
+def _areas(photos: list[ur.Photo]) -> dict[str, float]:
+    """Every photo was read: the screenshots carry text, the others none."""
+    return {p.image_id: 0.05 if p.classes else 0.0 for p in photos}
+
+
+def test_the_text_gate_frees_ordinary_photos_from_the_per_meaning_bands_and_keeps_the_recall() -> (
+    None
+):
+    photos, scores = _world()
+    # ten screenshots with a weak cosine under twenty ordinary photos: the plain band must reach them
+    scores['good'] |= {f'u{i}': 0.15 for i in range(51, 61)}
+    scores['good'] |= {f'n{i}': 0.17 for i in range(5, 25)}
+    profile = {'g': {'screenshot': {'phrases': ['good'], 'flagged': {}}}}
+    report = lu.run_score(
+        SearchApi(scores),
+        photos,
+        profile,
+        seed=3,
+        recall=0.98,
+        text=lu.TextGate(_areas(photos), 0.01),
+    )
+    bands = report['variants'][0]['union']['keep_out_bands']
+    assert bands['text_min'] == 0.01
+    plain, gated = bands['no_gate']['heldout'], bands['gated']['heldout']
+    assert gated['recall']['k'] >= plain['recall']['k']
+    assert gated['negatives_kept_out']['k'] < plain['negatives_kept_out']['k']
+    assert any('bands gated' in line for line in lu.summary_lines(report))
+
+
+def test_with_no_text_on_record_the_gated_bands_equal_the_plain_ones() -> None:
+    photos, scores = _world()
+    profile = {'g': {'screenshot': {'phrases': ['good'], 'flagged': {}}}}
+    report = lu.run_score(
+        SearchApi(scores), photos, profile, seed=3, recall=0.98, text=lu.TextGate({}, 0.01)
+    )
+    bands = report['variants'][0]['union']['keep_out_bands']
+    assert bands['gated'] == bands['no_gate']
+
+
+def test_a_report_without_text_areas_has_no_bands() -> None:
+    photos, scores = _world()
+    report = lu.run_score(
+        SearchApi(scores), photos, {'g': {'screenshot': {'phrases': ['good'], 'flagged': {}}}}
+    )
+    assert 'keep_out_bands' not in report['variants'][0]['union']
+
+
+def test_the_text_areas_file_is_a_map_of_numbers(tmp_path: Path) -> None:
+    good = tmp_path / 'a.json'
+    good.write_text(json.dumps({'u1': 0.2, 'n1': 0}))
+    assert lu.load_text_areas(good) == {'u1': 0.2, 'n1': 0.0}
+    bad = tmp_path / 'b.json'
+    bad.write_text(json.dumps(['u1']))
+    with pytest.raises(lu.EvalInputError):
+        lu.load_text_areas(bad)

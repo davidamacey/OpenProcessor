@@ -39,6 +39,9 @@ LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 LIBRARY_PRINT_SWEEP_INTERVAL_S = 10 * 60
+LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S = 10 * 60
+"""Equal to ``library_meanings.INCREMENTAL_SLOT_S`` (a test holds them equal; the beat does not import
+the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
 LIBRARY_MEMORIES_MINUTE = 0
@@ -130,6 +133,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['library_meanings'] = _hourly_at(
         'op.periodic.library_meanings', LIBRARY_MEANINGS_MINUTE
+    )
+    schedule['library_meanings_incremental'] = _every(
+        'op.periodic.library_meanings_incremental', LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S
     )
     schedule['library_memories'] = _hourly_at(
         'op.periodic.library_memories', LIBRARY_MEMORIES_MINUTE
