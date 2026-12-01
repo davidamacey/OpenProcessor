@@ -134,6 +134,25 @@ def during_reach(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str 
     return None if leaf is None else _during(leaf['value'], scope, b)
 
 
+def single_window(
+    rule: Mapping[str, Any], windows: Mapping[str, tuple[Any, Any]]
+) -> tuple[Any, Any] | None:
+    """The window ``[lo, hi)`` of an album whose whole rule is one ``during`` of one entry, or ``None`` for any
+    other rule, or an entry that no longer exists (a page counts those through the album's own test).
+
+    Raises:
+        ValueError: a malformed entry id, named by its field.
+    """
+    items = rule['rules']
+    if rule['match'] != 'all' or len(items) != 1:
+        return None
+    item = items[0]
+    if item.get('field') != 'calendar_event' or item.get('op') != DURING:
+        return None
+    ids = _entry_ids(item['value'])
+    return windows.get(str(ids[0])) if len(ids) == 1 else None
+
+
 def _calendar_event(op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     if scope.project_id is None:
         msg = 'calendar_event: a calendar rule needs the bound project'

@@ -320,3 +320,76 @@ def test_a_smart_album_compiles_exactly_as_before() -> None:
     b, again = Binder(), Binder()
     assert smart_album_clause('plain', scope, b) == compile_rule(rule, scope, again)
     assert 'smart_album_overrides' not in smart_album_clause('plain', scope, Binder())
+
+
+# --- a page of albums: the calendar albums are one correlated statement, planned once ----------------
+def _page(rows: list[dict[str, Any]], **albums: CalendarAlbumScope) -> tuple[str, dict[str, Any]]:
+    scope = LibraryScope(
+        project_id=PROJECT,
+        location_policy='store',
+        smart_album_rules={r['smart_album_id']: r['rule'] for r in rows},
+        calendar_albums=dict(albums),
+        exclusion_rules=(BLOCK,),
+    )
+    return smart_albums.page_statement(scope, rows)
+
+
+def _entry_row(name: str, key: int, rule: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        'smart_album_id': name,
+        'kind': 'calendar_album',
+        'rule': rule or _rule('during').model_dump(mode='json'),
+        'smart_album_key': key,
+    }
+
+
+def _window_of(offset: int) -> CalendarAlbumScope:
+    lo = LO + dt.timedelta(days=offset)
+    return CalendarAlbumScope(None, {ENTRY: (lo, lo + dt.timedelta(days=1))}, meanings_on=True)
+
+
+def test_the_calendar_albums_of_a_page_are_planned_once_whatever_their_number() -> None:
+    few, _ = _page([_entry_row('a', 1)], a=_window_of(0))
+    many, params = _page(
+        [_entry_row(n, i) for i, n in enumerate('abcdefghij')],
+        **{n: _window_of(i) for i, n in enumerate('abcdefghij')},
+    )
+    assert few == many
+    assert 'UNION ALL' not in many
+    assert 'LATERAL' in many
+    assert params['cal_idx'] == list(range(10))
+    assert params['cal_key'] == list(range(10))
+    assert params['cal_lo'] == [LO + dt.timedelta(days=i) for i in range(10)]
+    assert list(params.values()).count([BLOCK.person_key]) == 1  # the exclusion test is built once
+    # four probes of the album's overrides (added, pinned, removed, the reach) in each of the three reads of the
+    # test: the count and the two covers
+    assert many.count('o.smart_album_key = a.album_key') == 12
+
+
+def test_the_page_albums_test_reads_the_window_and_the_key_from_the_page_not_from_values() -> None:
+    sql, params = _page([_entry_row('a', 7)], a=_window_of(0))
+    assert 's.taken_local >= a.lo AND s.taken_local < a.hi' in sql
+    assert LO not in params.values()
+    assert 7 not in params.values()
+
+
+def test_an_album_that_is_not_one_during_stays_an_arm_of_the_union_with_its_place_on_the_page() -> (
+    None
+):
+    year = {'field': 'year', 'op': 'in', 'value': ['2026']}
+    during = {'field': 'calendar_event', 'op': 'during', 'value': [ENTRY]}
+    rows = [
+        _entry_row('a', 1),
+        _entry_row('b', 2, {'match': 'all', 'rules': [during, year]}),
+    ]
+    sql, params = _page(rows, a=_window_of(0), b=_window_of(0))
+    assert sql.count(' UNION ALL ') == 1
+    assert 'SELECT 1 AS i,' in sql
+    assert params['cal_idx'] == [0]
+
+
+def test_calendar_albums_with_the_candidates_flag_or_no_window_are_arms() -> None:
+    gone = CalendarAlbumScope(None, {}, meanings_on=True)
+    sql, params = _page([_entry_row('a', 1)], a=gone)
+    assert 'cal_idx' not in params
+    assert 'LATERAL' not in sql

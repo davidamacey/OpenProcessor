@@ -25,7 +25,6 @@ from sqlalchemy import ARRAY, Text, and_, func, literal
 from sqlalchemy.dialects import postgresql
 
 from src.db.models.library_advanced import CalendarEvent
-from src.db.queries.library_filter import ORDERS, smart_album_page_sql
 from src.db.queries.library_filter.collections import (
     SMART_ALBUM_COUNT_SQL,
     suggested_albums_page_sql,
@@ -34,9 +33,8 @@ from src.db.queries.library_filter.objects import CalendarAlbumScope, LibrarySco
 from src.db.repos import calendar_albums as repo
 from src.domain.calendar_albums import during_rule
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.list_totals import TOTAL_CAP
 from src.services.library import query
-from src.services.library.smart_albums import SMART_ALBUM_PAGE_BUDGET_MS
+from src.services.library.smart_albums import SMART_ALBUM_PAGE_BUDGET_MS, page_statement
 
 
 if TYPE_CHECKING:
@@ -433,33 +431,36 @@ def test_the_marks_of_a_page_and_the_take_out_statements_use_the_primary_keys(pl
 # The test of an album now leads with its reach (the window, or the photos the album holds as added or pinned).
 
 PAGE_ALBUMS = 25
+HELD = 200
 WINDOW_DAYS = 2
 
 
 @pytest.fixture(scope='module')
 def page(planner):
-    """``(connection, project, the statement of a page of PAGE_ALBUMS albums and its values)``: the albums of the
-    fixture that hold 10,000 overrides and suggested ones that hold none, each a 2-day window of the library."""
+    """``(connection, project, the statement of a page of PAGE_ALBUMS albums and its values)``: calendar albums
+    of 2-day windows of the library, two in five holding :data:`HELD` photos the person added (an album that
+    holds thousands is counted to its cap, which no page of a hundred albums does inside a budget)."""
     conn, project, _ = planner
     ((first, last),) = conn.execute(
         'SELECT min(taken_local), max(taken_local) FROM photo_state WHERE project_id = %s',
         (project,),
     ).fetchall()
-    keys = [
-        r[0]
-        for r in conn.execute(
-            'SELECT smart_album_key FROM smart_albums WHERE project_id = %s AND kind = %s '
-            'ORDER BY smart_album_key LIMIT %s',
-            (project, 'calendar_album', ALBUMS),
-        )
-    ]
-    for n in range(PAGE_ALBUMS - len(keys)):
+    keys = []
+    for n in range(PAGE_ALBUMS):
         ((key,),) = conn.execute(
             'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state) '
             "VALUES (%s, %s, 'calendar_album', %s::jsonb, 1, false, 1, 'suggested') RETURNING smart_album_key",
             (project, f'page {n}', '{"match": "all", "rules": []}'),
         ).fetchall()
         keys.append(key)
+        if n % 5 < 2:
+            conn.execute(
+                'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
+                "SELECT %s, photo_key, project_id, 'added' FROM photo_state WHERE project_id = %s "
+                'AND photo_key %% %s = %s ORDER BY photo_key LIMIT %s',
+                (key, project, PAGE_ALBUMS, n, HELD),
+            )
+    conn.execute('ANALYZE smart_album_overrides')
     step = (last - first) / PAGE_ALBUMS
     entries = [str(uuid.uuid4()) for _ in keys]
     scope = LibraryScope(
@@ -475,17 +476,16 @@ def page(planner):
             for i, key in enumerate(keys)
         },
     )
-    branches: list[tuple[str, ...]] = []
-    params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
-    for i in range(len(keys)):
-        built = query.build(
-            scope, query.ListSpec(LibraryFilterSpec(smart_album=f'a{i}')), prefix=f'sa{i}p'
-        )
-        branches.append(built.where)
-        params.update(built.params)
-    sql = smart_album_page_sql(
-        branches, ORDERS['taken'].sort, cap_param='cap_plus', lessened=[None] * len(keys)
-    )
+    rows = [
+        {
+            'smart_album_id': f'a{i}',
+            'kind': 'calendar_album',
+            'rule': during_rule(entries[i]),
+            'smart_album_key': key,
+        }
+        for i, key in enumerate(keys)
+    ]
+    sql, params = page_statement(scope, rows)
     return conn, project, sql, params
 
 
