@@ -18,12 +18,12 @@
     return () => clearInterval(id);
   });
 
-  const state = $derived(maintenance.state);
+  const current = $derived(maintenance.state);
   const step = $derived(
-    state.steps_total > 0 ? `Step ${state.step} of ${state.steps_total}` : null,
+    current.steps_total > 0 ? `Step ${current.step} of ${current.steps_total}` : null,
   );
   const elapsed = $derived.by(() => {
-    const since = state.since ? Date.parse(state.since) : Number.NaN;
+    const since = current.since ? Date.parse(current.since) : Number.NaN;
     return Number.isNaN(since)
       ? null
       : `Working for ${formatDuration((now - since) / 1000)}`;
@@ -32,19 +32,19 @@
 
 {#if maintenance.offline}
   <Modal
-    label={state.label}
+    label={current.label}
     scrim="bg-surface-0"
     panelClass="w-full max-w-lg rounded-modal border border-line bg-surface-1 p-8 text-center shadow-e3"
     data-testid="maintenance-screen"
   >
     <Icon name="loader-circle" size={32} class="mx-auto mb-4 animate-spin text-fg-3" />
-    <h2 class="mb-2 text-title font-semibold text-fg-1">{state.label}</h2>
-    <p class="mb-4 text-body text-fg-2">{state.message}</p>
-    {#if state.steps_total > 0}
+    <h2 class="mb-2 text-title font-semibold text-fg-1">{current.label}</h2>
+    <p class="mb-4 text-body text-fg-2">{current.message}</p>
+    {#if current.steps_total > 0}
       <progress
         class="mb-2 block h-2 w-full"
-        max={state.steps_total}
-        value={state.step}
+        max={current.steps_total}
+        value={current.step}
         aria-label={step}
       ></progress>
     {/if}
@@ -58,8 +58,8 @@
     data-testid="maintenance-banner"
   >
     <Icon name="lock" size={16} />
-    <span class="font-semibold">{state.label}</span>
-    <span class="min-w-0 flex-1">{state.message}</span>
+    <span class="font-semibold">{current.label}</span>
+    <span class="min-w-0 flex-1">{current.message}</span>
     {#if step}<span class="text-meta tabular-nums">{step}</span>{/if}
     {#if elapsed}<span class="text-meta tabular-nums">{elapsed}</span>{/if}
   </div>

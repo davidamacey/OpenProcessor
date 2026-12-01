@@ -222,7 +222,7 @@ function maintenanceStateOf(body: unknown): MaintenanceState | null {
   if (!isPlainObject(state) || typeof (state as { level?: unknown }).level !== 'string') {
     return null;
   }
-  return state as MaintenanceState;
+  return state as unknown as MaintenanceState;
 }
 
 async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
