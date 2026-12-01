@@ -116,6 +116,8 @@ import BookOpen from '@lucide/svelte/icons/book-open';
 import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Printer from '@lucide/svelte/icons/printer';
+import Crop from '@lucide/svelte/icons/crop';
+import Replace from '@lucide/svelte/icons/replace';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -246,6 +248,8 @@ export const ICONS = {
   book: BookOpen,
   collage: LayoutDashboard,
   'contact-sheet': Grid3x3,
+  crop: Crop,
+  swap: Replace,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

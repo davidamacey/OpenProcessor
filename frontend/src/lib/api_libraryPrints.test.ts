@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
-import type { PrintCreate } from '$contracts/ts/libraryWire';
+import type { PrintCreate, PrintEdit } from '$contracts/ts/libraryWire';
 import {
   PRINTS_LIMIT,
   createPrint,
   getPrint,
+  getPrintCandidates,
   getPrintProfiles,
   listPrints,
+  putPrint,
 } from '$lib/api_libraryPrints';
 
 const fetchMock = vi.fn();
@@ -59,6 +61,31 @@ describe('print routes: the list', () => {
     expect(call(0).url.pathname).toBe(`${L}/prints`);
     expect(call(0).url.searchParams.has('after')).toBe(false);
     expect(call(0).url.searchParams.get('limit')).toBe(String(PRINTS_LIMIT));
+    expect(call(1).url.searchParams.get('after')).toBe('c2');
+  });
+});
+
+describe('print routes: editing', () => {
+  it('puts an edit as JSON against the document', async () => {
+    const edit: PrintEdit = {
+      expected_revision: 4,
+      title: null,
+      page_order: null,
+      pages: [],
+    };
+    await putPrint('p1', edit);
+    expect(call(0).url.pathname).toBe(`${L}/prints/p1`);
+    expect(call(0).init.method).toBe('PUT');
+    expect(JSON.parse(call(0).init.body as string)).toEqual(edit);
+  });
+
+  it('reads the candidates of one slot by the served cursor', async () => {
+    await getPrintCandidates('p1', 'pg 1', 's1', null);
+    await getPrintCandidates('p1', 'pg 1', 's1', 'c2');
+    expect(call(0).url.pathname).toBe(`${L}/prints/p1/candidates`);
+    expect(call(0).url.searchParams.get('page_id')).toBe('pg 1');
+    expect(call(0).url.searchParams.get('slot_id')).toBe('s1');
+    expect(call(0).url.searchParams.has('after')).toBe(false);
     expect(call(1).url.searchParams.get('after')).toBe('c2');
   });
 });

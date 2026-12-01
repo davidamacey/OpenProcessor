@@ -59,3 +59,12 @@ export const OUTPUT_MARKS: Record<
   done: { text: 'Export ready', tone: 'success' },
   failed: { text: 'The export failed', tone: 'danger' },
 };
+
+/** The tone a served resolution level is shown in; a level the screen does not know is neutral. */
+export const RESOLUTION_TONES: Record<string, 'success' | 'warn' | 'danger'> = {
+  ok: 'success',
+  soft: 'warn',
+  low: 'danger',
+};
+
+export const EDIT_BUSY = 'The last change is still being saved. Try again in a moment.';

@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { ApiError } from '$lib/api_errors';
+import type { PrintCandidate } from '$contracts/ts/libraryWire';
 import type { PrintDocument, PrintPage, PrintSlot } from '$contracts/ts/libraryWire';
 import PrintEditor from './PrintEditor.svelte';
 
-const api = { getPrint: vi.fn() };
+const api = { getPrint: vi.fn(), putPrint: vi.fn(), getPrintCandidates: vi.fn() };
 vi.mock('$lib/api_libraryPrints', () => ({
   getPrint: (...a: unknown[]) => api.getPrint(...a),
+  putPrint: (...a: unknown[]) => api.putPrint(...a),
+  getPrintCandidates: (...a: unknown[]) => api.getPrintCandidates(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/jobs/followJob', () => ({
@@ -78,7 +81,11 @@ const doc = (over: Partial<PrintDocument> = {}): PrintDocument =>
     ...over,
   }) as unknown as PrintDocument;
 
-beforeEach(() => api.getPrint.mockReset());
+beforeEach(() => {
+  api.getPrint.mockReset();
+  api.putPrint.mockReset();
+  api.getPrintCandidates.mockReset();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 function viewWidth(width: number): void {
@@ -251,5 +258,173 @@ describe('PrintEditor', () => {
       .click();
     await settle();
     expect(all('page-view').length).toBeGreaterThan(0);
+  });
+});
+
+describe('PrintEditor: the acts on a photo', () => {
+  const press = (testid: string) => q<HTMLButtonElement>(testid)!.click();
+  const candidate = (id: string, level: string, words: string): PrintCandidate =>
+    ({
+      image_id: id,
+      alt: `Photo ${id}`,
+      thumbnail_url: `/t/${id}`,
+      ppi: 180,
+      ppi_level: level,
+      ppi_words: words,
+    }) as PrintCandidate;
+  const one = (over: Partial<PrintSlot> = {}) =>
+    doc({ pages: [page('a', 'single', [slot('s1', over)])] });
+  const edited = (revision: number) => ({ ...one(), revision }) as PrintDocument;
+
+  it('swaps the photo for one chosen from the candidates, with the served resolution on each, and sends the revision on screen', async () => {
+    api.getPrint.mockResolvedValue(one());
+    api.getPrintCandidates.mockResolvedValue({
+      candidates: [
+        candidate('n1', 'ok', 'Sharp at this size.'),
+        candidate('n2', 'low', 'Too small to print sharp here.'),
+      ],
+      next_cursor: null,
+    });
+    api.putPrint.mockResolvedValue(edited(5));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-swap');
+    await settle();
+    expect(api.getPrintCandidates.mock.calls[0]!.slice(0, 4)).toEqual([
+      'p1',
+      'a',
+      's1',
+      null,
+    ]);
+    const marks = all('add-photo-mark').map((m) => m.textContent!.trim());
+    expect(marks).toEqual(['Sharp at this size.', 'Too small to print sharp here.']);
+    q<HTMLInputElement>('add-photo-check')!.click();
+    flushSync();
+    press('add-photos-submit');
+    await settle();
+    expect(api.putPrint).toHaveBeenCalledExactlyOnceWith('p1', {
+      expected_revision: 4,
+      title: null,
+      page_order: null,
+      pages: [
+        {
+          page_id: 'a',
+          template_id: null,
+          after_page_id: null,
+          remove: false,
+          slots: [
+            { slot_id: 's1', image_id: 'n1', crop: null, locked: null, reset: false },
+          ],
+          texts: [],
+        },
+      ],
+    });
+    expect(q('add-photos-dialog')).toBeNull();
+  });
+
+  it("adjusts the crop and sends it as a rectangle, showing the server's sentence when it refuses", async () => {
+    api.getPrint.mockResolvedValue(
+      one({ crop: [0, 0, 0.5, 1], box_mm: [0, 0, 50, 100] }),
+    );
+    api.putPrint.mockRejectedValueOnce(
+      new ApiError(422, '/prints/p1', {
+        detail: { error: 'print_cut_face', message: 'That crop would cut a face.' },
+      }),
+    );
+    api.putPrint.mockResolvedValueOnce(edited(5));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-crop');
+    flushSync();
+    q('crop-frame')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+    );
+    flushSync();
+    press('crop-save');
+    await settle();
+    expect(api.putPrint.mock.calls[0]![1].pages[0].slots[0]).toEqual({
+      slot_id: 's1',
+      image_id: null,
+      crop: [0.02, 0, 0.52, 1],
+      locked: null,
+      reset: false,
+    });
+    expect(q('crop-error')!.textContent).toContain('That crop would cut a face.');
+    expect(document.querySelector('[data-testid="print-edit-error"]')).toBeNull();
+    press('crop-save');
+    await settle();
+    expect(q('crop-dialog')).toBeNull();
+  });
+
+  it('hands a photo back to the layout, only when the person had chosen it', async () => {
+    api.getPrint.mockResolvedValue(one({ locked: true }));
+    api.putPrint.mockResolvedValue(edited(5));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-reset');
+    await settle();
+    expect(api.putPrint.mock.calls[0]![1].pages[0].slots).toEqual([
+      { slot_id: 's1', image_id: null, crop: null, locked: null, reset: true },
+    ]);
+  });
+
+  it('offers no reset for a photo the layout chose', async () => {
+    api.getPrint.mockResolvedValue(one({ locked: false }));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    expect(q('slot-reset')).toBeNull();
+  });
+
+  it('lets a photo that can no longer be printed be swapped but not cropped, and says why', async () => {
+    api.getPrint.mockResolvedValue(
+      one({
+        stale: true,
+        image_id: null,
+        thumb_url: null,
+        ppi: null,
+        ppi_level: null,
+        ppi_words: null,
+      }),
+    );
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    expect(q<HTMLButtonElement>('slot-swap')!.disabled).toBe(false);
+    expect(q('slot-crop')!.getAttribute('aria-disabled')).toBe('true');
+    expect(q('slot-crop')!.title).toBe(
+      'Swap this photo first: it can no longer be printed',
+    );
+  });
+
+  it('says the document changed elsewhere on a 409 and reloads it on request', async () => {
+    api.getPrint.mockResolvedValue(one({ locked: true }));
+    api.putPrint.mockRejectedValue(new ApiError(409, '/prints/p1', null));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-reset');
+    await settle();
+    expect(q('print-edit-error')!.textContent).toContain('changed elsewhere');
+    api.getPrint.mockResolvedValue({ ...one({ locked: false }), revision: 9 });
+    press('print-reload');
+    await settle();
+    expect(q('print-edit-error')).toBeNull();
+    expect(q('slot-reset')).toBeNull();
+  });
+
+  it("shows a refusal of a one-press act in the page, in the server's words, and lets it be dismissed", async () => {
+    api.getPrint.mockResolvedValue(one({ locked: true }));
+    api.putPrint.mockRejectedValue(
+      new ApiError(422, '/prints/p1', {
+        detail: { error: 'print_cut_face', message: 'That would cut a face.' },
+      }),
+    );
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-reset');
+    await settle();
+    expect(q('print-edit-error')!.textContent).toContain('That would cut a face.');
+    expect(q('print-reload')).toBeNull();
+    press('print-edit-dismiss');
+    flushSync();
+    expect(q('print-edit-error')).toBeNull();
   });
 });

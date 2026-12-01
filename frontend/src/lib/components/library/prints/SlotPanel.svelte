@@ -1,8 +1,11 @@
 <script lang="ts">
   /**
    * The photo being looked at: how sharp it prints in its box (the server's level and sentence),
-   * whether the person chose it, and the server's warning when it can no longer be printed.
+   * whether the person chose it, the server's warning when it can no longer be printed, and what
+   * can be done with it: put another photo in its place, move its crop, or hand it back to the
+   * layout once the person had chosen it.
    */
+  import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { PrintSlot, PrintWarning } from '$contracts/ts/libraryWire';
   import ResolutionBadge from './ResolutionBadge.svelte';
@@ -13,8 +16,13 @@
     number: number;
     /** The server's warnings for this slot. */
     warnings: readonly PrintWarning[];
+    /** An edit is on its way; the acts wait for it. */
+    busy: boolean;
+    onswap: () => void;
+    oncrop: () => void;
+    onreset: () => void;
   }
-  let { slot, number, warnings }: Props = $props();
+  let { slot, number, warnings, busy, onswap, oncrop, onreset }: Props = $props();
 </script>
 
 <section
@@ -41,4 +49,39 @@
       {warning.sentence}
     </p>
   {/each}
+  <div class="flex flex-wrap gap-2">
+    <Button
+      icon="swap"
+      class="touch:min-h-11"
+      disabled={busy}
+      onclick={onswap}
+      data-testid="slot-swap"
+    >
+      Swap photo
+    </Button>
+    <Button
+      icon="crop"
+      class="touch:min-h-11"
+      disabled={busy || slot.stale}
+      disabledReason={slot.stale
+        ? 'Swap this photo first: it can no longer be printed'
+        : undefined}
+      onclick={oncrop}
+      data-testid="slot-crop"
+    >
+      Adjust crop
+    </Button>
+    {#if slot.locked}
+      <Button
+        icon="rotate-ccw"
+        variant="ghost"
+        class="touch:min-h-11"
+        disabled={busy}
+        onclick={onreset}
+        data-testid="slot-reset"
+      >
+        Reset to automatic
+      </Button>
+    {/if}
+  </div>
 </section>

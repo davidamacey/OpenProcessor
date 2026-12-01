@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api_errors';
 import type { PrintDocument, PrintPage } from '$contracts/ts/libraryWire';
 import { PrintDocumentState } from './printDocument.svelte';
 
-const api = { getPrint: vi.fn() };
+const api = { getPrint: vi.fn(), putPrint: vi.fn() };
 vi.mock('$lib/api_libraryPrints', () => ({
   getPrint: (...a: unknown[]) => api.getPrint(...a),
+  putPrint: (...a: unknown[]) => api.putPrint(...a),
 }));
 vi.mock('$lib/jobs/followJob', () => ({
   pollWhile: async (
@@ -42,7 +44,10 @@ const book = [
   page('b', 'right'),
 ];
 
-beforeEach(() => api.getPrint.mockReset());
+beforeEach(() => {
+  api.getPrint.mockReset();
+  api.putPrint.mockReset();
+});
 
 describe('the document being edited', () => {
   it("reads the document, selects its first page and that page's first slot", async () => {
@@ -94,5 +99,150 @@ describe('the document being edited', () => {
     expect(s.doc).toBeNull();
     await s.open('p2');
     expect(s.status).toBe('ready');
+  });
+});
+
+describe('editing the document', () => {
+  async function opened() {
+    api.getPrint.mockResolvedValue(doc('draft', book));
+    const s = new PrintDocumentState();
+    await s.open('p1');
+    return s;
+  }
+  const afterEdit = (revision: number, pages = book) =>
+    ({ ...doc('draft', pages), revision }) as PrintDocument;
+
+  it('sends the revision on screen and takes the answer, keeping the page the person is on', async () => {
+    const s = await opened();
+    s.selectPage('a');
+    api.putPrint.mockResolvedValue(afterEdit(4));
+    const result = await s.editSlot('a', {
+      slot_id: 's2',
+      image_id: 'img9',
+      crop: null,
+      locked: null,
+      reset: false,
+    });
+    expect(result).toEqual({ kind: 'ok' });
+    expect(api.putPrint).toHaveBeenCalledExactlyOnceWith('p1', {
+      expected_revision: 3,
+      title: null,
+      page_order: null,
+      pages: [
+        {
+          page_id: 'a',
+          template_id: null,
+          after_page_id: null,
+          remove: false,
+          slots: [
+            { slot_id: 's2', image_id: 'img9', crop: null, locked: null, reset: false },
+          ],
+          texts: [],
+        },
+      ],
+    });
+    expect(s.doc?.revision).toBe(4);
+    expect(s.page?.page_id).toBe('a');
+    expect(s.busy).toBe(false);
+  });
+
+  it('says the document changed elsewhere on a 409, keeps what is on screen, and reloads on request', async () => {
+    const s = await opened();
+    api.putPrint.mockRejectedValue(
+      new ApiError(409, '/prints/p1', {
+        detail: {
+          error: 'print_revision_conflict',
+          message: 'Someone changed this document.',
+        },
+      }),
+    );
+    const result = await s.editSlot('a', {
+      slot_id: 's1',
+      image_id: null,
+      crop: null,
+      locked: null,
+      reset: true,
+    });
+    expect(result).toEqual({
+      kind: 'conflict',
+      message: 'Someone changed this document.',
+    });
+    expect(s.conflict).toBe(true);
+    expect(s.editError).toBe('Someone changed this document.');
+    expect(s.doc?.revision).toBe(3);
+    api.getPrint.mockResolvedValue(afterEdit(7));
+    await s.reload();
+    expect(s.conflict).toBe(false);
+    expect(s.editError).toBeNull();
+    expect(s.doc?.revision).toBe(7);
+  });
+
+  it('words a 409 that carries no sentence as a document changed elsewhere', async () => {
+    const s = await opened();
+    api.putPrint.mockRejectedValue(new ApiError(409, '/prints/p1', null));
+    const result = await s.editSlot('a', {
+      slot_id: 's1',
+      image_id: null,
+      crop: null,
+      locked: null,
+      reset: true,
+    });
+    expect(result).toMatchObject({ kind: 'conflict' });
+    expect(s.editError).toBe(
+      'This document was changed elsewhere. Reload to see the latest version.',
+    );
+  });
+
+  it("shows a refusal in the server's words, and in a dialog only when asked to stay out of the page", async () => {
+    const s = await opened();
+    const refusal = new ApiError(422, '/prints/p1', {
+      detail: { error: 'print_cut_face', message: 'That crop would cut a face.' },
+    });
+    api.putPrint.mockRejectedValue(refusal);
+    const crop = {
+      slot_id: 's1',
+      image_id: null,
+      crop: [0, 0, 0.5, 0.5],
+      locked: null,
+      reset: false,
+    };
+    expect(await s.editSlot('a', crop)).toEqual({
+      kind: 'refused',
+      message: 'That crop would cut a face.',
+    });
+    expect(s.editError).toBe('That crop would cut a face.');
+    s.dismissError();
+    expect(s.editError).toBeNull();
+    expect(await s.editSlot('a', crop, { inline: true })).toEqual({
+      kind: 'refused',
+      message: 'That crop would cut a face.',
+    });
+    expect(s.editError).toBeNull();
+  });
+
+  it('does not send a second edit while one is on its way', async () => {
+    const s = await opened();
+    let release: (d: PrintDocument) => void = () => {};
+    api.putPrint.mockReturnValue(new Promise<PrintDocument>((r) => (release = r)));
+    const first = s.editSlot('a', {
+      slot_id: 's1',
+      image_id: null,
+      crop: null,
+      locked: null,
+      reset: true,
+    });
+    expect(s.busy).toBe(true);
+    expect(
+      await s.editSlot('a', {
+        slot_id: 's2',
+        image_id: null,
+        crop: null,
+        locked: null,
+        reset: true,
+      }),
+    ).toEqual({ kind: 'busy' });
+    release(afterEdit(4));
+    await first;
+    expect(api.putPrint).toHaveBeenCalledTimes(1);
   });
 });

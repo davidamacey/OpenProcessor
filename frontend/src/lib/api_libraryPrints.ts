@@ -6,8 +6,10 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  PrintCandidates,
   PrintCreate,
   PrintDocument,
+  PrintEdit,
   PrintProfiles,
   PrintStarted,
   Prints,
@@ -46,6 +48,33 @@ export function getPrint(printId: string, signal?: AbortSignal): Promise<PrintDo
 export function listPrints(cursor: string | null, signal?: AbortSignal): Promise<Prints> {
   return apiFetch<Prints>(
     `${scoped()}/library/prints${qs({ after: cursor, limit: PRINTS_LIMIT })}`,
+    {},
+    signal,
+  );
+}
+
+/** `PUT {L}/prints/{print_id}`: one edit against the revision on screen; 409 when it is behind,
+ *  422 with the served sentence when the edit would cut a face, break a crop's shape or a text's
+ *  length. Answers the document as it now stands. */
+export function putPrint(printId: string, edit: PrintEdit): Promise<PrintDocument> {
+  return apiFetch<PrintDocument>(`${scoped()}/library/prints/${id(printId)}`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(edit),
+  });
+}
+
+/** `GET {L}/prints/{print_id}/candidates`: the photos that could fill one slot, each with its
+ *  resolution there, paged by the served cursor. */
+export function getPrintCandidates(
+  printId: string,
+  pageId: string,
+  slotId: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<PrintCandidates> {
+  return apiFetch<PrintCandidates>(
+    `${scoped()}/library/prints/${id(printId)}/candidates${qs({ page_id: pageId, slot_id: slotId, after: cursor })}`,
     {},
     signal,
   );

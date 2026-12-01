@@ -6,18 +6,24 @@
    * warnings, refusals) are shown as sent.
    */
   import { onDestroy } from 'svelte';
+  import PhotoPickDialog, {
+    type PickCandidate,
+  } from '$components/library/PhotoPickDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import { getPrintCandidates } from '$lib/api_libraryPrints';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import type { Crop } from './cropMath';
   import PageStrip from './PageStrip.svelte';
   import PageView from './PageView.svelte';
   import { PrintDocumentState } from './printDocument.svelte';
+  import SlotCropEditor from './SlotCropEditor.svelte';
   import SlotPanel from './SlotPanel.svelte';
-  import { LAYOUT_BUSY } from './printWords';
+  import { EDIT_BUSY, LAYOUT_BUSY, RESOLUTION_TONES } from './printWords';
 
   interface Props {
     printId: string;
@@ -69,6 +75,76 @@
         w.slot_id === current.slot?.slot_id,
     ),
   );
+  let dialog = $state<'swap' | 'crop' | null>(null);
+
+  async function swapIn(imageIds: string[]): Promise<void> {
+    const page = current.page;
+    const slot = current.slot;
+    if (!page || !slot) return;
+    const result = await current.editSlot(
+      page.page_id,
+      {
+        slot_id: slot.slot_id,
+        image_id: imageIds[0]!,
+        crop: null,
+        locked: null,
+        reset: false,
+      },
+      { inline: true },
+    );
+    if (result.kind === 'refused') throw new Error(result.message);
+    if (result.kind === 'busy') throw new Error(EDIT_BUSY);
+    dialog = null;
+  }
+
+  async function saveCrop(crop: Crop): Promise<string | null> {
+    const page = current.page;
+    const slot = current.slot;
+    if (!page || !slot) return null;
+    const result = await current.editSlot(
+      page.page_id,
+      { slot_id: slot.slot_id, image_id: null, crop, locked: null, reset: false },
+      { inline: true },
+    );
+    if (result.kind === 'busy') return EDIT_BUSY;
+    return result.kind === 'refused' ? result.message : null;
+  }
+
+  function resetSlot(): void {
+    const page = current.page;
+    const slot = current.slot;
+    if (!page || !slot) return;
+    void current.editSlot(page.page_id, {
+      slot_id: slot.slot_id,
+      image_id: null,
+      crop: null,
+      locked: null,
+      reset: true,
+    });
+  }
+
+  async function readCandidates(cursor: string | null, signal: AbortSignal) {
+    const page = current.page!;
+    const slot = current.slot!;
+    const got = await getPrintCandidates(
+      printId,
+      page.page_id,
+      slot.slot_id,
+      cursor,
+      signal,
+    );
+    return {
+      next_cursor: got.next_cursor,
+      photos: got.candidates.map((c): PickCandidate => ({
+        image_id: c.image_id,
+        alt: c.alt,
+        thumbnail_url: c.thumbnail_url,
+        mark: c.ppi_words,
+        markTone: RESOLUTION_TONES[c.ppi_level],
+      })),
+    };
+  }
+
   const slotNumber = $derived(
     (current.page?.slots.findIndex((s) => s === current.slot) ?? 0) + 1,
   );
@@ -155,8 +231,45 @@
         </div>
       </div>
 
+      {#if current.editError}
+        <div
+          class="flex flex-wrap items-center gap-2 rounded-card border border-danger-line bg-danger-soft p-3"
+          role="alert"
+          data-testid="print-edit-error"
+        >
+          <p class="min-w-0 flex-1 text-body text-fg-1">{current.editError}</p>
+          {#if current.conflict}
+            <Button
+              icon="refresh-cw"
+              class="touch:min-h-11"
+              onclick={() => void current.reload()}
+              data-testid="print-reload"
+            >
+              Reload
+            </Button>
+          {:else}
+            <Button
+              variant="ghost"
+              class="touch:min-h-11"
+              onclick={() => current.dismissError()}
+              data-testid="print-edit-dismiss"
+            >
+              Dismiss
+            </Button>
+          {/if}
+        </div>
+      {/if}
+
       {#if current.slot}
-        <SlotPanel slot={current.slot} number={slotNumber} warnings={slotWarnings} />
+        <SlotPanel
+          slot={current.slot}
+          number={slotNumber}
+          warnings={slotWarnings}
+          busy={current.busy}
+          onswap={() => (dialog = 'swap')}
+          oncrop={() => (dialog = 'crop')}
+          onreset={resetSlot}
+        />
       {/if}
 
       <PageStrip
@@ -168,3 +281,19 @@
     </div>
   {/if}
 </PageShell>
+
+{#if dialog === 'swap'}
+  <PhotoPickDialog
+    label="Swap this photo"
+    heading="Swap photo"
+    submitLabel="Use this photo"
+    single
+    lead="Photos of this document's source that are not on this page, with how sharp each would print here."
+    empty="There is no other photo to put here."
+    read={readCandidates}
+    add={swapIn}
+    onclose={() => (dialog = null)}
+  />
+{:else if dialog === 'crop' && current.slot}
+  <SlotCropEditor slot={current.slot} save={saveCrop} onclose={() => (dialog = null)} />
+{/if}
