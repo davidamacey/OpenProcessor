@@ -34,14 +34,8 @@ from src.domain.job_failure import JobFailedError
 from src.domain.place_keys import parse_place_key, parse_point_key, point_key
 from src.schemas.curation.library_organise import PlacesQuery
 from src.schemas.curation.library_points import PointsInstallRequest
-from src.services.library import (
-    photo_detail,
-    place_list,
-    places,
-    points_fetch,
-    points_job,
-    points_load,
-)
+from src.services import points_fetch
+from src.services.library import photo_detail, place_list, places, points_job, points_load
 from src.utils import http_download as common
 from src.utils.http_download import FetchError, MissingUpstreamError
 

@@ -31,9 +31,10 @@ from src.schemas.curation.library_points import (
     PointsOffer,
     PointsStatus,
 )
+from src.services import points_fetch
 from src.services.curation.latest_job import ACTIVE_STATUSES
 from src.services.jobs.service import rejection, start_job
-from src.services.library import points_fetch, points_load
+from src.services.library import points_load
 from src.utils.http_download import FetchError
 
 

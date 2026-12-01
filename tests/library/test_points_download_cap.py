@@ -13,7 +13,7 @@ import pytest
 from library.test_points_of_interest import HEADER, ROWS, manifest
 
 from src.domain import points_of_interest as poi
-from src.services.library import points_fetch
+from src.services import points_fetch
 from src.utils import http_download as common
 from src.utils.http_download import DownloadTooLargeError, FetchError
 
