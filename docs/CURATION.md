@@ -2297,4 +2297,10 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   folders of the live promoted models come back from the restore point's file copies, newest first, never overwriting
   a file that is there. An original in no copy (a bucket store, a place that does not copy photos) is counted and
   named in the restore's row. Then the app opens again and every library gets a health report.
+- `POST /curation/backup/restore/undo` puts the library back as it was before the last restore, and
+  `POST /curation/backup/restore/discard_previous` frees the library kept from before it; each starts the job
+  `backup_restore_finish` and answers it (404 when no library is kept, `409 job_busy` while a backup job runs; a
+  restore under way fails the job with `restore_running`). An undo is the same switch with the names the other way:
+  the kept library comes back under the live name and the restored one is removed. A discard closes the kept library
+  and drops it; the restore can no longer be undone. The app never removes the kept library on its own.
 

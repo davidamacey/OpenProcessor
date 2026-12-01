@@ -264,7 +264,7 @@ async def start_restore(
 # --- the job ----------------------------------------------------------------------------------------------
 
 
-def _target_document(target: TargetRow) -> dict[str, Any]:
+def target_document(target: TargetRow) -> dict[str, Any]:
     values = {f: getattr(target, f) for f in runs_repo.TARGET_FIELDS}
     values['target_id'] = str(target.target_id)
     values['include_sources'] = list(target.include_sources)
@@ -357,6 +357,7 @@ class _LiveDeps:
                     target_id=request.target.target_id,
                     started_at=swap.started_at(request.stamp),
                     detail={'point': str(request.point.run_id)},
+                    kind=swap.RESTORE_KIND,
                 )
             if not written:
                 raise PrepareError(None, 'the restore database holds no row for the backup place')
@@ -414,7 +415,7 @@ async def _request(ctx: JobContext, settings: DatabaseSettings) -> PrepareReques
         point=point,
         live=settings.name,
         stamp=dt.datetime.now(dt.UTC).strftime(swap.STAMP_FORMAT),
-        live_targets=tuple(_target_document(t) for t in live_targets),
+        live_targets=tuple(target_document(t) for t in live_targets),
     )
 
 

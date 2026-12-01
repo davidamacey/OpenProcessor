@@ -649,30 +649,33 @@ async def live_work(session: AsyncSession) -> list[RunningJob]:
     return [RunningJob(r.id, r.project_id, r.kind, r.status) for r in rows]
 
 
-INSERT_RESTORE_FAILED_SQL: Final = text(
+INSERT_RESTORE_DONE_SQL: Final = text(
     'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, finished_at, error_code) '
-    "SELECT :run_id, t.target_key, :kind, 'failed', :started_at, now(), :error_code FROM backup_targets t "
+    'SELECT :run_id, t.target_key, :kind, :status, :started_at, now(), :error_code FROM backup_targets t '
     'WHERE t.target_id = :target_id ON CONFLICT (run_id) DO NOTHING RETURNING run_key'
 )
-"""A restore that was taken back before the swap, recorded in the live database (``uq_backup_runs_run_id``)."""
+"""A restore step that ends in the live database: a restore taken back before the swap (``failed``) or a discard
+of the kept database (``uq_backup_runs_run_id``)."""
 
 
-async def insert_restore_failed(
+async def insert_restore_done(
     session: AsyncSession,
     *,
     run_id: uuid.UUID,
     target_id: uuid.UUID,
     kind: str,
+    status: str,
     started_at: dt.datetime,
     error_code: str | None,
 ) -> bool:
-    """Record a restore stopped before the swap; false when the row exists or the target is gone."""
+    """Record a finished restore step; false when the row exists or the target is gone."""
     rows = await session.execute(
-        INSERT_RESTORE_FAILED_SQL,
+        INSERT_RESTORE_DONE_SQL,
         {
             'run_id': run_id,
             'target_id': target_id,
             'kind': kind,
+            'status': status,
             'started_at': started_at,
             'error_code': error_code,
         },
@@ -901,7 +904,7 @@ COPY_TARGETS_SQL: Final = text(
 ).bindparams(bindparam('rows', type_=JSONB))
 INSERT_RESTORE_RUNNING_SQL: Final = text(
     'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, detail) '
-    "SELECT :run_id, t.target_key, 'restore', 'running', :started_at, :detail FROM backup_targets t "
+    "SELECT :run_id, t.target_key, :kind, 'running', :started_at, :detail FROM backup_targets t "
     'WHERE t.target_id = :target_id ON CONFLICT (run_id) DO NOTHING RETURNING run_key'
 ).bindparams(bindparam('detail', type_=JSONB))
 
@@ -919,11 +922,13 @@ def insert_restore_running(
     target_id: uuid.UUID,
     started_at: dt.datetime,
     detail: Mapping[str, Any],
+    kind: str,
 ) -> bool:
-    """The restore's own row in the restore database; false when the target is not there."""
+    """The restore's (or undo's) own row in the database the swap brings in; false when the target is not there."""
     rows = session.execute(
         INSERT_RESTORE_RUNNING_SQL,
         {
+            'kind': kind,
             'run_id': run_id,
             'target_id': target_id,
             'started_at': started_at,

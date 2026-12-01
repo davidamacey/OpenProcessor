@@ -108,6 +108,11 @@ ERROR_CHARS: Final = 500
 """The longest error a stopped journal keeps (a driver message can be long)."""
 REQUESTER: Final = 'restore'
 RESTORE_KIND: Final = 'restore'
+UNDO_KIND: Final = restore_files.UNDO_KIND
+UNDONE_INFIX: Final = '_undone_'
+"""An undo runs this executor with the names swapped: the kept database comes in as the restore database and the
+restored one is set aside as ``<live>_undone_<stamp>``, dropped at step 10 (a copy of a point still in the
+repository)."""
 APPLICATION: Final = 'op-restore-swap'
 SWAP_TASK: Final = 'op.backup.swap'
 MAINTENANCE_DATABASE: Final = 'postgres'
@@ -231,6 +236,15 @@ class SwapDeps:
     clock: Callable[[], float] = time.monotonic
 
 
+def undone_name(live: str, stamp: str) -> str:
+    return f'{live}{UNDONE_INFIX}{stamp}'
+
+
+def is_undo(journal: RestoreJournal, live: str) -> bool:
+    """Whether the journal is an undo's: only an undo sets the restored database aside under the undone name."""
+    return journal.before_db == undone_name(live, journal.stamp)
+
+
 def started_at(stamp: str) -> dt.datetime:
     """The moment a restore started, from the stamp of its database names."""
     return dt.datetime.strptime(stamp, STAMP_FORMAT).replace(tzinfo=dt.UTC)
@@ -341,7 +355,7 @@ def _roll_back(deps: SwapDeps, journal: RestoreJournal, code: str | None) -> Non
         )
     if not found[deps.live]:
         deps.cluster.set_allow_connections(deps.live, allow=True)
-    if journal.restore_db in found:
+    if journal.restore_db in found and not is_undo(journal, deps.live):
         deps.cluster.drop(journal.restore_db)
     deps.record_rollback(journal, code)
     writer.leave()
@@ -388,6 +402,8 @@ def _forward(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJourn
         deps.restore_files(journal)
         return _advance(journal, step, 'read_only')
     if step == STEP_OFF:
+        if is_undo(journal, deps.live):
+            deps.cluster.drop(journal.before_db)
         writer.leave()
         return journal.model_copy(update={'step': step})
     if step == STEP_HEALTH:
@@ -473,12 +489,14 @@ def stop_work() -> int:
 
 
 async def _record_rollback(journal: RestoreJournal, code: str | None) -> None:
+    live = DatabaseSettings.from_env().name
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        await runs_repo.insert_restore_failed(
+        await runs_repo.insert_restore_done(
             session,
             run_id=uuid.UUID(journal.run_id),
             target_id=uuid.UUID(journal.target_id),
-            kind=RESTORE_KIND,
+            kind=UNDO_KIND if is_undo(journal, live) else RESTORE_KIND,
+            status='failed',
             started_at=started_at(journal.stamp),
             error_code=code,
         )

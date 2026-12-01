@@ -332,3 +332,19 @@ def test_rs2_a_restores_later_detail_finds_its_row_by_the_unique_run_id(planner)
     )
     assert _uses_unique_run_id(plan), plan
     assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_rs3_a_restore_step_recorded_in_the_live_database_is_one_insert(planner) -> None:
+    conn, _params = planner
+    target_id = conn.execute('SELECT target_id FROM backup_targets LIMIT 1').fetchone()[0]
+    params = {
+        'run_id': str(uuid.uuid4()),
+        'target_id': str(target_id),
+        'kind': 'restore_discard',
+        'status': 'succeeded',
+        'started_at': '2026-12-01T00:00:00+00:00',
+        'error_code': None,
+    }
+    plan = explain_sql(conn, runs_repo.INSERT_RESTORE_DONE_SQL.text, params)
+    assert 'Insert on backup_runs' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan

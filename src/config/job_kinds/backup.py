@@ -58,4 +58,15 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=HOUR,
         exclusive_group='backup',
     ),
+    # Undo hands the kept database to the executor; discard drops it: statements, not hours.
+    JobKind(
+        name='backup_restore_finish',
+        task_name='op.backup.restore_finish',
+        queue=TaskQueues.BACKUP,
+        project_scope='deployment',
+        soft_limit_s=HOUR,
+        hard_limit_s=HOUR + 900,
+        max_queue_wait_s=HOUR,
+        exclusive_group='backup',
+    ),
 )

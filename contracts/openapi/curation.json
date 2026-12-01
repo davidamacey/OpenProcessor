@@ -70330,6 +70330,92 @@
         ]
       }
     },
+    "/curation/backup/restore/discard_previous": {
+      "post": {
+        "description": "Free the space of the library kept from before the last restore, as a job; the restore can no longer be\nundone. 404 when no library is kept; 409 while another backup job runs.",
+        "operationId": "discard_previous_library_curation_backup_restore_discard_previous_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Discard Previous Library",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/restore/undo": {
+      "post": {
+        "description": "Put the library back as it was before the last restore, as a job: the app turns read-only and the kept\nlibrary is switched back in; the restored one is removed. 404 when no library is kept; 409 while another\nbackup job runs. A restore under way fails the job with its served sentence.",
+        "operationId": "undo_restore_curation_backup_restore_undo_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Undo Restore",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
     "/curation/backup/targets/{target_id}": {
       "patch": {
         "description": "Change a target's schedule, retention, includes, check interval or `enabled`: only the fields sent.\n422 for a time zone this build does not know or a source that does not exist; 409 for originals on a\nbucket store.",

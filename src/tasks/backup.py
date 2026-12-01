@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from src.config.database import DatabaseSettings
 from src.core.logging import get_logger
-from src.services.backup import restore, retention, runs, swap, verify
+from src.services.backup import finish, restore, retention, runs, swap, verify
 from src.tasks.app import app
 from src.tasks.runtime.register import register_job
 
@@ -13,6 +13,7 @@ register_job('backup_run', runs.run_backup_job)
 register_job('backup_prune', retention.run_prune_job)
 register_job('backup_verify', verify.run_verify_job)
 register_job('backup_restore', restore.run_restore_job)
+register_job('backup_restore_finish', finish.run_finish_job)
 
 logger = get_logger(__name__)
 

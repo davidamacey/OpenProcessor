@@ -329,7 +329,7 @@ def test_a_target_added_after_the_dump_is_in_the_restored_database(
     request = replace(
         REQUEST,
         live=pg_env.settings.name,
-        live_targets=(restore._target_document(TARGET), restore._target_document(later)),
+        live_targets=(restore.target_document(TARGET), restore.target_document(later)),
     )
     deps = restore._LiveDeps(pg_env.settings, TARGET, tmp_path)
     deps.seed(request)
@@ -342,3 +342,85 @@ def test_a_target_added_after_the_dump_is_in_the_restored_database(
     assert {'local', 'nas'} <= names
     assert row == ('restore', 'running', {'point': str(POINT.run_id)})
     assert swap.started_at(STAMP).tzinfo is not None
+
+
+# --- undo: the job hands the kept database to the executor ----------------------------------------------------
+
+
+@dataclass
+class FinishFake:
+    done: list[str] = field(default_factory=list)
+    seed_fails: bool = False
+
+    def deps(self) -> Any:
+        from src.services.backup import finish
+
+        def seed(request: Any) -> None:
+            if self.seed_fails:
+                raise RuntimeError('the kept database refused the row')
+            self.done.append(f'seed:{request.kept.name}')
+
+        return finish.FinishDeps(
+            open_kept=lambda name: self.done.append(f'open:{name}'),
+            seed_undo=seed,
+            send_swap=lambda run_id: self.done.append(f'swap:{run_id}'),
+            drop_kept=lambda name: self.done.append(f'drop:{name}'),
+        )
+
+
+def _undo_request() -> Any:
+    from src.services.backup import finish
+
+    return finish.UndoRequest(
+        run_id=uuid.UUID('6f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f'),
+        kept=finish.Kept(name=f'{LIVE}_before_{STAMP}', target_id=uuid.uuid4()),
+        live=LIVE,
+        stamp='20261202090000',
+        live_targets=(),
+    )
+
+
+def test_an_undo_swaps_the_names_in_its_journal_and_sends_the_executor(state_file: Path) -> None:
+    from src.services.backup import finish
+
+    fake = FinishFake()
+    request = _undo_request()
+    journal = finish.undo(request, fake.deps())
+    assert journal.restore_db == request.kept.name
+    assert journal.before_db == f'{LIVE}_undone_20261202090000'
+    assert swap.is_undo(journal, LIVE)
+    assert fake.done == [
+        f'open:{request.kept.name}',
+        f'seed:{request.kept.name}',
+        f'swap:{request.run_id}',
+    ]
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.journal is not None
+    assert (held.journal.step, held.journal.restore_db, held.journal.before_db) == (
+        0,
+        journal.restore_db,
+        journal.before_db,
+    )
+
+
+def test_an_undo_refuses_while_a_restore_holds_the_install(state_file: Path) -> None:
+    from src.domain.job_failure import JobFailedError
+    from src.services.backup import finish
+
+    writer.enter('read_only', 'restore', 'another')
+    fake = FinishFake()
+    with pytest.raises(JobFailedError) as refused:
+        finish.undo(_undo_request(), fake.deps())
+    assert refused.value.code == 'restore_running'
+    assert fake.done == []
+
+
+def test_an_undo_that_cannot_seed_leaves_maintenance_and_sends_nothing(state_file: Path) -> None:
+    from src.services.backup import finish
+
+    fake = FinishFake(seed_fails=True)
+    with pytest.raises(RuntimeError):
+        finish.undo(_undo_request(), fake.deps())
+    assert not any(d.startswith('swap:') for d in fake.done)
+    assert not state_file.exists()

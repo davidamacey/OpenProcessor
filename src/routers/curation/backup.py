@@ -6,9 +6,11 @@ one set of backup targets, registered on the projects ``global_router`` under ``
 ``GET /backup/targets/{target_id}/runs`` and ``.../restore_points`` page a target's history by cursor;
 ``POST /backup/targets/{target_id}/run`` backs up now and answers the job;
 ``POST /backup/targets/{target_id}/verify`` restores a copy on a scratch server and counts it, and answers
-the job; ``POST /backup/restore`` restores the library to a restore point, as a job. A target is made, and its
-credentials set, only by the server's command line. Thin adapters over :mod:`src.services.backup.targets`,
-:mod:`src.services.backup.verify` and :mod:`src.services.backup.restore`.
+the job; ``POST /backup/restore`` restores the library to a restore point, and ``.../restore/undo`` and
+``.../restore/discard_previous`` take it back or free the library kept from before it, each as a job. A
+target is made, and its credentials set, only by the server's command line. Thin adapters over
+:mod:`src.services.backup.targets`, :mod:`src.services.backup.verify`, :mod:`src.services.backup.restore`
+and :mod:`src.services.backup.finish`.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from src.schemas.curation.backup import (
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
-from src.services.backup import restore, targets, verify
+from src.services.backup import finish, restore, targets, verify
 from src.services.curation.list_cursor import CursorError
 
 
@@ -124,3 +126,20 @@ async def start_restore(session: DbSessionDep, body: RestoreRequest) -> JobRefWi
     unknown target or point; 409 while another backup job runs. A refusal found by the job (a restore under way,
     a library still kept from the last restore, a paused backup queue) fails the job with its served sentence."""
     return await restore.start_restore(session, body.target_id, body.run_id, body.confirm)
+
+
+@global_router.post('/backup/restore/undo', response_model=JobRefWire, status_code=202, tags=[TAG])
+async def undo_restore(session: DbSessionDep) -> JobRefWire:
+    """Put the library back as it was before the last restore, as a job: the app turns read-only and the kept
+    library is switched back in; the restored one is removed. 404 when no library is kept; 409 while another
+    backup job runs. A restore under way fails the job with its served sentence."""
+    return await finish.start_finish(session, 'undo')
+
+
+@global_router.post(
+    '/backup/restore/discard_previous', response_model=JobRefWire, status_code=202, tags=[TAG]
+)
+async def discard_previous_library(session: DbSessionDep) -> JobRefWire:
+    """Free the space of the library kept from before the last restore, as a job; the restore can no longer be
+    undone. 404 when no library is kept; 409 while another backup job runs."""
+    return await finish.start_finish(session, 'discard_previous')

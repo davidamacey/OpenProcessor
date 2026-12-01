@@ -10,6 +10,7 @@ ROUTES: dict[str, str] = {
     'op.backup.prune': TaskQueues.BACKUP,
     'op.backup.verify': TaskQueues.BACKUP,
     'op.backup.restore': TaskQueues.BACKUP,
+    'op.backup.restore_finish': TaskQueues.BACKUP,
     'op.backup.swap': TaskQueues.BACKUP,
 }
 

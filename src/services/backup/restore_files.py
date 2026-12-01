@@ -52,6 +52,8 @@ FILES_TIMEOUT_S: Final = 8 * 3600.0
 LISTED_AT_MOST: Final = 1000
 """The most missing originals named in the restore's row; the count is always exact."""
 APPLICATION: Final = 'op-restore-files'
+UNDO_KIND: Final = 'restore_undo'
+"""The row kind of an undo (``BACKUP_RUN_KINDS``)."""
 _REASON = 'restore: the files the restored library names'
 
 
@@ -134,7 +136,9 @@ def _folders(promoted: Sequence[str]) -> list[Path]:
     ]
 
 
-async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient]:
+async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient] | None:
+    """The point the restore brought back and its target's client; ``None`` for an undo, whose library is the one
+    this server had before the restore (a restore writes no file away, so nothing is missing)."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         target = await targets_repo.get_by_id(session, uuid.UUID(journal.target_id))
         row = (
@@ -142,6 +146,8 @@ async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient]
             if target is None
             else await runs_repo.run_by_id(session, target.target_key, uuid.UUID(journal.run_id))
         )
+    if row is not None and row.kind == UNDO_KIND:
+        return None
     point = (row.detail or {}).get('point') if row is not None else None
     if target is None or not point:
         raise RestoreFilesError(
@@ -151,7 +157,10 @@ async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient]
 
 
 async def _restore_files(journal: RestoreJournal) -> None:
-    point, client = await _point_and_client(journal)
+    found = await _point_and_client(journal)
+    if found is None:
+        return
+    point, client = found
     settings = DatabaseSettings.from_env()
     presence = await verify.originals_presence(
         dump_restore.Server(settings, bootstrap_roles=False), settings.name

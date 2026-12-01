@@ -546,3 +546,69 @@ def test_the_executor_is_a_routed_task_with_no_job_kind_on_purpose() -> None:
     for name in NON_JOB_TASKS:
         assert name in ROUTES, name
         assert name not in KIND_BY_TASK, name
+
+
+# --- undo: the same executor with the names swapped -----------------------------------------------------------
+
+UNDO_STAMP = '20261202090000'
+UNDONE = f'{LIVE}_undone_{UNDO_STAMP}'
+
+
+def _undo_world() -> World:
+    return World(dbs={LIVE: True, BEFORE: False}, sessions={LIVE: 3, BEFORE: 0})
+
+
+def _undo_prepared() -> RestoreJournal:
+    journal = RestoreJournal(
+        run_id=RUN_ID,
+        target_id=TARGET_ID,
+        stamp=UNDO_STAMP,
+        step=0,
+        restore_db=BEFORE,
+        before_db=swap.undone_name(LIVE, UNDO_STAMP),
+        updated_at='2026-12-02T09:00:00+00:00',
+    )
+    writer.enter('read_only', 'restore', RUN_ID, journal=journal)
+    return journal
+
+
+def test_an_undo_brings_the_kept_library_back_and_drops_the_restored_one(state_file: Path) -> None:
+    w = _undo_world()
+    journal = _undo_prepared()
+    assert swap.is_undo(journal, LIVE)
+    assert swap.run(_deps(w)) == 'done'
+    assert w.dbs == {LIVE: True}
+    assert w.renames == [(LIVE, UNDONE), (BEFORE, LIVE)]
+    assert not state_file.exists()
+
+
+def test_a_restore_journal_is_not_an_undo(state_file: Path) -> None:
+    assert not swap.is_undo(_prepared(state_file), LIVE)
+
+
+@pytest.mark.parametrize('crash_at', range(1, 40, 3))
+def test_an_undo_crashed_anywhere_ends_the_same_when_run_again(
+    state_file: Path, monkeypatch: pytest.MonkeyPatch, crash_at: int
+) -> None:
+    w = _undo_world()
+    _counting(w, monkeypatch)
+    _undo_prepared()
+    w.crash_at = crash_at
+    try:
+        swap.run(_deps(w))
+    except Crash:
+        w.crash_at = None
+        if state_file.exists():
+            swap.run(_deps(w))
+    assert w.dbs == {LIVE: True}
+    assert not state_file.exists()
+
+
+def test_an_undo_taken_back_before_the_renames_keeps_the_kept_library(state_file: Path) -> None:
+    w = _undo_world()
+    w.running = 1
+    _undo_prepared()
+    assert swap.run(_deps(w)) == 'rolled_back'
+    assert w.dbs == {LIVE: True, BEFORE: False}
+    assert w.rollbacks == ['jobs_still_running']
+    assert not state_file.exists()
