@@ -683,3 +683,29 @@ def _stream_claims_without_database(
 
     monkeypatch.setattr(stream_claims.ProjectClaims, 'select', select)
     monkeypatch.setattr(stream_claims.ProjectClaims, 'arelease_all', arelease_all)
+
+
+@pytest.fixture(autouse=True)
+def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Every route test runs signed in as the install owner with every scope, so the suite that calls
+    routes without signing in keeps testing the route, not the sign-in. The app's ``authenticate`` is
+    replaced for apps made while the test runs (``create_app``) and overridden on ``src.main.app`` when
+    it was imported at collection. A test of the sign-in itself is marked ``real_auth`` and builds its
+    own app with ``create_app()``."""
+    if request.node.get_closest_marker('real_auth') is not None:
+        yield
+        return
+    import sys
+
+    from _signed_in import as_owner
+
+    from src.app import factory
+    from src.core import auth
+
+    monkeypatch.setattr(factory, 'authenticate', as_owner)
+    main = sys.modules.get('src.main')
+    if main is not None:
+        main.app.dependency_overrides[auth.authenticate] = as_owner
+    yield
+    if main is not None:
+        main.app.dependency_overrides.pop(auth.authenticate, None)
