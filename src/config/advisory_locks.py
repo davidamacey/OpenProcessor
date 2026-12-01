@@ -75,6 +75,9 @@ LIBRARY_ZIP_EXPIRE = 93
 # their 400 days (chapter 13); one tick at a time on the whole deployment.
 # 94 is chapter 12's LIBRARY_PRINT_SWEEP on its own line; the classes stay unique when the chapter lines join.
 ACCOUNTS_PRUNE = 95
+# pg_try_advisory_xact_lock(96, 0): the daily tick that carries out the deletion of people whose seven days have
+# ended (chapter 13); one tick at a time on the whole deployment.
+ACCOUNT_DELETE = 96
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90

@@ -11,6 +11,9 @@ on the primary key of ``project_members``.
 A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
+
+A5, A10, A12, A15 (lane L-ADM): a person's live sessions, the administrator's list of people and the audit log, each
+keyset-paged and read from the index named for it with no sort step.
 """
 
 from __future__ import annotations
@@ -105,7 +108,9 @@ def _users(conn: Any, _project: uuid.UUID, base: int) -> None:
     if base:
         return
     conn.execute(
-        "INSERT INTO users (email, role, state) SELECT 'seed' || n || '@example.test', 'user', 'active' "
+        "INSERT INTO users (email, role, state, delete_after) SELECT 'seed' || n || '@example.test', 'user', "
+        "CASE WHEN n % 500 = 0 THEN 'deleting' ELSE 'active' END, "
+        "CASE WHEN n % 500 = 0 THEN now() + (n % 20 - 10) * interval '1 day' END "
         'FROM generate_series(1, %s) AS n',
         (USERS,),
     )
@@ -148,6 +153,24 @@ def _flows(conn: Any, _project: uuid.UUID, base: int) -> None:
         "now() + (CASE WHEN n %% 100 = 0 THEN interval '-2 days' ELSE interval '2 days' END), "
         'CASE WHEN n %% 20 = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
         (FLOWS,),
+    )
+
+
+AUDIT = 300_000
+
+
+@seeded('audit_events')
+def _audit(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """A log of many people over time: eight kinds, a thousand subjects, one row a minute."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO audit_events (at, kind, outcome, subject_user_key, actor_user_key) '
+        "SELECT now() - n * interval '1 minute', "
+        "(ARRAY['sign_in','sign_in_failed','sign_out','reauth','user_changed','password_changed',"
+        "'session_revoked','rate_limited'])[1 + n % 8], 'ok', 1000000 + (n % 1000), 1000000 + (n % 7) "
+        'FROM generate_series(1, %s) AS n',
+        (AUDIT,),
     )
 
 
@@ -232,3 +255,70 @@ def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner)
         {},
     )
     assert 'ix_auth_flows_expires' in flows, flows
+
+
+def test_a5_a_persons_live_sessions_page_by_the_seen_index_without_a_sort(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT s.session_key, s.id, s.auth_method, s.created_at, s.last_seen_at, s.expires_at, '
+        'host(s.ip), s.user_agent FROM user_sessions s WHERE s.user_key = %(u)s '
+        'AND s.revoked_at IS NULL AND s.expires_at > now() AND s.idle_expires_at > now() '
+        'AND (s.last_seen_at, s.session_key) < (now(), 9223372036854775807) '
+        'ORDER BY s.last_seen_at DESC, s.session_key DESC LIMIT 51',
+        {'u': 1000001},
+    )
+    assert 'ix_user_sessions_user_seen' in found, found
+    assert 'Sort' not in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without_a_state(
+    planner,
+) -> None:
+    conn, _ = planner
+    for where in ("u.state <> 'deleted'", "u.state = 'disabled'"):
+        found = _plan(
+            conn,
+            'SELECT u.user_key, u.id, u.email, u.display_name, u.role, u.is_owner, u.state, '
+            'u.quota_bytes, u.created_at, u.last_sign_in_at, u.disabled_at, u.delete_after '
+            f'FROM users u WHERE {where} '
+            'AND (u.created_at, u.user_key) < (now(), 9223372036854775807) '
+            'ORDER BY u.created_at DESC, u.user_key DESC LIMIT 51',
+            {},
+        )
+        assert 'ix_users_created' in found, found
+        assert 'Sort' not in found, found
+
+
+def test_a12_the_audit_log_reads_the_index_of_its_filter_without_a_sort(planner) -> None:
+    conn, _ = planner
+    base = (
+        'SELECT e.event_key, e.id, e.at, e.kind, e.outcome, a.display_name, s.display_name '
+        'FROM audit_events e LEFT JOIN users a ON a.user_key = e.actor_user_key '
+        'LEFT JOIN users s ON s.user_key = e.subject_user_key WHERE {where} '
+        'AND (e.at, e.event_key) < (now(), 9223372036854775807) '
+        'ORDER BY e.at DESC, e.event_key DESC LIMIT 51'
+    )
+    for where, index in (
+        ('e.subject_user_key = 1000001', 'ix_audit_events_subject'),
+        ("e.kind = 'sign_in_failed'", 'ix_audit_events_kind'),
+        ("e.at >= now() - interval '30 days'", 'ix_audit_events_at'),
+    ):
+        found = _plan(conn, base.format(where=where), {})
+        assert index in found, found
+        assert 'Sort' not in found, found
+        assert 'Seq Scan on audit_events' not in found, found
+
+
+def test_a15_people_due_for_deletion_are_found_by_the_partial_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "SELECT u.user_key, u.id FROM users u WHERE u.state = 'deleting' AND u.delete_after <= now() "
+        'ORDER BY u.delete_after LIMIT 50',
+        {},
+    )
+    assert 'ix_users_delete_after' in found, found
+    assert 'Sort' not in found, found
+    assert 'Seq Scan' not in found, found

@@ -8,6 +8,7 @@ slow one is killed rather than overlapping the next.
 from __future__ import annotations
 
 from src.services.periodic import (
+    accounts as accounts_delete,
     accounts_prune,
     cluster_refresh,
     db_backup,
@@ -254,6 +255,12 @@ def library_health_tick() -> None:
 def library_automation_tick() -> None:
     """Start the rule run in every library that has an enabled rule."""
     run_periodic('library_automation', library_automation.tick())
+
+
+@app.task(name='op.periodic.accounts_delete', **_TICK)
+def accounts_delete_tick() -> None:
+    """Carry out the deletion of people whose grace has ended: their libraries, then the tombstone."""
+    run_periodic('accounts_delete', accounts_delete.tick())
 
 
 @app.task(name='op.periodic.accounts_prune', **_TICK)

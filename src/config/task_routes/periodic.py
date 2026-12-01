@@ -43,4 +43,5 @@ ROUTES: dict[str, str] = {
     'op.periodic.project_size_reconcile': TaskQueues.PERIODIC,
     'op.periodic.region_text_vote': TaskQueues.PERIODIC,
     'op.periodic.accounts_prune': TaskQueues.PERIODIC,
+    'op.periodic.accounts_delete': TaskQueues.PERIODIC,
 }

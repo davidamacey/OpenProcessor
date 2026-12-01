@@ -199,3 +199,17 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'owner_setup': 'Owner account set up',
     'rate_limited': 'Too many attempts',
 }
+
+DEVICE_UNKNOWN: Final[str] = 'Unknown browser'
+DEVICE_FORMAT: Final[str] = '{browser} on {system}'
+"""The served label of a session's browser: "Firefox on Linux"; the browser alone when the system is unknown."""
+
+AUDIT_BY: Final[str] = '{what} by {who}.'
+AUDIT_ABOUT: Final[str] = '{what}: {who}.'
+AUDIT_ABOUT_BY: Final[str] = '{what}: {who}, by {actor}.'
+AUDIT_PLAIN: Final[str] = '{what}.'
+"""How the log's one-line summary reads: what happened, about whom (an administrator's view only), by whom."""
+
+SESSION_NOT_FOUND: Final[str] = 'That session has already ended, or it is not yours.'
+
+PERSON_NOT_FOUND: Final[str] = 'There is no such person.'

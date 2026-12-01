@@ -34,6 +34,7 @@ RESOURCE_REACHABILITY_INTERVAL_S = 30
 SUM_COMPACT_INTERVAL_S = 5
 SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
 ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
+ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
@@ -157,6 +158,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
     )
     schedule['accounts_prune'] = _every('op.periodic.accounts_prune', ACCOUNTS_PRUNE_INTERVAL_S)
+    schedule['accounts_delete'] = _every('op.periodic.accounts_delete', ACCOUNTS_DELETE_INTERVAL_S)
     return schedule
 
 

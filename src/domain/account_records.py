@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
@@ -81,3 +81,57 @@ class SetupLink:
     flow_id: uuid.UUID
     expires_at: dt.datetime
     user: UserRecord
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRow:
+    """One session of a person as the list shows it (statement A5)."""
+
+    session_key: int
+    id: uuid.UUID
+    auth_method: str
+    created_at: dt.datetime
+    last_seen_at: dt.datetime
+    expires_at: dt.datetime
+    ip: str | None
+    user_agent: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuditRow:
+    """One audit event with the person it was about and the one who did it, names read now (statement A12)."""
+
+    event_key: int
+    id: uuid.UUID
+    at: dt.datetime
+    kind: str
+    outcome: str
+    actor_user_id: uuid.UUID | None
+    actor_name: str | None
+    subject_user_id: uuid.UUID | None
+    subject_name: str | None
+    project_id: uuid.UUID | None
+    ip: str | None
+    user_agent: str
+    detail: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class PersonRow:
+    """A person as an administrator's list shows them (statement A10); no credential is in it."""
+
+    user_key: int
+    id: uuid.UUID
+    email: str | None
+    display_name: str
+    role: str
+    is_owner: bool
+    state: str
+    has_password: bool
+    require_passkey: bool
+    oidc_linked: bool
+    quota_bytes: int | None
+    created_at: dt.datetime
+    last_sign_in_at: dt.datetime | None
+    disabled_at: dt.datetime | None
+    delete_after: dt.datetime | None

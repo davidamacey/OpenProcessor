@@ -13,10 +13,17 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
-from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
-from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
+from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
+from src.domain.account_records import (
+    KeyRecord,
+    PersonRow,
+    SessionRecord,
+    SessionRow,
+    SetupLink,
+    UserRecord,
+)
 
 
 if TYPE_CHECKING:
@@ -110,6 +117,14 @@ async def activate(session: AsyncSession, user_key: int, now: dt.datetime) -> bo
         .values(state='active', updated_at=now)
     )
     return _changed(result) == 1
+
+
+async def oidc_linked(session: AsyncSession, user_key: int) -> bool:
+    """Whether the person signs in through a provider account."""
+    result = await session.execute(
+        select(User.oidc_subject.is_not(None)).where(User.user_key == user_key)
+    )
+    return bool(result.scalar_one_or_none())
 
 
 async def set_profile(
@@ -252,6 +267,68 @@ async def revoke_user_sessions(
     return _changed(result)
 
 
+async def sessions_page(
+    session: AsyncSession,
+    user_key: int,
+    *,
+    now: dt.datetime,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[SessionRow]:
+    """A person's live sessions, most recently seen first (A5, ``ix_user_sessions_user_seen``: user, last seen
+    desc, key desc, live). ``after`` is the (last seen, key) of the last row of the page before; one row past
+    ``limit`` is read so the caller knows whether a next page exists."""
+    stmt = (
+        select(
+            UserSession.session_key,
+            UserSession.id,
+            UserSession.auth_method,
+            UserSession.created_at,
+            UserSession.last_seen_at,
+            UserSession.expires_at,
+            func.host(UserSession.ip).label('ip'),
+            UserSession.user_agent,
+        )
+        .where(
+            UserSession.user_key == user_key,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+            UserSession.idle_expires_at > now,
+        )
+        .order_by(UserSession.last_seen_at.desc(), UserSession.session_key.desc())
+        .limit(limit + 1)
+    )
+    if after is not None:
+        stmt = stmt.where(
+            tuple_(UserSession.last_seen_at, UserSession.session_key) < tuple_(*after)
+        )
+    return [SessionRow(**row._mapping) for row in (await session.execute(stmt)).all()]
+
+
+async def live_session_key(
+    session: AsyncSession, user_key: int, public_id: uuid.UUID
+) -> int | None:
+    """The key of a person's own live session by its public id (``user_sessions.id`` unique); ``None`` when it is
+    another person's, unknown or already ended."""
+    result = await session.execute(
+        select(UserSession.session_key).where(
+            UserSession.id == public_id,
+            UserSession.user_key == user_key,
+            UserSession.revoked_at.is_(None),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def end_elevation(session: AsyncSession, session_key: int) -> None:
+    """Close the locked folder on a session (a password change ends it)."""
+    await session.execute(
+        update(UserSession)
+        .where(UserSession.session_key == session_key)
+        .values(elevated_at=None, elevated_until=None)
+    )
+
+
 # --- API keys ------------------------------------------------------------------------------
 
 
@@ -369,6 +446,254 @@ async def redeem_setup_flow(
         .returning(AuthFlow.user_key)
     )
     return result.scalar_one_or_none()
+
+
+# --- the admin's acts on a person ------------------------------------------------------------
+
+
+async def insert_user(
+    session: AsyncSession,
+    *,
+    email: str,
+    display_name: str,
+    role: str,
+    state: str,
+    quota_bytes: int | None,
+    require_passkey: bool,
+    oidc_issuer: str | None,
+    oidc_subject: str | None,
+    created_by_user_key: int | None,
+    now: dt.datetime,
+) -> UserRecord:
+    """Add a person. An email already taken (``uq_users_email``, any case) raises ``IntegrityError``."""
+    result = await session.execute(
+        insert(User)
+        .values(
+            email=email,
+            display_name=display_name,
+            role=role,
+            state=state,
+            quota_bytes=quota_bytes,
+            require_passkey=require_passkey,
+            oidc_issuer=oidc_issuer,
+            oidc_subject=oidc_subject,
+            created_by_user_key=created_by_user_key,
+            created_at=now,
+            updated_at=now,
+        )
+        .returning(*_USER_COLUMNS)
+    )
+    return UserRecord(**result.one()._mapping)
+
+
+async def set_role(session: AsyncSession, user_key: int, role: str, now: dt.datetime) -> None:
+    await session.execute(
+        update(User).where(User.user_key == user_key).values(role=role, updated_at=now)
+    )
+
+
+async def set_quota(
+    session: AsyncSession, user_key: int, quota_bytes: int | None, now: dt.datetime
+) -> None:
+    """``None`` removes the limit."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(quota_bytes=quota_bytes, updated_at=now)
+    )
+
+
+async def set_user_state(
+    session: AsyncSession,
+    user_key: int,
+    state: str,
+    now: dt.datetime,
+    disabled_at: dt.datetime | None,
+) -> None:
+    """One ``UPDATE`` of ``users.state`` (later chapters hang triggers on it) with the time it was disabled."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state=state, disabled_at=disabled_at, updated_at=now)
+    )
+
+
+async def has_sign_in_method(session: AsyncSession, user_key: int) -> bool:
+    """Whether a person ever set up a way to sign in: a password, a passkey or a linked provider account."""
+    has_passkey = select(Passkey.passkey_key).where(Passkey.user_key == user_key).exists()
+    result = await session.execute(
+        select(
+            User.password_hash.is_not(None) | User.oidc_subject.is_not(None) | has_passkey
+        ).where(User.user_key == user_key)
+    )
+    return bool(result.scalar_one_or_none())
+
+
+async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetime) -> int:
+    """End every live key of a person (their own keys; job keys of their jobs end with the job)."""
+    result = await session.execute(
+        update(ApiKey)
+        .where(ApiKey.user_key == user_key, ApiKey.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    return _changed(result)
+
+
+# --- the administrator's list of people ------------------------------------------------------
+
+_PERSON_COLUMNS = (
+    User.user_key,
+    User.id,
+    User.email,
+    User.display_name,
+    User.role,
+    User.is_owner,
+    User.state,
+    User.password_hash.is_not(None).label('has_password'),
+    User.require_passkey,
+    User.oidc_subject.is_not(None).label('oidc_linked'),
+    User.quota_bytes,
+    User.created_at,
+    User.last_sign_in_at,
+    User.disabled_at,
+    User.delete_after,
+)
+
+
+async def people_page(
+    session: AsyncSession,
+    *,
+    state: str | None,
+    q: str | None,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[PersonRow]:
+    """People, newest first (A10, ``ix_users_created``); a tombstone shows only when asked for with
+    ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
+    stmt = (
+        select(*_PERSON_COLUMNS)
+        .order_by(User.created_at.desc(), User.user_key.desc())
+        .limit(limit + 1)
+    )
+    stmt = (
+        stmt.where(User.state == state)
+        if state is not None
+        else stmt.where(User.state != 'deleted')
+    )
+    if q:
+        stmt = stmt.where(
+            User.display_name.icontains(q, autoescape=True)
+            | User.email.icontains(q, autoescape=True)
+        )
+    if after is not None:
+        stmt = stmt.where(tuple_(User.created_at, User.user_key) < tuple_(*after))
+    return [PersonRow(**row._mapping) for row in (await session.execute(stmt)).all()]
+
+
+async def person_by_id(session: AsyncSession, public_id: uuid.UUID) -> PersonRow | None:
+    """One person by their public id (``users.id`` unique)."""
+    row = (
+        await session.execute(select(*_PERSON_COLUMNS).where(User.id == public_id))
+    ).one_or_none()
+    return None if row is None else PersonRow(**row._mapping)
+
+
+async def passkey_counts(session: AsyncSession, user_keys: list[int]) -> dict[int, int]:
+    """Passkeys per person for a page of people (A8, ``ix_passkeys_user``)."""
+    result = await session.execute(
+        select(Passkey.user_key, func.count())
+        .where(Passkey.user_key.in_(user_keys))
+        .group_by(Passkey.user_key)
+    )
+    return {int(key): int(count) for key, count in result.all()}
+
+
+async def set_display_name(
+    session: AsyncSession, user_key: int, display_name: str, now: dt.datetime
+) -> None:
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(display_name=display_name, updated_at=now)
+    )
+
+
+async def set_require_passkey(
+    session: AsyncSession, user_key: int, required: bool, now: dt.datetime
+) -> None:
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(require_passkey=required, updated_at=now)
+    )
+
+
+# --- deleting a person ------------------------------------------------------------------------
+
+
+async def schedule_deletion(
+    session: AsyncSession, user_key: int, now: dt.datetime, delete_after: dt.datetime
+) -> None:
+    """One ``UPDATE``: state ``deleting`` and the day it is carried out."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state='deleting', delete_after=delete_after, updated_at=now)
+    )
+
+
+async def cancel_deletion(
+    session: AsyncSession, user_key: int, state: str, now: dt.datetime
+) -> None:
+    """One ``UPDATE`` back to ``state`` with no delete day."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state=state, delete_after=None, updated_at=now)
+    )
+
+
+async def people_due_for_deletion(
+    session: AsyncSession, now: dt.datetime, limit: int
+) -> list[tuple[int, uuid.UUID]]:
+    """``(user_key, id)`` of people whose grace has ended, longest overdue first (A15, ``ix_users_delete_after``)."""
+    result = await session.execute(
+        select(User.user_key, User.id)
+        .where(User.state == 'deleting', User.delete_after <= now)
+        .order_by(User.delete_after)
+        .limit(limit)
+    )
+    return [(int(key), public_id) for key, public_id in result.all()]
+
+
+async def tombstone_user(session: AsyncSession, user_key: int, now: dt.datetime) -> bool:
+    """The one ``UPDATE`` that makes a person a tombstone: state ``deleted`` and email, name, hashes and
+    provider subject cleared together (the table's check holds them to it). The row stays so every claim,
+    job and audit row that names the person stays valid. Whether a row changed."""
+    result = await session.execute(
+        update(User)
+        .where(User.user_key == user_key, User.state == 'deleting')
+        .values(
+            state='deleted',
+            deleted_at=now,
+            updated_at=now,
+            email=None,
+            display_name='',
+            password_hash=None,
+            pin_hash=None,
+            oidc_issuer=None,
+            oidc_subject=None,
+            require_passkey=False,
+        )
+    )
+    return _changed(result) == 1
+
+
+async def delete_sign_in_leftovers(session: AsyncSession, user_key: int) -> None:
+    """Remove a tombstoned person's passkeys, sign-in flows and source folder grants."""
+    await session.execute(delete(Passkey).where(Passkey.user_key == user_key))
+    await session.execute(delete(AuthFlow).where(AuthFlow.user_key == user_key))
+    await session.execute(delete(UserSourceRoot).where(UserSourceRoot.user_key == user_key))
 
 
 # --- pruning -------------------------------------------------------------------------------
