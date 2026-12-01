@@ -146,3 +146,16 @@ def test_the_seed_scripts_take_a_project_defaulting_to_the_environment(
     run = ['--job-id', str(uuid.uuid4()), '--class', 'a=1']
     assert results.build_parser().parse_args(run).project == 'from-env'
     assert results.build_parser().parse_args([*run, '--project', 'p']).project == 'p'
+
+
+def test_the_run_results_seeder_runs_in_the_ml_container_not_the_api_container() -> None:
+    argv = seed.run_results_argv('shots-ml', 'coco-import', 'job-1', ['--class=car=3'])
+    assert argv[:4] == ['docker', 'exec', 'shots-ml', 'python']
+    assert argv[4:] == [
+        'scripts/curation/seed_docs_run_results.py',
+        '--project',
+        'coco-import',
+        '--job-id',
+        'job-1',
+        '--class=car=3',
+    ]
