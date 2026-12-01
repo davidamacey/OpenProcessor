@@ -238,6 +238,3 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
-_.TranslateOps  # src/services/labeling/vlm_labeler_translate.py: the query translation mixin: first caller lane L-ML step 7 (chapter 10); entry removed by that lane
-_.translate_to_english  # src/services/labeling/vlm_labeler_translate.py: the query translation call: first caller lane L-ML step 7 (chapter 10); entry removed by that lane
-_.understand_in  # src/services/library/understand.py: the parser for a sentence whose language is known: first caller lane L-ML step 7 (chapter 10); entry removed by that lane
