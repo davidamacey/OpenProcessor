@@ -1,0 +1,376 @@
+"""Rows about who may call what: bootstrap, anonymous, isolation, csrf (lane EK13)."""
+
+from __future__ import annotations
+
+import re
+import subprocess  # nosec B404  fixed argv lists, no shell
+import sys
+import threading
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from scripts.bench import (
+    _accounts_contract as contract,
+    _accounts_judge as judge,
+    _accounts_wire as wire,
+)
+from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with, new_password
+from scripts.bench._accounts_judge import verdict
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from scripts.bench._accounts_ctx import Ctx
+    from scripts.bench._accounts_http import Client
+
+_SETUP_TOKEN = re.compile(r'/setup/([A-Za-z0-9_-]+)')
+FOREIGN_ORIGIN = 'https://evil.example'
+LAN_PREFLIGHT_ORIGIN = 'http://192.168.1.50:5184'
+
+
+def find_setup_token(text: str) -> str | None:
+    """The token of the first setup link in ``text`` (a printed line or a JSON answer), or ``None``."""
+    found = _SETUP_TOKEN.search(text)
+    return found.group(1) if found else None
+
+
+def mask(text: str) -> str:
+    """``text`` with every setup token replaced: a token is a secret and never reaches a log or a report."""
+    return _SETUP_TOKEN.sub('/setup/<token>', text)
+
+
+def _observation(method: str, path: str, reply: Any) -> dict[str, Any]:
+    return {'method': method, 'path': path, 'status': reply.status, 'error': reply.error}
+
+
+def collect_anonymous(
+    client: Client, ops: Sequence[contract.Op], values: Mapping[str, str]
+) -> tuple[list[dict[str, Any]], int]:
+    """Every operation, no cookie and no key, with real path values; the count of values that were made up."""
+    rows: list[dict[str, Any]] = []
+    made_up = 0
+    for method, template in ops:
+        path, placeholders = contract.fill_path(template, values, lambda: str(uuid.uuid4()))
+        made_up += len(placeholders)
+        body: dict[str, Any] | None = {} if method in contract.UNSAFE else None
+        reply = client.send(method, path, json=body)
+        rows.append(_observation(method, template, reply))
+    return rows, made_up
+
+
+def csrf_case(
+    client: Client,
+    *,
+    name: str,
+    expect: str,
+    method: str,
+    path: str,
+    headers: Mapping[str, str] | None = None,
+    counter: Callable[[], Any],
+    body: Any = None,
+    origin: Any = None,
+    send_kwargs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One request with a state counter read before and after; ``changed`` is the counter moving."""
+    before = counter()
+    kwargs: dict[str, Any] = dict(send_kwargs or {})
+    if origin is not None:
+        kwargs['origin'] = origin
+    reply = client.send(method, path, json=body, headers=headers, **kwargs)
+    after = counter()
+    return {
+        'name': name,
+        'expect': expect,
+        'status': reply.status,
+        'error': reply.error,
+        'set_cookie': any(c.startswith(wire.COOKIE) for c in reply.set_cookies),
+        'acao': reply.headers.get('access-control-allow-origin'),
+        'changed': before != after,
+    }
+
+
+# --- the live rows -------------------------------------------------------------------------------------------
+
+JSON_UPLOAD = (
+    b'\xff\xd8\xff\xd9'  # the smallest JPEG marker pair: refused before a byte of it is read
+)
+STREAM_SECONDS = 6.0
+UPLOAD_BATCH = 50
+SEARCH_QUERIES = ('car', 'person', 'a dog on the beach', 'plate')
+
+
+def _first_key(text: str) -> str:
+    found = KEY_PATTERN.search(text)
+    if not found:
+        raise RuntimeError('the answer to key creation holds no key')
+    return found.group(0)
+
+
+def reauth(client: Client, person: Person) -> None:
+    reply = client.send('POST', wire.REAUTH, json={'password': person.password})
+    if reply.status not in (200, 204):
+        raise RuntimeError(f'step-up of {person.name} answered {reply.status} {reply.error}')
+
+
+def _redeem(ctx: Ctx, token: str, person: Person) -> Client:
+    client = ctx.new_client()
+    path = wire.SETUP_PASSWORD.format(token=token)
+    reply = client.send('POST', path, json={'password': person.password})
+    if reply.status != 200:
+        raise RuntimeError(f'the setup link of {person.name} answered {reply.status} {reply.error}')
+    return client
+
+
+def _create_person(ctx: Ctx, admin: Client, person: Person, quota: int | None = None) -> None:
+    body = {
+        'email': person.email,
+        'display_name': person.name,
+        'role': 'user',
+        'quota_bytes': quota,
+    }
+    reply = admin.send('POST', wire.ADMIN_USERS, json=body)
+    token = find_setup_token(reply.text)
+    if reply.status not in (200, 201) or token is None:
+        raise RuntimeError(f'creating {person.name} answered {reply.status} {reply.error}')
+    ctx._sessions[person.name] = _redeem(ctx, token, person)
+    session = ctx._sessions[person.name].send('GET', wire.SESSION)
+    person.user_id = str((session.json() or {}).get('user', {}).get('id', ''))
+
+
+def make_key(ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **extra: Any) -> str:
+    """A key for person ``name`` (one step-up, then the create route); the secret is read from the answer."""
+    client = ctx.session(name)
+    reauth(client, ctx.people[name])
+    reply = client.send(
+        'POST', wire.ACCOUNT_KEYS, json={'name': f'kit {name}', 'scopes': list(scopes), **extra}
+    )
+    if reply.status not in (200, 201):
+        raise RuntimeError(f'key creation of {name} answered {reply.status} {reply.error}')
+    return _first_key(reply.text)
+
+
+def add_person(ctx: Ctx, name: str, quota: int | None = None) -> Person:
+    """A disposable person made through the admin route (the owner steps up first)."""
+    owner = ctx.session('a')
+    reauth(owner, ctx.people['a'])
+    person = Person(name, f'{name}@example.test', new_password())
+    ctx.people[name] = person
+    _create_person(ctx, owner, person, quota)
+    ctx.save()
+    return person
+
+
+def _setup_token(ctx: Ctx) -> str:
+    text = ctx.options.setup_link
+    if not text:
+        text = ctx.stack.cli('user', 'setup-link').stdout
+    token = find_setup_token(text)
+    if token is None:
+        raise RuntimeError(
+            'no setup link: pass --setup-link or let ./openprocessor user setup-link print one'
+        )
+    return token
+
+
+def _library_tool(ctx: Ctx, key: str, *args: str) -> None:
+    """``scripts/validation/ch4_load_library.py`` with the person's key in ``OP_API_KEY`` (never in the argv)."""
+    script = Path(__file__).resolve().parents[1] / 'validation' / 'ch4_load_library.py'
+    env = environment_with(OP_API_KEY=key)
+    if isinstance(ctx.options.verify, str):
+        env['SSL_CERT_FILE'] = ctx.options.verify
+    done = subprocess.run(  # nosec B603  fixed argv
+        [sys.executable, str(script), '--api', ctx.options.app_url, *args],
+        env=env, capture_output=True, text=True, timeout=7200, check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        raise RuntimeError(f'{args[0]} {args[-1]} exited {done.returncode}: {done.stdout[-300:]}')
+
+
+def upload_folder(
+    client: Client, project: str, folder: Path, key: str, limit: int | None = None
+) -> int:
+    """The images of ``folder`` through the front's upload route, 50 at a time; the count sent."""
+    files = sorted(p for p in folder.iterdir() if p.suffix.lower() in ('.jpg', '.jpeg', '.png'))
+    files = files[:limit] if limit else files
+    path = wire.UPLOAD.format(project=project)
+    for i in range(0, len(files), UPLOAD_BATCH):
+        batch = [
+            ('images', (p.name, p.read_bytes(), 'image/jpeg')) for p in files[i : i + UPLOAD_BATCH]
+        ]
+        reply = client.send('POST', path, files=batch, key=key, timeout=600)
+        if reply.status != 200:
+            raise RuntimeError(f'upload answered {reply.status} {reply.error}')
+    return len(files)
+
+
+def row_bootstrap(ctx: Ctx) -> dict[str, Any]:
+    """The owner sets up from the link, adds B and a disposable person, and loads the public libraries."""
+    token = _setup_token(ctx)
+    a = Person('a', 'a@example.test', new_password())
+    ctx.people['a'] = a
+    ctx._sessions['a'] = _redeem(ctx, token, a)
+    owner = ctx.session('a')
+    me = owner.send('GET', wire.SESSION).json() or {}
+    a.user_id = str(me.get('user', {}).get('id', ''))
+    add_person(ctx, 'b')
+    ctx.people['a'].key = make_key(ctx, 'a')
+    ctx.people['b'].key = make_key(ctx, 'b')
+    loaded: list[str] = []
+    for slug, folder in ctx.options.a_libraries:
+        _library_tool(
+            ctx,
+            ctx.people['a'].key,
+            'run',
+            '--project',
+            slug,
+            '--folder',
+            str(folder),
+            '--create',
+            'library',
+        )
+        loaded.append(slug)
+    if ctx.options.a_libraries:
+        ctx.slugs['a_lib'] = ctx.options.a_libraries[0][0]
+    sent = 0
+    if ctx.options.b_upload_folder:
+        ctx.slugs['b_lib'] = 'b-coco-val'
+        _library_tool(ctx, ctx.people['b'].key, 'create', '--kind', 'library', ctx.slugs['b_lib'])
+        sent = upload_folder(
+            ctx.session('b'), ctx.slugs['b_lib'], ctx.options.b_upload_folder, ctx.people['b'].key
+        )
+    ctx.save()
+    ok = bool(a.user_id and ctx.people['b'].user_id and loaded)
+    measured = {'a_libraries': loaded, 'b_photos_uploaded': sent, 'people': sorted(ctx.people)}
+    bar = "owner set up from the link; B made by the admin route; A's kit libraries and B's upload loaded"
+    return verdict(bar, measured, ok)
+
+
+def harvest(ctx: Ctx) -> tuple[dict[str, str], list[str]]:
+    """A's real path values (project slugs, a job id) and every id of A worth searching for in B's answers."""
+    a = ctx.session('a')
+    values = {'project': ctx.slugs['a_lib']}
+    ids = [ctx.slugs['a_lib']]
+    page = a.send('GET', wire.TIMELINE.format(project=ctx.slugs['a_lib']), params={'limit': 200})
+    ids += [str(i['id']) for i in (page.json() or {}).get('items', []) if 'id' in i]
+    jobs = a.send('GET', f'{wire.PROJECTS}/{ctx.slugs["a_lib"]}/jobs', params={'limit': 1})
+    items = (jobs.json() or {}).get('items', [])
+    if items:
+        values['job_id'] = str(items[0]['id'])
+        ids.append(values['job_id'])
+    return values, ids
+
+
+def row_anonymous(ctx: Ctx) -> dict[str, Any]:
+    """Every operation of the served contract with no credential, and the probes."""
+    values, _ = harvest(ctx)
+    rows, made_up = collect_anonymous(ctx.new_client().anonymous(), ctx.ops, values)
+    out = judge.judge_anonymous(rows, made_up)
+    probe = ctx.new_client().anonymous()
+    answers = {p: probe.send('GET', p).status for p in (*wire.PROBES, wire.METRICS)}
+    probes = judge.judge_probes(answers)
+    out['measured']['probes'] = probes['measured']
+    out['verdict'] = 'pass' if out['verdict'] == probes['verdict'] == 'pass' else 'fail'
+    return out
+
+
+def _b_searches(ctx: Ctx, b: Client) -> str:
+    """The answers of B's searches of every kind inside B's own library (none may name an id of A)."""
+    slug = ctx.slugs['b_lib']
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for q in SEARCH_QUERIES:
+        calls += [
+            (f'{wire.LIBRARY}/search', {'q': q}),
+            (f'{wire.LIBRARY}/search/understand', {'q': q}),
+        ]
+        calls.append((f'{wire.PROJECTS}/{{project}}/search/text', {'q': q}))
+    own = b.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 1}).json() or {}
+    for item in own.get('items', [])[:1]:
+        calls.append((f'{wire.LIBRARY}/search', {'example_image_id': item['id']}))
+        calls.append((f'{wire.PROJECTS}/{{project}}/search/similar', {'image_id': item['id']}))
+    return '\n'.join(b.send('GET', t.format(project=slug), params=p).text for t, p in calls)
+
+
+def _event_text(ctx: Ctx, b: Client) -> str:
+    """B's global event stream for a few seconds while A does something that publishes an event."""
+    box: list[str] = []
+    reader = threading.Thread(target=lambda: box.append(b.stream_text(wire.EVENTS, STREAM_SECONDS)))
+    reader.start()
+    a = ctx.session('a')
+    a.send('PATCH', f'{wire.PROJECTS}/{ctx.slugs["a_lib"]}', json={})
+    reader.join(STREAM_SECONDS + 15)
+    return ''.join(box)
+
+
+def row_isolation(ctx: Ctx) -> dict[str, Any]:
+    """B calls every operation with A's real ids; B's searches and event stream hold none of A's ids."""
+    values, a_ids = harvest(ctx)
+    b = ctx.session('b')
+    rows: list[dict[str, Any]] = []
+    for method, template in ctx.ops:
+        if judge.isolation_expectation(template) == 'skip':
+            continue
+        path, _ = contract.fill_path(template, values, lambda: str(uuid.uuid4()))
+        body: dict[str, Any] | None = {} if method in contract.UNSAFE else None
+        rows.append(_observation(method, template, b.send(method, path, json=body)))
+    listed = b.send('GET', wire.PROJECTS).text
+    leaks = judge.find_leaks('\n'.join([listed, _b_searches(ctx, b), _event_text(ctx, b)]), a_ids)
+    return judge.judge_isolation(rows, leaks)
+
+
+def _counter(ctx: Ctx, client: Client) -> Callable[[], Any]:
+    """What an accepted request would change: A's projects, sessions and keys, and the library's photo count."""
+
+    def read() -> Any:
+        parts = [
+            client.send('GET', p).text
+            for p in (wire.PROJECTS, wire.ACCOUNT_SESSIONS, wire.ACCOUNT_KEYS)
+        ]
+        parts.append(client.send('GET', wire.PROJECT_STATS.format(project=ctx.slugs['a_lib'])).text)
+        return parts
+
+    return read
+
+
+def row_csrf(ctx: Ctx) -> dict[str, Any]:
+    """Cross-site, null and other-port origins refused on 20 sampled routes and the upload; app origin, keys and CORS."""
+    a = ctx.session('a')
+    count = _counter(ctx, a)
+    cases: list[dict[str, Any]] = []
+    sampled = contract.sample_unsafe(ctx.ops, 20)
+    key = ctx.people['a'].key
+    cross: list[tuple[str, dict[str, str], Any]] = [
+        ('foreign origin', {}, FOREIGN_ORIGIN),
+        ('origin null', {}, 'null'),
+        ('other localhost port', {}, 'http://localhost:9999'),
+        ('cross-site fetch metadata', {'Sec-Fetch-Site': 'cross-site'}, None),
+    ]
+    for method, template in sampled:
+        path = (
+            template.format_map({'project': ctx.slugs['a_lib']})
+            if '{project}' in template
+            else template
+        )
+        path = re.sub(r'\{[^}]+\}', str(uuid.uuid4()), path)
+        name, headers, origin = cross[len(cases) % len(cross)]
+        cases.append(csrf_case(a, name=f'{name}: {method} {template}', expect='refused', method=method,
+                               path=path, headers=headers, origin=origin, counter=count, body={}))  # fmt: skip
+    upload = wire.UPLOAD.format(project=ctx.slugs['a_lib'])
+    cases.append(csrf_case(a, name='foreign origin: front upload', expect='refused', method='POST', path=upload,
+                           origin=FOREIGN_ORIGIN, counter=count,
+                           send_kwargs={'files': [('images', ('x.jpg', JSON_UPLOAD, 'image/jpeg'))]}))  # fmt: skip
+    login = {'email': ctx.people['a'].email, 'password': ctx.people['a'].password}
+    cases.append(csrf_case(ctx.new_client(), name='login csrf', expect='refused', method='POST', path=wire.LOGIN,
+                           origin=FOREIGN_ORIGIN, counter=lambda: 0, body=login))  # fmt: skip
+    method, template = sampled[0]
+    path = re.sub(r'\{[^}]+\}', str(uuid.uuid4()), template)
+    cases.append(csrf_case(a, name='app origin passes the check', expect='allowed', method=method, path=path,
+                           counter=lambda: 0, body={}))  # fmt: skip
+    cases.append(csrf_case(ctx.new_client().anonymous(), name='key from a foreign origin', expect='allowed',
+                           method=method, path=path, origin=FOREIGN_ORIGIN, counter=lambda: 0, body={},
+                           send_kwargs={'key': key}))  # fmt: skip
+    cases.append(csrf_case(ctx.new_client().anonymous(), name='preflight from a LAN address', expect='no_allow',
+                           method='OPTIONS', path=wire.PROJECTS, origin=None, counter=lambda: 0,
+                           headers={'Origin': LAN_PREFLIGHT_ORIGIN, 'Access-Control-Request-Method': 'POST'}))  # fmt: skip
+    return judge.judge_csrf(cases)

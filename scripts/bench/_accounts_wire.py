@@ -1,0 +1,86 @@
+"""The names of the chapter 13 accounts API the evaluation kit speaks
+
+Every route, code, scope, audit kind and public operation is read from the interface note of the accounts
+chapter; every request field of a body is read from the wire models of the accounts API. The
+kit never trusts this file against the served contract: ``accounts_eval.py`` checks each route and each
+field name against ``contracts/openapi/*.json`` before a row runs (exit 8, naming what differs), so a name
+that moved is one loud precondition and never a silent wrong verdict.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+
+API: Final = '/curation'
+AUTH: Final = f'{API}/auth'
+ACCOUNT: Final = f'{API}/account'
+ADMIN: Final = f'{API}/admin'
+
+LOGIN: Final = f'{AUTH}/login'
+LOGOUT: Final = f'{AUTH}/logout'
+SESSION: Final = f'{AUTH}/session'
+REAUTH: Final = f'{AUTH}/reauth'
+SETUP: Final = f'{AUTH}/setup/{{token}}'
+SETUP_PASSWORD: Final = f'{AUTH}/setup/{{token}}/password'
+STATUS: Final = f'{AUTH}/status'
+OIDC_START: Final = f'{AUTH}/oidc/start'
+OIDC_CALLBACK: Final = f'{AUTH}/oidc/callback'
+ACCOUNT_SESSIONS: Final = f'{ACCOUNT}/sessions'
+ACCOUNT_KEYS: Final = f'{ACCOUNT}/api_keys'
+ADMIN_USERS: Final = f'{ADMIN}/users'
+PROJECTS: Final = f'{API}/projects'
+PROJECT_STATS: Final = f'{API}/projects/{{project}}/stats'
+UPLOAD: Final = f'{API}/projects/{{project}}/ingest/upload'  # the front's route (front_routes.json)
+LIBRARY: Final = f'{API}/projects/{{project}}/library'
+TIMELINE: Final = f'{LIBRARY}/timeline/photos'
+EVENTS: Final = f'{API}/events'
+
+# The operations a caller with no credential may reach. The probes are the app's own.
+PUBLIC_OPS: Final = frozenset(
+    {
+        ('GET', '/'),
+        ('GET', '/live'),
+        ('GET', '/ready'),
+        ('GET', '/health'),
+        ('GET', '/metrics'),
+        ('GET', STATUS),
+        ('POST', LOGIN),
+        ('GET', SETUP),
+        ('POST', SETUP),
+        ('POST', SETUP_PASSWORD),
+        ('POST', f'{SETUP}/passkey/options'),
+        ('POST', f'{SETUP}/passkey/verify'),
+        ('POST', f'{AUTH}/passkey/sign_in/options'),
+        ('POST', f'{AUTH}/passkey/sign_in/verify'),
+        ('GET', OIDC_START),
+        ('GET', OIDC_CALLBACK),
+    }
+)
+PROBES: Final = ('/live', '/ready', '/health')
+METRICS: Final = '/metrics'
+
+# Refusal codes the rows look for (the body is {"detail": {"error": <code>, ...}}).
+NOT_SIGNED_IN: Final = 'not_signed_in'
+PROJECT_NOT_FOUND: Final = 'project_not_found'
+CSRF: Final = 'csrf_origin_mismatch'
+LOCKED: Final = 'locked_folder_locked'
+
+COOKIE: Final = '__Host-op_session'
+PERSON_SCOPES: Final = (
+    'library.read', 'library.write', 'upload', 'curation.read', 'curation.write', 'inference',
+)  # fmt: skip
+
+
+# Body fields by wire model (the preflight checks each against the served contract).
+REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
+    'LoginRequest': ('email', 'password'),
+    'SetupPasswordRequest': ('password',),
+    'ReauthRequest': ('password',),
+    'PasswordChange': ('current_password', 'new_password'),
+    'ApiKeyCreate': ('name', 'scopes', 'project_id'),
+    'AdminUserCreate': ('email', 'display_name', 'role', 'quota_bytes'),
+    'AdminUserPatch': ('state', 'role', 'quota_bytes', 'require_passkey'),
+    'PinSet': ('pin',),
+    'PinUnlock': ('pin',),
+}
