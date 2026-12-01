@@ -12,9 +12,11 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from src.config.storage import store_is_bucket
+from src.clients.restic import CREDENTIAL_VARIABLES, ResticClient, ResticRepo
+from src.config.storage import scratch_root, store_is_bucket
 from src.db.repos import backup_runs as runs_repo, backup_targets as repo
 from src.db.session import deployment_tx
 from src.domain import backup_words as words
@@ -45,6 +47,10 @@ ADD_TARGET_HINT = (
     'To add a place to back up to (another disk, a NAS, a bucket), run '
     '`./openprocessor backup target add` on the server. Passwords are never typed here.'
 )
+BACKUP_SECRETS_DIR = Path('/run/secrets/op_backup')
+"""The worker's read-only mount of ``secrets/backup``: ``<name>/repository_password`` and, for a bucket or a REST
+server, one file per credential variable named like the variable (``AWS_ACCESS_KEY_ID``)."""
+REPOSITORY_KEY_FILE = 'repository_password'
 _REASON = 'backup targets: one deployment-wide table, read and changed whole'
 
 
@@ -315,3 +321,26 @@ async def patch_target(
             (await runs_repo.last_verified(session)).get(row.target_key),
         )
     return target_wire(row, facts, bucket=bucket, now=at)
+
+
+def restic_client_for(target: TargetRow) -> ResticClient:
+    """The restic client of a target: its repository string, its password file and the credential files that
+    exist, with restic's cache under the backup scratch folder (a bucket repository downloads its indexes
+    otherwise on every call). The one place a target's secrets are named.
+    """
+    folder = BACKUP_SECRETS_DIR / target.name
+    credentials = {
+        variable: folder / variable
+        for variable in sorted(CREDENTIAL_VARIABLES)
+        if (folder / variable).is_file()
+    }
+    cache = scratch_root() / 'backup' / 'cache'
+    cache.mkdir(parents=True, exist_ok=True)
+    return ResticClient(
+        ResticRepo(
+            repository=target.repository,
+            password_file=folder / REPOSITORY_KEY_FILE,
+            cache_dir=cache,
+            credential_files=credentials,
+        )
+    )

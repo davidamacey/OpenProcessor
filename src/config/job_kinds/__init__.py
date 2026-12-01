@@ -6,6 +6,7 @@ from src.config.job_kinds import (
     b2_embedding,
     b4_fanout,
     b4_project,
+    backup,
     clustering,
     families_a,
     families_b,
@@ -52,6 +53,7 @@ from src.config.job_kinds.kind import JobKind
 
 _MODULES = (
     infra,
+    backup,
     families_a,
     families_b,
     families_c,

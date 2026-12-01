@@ -411,3 +411,26 @@ def test_the_contract_holds_the_overview_and_the_patch_route() -> None:
     paths = contract['paths']
     assert 'get' in paths['/curation/backup']
     assert 'patch' in paths['/curation/backup/targets/{target_id}']
+
+
+# --- the client of a target ---------------------------------------------------------------------------
+
+
+def test_a_targets_client_reads_its_password_and_the_credential_files_that_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets = tmp_path / 'op_backup'
+    (secrets / 'offsite').mkdir(parents=True)
+    (secrets / 'offsite' / 'repository_password').write_text('pw', encoding='utf-8')
+    (secrets / 'offsite' / 'AWS_ACCESS_KEY_ID').write_text('id', encoding='utf-8')
+    (secrets / 'offsite' / 'notes.txt').write_text('ignored', encoding='utf-8')
+    monkeypatch.setattr(targets, 'BACKUP_SECRETS_DIR', secrets)
+    monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch'))
+    client = targets.restic_client_for(
+        _target(name='offsite', kind='s3', repository='s3:https://s3.example/bucket')
+    )
+    repo = client._repo  # the one way to see what the client was built with
+    assert repo.password_file == secrets / 'offsite' / 'repository_password'
+    assert set(repo.credential_files) == {'AWS_ACCESS_KEY_ID'}
+    assert repo.cache_dir == tmp_path / 'scratch' / 'backup' / 'cache'
+    assert repo.cache_dir.is_dir()

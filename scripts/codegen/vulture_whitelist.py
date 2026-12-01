@@ -238,9 +238,6 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
-_.DUMP_FORMAT  # src/domain/backup_policy.py: the pg_dump format: first caller lane L-BK (chapter 11); entry removed by that lane
-_.DUMP_COMPRESSION  # src/domain/backup_policy.py: the pg_dump compression: first caller lane L-BK (chapter 11); entry removed by that lane
-_.EXCLUDE_TABLE_DATA  # src/domain/backup_policy.py: the tables whose data a dump leaves out: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RESTORE_JOBS  # src/domain/backup_policy.py: pg_restore -j: first caller lane L-VF (chapter 11); entry removed by that lane
 _.DRAIN_S  # src/domain/backup_policy.py: the swap's wait for requests in flight: first caller lane L-RS (chapter 11); entry removed by that lane
 _.QUIESCE_S  # src/domain/backup_policy.py: the swap's wait for running jobs: first caller lane L-RS (chapter 11); entry removed by that lane
@@ -254,11 +251,5 @@ _.BackupRuns  # src/schemas/curation/backup.py: wire model of a chapter 11 route
 _.RestorePoints  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
 _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane
-_.ResticClient  # src/clients/restic.py: the one restic runner: first caller lane L-BK (chapter 11); entry removed by that lane
-_.backup_paths  # src/clients/restic.py: file passes of a backup run: first caller lane L-BK (chapter 11); entry removed by that lane
-_.backup_stdin_command  # src/clients/restic.py: the database dump pass: first caller lane L-BK (chapter 11); entry removed by that lane
-_.cat_config  # src/clients/restic.py: a run's check that the repository exists: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
-_.plan_sources  # src/services/backup/sources.py: the paths of a run: first caller lane L-BK (chapter 11), the run commit; entry removed by that commit
-_.source_env  # src/services/backup/sources.py: this worker's folders: first caller lane L-BK (chapter 11), the run commit; entry removed by that commit

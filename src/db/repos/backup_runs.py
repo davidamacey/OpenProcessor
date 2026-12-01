@@ -12,12 +12,15 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, Text, bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Mapping, Sequence
 
+    from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncSession
 
 RUN_COLUMNS: Final = (
@@ -108,3 +111,164 @@ async def newest_restore_step(session: AsyncSession) -> RunRow | None:
     """R8: the install's newest finished restore, undo or discard, or ``None`` before the first."""
     row = (await session.execute(text(R8_KEPT_SQL))).first()
     return None if row is None else _run(row)
+
+
+# --- a run's own rows ----------------------------------------------------------------------------------
+
+INSERT_RUNNING_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, job_id, kind, status) '
+    "VALUES (:run_id, :target_key, :job_id, 'backup', 'running')"
+)
+"""One insert; the unique ``run_id`` is the idempotency key of a redelivered job."""
+FAIL_STALE_SQL: Final = text(
+    "UPDATE backup_runs SET status = 'failed', finished_at = now() "
+    "WHERE target_key = :target_key AND kind = 'backup' AND status = 'running' RETURNING run_key"
+)
+"""A run left ``running`` by a worker that stopped: only one backup job runs at a time (the exclusive group), so
+every running backup row of the target is stale when a new run starts (``ix_backup_runs_target``)."""
+FINISH_SQL: Final = text(
+    'UPDATE backup_runs SET status = :status, finished_at = now(), error_code = :error_code, '
+    'db_snapshot = :db_snapshot, files_snapshots = :files_snapshots, schema_revision = :schema_revision, '
+    'manifest = :manifest, bytes_added = :bytes_added WHERE run_id = :run_id'
+).bindparams(bindparam('files_snapshots', type_=ARRAY(Text())), bindparam('manifest', type_=JSONB))
+"""The end of a run, by the unique ``run_id`` (``uq_backup_runs_run_id``)."""
+R9_LAST_BYTES_SQL: Final = text(
+    "SELECT bytes_added FROM backup_runs WHERE target_key = :target_key AND kind = 'backup' "
+    "AND status = 'succeeded' ORDER BY run_key DESC LIMIT 1"
+)
+"""R9, what the target's last good run added (``ix_backup_runs_target`` backwards): the free-space rule."""
+KEYS_HELD_SQL: Final = text(
+    'SELECT DISTINCT storage_key FROM photos WHERE storage_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=ARRAY(Text())))
+"""The storage keys among a short list that some photo of any library holds: a few unreadable files at most."""
+
+
+async def insert_running(
+    session: AsyncSession, run_id: uuid.UUID, target_key: int, job_id: uuid.UUID | None
+) -> None:
+    await session.execute(
+        INSERT_RUNNING_SQL, {'run_id': run_id, 'target_key': target_key, 'job_id': job_id}
+    )
+
+
+async def fail_stale(session: AsyncSession, target_key: int) -> int:
+    """Mark the target's backup rows that still say ``running`` as failed; how many."""
+    return len((await session.execute(FAIL_STALE_SQL, {'target_key': target_key})).all())
+
+
+async def finish(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    status: str,
+    error_code: str | None,
+    db_snapshot: str | None,
+    files_snapshots: Sequence[str],
+    schema_revision: str | None,
+    manifest: Mapping[str, Any] | None,
+    bytes_added: int | None,
+) -> None:
+    await session.execute(
+        FINISH_SQL,
+        {
+            'run_id': run_id,
+            'status': status,
+            'error_code': error_code,
+            'db_snapshot': db_snapshot,
+            'files_snapshots': list(files_snapshots),
+            'schema_revision': schema_revision,
+            'manifest': None if manifest is None else dict(manifest),
+            'bytes_added': bytes_added,
+        },
+    )
+
+
+async def last_bytes_added(session: AsyncSession, target_key: int) -> int | None:
+    """R9: the bytes the target's newest good backup added, or ``None`` before one."""
+    row = (await session.execute(R9_LAST_BYTES_SQL, {'target_key': target_key})).first()
+    return None if row is None or row[0] is None else int(row[0])
+
+
+async def keys_held(session: AsyncSession, keys: Sequence[str]) -> set[str]:
+    """The storage keys among ``keys`` a photo holds now (a fresh read)."""
+    if not keys:
+        return set()
+    rows = await session.execute(KEYS_HELD_SQL, {'keys': list(keys)})
+    return {r[0] for r in rows}
+
+
+# --- the manifest's reads, under one exported snapshot (a blocking connection) -----------------------------
+
+EXPORT_SNAPSHOT_SQL: Final = text('SELECT pg_export_snapshot()')
+META_SQL: Final = text(
+    "SELECT current_setting('server_version') AS server_version, "
+    'pg_database_size(current_database()) AS size_bytes, '
+    '(SELECT version_num FROM alembic_version LIMIT 1) AS revision'
+)
+ROW_COUNTS_SQL: Final = text(
+    "SELECT CASE WHEN n.nspname = 'public' THEN c.relname ELSE n.nspname || '.' || c.relname END AS name, "
+    "(xpath('/row/c/text()', query_to_xml("
+    "format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint AS n "
+    'FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace '
+    "WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition "
+    "AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' "
+    "AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass "
+    "AND d.objid = c.oid AND d.deptype = 'e') ORDER BY 1"
+)
+"""The exact row count of every table, in one statement under the snapshot: the documented
+``query_to_xml`` way to count rows of tables chosen from the catalogue (identifiers quoted by ``%I``)."""
+ORIGINALS_SQL: Final = text(
+    'SELECT p.project_id, count(*) AS n, coalesce(sum(p.size_bytes), 0)::bigint AS bytes, '
+    "encode(sha256(convert_to(string_agg(p.storage_key, E'\\n' ORDER BY p.storage_key COLLATE \"C\"), 'UTF8')), 'hex') "
+    'AS keys_sha256 FROM photos p '
+    'WHERE p.storage_key COLLATE "C" >= \'store/projects/\' AND p.storage_key COLLATE "C" < \'store/projects0\' '
+    "AND p.storage_key ~ '^store/projects/[0-9]+/originals/' GROUP BY p.project_id ORDER BY p.project_id"
+)
+"""The uploaded originals of each project: count, bytes and a SHA-256 over their sorted keys. A job statement over
+the whole table, timed at 500,000 photos by the gate (the range lets ``ix_photos_storage_key_c`` bound it)."""
+PING_SQL: Final = text('SELECT 1')
+
+
+@dataclass(frozen=True)
+class MetaRow:
+    server_version: str
+    size_bytes: int
+    revision: str | None
+
+
+@dataclass(frozen=True)
+class OriginalsRow:
+    project_id: uuid.UUID
+    count: int
+    size_bytes: int
+    keys_sha256: str
+
+
+def export_snapshot(conn: Connection) -> str:
+    """Begin the snapshot: the exported identifier ``pg_dump --snapshot`` takes."""
+    return str(conn.execute(EXPORT_SNAPSHOT_SQL).scalar_one())
+
+
+def read_meta(conn: Connection) -> MetaRow:
+    row = conn.execute(META_SQL).one()
+    return MetaRow(str(row.server_version), int(row.size_bytes), row.revision)
+
+
+def read_row_counts(conn: Connection) -> dict[str, int]:
+    return {str(r.name): int(r.n) for r in conn.execute(ROW_COUNTS_SQL)}
+
+
+def read_originals(conn: Connection) -> list[OriginalsRow]:
+    return [
+        OriginalsRow(r.project_id, int(r.n), int(r.bytes), str(r.keys_sha256))
+        for r in conn.execute(ORIGINALS_SQL)
+    ]
+
+
+def ping(conn: Connection) -> None:
+    conn.execute(PING_SQL)
+
+
+def keys_held_in(conn: Connection, keys: Sequence[str]) -> set[str]:
+    """The storage keys among ``keys`` a photo holds in the connection's snapshot."""
+    return {r[0] for r in conn.execute(KEYS_HELD_SQL, {'keys': list(keys)})}

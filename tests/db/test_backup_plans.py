@@ -105,3 +105,10 @@ def test_r8_the_newest_restore_step_reads_the_target_index_not_the_heap(planner)
     plan = explain_sql(conn, runs_repo.R8_KEPT_SQL, {})
     assert 'Seq Scan on backup_runs' not in plan, plan
     assert 'backup_runs' in plan, plan
+
+
+def test_r9_the_last_good_runs_bytes_read_the_target_index_backwards(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R9_LAST_BYTES_SQL.text, {'target_key': 1})
+    assert 'ix_backup_runs_target' in plan or 'backup_runs_pkey' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
