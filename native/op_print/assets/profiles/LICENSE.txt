@@ -1,0 +1,11 @@
+FOGRA39L_coated.icc
+
+The "FOGRA39L Coated" output profile of the colord project (Richard Hughes), version 1.4.7, copied
+unchanged (122,028 bytes, SHA-256 3ff7ca2a650ad47a8d2a929eb23ef162ccf979d013ade56e441c1f55156a261f).
+
+Source: https://github.com/hughsie/colord, data/profiles/FOGRA39L_coated.iccprofile.xml, which names
+<license>CC0</license>; Debian lists data/profiles/* in colord-data as CC0-1.0.
+Licence: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+
+The profile is built from the FOGRA39L characterisation data published by Fogra (www.fogra.org,
+December 2006). It is used as the PDF/X-4 output intent "FOGRA39" of the print writer.
