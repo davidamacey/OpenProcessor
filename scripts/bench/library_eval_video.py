@@ -71,7 +71,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench._eval_api import HttpApi
 from scripts.bench._video_set_v_input import load_set_v
 from scripts.bench.library_eval_encoder_switch import scan_run
-from scripts.datasets.video_set_v import DATA_ROOT_ENV
+from scripts.datasets._video_set_v_core import DATA_ROOT_ENV
 
 
 if TYPE_CHECKING:

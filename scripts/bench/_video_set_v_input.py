@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import Any
 
 from scripts.bench._eval_api import refuse
-from scripts.datasets import video_set_v as dv
+from scripts.datasets._video_set_v_core import load_manifest, validate_manifest
+from scripts.datasets._video_set_v_truth import (
+    TRUTH_INTERVAL_S,
+    read_json,
+    truth_errors,
+    truth_subjects,
+)
 
 
 Cue = tuple[float, float, str]  # start_s, end_s, text
@@ -164,13 +170,13 @@ def _planted(entries: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
 def load_set_v(path: Path, root: Path | None = None) -> SetV:
     """Read DV14's manifest (``path``) of the data folder ``root`` (default: the manifest's folder); an invalid
     manifest stops the run (exit 8)."""
-    doc = dv.load_manifest(path)
-    errors = dv.validate_manifest(doc)
+    doc = load_manifest(path)
+    errors = validate_manifest(doc)
     if errors:
         refuse(f'{path} is not a valid set V manifest: {"; ".join(errors[:5])}')
     by_id = {e['id']: e for e in doc['files']}
     files = [_video_file(e, by_id, kind) for e in doc['files'] if (kind := _kind_of(e)) is not None]
-    judged = dv.truth_subjects(doc['files'])
+    judged = truth_subjects(doc['files'])
     return SetV(
         root=root or path.parent,
         files=files,
@@ -183,7 +189,7 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
 def _read(path: Path) -> dict[str, Any]:
     if not path.is_file():
         refuse(f'{path} is missing: the judge has not written the truth yet')
-    return dv.read_json(path)
+    return read_json(path)
 
 
 def _subject_docs(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
@@ -193,8 +199,8 @@ def _subject_docs(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
         path = folder / f'{subject}.json'
         if not path.is_file():
             continue
-        doc = dv.read_json(path)
-        errors = dv.truth_errors(doc)
+        doc = read_json(path)
+        errors = truth_errors(doc)
         if errors:
             refuse(f'{path}: {"; ".join(errors[:5])}')
         docs.append(doc)
@@ -204,7 +210,7 @@ def _subject_docs(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
 
 
 def _frames(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
-    step = dv.TRUTH_INTERVAL_S
+    step = TRUTH_INTERVAL_S
     return [
         {
             'video': set_v.subjects[doc['subject']],
