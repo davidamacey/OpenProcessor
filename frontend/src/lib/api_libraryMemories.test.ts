@@ -61,7 +61,7 @@ describe('memory routes', () => {
       kind: null,
       stage: null,
       cursor: null,
-      markSeen: false,
+      mark_seen: false,
     });
     expect(call(0).url.searchParams.get('mark_seen')).toBe('false');
   });
