@@ -176,3 +176,9 @@ schemathesis==4.34.4
 # scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
 # (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
 pgvector==0.5.1
+
+# scripts/bench/_phone_upload.py (the chapter 16 kit): the tus 1.0 client of the scripted phone. It needs
+# requests and aiohttp, which the app pins in requirements.txt, and tinydb for its URL store. Imported late:
+# the offline suite does not need it, the live kit run does.
+tuspy==1.1.0
+tinydb==4.9.0
