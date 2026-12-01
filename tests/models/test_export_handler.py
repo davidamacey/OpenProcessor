@@ -189,3 +189,51 @@ def test_a_refused_load_fails_the_job_before_any_build_and_keeps_the_stored_weig
     assert export_env.statuses(pg, job) == []
     assert export_env.loads == []
     assert (export_env.models_dir / f'{job.params["triton_name"]}.pt').is_file()
+
+
+def _model_rows(pg, job) -> list[tuple[object, ...]]:
+    return sql(pg, 'SELECT labels FROM models WHERE name = %s', job.params['triton_name'])
+
+
+def _refuse(monkeypatch) -> None:
+    import export_worker
+
+    monkeypatch.setattr(
+        export_worker, 'validate_pytorch_model', lambda _path: (False, 'Validation error: no', {})
+    )
+
+
+def test_a_refused_upload_deletes_the_version_row_its_start_made(
+    pg, export_env, monkeypatch
+) -> None:
+    _refuse(monkeypatch)
+    job = export_env.start_job()
+    assert _model_rows(pg, job) == [([],)]
+    export_env.run(job)
+    assert export_env.job_row(pg, job)[:2] == ('failed', 'model_refused')
+    assert _model_rows(pg, job) == []
+
+
+def test_a_refused_re_export_keeps_the_row_that_has_labels(pg, export_env, monkeypatch) -> None:
+    job = export_env.start_job()
+    export_env.run(job)
+    assert _model_rows(pg, job) == [(['car', 'bus'],)]
+    _refuse(monkeypatch)
+    again = export_env.start_job(name=job.params['triton_name'])
+    export_env.run(again)
+    assert export_env.job_row(pg, again)[:2] == ('failed', 'model_refused')
+    assert (['car', 'bus'],) in _model_rows(pg, job)
+
+
+def test_the_export_sweeps_the_staged_upload_of_a_cancelled_job(pg, export_env) -> None:
+    import os
+
+    stale = export_env.models_dir / '.upload-gone.pt'
+    stale.write_bytes(b'x')
+    os.utime(stale, (1.0, 1.0))
+    placed = export_env.models_dir / 'old.pt'
+    placed.write_bytes(b'x')
+    os.utime(placed, (1.0, 1.0))
+    export_env.run(export_env.start_job())
+    assert not stale.exists()
+    assert placed.exists()

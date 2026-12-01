@@ -92,6 +92,19 @@ def set_model_labels(session: Session, model_id: uuid.UUID, labels: Sequence[str
     session.execute(update(Model).where(Model.id == model_id).values(labels=list(labels)))
 
 
+def delete_unbuilt_version(session: Session, model_id: uuid.UUID) -> bool:
+    """Delete a version no weights were accepted for: no labels and no engine row.
+
+    The row an upload's start creates empty; a refused upload leaves it behind. A row that has
+    labels or an engine (a good model that a later re-export was refused for) is never deleted.
+    """
+    has_engine = select(ModelEngine.id).where(ModelEngine.model_id == Model.id).exists()
+    result = session.execute(
+        delete(Model).where(Model.id == model_id, func.cardinality(Model.labels) == 0, ~has_engine)
+    )
+    return bool(result.rowcount)  # type: ignore[attr-defined]  # a DELETE returns a CursorResult
+
+
 def latest_model_version(session: Session, name: str) -> ModelVersion | None:
     row = session.execute(
         select(Model.id, Model.name, Model.version)
