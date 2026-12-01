@@ -9,6 +9,7 @@ https://docs.docker.com/reference/compose-file/build/ (build target).
 from __future__ import annotations
 
 import re
+import subprocess
 from typing import Any
 
 import pytest
@@ -31,7 +32,12 @@ BAKEOFF_HEALTH = (
 SCAN_WORKFLOW = REPO_ROOT / '.github' / 'workflows' / 'security-scan.yml'
 RETIRED_NAMES = ('openprocessor-evaluator', 'OP_EVALUATOR_IMAGE')
 # These files record the past (release history, measured numbers) and keep the old names.
-PAST_RECORDS = ('CHANGELOG.md', 'docs/benchmarks/', 'docs/image_size_audit.md')
+PAST_RECORDS = (
+    'CHANGELOG.md',
+    'docs/benchmarks/',
+    'docs/image_size_audit.md',
+    'tests/compose/test_ml_image_wiring.py',  # names them to forbid them
+)
 
 
 def _command(service: dict[str, Any]) -> str:
@@ -91,3 +97,36 @@ def test_the_dev_overlay_builds_both_ml_services_from_target_ml() -> None:
 def test_the_ml_services_keep_the_gpu_free_evaluator_profile_split(service: str) -> None:
     profiles = _services()[service]['profiles']
     assert profiles == (['evaluator'] if service == EVALUATOR else ['curation'])
+
+
+def test_the_release_script_lists_ml_and_the_table_resolves_it_to_target_ml() -> None:
+    script = (REPO_ROOT / 'scripts' / 'release' / 'build_and_publish.sh').read_text()
+    usage = re.search(r'--only LIST\s+comma-separated subset of: (\S+)', script)
+    assert usage
+    listed = usage.group(1).split(',')
+    assert 'evaluator' not in listed
+    assert listed == [key for key, *_ in image_table()]
+    probe = subprocess.run(
+        [
+            'bash',
+            '-c',
+            'source scripts/lib/image_keys.sh; image_key_field ml target; image_key_field ml image',
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert probe.stdout.split() == ['ml', 'openprocessor-ml']
+
+
+def test_no_tracked_file_outside_the_past_records_names_the_retired_evaluator_image() -> None:
+    hits = subprocess.run(
+        ['git', 'grep', '-l', *(a for n in RETIRED_NAMES for a in ('-e', n))],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
+    stale = [h for h in hits if not h.startswith(PAST_RECORDS)]
+    assert not stale, f'retired image name still in: {stale}'

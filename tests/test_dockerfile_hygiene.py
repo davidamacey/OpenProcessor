@@ -301,7 +301,6 @@ def test_ml_target_takes_only_the_bakeoff_delta_and_starts_nothing_itself() -> N
     assert '--from=builder-export' not in text
     assert '--from=builder-ml' not in text
     assert not [k for k, _ in stage if k in {'ENTRYPOINT', 'CMD', 'HEALTHCHECK'}]
-    assert 'openprocessor-evaluator' not in text
 
 
 # Each extra set installs under the freeze of its parent stage (pip constraints: they fix a
