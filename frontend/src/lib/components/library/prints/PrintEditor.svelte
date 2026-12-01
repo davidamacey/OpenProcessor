@@ -18,6 +18,7 @@
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import type { Crop } from './cropMath';
+  import ExportPanel from './ExportPanel.svelte';
   import PageActs from './PageActs.svelte';
   import PageStrip from './PageStrip.svelte';
   import PageView from './PageView.svelte';
@@ -310,6 +311,16 @@
         {#key current.pageId}
           <TextEditor texts={current.page.texts} save={saveText} />
         {/key}
+      {/if}
+
+      {#if current.doc}
+        <ExportPanel
+          doc={current.doc}
+          onjump={(pageId, slotId) => {
+            current.selectPage(pageId);
+            if (slotId) current.selectSlot(slotId);
+          }}
+        />
       {/if}
 
       <PageStrip

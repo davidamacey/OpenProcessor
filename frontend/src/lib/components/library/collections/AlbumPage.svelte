@@ -23,6 +23,11 @@
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import AlbumDialog from './AlbumDialog.svelte';
+  import {
+    MAKE_PRINT_LABEL,
+    openPrintCreate,
+    printSource,
+  } from '$components/library/prints/openPrintCreate';
   import { removeFromAlbumAct } from './collectionActs';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
 
@@ -120,6 +125,14 @@
       >
         <Icon name="arrow-left" size={16} />All albums
       </a>
+      <Button
+        icon="prints"
+        onclick={() =>
+          openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
+        data-testid="album-print"
+      >
+        {MAKE_PRINT_LABEL}
+      </Button>
       {#if current.kind === 'manual'}
         <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
           Edit album
