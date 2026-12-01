@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import and_, delete, func, insert, select, text, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
 from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
@@ -62,6 +62,11 @@ async def user_by_email(session: AsyncSession, email: str) -> UserRecord | None:
 
 async def user_by_key(session: AsyncSession, user_key: int) -> UserRecord | None:
     return await _user(session, User.user_key == user_key)
+
+
+async def user_by_oidc(session: AsyncSession, issuer: str, subject: str) -> UserRecord | None:
+    """A person by their provider account (A11, ``uq_users_oidc`` on issuer and subject)."""
+    return await _user(session, and_(User.oidc_issuer == issuer, User.oidc_subject == subject))
 
 
 async def owner_state(session: AsyncSession) -> str | None:

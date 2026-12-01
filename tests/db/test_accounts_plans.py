@@ -8,6 +8,9 @@ statement. A lane that writes a statement of INTERFACE section 4 appends one fun
 A3 (lane B13): the membership of a (project, person) pair, read by ``op_bind_scope`` and by ``bind_path_project``,
 on the primary key of ``project_members``.
 
+A9, A11 (lane L-OIDC): a provider flow by the hash of its state and the browser's, claimed in one update; a
+person by (issuer, subject) through ``uq_users_oidc``.
+
 A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
@@ -232,3 +235,42 @@ def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner)
         {},
     )
     assert 'ix_auth_flows_expires' in flows, flows
+
+
+@seeded('users')
+def _oidc_users(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Provider accounts for a share of the people: the unique (issuer, subject) index has real rows."""
+    if base:
+        return
+    conn.execute(
+        'UPDATE users SET oidc_issuer = %s, oidc_subject = %s || user_key '
+        "WHERE email LIKE 'seed%%' AND user_key %% 2 = 0",
+        ('https://idp.example.test', 'sub-'),
+    )
+
+
+def test_a11_a_person_by_issuer_and_subject_reads_the_unique_index(planner) -> None:
+    conn, _ = planner
+    (subject,) = conn.execute(
+        "SELECT oidc_subject FROM users WHERE oidc_issuer = 'https://idp.example.test' LIMIT 1"
+    ).fetchone()
+    found = _plan(
+        conn,
+        'SELECT user_key, state, role FROM users WHERE oidc_issuer = %(i)s AND oidc_subject = %(s)s',
+        {'i': 'https://idp.example.test', 's': subject},
+    )
+    assert 'uq_users_oidc' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a9_a_provider_flow_is_claimed_through_the_state_hash_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'UPDATE auth_flows SET used_at = now() WHERE token_sha256 = %(h)s AND browser_sha256 = %(b)s '
+        "AND kind IN ('oidc_sign_in', 'oidc_reauth') AND used_at IS NULL AND expires_at > now() "
+        'RETURNING id, kind, nonce, code_verifier, return_to, user_key, session_key, created_at',
+        {'h': _digest(conn, '1-f'), 'b': _digest(conn, 'browser')},
+    )
+    assert 'uq_auth_flows_token_sha256' in found, found
+    assert 'Seq Scan' not in found, found
