@@ -25,10 +25,12 @@ from src.clients.restic import (
     ResticTimeoutError,
 )
 from src.config.database import DatabaseSettings
+from src.core.exceptions import RequestRejectedError
 from src.db.repos.backup_databases import DatabaseSpec
 from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_words as words
+from src.schemas.curation.backup import VerifyRequest
 from src.services.backup import dump_restore, verify
 from src.services.backup.verify import SampleResult, Subject
 
@@ -496,3 +498,86 @@ async def test_a_copy_with_no_record_of_its_counts_is_not_restored_at_all(
 def test_the_refusal_words_exist_for_the_codes_a_verify_raises() -> None:
     assert words.ERROR_WORDS['verify_mismatch']
     assert words.ERROR_WORDS['not_enough_space']
+
+
+# ---- the route's service ------------------------------------------------------------------------------------
+
+
+class _Started:
+    def __init__(self) -> None:
+        self.job = type('Job', (), {'id': uuid.uuid4()})()
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+@pytest.fixture
+def route(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {'params': None, 'target': _target(), 'run': _run()}
+
+    async def get_by_id(_session: Any, _wire: uuid.UUID) -> TargetRow | None:
+        return seen['target']
+
+    async def run_by_id(_session: Any, _key: int, _wire: uuid.UUID) -> RunRow | None:
+        return seen['run']
+
+    async def start_job(_session: Any, kind: str, project: Any, *, params: Any, requested_by: str):
+        seen.update(kind=kind, project=project, params=dict(params), by=requested_by)
+        return _Started()
+
+    monkeypatch.setattr(verify, 'deployment_tx', lambda _s, _r: _Tx())
+    monkeypatch.setattr(verify.targets_repo, 'get_by_id', get_by_id)
+    monkeypatch.setattr(verify.runs_repo, 'run_by_id', run_by_id)
+    monkeypatch.setattr(verify, 'start_job', start_job)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_a_verify_request_without_a_run_checks_the_newest_by_restoring(
+    route: dict[str, Any],
+) -> None:
+    ref = await verify.start_verify(object(), str(route['target'].target_id), VerifyRequest())  # type: ignore[arg-type]
+    assert route['kind'] == 'backup_verify'
+    assert route['project'] is None  # deployment-wide
+    assert route['params'] == {'target_id': str(route['target'].target_id), 'mode': 'restore'}
+    assert ref.kind == 'backup_verify'
+
+
+@pytest.mark.asyncio
+async def test_a_verify_request_names_the_backup_it_checks(route: dict[str, Any]) -> None:
+    run = route['run']
+    await verify.start_verify(
+        object(),  # type: ignore[arg-type]
+        str(route['target'].target_id),
+        VerifyRequest(run_id=str(run.run_id)),
+    )
+    assert route['params']['run_id'] == str(run.run_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'case', ['bad_target_id', 'no_target', 'bad_run_id', 'no_run', 'not_a_backup']
+)
+async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_starts_no_job(
+    route: dict[str, Any], case: str
+) -> None:
+    target_id, run_id = str(route['target'].target_id), str(uuid.uuid4())
+    if case == 'bad_target_id':
+        target_id = 'not-a-uuid'
+    elif case == 'no_target':
+        route['target'] = None
+    elif case == 'bad_run_id':
+        run_id = 'not-a-uuid'
+    elif case == 'no_run':
+        route['run'] = None
+    else:
+        route['run'] = _run(kind='verify')
+    with pytest.raises(RequestRejectedError) as caught:
+        await verify.start_verify(object(), target_id, VerifyRequest(run_id=run_id))  # type: ignore[arg-type]
+    assert caught.value.status_code == 404
+    assert route['params'] is None

@@ -25,7 +25,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, TypeGuard
 
 import psycopg
 
@@ -48,15 +48,21 @@ from src.db.repos import (
     backup_runs as runs_repo,
     backup_targets as targets_repo,
 )
+from src.db.session import deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.schemas.curation.backup import VerifyResult
+from src.schemas.curation.backup import VerifyRequest, VerifyResult
+from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, targets
+from src.services.jobs.service import start_job
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.restic import ResticClient
     from src.db.repos.backup_runs import RunRow
@@ -67,6 +73,9 @@ logger = get_logger(__name__)
 
 MODE_CHECK: Final = 'check'
 MODE_RESTORE: Final = 'restore'
+JOB_KIND: Final = 'backup_verify'
+JOB_LABEL: Final = 'Check'
+_REASON: Final = 'backup targets and runs: deployment-wide tables, read whole'
 CHECK_TIMEOUT_S: Final = 6 * 3600.0
 FILES_TIMEOUT_S: Final = 3600.0
 SCRATCH_DB_PREFIX: Final = 'openprocessor_verify_'
@@ -434,6 +443,11 @@ def _infrastructure_code(exc: ResticError) -> str | None:
     return None
 
 
+def _holds_a_copy(run: RunRow | None) -> TypeGuard[RunRow]:
+    """Whether ``run`` is a backup that made a database copy (the only run a restore test can restore)."""
+    return run is not None and run.kind == 'backup' and run.db_snapshot is not None
+
+
 async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
     """The restore point the job's parameters name, or the target's newest one."""
     raw = ctx.params.get('run_id')
@@ -444,7 +458,7 @@ async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
             except ValueError:
                 raise JobFailedError('not_found', f'There is no backup {raw}.') from None
             run = await runs_repo.run_by_id(session, target.target_key, wire_id)
-            if run is None or run.kind != 'backup' or run.db_snapshot is None:
+            if not _holds_a_copy(run):
                 raise JobFailedError('not_found', f'There is no backup {raw} of this place.')
             return run
         newest = await runs_repo.points_page(session, target.target_key, runs_repo.FIRST_AFTER, 1)
@@ -535,3 +549,38 @@ async def _end(
             await runs_repo.record_check(session, run.run_id, document)
             if result.passed and target is not None:
                 await runs_repo.advance_check_group(session, target.target_key)
+
+
+# --- the route ------------------------------------------------------------------------------------------
+
+
+def _wire_id(raw: str, what: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise rejection(404, 'not_found', f'There is no {what} {raw}.') from None
+
+
+async def start_verify(session: AsyncSession, target_id: str, body: VerifyRequest) -> JobRefWire:
+    """``POST /curation/backup/targets/{target_id}/verify``: restore one backup of the target on the scratch server
+    and count it, as a job. ``body.run_id`` names the backup; ``None`` is the newest.
+
+    Raises:
+        RequestRejectedError: 404 for an unknown target or backup; 409 ``job_busy`` while another backup job runs.
+    """
+    async with deployment_tx(session, _REASON):
+        target = await targets_repo.get_by_id(session, _wire_id(target_id, 'backup place'))
+        if target is None:
+            raise rejection(404, 'not_found', f'There is no backup place {target_id}.')
+        params: dict[str, Any] = {'target_id': str(target.target_id), 'mode': MODE_RESTORE}
+        if body.run_id is not None:
+            run = await runs_repo.run_by_id(
+                session, target.target_key, _wire_id(body.run_id, 'backup')
+            )
+            if not _holds_a_copy(run):
+                raise rejection(
+                    404, 'not_found', f'There is no backup {body.run_id} of this place.'
+                )
+            params['run_id'] = str(run.run_id)
+    started = await start_job(session, JOB_KIND, None, params=params, requested_by='api')
+    return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(started.job.id), label=JOB_LABEL)

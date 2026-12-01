@@ -2270,4 +2270,15 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
   (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
   run that copied everything but photos erased while it ran is `partial`.
+- `POST /curation/backup/targets/{target_id}/verify` (body `{"run_id": <backup id or null>}`, `null` is the newest) checks a
+  backup by restoring it, as a job (`backup_verify`), and answers the job; while another backup job runs it answers `409
+  job_busy`. A copy that only exists is not a good copy: the check restores the backup's database dump on a separate scratch
+  PostgreSQL server (never the live one), brings it to this version's schema, counts every table against the counts recorded
+  when the backup was made, and, when the place copies photos, restores a sample of 200 of them from the backup's files and
+  compares each with its recorded hash (for photos kept in a bucket, it asks the bucket whether every one is there). A pass
+  sets the backup's `verified_at`, which is what "last good backup" means; a failure clears it and is served as
+  `verify_mismatch` with the table or photo named, `schema_too_new` (the copy is from a newer version) or
+  `not_enough_space`. The scratch database and files are removed afterwards, on a failure too. After every backup the
+  install also reads one rotating share of the repository (`restic check --read-data-subset=n/t`, the target's
+  `check_groups` shares in turn, so all of it is read in turn); that finds damaged data but does not make a backup good.
 

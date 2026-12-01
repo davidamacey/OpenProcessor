@@ -66274,6 +66274,29 @@
         "title": "VectorRefresh",
         "type": "object"
       },
+      "VerifyRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/backup/targets/{target_id}/verify``: check one restore point, or the newest.",
+        "examples": [
+          {}
+        ],
+        "properties": {
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The restore point to check; null is the newest.",
+            "title": "Run Id"
+          }
+        },
+        "title": "VerifyRequest",
+        "type": "object"
+      },
       "VideoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -70522,6 +70545,80 @@
           }
         },
         "summary": "List Backup Runs",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/verify": {
+      "post": {
+        "description": "Check a backup by restoring it on a scratch server and counting what came back; `run_id` names the\nbackup, `null` is the newest. The answer is the job. 404 for an unknown place or backup; 409 while another\nbackup job is running.",
+        "operationId": "verify_backup_now_curation_backup_targets__target_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Backup Now",
         "tags": [
           "Projects",
           "Backup"
