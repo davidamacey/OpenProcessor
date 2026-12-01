@@ -472,11 +472,6 @@ async def _chosen_run(ctx: JobContext, target: TargetRow) -> RunRow:
     return newest[0]
 
 
-def restore_is_due(target: TargetRow, verified_at: dt.datetime | None, now: dt.datetime) -> bool:
-    """A restore test is due every ``verify_every_days``: the newest verified run is older, or none exists."""
-    return verified_at is None or now - verified_at >= dt.timedelta(days=target.verify_every_days)
-
-
 def steps_of(mode: str, *, due: bool) -> tuple[bool, bool]:
     """Whether the job reads the repository, and whether it restores the copy.
 
@@ -512,7 +507,10 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
     run = await _chosen_run(ctx, target)
     now = dt.datetime.now(dt.UTC)
     do_check, do_restore = steps_of(
-        mode, due=restore_is_due(target, await _last_verified_at(ctx, target), now)
+        mode,
+        due=policy.restore_check_is_due(
+            target.verify_every_days, await _last_verified_at(ctx, target), now
+        ),
     )
     async with ctx.session() as session:
         await runs_repo.fail_stale_verifies(session, target.target_key)
@@ -611,9 +609,7 @@ async def start_verify(session: AsyncSession, target_id: str, body: VerifyReques
         RequestRejectedError: 404 for an unknown target or backup; 409 ``job_busy`` while another backup job runs.
     """
     async with deployment_tx(session, _REASON):
-        target = await targets_repo.get_by_id(session, _wire_id(target_id, 'backup place'))
-        if target is None:
-            raise rejection(404, 'not_found', f'There is no backup place {target_id}.')
+        target = await targets.target_or_404(session, target_id)
         params: dict[str, Any] = {'target_id': str(target.target_id), 'mode': MODE_RESTORE}
         if body.run_id is not None:
             run = await runs_repo.run_by_id(

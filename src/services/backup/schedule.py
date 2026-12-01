@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final
 from src.core.metrics import BACKUP_LAST_SUCCESS
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo, queue_controls
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.backup_policy import restore_check_is_due
 from src.domain.library_day import zone
 
 
@@ -146,7 +147,9 @@ def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> lis
                     {**wire, 'run_id': str(pending.run_id)},
                 )
             )
-        elif success is not None and _check_is_due(target, facts.last_verified.get(key), now):
+        elif success is not None and restore_check_is_due(
+            target.verify_every_days, _verified_at(facts.last_verified.get(key)), now
+        ):
             follow_ups.append(
                 Start(
                     KIND_VERIFY,
@@ -169,11 +172,8 @@ def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> lis
     return follow_ups + runs
 
 
-def _check_is_due(target: TargetRow, verified: RunRow | None, now: dt.datetime) -> bool:
-    """The restore check is due every ``verify_every_days``: the newest verified run is older, or none exists."""
-    if verified is None or verified.verified_at is None:
-        return True
-    return now - verified.verified_at >= dt.timedelta(days=target.verify_every_days)
+def _verified_at(verified: RunRow | None) -> dt.datetime | None:
+    return None if verified is None else verified.verified_at
 
 
 def publish_last_success(targets: list[TargetRow], last_success: Mapping[int, RunRow]) -> None:

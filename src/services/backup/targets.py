@@ -442,7 +442,8 @@ def restore_point_wire(
     )
 
 
-async def _target_or_404(session: AsyncSession, target_id: str) -> TargetRow:
+async def target_or_404(session: AsyncSession, target_id: str) -> TargetRow:
+    """The target a wire id names; 404 ``not_found`` for a malformed or unknown id."""
     target = await repo.get_by_id(session, _target_id(target_id))
     if target is None:
         raise rejection(404, 'not_found', f'There is no backup place {target_id}.')
@@ -460,7 +461,7 @@ async def list_runs(
     """
     after = after_of(cursor)
     async with deployment_tx(session, _REASON):
-        target = await _target_or_404(session, target_id)
+        target = await target_or_404(session, target_id)
         rows = await runs_repo.runs_page(session, target.target_key, after, limit + 1)
         counted = await runs_repo.count_runs(
             session, target.target_key, TOTAL_CAP + 1, points=False
@@ -485,7 +486,7 @@ async def list_restore_points(
     """
     after = after_of(cursor)
     async with deployment_tx(session, _REASON):
-        target = await _target_or_404(session, target_id)
+        target = await target_or_404(session, target_id)
         rows = await runs_repo.points_page(session, target.target_key, after, limit + 1)
         counted = await runs_repo.count_runs(session, target.target_key, TOTAL_CAP + 1, points=True)
         estimate = last_restore_of(await runs_repo.last_restore(session))
@@ -508,7 +509,7 @@ async def start_run(session: AsyncSession, target_id: str) -> JobRefWire:
         RequestRejectedError: 404 for an unknown target.
     """
     async with deployment_tx(session, _REASON):
-        target = await _target_or_404(session, target_id)
+        target = await target_or_404(session, target_id)
     try:
         started = await start_job(
             session, JOB_KIND, None, params={'target_id': str(target.target_id)}, requested_by='api'

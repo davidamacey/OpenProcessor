@@ -11,6 +11,7 @@ job count); a coordinator change note in ``INTERFACE.md`` section 13 may change 
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Final
 
 
@@ -63,3 +64,10 @@ KEEP_MIN: Final = 0
 KEEP_MAX: Final = 1000
 VERIFY_EVERY_DAYS_MIN: Final = 1
 VERIFY_EVERY_DAYS_MAX: Final = 365
+
+
+def restore_check_is_due(
+    verify_every_days: int, verified_at: dt.datetime | None, now: dt.datetime
+) -> bool:
+    """A restore test is due every ``verify_every_days``: the newest verified run is older, or none exists."""
+    return verified_at is None or now - verified_at >= dt.timedelta(days=verify_every_days)
