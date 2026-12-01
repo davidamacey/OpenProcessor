@@ -37,7 +37,7 @@ fitted on it is shipped. Counts below are read from the pins.
 | utility_kinds_rico | 1,000 | 116 MB | see terms record | numbers only |
 | dogfacenet | 8,364 | 151 MB | Zenodo says CC BY 4.0; picture terms unclear | numbers only |
 | plantnet_subset | 200 | 21 MB | per-image CC BY-SA | no |
-| gldv2_subset | 100 | 41 MB | per-image terms differ | no |
+| gldv2_subset | 99 | 41 MB | per-image terms differ | no |
 | xm3600 | 3,319 of 3,600 | n/a | captions CC BY 4.0, pictures CC BY 2.0 | yes |
 | commons_events | 8,478 files (8,479 on disk with the pin) | 3,073 MB | per file, mixed | on CC0, PD, CC BY only |
 | commons_leak | 653 pinned, 643 unique | n/a | per file CC0, PD, CC BY, CC BY-SA | on CC0, PD, CC BY only |

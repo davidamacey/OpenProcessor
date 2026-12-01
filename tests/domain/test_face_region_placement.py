@@ -145,7 +145,7 @@ def test_what_is_written_reads_back_as_the_same_boxes(frame: int) -> None:
         'H': stored_size(width, height, frame)[1],
         'Unit': 'pixel',
     }
-    read = parse_regions({'XMP-mwg-rs:RegionInfo': info})
+    read = parse_regions(info, None)
     placed = place_regions(read, width=width, height=height, frame=frame)
     assert placed.refused == 0
     assert [b.name for b in placed.boxes] == [n for n, _ in faces]
@@ -175,7 +175,7 @@ def test_an_unnamed_neighbour_does_not_shift_a_name_to_the_wrong_area() -> None:
             item('Bob', 'Face', 0.75),
         ],
     }
-    got = parse_regions({'XMP-mwg-rs:RegionInfo': info})
+    got = parse_regions(info, None)
     assert [(r['name'], r['x']) for r in got] == [('Alice', 0.25), ('Bob', 0.75)]
 
 
