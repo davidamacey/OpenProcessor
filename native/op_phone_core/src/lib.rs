@@ -6,7 +6,9 @@
 //! There is no network and no foreign-function interface here.
 #![forbid(unsafe_code)]
 
+pub mod ack;
 pub mod content_key;
+pub mod feed;
 pub mod store;
 pub mod wire;
 

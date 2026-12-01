@@ -6,7 +6,11 @@ use std::path::Path;
 
 use rusqlite::{Connection, Transaction};
 
+pub mod albums;
+pub mod assets;
+pub mod checkpoints;
 pub mod migrate;
+pub mod photos;
 pub mod schema;
 
 /// Why a store call failed.
@@ -90,4 +94,17 @@ impl Store {
         tx.commit().map_err(StoreError::from)?;
         Ok(out)
     }
+}
+
+/// Empty the tables the feed fills and the checkpoints (a reset); what the shell exported and the
+/// upload queue stay.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn clear_synced(conn: &Connection) -> Result<(), StoreError> {
+    for table in schema::SYNCED_TABLES {
+        conn.execute(&format!("DELETE FROM {table}"), [])?;
+    }
+    Ok(())
 }
