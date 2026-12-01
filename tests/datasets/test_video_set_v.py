@@ -606,7 +606,7 @@ def _commons_files(n: int = 160) -> list[dict[str, Any]]:
     ]  # fmt: skip
     files.append(
         _entry(
-            id='tos_1080p',
+            id='tos_720p',
             path='films/tos.mov',
             source_id='tos',
             facts={'video_codec': 'h264', 'width': 1920, 'height': 1080, 'duration_s': 734.0},

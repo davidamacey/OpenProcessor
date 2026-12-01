@@ -10,6 +10,7 @@ import re
 import shutil
 import tarfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -118,8 +119,13 @@ def download_plan(items: list[Planned], root: Path, *, max_bytes: int) -> list[P
 def head_size(url: str) -> int:
     """``Content-Length`` of ``url`` by a HEAD request."""
     req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': USER_AGENT})
-    with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT_S) as resp:  # nosec B310  https URL of a fixed source
-        sent = resp.headers.get('Content-Length')
+    try:
+        with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT_S) as resp:  # nosec B310  https URL of a fixed source
+            sent = resp.headers.get('Content-Length')
+    except urllib.error.HTTPError as err:
+        raise FetchError(f'{url}: HTTP {err.code}; fix it with --override-url') from err
+    except urllib.error.URLError as err:
+        raise FetchError(f'{url}: {err.reason}') from err
     if not sent or not sent.isdigit():
         raise FetchError(f'{url}: the server sent no Content-Length')
     return int(sent)
@@ -316,14 +322,16 @@ def list_s3(prefix: str) -> list[tuple[str, int]]:
 
 FIXED_FILES: Final = (
     # id, source, url, rel, kind
-    ('tos_1080p', 'tos', 'https://download.blender.org/demo/movies/ToS/tears_of_steel_1080p.mov',
-     'films/tears_of_steel_1080p.mov', 'source'),
+    # The 1080p film is published only inside a zip; the 720p .mov is the direct file (listing read 1 Dec 2026).
+    ('tos_720p', 'tos', 'https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov',
+     'films/tears_of_steel_720p.mov', 'source'),
     ('tos_en_srt', 'tos', 'https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt',
      'films/TOS-en.srt', 'subtitle'),
     ('sintel_1080p', 'sintel', 'https://download.blender.org/durian/movies/Sintel.2010.1080p.mkv',
      'films/Sintel.2010.1080p.mkv', 'source'),
-    ('sintel_en_srt', 'sintel', 'https://download.blender.org/durian/subtitles/sintel_en.srt',
-     'films/sintel_en.srt', 'subtitle'),
+    # durian/subs/ has no English file (listing read 1 Dec 2026); French gives a second caption language.
+    ('sintel_fr_srt', 'sintel', 'https://download.blender.org/durian/subs/sintel_fr.srt',
+     'films/sintel_fr.srt', 'subtitle'),
 )  # fmt: skip
 
 

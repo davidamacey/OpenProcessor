@@ -225,7 +225,7 @@ class DerivePlanner:
         return jobs
 
     def tos(self) -> list[Job]:
-        tos = 'tos_1080p'
+        tos = 'sintel_1080p'  # the AV1 class needs a 1080p source; the Tears of Steel file is 720p
         jobs = []
         for i in range(COUNTS['av1_1080p']):
             start = 30.0 + i * 55
@@ -258,7 +258,7 @@ class DerivePlanner:
         """Embedded ``mov_text`` and sidecar ``.srt``/``.vtt`` clips: 20 windows of each, half per film."""
         jobs: list[Job] = []
         per_film = COUNTS['mov_text'] // 2
-        for film, source_id in (('tos', 'tos_1080p'), ('sintel', 'sintel_1080p')):
+        for film, source_id in (('tos', 'tos_720p'), ('sintel', 'sintel_1080p')):
             cues = self.films[film]
             starts = pick_windows(cues, 2 * per_film, CAPTION_WINDOW_S)
             if len(starts) < 2 * per_film:
@@ -437,7 +437,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
     films = {
         'tos': parse_srt((root / 'films/TOS-en.srt').read_text(encoding='utf-8', errors='replace')),
         'sintel': parse_srt(
-            (root / 'films/sintel_en.srt').read_text(encoding='utf-8', errors='replace')
+            (root / 'films/sintel_fr.srt').read_text(encoding='utf-8', errors='replace')
         ),
     }
     planner = DerivePlanner(
