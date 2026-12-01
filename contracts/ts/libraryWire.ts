@@ -3,6 +3,85 @@
 // DO NOT EDIT BY HAND: edit the Python source and re-run
 // `python3 scripts/codegen/generate_contracts.py`.
 
+export interface AccountPageQuery {
+  cursor: string | null;
+  limit: number;
+}
+
+export interface AccountPatch {
+  display_name: string | null;
+  email: string | null;
+}
+
+export interface AccountView {
+  user: UserSelf;
+  email_editable: boolean;
+  sign_in_methods: LabelledChoice[];
+  created_at: string;
+  last_sign_in_at: string | null;
+  password_changed_at: string | null;
+}
+
+export interface AdminUserCreate {
+  email: string;
+  display_name: string;
+  role: string;
+  quota_bytes: number | null;
+  require_passkey: boolean;
+}
+
+export interface AdminUserCreated {
+  user: AdminUserView;
+  setup_link: string;
+  setup_expires_at: string;
+}
+
+export interface AdminUserPage {
+  users: AdminUserView[];
+  next_cursor: string | null;
+}
+
+export interface AdminUserPatch {
+  role: string | null;
+  quota_bytes: number | null;
+  state: string | null;
+  display_name: string | null;
+  require_passkey: boolean | null;
+}
+
+export interface AdminUserView {
+  user_id: string;
+  email: string | null;
+  display_name: string;
+  role: string;
+  role_label: string;
+  state: string;
+  state_label: string;
+  is_owner: boolean;
+  owner_protected: boolean;
+  setup_link_allowed: boolean;
+  require_passkey: boolean;
+  has_password: boolean;
+  passkey_count: number;
+  oidc_linked: boolean;
+  quota_bytes: number | null;
+  used_bytes: number;
+  library_count: number;
+  photo_count: number;
+  source_roots: string[];
+  created_at: string;
+  last_sign_in_at: string | null;
+  disabled_at: string | null;
+  delete_after: string | null;
+}
+
+export interface AdminUsersQuery {
+  cursor: string | null;
+  limit: number;
+  state: string | null;
+  q: string | null;
+}
+
 export interface Album {
   album_id: string;
   kind: string;
@@ -71,6 +150,39 @@ export interface AnnualDateSubject {
   holiday: string | null;
 }
 
+export interface ApiKeyCreate {
+  name: string;
+  scopes: string[];
+  project_id: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeyCreated {
+  key: ApiKeyView;
+  secret: string;
+}
+
+export interface ApiKeyPage {
+  keys: ApiKeyView[];
+  scope_options: ScopeOption[];
+  next_cursor: string | null;
+}
+
+export interface ApiKeyView {
+  key_id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  project_id: string | null;
+  project_name: string | null;
+  state: string;
+  state_label: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
 export interface AskAnswer {
   state: string;
   understood: Understood | null;
@@ -82,6 +194,38 @@ export interface AskRequest {
   question: string;
 }
 
+export interface AuditEventView {
+  event_id: string;
+  at: string;
+  kind: string;
+  kind_label: string;
+  outcome: string;
+  outcome_label: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  subject_user_id: string | null;
+  subject_name: string | null;
+  project_id: string | null;
+  address: string | null;
+  device: string;
+  summary: string;
+  detail: Record<string, unknown>;
+}
+
+export interface AuditPage {
+  events: AuditEventView[];
+  next_cursor: string | null;
+}
+
+export interface AuditQuery {
+  cursor: string | null;
+  limit: number;
+  kind: string | null;
+  user_id: string | null;
+  from: string | null;
+  to: string | null;
+}
+
 export interface AuditRow {
   run_at: string;
   n_photos_excluded: number;
@@ -91,6 +235,24 @@ export interface AuditRow {
   thresholds: Record<string, number>;
   face_model: string;
   sweep_state: string;
+}
+
+export interface AuthMethodOffer {
+  method: string;
+  label: string;
+  offered: boolean;
+  reason_code: string | null;
+  reason: string | null;
+  button_text: string | null;
+}
+
+export interface AuthStatus {
+  setup_required: boolean;
+  setup_message: string | null;
+  methods: AuthMethodOffer[];
+  password_min_length: number;
+  password_max_length: number;
+  secure_context: boolean;
 }
 
 export interface Automation {
@@ -589,6 +751,13 @@ export interface DuplicateFiles {
   total_unknown: boolean;
   files: DuplicateFile[];
   sentence: string;
+}
+
+export interface ElevationView {
+  elevated: boolean;
+  elevated_until: string | null;
+  seconds_left: number;
+  sentence: string | null;
 }
 
 export interface EncoderProgress {
@@ -1267,6 +1436,11 @@ export interface KindWord {
   help: string;
 }
 
+export interface LabelledChoice {
+  value: string;
+  label: string;
+}
+
 export interface LevelWord {
   value: string;
   label: string;
@@ -1443,6 +1617,37 @@ export interface LocationRequest {
   lon: number;
   altitude_m: number | null;
   dry_run: boolean;
+}
+
+export interface LockedMoveAnswer {
+  count: number;
+  dry_run: boolean;
+  op_id: string | null;
+  sentence: string;
+}
+
+export interface LockedMoveRequest {
+  selection: LibrarySelection;
+  dry_run: boolean;
+}
+
+export interface LockedPage {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  media: string;
+  photos: PhotoTile[];
+  elevated_until: string | null;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface LogoutAnswer {
+  end_session_url: string | null;
 }
 
 export interface LookUpAnswer {
@@ -1846,6 +2051,40 @@ export interface PageQuery {
   limit: number;
 }
 
+export interface PasskeyOptions {
+  flow_id: string;
+  options: Record<string, unknown>;
+}
+
+export interface PasskeyPage {
+  passkeys: PasskeyView[];
+  next_cursor: string | null;
+}
+
+export interface PasskeyPatch {
+  name: string;
+}
+
+export interface PasskeyVerifyRequest {
+  flow_id: string;
+  credential: Record<string, unknown>;
+}
+
+export interface PasskeyView {
+  passkey_id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  transports: string[];
+  backed_up: boolean;
+  synced_label: string | null;
+}
+
+export interface PasswordChange {
+  current_password: string;
+  new_password: string;
+}
+
 export interface People {
   next_cursor: string | null;
   total: number;
@@ -2094,6 +2333,14 @@ export interface PhotosViewedRequest {
   image_ids: string[];
 }
 
+export interface PinSet {
+  pin: string;
+}
+
+export interface PinUnlock {
+  pin: string;
+}
+
 export interface PlaceEntry {
   key: string;
   name: string;
@@ -2332,6 +2579,10 @@ export interface ReasonItem {
   value: string;
 }
 
+export interface ReauthRequest {
+  password: string;
+}
+
 export interface RegionTextRereadRequest {
   filter: ItemFilter | null;
 }
@@ -2461,6 +2712,12 @@ export interface RuleSchema {
   max_conditions: number;
 }
 
+export interface ScopeOption {
+  scope: string;
+  label: string;
+  help: string;
+}
+
 export interface SearchQuery {
   cursor: string | null;
   limit: number;
@@ -2552,6 +2809,61 @@ export interface SendToProjectResponse {
   job_id: string | null;
 }
 
+export interface SessionInfo {
+  user: UserSelf;
+  session_id: string;
+  auth_method: string;
+  auth_method_label: string;
+  scopes: string[];
+  expires_at: string;
+  idle_expires_at: string;
+  reauth_until: string | null;
+  elevated_until: string | null;
+}
+
+export interface SessionPage {
+  sessions: SessionView[];
+  next_cursor: string | null;
+}
+
+export interface SessionView {
+  session_id: string;
+  current: boolean;
+  state: string;
+  state_label: string;
+  auth_method: string;
+  auth_method_label: string;
+  device: string;
+  address: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_label: string | null;
+}
+
+export interface SetupInfo {
+  display_name: string;
+  email: string | null;
+  email_editable: boolean;
+  methods: AuthMethodOffer[];
+  expires_at: string;
+  password_min_length: number;
+  password_max_length: number;
+  require_passkey: boolean;
+}
+
+export interface SetupLinkAnswer {
+  setup_link: string;
+  setup_expires_at: string;
+}
+
+export interface SetupPasswordRequest {
+  password: string;
+  display_name: string | null;
+  email: string | null;
+}
+
 export interface SidecarExportRequest {
   selection: MediaSelection | null;
   destination: string;
@@ -2608,6 +2920,20 @@ export interface SmartAlbums {
   total_capped: boolean;
   total_unknown: boolean;
   smart_albums: SmartAlbum[];
+}
+
+export interface SourceRootGrant {
+  root_names: string[];
+}
+
+export interface SourceRootOption {
+  root_name: string;
+  label: string;
+  granted_count: number;
+}
+
+export interface SourceRootOptions {
+  roots: SourceRootOption[];
 }
 
 export interface SourceTrust {
@@ -3143,6 +3469,27 @@ export interface Understood {
   filter: LibraryFilter;
   unsure: boolean;
   note: string | null;
+}
+
+export interface UsageView {
+  used_bytes: number;
+  quota_bytes: number | null;
+  bytes_left: number | null;
+  fraction: number | null;
+  sentence: string;
+}
+
+export interface UserSelf {
+  user_id: string;
+  email: string | null;
+  display_name: string;
+  role: string;
+  role_label: string;
+  is_owner: boolean;
+  has_password: boolean;
+  has_pin: boolean;
+  passkey_count: number;
+  require_passkey: boolean;
 }
 
 export interface VideoAlong {

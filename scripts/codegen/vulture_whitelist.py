@@ -274,3 +274,38 @@ _.PIN_WRONG_LIMIT  # src/domain/access.py: the chapter 13 catalogue: first calle
 _.ELEVATION  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
 _.ELEVATION_MAX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
 _.DELETE_GRACE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuthStatus  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.LoginRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SessionInfo  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.ReauthRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.LogoutAnswer  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SetupInfo  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SetupPasswordRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.PasskeyOptions  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyPatch  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyVerifyRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.AccountPatch  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AccountView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.PasswordChange  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SessionPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuditPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuditQuery  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.ApiKeyCreate  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ApiKeyCreated  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ApiKeyPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ElevationView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.PinSet  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.PinUnlock  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.UsageView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-QT (chapter 13); entry removed by that lane
+_.AdminUserCreate  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserCreated  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserPage  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserPatch  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUsersQuery  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SetupLinkAnswer  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SourceRootGrant  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-MEM (chapter 13); entry removed by that lane
+_.SourceRootOptions  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-MEM (chapter 13); entry removed by that lane
+_.LockedMoveAnswer  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.LockedMoveRequest  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.LockedPage  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
