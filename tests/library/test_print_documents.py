@@ -1040,3 +1040,25 @@ def test_a_delete_of_a_document_with_no_output_touches_no_store_and_an_unknown_o
     with pytest.raises(RequestRejectedError) as caught:
         asyncio.run(documents.delete(None, PROJECT, str(uuid.UUID(int=5))))  # type: ignore[arg-type]
     assert caught.value.status_code == 404
+
+
+def test_a_relayout_that_keeps_edits_hands_the_old_layout_to_the_layout_and_a_new_one_does_not(
+    stored: Stored, laying: Laying, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    laying.picks = [_pick(k) for k in range(1, 5)]
+    old = _lay_out('book', KIND_OPTIONS['book']).layout
+    stored.row.layout = old
+    seen: list[Any] = []
+    real = layout_job.lay_out
+
+    async def spy(*args: Any, **kw: Any) -> Any:
+        seen.append(kw.get('old'))
+        return await real(*args, **kw)
+
+    monkeypatch.setattr(layout_job, 'lay_out', spy)
+    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True})))  # type: ignore[arg-type]
+    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': False})))  # type: ignore[arg-type]
+    assert seen == [old, None]
+    stored.row.layout = {}
+    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True})))  # type: ignore[arg-type]
+    assert seen[-1] is None  # a document that never had a layout has nothing to keep

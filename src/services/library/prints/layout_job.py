@@ -38,16 +38,18 @@ from src.domain.print_layout import (
     BookPhoto,
     Chapter,
     LayoutWarning,
+    Placed,
     PrintLayoutError,
     layout_book,
     load_templates,
+    resolution_of,
 )
 from src.domain.print_sheets import layout_collage, layout_contact_sheet, layout_prints
 from src.schemas.curation.library_prints import PrintKind, PrintOptions, PrintSource
 from src.services.curation.image_facts import stored_file_name
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings as library_settings
-from src.services.library.prints import calendar_marks, captions, picks as picks_service
+from src.services.library.prints import calendar_marks, captions, kept, picks as picks_service
 from src.services.library.prints.picks import PrintPick, PrintSourceTooLargeError
 
 
@@ -57,6 +59,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.framing import PhotoSubject
     from src.domain.print_geometry import Page
     from src.tasks.runtime.context import JobContext
 
@@ -143,6 +146,24 @@ def _owner_slot(page: Page, text_id: str) -> str | None:
         return None
     slot = template.texts[index].for_slot
     return None if slot is None else f'{m["page"]}-s{slot}'
+
+
+def stored_slot(
+    slot_id: str, key: int, placed: Placed, subject: PhotoSubject, *, locked: bool
+) -> dict[str, Any]:
+    """A slot of the stored layout for ``key`` placed as ``placed``: its crop, its fit, its resolution."""
+    ppi, level, asked = resolution_of(BookPhoto(key, subject), placed)
+    return {
+        'slot_id': slot_id,
+        'box_mm': list(placed.box),
+        'photo_key': key,
+        'crop': list(placed.crop),
+        'fit': placed.fit,
+        'locked': locked,
+        'ppi': ppi,
+        'ppi_level': level,
+        'ladder_px': asked,
+    }
 
 
 def stored_page(page: Page) -> dict[str, Any]:
@@ -261,7 +282,8 @@ async def _calendar_layout(
     catalogue: PrintCatalogue,
     page_size_id: str,
     title: str | None,
-) -> tuple[Sequence[Page], list[LayoutWarning], list[dict[str, Any]], str]:
+    old: Mapping[str, Any] | None,
+) -> tuple[Sequence[Page], list[LayoutWarning], list[dict[str, Any]], str, list[PrintPick]]:
     marks = await calendar_marks.calendar_marks(
         session,
         project,
@@ -271,6 +293,8 @@ async def _calendar_layout(
         with_holidays=options.holidays,
         with_birthdays=options.birthdays,
     )
+    if old is not None:
+        marks = await kept.with_locked_months(session, project, marks, old)
     month_picks = list(marks.month_photos.values())
     said = await captions.words_for(session, project, source, month_picks, title=title)
     async with project_tx(session, project):
@@ -311,7 +335,7 @@ async def _calendar_layout(
             }
         ]
     )
-    return calendar.pages, list(calendar.warnings), extra, said.title
+    return calendar.pages, list(calendar.warnings), extra, said.title, month_picks
 
 
 async def _names(
@@ -320,6 +344,35 @@ async def _names(
     async with project_tx(session, project):
         found = await photo_names(session, project, [p.photo_key for p in picks])
     return [stored_file_name(*found[p.photo_key]) if p.photo_key in found else None for p in picks]
+
+
+async def _picked_layout(
+    session: AsyncSession,
+    project: uuid.UUID,
+    kind: PrintKind,
+    source: PrintSource,
+    options: Any,
+    profile: Profile,
+    catalogue: PrintCatalogue,
+    page_size_id: str,
+    title: str | None,
+    old: Mapping[str, Any] | None,
+) -> tuple[Sequence[Page], list[LayoutWarning], list[dict[str, Any]], str, list[PrintPick]]:
+    """A book, prints, a collage or a contact sheet of the photos ``picks_for`` gives."""
+    sizes = len(options.size_ids) if kind == 'prints' else 1
+    picks = await picks_service.picks_for(
+        session, project, source, kind, capacity_of(kind, profile, sizes)
+    )
+    if old is not None:
+        picks = await kept.with_locked(session, project, picks, old)
+    if not picks:
+        raise LayoutRefusedError('print_source_empty', print_words.SOURCE_EMPTY)
+    words = await captions.words_for(session, project, source, picks, title=title)
+    pages, found = await _sheet_layout(
+        session, project, kind, picks, words, options, profile, catalogue, page_size_id,
+        words.title or print_words.KIND_WORDS[kind][0],
+    )  # fmt: skip
+    return pages, found, [], words.title, picks
 
 
 async def lay_out(
@@ -332,46 +385,47 @@ async def lay_out(
     profile_id: str,
     page_size_id: str,
     title: str | None,
+    old: Mapping[str, Any] | None = None,
 ) -> Laid:
-    """The layout of a new document. The session is not inside a transaction.
+    """The layout of a document. The session is not inside a transaction. ``old`` is the stored layout a
+    relayout that keeps the person's edits starts from (see :mod:`kept`).
 
     Raises:
         LayoutRefusedError: no photo, too few or too many for the profile, or a page range no count meets.
     """
     catalogue = load_catalogue()
     profile = catalogue.profile(profile_id)
-    extra: list[dict[str, Any]] = []
     try:
         if kind == 'calendar':
-            pages, found, extra, said_title = await _calendar_layout(
-                session, project, source, options, profile, catalogue, page_size_id, title
+            made = await _calendar_layout(
+                session, project, source, options, profile, catalogue, page_size_id, title, old
             )
         else:
-            sizes = len(options.size_ids) if kind == 'prints' else 1
-            picks = await picks_service.picks_for(
+            made = await _picked_layout(
                 session,
                 project,
-                source,
                 kind,
-                capacity_of(kind, profile, sizes),
+                source,
+                options,
+                profile,
+                catalogue,
+                page_size_id,
+                title,
+                old,
             )
-            if not picks:
-                raise LayoutRefusedError('print_source_empty', print_words.SOURCE_EMPTY)
-            words = await captions.words_for(session, project, source, picks, title=title)
-            said_title = words.title
-            pages, found = await _sheet_layout(
-                session, project, kind, picks, words, options, profile, catalogue, page_size_id,
-                said_title or print_words.KIND_WORDS[kind][0],
-            )  # fmt: skip
     except PrintSourceTooLargeError as exc:
         raise LayoutRefusedError(exc.code, exc.sentence) from exc
     except PrintLayoutError as exc:
         raise LayoutRefusedError(exc.code, exc.sentence) from exc
+    pages, found, extra, said_title, used = made
     if len(pages) > MAX_PAGES:
         raise LayoutRefusedError(
             'print_too_many_photos', print_words.too_many_photos(len(pages), MAX_PAGES)
         )
     layout, keys = stored_layout(pages, [*(_warning(w) for w in found), *extra])
+    if old is not None:
+        subjects = {p.photo_key: p.subject for p in used}
+        layout = kept.merge_kept(layout, old, subjects, stored_slot)
     return Laid(layout, keys, said_title or print_words.KIND_WORDS[kind][0])
 
 
@@ -424,6 +478,9 @@ async def run(ctx: JobContext) -> dict[str, Any]:
                     profile_id=row.profile_id,
                     page_size_id=row.page_size_id,
                     title=row.title or None,
+                    old=row.layout
+                    if ctx.params.get('keep_edited') and row.layout.get('pages')
+                    else None,
                 )
         except LayoutRefusedError as refused:
             await _fail(ctx, row.print_key, refused.code, refused.sentence)

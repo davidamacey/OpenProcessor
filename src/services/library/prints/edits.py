@@ -18,6 +18,7 @@ profile's range).
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import re
 from dataclasses import dataclass, field
@@ -48,10 +49,16 @@ from src.domain.print_layout import (
     resolution_of,
     shorten_text,
 )
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_prints import PrintCandidate, PrintCandidates
 from src.services.curation.image_facts import stored_file_name
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.service import start_job
+from src.services.library import query
 from src.services.library.memories.eligibility import Eligibility, eligibility
 from src.services.library.memory_subjects import photo_subjects
 from src.services.library.prints import documents, layout_job
+from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 
 
@@ -61,6 +68,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.jobs import JobRow
     from src.domain.framing import PhotoSubject
     from src.domain.print_geometry import Box
     from src.schemas.curation.config_common import ErrorCode
@@ -72,6 +80,7 @@ if TYPE_CHECKING:
         TextEdit,
     )
 
+CANDIDATES_SORT_ID: Final = 'print_candidates'
 ASPECT_TOLERANCE: Final = 0.005
 """A crop's pixel aspect may differ from its place's by this share (INTERFACE section 5)."""
 FACE_TOLERANCE_MM: Final = 0.02
@@ -167,23 +176,6 @@ def _inside(inner: Box, outer: Box, tolerance: float = FACE_TOLERANCE_MM) -> boo
     )
 
 
-def _slot_dict(
-    slot_id: str, key: int, placed: Placed, subject: PhotoSubject, *, locked: bool
-) -> dict[str, Any]:
-    ppi, level, asked = resolution_of(BookPhoto(key, subject), placed)
-    return {
-        'slot_id': slot_id,
-        'box_mm': list(placed.box),
-        'photo_key': key,
-        'crop': list(placed.crop),
-        'fit': placed.fit,
-        'locked': locked,
-        'ppi': ppi,
-        'ppi_level': level,
-        'ladder_px': asked,
-    }
-
-
 def _placed(key: int, subject: PhotoSubject, frame: PageFrame, box: Box) -> Placed:
     return place_photo(BookPhoto(key, subject), frame, _fractions_of(frame, box))
 
@@ -241,7 +233,7 @@ def _set_crop(
     if abs(got / want - 1.0) > ASPECT_TOLERANCE:
         raise EditRefusedError(422, 'print_crop_aspect', print_words.crop_aspect(want, got))
     placed = Placed(box, (crop[0], crop[1], crop[2], crop[3]), 'fill', 0.0)
-    new = _slot_dict(slot['slot_id'], key, placed, subject, locked=True)
+    new = layout_job.stored_slot(slot['slot_id'], key, placed, subject, locked=True)
     _check_faces(page, new, subject)
     slot.update(new)
 
@@ -258,7 +250,7 @@ def _swap(
     subject = facts.subject(key)
     frame = _frame(page)
     placed = _placed(key, subject, frame, _box(slot['box_mm']))
-    slot.update(_slot_dict(slot['slot_id'], key, placed, subject, locked=True))
+    slot.update(layout_job.stored_slot(slot['slot_id'], key, placed, subject, locked=True))
     said = facts.said.get(key, Said(None, None, None))
     warnings: list[dict[str, Any]] = []
     faces = faces_in_mm(BookPhoto(key, subject), placed)
@@ -293,7 +285,7 @@ def _reset(page: dict[str, Any], slot: dict[str, Any], facts: Facts) -> None:
     facts.require_allowed(key)
     subject = facts.subject(key)
     placed = _placed(key, subject, _frame(page), _box(slot['box_mm']))
-    slot.update(_slot_dict(slot['slot_id'], key, placed, subject, locked=False))
+    slot.update(layout_job.stored_slot(slot['slot_id'], key, placed, subject, locked=False))
 
 
 def _edit_slot(page: dict[str, Any], edit: SlotEdit, facts: Facts) -> list[dict[str, Any]]:
@@ -379,7 +371,9 @@ def _keep_crop(fresh: dict[str, Any], was: dict[str, Any], facts: Facts) -> None
     if abs(got / want - 1.0) <= ASPECT_TOLERANCE:
         placed = Placed(box, (crop[0], crop[1], crop[2], crop[3]), 'fill', 0.0)
         fresh.update(
-            _slot_dict(fresh['slot_id'], int(fresh['photo_key']), placed, subject, locked=True)
+            layout_job.stored_slot(
+                fresh['slot_id'], int(fresh['photo_key']), placed, subject, locked=True
+            )
         )
 
 
@@ -656,3 +650,132 @@ async def edit(
     if written is None:
         raise await _not_a_draft(session, project, wanted, print_id)
     return await documents.get(session, project, print_id)
+
+
+# --- relayout and the candidates of a slot -------------------------------------------------------
+
+
+async def relayout(
+    session: AsyncSession, project: uuid.UUID, print_id: str, *, keep_edited: bool
+) -> JobRefWire:
+    """``POST {L}/prints/{print_id}/relayout``: the document is ``laying_out`` again and the layout job lays it
+    out from its source; with ``keep_edited`` the locked slots and edited texts stay (see :mod:`kept`). A
+    failed document is retried the same way.
+
+    Raises:
+        RequestRejectedError: 404 for a document the library does not hold; 409 ``print_laying_out`` while a
+            layout runs.
+    """
+    wanted = documents.print_uuid(print_id)
+    async with project_tx(session, project):
+        head = await repo.head(session, project, wanted)
+    if head is None:
+        raise documents.not_found_print(print_id)
+    if head.state == 'laying_out':
+        raise rejection(409, 'print_laying_out', print_words.LAYING_OUT)
+
+    async def mark(rows: AsyncSession, job: JobRow) -> None:
+        if not await repo.start_relayout(rows, head.print_key, job.id):
+            raise rejection(409, 'print_laying_out', print_words.LAYING_OUT)
+
+    started = await start_job(
+        session,
+        documents.LAYOUT_KIND,
+        project,
+        params={'print_id': str(wanted), 'keep_edited': keep_edited},
+        requested_by='api',
+        with_rows=mark,
+    )
+    return JobRefWire(
+        kind=documents.LAYOUT_KIND,
+        kind_label=print_words.LAYOUT_JOB,
+        id=str(started.job.id),
+        label=print_words.LAYOUT_JOB,
+    )
+
+
+def _candidate_after(cursor: str | None) -> tuple[dt.datetime, int] | None:
+    if cursor is None:
+        return None
+    taken, key = decode_cursor(cursor, sort_id=CANDIDATES_SORT_ID)
+    try:
+        return dt.datetime.fromisoformat(str(taken)), int(key)
+    except (TypeError, ValueError) as exc:
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg) from exc
+
+
+def _slot_of(
+    layout: Mapping[str, Any], page_id: str, slot_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    try:
+        page = _find(layout['pages'], 'page_id', page_id, 'page')
+        return page, _find(page['slots'], 'slot_id', slot_id, 'photo place')
+    except EditRefusedError as exc:
+        raise _refusal(exc) from exc
+
+
+def _candidate(
+    tile: Any, subject: PhotoSubject, key: int, page: Mapping[str, Any], slot: Mapping[str, Any]
+) -> PrintCandidate:
+    """A photo that could fill ``slot`` with the resolution it would print at there."""
+    placed = _placed(key, subject, _frame(page), _box(slot['box_mm']))
+    ppi, level, _asked = resolution_of(BookPhoto(key, subject), placed)
+    return PrintCandidate(
+        **tile.model_dump(), ppi=ppi, ppi_level=level, ppi_words=print_words.RESOLUTION_WORDS[level]
+    )
+
+
+async def candidates(
+    session: AsyncSession,
+    project: uuid.UUID,
+    print_id: str,
+    page_id: str,
+    slot_id: str,
+    cursor: str | None,
+    limit: int,
+) -> PrintCandidates:
+    """``GET {L}/prints/{print_id}/candidates``: the photos of the document's source that the shorter rule lets
+    be printed and that are not on this page, newest first, a page at a time by the keyset (``taken_local``,
+    ``photo_key``) the memories' candidates use; each with its resolution in that slot. A ranking by quality is
+    not a keyset order and is not offered.
+
+    Raises:
+        RequestRejectedError: 404 for a document, a page or a place that is not there.
+        CursorError: a cursor this list did not serve.
+    """
+    after = _candidate_after(cursor)
+    wanted = documents.print_uuid(print_id)
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        row = await repo.load_document(session, project, wanted)
+    if row is None:
+        raise documents.not_found_print(print_id)
+    page, slot = _slot_of(row.layout, page_id, slot_id)
+    pool = await documents.source_pool(session, project, row)
+    on_page = [int(s['photo_key']) for s in page['slots']]
+    async with project_tx(session, project):
+        found = await repo.candidate_page(
+            session, project, pool, on_page, e.where_added, e.params, after=after, limit=limit + 1
+        )
+        shown = found[:limit]
+        keys = [c.photo_key for c in shown]
+        scope = await query.library_scope(session, project, positions=False)
+        tiles = await keyed_tiles_for(session, scope, keys)
+        subjects = await photo_subjects(session, project, keys)
+    last = shown[-1] if len(found) > limit and shown else None
+    return PrintCandidates(
+        candidates=[
+            _candidate(tile, subjects[key], key, page, slot)
+            for key, tile in tiles
+            if key in subjects
+        ],
+        next_cursor=(
+            None
+            if last is None
+            else encode_cursor(
+                CANDIDATES_SORT_ID,
+                [last.taken_local.isoformat(timespec='microseconds'), last.photo_key],
+            )
+        ),
+    )

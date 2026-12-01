@@ -2197,6 +2197,14 @@ remove a page (not a cover), move pages (`page_order`) and rename it. A page mov
 margin is laid out again; the page count must stay inside the profile's range (422 `print_page_range`). The answer is the document
 at its new revision; the member rows are rewritten by set in the same transaction.
 
+`POST {L}/prints/{print_id}/relayout` (`keep_edited`, default true) lays the document out again from its source: the document is
+`laying_out` and the job answers 202 with its reference. With `keep_edited` a locked slot keeps its photo (put back in time order if
+the choice left it out, dropped if it may no longer be printed) and its crop when its new place is the same box, and an edited text
+keeps its words; the rest is the new layout. A `failed` document is retried the same way; 409 `print_laying_out` while a layout runs.
+`GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=&limit=` lists the photos that could fill a slot: those of the source that
+the shorter rule lets be printed and that are not on that page, newest first, paged by a keyset on the time taken and the photo (never
+an offset; a ranking by quality is not a keyset order and is not offered), each with the resolution it would print at in that place.
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",

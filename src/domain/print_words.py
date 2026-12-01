@@ -238,3 +238,6 @@ def page_range(pages: int, low: int, high: int, step: int) -> str:
     """The refusal ``print_page_range``: the edit would leave a count of pages the print shop does not take."""
     steps = f' in steps of {step}' if step > 1 else ''
     return f'The book would have {pages} pages; this print shop takes {low} to {high}{steps}.'
+
+
+LAYOUT_JOB: Final = 'Laying out the pages'

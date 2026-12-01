@@ -43550,6 +43550,231 @@
         "title": "PreviewRateWire",
         "type": "object"
       },
+      "PrintCandidate": {
+        "additionalProperties": false,
+        "description": "A photo that could fill a slot, with its resolution there.",
+        "examples": [
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "ppi": 318.0,
+            "ppi_level": "ok",
+            "ppi_words": "Prints sharp at this size.",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "ppi": {
+            "minimum": 0.0,
+            "title": "Ppi",
+            "type": "number"
+          },
+          "ppi_level": {
+            "enum": [
+              "ok",
+              "soft",
+              "low"
+            ],
+            "title": "Ppi Level",
+            "type": "string"
+          },
+          "ppi_words": {
+            "title": "Ppi Words",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "motion_url",
+          "panorama",
+          "ppi",
+          "ppi_level",
+          "ppi_words"
+        ],
+        "title": "PrintCandidate",
+        "type": "object"
+      },
+      "PrintCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=``.",
+        "examples": [
+          {
+            "candidates": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "ppi": 318.0,
+                "ppi_level": "ok",
+                "ppi_words": "Prints sharp at this size.",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintCandidate"
+            },
+            "maxItems": 50,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after`; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "candidates",
+          "next_cursor"
+        ],
+        "title": "PrintCandidates",
+        "type": "object"
+      },
       "PrintCard": {
         "additionalProperties": false,
         "description": "One document in the list.",
@@ -44924,6 +45149,25 @@
           "end"
         ],
         "title": "PrintRange",
+        "type": "object"
+      },
+      "PrintRelayout": {
+        "additionalProperties": false,
+        "description": "``POST {L}/prints/{print_id}/relayout``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "keep_edited": true
+          }
+        ],
+        "properties": {
+          "keep_edited": {
+            "default": true,
+            "description": "Keep locked slots and edited texts.",
+            "title": "Keep Edited",
+            "type": "boolean"
+          }
+        },
+        "title": "PrintRelayout",
         "type": "object"
       },
       "PrintShape": {
@@ -102177,6 +102421,174 @@
           }
         },
         "summary": "Put Print",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}/candidates": {
+      "get": {
+        "description": "The photos of the document's source that may be printed and are not on this page, newest first, a page\nat a time by a keyset cursor on (`taken_local`, photo), each with the resolution it would print at in\nthat place. A blurry photo or a screenshot is listed (the person may choose it); a photo that is hidden,\nin the trash or left out is not. A ranking by quality is not offered: it is not a keyset order. 404 for a\ndocument, page or place that is not there.",
+        "operationId": "get_print_candidates_curation_projects__project__library_prints__print_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The page of the slot to fill.",
+            "in": "query",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "description": "The page of the slot to fill.",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The photo place to fill.",
+            "in": "query",
+            "name": "slot_id",
+            "required": true,
+            "schema": {
+              "description": "The photo place to fill.",
+              "title": "Slot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print Candidates",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}/relayout": {
+      "post": {
+        "description": "Lay the document out again from its source (a job on the interactive queue; read the document until its\n`state` is `draft`). With `keep_edited` (the default) the locked slots and the edited texts stay and the\nrest is laid out again; a photo that may no longer be printed is dropped. A failed layout is retried the\nsame way. 404 for a document the library does not hold; 409 `print_laying_out` while a layout runs.",
+        "operationId": "relayout_print_curation_projects__project__library_prints__print_id__relayout_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintRelayout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Relayout Print",
         "tags": [
           "Curation",
           "Library prints"

@@ -3522,3 +3522,12 @@ deletes them from the store, then the document row (its members and outputs casc
 `place_photo`, so `frame_to_aspect` stays the one rule) and writes `UPDATE ... WHERE revision = :expected AND state = 'draft'
 RETURNING` with `revision + 1`; the member rows are replaced by set in the same transaction. A statement that matched nothing is
 read again to say 404, `print_laying_out`, `invalid_transition` or `print_revision_conflict` with `current_revision`.
+
+`POST {L}/prints/{print_id}/relayout` marks the document `laying_out` for the job in the same `start_job` transaction (`draft` or `failed`
+only; the unique `exclusive_scope = print_id` of the kind refuses a second one with 409 `job_busy`) and starts `library_print_layout` with
+`keep_edited`. The job gives `lay_out` the old layout: `kept.with_locked` adds the photos of the locked slots that the choice left out (the
+shorter rule through `eligible_among`, `photo_facts` for their time, `picks_of_shots`), `kept.merge_kept` puts back the locked crops
+(same box only) and the edited texts. `GET .../candidates` reads the source's photos once (`documents.source_pool`, outside any
+transaction because `get_memory` opens its own), then one statement over `photo_state` by primary key with `Eligibility.where_added`,
+`photo_key <> ALL(:skip)` (the page's photos) and the keyset `(taken_local, photo_key) <` after the cursor, ordered newest first; the
+tiles and subjects of the page are read by set and the resolution of each is the layout's own `resolution_of` at that slot.

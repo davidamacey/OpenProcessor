@@ -642,7 +642,6 @@ const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = 
   { route: 'GET /library/photos/*/lookup/*', lane: 'L-J2', chapter: 10 },
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
-  { route: 'GET /library/prints/*/candidates', lane: 'L-PD', chapter: 12 },
 ];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();

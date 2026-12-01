@@ -23,8 +23,9 @@ from src.domain.framing import PhotoSubject
 from src.domain.print_geometry import load_catalogue
 from src.domain.print_layout import BookOptions, BookPhoto, layout_book
 from src.schemas.curation.library_prints import PrintEdit
+from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.memories.eligibility import Eligibility
-from src.services.library.prints import edits, layout_job
+from src.services.library.prints import edits, kept, layout_job, picks as picks_module
 
 
 if TYPE_CHECKING:
@@ -663,3 +664,376 @@ def test_the_photos_a_new_page_draws_from_are_the_sources_unused_eligible_photos
     layout = json.loads(shelf.written[0]['layout'])
     added = next(p for p in layout['pages'] if p['page_id'] == 'page-0004')
     assert [s['photo_key'] for s in added['slots']] == [10, 11]
+
+
+# --- what a relayout keeps ------------------------------------------------------------------------
+
+
+def _locked_and_edited(layout: dict[str, Any]) -> dict[str, Any]:
+    """The layout as a person leaves it: a crop set on the first photo of page 3, the book's title typed."""
+    slot = slot_of(layout, 'page-0003', 0)
+    title = next(t for t in layout['pages'][0]['texts'] if t['role'] == 'title')
+    body = put(
+        on('page-0003', slots=[{'slot_id': slot['slot_id'], 'crop': crop_for(slot, slot['photo_key'], share=0.8)}]),
+        on('page-0001', texts=[{'text_id': title['text_id'], 'text': 'My own title'}]),
+    )  # fmt: skip
+    return edits.apply_edit(layout, body, facts(layout))
+
+
+def _merged(new: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
+    subjects = {k: subject(k) for k in range(1, 20)}
+    return kept.merge_kept(new, old, subjects, layout_job.stored_slot)
+
+
+def test_a_relayout_puts_back_a_locked_crop_in_the_same_box_and_an_edited_text() -> None:
+    old = _locked_and_edited(book())
+    got = _merged(book(), old)
+    was = slot_of(old, 'page-0003', 0)
+    now = slot_of(got, 'page-0003', 0)
+    assert now['crop'] == pytest.approx(was['crop'])
+    assert now['locked'] is True
+    title = next(t for t in got['pages'][0]['texts'] if t['role'] == 'title')
+    assert (title['text'], title['edited']) == ('My own title', True)
+    untouched = slot_of(got, 'page-0002', 0)
+    assert untouched == slot_of(
+        book(), 'page-0002', 0
+    )  # what the person did not touch is the new layout's
+
+
+def test_a_locked_photo_keeps_its_lock_but_is_framed_again_when_its_place_is_not_the_same_box() -> (
+    None
+):
+    old = _locked_and_edited(book())
+    was = slot_of(old, 'page-0003', 0)
+    moved = book()
+    page = next(p for p in moved['pages'] if p['page_id'] == 'page-0003')
+    first, second = page['slots']
+    first['photo_key'], second['photo_key'] = second['photo_key'], first['photo_key']
+    got = _merged(moved, old)
+    now = next(s for p in got['pages'] for s in p['slots'] if s['photo_key'] == was['photo_key'])
+    assert now['locked'] is True
+    assert now['crop'] != was['crop']  # another box: the layout's own framing stands
+
+
+def test_an_edited_text_of_a_photo_follows_that_photos_slot() -> None:
+    sheet = _sheet_layout()
+    page = sheet['pages'][0]
+    slot = page['slots'][2]
+    owned = next(
+        t for t in page['texts'] if t['slot_id'] == slot['slot_id'] and t['role'] == 'file_name'
+    )
+    body = put(on(page['page_id'], texts=[{'text_id': owned['text_id'], 'text': 'Grandma.jpg'}]))
+    old = edits.apply_edit(sheet, body, facts(sheet, kind='contact_sheet'))
+    fresh = _sheet_layout()
+    for t in fresh['pages'][0]['texts']:
+        assert t['text'] != 'Grandma.jpg'
+    # the new layout puts the same photo in the first cell
+    fresh['pages'][0]['slots'].insert(0, fresh['pages'][0]['slots'].pop(2))
+    for text in fresh['pages'][0]['texts']:
+        if text['slot_id'] == slot['slot_id']:
+            text['slot_id'] = fresh['pages'][0]['slots'][0]['slot_id']
+    got = _merged(fresh, old)
+    follows = [t for t in got['pages'][0]['texts'] if t['text'] == 'Grandma.jpg']
+    assert len(follows) == 1
+    assert follows[0]['slot_id'] == got['pages'][0]['slots'][0]['slot_id']
+
+
+def test_a_relayout_without_edits_changes_nothing_of_the_new_layout() -> None:
+    new = book()
+    assert _merged(new, book()) == new
+
+
+@dataclass
+class KeptWorld:
+    asked: list[Sequence[int]] = field(default_factory=list)
+    allowed: set[int] = field(default_factory=lambda: {20, 21})
+
+
+@pytest.fixture
+def kept_world(monkeypatch: pytest.MonkeyPatch) -> KeptWorld:
+    w = KeptWorld()
+
+    async def rules(*_a: Any) -> Eligibility:
+        return Eligibility(('MACHINE',), {}, '1.0', ('ADDED',))
+
+    async def eligible_among(
+        _s: Any, _p: Any, keys: Sequence[int], where: Sequence[str], _params: Any
+    ) -> set[int]:
+        assert tuple(where) == ('ADDED',)  # the shorter rule: a person chose these photos
+        w.asked.append(list(keys))
+        return {k for k in keys if k in w.allowed}
+
+    async def facts_of(_s: Any, _p: Any, keys: Sequence[int]) -> list[Any]:
+        return [
+            SimpleNamespace(
+                photo_key=k, taken_local=dt.datetime(2019, 6, k % 28 + 1, tzinfo=dt.UTC)
+            )
+            for k in keys
+        ]
+
+    async def picks_of_shots(_s: Any, _p: Any, shots: Sequence[Any]) -> list[Any]:
+        return [_pick(s.photo_key, taken=s.taken) for s in shots]
+
+    monkeypatch.setattr(kept, 'eligibility', rules)
+    monkeypatch.setattr(kept, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(kept.reads, 'eligible_among', eligible_among)
+    monkeypatch.setattr(kept.reads, 'photo_facts', facts_of)
+    monkeypatch.setattr(kept.picks_service, 'picks_of_shots', picks_of_shots)
+    return w
+
+
+def _pick(key: int, *, taken: dt.datetime, chapter: int = 0, title: str = '') -> Any:
+    return picks_module.PrintPick(
+        key, f'img{key}', subject(key), taken, chapter, title, None, False
+    )
+
+
+def _old_with_locked(*keys: int) -> dict[str, Any]:
+    return {
+        'pages': [
+            {
+                'slots': [{'photo_key': k, 'locked': True} for k in keys]
+                + [{'photo_key': 99, 'locked': False}]
+            }
+        ]
+    }
+
+
+def test_a_locked_photo_the_choice_left_out_is_put_back_in_time_order_and_in_its_chapter(
+    kept_world: KeptWorld,
+) -> None:
+    kept_world.allowed = {4}
+    chosen = [
+        _pick(1, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC), chapter=0, title='Day 1'),
+        _pick(2, taken=dt.datetime(2019, 6, 10, tzinfo=dt.UTC), chapter=1, title='Day 2'),
+    ]
+    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(4)))  # type: ignore[arg-type]
+    assert [p.photo_key for p in got] == [1, 4, 2]  # taken on June 5: between the two
+    assert (got[1].chapter, got[1].chapter_title) == (0, 'Day 1')  # the chapter of the pick before
+    assert kept_world.asked == [[4]]
+
+
+def test_a_locked_photo_that_may_no_longer_be_printed_is_dropped_and_an_unlocked_one_is_ignored(
+    kept_world: KeptWorld,
+) -> None:
+    kept_world.allowed = set()
+    chosen = [_pick(1, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC))]
+    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(20)))  # type: ignore[arg-type]
+    assert [p.photo_key for p in got] == [1]
+    assert kept_world.asked == [[20]]  # 99 is not locked: it was not asked about
+
+
+def test_a_locked_photo_the_choice_kept_is_not_read_again(kept_world: KeptWorld) -> None:
+    chosen = [_pick(20, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC))]
+    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(20)))  # type: ignore[arg-type]
+    assert got == chosen
+    assert kept_world.asked == []
+
+
+# --- the relayout route's flow --------------------------------------------------------------------
+
+
+def _relayout(keep: bool = True, print_id: str = PRINT_ID) -> Any:
+    return asyncio.run(
+        edits.relayout(None, PROJECT, print_id, keep_edited=keep)  # type: ignore[arg-type]
+    )
+
+
+@pytest.fixture
+def started(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    marked: list[tuple[int, uuid.UUID]] = []
+
+    async def start_relayout(_s: Any, key: int, job: uuid.UUID) -> bool:
+        marked.append((key, job))
+        return shelf.head.state != 'laying_out'
+
+    async def start_job(
+        session: Any, kind: str, project: Any, *, params: Any, requested_by: str, with_rows: Any
+    ) -> Any:
+        job = SimpleNamespace(id=uuid.UUID(int=77))
+        await with_rows(session, job)
+        calls.append({'kind': kind, 'params': params, 'by': requested_by, 'marked': list(marked)})
+        return SimpleNamespace(job=job, created=True)
+
+    monkeypatch.setattr(edits.repo, 'start_relayout', start_relayout)
+    monkeypatch.setattr(edits, 'start_job', start_job)
+    return calls
+
+
+@pytest.mark.parametrize('keep', [True, False])
+def test_a_relayout_marks_the_document_laying_out_and_queues_the_job_with_the_choice(
+    shelf: Shelf, started: list[dict[str, Any]], keep: bool
+) -> None:
+    ref = _relayout(keep)
+    (call,) = started
+    assert call['kind'] == 'library_print_layout'
+    assert call['params'] == {'print_id': PRINT_ID, 'keep_edited': keep}
+    assert call['marked'] == [(9, uuid.UUID(int=77))]
+    assert (ref.id, ref.kind) == (str(uuid.UUID(int=77)), 'library_print_layout')
+    assert ref.label == 'Laying out the pages'
+
+
+def test_a_failed_document_is_retried_by_a_relayout(
+    shelf: Shelf, started: list[dict[str, Any]]
+) -> None:
+    shelf.head.state = 'failed'
+    _relayout()
+    assert len(started) == 1
+
+
+def test_a_document_that_is_being_laid_out_or_not_there_is_refused(
+    shelf: Shelf, started: list[dict[str, Any]]
+) -> None:
+    shelf.head.state = 'laying_out'
+    with pytest.raises(RequestRejectedError) as busy:
+        _relayout()
+    assert (busy.value.status_code, busy.value.detail['error']) == (409, 'print_laying_out')
+    with pytest.raises(RequestRejectedError) as missing:
+        _relayout(print_id=str(uuid.UUID(int=5)))
+    assert missing.value.status_code == 404
+    assert started == []
+
+
+def test_the_relayout_statement_takes_a_draft_or_a_failed_document_only() -> None:
+    sql = repo_module._RELAYOUT_SQL.text
+    assert "state IN ('draft', 'failed')" in sql
+    assert "SET state = 'laying_out'" in sql
+
+
+# --- the candidates of a slot ---------------------------------------------------------------------
+
+
+@dataclass
+class Candidates:
+    found: list[Any] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+
+@pytest.fixture
+def pool(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> Candidates:
+    c = Candidates()
+
+    async def candidate_page(
+        _s: Any,
+        _p: Any,
+        keys: Sequence[int],
+        skip: Sequence[int],
+        where: Sequence[str],
+        params: Any,
+        *,
+        after: Any,
+        limit: int,
+    ) -> list[Any]:
+        c.calls.append(
+            {
+                'keys': list(keys),
+                'skip': list(skip),
+                'where': tuple(where),
+                'after': after,
+                'limit': limit,
+            }
+        )
+        rows = [r for r in c.found if after is None or (r.taken_local, r.photo_key) < after]
+        return rows[:limit]
+
+    async def library_scope(*_a: Any, **_k: Any) -> object:
+        return object()
+
+    async def tiles(_s: Any, _scope: Any, keys: Sequence[int]) -> list[tuple[int, Any]]:
+        return [(k, _tile(k)) for k in keys]
+
+    async def subjects(_s: Any, _p: Any, keys: Sequence[int]) -> dict[int, PhotoSubject]:
+        return {k: subject(k) for k in keys}
+
+    monkeypatch.setattr(edits.repo, 'candidate_page', candidate_page)
+    monkeypatch.setattr(edits.query, 'library_scope', library_scope)
+    monkeypatch.setattr(edits, 'keyed_tiles_for', tiles)
+    monkeypatch.setattr(edits, 'photo_subjects', subjects)
+    return c
+
+
+def _tile(key: int) -> Any:
+    from src.schemas.curation.library_organise import PhotoTile
+
+    return PhotoTile(
+        image_id=f'img{key}', aspect=1.5, thumbhash=None, thumbnail_url=f'/t/{key}',
+        taken_local='2019-06-14T18:22:05', favourite=False, pick='none', badges=[], alt='Photo',
+    )  # fmt: skip
+
+
+def _row(key: int, day: int) -> Any:
+    return SimpleNamespace(photo_key=key, taken_local=dt.datetime(2019, 6, day, 12, tzinfo=dt.UTC))
+
+
+def _candidates(page: str, slot: str, cursor: str | None = None, limit: int = 2) -> Any:
+    return asyncio.run(
+        edits.candidates(None, PROJECT, PRINT_ID, page, slot, cursor, limit)  # type: ignore[arg-type]
+    )
+
+
+def test_the_candidates_are_the_sources_photos_not_on_the_page_read_by_the_shorter_rule(
+    shelf: Shelf, pool: Candidates
+) -> None:
+    page = next(p for p in shelf.row.layout['pages'] if p['page_id'] == 'page-0003')
+    slot = page['slots'][0]
+    pool.found = [_row(20, 20), _row(21, 10)]
+    got = _candidates('page-0003', slot['slot_id'])
+    (call,) = pool.calls
+    assert call['where'] == ('ADDED',)
+    assert call['skip'] == [s['photo_key'] for s in page['slots']]
+    assert call['keys'] == [10, 11]  # the pool of the source, as documents.source_pool gave it
+    assert [c.image_id for c in got.candidates] == ['img20', 'img21']
+    for c in got.candidates:
+        assert c.ppi > 0
+        assert c.ppi_level in ('ok', 'soft', 'low')
+        assert c.ppi_words
+
+
+def test_the_candidates_page_by_the_keyset_newest_first_without_overlap(
+    shelf: Shelf, pool: Candidates
+) -> None:
+    slot = slot_of(shelf.row.layout, 'page-0003', 0)
+    pool.found = [_row(k, d) for k, d in ((30, 28), (31, 27), (32, 26), (33, 25), (34, 24))]
+    first = _candidates('page-0003', slot['slot_id'])
+    assert [c.image_id for c in first.candidates] == ['img30', 'img31']
+    assert first.next_cursor is not None
+    second = _candidates('page-0003', slot['slot_id'], first.next_cursor)
+    assert [c.image_id for c in second.candidates] == ['img32', 'img33']
+    third = _candidates('page-0003', slot['slot_id'], second.next_cursor)
+    assert [c.image_id for c in third.candidates] == ['img34']
+    assert third.next_cursor is None
+    assert [c['limit'] for c in pool.calls] == [3, 3, 3]
+    assert pool.calls[1]['after'] == (dt.datetime(2019, 6, 27, 12, tzinfo=dt.UTC), 31)
+
+
+def test_a_cursor_this_list_did_not_serve_is_refused_and_a_missing_page_or_place_is_404(
+    shelf: Shelf, pool: Candidates
+) -> None:
+    slot = slot_of(shelf.row.layout, 'page-0003', 0)
+    for bad in (
+        'garbage',
+        encode_cursor('prints', [5]),
+        encode_cursor('print_candidates', ['x', 1]),
+    ):
+        with pytest.raises(CursorError):
+            _candidates('page-0003', slot['slot_id'], bad)
+    for page, place in (('page-0099', 'x'), ('page-0003', 'nope')):
+        with pytest.raises(RequestRejectedError) as caught:
+            _candidates(page, place)
+        assert caught.value.status_code == 404
+    with pytest.raises(RequestRejectedError) as unknown:
+        asyncio.run(
+            edits.candidates(None, PROJECT, str(uuid.UUID(int=5)), 'p', 's', None, 2)  # type: ignore[arg-type]
+        )
+    assert unknown.value.status_code == 404
+
+
+def test_the_candidate_statement_is_a_keyset_over_the_sources_photos_and_never_an_offset() -> None:
+    sql = repo_module.candidates_sql(['s.taken_local IS NOT NULL', 'NOT (s.hidden)'])
+    assert 'ORDER BY s.taken_local DESC, s.photo_key DESC' in sql
+    assert '(s.taken_local, s.photo_key) < ' in sql
+    assert 'OFFSET' not in sql.upper()
+    assert 'AND s.taken_local IS NOT NULL AND NOT (s.hidden)' in sql
+    assert 's.photo_key = ANY(CAST(:keys AS bigint[]))' in sql
+    assert 's.project_id = :project' in sql

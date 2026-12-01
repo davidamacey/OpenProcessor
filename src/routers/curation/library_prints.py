@@ -16,12 +16,15 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_prints import (
+    PrintCandidates,
     PrintCreate,
     PrintDocument,
     PrintEdit,
     PrintKind,
     PrintProfiles,
+    PrintRelayout,
     Prints,
     PrintStarted,
     PrintTemplates,
@@ -112,6 +115,52 @@ async def put_print(session: DbSessionDep, print_id: str, body: PrintEdit) -> Pr
     layout runs; 422 `print_cut_face`, `print_crop_aspect`, `print_text_too_long`, `print_page_range` and
     `print_photo_not_allowed`, each with its sentence."""
     return await edits.edit(session, current_project_id(), print_id, body)
+
+
+@router.post(
+    '/library/prints/{print_id}/relayout',
+    response_model=JobRefWire,
+    status_code=202,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def relayout_print(session: DbSessionDep, print_id: str, body: PrintRelayout) -> JobRefWire:
+    """Lay the document out again from its source (a job on the interactive queue; read the document until its
+    `state` is `draft`). With `keep_edited` (the default) the locked slots and the edited texts stay and the
+    rest is laid out again; a photo that may no longer be printed is dropped. A failed layout is retried the
+    same way. 404 for a document the library does not hold; 409 `print_laying_out` while a layout runs."""
+    return await edits.relayout(
+        session, current_project_id(), print_id, keep_edited=body.keep_edited
+    )
+
+
+@router.get(
+    '/library/prints/{print_id}/candidates',
+    response_model=PrintCandidates,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_print_candidates(
+    session: DbSessionDep,
+    print_id: str,
+    page_id: Annotated[str, Query(description='The page of the slot to fill.')],
+    slot_id: Annotated[str, Query(description='The photo place to fill.')],
+    after: Annotated[
+        str | None, Query(description='The `next_cursor` of the previous page.')
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50,
+) -> PrintCandidates:
+    """The photos of the document's source that may be printed and are not on this page, newest first, a page
+    at a time by a keyset cursor on (`taken_local`, photo), each with the resolution it would print at in
+    that place. A blurry photo or a screenshot is listed (the person may choose it); a photo that is hidden,
+    in the trash or left out is not. A ranking by quality is not offered: it is not a keyset order. 404 for a
+    document, page or place that is not there."""
+    try:
+        return await edits.candidates(
+            session, current_project_id(), print_id, page_id, slot_id, after, limit
+        )
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc
 
 
 @router.delete(

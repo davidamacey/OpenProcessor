@@ -239,10 +239,7 @@ _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chap
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
 _.PrintSourceKind  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintRelayout  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintCandidates  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintCandidate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
@@ -257,4 +254,3 @@ _.mark_output_done  # src/db/repos/print_documents.py: an output whose file is s
 _.mark_output_failed  # src/db/repos/print_documents.py: an output that failed: first caller lane L-PX (chapter 12); entry removed by that lane
 _.mark_outputs_swept  # src/db/repos/print_documents.py: outputs whose file was deleted: first caller lane L-PX (chapter 12); entry removed by that lane
 _.output_files_page  # src/db/repos/print_documents.py: the sweep's walk over outputs with a file (P6): first caller lane L-PX (chapter 12); entry removed by that lane
-_.start_relayout  # src/db/repos/print_documents.py: draft becomes laying_out for a relayout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
