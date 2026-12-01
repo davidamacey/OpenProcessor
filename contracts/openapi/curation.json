@@ -69823,7 +69823,7 @@
     },
     "/curation/events": {
       "get": {
-        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``).\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
+        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about\nthe projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends\nwhen the person's session or key stops standing.\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
         "operationId": "global_events_curation_events_get",
         "parameters": [
           {
@@ -69970,7 +69970,7 @@
     },
     "/curation/jobs/{job_id}": {
       "get": {
-        "description": "One deployment-level job (``project_create``, ``project_delete``), with its parameters: the\njobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.\n404 ``job_not_found`` for a project's job.",
+        "description": "One deployment-level job (``project_create``, ``project_delete``), with its parameters: the\njobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.\n404 ``job_not_found`` for a project's job and for a job another person started.",
         "operationId": "get_deployment_job_curation_jobs__job_id__get",
         "parameters": [
           {

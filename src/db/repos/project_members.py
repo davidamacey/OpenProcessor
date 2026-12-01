@@ -69,6 +69,14 @@ async def add_owner(session: AsyncSession, project_id: uuid.UUID) -> None:
     await session.execute(stmt)
 
 
+async def owner_key_of(session: AsyncSession, project_id: uuid.UUID) -> int | None:
+    """The person who owns the project, or ``None`` when it has no member row (it was deleted)."""
+    stmt = select(ProjectMember.user_key).where(
+        ProjectMember.project_id == project_id, ProjectMember.role == 'owner'
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
 async def owned_project_ids(session: AsyncSession, user_key: int) -> frozenset[uuid.UUID]:
     """A4: the ids of the projects the person owns, by ``ix_project_members_user``. The set a cross-project
     act of that person may reach: their own projects, never another person's."""

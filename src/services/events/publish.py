@@ -19,8 +19,10 @@ from sqlalchemy.orm import Session
 
 from src.config.project_context import current_project
 from src.db.repos.events import insert_event, insert_event_async, insert_events_async
+from src.db.repos.project_members import owner_key_of
 from src.db.session import (
     async_session_factory,
+    current_actor,
     deployment_tx,
     sync_deployment_tx,
     sync_session_factory,
@@ -38,6 +40,12 @@ if TYPE_CHECKING:
 # builds a new project (its ``target``) and the deployment-wide VLM registry.
 GLOBAL_EVENT_PREFIXES: Final[tuple[str, ...]] = ('project.', 'combine.', 'vlm.')
 GLOBAL_EVENT_TOPIC: Final = 'project'
+OWNER_FIELD: Final = '_owner'
+"""Payload key a global event is stamped with at publish: the key of the person who owns the project it is
+about. The global stream delivers the event to that person only and never sends the key (``sse.wire_event``)."""
+DEPLOYMENT_WIDE_PREFIXES: Final[tuple[str, ...]] = ('vlm.',)
+"""Global event families about the whole deployment (the VLM endpoint registry), not a project: every
+signed-in person may see them."""
 _RESERVED_KEYS = frozenset({'type', 'topic', 'project'})
 _WAKES = 'op_event_wakes'
 
@@ -179,6 +187,25 @@ def _global_body(event_type: str, target: str | None, fields: dict[str, Any]) ->
     return {**fields, 'topic': topic, 'target': target}
 
 
+async def _owner_of_target(target: str | None) -> int | None:
+    """The person a global event is for: the person who acts (a project's owner is the only person who
+    creates, changes or deletes it), else the owner of the project the event names, else nobody. A
+    deleted project has no owner row, so a system-made event about one is for nobody."""
+    actor = current_actor()
+    if actor is not None and actor.kind == 'user':
+        return actor.user_key
+    from src.services.projects.registry import get_project_registry
+
+    record = None if target is None else get_project_registry().get(target)
+    if record is None or record.id is None:
+        return None
+    async with (
+        async_session_factory()() as session,
+        deployment_tx(session, 'owner of the project a global event is about'),
+    ):
+        return await owner_key_of(session, record.id)
+
+
 async def apublish_global_event(
     event_type: str, *, target: str | None = None, **fields: Any
 ) -> None:
@@ -187,8 +214,17 @@ async def apublish_global_event(
     Only the families in :data:`GLOBAL_EVENT_PREFIXES` may go there, and ``fields`` can never
     override the envelope. ``target`` names the project a ``combine.*`` / ``project.*`` event is
     about; it is on the wire as ``null`` when not given.
+
+    A ``project.*`` or ``combine.*`` event is stamped with its owner (``sse.OWNER_FIELD``): the
+    global stream delivers it to that person only. A ``vlm.*`` event is about the deployment and
+    carries no owner.
     """
-    await apublish(event_type, _global_body(event_type, target, fields), project=GLOBAL)
+    body = _global_body(event_type, target, fields)
+    if not event_type.startswith(DEPLOYMENT_WIDE_PREFIXES):
+        owner = await _owner_of_target(target)
+        if owner is not None:
+            body = {**body, OWNER_FIELD: owner}
+    await apublish(event_type, body, project=GLOBAL)
 
 
 async def apublish_crops_created(

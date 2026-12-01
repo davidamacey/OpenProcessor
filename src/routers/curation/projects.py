@@ -279,10 +279,10 @@ async def create_project(
 async def get_deployment_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
     """One deployment-level job (``project_create``, ``project_delete``), with its parameters: the
     jobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.
-    404 ``job_not_found`` for a project's job."""
+    404 ``job_not_found`` for a project's job and for a job another person started."""
     from src.services.jobs.status import get_job
 
-    return await get_job(session, job_id, project=None)
+    return await get_job(session, job_id, project=None, requested_by=acting_person())
 
 
 @global_router.patch(

@@ -260,3 +260,15 @@ def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> No
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan' not in found, found
+
+
+def test_the_owner_of_a_project_is_found_by_the_member_primary_key(planner) -> None:
+    """``owner_key_of`` (a global event stamped with its owner): the primary key's leading column."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.user_key FROM project_members m WHERE m.project_id = %(p)s AND m.role = %(r)s',
+        {**params, 'r': 'owner'},
+    )
+    assert 'pk_project_members' in found, found
+    assert 'Seq Scan' not in found, found

@@ -9,17 +9,20 @@ A stream holds no database connection between queries.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.services.events.cursor import START, Cursor, InvalidCursorError
 from src.services.events.listener import Overflow, Subscription, get_listener
+from src.services.events.publish import DEPLOYMENT_WIDE_PREFIXES, OWNER_FIELD
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from src.db.repos.events import EventRow
+    from src.services.events.stream_guard import StreamGuard
 
 
 @dataclass(frozen=True)
@@ -41,7 +44,16 @@ async def open_subscription(slug: str | None) -> AsyncIterator[Subscription]:
 
 def wire_event(slug: str | None, row: EventRow) -> dict[str, Any]:
     """The event as the browser has always seen it: payload fields plus ``type`` and ``project``."""
-    return {**row.payload, 'type': row.type, 'project': slug}
+    return {
+        **{k: v for k, v in row.payload.items() if k != OWNER_FIELD},
+        'type': row.type,
+        'project': slug,
+    }
+
+
+def _owned_by(row: EventRow, person: int) -> bool:
+    """A global event is for a person when it is about a project they own, or about the deployment."""
+    return row.type.startswith(DEPLOYMENT_WIDE_PREFIXES) or row.payload.get(OWNER_FIELD) == person
 
 
 def _wanted(event: dict[str, Any], topic: str | None, class_id: int | None) -> bool:
@@ -56,8 +68,14 @@ def _wanted(event: dict[str, Any], topic: str | None, class_id: int | None) -> b
 
 
 def _frame(
-    sub: Subscription, row: EventRow, topic: str | None, class_id: int | None
+    sub: Subscription,
+    row: EventRow,
+    topic: str | None,
+    class_id: int | None,
+    person: int | None = None,
 ) -> Frame | None:
+    if person is not None and not _owned_by(row, person):
+        return None
     data = wire_event(sub.slug, row)
     if not _wanted(data, topic, class_id):
         return None
@@ -70,14 +88,37 @@ def _reset(reason: str, head: Cursor) -> Frame:
     )
 
 
+_ENDED = object()
+"""What :func:`_next_item` answers when the credential of the stream no longer stands."""
+
+
+async def _next_item(sub: Subscription, guard: StreamGuard | None) -> Any:
+    """The next queued row, ``None`` when a heartbeat passed with nothing queued, or ``_ENDED`` when the
+    guard says the credential no longer stands (it is asked on each row and each heartbeat)."""
+    try:
+        item = await asyncio.wait_for(sub.queue.get(), None if guard is None else guard.interval)
+    except TimeoutError:
+        item = None
+    if guard is not None and not await guard.holds():
+        return _ENDED
+    return item
+
+
 async def event_stream(
     sub: Subscription,
     last_event_id: str | None,
     *,
     topic: str | None = None,
     class_id: int | None = None,
+    person: int | None = None,
+    guard: StreamGuard | None = None,
 ) -> AsyncIterator[Frame]:
-    """Replay from ``last_event_id`` up to the cursor the subscription joined at, then go live."""
+    """Replay from ``last_event_id`` up to the cursor the subscription joined at, then go live.
+
+    ``person`` is the viewer of the global stream: only the events about their projects (and the
+    deployment-wide ones) are framed; ``None`` frames every event, as a project stream does (its
+    project was checked when it opened). ``guard`` is asked at most every heartbeat whether the credential
+    still stands; the stream ends when it does not (finding F12)."""
     listener = get_listener()
     position = sub.start
     if last_event_id:
@@ -99,15 +140,19 @@ async def event_stream(
                     break
                 for row in rows:
                     resume = Cursor(row.xid, row.id)
-                    if (frame := _frame(sub, row, topic, class_id)) is not None:
+                    if (frame := _frame(sub, row, topic, class_id, person)) is not None:
                         yield frame
             position = max(resume, sub.start)
     while True:
-        item = await sub.queue.get()
+        item = await _next_item(sub, guard)
+        if item is _ENDED:
+            return
+        if item is None:
+            continue
         if isinstance(item, Overflow):
             yield Frame(event='reconnect', data={'reason': 'slow_client'})
             return
         if Cursor(item.xid, item.id) <= position:
             continue
-        if (frame := _frame(sub, item, topic, class_id)) is not None:
+        if (frame := _frame(sub, item, topic, class_id, person)) is not None:
             yield frame

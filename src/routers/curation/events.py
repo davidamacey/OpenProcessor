@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from src.config import get_curation_config
 from src.routers.curation._common import router
-from src.routers.curation._event_streams import ProjectSubscriptionDep, to_sse
+from src.routers.curation._event_streams import ProjectSubscriptionDep, StreamGuardDep, to_sse
 from src.routers.curation._events_models import EventPublishAck, EventStreamStats
 from src.services.curation.wire import REGION_STATUS_WIRE_KEY
 from src.services.events import publish as event_publish
@@ -54,6 +54,7 @@ class _PublishEvent(BaseModel):
 )
 async def curation_events(
     sub: ProjectSubscriptionDep,
+    guard: StreamGuardDep,
     topic: str | None = Query(
         default=None,
         description='Optional topic filter (e.g. the region-status topic, "crop").',
@@ -76,7 +77,9 @@ async def curation_events(
     restore) gets one ``reset`` event first: reload state. A client that falls behind is dropped
     with a final ``reconnect`` event.
     """
-    async for frame in event_stream(sub, last_event_id, topic=topic, class_id=class_id):
+    async for frame in event_stream(
+        sub, last_event_id, topic=topic, class_id=class_id, guard=guard
+    ):
         yield to_sse(frame)
 
 
