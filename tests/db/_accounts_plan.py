@@ -28,6 +28,7 @@ PARTIAL_INDEXES = {
     'uq_users_email', 'uq_users_oidc', 'uq_users_owner', 'uq_project_members_owner',
     'ix_user_sessions_user_seen', 'ix_api_keys_user_created', 'ix_api_keys_job',
     'ix_users_delete_after',
+    'ix_photo_state_locked',  # A13: the locked list of a library, on the timeline order
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_audit_events_at',
@@ -46,12 +47,15 @@ NAMED_CHECKS = {
     'ck_auth_flows_setup_link', 'ck_auth_flows_oidc_bound', 'ck_auth_flows_return_to',
     'ck_project_members_role', 'ck_user_source_roots_root_name', 'ck_audit_events_kind',
     'ck_audit_events_outcome', 'ck_audit_events_detail_len', 'ck_audit_events_user_agent_len',
+    'ck_photo_state_locked_hidden',
 }  # fmt: skip
 
 FUNCTIONS = {'op_scope_user', 'op_actor_is_system', 'op_bind_scope', 'op_updated_by'}
 TRIGGERS = {
     ('config_documents', 'config_documents_updated_by'),
     ('identity_text_policies', 'identity_text_policies_updated_by'),
+    # the kind uploaded_originals counts the stored originals among the rows of photos
+    *(('photos', f'size_counter_{event}') for event in ('insert', 'update', 'delete', 'truncate')),
 }
 
 POLICIES = {
@@ -94,7 +98,16 @@ SEAM_COLUMNS = {
 FOREIGN_KEYS |= {(table, new, 'users', 'a') for table, (_, new) in SEAM_COLUMNS.items()}
 
 
+# columns the revision appends to a table that exists: the lock a photo is moved into
+ADDED_COLUMNS = {'photo_state': ('locked', 'locked_at')}
+# the claim kind and the counted kind it seeds
+CLAIM_KINDS = ('locked_set',)
+COUNTED_KINDS = ('uploaded_originals',)
+
+
 def seamed(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
-    """``columns`` of ``table`` as they stand after 0036: the uuid column gone, the person key last."""
+    """``columns`` of ``table`` as they stand after 0036: the uuid column gone, the person key and the
+    columns the revision appends last."""
     old, new = SEAM_COLUMNS.get(table, ('', ''))
-    return columns if not old else (*(c for c in columns if c != old), new)
+    kept = columns if not old else (*(c for c in columns if c != old), new)
+    return (*kept, *ADDED_COLUMNS.get(table, ()))

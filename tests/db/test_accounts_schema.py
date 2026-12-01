@@ -513,6 +513,113 @@ def test_a_changed_document_names_the_person_who_changed_it(pg, super_conn, worl
         assert conn.execute(update, (config_id,)).fetchone() == (None,)
 
 
+# --- the locked folder and the uploaded-bytes counter -----------------------------------------------
+
+
+def test_the_claim_kind_locked_set_is_seeded_for_photos(super_conn) -> None:
+    assert super_conn.execute(
+        "SELECT subject_kind, layer, pins_geometry, asserts_object FROM claim_kinds WHERE kind = 'locked_set'"
+    ).fetchone() == ('photo', 'photo', False, False)
+
+
+def test_a_locked_photo_must_be_hidden_too(super_conn, world) -> None:
+    key = photo(super_conn, world['project'], f'lock-{uuid.uuid4().hex[:6]}')
+    insert = (
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at, hidden, locked, locked_at) '
+        'VALUES (%s, %s, 1, now(), %s, %s, now())'
+    )
+    with pytest.raises(errors.CheckViolation, match='ck_photo_state_locked_hidden'):
+        super_conn.execute(insert, (key, world['project'], False, True))
+    super_conn.execute(insert, (key, world['project'], True, True))
+    with pytest.raises(errors.CheckViolation, match='ck_photo_state_locked_hidden'):
+        super_conn.execute('UPDATE photo_state SET hidden = false WHERE photo_key = %s', (key,))
+
+
+def test_an_ordinary_photo_state_row_is_not_locked(super_conn, world) -> None:
+    key = photo(super_conn, world['project'], f'plain-{uuid.uuid4().hex[:6]}')
+    super_conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) VALUES (%s, %s, 1, now())',
+        (key, world['project']),
+    )
+    assert super_conn.execute(
+        'SELECT locked, locked_at FROM photo_state WHERE photo_key = %s', (key,)
+    ).fetchone() == (False, None)
+
+
+_STORED = 'store/projects/7/originals/ab/' + 'a' * 64
+_UPLOADED = (
+    'SELECT coalesce(sum(bytes), 0)::bigint, coalesce(sum(rows), 0)::bigint FROM project_data_sizes '
+    "WHERE project_id = %s AND kind = 'uploaded_originals'"
+)
+
+
+def _insert_photo(conn: Any, project: uuid.UUID, key: str, size: int) -> int:
+    return conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) VALUES (%s, gen_random_uuid(), decode(repeat('01', 16), 'hex'), "
+        "%s, %s, 640, 480, 1, 'gpu', 'test') RETURNING photo_key",
+        (project, key, size),
+    ).fetchone()[0]
+
+
+def test_the_counter_adds_an_uploaded_photo_and_not_a_folder_photo(super_conn) -> None:
+    project = make_project(super_conn, f'cnt-{uuid.uuid4().hex[:8]}')
+    stored = [
+        _insert_photo(super_conn, project, f'{_STORED[:-8]}{n:08x}', size)
+        for n, size in enumerate((100, 200, 300))
+    ]
+    folder = [_insert_photo(super_conn, project, f'source/family/{n}.jpg', 1000) for n in range(2)]
+    assert super_conn.execute(_UPLOADED, (project,)).fetchone() == (600, 3)
+    # a size change moves the sum; a folder photo's change moves nothing
+    super_conn.execute('UPDATE photos SET size_bytes = 150 WHERE photo_key = %s', (stored[0],))
+    super_conn.execute('UPDATE photos SET size_bytes = 5 WHERE photo_key = %s', (folder[0],))
+    assert super_conn.execute(_UPLOADED, (project,)).fetchone() == (650, 3)
+    # a photo that moves into the store is counted from then on, and out of it, not
+    super_conn.execute(
+        'UPDATE photos SET storage_key = %s WHERE photo_key = %s',
+        (f'{_STORED[:-8]}ffffffff', folder[1]),
+    )
+    assert super_conn.execute(_UPLOADED, (project,)).fetchone() == (1650, 4)
+    super_conn.execute(
+        "UPDATE photos SET storage_key = 'source/family/back.jpg' WHERE photo_key = %s",
+        (folder[1],),
+    )
+    assert super_conn.execute(_UPLOADED, (project,)).fetchone() == (650, 3)
+    super_conn.execute('DELETE FROM photos WHERE photo_key = %s', (stored[1],))
+    super_conn.execute('DELETE FROM photos WHERE photo_key = %s', (folder[0],))
+    assert super_conn.execute(_UPLOADED, (project,)).fetchone() == (450, 2)
+
+
+def test_the_counter_equals_the_recount_of_the_reconcile_job(super_conn) -> None:
+    """The recount (``repos.project_sizes.recount_window``) and the trigger read one expression."""
+    from src.db.repos.project_sizes import counted_table
+
+    project = make_project(super_conn, f'rec-{uuid.uuid4().hex[:8]}')
+    for n in range(4):
+        _insert_photo(super_conn, project, f'{_STORED[:-8]}{n:08x}', 10 * (n + 1))
+    _insert_photo(super_conn, project, 'source/x/y.jpg', 999)
+    table, key, size, keep = counted_table('uploaded_originals')
+    recount = super_conn.execute(
+        f'SELECT coalesce(sum({size}), 0)::bigint, count(*) FROM {table} r '
+        f'WHERE r.project_id = %s AND r.{key} >= 0 AND {keep}',
+        (project,),
+    ).fetchone()
+    assert recount == super_conn.execute(_UPLOADED, (project,)).fetchone() == (100, 4)
+
+
+def test_the_older_counted_kinds_still_count_after_the_function_was_replaced(super_conn) -> None:
+    project = make_project(super_conn, f'old-{uuid.uuid4().hex[:8]}')
+    photo_key = _insert_photo(super_conn, project, 'source/x/z.jpg', 1)
+    super_conn.execute(
+        'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid())',
+        (project, photo_key),
+    )
+    assert super_conn.execute(
+        "SELECT sum(rows) FROM project_data_sizes WHERE project_id = %s AND kind = 'items'",
+        (project,),
+    ).fetchone() == (1,)
+
+
 # --- the upgrade of an install -------------------------------------------------------------------
 
 
@@ -572,3 +679,24 @@ def test_a_second_upgrade_changes_nothing(pg, super_conn) -> None:
     _upgrade(pg)
     assert super_conn.execute('SELECT count(*) FROM project_members').fetchone() == before
     assert super_conn.execute('SELECT count(*) FROM users WHERE is_owner').fetchone() == (1,)
+
+
+def test_the_downgrade_refuses_while_a_locked_set_claim_exists_and_changes_nothing(
+    pg, super_conn, world
+) -> None:
+    """Claims are never deleted, so a lock cannot be removed: the way back is the backup taken before the
+    upgrade. The refusal names the count and leaves the schema at head."""
+    key = photo(super_conn, world['project'], f'locked-{uuid.uuid4().hex[:6]}')
+    super_conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload) '
+        "VALUES (%s, 'human', 'api', 'locked_set', 'photo', %s, '{\"value\": true}'::jsonb)",
+        (world['project'], key),
+    )
+    with pytest.raises(Exception, match=r'downgrade refused: 1 locked_set claims exist'):
+        _downgrade(pg, PREVIOUS_HEAD)
+    assert migrate.current(pg.settings) == '0036_accounts'
+    assert super_conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone() == (True,)
+    assert super_conn.execute(
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'photo_state' "
+        "AND column_name = 'locked'"
+    ).fetchone() == (1,)

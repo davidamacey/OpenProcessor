@@ -369,7 +369,10 @@ _COLUMNS_BEFORE_0036 = {
     **library9.COLUMNS,
 }
 # revision 0036 (chapter 13, B13): the seven uuid attribution columns become person keys at the end of their table
-ADDED_COLUMNS_0036 = {t: (new,) for t, (_, new) in accounts.SEAM_COLUMNS.items()}
+ADDED_COLUMNS_0036 = {
+    **{t: (new,) for t, (_, new) in accounts.SEAM_COLUMNS.items()},
+    **accounts.ADDED_COLUMNS,
+}
 FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COLUMNS.items()}
 COLUMNS_NOW = {t: accounts.seamed(t, c) for t, c in _COLUMNS_BEFORE_0036.items()}
 TABLES_NOW = (

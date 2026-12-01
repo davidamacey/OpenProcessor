@@ -24,6 +24,8 @@ from src.db.base import Base
 from src.db.models import accounts as models
 from src.db.schema_check import code_head
 from src.db.table_use import TABLE_USE
+from src.domain.claim_kinds import KINDS, RANK_EFFECT, ClaimKind, Layer, SubjectKind
+from src.domain.claim_payloads import PAYLOAD_MODELS, FlagSet
 
 
 MODULE = 'src.db.migrations.versions.0036_accounts'
@@ -95,7 +97,7 @@ INDEXES = {
     'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_audit_events_at': 'A12',
     'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
     'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',
-    'ix_users_delete_after': 'A15',
+    'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13',
 }  # fmt: skip
 
 POLICIES = {
@@ -125,7 +127,7 @@ def up() -> str:
 
 
 def _statement(sql: str, start: str) -> str:
-    end = r'\$\$;\n' if start.startswith('CREATE FUNCTION') else r';\n'
+    end = r'\$\$;\n' if ' FUNCTION ' in start else r';\n'
     match = re.search(rf'{re.escape(start)}.*?{end}', sql, flags=re.S)
     assert match, f'no statement starting {start!r}'
     return match.group(0)
@@ -320,8 +322,9 @@ def test_the_functions_pin_the_search_path_and_the_definer_one_is_closed_to_publ
     assert 'REVOKE EXECUTE ON FUNCTION op_bind_scope(text, uuid, text, bigint) FROM PUBLIC;' in up
     assert 'p.reserved' in bind, 'the built-in library belongs to the install owner'
     assert 'project_members' in bind
-    # one revoke per definer function
-    assert up.count('REVOKE EXECUTE ON FUNCTION') == up.count('SECURITY DEFINER')
+    # the one function a caller can name is closed to PUBLIC; the counter's definer functions are trigger
+    # functions, which PostgreSQL never lets a caller execute directly
+    assert up.count('REVOKE EXECUTE ON FUNCTION') == 1
 
 
 def test_every_planned_index_is_built_once(up: str) -> None:
@@ -474,3 +477,86 @@ def test_no_model_names_a_user_id_column() -> None:
         if c.name.endswith('_user_id')
     ]
     assert named == []
+
+
+# --- the locked folder and the uploaded-bytes counter ------------------------------------------------
+
+
+def test_photo_state_gains_the_lock_and_a_check_that_a_locked_photo_is_hidden(up: str) -> None:
+    assert 'ALTER TABLE photo_state ADD COLUMN locked boolean NOT NULL DEFAULT false;' in up
+    assert 'ALTER TABLE photo_state ADD COLUMN locked_at timestamptz NULL;' in up
+    assert (
+        'ALTER TABLE photo_state ADD CONSTRAINT ck_photo_state_locked_hidden '
+        'CHECK (NOT locked OR hidden);' in up
+    )
+    assert (
+        'CREATE INDEX ix_photo_state_locked ON photo_state '
+        '(project_id, taken_local DESC NULLS LAST, photo_key DESC) WHERE locked;' in up
+    )
+
+
+def test_the_model_of_photo_state_carries_the_lock_the_check_and_the_index() -> None:
+    table = Base.metadata.tables['photo_state']
+    assert [c.name for c in table.columns][-2:] == ['locked', 'locked_at']
+    assert 'ck_photo_state_locked_hidden' in {c.name for c in table.constraints}
+    index = next(i for i in table.indexes if i.name == 'ix_photo_state_locked')
+    assert [c.name for c in index.columns] == ['project_id', 'taken_local', 'photo_key']
+    assert str(index.dialect_options['postgresql']['where']) == 'locked'
+    taken = next(i for i in table.indexes if i.name == 'ix_photo_state_taken')
+    assert [str(e) for e in index.expressions] == [str(e) for e in taken.expressions]
+
+
+def test_locked_set_is_a_photo_flag_kind_seeded_from_the_catalogue(up: str) -> None:
+    assert ClaimKind.LOCKED_SET.value == 'locked_set'
+    info = KINDS[ClaimKind.LOCKED_SET]
+    assert (info.subject_kind, info.layer) == (SubjectKind.PHOTO, Layer.PHOTO)
+    assert PAYLOAD_MODELS[ClaimKind.LOCKED_SET] is FlagSet
+    assert ClaimKind.LOCKED_SET in RANK_EFFECT
+    assert (
+        'INSERT INTO claim_kinds (kind, subject_kind, layer, pins_geometry, asserts_object) VALUES '
+        "('locked_set', 'photo', 'photo', false, false) ON CONFLICT (kind) DO NOTHING;" in up
+    )
+
+
+def test_the_counter_gets_a_kind_for_the_stored_originals_and_its_first_count(up: str) -> None:
+    assert up.count('CREATE OR REPLACE FUNCTION project_data_sizes_apply()') == 1
+    assert up.count('CREATE OR REPLACE FUNCTION project_data_sizes_truncate()') == 1
+    triggers = re.findall(r'CREATE OR REPLACE TRIGGER (\w+) \w+ \w+ ON photos', up)
+    assert triggers == [
+        'size_counter_insert', 'size_counter_update', 'size_counter_delete', 'size_counter_truncate',
+    ]  # fmt: skip
+    assert "EXECUTE FUNCTION public.project_data_sizes_apply('uploaded_originals');" in up
+    assert "EXECUTE FUNCTION public.project_data_sizes_truncate('uploaded_originals');" in up
+    count = _statement(
+        up, 'INSERT INTO project_data_sizes (project_id, kind, slot, bytes, rows) SELECT'
+    )
+    assert "'uploaded_originals', 0, sum(r.size_bytes), count(*) FROM photos r" in count
+    assert "WHERE starts_with(r.storage_key, 'store/') GROUP BY r.project_id" in count
+    # the first count runs after the triggers exist, in the same transaction: no write is missed
+    assert up.index('TRIGGER size_counter_truncate AFTER TRUNCATE ON photos') < up.index(count)
+
+
+def test_the_apply_function_counts_a_row_only_when_its_kind_keeps_it(up: str) -> None:
+    body = _statement(up, 'CREATE OR REPLACE FUNCTION project_data_sizes_apply()')
+    assert "WHEN 'uploaded_originals' THEN 'starts_with(r.storage_key, ''store/'')'" in body
+    assert "WHEN 'uploaded_originals' THEN 'r.size_bytes'" in body
+    assert 'CASE WHEN %s THEN %s ELSE 0 END' in body
+    assert 'SECURITY DEFINER' in body
+
+
+def test_the_downgrade_refuses_while_a_lock_exists_before_it_changes_anything() -> None:
+    down = _render('downgrade')
+    refusal = down.index("SELECT count(*) INTO n FROM claims WHERE kind = 'locked_set'")
+    assert 'RAISE EXCEPTION' in down[refusal : refusal + 400]
+    assert "ERRCODE = 'feature_not_supported'" in down
+    first_change = min(
+        down.index(f'DROP {what}') for what in ('TRIGGER', 'TABLE', 'COLUMN', 'INDEX', 'FUNCTION')
+        if f'DROP {what}' in down
+    )  # fmt: skip
+    assert refusal < first_change
+    assert "DELETE FROM claim_kinds WHERE kind = 'locked_set';" in down
+    for event in ('insert', 'update', 'delete', 'truncate'):
+        assert f'DROP TRIGGER size_counter_{event} ON photos;' in down
+    assert "DELETE FROM project_data_sizes WHERE kind = 'uploaded_originals';" in down
+    assert 'ALTER TABLE photo_state DROP COLUMN locked;' in down
+    assert 'ALTER TABLE photo_state DROP COLUMN locked_at;' in down

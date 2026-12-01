@@ -5,11 +5,11 @@ from __future__ import annotations
 from alembic import op
 
 from src.db.migrations.schema_0010 import ddl
-from src.db.migrations.schema_0036 import functions, indexes, owner, seams, security, tables
+from src.db.migrations.schema_0036 import functions, indexes, locked, owner, seams, security, tables
 
 
 def upgrade_all() -> None:
-    """The functions the policies read, the tables, their policies and indexes, the seam columns, the owner row."""
+    """The functions the policies read, the tables, their policies and indexes, the seam columns, the locked folder and the counter, the owner row."""
     for statement in functions.FUNCTIONS:
         op.execute(statement)
     security.revoke_public_execute()
@@ -19,12 +19,24 @@ def upgrade_all() -> None:
         op.execute(statement)
     for statement in seams.upgrade_statements():
         op.execute(statement)
+    for statement in locked.PHOTO_STATE_STATEMENTS:
+        op.execute(statement)
+    op.execute(locked.claim_kind_statement())
+    for statement in locked.counter_statements():
+        op.execute(statement)
     owner.create_owner()
 
 
 def downgrade_all() -> None:
-    """The seam columns first (their foreign keys name ``users``), the tables in reverse order (their policies
+    """The refusal while a lock exists, the counter, the locked folder and the seam columns (their foreign keys
+    name ``users``), then the tables in reverse order (their policies
     and indexes go with them), then the functions."""
+    op.execute(locked.REFUSE_WHILE_LOCKED)
+    for statement in locked.down_counter_statements():
+        op.execute(statement)
+    op.execute(locked.DOWN_CLAIM_KIND_STATEMENT)
+    for statement in locked.DOWN_PHOTO_STATE_STATEMENTS:
+        op.execute(statement)
     for statement in seams.downgrade_statements():
         op.execute(statement)
     for table in reversed(tables.TABLES):

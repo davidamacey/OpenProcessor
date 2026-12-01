@@ -4,7 +4,8 @@ Every function takes a session already inside ``project_tx``. A read sums the sl
 ``(project, kind)`` on the primary key. The reconcile reads recount a counted table in windows of its
 key and the correction is added to slot 0, so it composes with the writers' own additions.
 
-``kind`` is the table's name: ``items``, ``text_lines`` or the unqualified name of a vector table.
+``kind`` is the table's name: ``items``, ``text_lines`` or the unqualified name of a vector table, and
+``uploaded_originals``, which counts the stored originals among the rows of ``photos``.
 """
 
 from __future__ import annotations
@@ -13,7 +14,13 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import text
 
-from src.db.size_counters import ROW_SIZES, VECTOR_ROW_SIZE
+from src.db.size_counters import (
+    ROW_KEEP_BY_CODE,
+    ROW_SIZE_BY_CODE,
+    UPLOADED_ORIGINALS,
+    UPLOADED_TABLE,
+    VECTOR_CODE,
+)
 from src.db.vector_names import checked_table
 
 
@@ -23,8 +30,14 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-SHARED_KEYS: Final = {'items': 'item_key', 'text_lines': 'line_key'}
-"""The key column of each shared counted table (its primary key: a window is a range of it)."""
+SHARED_KEYS: Final = {
+    'items': 'item_key',
+    'text_lines': 'line_key',
+    UPLOADED_ORIGINALS: 'photo_key',
+}
+"""The key column of each shared counted kind (its table's primary key: a window is a range of it)."""
+SHARED_TABLES: Final = {UPLOADED_ORIGINALS: UPLOADED_TABLE}
+"""The table of a kind that is not named after its table."""
 VECTOR_KEY: Final = 'subject_key'
 
 
@@ -51,12 +64,27 @@ CORRECT_SQL = text(
 FORGET_SQL = text('DELETE FROM project_data_sizes WHERE project_id = :project AND kind = :kind')
 
 
-def counted_table(kind: str) -> tuple[str, str, str]:
-    """``(qualified table, key column, row size)`` of a kind; refuses a name that is neither a shared
-    counted table nor a vector table's (the name goes into a statement)."""
+class Counted(NamedTuple):
+    """What a kind counts: its (qualified) table, the key a window is a range of, the logical size of a
+    row and the predicate that picks the rows it counts."""
+
+    table: str
+    key: str
+    row_size: str
+    keep: str
+
+
+def counted_table(kind: str) -> Counted:
+    """The table, key, row size and row predicate of a kind; refuses a name that is neither a shared
+    counted kind nor a vector table's (the name goes into a statement)."""
     if kind in SHARED_KEYS:
-        return kind, SHARED_KEYS[kind], ROW_SIZES[kind]
-    return checked_table(f'vec.{kind}'), VECTOR_KEY, VECTOR_ROW_SIZE
+        return Counted(
+            SHARED_TABLES.get(kind, kind),
+            SHARED_KEYS[kind],
+            ROW_SIZE_BY_CODE[kind],
+            ROW_KEEP_BY_CODE.get(kind, 'true'),
+        )
+    return Counted(checked_table(f'vec.{kind}'), VECTOR_KEY, ROW_SIZE_BY_CODE[VECTOR_CODE], 'true')
 
 
 async def sizes_of(
@@ -81,7 +109,7 @@ async def kept_kinds(session: AsyncSession, project_id: uuid.UUID) -> list[str]:
 
 async def tables_present(session: AsyncSession, kinds: Sequence[str]) -> list[str]:
     """The kinds whose table exists (a space made before its table, or one retired, has none)."""
-    pairs = [(kind, counted_table(kind)[0]) for kind in kinds]
+    pairs = [(kind, counted_table(kind).table) for kind in kinds]
     if not pairs:
         return []
     rows = await session.execute(
@@ -96,7 +124,7 @@ async def tables_present(session: AsyncSession, kinds: Sequence[str]) -> list[st
 
 async def key_span(session: AsyncSession, kind: str) -> tuple[int, int] | None:
     """The smallest and largest key of a counted table (two index probes); ``None`` when it is empty."""
-    table, key, _size = counted_table(kind)
+    table, key, _size, _keep = counted_table(kind)
     row = (
         await session.execute(text(f'SELECT min({key}), max({key}) FROM {table}'))  # nosec B608  validated name
     ).one()
@@ -107,12 +135,12 @@ async def recount_window(
     session: AsyncSession, project_id: uuid.UUID, kind: str, *, low: int, high: int
 ) -> Size:
     """The summed logical row size and the count of the project's rows with ``low <= key < high``."""
-    table, key, row_size = counted_table(kind)
+    table, key, row_size, keep = counted_table(kind)
     row = (
         await session.execute(
             text(
                 f'SELECT coalesce(sum({row_size}), 0)::bigint, count(*) FROM {table} r '  # nosec B608  constants and validated names
-                f'WHERE r.{key} >= :low AND r.{key} < :high AND r.project_id = :project'
+                f'WHERE r.{key} >= :low AND r.{key} < :high AND r.project_id = :project AND {keep}'
             ),
             {'low': low, 'high': high, 'project': project_id},
         )
