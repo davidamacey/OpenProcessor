@@ -65,7 +65,7 @@ from scripts.bench.baseline_report import (
     to_markdown,
 )
 from scripts.bench.select_baseline_set import read_manifest
-from scripts.lib import api_auth
+from scripts.lib import api_auth, api_auth_httpx
 
 
 STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
@@ -416,7 +416,7 @@ def run(
     wait = {'poll': args.poll_s, 'timeout': args.timeout_s, 'sleep': sleep, 'clock': clock}
 
     with httpx.Client(
-        headers=api_auth.headers_for(args.api_url, args),
+        auth=api_auth_httpx.api_only(args.api_url, args),
         timeout=httpx.Timeout(3600.0),
         transport=transport,
         base_url=api_base,

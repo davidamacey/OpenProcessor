@@ -98,3 +98,16 @@ def test_readme_docker_only_test_path_installs_test_deps_first() -> None:
     )
     assert 'already has\nevery test dependency installed' not in README
     assert 'already has every test dependency installed' not in README
+
+
+def test_readme_examples_that_call_the_api_say_where_the_key_comes_from() -> None:
+    """Every API call needs a person's key: the walker takes it into the container, the wheel script reads
+    it from the host's environment, and the walker's in-network http address is allowed for it."""
+    section = README[README.index('Try it with a public sample') :]
+    walker = section[section.index('bulk_ingest.py') - 160 : section.index('bulk_ingest.py') + 120]
+    assert 'exec -e OP_API_KEY' in walker
+    assert '--allow-insecure-http' in walker
+    wheel = section[
+        section.index('wheel_example_live.py') - 400 : section.index('wheel_example_live.py')
+    ]
+    assert 'OP_API_KEY' in wheel

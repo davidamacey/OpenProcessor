@@ -63,7 +63,7 @@ def _stub(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> dict[str, Any]:
         return Total.not_counted()
 
     monkeypatch.setattr(review_counts, 'project_tx', no_tx)
-    monkeypatch.setattr(review_counts, 'view_filter', the_view)
+    monkeypatch.setattr(review_counts, 'people_filter', the_view)
     monkeypatch.setattr(reads, 'people_total', unnamed)
     monkeypatch.setattr(reads, 'review_faces', review)
     monkeypatch.setattr(reads, 'review_person', first)

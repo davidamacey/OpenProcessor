@@ -94,7 +94,7 @@ def _install(
         return given
 
     monkeypatch.setattr(listing, 'project_tx', no_tx)
-    monkeypatch.setattr(listing, 'view_filter', the_view)
+    monkeypatch.setattr(listing, 'people_filter', the_view)
     monkeypatch.setattr(listing, 'viewed_rows', rows)
     monkeypatch.setattr(reads, 'people_total', total)
     monkeypatch.setattr(reads, 'pinned_people', pinned_read)

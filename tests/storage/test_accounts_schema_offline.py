@@ -94,6 +94,7 @@ INDEXES = {
     'uq_users_email': 'A11', 'uq_users_oidc': 'A11', 'uq_users_owner': 'owner',
     'uq_project_members_owner': 'owner', 'ix_project_members_user': 'A4',
     'ix_user_sessions_user_seen': 'A5', 'ix_api_keys_user_created': 'A6', 'ix_api_keys_job': 'A7',
+    'ix_api_keys_service_live': 'A7b', 'ix_api_keys_job_expiry': 'A14b',
     'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_audit_events_at': 'A12',
     'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
     'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',

@@ -27,8 +27,7 @@ the first N photos of the library's timeline and sends them to an existing proje
 
 `--folder` is a path the API process can read: under the source root it mounts (`OP_SOURCE_ROOT_HOST`
 in the compose project), written as the container sees it. `--api` defaults to `$OP_API`, else
-`http://127.0.0.1:4603`; behind a Cropwright login set `OP_CROPWRIGHT_LIVE_USER` and
-`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`.
+`http://127.0.0.1:4603`; the person's key comes from `--api-key` or `OP_API_KEY`.
 
 Waiting: the project's event stream wakes the loop (a frame arrives when something changes); the run
 itself is the truth and is read again each time. The whole wait is bounded by `--timeout` (default

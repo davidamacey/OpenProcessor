@@ -241,14 +241,15 @@ classes).
 #### Step 5: ingest
 
 `--folder` is a path **inside the API container**, under `/data/source`. Use
-the path from step 3.
+the path from step 3. The script sends your API key (`export OP_API_KEY=...`; make
+one under Account, API keys, in Cropwright), and `-e OP_API_KEY` hands it to the container.
 
 ```bash
 SRC=/data/source/samples/coco_va_readme/images   # installed directory
 # SRC=/data/source/coco_va_readme/images         # source checkout
 
-docker compose -p openprocessor exec api-py python scripts/curation/bulk_ingest.py \
-  --project $P --folder $SRC
+docker compose -p openprocessor exec -e OP_API_KEY api-py python scripts/curation/bulk_ingest.py \
+  --project $P --folder $SRC --allow-insecure-http
 ```
 
 The script shows

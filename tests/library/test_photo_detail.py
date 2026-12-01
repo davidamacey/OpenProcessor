@@ -210,7 +210,7 @@ async def test_by_content_asks_the_unique_image_id_and_a_malformed_id_is_absent(
 
     asked: list[uuid.UUID] = []
 
-    async def present(_s: Any, _p: Any, image_id: uuid.UUID) -> bool:
+    async def present(_s: Any, _p: Any, image_id: uuid.UUID, **_k: Any) -> bool:
         asked.append(image_id)
         return image_id.int % 2 == 1
 

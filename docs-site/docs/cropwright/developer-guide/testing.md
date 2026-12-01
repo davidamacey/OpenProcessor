@@ -32,9 +32,10 @@ screenshots per route at two viewports; **a human must actually look at
 them** after a run — the assertions catch what's mechanically checkable,
 not a layout regression.
 
-Against a stack behind basic auth (the installer's default), set
-`OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path to a file
-holding the password; never put the password on a command line). Both or neither.
+Against a stack that asks for a signed-in person (every install does), set `OP_API_KEY`,
+or `OP_LIVE_OWNER_EMAIL` and `OP_LIVE_OWNER_PASSWORD_FILE` (a path to a file holding the
+password; never put the password on a command line), or `OP_LIVE_SESSION_FILE`. A half-set
+login is an error.
 
 ## Mutation testing (`npm run test:mutation`)
 

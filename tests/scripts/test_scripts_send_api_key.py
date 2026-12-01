@@ -96,14 +96,36 @@ def test_live_api_merges_the_key_into_every_request(monkeypatch: pytest.MonkeyPa
         return Reply(json.dumps({}).encode())
 
     monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
-    for name in ('OP_CROPWRIGHT_LIVE_USER', 'OP_CROPWRIGHT_LIVE_PASSWORD_FILE'):
-        monkeypatch.delenv(name, raising=False)
+    # the installer's basic-auth login is retired: the old variables name nothing
+    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_USER', 'op')
+    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_PASSWORD_FILE', str(Path(__file__)))
     api = LiveApi(
         'http://localhost:4603', headers=api_auth.headers_for('http://localhost:4603', _args())
     )
     api.get('/x')
     api.post('/x', {})
     assert seen == [BEARER] * 2
+
+
+def test_a_live_api_without_headers_sends_no_authorization(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str | None] = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self) -> Reply:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float) -> Reply:
+        seen.append(request.get_header('Authorization'))
+        return Reply(b'{}')
+
+    monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_USER', 'op')
+    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_PASSWORD_FILE', str(Path(__file__)))
+    LiveApi('http://localhost:4603').get('/x')
+    assert seen == [None]
 
 
 def test_the_upload_sends_the_key_to_the_api_and_never_to_the_store() -> None:

@@ -17,6 +17,9 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The benchmark scripts that read Triton or a metrics port with the client they made for the API send the person's key to the API's address only (`scripts/lib/api_auth_httpx.py`, an httpx auth), not as a default header of every host.
+- The live tools sign in through one reader, `frontend/e2e/fixtures/live_auth.py` (`sign_in_headers`: the owner's key, a session file, or an owner login), which the live harness of `tests/live` now loads too; the retired basic-auth login (`OP_CROPWRIGHT_LIVE_USER`, `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`, `http_credentials`, the browser's 401 answer) is gone from the live tier and the audit scripts.
+- The chapter 4 gate scripts' client (`ch4_live_api.LiveApi`) no longer adds the retired Cropwright basic-auth header or reads `OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`; it sends the headers it is given (the person's key).
 - **The shared basic-auth login in front of Cropwright.** `OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, `./openprocessor cropwright password` is gone, and the installer no longer creates `secrets/cropwright/`. People sign in with their own accounts.
 
 - **A person can keep photos in a locked folder behind a PIN.** `PUT /curation/account/pin` (after a fresh confirmation of the password or a passkey) sets or resets six digits, `POST /account/locked/unlock` opens the folder for 15 minutes of use (each read inside it moves the end, never past 60 minutes after the unlock) and `POST /account/locked/lock` shuts it; a PIN change, a password change and sign-out end it, and a key never opens it. Five wrong PINs in 15 minutes lock the PIN for a quarter of an hour (429); fifteen since the last right one refuse it until the person confirms their sign-in again. The PIN is a gate for the screen, not encryption: the files of locked photos are stored as any original.
@@ -110,6 +113,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- The README and quick-start examples that walk a folder or run the wheels example say where the API key comes from (`OP_API_KEY`, passed into the container with `-e`), and the walker's compose-network address is allowed with `--allow-insecure-http`.
+- The live route sweep names the setup-link screen (`/setup/[token]`) as not opened, with the reason, instead of failing the route table: a setup link is single-use.
+- **A locked photo is not named by its content or read by an item edit while the folder is shut.** `GET /library/photos/by_content/{image_id}` answers the absent shape for a locked photo unless the session has the folder open, and the inline embed of a drawn or edited box no longer reads a locked photo's file.
+- **The locked folder no longer shows through the people.** A person's stored photo count is over the photos a person sees (not locked, hidden or in the trash) and moves when a photo is locked, unlocked, hidden, trashed or restored; the people list, a person's counts, faces and review counts leave those photos out; and `GET /library/people/{person_id}` answers 404 for a person who is only in the locked folder while the folder is shut.
 - **A taken email on `PATCH /curation/account` is refused.** The route answered 200 with the email unchanged, which told the person a change had happened when it had not. It answers 409 `email_taken`, the code the admin create uses, and changes nothing.
 - **Dead job keys are pruned.** The daily accounts tick deletes job keys 30 days after they expired, so the key table no longer grows with every job. A person's own key list, make and revoke now run as that person, so the database's row policy applies to them as well as the statement's filter. `anyio` is declared as a direct dependency (4.15.1).
 

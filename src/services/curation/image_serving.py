@@ -286,12 +286,12 @@ async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.photo_source(session, project_id, wanted)
-    if found is None or not await _may_read(found):
+    if found is None or not await may_read(found):
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
     return found
 
 
-async def _may_read(photo: PhotoSource) -> bool:
+async def may_read(photo: PhotoSource) -> bool:
     """A photo in the locked folder is read only inside a session that unlocked it (a worker, a key and a
     locked session all find it missing, as a photo of another project is); a read moves the end of the
     elevation. Every file route and every service that opens a photo by its id passes through here."""
@@ -311,7 +311,7 @@ async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) 
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.crop_source(session, project_id, wanted)
-    if found is None or not await _may_read(found.photo):
+    if found is None or not await may_read(found.photo):
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}')
     return found
 

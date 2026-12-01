@@ -14,8 +14,7 @@ nothing, and a browser run on it reads as dozens of failing routes. This asks fo
 
     ch4_stack_steady.py --api http://127.0.0.1:4703 [--front http://127.0.0.1:5184] [--project op-c4]
 
-The login of a Cropwright behind basic auth is `OP_CROPWRIGHT_LIVE_USER` plus
-`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`. Exit codes: 0 steady, 3 unsteady (the JSON names why), 2 misuse. Every
+The person's key comes from `--api-key` or `OP_API_KEY` (sent to `--api` only). Exit codes: 0 steady, 3 unsteady (the JSON names why), 2 misuse. Every
 wait is bounded by the options; nothing is written.
 """
 

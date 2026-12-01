@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from src.db.repos import library_people_reads as reads
 from src.db.session import project_tx
 from src.schemas.curation.library_people import ReviewCounts
-from src.services.library.exclusion_filters import view_filter
+from src.services.library.exclusion_filters import people_filter
 from src.services.library.people.listing import people_view, person_wire
 
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 async def review_counts(session: AsyncSession, project: uuid.UUID) -> ReviewCounts:
     """``GET {L}/people/review_counts``; ``session`` has no transaction open."""
     async with project_tx(session, project):
-        left_out = people_view(await view_filter(session, project))
+        left_out = people_view(await people_filter(session, project))
         unnamed = await reads.people_total(
             session, project, include_hidden=False, named=False, view=left_out
         )
