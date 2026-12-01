@@ -10,7 +10,7 @@ public bucket (about 12 GB over the network, no account) with DuckDB, keeps the 
   (a UUID that the GERS registry keeps stable for places across releases, https://docs.overturemaps.org/gers/);
   it is the landmark's public key, so a reordered or newer file never moves a photo to another landmark;
 * ``points-<release>.manifest.json``: version, licences, row count and SHA-256 of each file (what
-  ``src/services/library/points_fetch.py`` checks);
+  ``src/services/points_fetch.py`` checks);
 * ``NOTICE.txt``: Foursquare's notice with the Apache-2.0 and CDLA-Permissive-2.0 texts, which the data must carry
   (https://docs.overturemaps.org/attribution/). Their texts are read from ``--licence-dir``, a folder the
   maintainer fills from the pages below: ``foursquare-NOTICE.txt`` (https://opensource.foursquare.com/places-notice-txt/),
