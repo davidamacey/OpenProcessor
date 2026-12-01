@@ -37,14 +37,12 @@ def sandbox(tmp_path: Path) -> Path:
     repo = tmp_path / 'repo'
     (repo / 'docker' / 'frame-engine').mkdir(parents=True)
     (repo / 'docker' / 'op-server').mkdir(parents=True)
-    (repo / 'docker' / 'library-render').mkdir(parents=True)
     (repo / 'frontend').mkdir()
     for df in [
         'Dockerfile',
         'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
-        'docker/library-render/Dockerfile',
         'frontend/Dockerfile',
     ]:
         (repo / df).write_text('FROM scratch\n')
@@ -52,7 +50,7 @@ def sandbox(tmp_path: Path) -> Path:
     (repo / 'Dockerfile').write_text(
         ''.join(
             f'FROM scratch AS {t}\n'
-            for t in ('export', 'ml', 'media', 'segmenter', 'trainer', 'api')
+            for t in ('export', 'ml', 'media', 'segmenter', 'trainer', 'render', 'api')
         )
     )
     (repo / 'VERSION').write_text('1.2.3\n')
@@ -569,7 +567,7 @@ def test_one_dockerfile_builds_five_targets_in_cache_friendly_order(
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'ml', 'media', 'segmenter', 'trainer']
+    assert targets == ['api', 'export', 'ml', 'media', 'segmenter', 'trainer', 'render']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
@@ -579,11 +577,12 @@ def test_one_dockerfile_builds_five_targets_in_cache_friendly_order(
         'openprocessor-media:1.2.3',
         'openprocessor-segmenter:1.2.3',
         'openprocessor-trainer:1.2.3',
+        'openprocessor-library-render:1.2.3',
     ]
     # single-stage Dockerfiles are built without --target: server, triton, frame
-    # engine, library render and cropwright
+    # engine and cropwright
     others = [b for b in _builds(fake_bin) if '--target' not in b]
-    assert len(others) == 5
+    assert len(others) == 4
     server = next(b for b in others if 'docker/op-server/Dockerfile' in b)
     assert '--build-context contracts_json=' in server
     assert server.endswith('/.')

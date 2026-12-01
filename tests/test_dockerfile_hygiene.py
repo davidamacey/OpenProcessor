@@ -28,7 +28,6 @@ _USER_FROM_BASE = {'docs-site/Dockerfile': 'nginx-unprivileged sets USER 101'}
 _ROOT_CONTEXT = (
     'Dockerfile',
     'Dockerfile.triton',
-    'docker/library-render/Dockerfile',
 )
 
 
@@ -147,10 +146,13 @@ _STAGE_PARENTS = {
     'segmenter': 'ml-base',
     'builder-trainer': 'builder-ml',
     'trainer': 'ml-base',
+    'builder-render': 'builder-ml',
+    'weights': 'base',
+    'render': 'ml-base',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
-_TARGETS = ['api', 'export', 'ml', 'media', 'trainer']
+_TARGETS = ['api', 'export', 'ml', 'media', 'trainer', 'render']
 # Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
 _PUBLISHED_TARGETS = [*_TARGETS, 'segmenter']
 _RUNTIME_STAGES = [
@@ -162,6 +164,7 @@ _RUNTIME_STAGES = [
     'media',
     'segmenter',
     'trainer',
+    'render',
     'api',
 ]
 
@@ -190,10 +193,22 @@ def test_root_dockerfile_stage_graph() -> None:
 
 
 def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
-    for target in ('ml', 'export', 'trainer'):
+    for target in ('ml', 'export', 'trainer', 'render'):
         assert 'ml-base' in _stage_chain(target)
     for target in ('api', 'media'):
         assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
+
+
+def test_render_target_copies_the_one_ffmpeg_of_the_media_target_and_the_checked_checkpoint() -> (
+    None
+):
+    copies = {
+        tuple(w for w in r.split() if not w.startswith('--chown'))[:1] + tuple(r.split()[-2:])
+        for k, r in _named_stages()['render']
+        if k == 'COPY' and '--from=' in r
+    }
+    assert ('--from=ffmpeg-fetch', '/out/ffmpeg', '/opt/ffmpeg/ffmpeg') in copies
+    assert ('--from=weights', '/out/final0.ckpt', '/opt/beat_this/final0.ckpt') in copies
 
 
 def test_ml_set_is_one_copy_into_ml_base_and_nothing_else_copies_it() -> None:
@@ -304,6 +319,7 @@ _FREEZE_OF_PARENT = {
     'builder-eval': 'ml.freeze',
     'builder-segmenter': 'ml.freeze',
     'builder-trainer': 'ml.freeze',
+    'builder-render': 'ml.freeze',
 }
 
 

@@ -133,12 +133,13 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
-  # The render worker's image builds from its own Dockerfile (it pins the Beat This! checkpoint hash);
-  # src is mounted for hot reload as in the other workers.
+  # The render worker is the `render` target of the root Dockerfile (it pins the Beat This! checkpoint
+  # hash); src is mounted for hot reload as in the other workers.
   library-render:
     build:
       context: .
-      dockerfile: docker/library-render/Dockerfile
+      dockerfile: Dockerfile
+      target: render
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     volumes:

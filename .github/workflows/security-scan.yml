@@ -78,11 +78,10 @@ jobs:
             file: Dockerfile
             context: .
             target: trainer
-          # The build refuses to run until the Dockerfile's BEAT_THIS_CHECKPOINT_SHA256 default is set.
           - image: library_render
-            file: docker/library-render/Dockerfile
+            file: Dockerfile
             context: .
-            target: ''
+            target: render
           - image: segmenter
             file: Dockerfile
             context: .
@@ -129,9 +128,10 @@ jobs:
               - 'requirements-ml.txt'
               - 'docker/trainer/**'
             library_render:
-              - 'docker/library-render/Dockerfile'
+              - 'Dockerfile'
               - 'docker/library-render/requirements.txt'
               - 'requirements.txt'
+              - 'requirements-ml.txt'
             segmenter:
               - 'Dockerfile'
               - 'requirements.txt'
