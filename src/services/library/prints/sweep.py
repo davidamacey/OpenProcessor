@@ -10,7 +10,7 @@ where it stopped. The file route starts this job when it answers ``410 print_out
 it when it ends, and a tick starts it every ten minutes in each library with an output that has a file.
 
 A deleted document takes its output rows with it (the cascade), so the route that deletes a document removes
-the files itself before the rows are gone (``print_documents.output_files_of``).
+the files itself before the rows are gone (``print_outputs.output_files_of``).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
-from src.db.repos import print_documents, print_outputs
+from src.db.repos import print_outputs
 from src.db.session import async_session_factory
 from src.services.jobs.bound import bound_job_project
 from src.services.library.memories.eligibility import eligibility
@@ -43,10 +43,10 @@ async def queue_sweep(project: uuid.UUID) -> None:
 
 
 def doomed_outputs(
-    page: list[print_documents.OutputFile],
+    page: list[print_outputs.OutputFile],
     facts: dict[int, print_outputs.SweepFacts],
     stale_documents: set[int],
-) -> list[print_documents.OutputFile]:
+) -> list[print_outputs.OutputFile]:
     """The outputs of ``page`` whose file is to go: those of a stale document, and those with a newer done
     output beside them."""
     return [
@@ -65,15 +65,15 @@ def doomed_outputs(
 class _Judged:
     """One page of the walk and the outputs of it whose file is to go."""
 
-    page: list[print_documents.OutputFile]
-    doomed: list[print_documents.OutputFile]
+    page: list[print_outputs.OutputFile]
+    doomed: list[print_outputs.OutputFile]
 
 
 async def _judge(ctx: JobContext, project: uuid.UUID, after: int) -> _Judged:
     async with async_session_factory()() as session:
         rules = await eligibility(session, project)
     async with ctx.session() as session:
-        page = await print_documents.output_files_page(session, project, after, PAGE)
+        page = await print_outputs.output_files_page(session, project, after, PAGE)
         keys = sorted({o.print_key for o in page})
         facts = await print_outputs.sweep_facts(session, project, keys)
         held = [stale.Held(k, f.n_photos) for k, f in facts.items()]
@@ -99,7 +99,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             if judged.doomed:
                 async with ctx.session() as session:
                     gone = [o.output_key for o in judged.doomed]
-                    counts['swept'] += len(await print_documents.mark_outputs_swept(session, gone))
+                    counts['swept'] += len(await print_outputs.mark_outputs_swept(session, gone))
             counts['scanned'] += len(judged.page)
             cursor = judged.page[-1].output_key
             await ctx.checkpoint({'after': cursor})

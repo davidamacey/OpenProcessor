@@ -92,7 +92,7 @@ async def start(session: AsyncSession, project: uuid.UUID, print_id: str) -> Pri
     made: dict[str, str] = {}
 
     async def insert(rows: AsyncSession, job: jobs_repo.JobRow) -> None:
-        _key, made['output_id'] = await print_documents.insert_output(
+        _key, made['output_id'] = await print_outputs.insert_output(
             rows, project, doc.print_key, layout_revision=doc.revision, media=media, job_id=job.id
         )
 
@@ -129,7 +129,7 @@ async def _is_stale(
     session: AsyncSession,
     project: uuid.UUID,
     head: print_documents.DocumentHead,
-    output: print_documents.OutputRow,
+    output: print_outputs.OutputRow,
 ) -> bool:
     """Whether a done output that still has its file belongs to a document that lost a photo or holds one the
     rules no longer allow."""
@@ -147,10 +147,10 @@ async def _is_stale(
 
 async def _newest(
     session: AsyncSession, project: uuid.UUID, print_id: str
-) -> tuple[uuid.UUID, print_documents.DocumentHead, print_documents.OutputRow]:
+) -> tuple[uuid.UUID, print_documents.DocumentHead, print_outputs.OutputRow]:
     wanted, head = await _head(session, project, print_id)
     async with project_tx(session, project):
-        output = await print_documents.newest_output(session, project, head.print_key)
+        output = await print_outputs.newest_output(session, project, head.print_key)
     if output is None:
         raise rejection(404, 'not_found', words.NO_OUTPUT_YET)
     return wanted, head, output
@@ -212,13 +212,11 @@ async def file_of(session: AsyncSession, project: uuid.UUID, print_id: str) -> S
     if await _is_stale(session, project, head, output):
         await sweep.queue_sweep(project)
         raise rejection(410, 'print_output_stale', words.OUTPUT_STALE)
-    async with project_tx(session, project):
-        doc_title = await print_outputs.title_of(session, project, head.print_key)
     return StoredFile(
         output.output_key_store,
         _MEDIA_TYPES[output.media],
         {
-            'content-disposition': content_disposition(_download_name(doc_title, output.media)),
+            'content-disposition': content_disposition(_download_name(head.title, output.media)),
             'cache-control': 'no-store',
         },
     )

@@ -1,2 +1,3 @@
 # Join lane of chapter 12 (L-PD merged onto L-PX): duplicates removed.
 tests/domain/test_print_calendar.py::test_the_sentence_for_a_library_without_a_country_says_why	gone: the sentence NO_HOLIDAYS_WORDS was never served; the calendar note is NO_HOLIDAY_COUNTRY, tested in tests/library/test_print_calendar_marks.py
+tests/db/test_prints_plans.py::test_the_title_of_a_download_is_read_by_the_primary_key	gone: print_outputs.title_of and TITLE_SQL are deleted; the title is a column of the document head read by the P2 statement (HEAD_SQL), planned by test_p2_one_document_by_its_wire_id_uses_the_unique_key

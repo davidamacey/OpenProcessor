@@ -167,7 +167,7 @@ def test_p4_the_documents_that_hold_a_set_of_photos_use_the_photo_index(planner)
 def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> None:
     conn, params = planner
     found = _plan(
-        conn, params['p'], print_documents.NEWEST_OUTPUT_SQL,
+        conn, params['p'], print_outputs.NEWEST_OUTPUT_SQL,
         {'project': params['p'], 'key': params['key']},
     )  # fmt: skip
     assert 'ix_print_outputs_document' in found, found
@@ -210,7 +210,7 @@ def test_a_delete_finds_its_document_by_the_unique_key_and_its_files_by_the_docu
         {'project': params['p'], 'print_id': params['print_id']},
     )  # fmt: skip
     assert 'uq_print_documents_print_id' in found, found
-    files = _plan(conn, params['p'], print_documents._DOCUMENT_FILES_SQL, {'key': params['key']})
+    files = _plan(conn, params['p'], print_outputs.DOCUMENT_FILES_SQL, {'key': params['key']})
     assert 'ix_print_outputs_document' in files, files
     assert 'Seq Scan on print_outputs' not in files, files
 
@@ -218,7 +218,7 @@ def test_a_delete_finds_its_document_by_the_unique_key_and_its_files_by_the_docu
 def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(planner) -> None:
     conn, params = planner
     found = _plan(
-        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        conn, params['p'], print_outputs.OUTPUT_FILES_SQL,
         {'project': params['p'], 'after': 0, 'limit': 100},
     )  # fmt: skip
     assert 'ix_print_outputs_file' in found, found
@@ -228,7 +228,7 @@ def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(plan
 def test_p6_the_next_page_of_the_walk_reads_the_same_index(planner) -> None:
     conn, params = planner
     found = _plan(
-        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        conn, params['p'], print_outputs.OUTPUT_FILES_SQL,
         {'project': params['p'], 'after': 30_000, 'limit': 100},
     )  # fmt: skip
     assert 'ix_print_outputs_file' in found, found
@@ -245,15 +245,6 @@ def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(p
     assert 'ix_print_outputs_document' in found, found
     assert 'Seq Scan on print_documents' not in found, found
     assert 'Seq Scan on print_outputs' not in found, found
-
-
-def test_the_title_of_a_download_is_read_by_the_primary_key(planner) -> None:
-    conn, params = planner
-    found = _plan(
-        conn, params['p'], print_outputs.TITLE_SQL, {'project': params['p'], 'key': params['key']}
-    )
-    assert 'pk_print_documents' in found, found
-    assert 'Seq Scan on print_documents' not in found, found
 
 
 def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:

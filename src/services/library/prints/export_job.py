@@ -43,7 +43,7 @@ from src.config.job_kinds.library_print_export import EXPORT_SOFT_LIMIT_S
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths, store_is_bucket
 from src.core.logging import get_logger
-from src.db.repos import print_documents
+from src.db.repos import print_documents, print_outputs
 from src.db.repos.photos import PhotoRow, load_photos, photo_names
 from src.db.session import async_session_factory
 from src.domain.job_failure import JobFailedError
@@ -114,7 +114,7 @@ class _Run:
     project: uuid.UUID
     store: RootedStore
     doc: print_documents.DocumentRow
-    output: print_documents.OutputRow
+    output: print_outputs.OutputRow
     keys: OutputKeys
     started: float = field(default_factory=time.monotonic)
     new_cuts: list[NewCut] = field(default_factory=list)
@@ -132,7 +132,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             output = (
                 None
                 if doc is None
-                else await print_documents.newest_output(session, project, doc.print_key)
+                else await print_outputs.newest_output(session, project, doc.print_key)
             )
         if doc is None or output is None or output.job_id != ctx.job_id:
             return {'skipped': 'the print or its export is gone'}
@@ -157,7 +157,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
 async def _export(run: _Run) -> dict[str, Any]:
     ctx, doc = run.ctx, run.doc
     async with ctx.session() as session:
-        if not await print_documents.mark_output_running(session, run.output.output_key):
+        if not await print_outputs.mark_output_running(session, run.output.output_key):
             return {'skipped': 'the export ended or was deleted'}
     if doc.state != 'draft' or doc.revision != run.output.layout_revision:
         raise _failure('print_changed')
@@ -408,7 +408,7 @@ async def _store(
     await asyncio.to_thread(run.store.commit, run.keys.part, run.keys.final)
     report = report_of(run.doc.layout, needs, sizes, extra.get('program'))
     async with run.ctx.session() as session:
-        stored = await print_documents.mark_output_done(
+        stored = await print_outputs.mark_output_done(
             session,
             run.output.output_key,
             store_key=run.keys.final,
@@ -435,7 +435,7 @@ async def _undo(run: _Run, code: str) -> None:
         with contextlib.suppress(OSError, ValueError):
             await asyncio.to_thread(run.store.delete_prefix, key)
     async with run.ctx.session() as session:
-        await print_documents.mark_output_failed(
+        await print_outputs.mark_output_failed(
             session, run.output.output_key, report=json.dumps({'failed': code})
         )
 

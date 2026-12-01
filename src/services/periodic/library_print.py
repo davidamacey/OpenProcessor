@@ -12,7 +12,7 @@ import time
 from typing import Final
 
 from src.config.advisory_locks import LIBRARY_PRINT_SWEEP
-from src.db.repos import print_documents
+from src.db.repos import print_outputs
 from src.db.session import async_session_factory, project_tx
 from src.services.periodic.runner import (
     TickProject,
@@ -34,7 +34,7 @@ async def tick(now: float | None = None) -> TickReport:
         if project.record.kind != 'library':
             return
         async with async_session_factory()() as session, project_tx(session, project.id):
-            waiting = await print_documents.output_files_page(session, project.id, after=0, limit=1)
+            waiting = await print_outputs.output_files_page(session, project.id, after=0, limit=1)
         if waiting:
             await start_job_or_busy(project.id, KIND, f'{KIND}:{project.slug}:{slot}')
 

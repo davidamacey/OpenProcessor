@@ -35,8 +35,8 @@ ELIGIBILITY = Eligibility(('s.the_machine_rule',), {'p': 1}, where_added=('s.the
 """The memories engine's eligibility; the shorter ``where_added`` is the rule of a photo a person chose."""
 
 
-def _output(key: int, print_key: int) -> print_documents.OutputFile:
-    return print_documents.OutputFile(
+def _output(key: int, print_key: int) -> print_outputs.OutputFile:
+    return print_outputs.OutputFile(
         key, print_key, 1, f'store/projects/1/derived/exports/prints/{key}.pdf'
     )
 
@@ -45,7 +45,7 @@ class World:
     """Stands for the database: documents with their members and outputs, and the photos the rules allow."""
 
     def __init__(self) -> None:
-        self.outputs: list[print_documents.OutputFile] = []
+        self.outputs: list[print_outputs.OutputFile] = []
         self.n_photos: dict[int, int] = {}
         self.newest_done: dict[int, int | None] = {}
         self.members: dict[int, list[int]] = {}
@@ -61,7 +61,7 @@ class World:
 
     async def output_files_page(
         self, _session: Any, _project: uuid.UUID, after: int, limit: int
-    ) -> list[print_documents.OutputFile]:
+    ) -> list[print_outputs.OutputFile]:
         self.pages += 1
         return [o for o in self.outputs if o.output_key > after][:limit]
 
@@ -100,9 +100,9 @@ class World:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> World:
     state = World()
-    monkeypatch.setattr(print_documents, 'output_files_page', state.output_files_page)
+    monkeypatch.setattr(print_outputs, 'output_files_page', state.output_files_page)
     monkeypatch.setattr(print_documents, 'members_of', state.members_of)
-    monkeypatch.setattr(print_documents, 'mark_outputs_swept', state.mark_outputs_swept)
+    monkeypatch.setattr(print_outputs, 'mark_outputs_swept', state.mark_outputs_swept)
     monkeypatch.setattr(print_outputs, 'sweep_facts', state.sweep_facts)
     monkeypatch.setattr(library_memory_reads, 'eligible_among', state.eligible_among)
     return state
@@ -291,7 +291,7 @@ def test_the_tick_starts_the_sweep_only_where_an_output_still_has_a_file(
 
     async def output_files_page(
         _s: Any, project: uuid.UUID, after: int, limit: int
-    ) -> list[print_documents.OutputFile]:
+    ) -> list[print_outputs.OutputFile]:
         assert (after, limit) == (0, 1)
         return [_output(1, 1)] if project == with_files else []
 
@@ -317,7 +317,7 @@ def test_the_tick_starts_the_sweep_only_where_an_output_still_has_a_file(
             await one(SimpleNamespace(id=project, slug='home', record=SimpleNamespace(kind=kind)))
         return 'report'
 
-    monkeypatch.setattr(print_documents, 'output_files_page', output_files_page)
+    monkeypatch.setattr(print_outputs, 'output_files_page', output_files_page)
     monkeypatch.setattr(library_print, 'async_session_factory', lambda: plain_session)
     monkeypatch.setattr(library_print, 'project_tx', project_tx)
     monkeypatch.setattr(library_print, 'start_job_or_busy', start)
@@ -380,7 +380,9 @@ def routes(world: World, monkeypatch: pytest.MonkeyPatch) -> Routes:
     now = dt.datetime(2026, 12, 4, 10, 15, tzinfo=dt.UTC)
 
     async def head(_s: Any, _p: Any, _id: Any) -> print_documents.DocumentHead:
-        return print_documents.DocumentHead(9, state.kind, state.state, 3, state.n_photos)
+        return print_documents.DocumentHead(
+            9, state.kind, state.state, 3, state.n_photos, 'Summer / in: Lisbon'
+        )
 
     async def load(_s: Any, _p: Any, _id: Any) -> print_documents.DocumentRow:
         return print_documents.DocumentRow(
@@ -388,10 +390,10 @@ def routes(world: World, monkeypatch: pytest.MonkeyPatch) -> Routes:
             state.layout, 3, state.state, state.n_photos, now, now,
         )  # fmt: skip
 
-    async def newest(_s: Any, _p: Any, _k: int) -> print_documents.OutputRow | None:
+    async def newest(_s: Any, _p: Any, _k: int) -> print_outputs.OutputRow | None:
         if not state.has_output:
             return None
-        return print_documents.OutputRow(
+        return print_outputs.OutputRow(
             5, OUTPUT_ID, state.media, state.status, 2,
             None if state.deleted else state.output_key, 4800, 12, state.report, uuid.uuid4(), now,
             now if state.deleted else None,
@@ -408,9 +410,6 @@ def routes(world: World, monkeypatch: pytest.MonkeyPatch) -> Routes:
         await with_rows(None, job)
         state.started.append({'kind': kind, 'params': params})
         return SimpleNamespace(job=job)
-
-    async def title(_s: Any, _p: Any, _k: int) -> str:
-        return 'Summer / in: Lisbon'
 
     async def rules(_s: Any, _p: Any) -> Eligibility:
         state.rules_read += 1
@@ -429,9 +428,8 @@ def routes(world: World, monkeypatch: pytest.MonkeyPatch) -> Routes:
 
     monkeypatch.setattr(print_documents, 'head', head)
     monkeypatch.setattr(print_documents, 'load_document', load)
-    monkeypatch.setattr(print_documents, 'newest_output', newest)
-    monkeypatch.setattr(print_documents, 'insert_output', insert_output)
-    monkeypatch.setattr(print_outputs, 'title_of', title)
+    monkeypatch.setattr(print_outputs, 'newest_output', newest)
+    monkeypatch.setattr(print_outputs, 'insert_output', insert_output)
     monkeypatch.setattr(exports, 'start_job', start_job)
     monkeypatch.setattr(exports, 'eligibility', rules)
     monkeypatch.setattr(exports, 'async_session_factory', lambda: plain_session)

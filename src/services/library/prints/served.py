@@ -32,7 +32,7 @@ from src.services.library.prints.layout_job import options_of, source_of
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-    from src.db.repos import print_documents as repo
+    from src.db.repos import print_documents as repo, print_outputs
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def served_warnings(layout: Mapping[str, Any], pages: list[PrintPage]) -> list[P
     return out
 
 
-def served_output(print_id: str, row: repo.OutputRow, base: str) -> PrintOutput:
+def served_output(print_id: str, row: print_outputs.OutputRow, base: str) -> PrintOutput:
     """The newest output as ``PrintDocument.output`` carries it: the link is there only while the file is."""
     has_file = row.status == 'done' and row.file_deleted_at is None
     return PrintOutput.model_validate(
@@ -164,7 +164,7 @@ def served_output(print_id: str, row: repo.OutputRow, base: str) -> PrintOutput:
 
 
 def served_document(
-    row: repo.DocumentRow, standing: Standing, output: repo.OutputRow | None
+    row: repo.DocumentRow, standing: Standing, output: print_outputs.OutputRow | None
 ) -> PrintDocument:
     """The document: its pages with eligibility applied, its warnings and its newest output."""
     pages = [served_page(p, standing) for p in row.layout.get('pages', [])]

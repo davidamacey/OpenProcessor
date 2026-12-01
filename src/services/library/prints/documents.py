@@ -19,6 +19,7 @@ from src.db.repos import (
     library_memory_reads as reads,
     library_memory_views as memory_views,
     print_documents as repo,
+    print_outputs as outputs,
 )
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
@@ -350,7 +351,7 @@ async def get(session: AsyncSession, project: uuid.UUID, print_id: str) -> Print
         if row is None:
             raise not_found_print(print_id)
         standing = await standing_of(session, project, row, e)
-        output = await repo.newest_output(session, project, row.print_key)
+        output = await outputs.newest_output(session, project, row.print_key)
     return served.served_document(row, standing, output)
 
 
@@ -402,7 +403,7 @@ async def delete(session: AsyncSession, project: uuid.UUID, print_id: str) -> No
         found = await repo.head(session, project, wanted)
         if found is None:
             raise not_found_print(print_id)
-        files = await repo.output_files_of(session, found.print_key)
+        files = await outputs.output_files_of(session, found.print_key)
     if files:
         store = build_rooted_store(storage_root_paths())
         for key in files:
