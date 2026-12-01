@@ -108,7 +108,6 @@ def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
         'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
-        'docker/segmenter/Dockerfile',
         'docker/trainer/Dockerfile',
         'frontend/Dockerfile',
     } <= set(_upgrading_dockerfiles())
@@ -132,26 +131,6 @@ def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
                 )
 
 
-@pytest.mark.parametrize('rel', ['docker/segmenter/Dockerfile'])
-def test_image_builds_dependencies_in_a_separate_stage(rel: str) -> None:
-    stages = _stages(rel)
-    assert len(stages) >= 3
-    installs = [rest for kind, rest in stages[-1] if kind == 'RUN' and 'pip install' in rest]
-    assert installs == [], f'{rel}: the runtime stage runs pip install'
-
-
-def test_segmenter_image_ships_the_sam_license_text() -> None:
-    # SAM License 1(b)(i): distributing SAM Materials requires a copy of the licence with them.
-    copies = [
-        rest
-        for kind, rest in _stages('docker/segmenter/Dockerfile')[-1]
-        if kind == 'COPY' and '--from=sam3-src' in rest
-    ]
-    assert any(
-        '/src/sam3/LICENSE' in c and '/usr/share/licenses/sam3/LICENSE' in c for c in copies
-    ), 'the final stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
-
-
 # --- the root Dockerfile: one build graph, published targets -------------------------------
 # Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python image).
 _STAGE_PARENTS = {
@@ -166,11 +145,24 @@ _STAGE_PARENTS = {
     'ml': 'ml-base',
     'ffmpeg-fetch': 'builder',
     'media': 'runtime-base',
+    'builder-segmenter': 'builder-ml',
+    'segmenter': 'ml-base',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
 _TARGETS = ['api', 'export', 'ml', 'media']
-_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'api']
+# Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
+_PUBLISHED_TARGETS = [*_TARGETS, 'segmenter']
+_RUNTIME_STAGES = [
+    'base',
+    'runtime-base',
+    'ml-base',
+    'export',
+    'ml',
+    'media',
+    'segmenter',
+    'api',
+]
 
 
 def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
@@ -215,7 +207,7 @@ def test_ml_set_is_one_copy_into_ml_base_and_nothing_else_copies_it() -> None:
     assert copies[0][1].split()[-2:] == ['/delta/ml/', '/home/appuser/.local/']
 
 
-@pytest.mark.parametrize('target', _TARGETS)
+@pytest.mark.parametrize('target', _PUBLISHED_TARGETS)
 def test_every_published_target_ends_as_a_non_root_user(target: str) -> None:
     users = [rest.split()[0] for kind, rest in _named_stages()[target] if kind == 'USER']
     assert users, f'target {target} never sets USER'
@@ -228,7 +220,7 @@ def test_no_runtime_stage_installs_packages_with_pip(stage: str) -> None:
     assert installs == [], f'stage {stage} runs pip install; installs belong in builder stages'
 
 
-@pytest.mark.parametrize('target', _TARGETS)
+@pytest.mark.parametrize('target', _PUBLISHED_TARGETS)
 def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     """OP_BUILD_SHA changes every commit; declared early it would invalidate the cache of every
     layer below it (the multi-GB dependency copies) on each build."""
@@ -310,6 +302,7 @@ _FREEZE_OF_PARENT = {
     'builder-ml': 'runtime.freeze',
     'builder-export': 'ml.freeze',
     'builder-eval': 'ml.freeze',
+    'builder-segmenter': 'ml.freeze',
 }
 
 
@@ -756,7 +749,7 @@ def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:
 
 @pytest.mark.parametrize(
     ('rel', 'python_minor'),
-    [('docker/trainer/Dockerfile', '3.14'), ('docker/segmenter/Dockerfile', '3.12')],
+    [('docker/trainer/Dockerfile', '3.14')],
 )
 def test_runtime_stage_strips_the_base_images_pip(rel: str, python_minor: str) -> None:
     runs = ' '.join(r for k, r in _stages(rel)[-1] if k == 'RUN')
@@ -766,9 +759,8 @@ def test_runtime_stage_strips_the_base_images_pip(rel: str, python_minor: str) -
 
 def test_segmenter_has_no_wget_probe_or_package() -> None:
     """The probe is Python (urllib), in the Dockerfile and in the compose override alike."""
-    assert 'wget' not in (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile').read_text().replace(
-        '`wget`', ''
-    ).replace('# wget', '')
+    stage = ' '.join(rest for _, rest in _named_stages()['segmenter'])
+    assert 'wget' not in stage.replace('`wget`', '').replace('# wget', '')
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     segmenter = compose[compose.index('\n  segmenter:') :].split('\n  curation-trainer:')[0]
     assert 'wget' not in segmenter
@@ -886,3 +878,71 @@ def test_root_dockerignore_excludes_runtime_data_and_unread_trees() -> None:
     for entry in ('data', 'secrets', 'contracts', 'monitoring', 'docker/bench', 'docker/test'):
         assert entry in ignored, f'.dockerignore does not exclude {entry}/'
     assert 'docker/hardened' not in ignored, 'docker/hardened builds from the root context'
+
+
+# --- the segmenter: SAM 3 on the shared ML layer ------------------------------------------
+# Note RS question 4: SAM 3 declares numpy<2 and ftfy==6.1.1, which the ML layer's numpy 2.5.5 and
+# ftfy 6.3.1 refuse, so the SAM 3 source installs with --no-deps and its remaining requirements are
+# pinned in docker/segmenter/requirements.txt.
+
+
+def test_segmenter_descends_from_ml_base_and_takes_its_delta_in_one_copy() -> None:
+    assert 'ml-base' in _stage_chain('segmenter')
+    copies = [
+        rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY' and '/delta/' in rest
+    ]
+    assert len(copies) == 1, copies
+    assert copies[0].split()[-2:] == ['/delta/segmenter/', '/home/appuser/.local/']
+    assert '--from=builder-segmenter' in copies[0]
+
+
+def test_segmenter_requirements_repeat_no_pin_of_a_parent_set() -> None:
+    parents = _requirement_names('requirements.txt') | _requirement_names('requirements-ml.txt')
+    extras = _requirement_names('docker/segmenter/requirements.txt')
+    assert extras, 'the segmenter has no extras of its own'
+    assert not extras & parents, sorted(extras & parents)
+
+
+def test_sam3_is_pinned_by_commit_and_installed_without_its_own_numpy_pin() -> None:
+    stage = _named_stages()['builder-segmenter']
+    sha = [r for k, r in stage if k == 'ARG' and r.startswith('SAM3_SHA=')]
+    assert len(sha) == 1, sha
+    assert re.fullmatch(r'SAM3_SHA=[0-9a-f]{40}', sha[0]), sha
+    runs = [r for k, r in stage if k == 'RUN']
+    assert any('checkout "$SAM3_SHA"' in r for r in runs)
+    sam3_installs = [r for r in runs if '/opt/sam3' in r and 'pip install' in r]
+    assert sam3_installs
+    assert all('--no-deps' in r for r in sam3_installs), sam3_installs
+
+
+def test_segmenter_ships_the_sam_license_text() -> None:
+    # SAM License 1(b)(i): distributing SAM Materials requires a copy of the licence with them.
+    copies = [rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY']
+    assert any(
+        '--from=builder-segmenter' in c
+        and '/opt/sam3/LICENSE' in c
+        and '/usr/share/licenses/sam3/LICENSE' in c
+        for c in copies
+    ), 'the segmenter stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
+
+
+def test_segmenter_keeps_a_c_compiler_for_torch_compile() -> None:
+    # SEGMENTER_COMPILE=1: inductor builds C extensions on the first call.
+    assert {'gcc', 'g++'} <= _apt_packages('segmenter')
+
+
+def test_segmenter_chain_has_no_pip_at_run_time() -> None:
+    runs = ' '.join(
+        r for name in _stage_chain('segmenter') for k, r in _named_stages()[name] if k == 'RUN'
+    )
+    assert re.search(r'rm -rf /usr/local/lib/python3\.13/site-packages/pip\b', runs)
+
+
+def test_segmenter_has_no_dockerfile_of_its_own() -> None:
+    assert 'docker/segmenter/Dockerfile' not in _dockerfiles()
+
+
+def test_segmenter_service_files_are_copied_from_the_root_context() -> None:
+    copied = ' '.join(r for k, r in _named_stages()['segmenter'] if k == 'COPY')
+    assert 'docker/segmenter/main.py' in copied
+    assert 'docker/segmenter/sam3_backend.py' in copied
