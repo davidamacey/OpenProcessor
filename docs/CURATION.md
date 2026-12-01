@@ -1728,7 +1728,11 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
   gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
   searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
 - **Limits.** A one-word search in another language is recognised less often than a sentence ("nieve" can read as
-  English): an independent read measured, with no distance threshold, 12 of 18 Spanish, 12 of 16 French, 17 of 20 German, 14 of 16 Portuguese and 25 of 25 Chinese one- and two-word queries found (a miss is searched untranslated); the rates at the shipped word-count bands are recorded by the first run with the detector. A
+  English): an independent read measured, with no distance threshold, 12 of 18 Spanish, 12 of 16 French, 17 of 20 German, 14 of 16 Portuguese and 25 of 25 Chinese one- and two-word queries found (a miss is searched untranslated). At the shipped
+  word-count bands (Lingua 2.2.0, measured 30 Nov 2026 on `tests/domain/data/query_language_cases.json`, 20 words each) the
+  rates are Spanish 6 of 20, French 9 of 20, German 11 of 19, Portuguese 7 of 20 and Chinese 20 of 20: the bands keep every
+  English word English (0 of 192 called foreign) at the price of finding fewer one- and two-word foreign searches; 78 of 80
+  three- to six-word phrases are found. The test floors are these rates rounded down to 0.05. A
   running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
   Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
   not measured for it. The language detector adds about 290 MB to the API image.

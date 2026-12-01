@@ -26,7 +26,10 @@ MIN_DISTANCE: Final[dict[int, float]] = {1: 0.5, 2: 0.5, 3: 0.05}
 """The minimum relative distance of Lingua's two best languages, by the number of words of the text
 (``3`` is three or more). One value cannot serve both ends: a high one keeps one English word
 (``person``, ``kite``, ``bank``) English and finds too few phrases; a low one finds the phrases and calls
-English words foreign (README: "do not set the minimum relative distance too high" for very short text)."""
+English words foreign (README: "do not set the minimum relative distance too high" for very short text).
+With these values, ``tests/domain/data/query_language_cases.json`` measures (Lingua 2.2.0, 30 Nov 2026) 0 of 192 English
+words called foreign, one- and two-word foreign words found 6/20 es, 9/20 fr, 11/19 de, 7/20 pt, 20/20 zh, and 78 of 80
+three- to six-word phrases found."""
 
 _HAN: Final = re.compile(f'[{IDEOGRAPH}]')
 _LETTER: Final = re.compile(r'[^\W\d_]')
@@ -48,7 +51,9 @@ def _band(text: str) -> int:
 def _detector(band: int) -> LanguageDetector:
     from lingua import IsoCode639_1, LanguageDetectorBuilder
 
-    codes = [IsoCode639_1[c.upper()] for c in (ENGLISH, *shipped_languages())]
+    # PyO3 enums are not subscriptable; the README reads a member as an attribute (``IsoCode639_1.EN``).
+
+    codes = [getattr(IsoCode639_1, c.upper()) for c in (ENGLISH, *shipped_languages())]
     return (
         LanguageDetectorBuilder.from_iso_codes_639_1(*codes)
         .with_minimum_relative_distance(MIN_DISTANCE[band])

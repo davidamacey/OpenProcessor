@@ -16,21 +16,18 @@ host when the job ran, and a label with no answer means the model gave none.
 from __future__ import annotations
 
 import asyncio
-import io
 import uuid
 from typing import TYPE_CHECKING, Any, Final, cast
-
-from PIL import Image
 
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos import jobs as jobs_repo, library_photo_reads as photo_reads
 from src.db.session import async_session_factory, project_tx
-from src.domain import derived_keys, job_states
+from src.domain import job_states
 from src.domain.understand_words import WORDS
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_understand import LOOKUP_ANSWER_MAX, LookUpAnswer, LookUpState
-from src.services.curation.derived_files import derived_bytes, rendition_store_key
+from src.services.curation.derived_files import WHOLE_FRAME, crop_store_key, derived_bytes
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.jobs import service as jobs_service
 from src.services.jobs.bound import bound_job_project
@@ -55,7 +52,6 @@ QUEUE_WAIT_EXCEEDED: Final = 'queue_wait_exceeded'
 interactive worker were busy."""
 PREVIEW_LONG_SIDE: Final = 1024
 """The long side of the picture sent, the size ``docs/research/lookup_eval.md`` measured the model at."""
-PREVIEW_QUALITY: Final = 85
 
 
 def served(language: str) -> Mapping[str, str]:
@@ -158,25 +154,12 @@ async def lookup_answer(
     return LookUpAnswer(state=state, answer=answer, caveat=sentence, model_label=label)
 
 
-def _fit_preview(stored: bytes) -> bytes:
-    """``stored`` as a JPEG whose long side is at most :data:`PREVIEW_LONG_SIDE`, in proportion
-    ([``Image.thumbnail``](https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.Image.thumbnail)
-    never enlarges). Nothing is stored."""
-    with Image.open(io.BytesIO(stored)) as source:
-        picture = source.convert('RGB')
-    picture.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE))
-    out = io.BytesIO()
-    picture.save(out, 'JPEG', quality=PREVIEW_QUALITY)
-    return out.getvalue()
-
-
 async def _preview_jpeg(session: AsyncSession, project: uuid.UUID, image_id: str) -> bytes:
-    """The preview the viewer shows (the largest thumbnail; written once by the engine on a miss), shrunk
-    in memory to the long side the model was measured at."""
+    """The whole photo as a JPEG whose long side is at most :data:`PREVIEW_LONG_SIDE`: the engine cuts it
+    (oriented, written once on a miss), this module only reads the stored bytes and never decodes them."""
     photo = derived_photo(await find_photo(session, project, image_id))
-    key = await rendition_store_key(photo, derived_keys.RENDITIONS[-1].long_side)
-    stored = await asyncio.to_thread(derived_bytes, key)
-    return await asyncio.to_thread(_fit_preview, stored)
+    key = await crop_store_key(photo, WHOLE_FRAME, max_side=PREVIEW_LONG_SIDE)
+    return await asyncio.to_thread(derived_bytes, key)
 
 
 async def run_lookup_job(ctx: JobContext) -> dict[str, Any]:
