@@ -252,3 +252,4 @@ _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a 
 _.PrintCandidate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.TAG  # src/routers/curation/library_prints.py: the router tag of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
 _.LIBRARY  # src/routers/curation/library_prints.py: the library-project dependency of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
+_.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane

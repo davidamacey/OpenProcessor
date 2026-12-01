@@ -6,7 +6,13 @@ sentences here; none writes a sentence in a service or a router.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+from src.domain.date_words import day_words, month_words
+
+
+if TYPE_CHECKING:
+    import datetime as dt
 
 
 # The resolution levels of a slot (section 6, rule 4), keyed by the level the wire serves.
@@ -15,3 +21,22 @@ RESOLUTION_WORDS: Final[dict[str, str]] = {
     'soft': 'May look soft at this size.',
     'low': 'Too small to print sharp here: choose a smaller slot or another photo.',
 }
+
+
+# The words of the sources (section 10): what a title page, a chapter page and a refusal say.
+
+
+def chapter_title(first: dt.date, last: dt.date) -> str:
+    """The title of a chapter of a range or a selection, never a model's words: its day when it lies on
+    one day, else its first month."""
+    if first == last:
+        return day_words(first)
+    return month_words(first.year, first.month)
+
+
+def source_too_large(limit: int) -> str:
+    """The refusal of a source with more photos than the choice reads."""
+    return (
+        f'This source holds more than {limit:,} photos. '
+        'Choose a shorter range, a smaller selection or an album.'
+    )
