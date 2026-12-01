@@ -470,6 +470,7 @@ def _cli_fake(root: Path) -> FakeRegionSource:
 
 def _run_cli(monkeypatch, fake: FakeRegionSource, argv: list[str]) -> int:
     mod = _cli()
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
     monkeypatch.setattr(mod, 'DbRegionSource', lambda _session, _project: fake)
     return mod.main(argv)
 
@@ -594,15 +595,15 @@ def test_import_cohort_scores_exactly_the_imported_frames(
     data = _dataset(tmp_path / 'ds')
     seen: dict[str, Any] = {}
 
-    def fake_fetch(api, project, import_id, splits):
-        seen.update(api=api, project=project, import_id=import_id, splits=splits)
+    def fake_fetch(api, project, import_id, splits, headers):
+        seen.update(api=api, project=project, import_id=import_id, splits=splits, headers=headers)
         return _entries()
 
     monkeypatch.setattr(mod, 'fetch_import_entries', fake_fetch)
     out = tmp_path / 'out'
     argv = [
         '--dataset', str(data), '--import-id', 'imp_1', '--splits', 'test',
-        '--api', 'http://api.test', '--out-dir', str(out),
+        '--api', 'http://api.test', '--allow-insecure-http', '--out-dir', str(out),
     ]  # fmt: skip
     assert _run_cli(monkeypatch, _cli_fake(tmp_path), argv) == 0
     assert seen == {
@@ -610,6 +611,7 @@ def test_import_cohort_scores_exactly_the_imported_frames(
         'project': 'default',
         'import_id': 'imp_1',
         'splits': ['test'],
+        'headers': {'Authorization': 'Bearer op_abcdefgh_' + 'c3' * 32},
     }
     t = json.loads((out / 'summary.json').read_text())['total']
     # 2 written frames (the failed and the image-less entries are not frames)
@@ -634,7 +636,7 @@ def test_an_import_entry_outside_the_dataset_root_is_refused(tmp_path: Path, rel
 def test_import_cohort_with_nothing_written_is_a_clear_error(monkeypatch, tmp_path: Path) -> None:
     mod = _cli()
     data = _dataset(tmp_path / 'ds')
-    monkeypatch.setattr(mod, 'fetch_import_entries', lambda *_a: [{'status': 'failed'}])
+    monkeypatch.setattr(mod, 'fetch_import_entries', lambda *_a, **_k: [{'status': 'failed'}])
     argv = ['--dataset', str(data), '--import-id', 'imp_1', '--out-dir', str(tmp_path / 'o')]
     assert _run_cli(monkeypatch, _cli_fake(tmp_path), argv) == 1
 
@@ -652,8 +654,8 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
         def json(self) -> dict[str, Any]:
             return self._body
 
-    def fake_get(url, params, timeout):
-        calls.append({'url': url, **params})
+    def fake_get(url, params, headers, timeout):
+        calls.append({'url': url, **params, 'headers': headers})
         return _Resp(
             {
                 'items': [{'rel_path': f'{params["split"]}{params["page"]}'}],
@@ -664,7 +666,10 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
     import requests
 
     monkeypatch.setattr(requests, 'get', fake_get)
-    rows = mod.fetch_import_entries('http://api.test/', 'p', 'imp_1', ['train', 'test'])
+    rows = mod.fetch_import_entries(
+        'http://api.test/', 'p', 'imp_1', ['train', 'test'], {'Authorization': 'Bearer k'}
+    )
     assert [r['rel_path'] for r in rows] == ['train1', 'train2', 'test1']
     assert calls[0]['url'] == 'http://api.test/curation/projects/p/datasets/imports/imp_1/entries'
     assert [c['page'] for c in calls] == [1, 2, 1]
+    assert {c['headers']['Authorization'] for c in calls} == {'Bearer k'}

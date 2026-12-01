@@ -73,24 +73,40 @@ def api() -> Api:
     return Api()
 
 
+def _made(made: list[dict[str, Any]], kwargs: dict[str, Any], client: httpx.Client) -> Any:
+    made.append(kwargs)
+    return contextlib.nullcontext(client)
+
+
 @pytest.fixture
 def cli(api: Api, monkeypatch: pytest.MonkeyPatch) -> Any:
     from scripts.curation import bulk_ingest
 
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
     client = httpx.Client(transport=httpx.MockTransport(api))
+    made: list[dict[str, Any]] = []
+    bulk_ingest.made_clients = made  # type: ignore[attr-defined]
     monkeypatch.setattr(bulk_ingest, 'bind_script_project', lambda _slug: None)
     monkeypatch.setattr(
         bulk_ingest,
         'httpx',
         types.SimpleNamespace(
-            Client=lambda: contextlib.nullcontext(client), HTTPError=httpx.HTTPError
+            Client=lambda **kw: _made(made, kw, client),
+            HTTPError=httpx.HTTPError,
         ),
     )
     return bulk_ingest
 
 
 def _args(*extra: str) -> list[str]:
-    return ['--api-base', 'http://testserver/curation', '--poll-interval', '0.01', *extra]
+    return [
+        '--api-base',
+        'http://testserver/curation',
+        '--allow-insecure-http',
+        '--poll-interval',
+        '0.01',
+        *extra,
+    ]
 
 
 def test_a_folder_run_prints_the_outcome_and_exits_zero(
@@ -149,6 +165,19 @@ def test_a_refused_source_exits_two_with_the_reason(
     )
     assert cli.main(_args('--folder', '/missing')) == 2
     assert 'not a directory' in capsys.readouterr().err
+
+
+def test_the_client_carries_the_key_and_a_run_without_one_stops(
+    cli: Any, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.routes[('GET', f'/ingest/bulk/{RUN_ID}')] = (200, _run('running'))
+    assert cli.main(_args('--status', RUN_ID)) == 0
+    sent = cli.made_clients[-1]['headers']
+    assert sent == {'Authorization': 'Bearer op_abcdefgh_' + 'c3' * 32}
+    monkeypatch.delenv('OP_API_KEY')
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(_args('--status', RUN_ID))
+    assert stopped.value.code == 2
 
 
 def test_status_and_cancel_address_a_run_by_id(
