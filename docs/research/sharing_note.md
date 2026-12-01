@@ -165,3 +165,51 @@ builder function for `set_cookie` and one for `delete_cookie` (both pass all fou
 password is accepted. Tests (L-SL, offline): the exact `Set-Cookie` string; deletion keeps `Secure`; CSRF cases for a request
 that carries only a link cookie and for the two public POSTs; no `Domain` anywhere.
 
+---
+
+# 3. Content security policy of the `/s` page
+
+Pages read (2026-12-01): [SvelteKit configuration, `csp`](https://svelte.dev/docs/kit/configuration#csp) (through RN13
+section 10, which probed the static adapter with `ssr = false` on SvelteKit 3.4.1);
+[W3C Content Security Policy Level 3](https://www.w3.org/TR/CSP3/) (a working draft; section 2.2 "multiple policies can be
+applied to a single resource", section 3.3 the `<meta>` form, section 4.1.2 the request check, section 6.1.10 inline script
+"will be blocked unless every policy allows" it); [MDN Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy).
+Code read: `frontend/src/app.css:123` (both type families are bundled, so `font-src` needs no third-party origin),
+`frontend/package.json` (`maplibre-gl` is the only component that fetches tiles), `frontend/nginx.conf`.
+
+**Does `kit.csp` cover `/s`?** Chapter 13's L-TLS sets one `kit.csp` for the whole static app. The `/s` page is a route of
+the same SPA; nginx serves it from `index.html` through the `try_files $uri $uri/ /index.html` fallback of `location /`,
+so it gets the same `<meta http-equiv="content-security-policy">` that RN13 section 10 found on the fallback page: the
+policy applies to it with no extra work. The meta form cannot carry `frame-ancestors` (CSP3 section 3.3), so the header
+form is needed for that directive, and the existing snippet already sends `X-Frame-Options: DENY`.
+
+**Does the link page need anything beyond `'self'`?** Everything it loads comes from its own origin:
+
+| What the page loads | Source | Directive |
+|---|---|---|
+| scripts and styles of the SPA | `/_app/...` (same origin, plus SvelteKit's hashed bootstrap script) | `script-src 'self'` and the hash |
+| pictures | the share's own routes under the `{V}` prefix (thumbnail, preview, full) | `img-src 'self'` |
+| upload previews of chosen files | `blob:` object URLs | `img-src blob:` |
+| inline placeholders | `data:` images | `img-src data:` |
+| fonts | Fontsource files bundled in the build | `font-src 'self' data:` |
+| API calls, uploads | same origin | `connect-src 'self'` |
+| the map | not on the page: a share serves no place browsing (INTERFACE section 16) | none |
+
+**The map tile origin is the one extra source in the app-wide policy** (L-TLS adds it to `img-src` and `connect-src`). The
+link page never draws a map, so it should not be allowed to talk to that origin: a script bug or a future include could
+otherwise send a visitor's address to it. Policies combine: CSP3 4.1.2 blocks a request that any enforced policy blocks, so a
+second `Content-Security-Policy` header on `/s/` that lists only restrictions narrows the meta policy without touching
+it. Because a directive absent from a policy is not restricted by it (no `default-src` in the second one), it must not
+contain `default-src 'none'` (that would block scripts and styles too).
+
+**Decision.** The second header, sent only on the `/s/` page location (section 4): 
+
+```
+Content-Security-Policy: img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+```
+
+It needs no script hash (so no build step feeds it). `Referrer-Policy: no-referrer` on the same location (MDN: no `Referer`
+header at all; the key is in the fragment, which is never sent, but the slug and `link_id` are in the path). The page
+loads no third-party script, style, font, image or frame. Tests: vitest on `frontend/nginx.conf` (the `/s/` location sends
+both headers; the header text has no `default-src`); the headed audit of EK15 on the link page, desktop and 430 px, reads
+the browser console for `securitypolicyviolation` and expects none.
