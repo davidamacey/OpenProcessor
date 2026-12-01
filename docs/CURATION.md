@@ -2270,4 +2270,13 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
   (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
   run that copied everything but photos erased while it ran is `partial`.
+- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
+  exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
+  is made while a restore is under way (`restore_running`), while a library is kept from the last restore
+  (`kept_database_exists`), while the backup queue is paused (`backup_queue_paused`) or when a pooler sits in front of the
+  database (`pooler_in_path`). Otherwise the app turns read-only, the point's database is restored beside the live one as
+  `<name>_restore_<stamp>` (with the live database's collation, access list and role settings, migrated, its row counts
+  checked against the point's manifest), the backup places of today are copied into it, and the switch of databases is
+  handed to the restore executor. A dump made by a newer build is `schema_too_new`; too little room on the database
+  disk is `not_enough_space`; any failure removes the copy and leaves the app as it was.
 

@@ -24,10 +24,11 @@ from src.schemas.curation.backup import (
     BackupTargetPatch,
     MaintenanceState,
     RestorePoints,
+    RestoreRequest,
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
-from src.services.backup import targets
+from src.services.backup import restore, targets
 from src.services.curation.list_cursor import CursorError
 
 
@@ -97,3 +98,12 @@ async def list_restore_points(
 async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
     """Back up this target now, as a job. While a backup job already runs, the answer is that job."""
     return await targets.start_run(session, target_id)
+
+
+@global_router.post('/backup/restore', response_model=JobRefWire, status_code=202, tags=[TAG])
+async def start_restore(session: DbSessionDep, body: RestoreRequest) -> JobRefWire:
+    """Restore the library to a restore point, as a job: it prepares a copy beside the live library while the
+    app is read-only, then switches to it. 422 when `confirm` is not the point's served phrase; 404 for an
+    unknown target or point; 409 while another backup job runs. A refusal found by the job (a restore under way,
+    a library still kept from the last restore, a paused backup queue) fails the job with its served sentence."""
+    return await restore.start_restore(session, body.target_id, body.run_id, body.confirm)

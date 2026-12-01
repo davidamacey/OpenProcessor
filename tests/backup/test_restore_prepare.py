@@ -1,0 +1,340 @@
+"""The restore's prepare: refusals before anything is made, the order of the steps, the journal it leaves.
+
+Offline: fake collaborators record what was done; the real maintenance file is written in a temporary folder.
+Against PostgreSQL (``-m db``, pending the wave run): the access list and role settings of the live database land
+on the restore database, and a target added after the dump is in the restored database.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+
+from src.config.database import DatabaseSettings
+from src.db.repos import backup_runs as runs_repo
+from src.db.repos.backup_runs import RunRow
+from src.db.repos.backup_targets import TargetRow
+from src.domain import backup_policy as policy, backup_words as words
+from src.services.backup import maintenance_writer as writer, restore, swap
+from src.utils import maintenance_state
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from fixtures.postgres import PgDatabase
+
+LIVE = 'openprocessor'
+STAMP = '20261201030000'
+T0 = dt.datetime(2026, 11, 30, 3, 9, tzinfo=dt.UTC)
+TARGET = TargetRow(
+    target_key=1,
+    target_id=uuid.UUID('9a4c2e71-3b8d-4f06-8e15-c7d0b2a6f394'),
+    name='local',
+    kind='local',
+    repository='/backup/local/repository',
+    enabled=True,
+    time_zone='UTC',
+    schedule_hour=3,
+    every_hours=24,
+    keep_daily=14,
+    keep_weekly=8,
+    keep_monthly=12,
+    include_originals=False,
+    include_state_files=True,
+    include_promoted_models=True,
+    include_install_files=False,
+    include_sources=[],
+    verify_every_days=7,
+    check_next_group=1,
+    check_groups=28,
+)
+POINT = RunRow(
+    run_key=7,
+    run_id=uuid.UUID('2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92'),
+    target_key=1,
+    target_id=TARGET.target_id,
+    job_id=None,
+    kind='backup',
+    status='succeeded',
+    started_at=T0,
+    finished_at=T0,
+    db_snapshot='d' * 64,
+    files_snapshots=['a' * 64],
+    schema_revision='0034_library_backup',
+    manifest={'database_size_bytes': 1000, 'row_counts': {'photos': 3, 'claims': 2, 'events': 9}},
+    bytes_added=10,
+    error_code=None,
+    verified_at=None,
+    verify=None,
+    forgotten_at=None,
+    detail=None,
+)
+REQUEST = restore.PrepareRequest(
+    run_id=uuid.UUID('5d0f3c1a-7e2b-4a69-9c84-1b6e2d7f0a35'),
+    target=TARGET,
+    point=POINT,
+    live=LIVE,
+    stamp=STAMP,
+    live_targets=({'name': 'local'},),
+)
+
+
+@dataclass
+class Fake:
+    kept: list[str] = field(default_factory=list)
+    free: int = 10**12
+    total: int = 10**12
+    counts: dict[str, int] = field(default_factory=lambda: {'photos': 3, 'claims': 2, 'events': 0})
+    fail_at: str | None = None
+    done: list[str] = field(default_factory=list)
+
+    def step(self, name: str, result: Any = None) -> Any:
+        self.done.append(name)
+        if self.fail_at == name:
+            raise restore.PrepareError(None, f'{name} failed')
+        return result
+
+    def deps(self) -> restore.PrepareDeps:
+        return restore.PrepareDeps(
+            kept_databases=lambda: self.step('kept', list(self.kept)),
+            drop_leftovers=lambda: self.step('leftovers'),
+            free_and_total=lambda: self.step('space', (self.free, self.total)),
+            restore=lambda r: self.step(f'restore:{r.restore_db}'),
+            copy_database_settings=lambda r: self.step('settings'),
+            count=lambda r: self.step('count', dict(self.counts)),
+            seed=lambda r: self.step('seed'),
+            drop=lambda name: self.step(f'drop:{name}'),
+            send_swap=lambda run_id: self.step(f'swap:{run_id}'),
+        )
+
+
+@pytest.fixture
+def state_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / 'maintenance' / 'state.json'
+    path.parent.mkdir()
+    monkeypatch.setattr(maintenance_state, 'state_path', lambda: path)
+    return path
+
+
+def test_a_prepared_restore_leaves_the_journal_at_step_0_and_sends_the_swap(
+    state_file: Path,
+) -> None:
+    fake = Fake()
+    journal = restore.prepare(REQUEST, fake.deps())
+    restore_db, before_db = f'{LIVE}_restore_{STAMP}', f'{LIVE}_before_{STAMP}'
+    assert fake.done == [
+        'kept',
+        'leftovers',
+        'space',
+        f'restore:{restore_db}',
+        'settings',
+        'count',
+        'seed',
+        f'swap:{REQUEST.run_id}',
+    ]
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.state.level == 'read_only'
+    assert held.journal is not None
+    assert held.journal.model_dump(exclude={'updated_at'}) == journal.model_dump(
+        exclude={'updated_at'}
+    )
+    assert (journal.step, journal.restore_db, journal.before_db) == (0, restore_db, before_db)
+    assert journal.target_id == str(TARGET.target_id)
+
+
+def test_a_kept_database_is_refused_before_anything_is_made(state_file: Path) -> None:
+    fake = Fake(kept=[f'{LIVE}_before_20261101030000'])
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.prepare(REQUEST, fake.deps())
+    assert refused.value.code == 'kept_database_exists'
+    assert fake.done == ['kept']
+    assert not state_file.exists()
+
+
+def test_a_restore_already_holding_maintenance_is_refused_before_anything_is_made(
+    state_file: Path,
+) -> None:
+    writer.enter('read_only', 'restore', 'another-run')
+    fake = Fake()
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.prepare(REQUEST, fake.deps())
+    assert refused.value.code == 'restore_running'
+    assert fake.done == ['kept']
+    assert restore.restore_held()
+
+
+def test_too_little_room_on_the_database_disk_refuses_and_leaves_maintenance(
+    state_file: Path,
+) -> None:
+    fake = Fake(total=10**6)
+    assert restore.space_needed(1000, 10**6) == int(1000 * policy.SPACE_FACTOR + 10**6 * 0.05)
+    fake.free = restore.space_needed(1000, 10**6) - 1
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.prepare(REQUEST, fake.deps())
+    assert refused.value.code == 'not_enough_space'
+    assert not any(d.startswith('restore:') for d in fake.done)
+    assert fake.done[-1] == f'drop:{LIVE}_restore_{STAMP}'
+    assert not state_file.exists()
+
+
+def test_a_count_that_differs_from_the_manifest_drops_the_copy_and_leaves_maintenance(
+    state_file: Path,
+) -> None:
+    fake = Fake(counts={'photos': 2, 'claims': 2, 'events': 0})
+    with pytest.raises(restore.PrepareError) as refused:
+        restore.prepare(REQUEST, fake.deps())
+    assert refused.value.code == 'verify_mismatch'
+    assert 'photos: 2 restored, 3 recorded' in str(refused.value)
+    assert 'seed' not in fake.done
+    assert fake.done[-1] == f'drop:{LIVE}_restore_{STAMP}'
+    assert not state_file.exists()
+
+
+@pytest.mark.parametrize(
+    'failing', ['leftovers', f'restore:{LIVE}_restore_{STAMP}', 'settings', 'seed']
+)
+def test_any_failure_after_read_only_drops_the_restore_database_and_sends_no_swap(
+    state_file: Path, failing: str
+) -> None:
+    fake = Fake(fail_at=failing)
+    with pytest.raises(restore.PrepareError):
+        restore.prepare(REQUEST, fake.deps())
+    assert fake.done[-1] == f'drop:{LIVE}_restore_{STAMP}'
+    assert not any(d.startswith('swap:') for d in fake.done)
+    assert not state_file.exists()
+
+
+def test_a_live_name_too_long_for_the_restore_names_is_refused_before_anything(
+    state_file: Path,
+) -> None:
+    fake = Fake()
+    long = replace(REQUEST, live='x' * 50)
+    with pytest.raises(restore.PrepareError, match='too long'):
+        restore.prepare(long, fake.deps())
+    assert fake.done == []
+
+
+def test_a_pooler_or_a_second_host_is_in_the_path() -> None:
+    base = DatabaseSettings.from_env()
+    assert not restore.pooler_in_path(replace(base, pooler='none', direct_host=base.host))
+    assert restore.pooler_in_path(replace(base, pooler='pgbouncer', direct_host=base.host))
+    assert restore.pooler_in_path(
+        replace(base, pooler='none', host='pgbouncer', direct_host='postgres')
+    )
+
+
+def test_an_unreadable_maintenance_file_counts_as_a_restore_under_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(maintenance_state, 'state_path', lambda: tmp_path / 'gone' / 'state.json')
+    assert restore.restore_held()
+
+
+def test_the_confirmation_is_the_phrase_the_screen_serves() -> None:
+    assert restore.confirm_phrase(POINT, TARGET) == words.moment_words(T0, 'UTC')
+
+
+def test_every_refusal_the_prepare_raises_has_served_words() -> None:
+    for code in (
+        'restore_running',
+        'kept_database_exists',
+        'backup_queue_paused',
+        'pooler_in_path',
+    ):
+        assert words.ERROR_WORDS[code]
+    assert words.ERROR_WORDS['schema_too_new']
+
+
+def test_the_target_copy_names_every_column_the_targets_read() -> None:
+    from src.db.repos import backup_targets as targets_repo
+
+    columns = {c.strip() for c in targets_repo.COLUMNS.split(',')} - {'target_key'}
+    assert set(runs_repo.TARGET_FIELDS) == columns
+
+
+def test_list_settings_are_written_back_as_one_literal_each() -> None:
+    statement = runs_repo.setting_statement(LIVE, 'op_app', 'search_path="$user", public, vec')
+    rendered = statement.as_string(None)
+    assert rendered == (
+        'ALTER ROLE "op_app" IN DATABASE "openprocessor" SET "search_path" TO '
+        "'$user', 'public', 'vec'"
+    )
+    other = runs_repo.setting_statement(LIVE, None, 'work_mem=64MB').as_string(None)
+    assert other == 'ALTER DATABASE "openprocessor" SET "work_mem" TO \'64MB\''
+
+
+# --- against PostgreSQL (pending the wave run) -------------------------------------------------------------
+
+
+@pytest.fixture
+def restore_db(pg_env: PgDatabase) -> Iterator[str]:
+    name = f'{pg_env.settings.name}_restore_{STAMP}'
+    with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{pg_env.settings.name}"')
+    try:
+        yield name
+    finally:
+        with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+            conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.mark.db
+def test_the_live_access_list_and_role_settings_land_on_the_restore_database(
+    pg_env: PgDatabase, restore_db: str, tmp_path: Path
+) -> None:
+    live = pg_env.settings.name
+    with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+        conn.execute(f'REVOKE TEMPORARY ON DATABASE "{live}" FROM PUBLIC')
+        conn.execute(f'ALTER ROLE op_app IN DATABASE "{live}" SET work_mem = \'48MB\'')
+        conn.execute(f'ALTER DATABASE "{live}" SET statement_timeout = \'90s\'')
+    request = replace(REQUEST, live=live)
+    deps = restore._LiveDeps(pg_env.settings, TARGET, tmp_path)
+    deps.copy_database_settings(request)
+    with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+        acl: dict[str, str] = dict(
+            conn.execute(
+                'SELECT datname, datacl::text FROM pg_database WHERE datname = ANY(%s)',
+                ([live, restore_db],),
+            ).fetchall()
+        )
+        assert acl[restore_db] == acl[live]
+        assert runs_repo.database_role_settings(
+            conn, restore_db
+        ) == runs_repo.database_role_settings(conn, live)
+        spec = conn.execute(
+            'SELECT datcollate, datctype, datlocprovider FROM pg_database WHERE datname = ANY(%s) '
+            'GROUP BY 1, 2, 3',
+            ([live, restore_db],),
+        ).fetchall()
+        assert len(spec) == 1
+
+
+@pytest.mark.db
+def test_a_target_added_after_the_dump_is_in_the_restored_database(
+    pg_env: PgDatabase, restore_db: str, tmp_path: Path
+) -> None:
+    later = replace(TARGET, target_id=uuid.uuid4(), name='nas', repository='rest:http://nas:8000/')
+    request = replace(
+        REQUEST,
+        live=pg_env.settings.name,
+        live_targets=(restore._target_document(TARGET), restore._target_document(later)),
+    )
+    deps = restore._LiveDeps(pg_env.settings, TARGET, tmp_path)
+    deps.seed(request)
+    conninfo = pg_env.server.conninfo(restore_db)
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        names = {r[0] for r in conn.execute('SELECT name FROM backup_targets').fetchall()}
+        row = conn.execute(
+            'SELECT kind, status, detail FROM backup_runs WHERE run_id = %s', (REQUEST.run_id,)
+        ).fetchone()
+    assert {'local', 'nas'} <= names
+    assert row == ('restore', 'running', {'point': str(POINT.run_id)})
+    assert swap.started_at(STAMP).tzinfo is not None

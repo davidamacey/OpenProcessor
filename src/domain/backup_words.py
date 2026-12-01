@@ -48,7 +48,34 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
         f'Some work on the server did not stop within {QUIESCE_S // 60} minutes, so the restore was not '
         'done. Your library is as it was. Try again when that work has finished, or pause it first.'
     ),
+    'schema_too_new': (
+        'This backup was made by a newer version of OpenProcessor, so this version cannot restore it. '
+        'Update OpenProcessor first. Nothing was changed.'
+    ),
+    'restore_running': (
+        'A restore is already under way. Wait until it has finished. Nothing was changed.'
+    ),
+    'kept_database_exists': (
+        'Your library from before the last restore is still kept. Undo that restore or free the space it '
+        'uses first, then restore again. Nothing was changed.'
+    ),
+    'backup_queue_paused': (
+        'Backups are paused on this server, so a restore cannot start. Resume the backup queue first. '
+        'Nothing was changed.'
+    ),
+    'pooler_in_path': (
+        'This server reaches its database through a connection pooler, which would keep using the old '
+        'library during the switch. Restore from the command line with the stack stopped. Nothing was changed.'
+    ),
 }
+RESTORE_FAILED: Final = 'The restore could not be prepared, so your library was not changed. The copy being made beside it was removed.'
+RESTORE_NO_ROOM: Final = (
+    'The database disk has too little free space to hold the restored copy beside your library. Free some '
+    'space and try again. Nothing was changed.'
+)
+RESTORE_CONFIRM_MISMATCH: Final = (
+    'The words typed do not match the restore point. Type them exactly as shown to confirm.'
+)
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
 """A run row left ``running`` by a worker that stopped: marked failed with no code."""
 

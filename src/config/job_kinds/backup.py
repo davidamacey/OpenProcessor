@@ -25,4 +25,15 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * HOUR,
         exclusive_group='backup',
     ),
+    # The restore's prepare: restic dump (2 h) and pg_restore with the migrations (6 h), dump_restore's bounds.
+    JobKind(
+        name='backup_restore',
+        task_name='op.backup.restore',
+        queue=TaskQueues.BACKUP,
+        project_scope='deployment',
+        soft_limit_s=9 * HOUR,
+        hard_limit_s=9 * HOUR + 900,
+        max_queue_wait_s=HOUR,
+        exclusive_group='backup',
+    ),
 )
