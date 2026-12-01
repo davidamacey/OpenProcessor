@@ -79,7 +79,7 @@ RQ7_FLOOR_KEPT = (
     'beach_day', 'christmas', 'dinner', 'festival', 'graduation', 'party', 'swimming',
     'picnic', 'sightseeing', 'sports_match', 'winter_sport',
 )  # fmt: skip
-BASE = '2b05ad330'  # int/ch10 before this lane
+BASE = '3bb156783'  # int/ch9 as last merged into int/ch10 (the chapter 8 utility keep-out refit included); move it when a merge from int/ch9 changes the file
 DEFAULT_JSON = 'examples/meanings/default.json'
 
 # measured on the whole phrase set as the product applies it, PE only (MobileCLIP uses the phrase floor)
