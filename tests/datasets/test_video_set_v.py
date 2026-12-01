@@ -848,3 +848,216 @@ def test_the_derive_plan_adds_the_motion_and_live_clips() -> None:
     assert live.rel.endswith('.mov')
     assert '-tag:v' in live.args
     assert live.args[live.args.index('-tag:v') + 1] == 'hvc1'
+
+
+# --- judged truth ----------------------------------------------------------------------------------------
+
+
+def test_there_are_at_least_sixty_moment_queries_from_the_categories() -> None:
+    queries = v.build_moment_queries()
+    assert len(queries) >= v.MIN_MOMENT_QUERIES
+    assert len({q['query_id'] for q in queries}) == len(queries)
+    assert len({q['text'] for q in queries}) == len(queries)
+    assert {q['category'] for q in queries} == set(v.CLIP_CATEGORIES)
+    assert all(set(q['labels']) <= set(v.LABEL_VOCAB) and q['labels'] for q in queries)
+    assert v.build_moment_queries() == queries
+
+
+def test_the_frame_extraction_is_one_frame_every_two_seconds() -> None:
+    args = v.frame_args('/r/a.webm', '/w/%05d.jpg')
+    assert args[args.index('-vf') + 1] == 'fps=1/2,scale=640:-2'
+    assert args[-1] == '/w/%05d.jpg'
+
+
+def test_only_originals_that_may_carry_truth_are_judged() -> None:
+    files = [
+        _entry(id='cv_1'), _entry(id='gp', path='g.mp4', source_id='gopro', truth_ok=False, licence='Apache-2.0', licence_basis='repo'),
+        _entry(id='d1', path='d.mp4', kind='derived'), _entry(id='jf', path='j.mp4', source_id='jellyfin'),
+        _entry(id='tos', path='t.mov', source_id='tos'),
+    ]  # fmt: skip
+    assert [e['id'] for e in v.truth_subjects(files)] == ['cv_1', 'tos']
+
+
+def _answer(judge: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {'schema': v.TRUTH_SCHEMA, 'subject': 'cv_1', 'judge': judge,
+            'frames': [{'t_s': 2.0 * i, **row} for i, row in enumerate(rows)]}  # fmt: skip
+
+
+def _sheet(n: int) -> dict[str, Any]:
+    return v.sheet_for(_entry(id='cv_1'), [f'{i:05d}.jpg' for i in range(1, n + 1)])
+
+
+def test_an_answer_is_checked_against_its_sheet() -> None:
+    sheet = _sheet(2)
+    good = _answer(
+        'a',
+        [
+            {'labels': ['dog'], 'people': [], 'text': []},
+            {'labels': ['dog'], 'people': ['A'], 'text': ['EXIT']},
+        ],
+    )
+    assert v.answer_errors(good, sheet) == []
+    short = _answer('a', [{'labels': ['dog'], 'people': [], 'text': []}])
+    assert any('cover' in e for e in v.answer_errors(short, sheet))
+    wild = _answer(
+        'a',
+        [
+            {'labels': ['unicorn'], 'people': [], 'text': []},
+            {'labels': [], 'people': [], 'text': []},
+        ],
+    )
+    assert any('vocabulary' in e for e in v.answer_errors(wild, sheet))
+
+
+def test_two_judges_and_an_adjudicator_fold_into_confirmed_adjudicated_and_open_frames() -> None:
+    row = {'labels': ['dog', 'beach'], 'people': ['A'], 'text': []}
+    one = _answer(
+        'a',
+        [
+            row,
+            row,
+            {'labels': ['dog'], 'people': [], 'text': []},
+            {'labels': ['cat'], 'people': [], 'text': []},
+        ],
+    )
+    two = _answer(
+        'b',
+        [
+            row,
+            {**row, 'labels': ['dog']},
+            {'labels': ['cat'], 'people': [], 'text': []},
+            {'labels': ['cat'], 'people': [], 'text': []},
+        ],
+    )
+    third = _answer(
+        'c',
+        [
+            row,
+            row,
+            {'labels': ['dog'], 'people': [], 'text': []},
+            {'labels': ['cat'], 'people': [], 'text': []},
+        ],
+    )
+    third['frames'] = third['frames'][1:3]
+    frames = v.fold_judges(one, two, third)
+    assert [f['status'] for f in frames] == ['confirmed', 'adjudicated', 'adjudicated', 'confirmed']
+    open_frames = v.fold_judges(one, two, None)
+    assert [f['status'] for f in open_frames] == ['confirmed', 'open', 'open', 'confirmed']
+
+
+def test_runs_of_settled_frames_become_spans_and_open_frames_are_left_out() -> None:
+    frames = [
+        {'status': 'confirmed', 't_s': 0.0, 'labels': ['dog'], 'people': ['A'], 'text': []},
+        {'status': 'confirmed', 't_s': 2.0, 'labels': ['dog'], 'people': ['A'], 'text': ['EXIT 14']},
+        {'status': 'open', 't_s': 4.0, 'labels': ['dog'], 'people': ['A'], 'text': []},
+        {'status': 'adjudicated', 't_s': 6.0, 'labels': ['dog'], 'people': ['A'], 'text': []},
+    ]  # fmt: skip
+    doc = v.truth_doc('cv_1', frames)
+    assert doc['open_frames'] == 1
+    assert doc['label_spans'] == [
+        {'value': 'dog', 'start_s': 0.0, 'end_s': 4.0}, {'value': 'dog', 'start_s': 6.0, 'end_s': 8.0},
+    ]  # fmt: skip
+    assert doc['text_spans'] == [{'value': 'EXIT 14', 'start_s': 2.0, 'end_s': 4.0}]
+    assert doc['same_person_pairs'] == [
+        {'person': 'A', 'a_s': 0.0, 'b_s': 2.0},
+        {'person': 'A', 'a_s': 2.0, 'b_s': 6.0},
+    ]
+    assert v.truth_errors(doc) == []
+
+
+def test_the_truth_schema_rejects_a_missing_key_a_bad_status_and_a_backwards_span() -> None:
+    doc = v.truth_doc(
+        'cv_1', [{'status': 'confirmed', 't_s': 0.0, 'labels': ['dog'], 'people': [], 'text': []}]
+    )
+    assert v.truth_errors(doc) == []
+    broken = {k: val for k, val in doc.items() if k != 'subject'}
+    assert any('subject' in e for e in v.truth_errors(broken))
+    assert any(
+        'status' in e for e in v.truth_errors({**doc, 'frames': [{'status': 'maybe', 't_s': 0.0}]})
+    )
+    assert any(
+        'forward' in e
+        for e in v.truth_errors(
+            {**doc, 'text_spans': [{'value': 'x', 'start_s': 4.0, 'end_s': 2.0}]}
+        )
+    )
+
+
+def test_a_moment_query_gets_the_spans_where_every_label_is_settled() -> None:
+    frames = [
+        {'status': 'confirmed', 't_s': 0.0, 'labels': ['dog', 'beach'], 'people': [], 'text': []},
+        {'status': 'confirmed', 't_s': 2.0, 'labels': ['dog', 'beach', 'running'], 'people': [], 'text': []},
+        {'status': 'confirmed', 't_s': 4.0, 'labels': ['dog'], 'people': [], 'text': []},
+        {'status': 'open', 't_s': 6.0, 'labels': ['dog', 'beach'], 'people': [], 'text': []},
+    ]  # fmt: skip
+    queries = [{'query_id': 'q1', 'text': 'a dog on a beach', 'labels': ['dog', 'beach']}]
+    got = v.moment_truth(queries, [v.truth_doc('cv_1', frames)])
+    assert got['queries'][0]['spans'] == [{'subject': 'cv_1', 'start_s': 0.0, 'end_s': 4.0}]
+
+
+def _live(group: str, same: bool, collision: bool) -> list[dict[str, Any]]:
+    still = _entry(
+        id=f'{group}_s',
+        path=f'live/{group}.JPG',
+        kind='live_still',
+        live_group=group,
+        stem_collision=collision,
+        content_identifier='A',
+    )
+    clip = _entry(
+        id=f'{group}_c',
+        path=f'live/{group}.MOV',
+        kind='live_clip',
+        live_group=group,
+        stem_collision=collision,
+        content_identifier='A' if same else 'B',
+    )
+    return [still, clip]
+
+
+def test_live_pairs_share_an_identifier_and_collisions_do_not() -> None:
+    files = [
+        *(e for i in range(30) for e in _live(f'IMG_{i:04d}', True, False)),
+        *(e for i in range(30, 40) for e in _live(f'IMG_{i:04d}', False, True)),
+    ]  # fmt: skip
+    assert v.live_pairing_errors(files) == []
+    bad = [*files[:-2], *_live('IMG_0039', True, True)]
+    assert any('IMG_0039' in e for e in v.live_pairing_errors(bad))
+    assert any('Live pairs' in e for e in v.live_pairing_errors(files[:-20]))
+
+
+def test_the_coverage_check_names_every_short_count() -> None:
+    errors = v.coverage_errors(_doc(), 'all')
+    assert any('Commons clips' in e for e in errors)
+    for op in v.DERIVE_MINIMA:
+        assert any(e.startswith(f'{op}:') for e in errors)
+    assert any('video_crafted' in e for e in errors)
+    assert any('crafted case length_zero' in e for e in errors)
+    assert v.coverage_errors(_doc(), 'fetch') == ['only 0 Commons clips, 150 are needed']
+
+
+def test_a_crafted_file_that_lost_its_property_is_found_on_disk(tmp_path: Path) -> None:
+    (tmp_path / 'crafted').mkdir()
+    (tmp_path / 'crafted/not_a_video.mp4').write_bytes(_synthetic_mp4())
+    entry = _entry(
+        id='c1',
+        path='crafted/not_a_video.mp4',
+        kind='video_crafted',
+        facts={},
+        expected_refusal='video_unreadable',
+        case='not_a_video',
+    )
+    assert any('not_a_video' in e for e in v.crafted_disk_errors(_doc(entry), tmp_path))
+    (tmp_path / 'crafted/not_a_video.mp4').write_bytes(
+        v.craft_video('not_a_video', _synthetic_mp4())
+    )
+    assert v.crafted_disk_errors(_doc(entry), tmp_path) == []
+
+
+def test_the_truth_commands_and_the_stages_are_on_the_command_line() -> None:
+    parser = v.build_parser()
+    assert parser.parse_args(['--truth-prepare']).truth_prepare
+    assert parser.parse_args(['--truth-collect']).truth_collect
+    assert parser.parse_args(['--verify', '--stage', 'fetch']).stage == 'fetch'
+    with pytest.raises(SystemExit):
+        parser.parse_args(['--fetch', '--derive'])
