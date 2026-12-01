@@ -31,7 +31,7 @@ def _one(pattern: str, rel: str) -> str:
 def test_the_triton_release_is_one_tag_in_every_file_that_names_it() -> None:
     tags = {
         'Dockerfile.triton': _one(
-            rf'^FROM {_TRITON_TAG}@sha256:[0-9a-f]{{64}}$', 'Dockerfile.triton'
+            rf'^FROM {_TRITON_TAG}@sha256:[0-9a-f]{{64}} AS full$', 'Dockerfile.triton'
         ),
         'docker-compose.yml (triton-sdk)': _one(
             rf'image: {_TRITON_TAG}-sdk$', 'docker-compose.yml'
