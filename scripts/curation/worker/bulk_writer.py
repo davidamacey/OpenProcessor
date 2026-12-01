@@ -43,6 +43,7 @@ from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
 from src.domain.region_text import TEXT_TIERS, ocr_reading_row, text_tier
 from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
+from src.services.accounts import service_keys
 from src.services.curation.identity_text_mode import (
     admitted_readings,
     marks_identity_text,
@@ -548,19 +549,36 @@ _EVENT_API_URL = (
     or ''
 ).rstrip('/')
 _EVENT_CLIENT: httpx.AsyncClient | None = None
+_EVENT_KEY_REFUSED = False
+
+
+def event_client() -> httpx.AsyncClient | None:
+    """The one client of the publish route, carrying the worker's service key (``events.publish``), made
+    on first use. ``None`` when the key file is missing or wrong: the route would refuse every event, so
+    none is sent, and the reason is logged once (events are advisory; the worker's own work goes on)."""
+    global _EVENT_CLIENT, _EVENT_KEY_REFUSED  # noqa: PLW0603 — module-level lazy client
+    if _EVENT_CLIENT is None and not _EVENT_KEY_REFUSED:
+        try:
+            headers = service_keys.authorization_header()
+        except service_keys.ServiceKeyUnavailableError as exc:
+            _EVENT_KEY_REFUSED = True
+            logger.error('event_publish_disabled_no_service_key', error=str(exc))
+            return None
+        _EVENT_CLIENT = httpx.AsyncClient(timeout=2.0, headers=headers)
+    return _EVENT_CLIENT
 
 
 async def _publish_region_events(written: list[_ItemTask]) -> None:
     """Fire one ``crop.region_verified`` event per written crop.
 
     Disabled when ``OP_EVENT_API_URL`` is unset (e.g. test harness or
-    pre-task-92 deployments). Never raises.
+    pre-task-92 deployments) or when the worker has no service key. Never raises.
     """
     if not _EVENT_API_URL or not written:
         return
-    global _EVENT_CLIENT  # noqa: PLW0603 — module-level lazy client
-    if _EVENT_CLIENT is None:
-        _EVENT_CLIENT = httpx.AsyncClient(timeout=2.0)
+    client = event_client()
+    if client is None:
+        return
     url = f'{_EVENT_API_URL}{project_api_base()}/events/publish'
     for t in written:
         outcome = region_outcome(t.update_doc or {})
@@ -571,7 +589,7 @@ async def _publish_region_events(written: list[_ItemTask]) -> None:
             t.crop_id, region_status=region_status, region_count=outcome.get('count')
         )
         with contextlib.suppress(Exception):  # nosec B110 — advisory; never fail the worker
-            await _EVENT_CLIENT.post(url, json=body, timeout=2.0)
+            await client.post(url, json=body, timeout=2.0)
 
 
 # =============================================================================

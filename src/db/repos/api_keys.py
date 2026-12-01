@@ -1,5 +1,5 @@
 """The statements of API keys: a person's list, count, create and revoke (A6), the libraries a key may be
-limited to, and a job's keys (A7) (chapter 13).
+limited to, a service's key and a job's keys (A7) (chapter 13).
 
 A key holds the SHA-256 of its secret and the first eight characters of the key (``prefix``); no function
 here ever sees a secret. The person-key functions take an ``AsyncSession`` and always filter on ``user_key``:
@@ -193,6 +193,27 @@ async def revoke_person_key(
     if row is None:
         return None
     return row[0] if row[0] is not None else uuid.UUID(int=0)
+
+
+async def revoke_service_key(
+    session: AsyncSession, service_name: str, secret_sha256: bytes, now: dt.datetime
+) -> uuid.UUID | None:
+    """End the live key of service ``service_name`` whose secret hashes to ``secret_sha256``
+    (``uq_api_keys_secret_sha256``): a rotation revokes the key its file held, and never another
+    service's key that was copied into the wrong file. Answers the key's public id, ``None`` when the
+    service has no live key with that secret."""
+    result = await session.execute(
+        update(ApiKey)
+        .where(
+            ApiKey.secret_sha256 == secret_sha256,
+            ApiKey.kind == 'service',
+            ApiKey.service_name == service_name,
+            ApiKey.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+        .returning(ApiKey.id)
+    )
+    return result.scalar_one_or_none()
 
 
 # --- a job's keys (synchronous: the job runtime and the reaper) -------------------------------

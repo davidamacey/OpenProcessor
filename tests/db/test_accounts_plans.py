@@ -339,3 +339,15 @@ def test_a7_the_live_keys_of_a_job_are_found_by_the_job_index(planner) -> None:
     )
     assert 'ix_api_keys_job' in found, found
     assert 'Seq Scan' not in found, found
+
+
+def test_a_service_key_is_revoked_by_the_digest_of_its_secret(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "UPDATE api_keys SET revoked_at = now() WHERE secret_sha256 = %(h)s AND kind = 'service' "
+        "AND service_name = 'vlm-worker' AND revoked_at IS NULL",
+        {'h': _digest(conn, '1-k')},
+    )
+    assert 'uq_api_keys_secret_sha256' in found, found
+    assert 'Seq Scan' not in found, found

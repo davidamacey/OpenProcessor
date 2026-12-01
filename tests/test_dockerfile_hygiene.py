@@ -374,6 +374,7 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     needed |= _scripts_modules_imported(
         [
             'scripts/datasets',
+            'scripts/admin',
             'scripts/db',
             'scripts/healthcheck',
             'scripts/flower',

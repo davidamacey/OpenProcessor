@@ -55,6 +55,7 @@ from scripts.curation.worker.crash import crash_on_unhandled_exception
 from src.config.project_context import bind_project
 from src.core.logging import configure_logging_from_settings
 from src.db.engine import run_with_engine
+from src.services.accounts import service_keys
 from src.services.curation.ops_metrics import start_worker_metrics_server
 from src.services.curation.vlm_scope import ScopeCache
 from src.services.curation.worker_liveness import heartbeat_loop
@@ -402,7 +403,8 @@ class _StreamWorker:
             f'vlm_batch={args.vlm_batch_size} concurrency={args.concurrency} '
             f'queue_max={self.queue.maxsize} idle_stop_after={args.idle_stop_after}'
         )
-        async with httpx.AsyncClient() as client:
+        # the worker holds one key of its own (``vlm-worker``); with none it does not start
+        async with httpx.AsyncClient(headers=service_keys.authorization_header()) as client:
             prod_task = asyncio.create_task(self.producer(), name='producer')
             prod_task.add_done_callback(crash_on_unhandled_exception)
             cons_tasks = [
