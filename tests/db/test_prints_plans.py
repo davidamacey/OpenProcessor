@@ -9,9 +9,9 @@ foreign-key triggers off, the rows consistent), every table analysed, the planne
 adds a statement appends a loader for the rows it needs and one test function that explains the statement and
 asserts the index it names and no sequential scan of its table; it edits nothing above its own lines.
 
-Statements P2, P3 and P5 are B12's: one document by wire id (``uq_print_documents_print_id``), the members of a set
-of documents (the primary key of ``print_members``) and the newest output of a document
-(``ix_print_outputs_document``). Their text here is the shape lane L-PD's repository functions take.
+Statements P1 to P5 are the repository's own constants (``src.db.repos.print_documents``): the list of documents,
+one document by wire id, the members of a set of documents, the documents that hold a set of photos and the
+newest output of a document.
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import scalar
+from sqlalchemy import text
 
+from src.db.repos import print_documents, print_outputs
 from src.db.repos.library_place_reads import PHOTO_TOWNS_SQL
 from src.db.repos.person_details import BIRTHDAYS_IN_MONTHS_SQL
 
@@ -49,18 +51,6 @@ def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Call
         return loader
 
     return register
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=params['p'])
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
-def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:
-    found = explain(conn, statement, params)
-    assert index in found, f'{index} is not used:\n{found}'
-    assert f'Seq Scan on {table}' not in found, found
-    assert f'Parallel Seq Scan on {table}' not in found, found
 
 
 @seeded('print_documents')
@@ -123,31 +113,106 @@ def planner(pg):
         yield conn, {'p': project, 'print_id': wire_id, 'key': 777, 'keys': list(range(1, 25))}
 
 
+def test_p1_the_list_of_documents_uses_the_recent_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.LIST_SQL,
+        {'project': params['p'], 'after': print_documents.NO_CURSOR, 'limit': 50},
+    )  # fmt: skip
+    assert 'ix_print_documents_recent' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+    assert 'ix_print_outputs_document' in found, found
+
+
+def test_p1_the_next_page_of_the_list_reads_the_same_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.LIST_SQL,
+        {'project': params['p'], 'after': 30_000, 'limit': 50},
+    )  # fmt: skip
+    assert 'ix_print_documents_recent' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+
+
 def test_p2_one_document_by_its_wire_id_uses_the_unique_key(planner) -> None:
     conn, params = planner
-    statement = (
-        'SELECT print_key, kind, state, revision, n_photos FROM print_documents '
-        'WHERE project_id = %(p)s AND print_id = %(print_id)s'
-    )
-    assert_plan(conn, params, statement, 'print_documents', 'uq_print_documents_print_id')
+    for statement in (print_documents.LOAD_SQL, print_documents.HEAD_SQL):
+        found = _plan(
+            conn, params['p'], statement, {'project': params['p'], 'print_id': params['print_id']}
+        )
+        assert 'uq_print_documents_print_id' in found, found
+        assert 'Seq Scan on print_documents' not in found, found
 
 
 def test_p3_the_members_of_a_set_of_documents_use_the_primary_key(planner) -> None:
     conn, params = planner
-    statement = (
-        'SELECT print_key, photo_key FROM print_members '
-        'WHERE project_id = %(p)s AND print_key = ANY(%(keys)s)'
-    )
-    assert_plan(conn, params, statement, 'print_members', 'pk_print_members')
+    found = _plan(
+        conn, params['p'], print_documents.MEMBERS_SQL,
+        {'project': params['p'], 'keys': params['keys']},
+    )  # fmt: skip
+    assert 'pk_print_members' in found, found
+    assert 'Seq Scan on print_members' not in found, found
+
+
+def test_p4_the_documents_that_hold_a_set_of_photos_use_the_photo_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.HOLDING_SQL,
+        {'project': params['p'], 'photos': [101, 202, 303]},
+    )  # fmt: skip
+    assert 'ix_print_members_photo' in found, found
+    assert 'Seq Scan on print_members' not in found, found
 
 
 def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> None:
     conn, params = planner
-    statement = (
-        'SELECT output_key, media, status, layout_revision FROM print_outputs '
-        'WHERE project_id = %(p)s AND print_key = %(key)s ORDER BY output_key DESC LIMIT 1'
+    found = _plan(
+        conn, params['p'], print_documents.NEWEST_OUTPUT_SQL,
+        {'project': params['p'], 'key': params['key']},
+    )  # fmt: skip
+    assert 'ix_print_outputs_document' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        {'project': params['p'], 'after': 0, 'limit': 100},
+    )  # fmt: skip
+    assert 'ix_print_outputs_file' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_p6_the_next_page_of_the_walk_reads_the_same_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents.OUTPUT_FILES_SQL,
+        {'project': params['p'], 'after': 30_000, 'limit': 100},
+    )  # fmt: skip
+    assert 'ix_print_outputs_file' in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_outputs.SWEEP_FACTS_SQL,
+        {'project': params['p'], 'keys': params['keys']},
+    )  # fmt: skip
+    assert 'pk_print_documents' in found, found
+    assert 'ix_print_outputs_document' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+    assert 'Seq Scan on print_outputs' not in found, found
+
+
+def test_the_title_of_a_download_is_read_by_the_primary_key(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_outputs.TITLE_SQL, {'project': params['p'], 'key': params['key']}
     )
-    assert_plan(conn, params, statement, 'print_outputs', 'ix_print_outputs_document')
+    assert 'pk_print_documents' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
 
 
 def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
@@ -224,3 +289,24 @@ def test_p8_the_town_of_each_photo_of_a_set_is_read_by_the_primary_key(town_libr
     found = _plan(conn, project, PHOTO_TOWNS_SQL, {'project': project, 'keys': keys})
     assert 'pk_photo_places' in found, found
     assert 'Seq Scan on photo_places' not in found, found
+
+
+def test_the_candidates_of_a_slot_are_read_by_the_primary_key_of_photo_state(town_library) -> None:
+    conn, project = town_library
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %(p)s ORDER BY photo_key LIMIT 3000',
+            {'p': project},
+        ).fetchall()
+    ]
+    statement = print_documents.candidates_sql(['s.taken_local IS NOT NULL'])
+    found = _plan(
+        conn, project, text(statement),
+        {
+            'project': project, 'keys': keys, 'skip': keys[:8], 'after_taken': None,
+            'after_key': 0, 'limit': 51,
+        },
+    )  # fmt: skip
+    assert 'pk_photo_state' in found, found
+    assert 'Seq Scan on photo_state' not in found, found

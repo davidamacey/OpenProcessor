@@ -34,6 +34,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.library_meanings': TaskQueues.PERIODIC,
     'op.periodic.library_calendar': TaskQueues.PERIODIC,
     'op.periodic.library_render_sweep': TaskQueues.PERIODIC,
+    'op.periodic.library_print_sweep': TaskQueues.PERIODIC,
     'op.periodic.library_exclusion': TaskQueues.PERIODIC,
     'op.periodic.library_statistics': TaskQueues.PERIODIC,
     'op.periodic.library_zip_expire': TaskQueues.PERIODIC,

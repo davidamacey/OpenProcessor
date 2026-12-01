@@ -2153,6 +2153,23 @@ library is never changed, and a photo whose copy could not be made is left out a
 `GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
 state is `expired` and the file route answers 410.
 
+## Make the file of a print
+
+`POST /curation/projects/{project}/library/prints/{print_id}/export` makes the file of a print document: one PDF for a book,
+a printed calendar, a collage or a contact sheet, and for a set of prints a zip of one tagged JPEG per photo and size with a
+`manifest.json`. It answers 202 with the output and its job, and one export runs at a time per library (a second start answers
+409 `job_busy`). A document with a photo that can no longer be printed (erased, trashed, hidden, or a person you excluded) is
+refused with 422 `print_stale_slots` and the pages that hold it, never printed without it; one with more than 1,000 pages or
+4,000 photos is refused with 422 `print_too_large`. The engine cuts each picture once at the size its slot needs, the print
+program embeds it as it is, and the file is stored under the exports folder of the library; the pictures the export cut are
+forgotten again afterwards. `GET .../prints/{print_id}/output` serves the newest output with its progress, size, page count,
+the warnings (each slot below 300 ppi, texts set smaller or cut, characters the fonts cannot print) and `layout_revision`, the
+revision of the document it was made from. `GET .../prints/{print_id}/output/file` sends the file named from the print's title:
+404 before it is done, 410 `print_output_swept` once the sweep removed it, and 410 `print_output_stale` (nothing is sent, the
+sweep is queued) when a photo of the document was erased or may no longer be printed; the output then reads `stale` too. A sweep
+runs every ten minutes and after each export: it removes the file of a stale output and of every output older than the print's
+newest done one.
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",

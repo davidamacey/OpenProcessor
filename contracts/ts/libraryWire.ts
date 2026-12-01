@@ -2342,6 +2342,7 @@ export interface PrintOutput {
   output_id: string;
   status: string;
   progress: number;
+  layout_revision: number;
   media: string;
   size_bytes: number | null;
   page_count: number | null;

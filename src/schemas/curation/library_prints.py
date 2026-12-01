@@ -67,6 +67,7 @@ FirstPageSide = Literal['right', 'any']
 WeekStart = Literal['monday', 'sunday', 'saturday']
 OutputMedia = Literal['pdf', 'zip']
 OutputStatus = Literal['queued', 'running', 'done', 'failed']
+PrintOutputStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
 
 MAX_PRINT_SIZES = 12
 
@@ -552,6 +553,7 @@ class PrintOutput(LibraryResponse):
         output_id=OUTPUT_ID,
         status='done',
         progress=1.0,
+        layout_revision=7,
         media='pdf',
         size_bytes=48_000_000,
         page_count=24,
@@ -561,8 +563,16 @@ class PrintOutput(LibraryResponse):
     )
 
     output_id: str
-    status: OutputStatus
+    status: PrintOutputStatus = Field(
+        description='`stale` (read now, not stored) when a photo of the document can no longer be '
+        'printed or the file was removed: no `file_url`, export again.'
+    )
     progress: float = Field(ge=0.0, le=1.0)
+    layout_revision: int = Field(
+        ge=0,
+        description="The document's `revision` this output was made from; older than the document's "
+        'now means the output is out of date.',
+    )
     media: OutputMedia
     size_bytes: int | None = Field(ge=0)
     page_count: int | None = Field(ge=0)

@@ -13,6 +13,7 @@ from src.domain.date_words import day_words, month_words
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Sequence
 
 
 # The resolution levels of a slot (section 6, rule 4), keyed by the level the wire serves.
@@ -145,3 +146,60 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'cancelled': 'The export was cancelled.',
     'unavailable': 'The print program is not installed on this server.',
 }
+
+
+# The export (``INTERFACE.md`` sections 9 and 11): why a job ended, what an output says about itself.
+
+EXPORT_FAILURE_WORDS: Final[dict[str, str]] = {
+    'print_changed': 'The print was changed while its file was being made. Export it again.',
+    'print_stale_slots': 'A photo of this print can no longer be printed. Swap it, then export again.',
+    'print_layout_unreadable': 'The layout of this print could not be read. Lay it out again.',
+    'photo_unreadable': 'A photo of this print could not be read. Try the export again.',
+    'engine_busy': 'The photo engine was too busy to cut the pictures. Try again in a moment.',
+    'out_of_space': 'There is no space left to write the file. Free some space on the server and try again.',
+    'store_unavailable': 'The file store could not be reached. Try again in a moment.',
+    'export_failed': 'The export did not finish. Try it again.',
+    'cancelled': ENGINE_ERROR_WORDS['cancelled'],
+}
+
+
+OUTPUT_STALE: Final = (
+    'A photo of this print can no longer be printed, so its file was taken away. '
+    'Swap the photo, then export again.'
+)
+OUTPUT_SWEPT: Final = 'This file was removed to free space. Export the print again.'
+
+
+def stale_slots(pages: Sequence[int]) -> str:
+    """The refusal ``print_stale_slots``: the pages (1-based) that hold a photo that can no longer be printed."""
+    where = ', '.join(str(p) for p in pages)
+    word = 'page' if len(pages) == 1 else 'pages'
+    return f'Photos on {word} {where} can no longer be printed. Swap them first, then export again.'
+
+
+def too_large(pages: int, images: int, max_pages: int, max_images: int) -> str:
+    """The refusal ``print_too_large``: more pages or pictures than one file can hold."""
+    parts = []
+    if pages > max_pages:
+        parts.append(f'{pages:,} pages (at most {max_pages:,})')
+    if images > max_images:
+        parts.append(f'{images:,} photos (at most {max_images:,})')
+    return f'This print has {" and ".join(parts)}. Remove some pages or photos, then export again.'
+
+
+# What the program or the layout reported, by the code an output's ``report`` stores.
+EXPORT_WARNING_WORDS: Final[dict[str, str]] = {
+    'print_resolution_soft': RESOLUTION_WORDS['soft'],
+    'print_resolution_low': RESOLUTION_WORDS['low'],
+    'print_text_shrunk': 'A text was set smaller to fit its box.',
+    'print_text_cut': 'A text was cut short to fit its box.',
+    'print_glyph_missing': 'Some characters of a text cannot be printed with the fonts of the app and were left out.',
+}
+
+# What the export routes say when there is nothing to start or to send.
+PRINT_NOT_FOUND: Final = 'There is no such print in this library.'
+NOT_EXPORTABLE: Final = (
+    'This print is still being laid out or could not be laid out, so it cannot be exported.'
+)
+NO_OUTPUT_YET: Final = 'This print has not been exported yet.'
+OUTPUT_NOT_READY: Final = 'The file of this print is not written yet.'

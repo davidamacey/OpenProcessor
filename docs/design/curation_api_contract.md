@@ -3490,3 +3490,18 @@ other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files
 other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
 served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
 from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
+
+## Print export, chapter 12 (lane L-PX)
+
+`POST {L}/prints/{print_id}/export` answers 202 `PrintOutputStarted` (`output_id`, `job_id`) for the job `library_print_export`
+(queue `library`, exclusive group `library_print_export`, soft limit 30 minutes); 409 `invalid_transition` for a document that is
+not a draft, 422 `print_stale_slots` (`ConfigErrorDetail.pages`, 1-based) when a slot's photo is erased or no longer eligible under
+`where_added`, 422 `print_too_large` above 1,000 pages or 4,000 pictures. `GET {L}/prints/{print_id}/output` answers `PrintOutput`
+(`status` is `queued`, `running`, `done`, `failed` or, read now and not stored, `stale`; `layout_revision`; `file_url` only while
+`done`); 404 for a print never exported. `GET {L}/prints/{print_id}/output/file` sends the PDF or zip through the store with a
+`Content-Disposition` named from the title: 404 before `done`, 410 `print_output_swept`, 410 `print_output_stale` (the sweep is
+queued). The export writes `projects/<key>/derived/exports/prints/<output_id>.pdf` (or `.zip`) through a part file and a commit and
+forgets the ladder-size crops it cut. The sweep job `library_print_sweep` (exclusive group `library_print_sweep`, maintenance) is
+started by `op.periodic.library_print_sweep` (every ten minutes, advisory class `LIBRARY_PRINT_SWEEP` = 94), by an export when it
+ends and by the file route's 410.
+

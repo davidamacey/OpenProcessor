@@ -263,6 +263,11 @@ ErrorCode = Literal[
     'zip_empty',
     'zip_location_not_allowed',
     'zip_expired',
+    # the library's printed books: the export and its file
+    'print_stale_slots',
+    'print_too_large',
+    'print_output_stale',
+    'print_output_swept',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
@@ -487,6 +492,8 @@ class ConfigErrorDetail(BaseModel):
     activate_via: str | None = None
     # 422 unknown_detector_names: the requested names the detector lacks.
     unknown_names: list[str] | None = None
+    # 422 print_stale_slots: the pages (1-based) that hold a photo that can no longer be printed.
+    pages: list[int] | None = None
     # 422 detector_not_servable: every problem found with the override.
     reasons: list[str] | None = None
     # 404 crop_not_found names every crop id the project does not have.

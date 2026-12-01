@@ -21647,6 +21647,7 @@
           {
             "created_at": "2026-12-04T10:15:00Z",
             "file_url": "/curation/projects/holiday/library/prints/01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10/output/file",
+            "layout_revision": 7,
             "media": "pdf",
             "output_id": "01934f30-2a44-7c10-9b6e-5d1e8f3a7c21",
             "page_count": 24,
@@ -21679,6 +21680,12 @@
             ],
             "description": "Null until `done`, and once the file is swept.",
             "title": "File Url"
+          },
+          "layout_revision": {
+            "description": "The document's `revision` this output was made from; older than the document's now means the output is out of date.",
+            "minimum": 0,
+            "title": "Layout Revision",
+            "type": "integer"
           },
           "media": {
             "enum": [
@@ -21723,11 +21730,13 @@
             "title": "Size Bytes"
           },
           "status": {
+            "description": "`stale` (read now, not stored) when a photo of the document can no longer be printed or the file was removed: no `file_url`, export again.",
             "enum": [
               "queued",
               "running",
               "done",
-              "failed"
+              "failed",
+              "stale"
             ],
             "title": "Status",
             "type": "string"
@@ -21745,6 +21754,7 @@
           "output_id",
           "status",
           "progress",
+          "layout_revision",
           "media",
           "size_bytes",
           "page_count",
