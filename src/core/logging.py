@@ -131,6 +131,28 @@ class StripQueryString(logging.Filter):
         return True
 
 
+class MaskSetupToken(logging.Filter):
+    """Mask the token of a setup link in the request line of uvicorn's access log.
+
+    ``/curation/auth/setup/<token>`` and its sub-paths carry a one-time secret in the path; anyone who
+    reads the log would hold a way into an account until it is used or expires (chapter 13 finding F6).
+    Same hook as :class:`StripQueryString`: the filter changes the record's arguments.
+    """
+
+    PATH_ARG = 2
+    TOKEN = re.compile(r'(/auth/setup/)[^/?#\s]+')
+    MASK = '***'
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) > self.PATH_ARG:
+            path = args[self.PATH_ARG]
+            if isinstance(path, str) and '/auth/setup/' in path:
+                masked = self.TOKEN.sub(rf'\1{self.MASK}', path)
+                record.args = (*args[: self.PATH_ARG], masked, *args[self.PATH_ARG + 1 :])
+        return True
+
+
 ACCESS_LOGGER = 'uvicorn.access'
 
 
@@ -209,6 +231,8 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     access = logging.getLogger(ACCESS_LOGGER)
     if not any(isinstance(f, StripQueryString) for f in access.filters):
         access.addFilter(StripQueryString())
+    if not any(isinstance(f, MaskSetupToken) for f in access.filters):
+        access.addFilter(MaskSetupToken())
 
 
 def configure_logging_from_settings() -> None:

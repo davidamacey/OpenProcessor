@@ -17,30 +17,41 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Final, Literal, cast
 
 from fastapi import Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import iter_route_contexts
+from sqlalchemy.exc import SQLAlchemyError
 
-from src.core.client_ip import refresh_trusted_fronts
-from src.domain.access import SESSION_COOKIE
+from src.config.accounts import account_settings
+from src.config.database import DatabaseConfigError
+from src.core import csrf
+from src.core.client_ip import client_address, refresh_trusted_fronts
+from src.db.session import bind_user_actor, system_actor
+from src.domain.access import ADMIN_SCOPE, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.schemas.curation.config_common import error_body
-from src.services.accounts import AccountRefusalError
+from src.services.accounts import AccountRefusalError, audit, credentials, rate_limits, sessions
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    import datetime as dt
+    from collections.abc import AsyncIterator, Callable, Iterator
 
     from fastapi import FastAPI
 
     from src.domain.access import Role, RouteClass
+    from src.domain.account_records import KeyRecord, SessionRecord
 
 logger = logging.getLogger(__name__)
 
 PrincipalKind = Literal['user', 'job', 'service']
+_STATE_READ_ERRORS = (SQLAlchemyError, OSError, DatabaseConfigError)
+"""What an unreadable owner state may be: only the wording of a 401 depends on it, so these degrade to
+``not_signed_in``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +98,23 @@ def refusal_response(exc: AccountRefusalError) -> JSONResponse:
     return response
 
 
-def clear_session_cookie(response: JSONResponse) -> None:
+def set_session_cookie(
+    response: Response, token: str, expires_at: dt.datetime, now: dt.datetime
+) -> None:
+    """The session cookie: ``__Host-`` (``Secure``, ``Path=/``, no ``Domain``), ``HttpOnly``,
+    ``SameSite=Lax``, living until the session's absolute expiry."""
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=max(int((expires_at - now).total_seconds()), 0),
+        path='/',
+        secure=True,
+        httponly=True,
+        samesite='lax',
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
     """Delete the session cookie with the attributes it was set with (a browser matches on them)."""
     response.delete_cookie(SESSION_COOKIE, path='/', secure=True, httponly=True, samesite='lax')
 
@@ -136,14 +163,192 @@ def request_class(request: Request) -> tuple[RouteClass, str]:
     return klass, template
 
 
-async def authenticate(request: Request) -> None:
-    """Find who is calling and set ``request.state.principal`` (``None`` on a public route)."""
+def request_context(request: Request) -> audit.AuditContext:
+    """Where a request came from, for audit rows and the address and browser of a new session."""
+    principal: Principal | None = getattr(request.state, 'principal', None)
+    return audit.AuditContext(
+        ip=client_address(request),
+        user_agent=request.headers.get('user-agent', ''),
+        actor_user_key=None if principal is None else principal.user_key,
+        session_id=None if principal is None else principal.session_id,
+        api_key_id=None if principal is None else principal.api_key_id,
+    )
+
+
+def person_scopes(role: str) -> frozenset[str]:
+    """The scopes a cookie session holds: every one its role allows (a key holds its own)."""
+    return frozenset(
+        scope for scope in PERSON_KEY_SCOPES if scope != ADMIN_SCOPE or role == 'admin'
+    )
+
+
+def session_principal(record: SessionRecord, now: dt.datetime) -> Principal:
+    return Principal(
+        kind='user',
+        scopes=person_scopes(record.role),
+        user_key=record.user_key,
+        user_id=record.user_id,
+        role=cast('Role', record.role),
+        is_owner=record.is_owner,
+        session_key=record.session_key,
+        session_id=record.id,
+        auth_method=record.auth_method,
+        reauth_fresh=sessions.reauth_fresh(record, now),
+        elevated=sessions.elevated(record, now),
+    )
+
+
+def key_principal(record: KeyRecord) -> Principal:
+    return Principal(
+        kind=cast('PrincipalKind', record.kind if record.kind != 'person' else 'user'),
+        scopes=frozenset(record.scopes),
+        user_key=record.user_key,
+        user_id=record.user_id,
+        role=cast('Role | None', record.role),
+        is_owner=bool(record.is_owner),
+        api_key_key=record.key_key,
+        api_key_id=record.id,
+        service_name=record.service_name,
+        project_id=record.project_id,
+    )
+
+
+def _bearer_secret(authorization: str) -> str | None:
+    scheme, _, value = authorization.partition(' ')
+    return credentials.parse_api_key(value.strip()) if scheme.lower() == 'bearer' else None
+
+
+async def _resolve_key(request: Request, authorization: str, now: dt.datetime) -> Principal:
+    """Statement A2: the key must exist, be unexpired and unrevoked, and its person active."""
+    secret = _bearer_secret(authorization)
+    record = None if secret is None else await credentials.lookup_key(secret)
+    live = (
+        record is not None
+        and record.revoked_at is None
+        and (record.expires_at is None or now < record.expires_at)
+    )
+    if record is None or not live:
+        await rate_limits.count(
+            'failed_key_address',
+            rate_limits.address_key(client_address(request)),
+            context=request_context(request),
+        )
+        raise AccountRefusalError(401, 'not_signed_in')
+    if record.kind != 'service' and record.state != 'active':
+        raise AccountRefusalError(403, 'user_not_active')
+    await credentials.touch_key(record, now)
+    return key_principal(record)
+
+
+async def _resolve_cookie(token: str, now: dt.datetime) -> tuple[Principal, SessionRecord]:
+    """Statement A1: the session must be live and its person active (401 ``session_expired``)."""
+    record = await credentials.lookup_session(token)
+    if record is None:
+        raise AccountRefusalError(401, 'session_expired', clear_cookie=True)
+    sessions.refuse_if_ended(record, now)
+    await credentials.touch_session(record, now)
+    return session_principal(record, now), record
+
+
+def _check_csrf(request: Request, *, has_cookie: bool, public_auth_post: bool) -> None:
+    allowed = account_settings().allowed_origins()
+    if not csrf.request_allowed(
+        request.method,
+        request.headers,
+        allowed,
+        has_cookie=has_cookie,
+        public_auth_post=public_auth_post,
+    ):
+        raise AccountRefusalError(403, 'csrf_origin_mismatch')
+
+
+async def _unsigned() -> AccountRefusalError:
+    """401 for a request with no credential: ``setup_required`` while the owner has not set up."""
+    try:
+        pending = await credentials.owner_is_pending()
+    except _STATE_READ_ERRORS as exc:
+        logger.warning('owner_state_unreadable error=%s', type(exc).__name__)
+        pending = False
+    return AccountRefusalError(401, 'setup_required' if pending else 'not_signed_in')
+
+
+KEY_REFUSED_PREFIXES: Final = ('/curation/auth/', '/curation/account/')
+KEY_ALLOWED_AUTH_ROUTE: Final = ('GET', '/curation/auth/session')
+
+
+def _authorize(
+    request: Request, principal: Principal, klass: RouteClass, method: str, template: str
+) -> None:
+    """The route's class against the principal: who may call it, and the scope a key needs."""
+    keyed = principal.session_key is None
+    refused = (
+        template.startswith(KEY_REFUSED_PREFIXES) and (method, template) != KEY_ALLOWED_AUTH_ROUTE
+    )
+    if keyed and (refused or klass == 'session'):
+        raise AccountRefusalError(403, 'scope_missing')
+    if klass == 'admin' and principal.role != 'admin':
+        raise AccountRefusalError(403, 'scope_missing' if keyed else 'admin_required')
+    rules: AccessRules | None = getattr(request.app.state, 'access_rules', None)
+    scope = ADMIN_SCOPE if rules is None else rules.required_scope(klass, method, template)
+    if scope is not None and scope not in principal.scopes:
+        raise AccountRefusalError(403, 'scope_missing')
+
+
+@contextmanager
+def _database_actor(principal: Principal | None) -> Iterator[None]:
+    """The person (or, for a service key, the system) every transaction of this request acts as."""
+    if principal is None:
+        yield
+    elif principal.kind == 'service':
+        with system_actor(f'service key {principal.service_name}'):
+            yield
+    elif principal.user_key is not None:
+        with bind_user_actor(principal.user_key):
+            yield
+    else:
+        yield
+
+
+async def authenticate(request: Request) -> AsyncIterator[None]:
+    """Find who is calling, set ``request.state.principal`` and bind them as the database actor.
+
+    The order is INTERFACE section 6: a cookie and an ``Authorization`` header together are 400
+    ``two_credentials``; a key is checked (statement A2); else the cookie (statement A1) and then the
+    cross-site rule; with no credential a public route proceeds and any other is 401. It is an async
+    generator because the actor is a context variable: set in a sync dependency (run in a thread) it
+    would never reach the endpoint (``bind_path_project`` has the same rule).
+    """
     request.state.principal = None
+    request.state.session_record = None
     await refresh_trusted_fronts()
-    klass, _template = request_class(request)
-    if klass == 'public':
-        return
-    raise AccountRefusalError(401, 'not_signed_in')
+    klass, template = request_class(request)
+    token = request.cookies.get(SESSION_COOKIE)
+    authorization = request.headers.get('authorization')
+    if token is not None and authorization is not None:
+        raise AccountRefusalError(400, 'two_credentials')
+    public_post = csrf.is_public_auth_post(klass, request.method, template)
+    principal: Principal | None = None
+    if token is None and authorization is None:
+        _check_csrf(request, has_cookie=False, public_auth_post=public_post)
+        if klass != 'public':
+            raise await _unsigned()
+    else:
+        now = sessions.utc_now()
+        try:
+            if authorization is not None:
+                principal = await _resolve_key(request, authorization, now)
+            elif token is not None:
+                principal, record = await _resolve_cookie(token, now)
+                request.state.session_record = record
+        except AccountRefusalError:
+            if klass != 'public':
+                raise
+        _check_csrf(request, has_cookie=token is not None, public_auth_post=public_post)
+        if principal is not None and klass != 'public':
+            _authorize(request, principal, klass, request.method, template)
+    request.state.principal = principal
+    with _database_actor(principal):
+        yield
 
 
 def current_principal(request: Request) -> Principal:

@@ -456,6 +456,13 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/cors_cases\.json|scripts/codegen/cors_cases\.py|src/core/cors\.py|requirements(-test)?\.txt)$
 
+      - id: csrf-cases-drift
+        name: Cross-site request cases for the Rust front are in sync with src/core/csrf.py
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/csrf_cases.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
+
   # Commit message linting (conventional commits). Scope stays optional.
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0

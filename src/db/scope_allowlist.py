@@ -36,6 +36,9 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.erasure*',  # finds the copies of an erased photo in other projects
     'src.services.library.calendar.grants',  # before a Google revoke: does another project's account hold the same person
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
+    'src.services.accounts.credentials',  # a session, key or sign-in lookup, and the audit row of a refusal, run before any project is known
+    'src.services.accounts.deletion',  # removing a person's data after the grace spans every project
+    'src.services.accounts.admin',  # the admin lists read every person
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (
@@ -46,6 +49,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.app.lifespan',  # startup work and the tasks the API starts belong to no person
     'src.tasks',  # the job runtime claims a job before it knows its person; ticks, reaper and liveness
     'src.services.periodic*',  # the beat tick bodies act on every project for no one person
+    'src.core.auth',  # a service key (the detection worker's event publish) acts as the system: no person owns it
     'src.services.accounts.credentials',  # a session or key lookup runs before the person is known
     'src.services.accounts.deletion',  # removing a person's data after the grace runs for no person
     'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission

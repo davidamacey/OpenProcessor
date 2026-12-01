@@ -90,3 +90,17 @@ def client_address(request: Request) -> str | None:
         except ValueError:
             return peer
     return peer
+
+
+def request_scheme(request: Request) -> str:
+    """``https`` or ``http``: the scheme the person used, which a trusted front forwards in
+    ``X-Forwarded-Proto`` (its right-most entry); else the scheme of the connection itself."""
+    if _from_front(request):
+        forwarded = request.headers.get('x-forwarded-proto', '').rsplit(',', 1)[-1].strip().lower()
+        if forwarded in ('http', 'https'):
+            return forwarded
+    return request.url.scheme
+
+
+def request_is_https(request: Request) -> bool:
+    return request_scheme(request) == 'https'

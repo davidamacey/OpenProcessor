@@ -202,6 +202,15 @@ paths = [
 ]
 
 [[family]]
+name = "accounts"
+contract = "curation"
+slice = "C13"
+# chapter 13: sign-in, sessions and setup links; Python keeps them and the front forwards them
+paths = [
+  "/curation/auth/*",
+]
+
+[[family]]
 name = "events"
 contract = "curation"
 slice = "R3b"

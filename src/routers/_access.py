@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.domain.access import PUBLIC_ROUTES, RouteClass
+from src.domain.access import ADMIN_CHECK_ROUTE, PUBLIC_ROUTES, RouteClass
 
 
 SAFE_METHODS: Final = frozenset({'GET', 'HEAD', 'OPTIONS'})
@@ -42,6 +42,7 @@ _USER = {
     **_routes(
         'user',
         'GET',
+        '/curation/auth/session',
         '/curation/embedding/models',
         '/curation/events',
         '/curation/health',
@@ -92,6 +93,7 @@ _ADMIN = {
         '/jobs',
         '/health/pe_text',
         '/connection_pool_info',
+        ADMIN_CHECK_ROUTE,
         *_v1('/models/exports', '/models/export/{task_id}'),
     ),
     **_routes(
@@ -125,12 +127,15 @@ _ADMIN = {
     ),
 }
 
+_SESSION = _routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth')
+
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 
 ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **dict.fromkeys(PUBLIC_ROUTES, 'public'),
     **_USER,
     **_ADMIN,
+    **_SESSION,
     **_INFERENCE,
 }
 """(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""

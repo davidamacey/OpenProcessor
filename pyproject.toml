@@ -85,6 +85,8 @@ dependencies = [
     "redis==8.2.0",
     "asgi-correlation-id==5.0.1",
     "flower==2.2.0",
+    "argon2-cffi==25.1.0",
+    "limits==5.8.0",
     "cryptography==50.0.2",
     "google-auth==2.63.1",
     "google-auth-oauthlib==1.5.0",

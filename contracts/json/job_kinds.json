@@ -1,5 +1,6 @@
 {
   "advisory_locks": {
+    "ACCOUNTS_PRUNE": 94,
     "BEAT": 1,
     "CLUSTER_REFRESH": 14,
     "DB_BACKUP": 19,

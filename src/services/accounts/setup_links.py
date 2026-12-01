@@ -1,0 +1,186 @@
+"""Setup links: how a person gets their first way to sign in, and how an administrator resets one.
+
+A link is 32 random bytes in the address (``secrets.token_urlsafe(32)``); ``auth_flows`` holds its
+SHA-256, its person, and 72 hours. Making a link for a person supersedes their earlier unused ones.
+Redeeming is one ``UPDATE ... WHERE used_at IS NULL AND expires_at > now() RETURNING`` (of two concurrent
+redemptions one wins). Redeeming a link for a person who already has a way to sign in is a reset: every
+session of theirs is revoked and the audit row says so. The link of the install owner is made on the
+server's terminal only; the admin route refuses it (``owner_protected``, L-ADM).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from sqlalchemy.exc import IntegrityError
+
+from src.db.repos import accounts
+from src.domain.access import SETUP_LINK_TTL
+from src.services.accounts import AccountRefusalError, audit, passwords, rate_limits, sessions
+from src.services.accounts.credentials import credential_tx
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.account_records import SetupLink, UserRecord
+    from src.services.accounts.sessions import IssuedSession
+
+SETUP_STATES: Final = frozenset({'pending', 'active'})
+"""A link serves a person waiting to set up, or an active one whose way to sign in is being reset."""
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedLink:
+    """A link just made: the token is shown once and never stored."""
+
+    token: str
+    expires_at: dt.datetime
+    superseded: int
+
+
+@dataclass(frozen=True, slots=True)
+class SetupResult:
+    """A completed setup: the person and the session it signed them into."""
+
+    user: UserRecord
+    passkeys: int
+    issued: IssuedSession
+    reset: bool
+
+
+def token_digest(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+async def issue(
+    session: AsyncSession,
+    *,
+    user_key: int,
+    context: audit.AuditContext,
+    now: dt.datetime,
+) -> IssuedLink:
+    """Make a link for a person in the caller's transaction; their earlier unused links end."""
+    token = secrets.token_urlsafe(32)
+    superseded = await accounts.supersede_setup_flows(session, user_key, now)
+    expires_at = now + SETUP_LINK_TTL
+    await accounts.insert_setup_flow(
+        session,
+        user_key=user_key,
+        token_sha256=token_digest(token),
+        now=now,
+        expires_at=expires_at,
+    )
+    await audit.record_in(
+        session,
+        'setup_link_issued',
+        'ok',
+        context,
+        subject_user_key=user_key,
+        detail={'superseded': superseded},
+    )
+    return IssuedLink(token, expires_at, superseded)
+
+
+def _invalid() -> AccountRefusalError:
+    return AccountRefusalError(404, 'setup_link_invalid')
+
+
+async def read(token: str, context: audit.AuditContext) -> SetupLink:
+    """The live link of a token, or 404 ``setup_link_invalid``; counted per address."""
+    await rate_limits.count(
+        'setup_link_address', rate_limits.address_key(context.ip), context=context
+    )
+    async with credential_tx('setup link read') as session:
+        link = await accounts.setup_link_by_token(session, token_digest(token), sessions.utc_now())
+    if link is None:
+        raise _invalid()
+    if link.user.state not in SETUP_STATES:
+        raise AccountRefusalError(403, 'user_not_active')
+    return link
+
+
+async def complete_with_password(
+    token: str,
+    password: str,
+    *,
+    display_name: str | None,
+    email: str | None,
+    context: audit.AuditContext,
+) -> SetupResult:
+    """Redeem a link by choosing a password: sign the person in with a new session.
+
+    The password is checked and hashed before the link is spent, so a refused password does not use
+    the link up; the redemption, the password, the activation and the session are one transaction.
+    """
+    link = await read(token, context)
+    user = link.user
+    if user.require_passkey:
+        raise AccountRefusalError(403, 'passkey_required')
+    chosen = passwords.check_policy(password)
+    hashed = await passwords.hash_password(chosen)
+    now = sessions.utc_now()
+    try:
+        async with credential_tx('setup link redeem') as session:
+            redeemed = await accounts.redeem_setup_flow(session, token_digest(token), now)
+            if redeemed != user.user_key:
+                raise _invalid()
+            result = await _finish(session, user, hashed, display_name, email, context, now)
+    except IntegrityError:
+        raise AccountRefusalError(409, 'email_taken') from None
+    return result
+
+
+async def _finish(
+    session: AsyncSession,
+    user: UserRecord,
+    hashed: str,
+    display_name: str | None,
+    email: str | None,
+    context: audit.AuditContext,
+    now: dt.datetime,
+) -> SetupResult:
+    passkeys = await accounts.count_passkeys(session, user.user_key)
+    had_way_in = user.password_hash is not None or passkeys > 0
+    revoked = 0
+    if had_way_in:
+        revoked = await accounts.revoke_user_sessions(session, user.user_key, 'revoked', now)
+    await accounts.set_password(session, user.user_key, hashed, now)
+    await accounts.set_profile(
+        session, user.user_key, display_name, email if user.email is None else None
+    )
+    first = user.state == 'pending'
+    if first:
+        await accounts.activate(session, user.user_key, now)
+    await accounts.mark_signed_in(session, user.user_key, now)
+    issued = await sessions.issue(
+        session,
+        user_key=user.user_key,
+        auth_method='setup',
+        now=now,
+        ip=context.ip,
+        user_agent=context.user_agent,
+    )
+    acted = audit.AuditContext(
+        ip=context.ip,
+        user_agent=context.user_agent,
+        actor_user_key=user.user_key,
+        session_id=issued.session_id,
+    )
+    detail = {'method': 'password', 'reset': had_way_in, 'sessions_revoked': revoked}
+    await audit.record_in(
+        session, 'setup_completed', 'ok', acted, subject_user_key=user.user_key, detail=detail
+    )
+    if first and user.is_owner:
+        await audit.record_in(
+            session, 'owner_setup', 'ok', acted, subject_user_key=user.user_key, detail={}
+        )
+    fresh = await accounts.user_by_key(session, user.user_key)
+    if fresh is None:
+        raise _invalid()
+    return SetupResult(fresh, passkeys, issued, had_way_in)

@@ -27,7 +27,7 @@ UNIQUE_CONSTRAINTS = {
 PARTIAL_INDEXES = {
     'uq_users_email', 'uq_users_oidc', 'uq_users_owner', 'uq_project_members_owner',
     'ix_user_sessions_user_seen', 'ix_api_keys_user_created', 'ix_api_keys_job',
-    'ix_users_delete_after',
+    'ix_users_delete_after', 'ix_auth_flows_setup_user',
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_audit_events_at',
