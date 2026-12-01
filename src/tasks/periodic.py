@@ -8,6 +8,7 @@ slow one is killed rather than overlapping the next.
 from __future__ import annotations
 
 from src.services.periodic import (
+    backup,
     cluster_refresh,
     db_backup,
     direct_upload_sweep,
@@ -115,6 +116,12 @@ def resource_reachability_tick() -> None:
 def cluster_refresh_tick() -> None:
     """Start a cluster run for each project whose item pool grew past its profile's rule."""
     run_periodic('cluster_refresh', cluster_refresh.tick())
+
+
+@app.task(name='op.periodic.backup', **_TICK)
+def backup_tick() -> None:
+    """Start the library backups that are due and the check and prune that follow a finished one."""
+    run_periodic('backup', backup.tick())
 
 
 @app.task(name='op.periodic.db_backup', **_BACKUP_TICK)

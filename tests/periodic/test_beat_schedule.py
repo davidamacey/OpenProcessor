@@ -27,6 +27,7 @@ EXPECTED = {
     'resource_reachability',
     'cluster_refresh',
     'db_backup',
+    'backup',
     'near_dup_rescore',
     'near_dup_full_build',
     'sum_compact',
@@ -91,6 +92,10 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
     # db_backup is present only when the environment asks for it at the time the app configures
     assert set(worker_app.conf.beat_schedule) - {'db_backup'} == EXPECTED - {'db_backup'}
+
+
+def test_the_library_backup_tick_runs_every_ten_minutes() -> None:
+    assert build_schedule()['backup']['schedule'] == 600.0
 
 
 def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:

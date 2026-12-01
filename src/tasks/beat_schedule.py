@@ -51,6 +51,7 @@ LIBRARY_HEALTH_MINUTE = 45
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
 exclusion check come before the memories build, which reads their results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
+BACKUP_TICK_S = 10 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -94,6 +95,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     refresh = env_int(REFRESH_INTERVAL_ENV, DEFAULT_REFRESH_INTERVAL_S, minimum=0)
     if refresh > 0:
         schedule['cluster_refresh'] = _every('op.periodic.cluster_refresh', refresh)
+    schedule['backup'] = _every('op.periodic.backup', BACKUP_TICK_S)
     backup_hours = env_float('OP_DB_BACKUP_INTERVAL_H', 0.0, minimum=0.0)
     if backup_hours > 0:
         schedule['db_backup'] = _every('op.periodic.db_backup', backup_hours * 3600)

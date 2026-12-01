@@ -1,5 +1,6 @@
 {
   "advisory_locks": {
+    "BACKUP_SCHEDULE": 20,
     "BEAT": 1,
     "CLUSTER_REFRESH": 14,
     "DB_BACKUP": 19,
