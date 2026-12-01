@@ -223,3 +223,17 @@ def test_a_refused_re_export_keeps_the_row_that_has_labels(pg, export_env, monke
     export_env.run(again)
     assert export_env.job_row(pg, again)[:2] == ('failed', 'model_refused')
     assert (['car', 'bus'],) in _model_rows(pg, job)
+
+
+def test_the_export_sweeps_the_staged_upload_of_a_cancelled_job(pg, export_env) -> None:
+    import os
+
+    stale = export_env.models_dir / '.upload-gone.pt'
+    stale.write_bytes(b'x')
+    os.utime(stale, (1.0, 1.0))
+    placed = export_env.models_dir / 'old.pt'
+    placed.write_bytes(b'x')
+    os.utime(placed, (1.0, 1.0))
+    export_env.run(export_env.start_job())
+    assert not stale.exists()
+    assert placed.exists()

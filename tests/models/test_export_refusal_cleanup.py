@@ -54,6 +54,10 @@ def test_a_refusal_deletes_the_unbuilt_version_then_fails_the_job(
     def refuse(_job: dict[str, Any]) -> dict[str, Any]:
         raise JobFailedError('model_refused', 'no')
 
+    async def no_sweep(_ctx: Any) -> None:
+        return None
+
+    monkeypatch.setattr(export_tasks, '_sweep_staged_uploads', no_sweep)
     monkeypatch.setattr(export_tasks, 'validated_job', refuse)
     with pytest.raises(JobFailedError):
         asyncio.run(export_tasks.export_model(_Ctx()))  # type: ignore[arg-type]

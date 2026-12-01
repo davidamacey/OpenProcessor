@@ -49,6 +49,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A cancelled or lost model upload no longer leaves its staged file.** An export job removes the `.upload-*.pt` files in `pytorch_models/` that no active export job holds and that are older than six hours, at the start of every export. A placed `{name}.pt` is never touched.
+
 - **A refused model upload no longer leaves an empty model row.** When the export job refuses an uploaded `.pt` (`model_refused`), it deletes the `models` version its start created, in one transaction. A version that has class names or an engine is never deleted, so a refused re-export of a good model keeps its row.
 
 - **Library words and totals the screens used to guess.** A GPS track is titled with its start day ("GPS track of June 14, 2019") and carries `source_label` ("GPX file", "Video"); `GET {L}/facets` answers `values_total` (how many values a field has before `limit` cut the list); `GET {L}/culling/suggestions` answers `counts.capped` (more suggestions follow, so the counts are at least that).

@@ -8,6 +8,7 @@ engine it builds (``src/domain/model_families.py::engine_name``).
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,34 @@ def validated_job(job: dict[str, Any]) -> dict[str, Any]:
         'num_classes': info['num_classes'],
         'class_names': list(info['class_names']),
     }
+
+
+STAGED_UPLOAD_GLOB = '.upload-*.pt'
+STAGED_UPLOAD_MAX_AGE_S = 6 * 3600.0
+
+
+def sweep_staged_uploads(
+    directory: Path,
+    in_use: set[str],
+    *,
+    older_than_s: float = STAGED_UPLOAD_MAX_AGE_S,
+    now: float | None = None,
+) -> list[Path]:
+    """Remove the staged uploads in ``directory`` no active job will place; the paths removed.
+
+    A job cancelled while queued, failed or lost leaves its ``.upload-*.pt``. ``in_use`` holds the
+    ``staged_file`` of every active ``model_export`` job; a file younger than the bound may belong
+    to an upload whose job row is not committed yet. Only the staged name is matched, so a placed
+    ``{name}.pt`` is never touched.
+    """
+    cutoff = (time.time() if now is None else now) - older_than_s
+    removed: list[Path] = []
+    for path in sorted(directory.glob(STAGED_UPLOAD_GLOB)):
+        if str(path) in in_use or not path.is_file() or path.stat().st_mtime > cutoff:
+            continue
+        path.unlink(missing_ok=True)
+        removed.append(path)
+    return removed
 
 
 def _head_kind(job: dict[str, Any]) -> str:
