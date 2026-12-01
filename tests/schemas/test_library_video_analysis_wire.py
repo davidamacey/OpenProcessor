@@ -4,6 +4,9 @@ examples, refusals, bounds, served words and the export."""
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
 import pytest
@@ -289,3 +292,45 @@ def test_a_motion_playback_is_the_playback_plan_of_a_clip_with_the_still_it_belo
     assert issubclass(MotionPlayback, PlaybackPlan)
     assert set(MotionPlayback.model_fields) == set(PlaybackPlan.model_fields) | {'image_id'}
     MotionPlayback.model_validate(_example(MotionPlayback))
+
+
+# --- the numbers and the router skeleton --------------------------------------------------
+
+
+def test_the_analysis_numbers_are_the_interface_defaults() -> None:
+    from src.domain import video_analysis as n
+
+    assert (n.SAMPLE_EVERY_S, n.MAX_FRAMES_PER_VIDEO) == (1.0, 3600)
+    assert (n.STORYBOARD_EVERY_S, n.STORYBOARD_MAX_TILES, n.STORYBOARD_TILE_WIDTH_PX) == (
+        2.0,
+        200,
+        160,
+    )
+    assert n.STORYBOARD_SHEET_TILES == 100
+    assert (n.WINDOW_MAX_S, n.WINDOW_MAX_FRAMES) == (60.0, 64)
+    assert (n.MAX_DURATION_S, n.MAX_FRAME_SIDE_PX, n.CORRUPT_WINDOW_SHARE) == (21_600, 8192, 0.01)
+    assert (n.FACE_CROPS_PER_FRAME, n.FACE_CROP_WIDTH_PX) == (8, 160)
+
+
+def test_a_window_holds_at_most_the_sampled_frames_of_its_media_time() -> None:
+    from src.domain import video_analysis as n
+
+    assert n.WINDOW_MAX_S / n.SAMPLE_EVERY_S <= n.WINDOW_MAX_FRAMES
+
+
+def test_the_video_analysis_router_module_is_mounted_and_holds_no_route_yet() -> None:
+    probe = (
+        'import sys, src.routers.curation as p; '
+        'from src.routers.curation._common import router; '
+        'print("src.routers.curation.library_video_analysis" in sys.modules); '
+        'print([r.path for r in router.routes if "Library video analysis" in (r.tags or [])])'
+    )
+    done = subprocess.run(
+        [sys.executable, '-c', probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+        cwd=Path(__file__).resolve().parents[2],
+    )
+    assert done.stdout.split('\n')[:2] == ['True', '[]']
