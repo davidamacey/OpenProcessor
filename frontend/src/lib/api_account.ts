@@ -125,6 +125,8 @@ export interface PasskeyView {
 export interface PasskeyPage {
   items: PasskeyView[];
   next_cursor: string | null;
+  /** The served sentence for a passkey step the browser could not finish. */
+  failure_message: string;
 }
 
 export interface PasskeyPatch {
@@ -230,6 +232,7 @@ export interface LogoutAnswer {
 // -- the routes -----------------------------------------------------------
 
 const AUTH = `${API_PREFIX}/auth`;
+const ACCOUNT = `${API_PREFIX}/account`;
 const id = encodeURIComponent;
 
 function post<T>(path: string, body?: unknown): Promise<T> {
@@ -313,4 +316,67 @@ export function oidcStartHref(returnTo: string | null): string {
  *  not a call. */
 export function oidcReauthHref(): string {
   return `${AUTH}/oidc/reauth`;
+}
+
+/** `GET /account`, `PATCH /account` (a new email is step-up) */
+export function getAccount(signal?: AbortSignal): Promise<AccountView> {
+  return apiFetch<AccountView>(ACCOUNT, {}, signal);
+}
+export function patchAccount(body: AccountPatch): Promise<AccountView> {
+  return apiFetch<AccountView>(ACCOUNT, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+/** `POST /account/password` (step-up): every other session ends. */
+export function changePassword(body: PasswordChange): Promise<void> {
+  return post<void>(`${ACCOUNT}/password`, body);
+}
+
+/** `GET /account/passkeys`; `POST /account/passkeys/options` and `POST /account/passkeys`
+ *  (step-up); `PATCH` and `DELETE /account/passkeys/{passkey_id}` (delete is step-up). */
+export function listPasskeys(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<PasskeyPage> {
+  return apiFetch<PasskeyPage>(
+    `${ACCOUNT}/passkeys${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
+}
+export function passkeyRegisterOptions(): Promise<PasskeyOptions> {
+  return post<PasskeyOptions>(`${ACCOUNT}/passkeys/options`);
+}
+export function registerPasskey(body: PasskeyVerifyRequest): Promise<PasskeyView> {
+  return post<PasskeyView>(`${ACCOUNT}/passkeys`, body);
+}
+export function patchPasskey(
+  passkeyId: string,
+  body: PasskeyPatch,
+): Promise<PasskeyView> {
+  return apiFetch<PasskeyView>(`${ACCOUNT}/passkeys/${id(passkeyId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+export function deletePasskey(passkeyId: string): Promise<void> {
+  return apiFetch<void>(`${ACCOUNT}/passkeys/${id(passkeyId)}`, { method: 'DELETE' });
+}
+
+/** `GET /account/sessions`; `DELETE /account/sessions/{session_id}` and
+ *  `POST /account/sessions/revoke_others` (both step-up). */
+export function listSessions(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<SessionPage> {
+  return apiFetch<SessionPage>(
+    `${ACCOUNT}/sessions${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
+}
+export function revokeSession(sessionId: string): Promise<void> {
+  return apiFetch<void>(`${ACCOUNT}/sessions/${id(sessionId)}`, { method: 'DELETE' });
+}
+export function revokeOtherSessions(): Promise<void> {
+  return post<void>(`${ACCOUNT}/sessions/revoke_others`);
 }

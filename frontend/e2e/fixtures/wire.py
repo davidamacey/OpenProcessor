@@ -610,6 +610,7 @@ def auth_status(**over: Any) -> dict[str, Any]:
         'setup_required': False,
         'setup_message': None,
         'methods': auth_methods(),
+        'messages': {},
         **over,
     }
 
