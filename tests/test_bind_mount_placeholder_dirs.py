@@ -134,7 +134,7 @@ def test_cli_start_precreates_every_bind_mount_dir_as_the_user(tmp_path: Path) -
         'cache/huggingface',
         'cache/vllm',
         'test_images',
-        'db-backups',
+        'library-backup',
     ):
         assert (root / rel).is_dir(), rel
     assert (root / 'secrets').stat().st_mode & 0o077 == 0, 'secrets/ must be private'
@@ -142,7 +142,7 @@ def test_cli_start_precreates_every_bind_mount_dir_as_the_user(tmp_path: Path) -
 
 
 def test_installer_and_make_precreate_the_backup_dir() -> None:
-    """The api-py bind mount of db-backups is created root-owned by Docker when missing,
-    and the host-side `db backup` cannot then write the dump."""
-    assert 'db-backups' in (REPO_ROOT / 'setup-openprocessor.sh').read_text()
-    assert 'db-backups' in MAKEFILE
+    """The backup-worker bind mount of library-backup is created root-owned by Docker when missing,
+    and the default backup target cannot then be written."""
+    assert 'library-backup' in (REPO_ROOT / 'setup-openprocessor.sh').read_text()
+    assert 'library-backup' in MAKEFILE

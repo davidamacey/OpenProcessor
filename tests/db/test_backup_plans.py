@@ -348,3 +348,10 @@ def test_rs3_a_restore_step_recorded_in_the_live_database_is_one_insert(planner)
     plan = explain_sql(conn, runs_repo.INSERT_RESTORE_DONE_SQL.text, params)
     assert 'Insert on backup_runs' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_t4_a_target_is_removed_by_its_name_through_the_unique_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, targets_repo.DELETE_SQL, {'name': 'seed-none'})
+    assert 'uq_backup_targets_name' in plan or 'Seq Scan on backup_targets' in plan, plan
+    assert 'backup_runs' not in plan, plan

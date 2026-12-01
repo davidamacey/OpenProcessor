@@ -1,0 +1,281 @@
+#!/bin/bash
+# =============================================================================
+# cli_backup.sh - `openprocessor backup ...` (replaces the old `db backup|restore`)
+# =============================================================================
+# Sourced by the openprocessor CLI (dc, _env_value, log_*, API_PORT come from there).
+# The server half is scripts/backup/cli.py, run inside backup-worker with
+# `docker compose run` (https://docs.docker.com/reference/cli/docker/compose/run/).
+# This half writes the secrets (never through argv), asks the questions, and starts what an
+# offline command needs. restic repositories: https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html
+# Losing a repository password loses the copies: https://restic.readthedocs.io/en/stable/070_encryption.html
+
+# Workers and apps that must be stopped while the database is replaced (backup-worker too: its
+# beat-driven stall tick must not send the restore's executor again while the CLI runs it).
+_BACKUP_APP_SERVICES=(
+    api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker media-remux-worker media-transcode-worker library-render
+    curation-detection-worker curation-vlm-worker curation-auto-label-worker
+    curation-assist-loop-worker backup-worker
+)
+
+_BACKUP_USAGE="usage: openprocessor backup init
+       openprocessor backup target add NAME --repository URL [--create] | target list | target remove NAME
+       openprocessor backup now|verify [--target NAME] [--offline]
+       openprocessor backup list [--target NAME] [--offline]
+       openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]
+       openprocessor backup recovery-sheet
+       openprocessor backup maintenance status|resume"
+
+_BACKUP_STARTED=()
+
+# The server half, with its dependencies (postgres, valkey, the migration) started by compose.
+_backup_py() { dc run --rm -T backup-worker python -m scripts.backup.cli "$@"; }
+
+# The server half for commands that only call the API: nothing else is started.
+_backup_py_online() { dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@"; }
+
+# The API answers when its container of this project runs and gives any HTTP answer, even a 503 in
+# maintenance; 000 means nothing answers (another stack on the port does not count).
+_backup_api_answers() {
+    local code
+    [[ -n "$(dc ps -q api 2>/dev/null)" ]] || return 1
+    code="$(_api_ready_fetch "localhost:${API_PORT}/live" | head -n 1)"
+    [[ -n "$code" && "$code" != 000 ]]
+}
+
+# Start the services an offline command needs and remember which were not running before.
+_backup_up_offline() {
+    local svc
+    _BACKUP_STARTED=()
+    for svc in "$@"; do
+        [[ -n "$(dc ps -q "$svc" 2>/dev/null)" ]] || _BACKUP_STARTED+=("$svc")
+    done
+    dc up -d --wait "$@"
+}
+
+_backup_down_offline() {
+    (( ${#_BACKUP_STARTED[@]} == 0 )) || dc stop "${_BACKUP_STARTED[@]}" || true
+    _BACKUP_STARTED=()
+}
+
+# A restore that failed must not leave the stack stopped.
+_backup_resume() {
+    log_error "$1; bringing the stack back up"
+    dc up -d || log_error "could not start the stack; run ./openprocessor start"
+}
+
+_backup_need_tty() {
+    { : </dev/tty; } 2>/dev/null || { log_error "no terminal to read the $1 from"; return 1; }
+}
+
+# _backup_read_secret PROMPT -> the typed value in $REPLY_SECRET (input hidden, from the terminal only).
+_backup_read_secret() {
+    REPLY_SECRET=""
+    printf '%s (input hidden): ' "$1" >/dev/tty
+    IFS= read -rs REPLY_SECRET </dev/tty || true
+    printf '\n' >/dev/tty
+}
+
+_backup_write_secret() {
+    local file="$1" value="$2"
+    ( umask 077; printf '%s' "$value" > "$file" ) || return 1
+    chmod 600 "$file"
+}
+
+_backup_init() {
+    # Secrets first, as the installing user: Docker would make a missing bind-mounted file a root-owned folder.
+    ensure_backup_secrets "$PROJECT_DIR" || { log_error "could not create secrets/backup"; return 1; }
+    mkdir -p "${PROJECT_DIR}/library-backup" 2>/dev/null || true
+    _backup_py init
+}
+
+_backup_target_add() {
+    local name="${1:-}" repo="" create=0 kind dir pw pw2 value
+    shift || true
+    while (( $# > 0 )); do
+        case "$1" in
+            --repository) [[ -n "${2:-}" ]] || { log_error "--repository needs a value"; return 2; }; repo="$2"; shift 2 ;;
+            --create) create=1; shift ;;
+            *) log_error "unknown option for backup target add: $1"; return 2 ;;
+        esac
+    done
+    if [[ ! "$name" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || [[ -z "$repo" ]]; then
+        log_error "usage: openprocessor backup target add NAME --repository URL [--create] (NAME: a-z 0-9 _ -, up to 32)"
+        return 2
+    fi
+    case "$repo" in
+        s3:*) kind=s3 ;;
+        rest:*) kind=rest ;;
+        *) kind=local ;;
+    esac
+    if [[ "$repo" == *://*@* ]]; then
+        log_error "the repository URL must not carry a user name or password; they are asked for here and kept in files"
+        return 2
+    fi
+    _backup_need_tty "password" || return 2
+    dir="${PROJECT_DIR}/secrets/backup/${name}"
+    if [[ -e "$dir" ]]; then
+        log_error "secrets/backup/${name} already exists; remove the target first or choose another name"
+        return 2
+    fi
+    _backup_read_secret "Password for the repository '${name}' (leave empty to make one, with --create)"
+    pw="$REPLY_SECRET"
+    if [[ -z "$pw" ]]; then
+        (( create )) || { log_error "an existing repository needs its password"; return 2; }
+        pw="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+        log_info "a password was made for you; it is in secrets/backup/${name}/repository_password: keep a copy off this server"
+    elif (( create )); then
+        _backup_read_secret "Password again"
+        pw2="$REPLY_SECRET"
+        [[ "$pw" == "$pw2" ]] || { log_error "the two passwords differ; nothing was written"; return 2; }
+    fi
+    ( umask 077; mkdir -p "$dir" ) || return 1
+    chmod 700 "${PROJECT_DIR}/secrets/backup" "$dir"
+    _backup_write_secret "${dir}/repository_password" "$pw" || { rm -rf -- "$dir"; return 1; }
+    pw="" pw2=""
+    case "$kind" in
+        s3)
+            _backup_read_secret "S3 access key id"; value="$REPLY_SECRET"
+            [[ -n "$value" ]] || { rm -rf -- "$dir"; log_error "empty access key id"; return 2; }
+            _backup_write_secret "${dir}/AWS_ACCESS_KEY_ID" "$value"
+            _backup_read_secret "S3 secret access key"; value="$REPLY_SECRET"
+            [[ -n "$value" ]] || { rm -rf -- "$dir"; log_error "empty secret access key"; return 2; }
+            _backup_write_secret "${dir}/AWS_SECRET_ACCESS_KEY" "$value"
+            ;;
+        rest)
+            _backup_read_secret "REST server user (empty for none)"; value="$REPLY_SECRET"
+            if [[ -n "$value" ]]; then
+                _backup_write_secret "${dir}/RESTIC_REST_USERNAME" "$value"
+                _backup_read_secret "REST server password"; value="$REPLY_SECRET"
+                _backup_write_secret "${dir}/RESTIC_REST_PASSWORD" "$value"
+            fi
+            ;;
+    esac
+    value=""
+    local -a add=(target add "$name" --repository "$repo")
+    (( create )) && add+=(--create)
+    if ! _backup_py "${add[@]}"; then
+        rm -rf -- "$dir"
+        log_error "the backup place was not added; its secrets were removed"
+        return 1
+    fi
+}
+
+# now|verify|list: through the API, or with --offline straight into the services of a stopped stack.
+_backup_gateway_cmd() {
+    local cmd="$1" offline=0 arg
+    shift
+    local -a rest=()
+    for arg in "$@"; do
+        if [[ "$arg" == --offline ]]; then offline=1; else rest+=("$arg"); fi
+    done
+    if (( ! offline )); then
+        _backup_api_answers || { log_error "the API does not answer; start the stack, or add --offline to work on a stopped one"; return 2; }
+        _backup_py_online "$cmd" ${rest[@]+"${rest[@]}"}
+        return
+    fi
+    if _backup_api_answers; then
+        log_error "the API is answering, so a second runner is refused; leave out --offline (or stop the stack first)"
+        return 2
+    fi
+    local rc=0
+    local -a services=(postgres valkey)
+    # a backup or a check is run by backup-worker, the only consumer of the backup queue
+    [[ "$cmd" == list ]] || services=(backup-worker)
+    _backup_up_offline "${services[@]}" || { _backup_down_offline; return 1; }
+    _backup_py "$cmd" --offline ${rest[@]+"${rest[@]}"} || rc=$?
+    _backup_down_offline
+    return "$rc"
+}
+
+_backup_restore() {
+    local point="" target="" yes=0 offline=0 fresh=0 reply svc
+    while (( $# > 0 )); do
+        case "$1" in
+            --yes) yes=1; shift ;;
+            --offline) offline=1; shift ;;
+            --fresh) fresh=1; shift ;;
+            --target) [[ -n "${2:-}" ]] || { log_error "--target needs a name"; return 2; }; target="$2"; shift 2 ;;
+            -*) log_error "unknown option for backup restore: $1"; return 2 ;;
+            *) [[ -z "$point" ]] || { log_error "backup restore takes one restore point"; return 2; }; point="$1"; shift ;;
+        esac
+    done
+    [[ -n "$point" ]] || { log_error "usage: openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]"; return 2; }
+    (( fresh == 0 || offline == 1 )) || { log_error "--fresh is for --offline (an empty new machine)"; return 2; }
+    local -a pick=()
+    [[ -z "$target" ]] || pick=(--target "$target")
+    if (( offline )); then
+        if _backup_api_answers; then
+            log_error "the API is answering; --offline is for a stopped stack (stop it first, or leave out --offline)"
+            return 2
+        fi
+    else
+        _backup_api_answers || { log_error "the API does not answer; start the stack, or add --offline"; return 2; }
+    fi
+    if (( ! yes )); then
+        _backup_need_tty "answer" || return 1
+        printf "Replace the library with restore point '%s'? Everything written since then is lost. [y/N] " "$point" >/dev/tty
+        IFS= read -r reply </dev/tty || return 1
+        [[ "$reply" =~ ^[Yy]$ ]] || { log_info "nothing changed"; return 1; }
+    fi
+    if (( ! offline )); then
+        _backup_py_online restore "$point" ${pick[@]+"${pick[@]}"}
+        return
+    fi
+    local active
+    active="$(dc config --services 2>/dev/null || true)"
+    local -a stop=()
+    for svc in "${_BACKUP_APP_SERVICES[@]}"; do
+        grep -qx -- "$svc" <<<"$active" && stop+=("$svc")
+    done
+    if (( ${#stop[@]} > 0 )); then
+        dc stop "${stop[@]}" || { _backup_resume "the apps could not be stopped"; return 1; }
+    fi
+    dc up -d --wait postgres valkey || { _backup_resume "postgres or valkey did not come up"; return 1; }
+    # The role bootstrap first, so the roles exist on a fresh host before pg_restore grants anything.
+    dc run --rm --no-deps db-migrate || { _backup_resume "the role bootstrap failed"; return 1; }
+    local -a args=(--target "${target:-local}" --run "$point")
+    (( fresh )) && args+=(--fresh)
+    if ! dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}"; then
+        _backup_resume "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
+        return 1
+    fi
+    dc up -d || return 1
+    log_success "restored restore point ${point}"
+}
+
+_backup_maintenance() {
+    case "${1:-}" in
+        status) _backup_py_online maintenance status ;;
+        resume)
+            dc up -d --wait valkey backup-worker || return 1
+            _backup_py_online maintenance resume
+            ;;
+        *) log_error "usage: openprocessor backup maintenance status|resume"; return 2 ;;
+    esac
+}
+
+cmd_backup() {
+    local sub="${1:-}"
+    shift || true
+    case "$sub" in
+        init) _backup_init "$@" ;;
+        target)
+            local action="${1:-}"
+            shift || true
+            case "$action" in
+                add) _backup_target_add "$@" ;;
+                list) _backup_py target list ;;
+                remove)
+                    [[ -n "${1:-}" ]] || { log_error "usage: openprocessor backup target remove NAME"; return 2; }
+                    _backup_py target remove "$1"
+                    ;;
+                *) log_error "$_BACKUP_USAGE"; return 2 ;;
+            esac
+            ;;
+        now|verify|list) _backup_gateway_cmd "$sub" "$@" ;;
+        restore) _backup_restore "$@" ;;
+        recovery-sheet) _backup_py recovery-sheet ;;
+        maintenance) _backup_maintenance "$@" ;;
+        *) log_error "$_BACKUP_USAGE"; return 2 ;;
+    esac
+}

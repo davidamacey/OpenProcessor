@@ -10,7 +10,7 @@ server, behind its explicit flag):
   bootstrap comes first: roles are cluster objects and are not in a dump (PostgreSQL 18 ``pg_dump``).
 * :func:`count_tables` reads the exact row count of every table in one ``REPEATABLE READ`` transaction.
 
-The order is the one the shell restore has always run (``scripts/lib/cli_db.sh``: roles, ``pg_restore`` as the
+The order is the one the shell restore ran before the backup commands (roles, ``pg_restore`` as the
 superuser, then the migrations); the roles and the migrations are the runner of ``scripts/db/migrate.py``, pointed at
 another server through its settings. A dump whose schema revision this build does not know is refused before anything
 is created: a newer dump must not be loaded by an older build. The live database is never named unless the caller
