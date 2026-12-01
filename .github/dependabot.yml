@@ -151,7 +151,6 @@ updates:
     directories:
       - "/"
       - "/docker/frame-engine"
-      - "/docker/trainer"
       - "/docker/library-render"
       - "/docker/hardened/triton"
       - "/docker/test"

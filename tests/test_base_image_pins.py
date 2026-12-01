@@ -55,7 +55,7 @@ def test_the_triton_dockerfile_header_names_the_release_it_builds_on() -> None:
 _PYTHON_FROM = re.compile(r'^FROM python:(\d+\.\d+)-slim-trixie@(sha256:[0-9a-f]{64})', re.M)
 
 
-@pytest.mark.parametrize('rel', ['Dockerfile', 'docker/trainer/Dockerfile'])
+@pytest.mark.parametrize('rel', ['Dockerfile'])
 def test_every_stage_of_an_image_uses_one_python_base_and_its_paths(rel: str) -> None:
     text = _read(rel)
     bases = _PYTHON_FROM.findall(text)

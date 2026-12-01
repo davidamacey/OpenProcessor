@@ -262,7 +262,8 @@ services:
   curation-trainer:
     build:
       context: .
-      dockerfile: docker/trainer/Dockerfile
+      dockerfile: Dockerfile
+      target: trainer
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 

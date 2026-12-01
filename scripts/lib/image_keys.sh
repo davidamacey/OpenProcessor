@@ -27,7 +27,7 @@ IMAGE_KEYS_TABLE=(
     "triton|OP_TRITON_IMAGE|build|Dockerfile.triton|openprocessor-triton|"
     "segmenter|OP_SEGMENTER_IMAGE|build|Dockerfile|openprocessor-segmenter|segmenter"
     "frame_engine|OP_FRAME_ENGINE_IMAGE|build|docker/frame-engine/Dockerfile|openprocessor-frame-engine|"
-    "trainer|OP_TRAINER_IMAGE|build|docker/trainer/Dockerfile|openprocessor-trainer|"
+    "trainer|OP_TRAINER_IMAGE|build|Dockerfile|openprocessor-trainer|trainer"
     "library_render|OP_LIBRARY_RENDER_IMAGE|build|docker/library-render/Dockerfile|openprocessor-library-render|"
     "cropwright|OP_CROPWRIGHT_IMAGE|build|frontend/Dockerfile|cropwright|"
     "vlm_gemma4|VLM_IMAGE|third|vllm/vllm-openai:gemma4-cu130"

@@ -1,38 +1,20 @@
 # =============================================================================
-# Curation trainer image dependencies (docker/trainer/Dockerfile)
+# Curation trainer extras (the `builder-trainer` stage of the root Dockerfile)
 # =============================================================================
-# Ultralytics itself is NOT listed here: it is installed from a pinned git
-# commit (ULTRALYTICS_SHA build arg) so a run's manifest can record exactly
-# which training recipe produced a checkpoint.
-#
-# Torch is resolved from the PyTorch CUDA wheel index passed as
-# --extra-index-url at build time (TORCH_CUDA_INDEX); those wheels bundle the
-# CUDA runtime, which is why the image can stay on a python:*-slim base.
+# Only what neither the runtime set (requirements.txt) nor the ML set (requirements-ml.txt) pins.
+# The trainer image is built over ml-base, so torch, torchvision, Ultralytics (the PyPI release of
+# every image), OpenCV, ONNX Runtime GPU, pandas, matplotlib, the job runtime and the database
+# layer (celery, SQLAlchemy, psycopg, boto3, tenacity, prometheus-client, ...) and nvidia-ml-py
+# (it provides the `pynvml` module docker/trainer/job_status.py imports) arrive from those layers.
+# These lines install under the ML freeze (pip `-c`), so no package of either set can move; a
+# test (tests/test_trainer_requirements_runtime.py) rejects a line that repeats one.
 
-torch==2.15.0
-torchvision==0.29.1
-
-# Ultralytics runtime deps we want resolved up front rather than auto-installed
-# mid-run (see the ONNX note below).
-numpy==2.5.5
-opencv-python-headless==5.1.0.95
-Pillow==13.0.0
-PyYAML==6.0.4
-requests==2.34.2
-scipy==1.18.1
-pandas==3.1.1
-matplotlib==3.11.2
-psutil==7.2.2
-tqdm==4.70.1
-
-# ONNX export toolchain. Without these pre-installed, Ultralytics'
-# `model.export(format='onnx')` attempts its own pip install *inside the
-# running container* at export time -- which fails on a non-root user with no
-# network policy and silently drops every run back to "ONNX export failed",
-# leaving nothing for POST {api_prefix}/train/promote/{job_id} to pick up.
-onnx==1.21.0
+# ONNX export toolchain. Without onnxslim installed, Ultralytics' `model.export(format='onnx')`
+# attempts its own pip install *inside the running container* at export time -- which fails on a
+# non-root user with no network policy and silently drops every run back to "ONNX export failed",
+# leaving nothing for POST {api_prefix}/train/promote/{job_id} to pick up. (onnx itself and
+# onnxruntime-gpu come from the runtime and ML sets.)
 onnxslim==0.1.99
-onnxruntime-gpu==1.30.0
 
 # Stage-1 on-disk augmentation (docker/trainer/augment.py).
 albumentations==2.0.8
@@ -45,32 +27,3 @@ albumentations==2.0.8
 # REST surface are not guaranteed compatible across a major boundary --
 # bump this only in lockstep with the server image.
 mlflow==3.18.0
-
-# GPU telemetry published in the run's progress (`gpu` counters).
-pynvml==13.0.1
-
-# Structured logs, matching the API's logging style.
-structlog==26.1.0
-
-# src/db/pool_metrics.py (imported by the job runtime's engine) exposes pool histograms with it.
-prometheus-client==0.26.0
-
-# src/clients/storage/s3.py (the object store a run reads its export from): the same pins as the
-# api image (requirements.txt).
-boto3==1.44.13
-botocore==1.44.13
-
-# src/tasks/runtime/context.py retries with it.
-tenacity==9.2.1
-
-# The job runtime and the database layer (src/tasks/runtime, src/db): the same pins as the api image
-# (requirements.txt). psycopg[c] is built from source in the builder stage (libpq-dev) and runs on
-# libpq5.
-pydantic==2.14.4
-pydantic-settings==2.16.3
-SQLAlchemy[asyncio]==2.1.9
-psycopg[c]==3.3.9
-celery[redis]==5.7.0
-kombu==5.7.0
-billiard==4.3.2
-redis==8.2.0

@@ -19,7 +19,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-@pytest.mark.parametrize('dockerfile', ['Dockerfile', 'docker/trainer/Dockerfile'])
+@pytest.mark.parametrize('dockerfile', ['Dockerfile'])
 def test_every_image_with_ultralytics_turns_autoinstall_off(dockerfile: str) -> None:
     text = (REPO_ROOT / dockerfile).read_text(encoding='utf-8')
     assert 'YOLO_AUTOINSTALL=False' in text
