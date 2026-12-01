@@ -78,6 +78,7 @@ class Recorder:
             'open_operation',
             'save_label_operation',
             'get_label_operation',
+            'lock_label_operation_status',
             'live_claims_of_operation',
         ):
             monkeypatch.setattr(human, name, getattr(self, name))
@@ -161,6 +162,10 @@ class Recorder:
 
     async def get_label_operation(self, _s: Any, _p: Any, _op: Any) -> LabelOperationRow | None:
         return self.op_row
+
+    async def lock_label_operation_status(self, _s: Any, _p: Any, _op: Any) -> str | None:
+        self.calls.append('lock_operation')
+        return None if self.op_row is None else self.op_row.status
 
     async def live_claims_of_operation(
         self, _s: Any, _op: str, *, after_claim_id: int = 0, limit: int = 1000
