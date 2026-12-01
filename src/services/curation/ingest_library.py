@@ -263,7 +263,8 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
     ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
     ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
     when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
-    text reading off): the state the ``text_read`` trigger of a rule waits for."""
+    text reading off): the state the ``text_read`` trigger of a rule waits for, and what tells "no
+    text found" from "text not read" to the meanings' keep-out band."""
     faces: list[dict[str, Any]] = []
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}

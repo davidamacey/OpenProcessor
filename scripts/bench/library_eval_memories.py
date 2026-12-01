@@ -143,7 +143,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
-    wait_job,
+    run_job,
     write_exif_time,
 )
 from scripts.bench._eval_stats import wilson
@@ -701,10 +701,10 @@ def build(api: Api, timeout: float) -> int:
 
     One build makes at most one new memory per non-period kind and the day budget caps the rest
     (``MAX_BUILDS`` is that cap plus two), so the framing sample is reached by repeating the build."""
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], timeout)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, timeout)
     known = count_memories(api)
     for built in range(1, MAX_BUILDS + 1):
-        wait_job(api, api.post('/library/memories/build', {})['id'], timeout)
+        run_job(api, '/library/memories/build', {}, timeout)
         total = count_memories(api)
         if total == known:
             return built

@@ -397,7 +397,7 @@
         "a hand holding a phone"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1205, "keep_out_text_min": 0.01},
         "mobileclip2_s2@2": {"photo": 0.25, "keep_out": 0.178}
       }
     },
@@ -411,7 +411,7 @@
         "a long till receipt held in a hand"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.165, "keep_out_text_min": 0.01},
         "mobileclip2_s2@2": {"photo": 0.2447, "keep_out": 0.229}
       }
     },
@@ -427,7 +427,7 @@
         "a scanned page of a book or newspaper"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "pe_core_l14_336@1": {"photo": 0.1665},
         "mobileclip2_s2@2": {"photo": 0.29, "keep_out": 0.167}
       }
     },
@@ -440,7 +440,7 @@
         "a whiteboard covered in diagrams and notes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "pe_core_l14_336@1": {"photo": 0.1665},
         "mobileclip2_s2@2": {"photo": 0.33}
       }
     },
@@ -454,7 +454,7 @@
         "a projected slide in a meeting room"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.13, "keep_out_text_min": 0.01}
       }
     },
     {

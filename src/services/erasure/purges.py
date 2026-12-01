@@ -67,12 +67,14 @@ async def _person_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.Job
 
 
 async def _text_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
-    """One chunk of the project's text lines and the search copy of the photos that lost text."""
+    """One chunk of the project's text lines, the search copy and the text-read ledger row of the photos
+    that lost text."""
     async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
         await repo.set_guard(session, row.id)
         photos = await purge_repo.delete_text_lines(session, project.id, runner.CHUNK)
         if not photos:
             return row, False
+        await purge_repo.clear_text_read(session, project.id, photos)
         await search_copy.refresh(session, photos)
         counts = runner.added(row.counts, text_lines=len(photos))
         await repo.finish_chunk(session, project.id, row.id, counts, [])

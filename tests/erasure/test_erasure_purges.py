@@ -182,3 +182,35 @@ def test_text_all_removes_every_line_and_the_words_in_the_search_copy(
     assert _word_hits(pg, other.project) == 3
     assert _audit(pg, 'ocr')[-1] == {'text_lines': lines}
     assert _counts(pg, world.project)['photos'] == 3
+
+
+def _seed_text_read(pg: Any, world: World) -> None:
+    from _storage_seed import analyser
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        reader = analyser(conn, 'text_reader', 'purge-test')
+        for photo in world.photos:
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "VALUES (%s, %s, 'text_reader', %s, 'done')",
+                (photo, world.project, reader),
+            )
+
+
+def test_text_all_marks_the_text_read_row_skipped_so_the_keep_out_band_fails_closed(
+    pg: Any,
+) -> None:
+    """The row stays (``skipped``, ``text_erased``): a missing row would hold a ``text_read`` rule."""
+    world: World = _world(pg, 'purge-text-read')
+    other: World = _world(pg, 'purge-text-read-other')
+    for w in (world, other):
+        _seed_text(pg, w)
+        _seed_text_read(pg, w)
+    _run(purges.erase_all_text(_job(pg, world.project), world.project))
+
+    states = (
+        'SELECT state, reason, count(*) FROM analysis_ledger WHERE project_id = %s '
+        "AND kind = 'text_reader' GROUP BY state, reason"
+    )
+    assert _rows(pg, states, world.project) == [('skipped', 'text_erased', len(world.photos))]
+    assert _rows(pg, states, other.project) == [('done', None, len(other.photos))]
