@@ -34,6 +34,7 @@ from celery.signals import worker_init
 from src.config.retired_env import reject_retired_env
 from src.config.settings import get_settings
 from src.db.repos import engine_builds
+from src.domain.job_failure import JobFailedError
 from src.services.models.triton_control import TritonControlService
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.log_context import install_log_context
@@ -217,6 +218,19 @@ async def _set_labels(ctx: JobContext, labels: list[str]) -> None:
         await session.run_sync(write)
 
 
+async def _drop_unbuilt_version(ctx: JobContext) -> None:
+    """A refused upload's empty ``models`` version goes; a version with labels or engines stays."""
+    base = str(ctx.params['triton_name'])
+
+    def write(sync: Any) -> None:
+        model = engine_builds.latest_model_version(sync, base)
+        if model is not None:
+            engine_builds.delete_unbuilt_version(sync, model.id)
+
+    async with ctx.session() as session:
+        await session.run_sync(write)
+
+
 async def _fail_building(ctx: JobContext) -> None:
     async with ctx.session() as session:
         await session.run_sync(lambda sync: engine_builds.fail_building(sync, ctx.job_id))
@@ -301,7 +315,11 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
     await _stage(ctx, 'validating', 'Validating the export request')
     # The restricted load of the weights: the head kind and the class names come from it, and an
     # upload replaces the stored weights only after it accepted them.
-    job = await asyncio.to_thread(validated_job, dict(ctx.params))
+    try:
+        job = await asyncio.to_thread(validated_job, dict(ctx.params))
+    except JobFailedError:
+        await asyncio.shield(_drop_unbuilt_version(ctx))
+        raise
     await _set_labels(ctx, job['class_names'])
     names = engines_to_load(job)  # raises when the job has no head kind: fail closed
     cmd = build_command(job)
