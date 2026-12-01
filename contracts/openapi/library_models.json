@@ -1,6 +1,39 @@
 {
   "components": {
     "schemas": {
+      "AddedBy": {
+        "additionalProperties": false,
+        "description": "Who added a photo to a shared album.",
+        "examples": [
+          {
+            "kind": "guest",
+            "name": "Grandma"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "owner",
+              "person",
+              "guest",
+              "left"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "A display name, a guest name, or \"a person who left\".",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "AddedBy",
+        "type": "object"
+      },
       "Album": {
         "additionalProperties": false,
         "examples": [
@@ -275,6 +308,128 @@
           "expected_revision"
         ],
         "title": "AlbumReorderRequest",
+        "type": "object"
+      },
+      "AlbumShare": {
+        "additionalProperties": false,
+        "description": "``GET {L}/albums/{album_id}/share``: the share of an album (an unshared album is served with\nits default settings and no grants). The album's links come from ``GET {L}/shares/links``.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "grants": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "grant_id": "2f8a6c14-9d3b-4e57-8a01-6b4c0d7e9f21",
+                "group_id": null,
+                "n_members": null,
+                "name": "Sam",
+                "role": "contributor",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ],
+            "not_shared": {
+              "reasons": [
+                {
+                  "count": 9,
+                  "kind": "not_shown",
+                  "label": "Hidden, archived or in the trash"
+                }
+              ],
+              "sentence": "9 photos are not shared: hidden, archived or in the trash.",
+              "total": 9,
+              "unknown": false
+            },
+            "settings": {
+              "allow_download": true,
+              "comments_enabled": true,
+              "details": "coarse"
+            },
+            "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
+            "shared": true
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            },
+            "maxItems": 500,
+            "title": "Grants",
+            "type": "array"
+          },
+          "not_shared": {
+            "$ref": "#/components/schemas/NotShared"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AlbumShareSettings"
+          },
+          "share_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Id"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "album_id",
+          "shared",
+          "share_id",
+          "settings",
+          "grants",
+          "not_shared"
+        ],
+        "title": "AlbumShare",
+        "type": "object"
+      },
+      "AlbumShareSettings": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/albums/{album_id}/share``: what every person of the album share is allowed.",
+        "examples": [
+          {
+            "allow_download": true,
+            "comments_enabled": true,
+            "details": "coarse"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "comments_enabled": {
+            "title": "Comments Enabled",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          }
+        },
+        "required": [
+          "details",
+          "allow_download",
+          "comments_enabled"
+        ],
+        "title": "AlbumShareSettings",
         "type": "object"
       },
       "AlbumSubject": {
@@ -3911,6 +4066,42 @@
         "title": "ColourChoices",
         "type": "object"
       },
+      "CommentCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a comment on the album, or on one photo of it.",
+        "examples": [
+          {
+            "body": "What a day!",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null comments on the album.",
+            "title": "Image Id"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentCreate",
+        "type": "object"
+      },
       "CoverageCount": {
         "additionalProperties": false,
         "examples": [
@@ -4939,6 +5130,71 @@
           "to"
         ],
         "title": "DateRangeSubject",
+        "type": "object"
+      },
+      "DetailsChoice": {
+        "additionalProperties": false,
+        "description": "One choice of what a visitor learns about a photo, with whether the library's location policy\nallows it (a refused choice is served with the reason, never left out of the list).",
+        "examples": [
+          {
+            "allowed": true,
+            "default": false,
+            "help": "Date and time, the town and above, and the camera. The position is rounded.",
+            "label": "Blur the place",
+            "reason": null,
+            "value": "coarse"
+          }
+        ],
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "default": {
+            "description": "The choice a form preselects.",
+            "title": "Default",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `allowed` is false.",
+            "title": "Reason"
+          },
+          "value": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help",
+          "allowed",
+          "reason",
+          "default"
+        ],
+        "title": "DetailsChoice",
         "type": "object"
       },
       "DuplicateFile": {
@@ -7307,6 +7563,40 @@
         "title": "ExistingProjectTarget",
         "type": "object"
       },
+      "ExpiryChoice": {
+        "additionalProperties": false,
+        "description": "One expiry a link may take.",
+        "examples": [
+          {
+            "days": 30,
+            "default": true,
+            "label": "30 days"
+          }
+        ],
+        "properties": {
+          "days": {
+            "maximum": 365,
+            "minimum": 1,
+            "title": "Days",
+            "type": "integer"
+          },
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "label",
+          "default"
+        ],
+        "title": "ExpiryChoice",
+        "type": "object"
+      },
       "FaceActRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``.",
@@ -8765,6 +9055,246 @@
         "title": "GoogleStartRequest",
         "type": "object"
       },
+      "Grant": {
+        "additionalProperties": false,
+        "description": "One person or one group an album is shared with.",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "grant_id": "2f8a6c14-9d3b-4e57-8a01-6b4c0d7e9f21",
+            "group_id": null,
+            "n_members": null,
+            "name": "Sam",
+            "role": "contributor",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a group, null for a person.",
+            "title": "Group Id"
+          },
+          "n_members": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Members of a group; null for a person.",
+            "title": "N Members"
+          },
+          "name": {
+            "description": "The person's display name or the group's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "contributor",
+              "editor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a person, null for a group.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "grant_id",
+          "user_id",
+          "group_id",
+          "name",
+          "role",
+          "n_members",
+          "created_at"
+        ],
+        "title": "Grant",
+        "type": "object"
+      },
+      "GrantCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/albums/{album_id}/share/grants``: a person or a group, never both.",
+        "examples": [
+          {
+            "role": "viewer",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group Id"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "viewer",
+              "contributor",
+              "editor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "User Id"
+          }
+        },
+        "title": "GrantCreate",
+        "type": "object"
+      },
+      "GrantEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/albums/{album_id}/share/grants/{grant_id}``.",
+        "examples": [
+          {
+            "role": "editor"
+          }
+        ],
+        "properties": {
+          "role": {
+            "enum": [
+              "viewer",
+              "contributor",
+              "editor"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "GrantEdit",
+        "type": "object"
+      },
+      "GroupCreate": {
+        "additionalProperties": false,
+        "description": "``POST {U}/groups``.",
+        "examples": [
+          {
+            "name": "Family",
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "type": "object"
+      },
+      "GroupEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {U}/groups/{group_id}``.",
+        "examples": [
+          {
+            "name": "Close family"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupEdit",
+        "type": "object"
+      },
+      "GroupMembers": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/groups/{group_id}/members``: the whole member list; a person added later sees every\nalbum shared with the group at the next request.",
+        "examples": [
+          {
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "GroupMembers",
+        "type": "object"
+      },
       "GroupingRunRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/grouping/runs``: answers a ``JobRefWire``.",
@@ -8859,6 +9389,28 @@
           "model"
         ],
         "title": "GroupingStatus",
+        "type": "object"
+      },
+      "GuestName": {
+        "additionalProperties": false,
+        "description": "``PUT {V}/{link_id}/me``: the name a guest's uploads are shown under.",
+        "examples": [
+          {
+            "name": "Grandma"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GuestName",
         "type": "object"
       },
       "HealthDismissRequest": {
@@ -12928,6 +13480,648 @@
         "title": "LibrarySummary",
         "type": "object"
       },
+      "LikeCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a like on one photo; a second answers the first.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id"
+        ],
+        "title": "LikeCreate",
+        "type": "object"
+      },
+      "LinkCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/shares/links``: a link to an album or to a chosen set of photos.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "allow_download": true,
+            "allow_upload": false,
+            "details": "coarse",
+            "expires_in_days": 30,
+            "image_ids": null,
+            "password": "an example passphrase",
+            "slug": null,
+            "target": "album",
+            "title": "Portugal 2019",
+            "upload_max_bytes": null,
+            "upload_max_files": null
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set for an `album` link.",
+            "title": "Album Id"
+          },
+          "allow_download": {
+            "default": true,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_upload": {
+            "default": false,
+            "description": "Only for an `album` link.",
+            "title": "Allow Upload",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "default": 30,
+            "maximum": 365,
+            "minimum": 1,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "image_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set for a `photos` link.",
+            "title": "Image Ids"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Password"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{6,62}[a-z0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A custom address; needs a password (422 `share_slug_needs_password`).",
+            "title": "Slug"
+          },
+          "target": {
+            "enum": [
+              "album",
+              "photos"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "maximum": 21474836480,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null takes the served default.",
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "maximum": 2000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null takes the served default.",
+            "title": "Upload Max Files"
+          }
+        },
+        "required": [
+          "target",
+          "details"
+        ],
+        "title": "LinkCreate",
+        "type": "object"
+      },
+      "LinkEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/shares/links/{link_id}``: only the fields sent change.",
+        "examples": [
+          {
+            "allow_download": false,
+            "expires_in_days": 7
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Allow Download"
+          },
+          "allow_upload": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Allow Upload"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "coarse",
+                  "drop",
+                  "strip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Details"
+          },
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 365,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Days from now.",
+            "title": "Expires In Days"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set or change it.",
+            "title": "Password"
+          },
+          "remove_password": {
+            "default": false,
+            "description": "Remove the password (a custom address cannot lose it).",
+            "title": "Remove Password",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "maximum": 21474836480,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "maximum": 2000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Upload Max Files"
+          }
+        },
+        "title": "LinkEdit",
+        "type": "object"
+      },
+      "LinkGate": {
+        "additionalProperties": false,
+        "description": "``POST {V}/open`` and ``POST {V}/{link_id}/password``: where the visitor stands.",
+        "examples": [
+          {
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "needs_password": true,
+            "title": null
+          }
+        ],
+        "properties": {
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "needs_password": {
+            "title": "Needs Password",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served only once the link is open.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "link_id",
+          "needs_password",
+          "title"
+        ],
+        "title": "LinkGate",
+        "type": "object"
+      },
+      "LinkOpen": {
+        "additionalProperties": false,
+        "description": "``POST {V}/open``: the key taken from the address fragment, or a custom address. Sent in a body,\nnever in a path or query, so no log holds it.",
+        "examples": [
+          {
+            "key": "example-link-key-0000000000000000000000000"
+          }
+        ],
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{6,62}[a-z0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Slug"
+          }
+        },
+        "title": "LinkOpen",
+        "type": "object"
+      },
+      "LinkPassword": {
+        "additionalProperties": false,
+        "description": "``POST {V}/{link_id}/password``.",
+        "examples": [
+          {
+            "password": "an example passphrase"
+          }
+        ],
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "LinkPassword",
+        "type": "object"
+      },
+      "LinkUploads": {
+        "additionalProperties": false,
+        "description": "``GET {L}/shares/links/{link_id}/uploads``: what guests added through a link.",
+        "examples": [
+          {
+            "guests": [
+              {
+                "guest_name": "Grandma",
+                "last_at": "2026-12-02T18:00:00Z",
+                "n_photos": 12
+              }
+            ],
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "sentence": "12 photos were added through this link.",
+            "upload_max_bytes": 2147483648,
+            "upload_max_files": 200,
+            "uploaded_bytes": 48000000,
+            "uploaded_files": 12
+          }
+        ],
+        "properties": {
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/UploadGuest"
+            },
+            "maxItems": 500,
+            "title": "Guests",
+            "type": "array"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Files"
+          },
+          "uploaded_bytes": {
+            "minimum": 0,
+            "title": "Uploaded Bytes",
+            "type": "integer"
+          },
+          "uploaded_files": {
+            "minimum": 0,
+            "title": "Uploaded Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "link_id",
+          "uploaded_files",
+          "uploaded_bytes",
+          "upload_max_files",
+          "upload_max_bytes",
+          "guests",
+          "sentence"
+        ],
+        "title": "LinkUploads",
+        "type": "object"
+      },
+      "LinkView": {
+        "additionalProperties": false,
+        "description": "``GET {V}/{link_id}``: what the visitor's page needs to draw itself.",
+        "examples": [
+          {
+            "allow_download": true,
+            "allow_upload": true,
+            "can_zip": true,
+            "details": "coarse",
+            "expires_at": "2026-12-31T09:30:00Z",
+            "guest_name": null,
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "n_photos": 120,
+            "sentence": "Shared by Sam. This link works until 31 December 2026.",
+            "shared_by": "Sam",
+            "title": "Portugal 2019",
+            "upload_bytes_left": 2000000000,
+            "upload_files_left": 188
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_upload": {
+            "title": "Allow Upload",
+            "type": "boolean"
+          },
+          "can_zip": {
+            "title": "Can Zip",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "guest_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guest Name"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "n_photos": {
+            "description": "Counted under the same rule as the photo page.",
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "shared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared By"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_bytes_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Bytes Left"
+          },
+          "upload_files_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Files Left"
+          }
+        },
+        "required": [
+          "link_id",
+          "title",
+          "shared_by",
+          "details",
+          "allow_download",
+          "allow_upload",
+          "can_zip",
+          "n_photos",
+          "expires_at",
+          "guest_name",
+          "upload_files_left",
+          "upload_bytes_left",
+          "sentence"
+        ],
+        "title": "LinkView",
+        "type": "object"
+      },
       "LocationRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/media/location``; the location policy decides what is kept.",
@@ -16379,6 +17573,251 @@
         "title": "NewProjectTarget",
         "type": "object"
       },
+      "NotShared": {
+        "additionalProperties": false,
+        "description": "What an album share leaves out, so the owner is not surprised. Counted in a budget.",
+        "examples": [
+          {
+            "reasons": [
+              {
+                "count": 9,
+                "kind": "not_shown",
+                "label": "Hidden, archived or in the trash"
+              }
+            ],
+            "sentence": "9 photos are not shared: hidden, archived or in the trash.",
+            "total": 9,
+            "unknown": false
+          }
+        ],
+        "properties": {
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/NotSharedReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reasons",
+          "total",
+          "unknown",
+          "sentence"
+        ],
+        "title": "NotShared",
+        "type": "object"
+      },
+      "NotSharedReason": {
+        "additionalProperties": false,
+        "description": "Photos of the album a share leaves out, by one reason.",
+        "examples": [
+          {
+            "count": 9,
+            "kind": "not_shown",
+            "label": "Hidden, archived or in the trash"
+          }
+        ],
+        "properties": {
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "not_shown",
+              "kept_out",
+              "unprocessed",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "count"
+        ],
+        "title": "NotSharedReason",
+        "type": "object"
+      },
+      "NotificationChange": {
+        "additionalProperties": false,
+        "description": "One kind of email switched on or off.",
+        "examples": [
+          {
+            "email": false,
+            "kind": "album_shared"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "email"
+        ],
+        "title": "NotificationChange",
+        "type": "object"
+      },
+      "NotificationPref": {
+        "additionalProperties": false,
+        "description": "One kind of email and whether the signed-in person gets it.",
+        "examples": [
+          {
+            "email": true,
+            "help": "One email each time someone shares an album with you.",
+            "kind": "album_shared",
+            "label": "When an album is shared with me"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "help",
+          "email"
+        ],
+        "title": "NotificationPref",
+        "type": "object"
+      },
+      "NotificationPrefs": {
+        "additionalProperties": false,
+        "description": "``GET {U}/notifications``.",
+        "examples": [
+          {
+            "mail_configured": true,
+            "prefs": [
+              {
+                "email": true,
+                "help": "One email each time someone shares an album with you.",
+                "kind": "album_shared",
+                "label": "When an album is shared with me"
+              }
+            ],
+            "sentence": null
+          }
+        ],
+        "properties": {
+          "mail_configured": {
+            "description": "False until the server has a mail account.",
+            "title": "Mail Configured",
+            "type": "boolean"
+          },
+          "prefs": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationPref"
+            },
+            "title": "Prefs",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: says that no email is sent until a mail account is set.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "prefs",
+          "mail_configured",
+          "sentence"
+        ],
+        "title": "NotificationPrefs",
+        "type": "object"
+      },
+      "NotificationPrefsPut": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/notifications``: the kinds to change; a kind not named stays as it is.",
+        "examples": [
+          {
+            "changes": [
+              {
+                "email": false,
+                "kind": "album_shared"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChange"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "NotificationPrefsPut",
+        "type": "object"
+      },
       "OAuthStart": {
         "additionalProperties": false,
         "examples": [
@@ -16772,6 +18211,292 @@
           }
         },
         "title": "PageQuery",
+        "type": "object"
+      },
+      "PartnerCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/partners``: a read-only view of this library for one person.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "default": true,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "details"
+        ],
+        "title": "PartnerCreate",
+        "type": "object"
+      },
+      "PartnerEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/partners/{partner_id}``: only the fields sent change.",
+        "examples": [
+          {
+            "allow_download": false
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Allow Download"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "coarse",
+                  "drop",
+                  "strip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Details"
+          }
+        },
+        "title": "PartnerEdit",
+        "type": "object"
+      },
+      "PartnerLibrary": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners/{partner_id}``: a library shared with me as a partner.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "months": [
+              {
+                "count": 312,
+                "month": 11,
+                "year": 2026
+              }
+            ],
+            "n_photos": 18400,
+            "owner_name": "Sam",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "title": "Sam",
+            "undated": 12
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "months": {
+            "description": "Newest first; dated photos only.",
+            "items": {
+              "$ref": "#/components/schemas/PartnerMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "undated": {
+            "description": "Photos with no capture date, listed after the dated ones.",
+            "minimum": 0,
+            "title": "Undated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "partner_id",
+          "title",
+          "owner_name",
+          "details",
+          "allow_download",
+          "n_photos",
+          "months",
+          "undated"
+        ],
+        "title": "PartnerLibrary",
+        "type": "object"
+      },
+      "PartnerMonth": {
+        "additionalProperties": false,
+        "description": "Photos of one month of a partner's library, counted under the share's rule.",
+        "examples": [
+          {
+            "count": 312,
+            "month": 11,
+            "year": 2026
+          }
+        ],
+        "properties": {
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12,
+            "minimum": 1,
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "count"
+        ],
+        "title": "PartnerMonth",
+        "type": "object"
+      },
+      "PartnerShare": {
+        "additionalProperties": false,
+        "description": "One partner of a library, as the owner sees it.",
+        "examples": [
+          {
+            "allow_download": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "details": "coarse",
+            "display_name": "Alex",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partner_id",
+          "user_id",
+          "display_name",
+          "details",
+          "allow_download",
+          "created_at"
+        ],
+        "title": "PartnerShare",
+        "type": "object"
+      },
+      "PartnerShares": {
+        "additionalProperties": false,
+        "description": "``GET {L}/partners``.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "details": "coarse",
+                "display_name": "Alex",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerShare"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "partners"
+        ],
+        "title": "PartnerShares",
         "type": "object"
       },
       "People": {
@@ -17173,6 +18898,148 @@
           "pinned"
         ],
         "title": "PersonCard",
+        "type": "object"
+      },
+      "PersonLink": {
+        "additionalProperties": false,
+        "description": "A person of my library that may be the same as one of a library shared with me. It carries the\nstate, my own person and a picture from the share; never a score, a name or id of the other\nlibrary's person, or a face box.",
+        "examples": [
+          {
+            "active": false,
+            "created_at": "2026-12-01T09:30:00Z",
+            "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "decided_at": null,
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "owner_name": "Sam",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_name": "Mum",
+            "state": "proposed"
+          }
+        ],
+        "properties": {
+          "active": {
+            "description": "Accepted, the other person is not opted out and is under no rule: names are shared.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "crop_url": {
+            "description": "A picture of a photo the share shows, under the share's own prefix.",
+            "title": "Crop Url",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "description": "Whose library the proposal comes from.",
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The recipient's own person.",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recipient's own name for that person.",
+            "title": "Person Name"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "state",
+          "person_id",
+          "person_name",
+          "owner_name",
+          "crop_url",
+          "active",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "PersonLink",
+        "type": "object"
+      },
+      "PersonLinks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/{person_id}/links``.",
+        "examples": [
+          {
+            "links": [
+              {
+                "active": false,
+                "created_at": "2026-12-01T09:30:00Z",
+                "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "decided_at": null,
+                "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+                "owner_name": "Sam",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "person_name": "Mum",
+                "state": "proposed"
+              }
+            ],
+            "sentence": null
+          }
+        ],
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PersonLink"
+            },
+            "maxItems": 500,
+            "title": "Links",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why there is nothing to propose (another face space, no share).",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "links",
+          "sentence"
+        ],
+        "title": "PersonLinks",
         "type": "object"
       },
       "PersonPatch": {
@@ -21490,6 +23357,115 @@
         "title": "RegionTextVoteRequest",
         "type": "object"
       },
+      "RemoteAccess": {
+        "additionalProperties": false,
+        "description": "``GET /curation/server/remote_access`` (admin).",
+        "examples": [
+          {
+            "checks": [
+              {
+                "check": "public_url",
+                "guide_url": null,
+                "label": "Public address",
+                "sentence": "The address links are built from is set.",
+                "state": "ok"
+              }
+            ],
+            "links_ready": true,
+            "sentence": "Links work for anyone who holds them, from wherever this address is reachable."
+          }
+        ],
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteAccessCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "links_ready": {
+            "title": "Links Ready",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "links_ready",
+          "sentence"
+        ],
+        "title": "RemoteAccess",
+        "type": "object"
+      },
+      "RemoteAccessCheck": {
+        "additionalProperties": false,
+        "description": "One check of whether this server can be reached from outside the home network.",
+        "examples": [
+          {
+            "check": "public_url",
+            "guide_url": null,
+            "label": "Public address",
+            "sentence": "The address links are built from is set.",
+            "state": "ok"
+          }
+        ],
+        "properties": {
+          "check": {
+            "enum": [
+              "api_port_loopback",
+              "public_url",
+              "public_url_scheme",
+              "https",
+              "mail_account",
+              "links_beyond_home"
+            ],
+            "title": "Check",
+            "type": "string"
+          },
+          "guide_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: a page of the remote-access guide.",
+            "title": "Guide Url"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "problem",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "state",
+          "label",
+          "sentence",
+          "guide_url"
+        ],
+        "title": "RemoteAccessCheck",
+        "type": "object"
+      },
       "Render": {
         "additionalProperties": false,
         "description": "``GET {L}/renders/{render_id}``.",
@@ -21829,6 +23805,43 @@
           "unassigned_faces_unknown"
         ],
         "title": "ReviewCounts",
+        "type": "object"
+      },
+      "RoleChoice": {
+        "additionalProperties": false,
+        "description": "One role of a shared album, with its served name and what it lets a person do.",
+        "examples": [
+          {
+            "help": "Can see the album, comment, add photos and remove the photos they added.",
+            "label": "Contributor",
+            "value": "contributor"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "viewer",
+              "contributor",
+              "editor"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "RoleChoice",
         "type": "object"
       },
       "RuleCondition": {
@@ -23178,6 +25191,1682 @@
           "job_id"
         ],
         "title": "SendToProjectResponse",
+        "type": "object"
+      },
+      "ShareActivity": {
+        "additionalProperties": false,
+        "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
+        "examples": [
+          {
+            "comments_enabled": true,
+            "items": [
+              {
+                "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+                "author": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "body": "What a day!",
+                "can_delete": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "comment",
+                "n_photos": null,
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "next_after": null
+          }
+        ],
+        "properties": {
+          "comments_enabled": {
+            "description": "False: new comments are refused, old ones stay visible.",
+            "title": "Comments Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShareActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null at the end.",
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "items",
+          "next_after",
+          "comments_enabled"
+        ],
+        "title": "ShareActivity",
+        "type": "object"
+      },
+      "ShareActivityItem": {
+        "additionalProperties": false,
+        "description": "One line of an album's activity. ``photos_added`` lines are made at read time from who added\nwhat, grouped by author and day, and have no ``activity_id``.",
+        "examples": [
+          {
+            "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+            "author": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "body": "What a day!",
+            "can_delete": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "comment",
+            "n_photos": null,
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AddedBy"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A comment, as the plain text it was written in.",
+            "title": "Body"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "kind": {
+            "enum": [
+              "comment",
+              "like",
+              "photos_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n_photos": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `photos_added`.",
+            "title": "N Photos"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo's tile under the share's prefix.",
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "activity_id",
+          "kind",
+          "author",
+          "body",
+          "image_id",
+          "thumbnail_url",
+          "n_photos",
+          "created_at",
+          "can_delete"
+        ],
+        "title": "ShareActivityItem",
+        "type": "object"
+      },
+      "ShareChoices": {
+        "additionalProperties": false,
+        "description": "``GET {L}/shares/choices``: what the share dialog offers in this library.",
+        "examples": [
+          {
+            "details": [
+              {
+                "allowed": true,
+                "default": false,
+                "help": "Date and time, the town and above, and the camera. The position is rounded.",
+                "label": "Blur the place",
+                "reason": null,
+                "value": "coarse"
+              }
+            ],
+            "expiries": [
+              {
+                "days": 30,
+                "default": true,
+                "label": "30 days"
+              }
+            ],
+            "limits": {
+              "comment_max": 2000,
+              "grants_max": 500,
+              "group_members_max": 200,
+              "group_name_max": 80,
+              "guest_name_max": 40,
+              "link_photos_max": 2000,
+              "slug_max": 64,
+              "slug_min": 8,
+              "upload_bytes_default": 2147483648,
+              "upload_bytes_max": 21474836480,
+              "upload_files_default": 200,
+              "upload_files_max": 2000
+            },
+            "public_url": "https://photos.example.org",
+            "public_url_sentence": null,
+            "public_url_state": "https",
+            "roles": [
+              {
+                "help": "Can see the album, comment, add photos and remove the photos they added.",
+                "label": "Contributor",
+                "value": "contributor"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/DetailsChoice"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "expiries": {
+            "items": {
+              "$ref": "#/components/schemas/ExpiryChoice"
+            },
+            "title": "Expiries",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ShareLimits"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address links are built from; null when unset.",
+            "title": "Public Url"
+          },
+          "public_url_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: says that a link works on this computer only, or that no address is set.",
+            "title": "Public Url Sentence"
+          },
+          "public_url_state": {
+            "enum": [
+              "missing",
+              "this_device_only",
+              "https"
+            ],
+            "title": "Public Url State",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleChoice"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "details",
+          "expiries",
+          "limits",
+          "public_url",
+          "public_url_state",
+          "public_url_sentence"
+        ],
+        "title": "ShareChoices",
+        "type": "object"
+      },
+      "ShareLimits": {
+        "additionalProperties": false,
+        "description": "Every bound a share form shows, served so the frontend holds none.",
+        "examples": [
+          {
+            "comment_max": 2000,
+            "grants_max": 500,
+            "group_members_max": 200,
+            "group_name_max": 80,
+            "guest_name_max": 40,
+            "link_photos_max": 2000,
+            "slug_max": 64,
+            "slug_min": 8,
+            "upload_bytes_default": 2147483648,
+            "upload_bytes_max": 21474836480,
+            "upload_files_default": 200,
+            "upload_files_max": 2000
+          }
+        ],
+        "properties": {
+          "comment_max": {
+            "title": "Comment Max",
+            "type": "integer"
+          },
+          "grants_max": {
+            "title": "Grants Max",
+            "type": "integer"
+          },
+          "group_members_max": {
+            "title": "Group Members Max",
+            "type": "integer"
+          },
+          "group_name_max": {
+            "title": "Group Name Max",
+            "type": "integer"
+          },
+          "guest_name_max": {
+            "title": "Guest Name Max",
+            "type": "integer"
+          },
+          "link_photos_max": {
+            "title": "Link Photos Max",
+            "type": "integer"
+          },
+          "slug_max": {
+            "title": "Slug Max",
+            "type": "integer"
+          },
+          "slug_min": {
+            "title": "Slug Min",
+            "type": "integer"
+          },
+          "upload_bytes_default": {
+            "title": "Upload Bytes Default",
+            "type": "integer"
+          },
+          "upload_bytes_max": {
+            "title": "Upload Bytes Max",
+            "type": "integer"
+          },
+          "upload_files_default": {
+            "title": "Upload Files Default",
+            "type": "integer"
+          },
+          "upload_files_max": {
+            "title": "Upload Files Max",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grants_max",
+          "group_members_max",
+          "link_photos_max",
+          "slug_min",
+          "slug_max",
+          "comment_max",
+          "guest_name_max",
+          "group_name_max",
+          "upload_files_default",
+          "upload_files_max",
+          "upload_bytes_default",
+          "upload_bytes_max"
+        ],
+        "title": "ShareLimits",
+        "type": "object"
+      },
+      "ShareLink": {
+        "additionalProperties": false,
+        "description": "One link as the owner sees it. It never carries the key: the key is shown once, in\n``ShareLinkCreated``.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "album_title": "Portugal 2019",
+            "allow_download": true,
+            "allow_upload": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "details": "coarse",
+            "expires_at": "2026-12-31T09:30:00Z",
+            "has_password": true,
+            "last_opened_at": "2026-12-02T18:00:00Z",
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "n_photos": 120,
+            "slug": null,
+            "state": "active",
+            "target": "album",
+            "title": "Portugal 2019",
+            "upload_max_bytes": 2147483648,
+            "upload_max_files": 200,
+            "uploaded_bytes": 48000000,
+            "uploaded_files": 12
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
+          "album_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Title"
+          },
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_upload": {
+            "title": "Allow Upload",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "n_photos": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the link serves now; null while counting.",
+            "title": "N Photos"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The custom address; not a secret, so it is served.",
+            "title": "Slug"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "album",
+              "photos"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Max Files"
+          },
+          "uploaded_bytes": {
+            "minimum": 0,
+            "title": "Uploaded Bytes",
+            "type": "integer"
+          },
+          "uploaded_files": {
+            "minimum": 0,
+            "title": "Uploaded Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "link_id",
+          "target",
+          "album_id",
+          "album_title",
+          "title",
+          "state",
+          "has_password",
+          "slug",
+          "expires_at",
+          "details",
+          "allow_download",
+          "allow_upload",
+          "upload_max_files",
+          "upload_max_bytes",
+          "uploaded_files",
+          "uploaded_bytes",
+          "n_photos",
+          "created_at",
+          "last_opened_at"
+        ],
+        "title": "ShareLink",
+        "type": "object"
+      },
+      "ShareLinkCreated": {
+        "additionalProperties": false,
+        "description": "The answer to create and rotate: the address, once. Only the key's hash is stored, so the\naddress cannot be shown again.",
+        "examples": [
+          {
+            "link": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "album_title": "Portugal 2019",
+              "allow_download": true,
+              "allow_upload": true,
+              "created_at": "2026-12-01T09:30:00Z",
+              "details": "coarse",
+              "expires_at": "2026-12-31T09:30:00Z",
+              "has_password": true,
+              "last_opened_at": "2026-12-02T18:00:00Z",
+              "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+              "n_photos": 120,
+              "slug": null,
+              "state": "active",
+              "target": "album",
+              "title": "Portugal 2019",
+              "upload_max_bytes": 2147483648,
+              "upload_max_files": 200,
+              "uploaded_bytes": 48000000,
+              "uploaded_files": 12
+            },
+            "sentence": "Copy this address now. It will not be shown again; make a new address if you lose it.",
+            "url": "https://photos.example.org/s/#example-link-key-0000000000000000000000000",
+            "warning": null
+          }
+        ],
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/ShareLink"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "url": {
+            "description": "The only field of any model that holds a link key.",
+            "title": "Url",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: `share_this_device_only` when the address works on this computer only.",
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "warning",
+          "sentence"
+        ],
+        "title": "ShareLinkCreated",
+        "type": "object"
+      },
+      "ShareLinks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/shares/links``: a keyset page, newest first.",
+        "examples": [
+          {
+            "links": [
+              {
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "album_title": "Portugal 2019",
+                "allow_download": true,
+                "allow_upload": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "details": "coarse",
+                "expires_at": "2026-12-31T09:30:00Z",
+                "has_password": true,
+                "last_opened_at": "2026-12-02T18:00:00Z",
+                "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+                "n_photos": 120,
+                "slug": null,
+                "state": "active",
+                "target": "album",
+                "title": "Portugal 2019",
+                "upload_max_bytes": 2147483648,
+                "upload_max_files": 200,
+                "uploaded_bytes": 48000000,
+                "uploaded_files": 12
+              }
+            ],
+            "next_after": null
+          }
+        ],
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ShareLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null at the end.",
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "links",
+          "next_after"
+        ],
+        "title": "ShareLinks",
+        "type": "object"
+      },
+      "ShareOptout": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/people/{person_id}/share_optout``: a person never proposed and never named in a share.",
+        "examples": [
+          {
+            "never_share": true
+          }
+        ],
+        "properties": {
+          "never_share": {
+            "title": "Never Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "never_share"
+        ],
+        "title": "ShareOptout",
+        "type": "object"
+      },
+      "ShareZip": {
+        "additionalProperties": false,
+        "description": "``GET {V}/{link_id}/zip/{export_id}``: a link's zip (the job's reference is a ``JobRefWire``).",
+        "examples": [
+          {
+            "expires_at": "2026-12-02T10:00:00Z",
+            "export_id": "5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24",
+            "file_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/zip/5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24/file",
+            "n_photos": 120,
+            "progress_photos": 120,
+            "sentence": "The file is kept for 24 hours.",
+            "size_bytes": 504000000,
+            "state": "completed",
+            "state_label": "Ready"
+          }
+        ],
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is ready and while it lasts.",
+            "title": "File Url"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "progress_photos": {
+            "minimum": 0,
+            "title": "Progress Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is written.",
+            "title": "Size Bytes"
+          },
+          "state": {
+            "description": "A job status (`src/domain/job_states.py`).",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "state",
+          "state_label",
+          "n_photos",
+          "progress_photos",
+          "size_bytes",
+          "expires_at",
+          "file_url",
+          "sentence"
+        ],
+        "title": "ShareZip",
+        "type": "object"
+      },
+      "SharedAlbum": {
+        "additionalProperties": false,
+        "description": "An album shared with me (``GET {R}/albums/{share_id}``, and a row of ``SharedWithMe``). Every\npermission is a served flag; the frontend works out none.",
+        "examples": [
+          {
+            "allow_download": true,
+            "can_add": true,
+            "can_comment": true,
+            "can_edit": false,
+            "can_leave": true,
+            "can_remove_any": false,
+            "comments_enabled": true,
+            "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "description": null,
+            "details": "coarse",
+            "owner_name": "Sam",
+            "photo_count": 120,
+            "revision": 3,
+            "role": "contributor",
+            "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
+            "sort": "position",
+            "title": "Portugal 2019"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "can_add": {
+            "title": "Can Add",
+            "type": "boolean"
+          },
+          "can_comment": {
+            "title": "Can Comment",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "description": "Title, description, cover and order.",
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "can_leave": {
+            "title": "Can Leave",
+            "type": "boolean"
+          },
+          "can_remove_any": {
+            "title": "Can Remove Any",
+            "type": "boolean"
+          },
+          "comments_enabled": {
+            "title": "Comments Enabled",
+            "type": "boolean"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A shared photo; never a photo the share leaves out.",
+            "title": "Cover Url"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "photo_count": {
+            "description": "Counted under the same rule as the photo page.",
+            "minimum": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "contributor",
+              "editor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "share_id": {
+            "title": "Share Id",
+            "type": "string"
+          },
+          "sort": {
+            "enum": [
+              "position",
+              "taken_asc",
+              "taken_desc"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "share_id",
+          "title",
+          "description",
+          "owner_name",
+          "role",
+          "cover_url",
+          "photo_count",
+          "sort",
+          "revision",
+          "details",
+          "allow_download",
+          "comments_enabled",
+          "can_add",
+          "can_remove_any",
+          "can_edit",
+          "can_comment",
+          "can_leave"
+        ],
+        "title": "SharedAlbum",
+        "type": "object"
+      },
+      "SharedAlbumEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {R}/albums/{share_id}`` (an editor): the fields sent change.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "title": "Lisbon"
+          }
+        ],
+        "properties": {
+          "cover_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cover Image Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "SharedAlbumEdit",
+        "type": "object"
+      },
+      "SharedCopy": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/copy``: photos of the contributor's own library copied into the\nalbum's library (a job; photos their own rules keep out are refused and counted).",
+        "examples": [
+          {
+            "from_project": "holiday",
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "from_project": {
+            "description": "The contributor's own library.",
+            "title": "From Project",
+            "type": "string"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "from_project",
+          "image_ids"
+        ],
+        "title": "SharedCopy",
+        "type": "object"
+      },
+      "SharedOrder": {
+        "additionalProperties": false,
+        "description": "``PUT {R}/albums/{share_id}/order`` (an editor).",
+        "examples": [
+          {
+            "after_image_id": null,
+            "expected_revision": 3,
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "after_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place them after this photo; null puts them first.",
+            "title": "After Image Id"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids",
+          "after_image_id",
+          "expected_revision"
+        ],
+        "title": "SharedOrder",
+        "type": "object"
+      },
+      "SharedPartners": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners``: the libraries shared with the signed-in person as a partner.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "details": "coarse",
+                "months": [
+                  {
+                    "count": 312,
+                    "month": 11,
+                    "year": 2026
+                  }
+                ],
+                "n_photos": 18400,
+                "owner_name": "Sam",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "title": "Sam",
+                "undated": 12
+              }
+            ],
+            "sentence": null
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerLibrary"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "partners",
+          "sentence"
+        ],
+        "title": "SharedPartners",
+        "type": "object"
+      },
+      "SharedPerson": {
+        "additionalProperties": false,
+        "description": "A person named on a photo: the recipient's own name for a linked person, nothing else.",
+        "examples": [
+          {
+            "name": "Mum"
+          }
+        ],
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SharedPerson",
+        "type": "object"
+      },
+      "SharedPhoto": {
+        "additionalProperties": false,
+        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "can_remove": false,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove"
+        ],
+        "title": "SharedPhoto",
+        "type": "object"
+      },
+      "SharedPhotoDetail": {
+        "additionalProperties": false,
+        "description": "One photo with the details its share's choice allows (INTERFACE section 10). Each optional field\nis filled only when the choice serves it and the photo has it.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "camera": "Canon EOS R6",
+            "can_comment": true,
+            "can_download": true,
+            "can_remove": false,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "exposure": "1/250 s, f/8, ISO 100",
+            "file_name": "IMG_0042.JPG",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lens": "RF24-105mm F4 L IS USM",
+            "people": [
+              {
+                "name": "Mum"
+              }
+            ],
+            "place": "Lisbon, Portugal",
+            "position": [
+              38.72,
+              -9.14
+            ],
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera"
+          },
+          "can_comment": {
+            "title": "Can Comment",
+            "type": "boolean"
+          },
+          "can_download": {
+            "title": "Can Download",
+            "type": "boolean"
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "exposure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Exposure"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only under `keep`.",
+            "title": "File Name"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens"
+          },
+          "people": {
+            "description": "Only for a signed-in recipient: their own names of linked people.",
+            "items": {
+              "$ref": "#/components/schemas/SharedPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`keep` the full name, `coarse` town and above.",
+            "title": "Place"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "[latitude, longitude]; `keep` as stored, `coarse` to 2 decimals.",
+            "title": "Position"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove",
+          "place",
+          "position",
+          "camera",
+          "lens",
+          "exposure",
+          "file_name",
+          "people",
+          "can_download",
+          "can_comment"
+        ],
+        "title": "SharedPhotoDetail",
+        "type": "object"
+      },
+      "SharedPhotos": {
+        "additionalProperties": false,
+        "description": "A page of a share's photos in the share's own order; the totals are counted under the share's rule.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "photos": [
+              {
+                "added_by": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "can_remove": false,
+                "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+                "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+                "height": 3024,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+                "taken": "2019-06-02T10:15:00",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "width": 4032
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos"
+        ],
+        "title": "SharedPhotos",
+        "type": "object"
+      },
+      "SharedRemove": {
+        "additionalProperties": false,
+        "description": "``DELETE {R}/albums/{share_id}/photos``: takes photos out of the album, never to the trash.\nA contributor may name only photos they added; an editor any.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "SharedRemove",
+        "type": "object"
+      },
+      "SharedWithMe": {
+        "additionalProperties": false,
+        "description": "``GET {R}``: the albums shared with the signed-in person.",
+        "examples": [
+          {
+            "albums": [
+              {
+                "allow_download": true,
+                "can_add": true,
+                "can_comment": true,
+                "can_edit": false,
+                "can_leave": true,
+                "can_remove_any": false,
+                "comments_enabled": true,
+                "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "description": null,
+                "details": "coarse",
+                "owner_name": "Sam",
+                "photo_count": 120,
+                "revision": 3,
+                "role": "contributor",
+                "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
+                "sort": "position",
+                "title": "Portugal 2019"
+              }
+            ],
+            "sentence": null
+          }
+        ],
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/SharedAlbum"
+            },
+            "maxItems": 500,
+            "title": "Albums",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when there is nothing shared.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "albums",
+          "sentence"
+        ],
+        "title": "SharedWithMe",
         "type": "object"
       },
       "SidecarExportRequest": {
@@ -28911,6 +32600,248 @@
           "note"
         ],
         "title": "Understood",
+        "type": "object"
+      },
+      "UnsubscribeView": {
+        "additionalProperties": false,
+        "description": "``GET /curation/notifications/unsubscribe/{token}``: what the confirmation page asks.",
+        "examples": [
+          {
+            "kind": "photos_added",
+            "label": "When photos are added to an album shared with me",
+            "sentence": "Stop emails about photos added to shared albums?"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "sentence"
+        ],
+        "title": "UnsubscribeView",
+        "type": "object"
+      },
+      "UploadGuest": {
+        "additionalProperties": false,
+        "description": "The photos one guest name added through a link.",
+        "examples": [
+          {
+            "guest_name": "Grandma",
+            "last_at": "2026-12-02T18:00:00Z",
+            "n_photos": 12
+          }
+        ],
+        "properties": {
+          "guest_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for photos sent with no name.",
+            "title": "Guest Name"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "guest_name",
+          "n_photos",
+          "last_at"
+        ],
+        "title": "UploadGuest",
+        "type": "object"
+      },
+      "UserGroup": {
+        "additionalProperties": false,
+        "description": "One group of accounts a person made (\"Family\").",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+            "members": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ],
+            "n_members": 2,
+            "name": "Family"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 200,
+            "title": "Members",
+            "type": "array"
+          },
+          "n_members": {
+            "minimum": 0,
+            "title": "N Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "name",
+          "n_members",
+          "members",
+          "created_at"
+        ],
+        "title": "UserGroup",
+        "type": "object"
+      },
+      "UserGroups": {
+        "additionalProperties": false,
+        "description": "``GET {U}/groups``: the groups the signed-in person made.",
+        "examples": [
+          {
+            "groups": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+                "members": [
+                  {
+                    "address_hint": "s***@example.org",
+                    "display_name": "Sam",
+                    "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+                  }
+                ],
+                "n_members": 2,
+                "name": "Family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UserGroup"
+            },
+            "maxItems": 500,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "UserGroups",
+        "type": "object"
+      },
+      "UserPick": {
+        "additionalProperties": false,
+        "description": "One active person the share dialog may pick.",
+        "examples": [
+          {
+            "address_hint": "s***@example.org",
+            "display_name": "Sam",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "address_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A masked address (`s***@host`) to tell two people of one name apart; null with none.",
+            "title": "Address Hint"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "address_hint"
+        ],
+        "title": "UserPick",
+        "type": "object"
+      },
+      "UserPicks": {
+        "additionalProperties": false,
+        "description": "``GET {U}/people?q=``: at most 20 people whose name starts with the query.",
+        "examples": [
+          {
+            "picks": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 20,
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "picks"
+        ],
+        "title": "UserPicks",
         "type": "object"
       },
       "VideoAlong": {

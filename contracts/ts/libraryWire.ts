@@ -3,6 +3,11 @@
 // DO NOT EDIT BY HAND: edit the Python source and re-run
 // `python3 scripts/codegen/generate_contracts.py`.
 
+export interface AddedBy {
+  name: string;
+  kind: string;
+}
+
 export interface Album {
   album_id: string;
   kind: string;
@@ -37,6 +42,21 @@ export interface AlbumReorderRequest {
   image_ids: string[];
   after_image_id: string | null;
   expected_revision: number;
+}
+
+export interface AlbumShare {
+  album_id: string;
+  shared: boolean;
+  share_id: string | null;
+  settings: AlbumShareSettings;
+  grants: Grant[];
+  not_shared: NotShared;
+}
+
+export interface AlbumShareSettings {
+  details: string;
+  allow_download: boolean;
+  comments_enabled: boolean;
 }
 
 export interface AlbumSubject {
@@ -471,6 +491,11 @@ export interface ColourChoices {
   sentence: string;
 }
 
+export interface CommentCreate {
+  body: string;
+  image_id: string | null;
+}
+
 export interface CoverageCount {
   done: number;
   pending: number;
@@ -573,6 +598,15 @@ export interface CullingSuggestionsQuery {
 export interface DateRangeSubject {
   from: string;
   to: string;
+}
+
+export interface DetailsChoice {
+  value: string;
+  label: string;
+  help: string;
+  allowed: boolean;
+  reason: string | null;
+  default: boolean;
 }
 
 export interface DuplicateFile {
@@ -824,6 +858,12 @@ export interface ExistingProjectTarget {
   slug: string;
 }
 
+export interface ExpiryChoice {
+  days: number;
+  label: string;
+  default: boolean;
+}
+
 export interface FaceActRequest {
   face_ids: string[];
 }
@@ -986,6 +1026,39 @@ export interface GoogleStartRequest {
   account_id: string | null;
 }
 
+export interface Grant {
+  grant_id: string;
+  user_id: string | null;
+  group_id: string | null;
+  name: string;
+  role: string;
+  n_members: number | null;
+  created_at: string;
+}
+
+export interface GrantCreate {
+  user_id: string | null;
+  group_id: string | null;
+  role: string;
+}
+
+export interface GrantEdit {
+  role: string;
+}
+
+export interface GroupCreate {
+  name: string;
+  user_ids: string[];
+}
+
+export interface GroupEdit {
+  name: string;
+}
+
+export interface GroupMembers {
+  user_ids: string[];
+}
+
 export interface GroupingRunRequest {
   mode: string;
 }
@@ -999,6 +1072,10 @@ export interface GroupingStatus {
   faces_unassigned_unknown: boolean;
   thresholds: Record<string, number>;
   model: string;
+}
+
+export interface GuestName {
+  name: string;
 }
 
 export interface HealthDismissRequest {
@@ -1437,6 +1514,78 @@ export interface LibrarySummary {
   places_data_set: string | null;
 }
 
+export interface LikeCreate {
+  image_id: string;
+}
+
+export interface LinkCreate {
+  target: string;
+  album_id: string | null;
+  image_ids: string[] | null;
+  title: string | null;
+  password: string | null;
+  slug: string | null;
+  expires_in_days: number;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+}
+
+export interface LinkEdit {
+  title: string | null;
+  password: string | null;
+  remove_password: boolean;
+  expires_in_days: number | null;
+  details: string | null;
+  allow_download: boolean | null;
+  allow_upload: boolean | null;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+}
+
+export interface LinkGate {
+  link_id: string;
+  needs_password: boolean;
+  title: string | null;
+}
+
+export interface LinkOpen {
+  key: string | null;
+  slug: string | null;
+}
+
+export interface LinkPassword {
+  password: string;
+}
+
+export interface LinkUploads {
+  link_id: string;
+  uploaded_files: number;
+  uploaded_bytes: number;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+  guests: UploadGuest[];
+  sentence: string;
+}
+
+export interface LinkView {
+  link_id: string;
+  title: string | null;
+  shared_by: string | null;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  can_zip: boolean;
+  n_photos: number;
+  expires_at: string;
+  guest_name: string | null;
+  upload_files_left: number | null;
+  upload_bytes_left: number | null;
+  sentence: string;
+}
+
 export interface LocationRequest {
   selection: MediaSelection;
   lat: number;
@@ -1790,6 +1939,41 @@ export interface NewProjectTarget {
   new: NewProject;
 }
 
+export interface NotShared {
+  reasons: NotSharedReason[];
+  total: number;
+  unknown: boolean;
+  sentence: string;
+}
+
+export interface NotSharedReason {
+  kind: string;
+  label: string;
+  count: number;
+}
+
+export interface NotificationChange {
+  kind: string;
+  email: boolean;
+}
+
+export interface NotificationPref {
+  kind: string;
+  label: string;
+  help: string;
+  email: boolean;
+}
+
+export interface NotificationPrefs {
+  prefs: NotificationPref[];
+  mail_configured: boolean;
+  sentence: string | null;
+}
+
+export interface NotificationPrefsPut {
+  changes: NotificationChange[];
+}
+
 export interface OAuthStart {
   authorization_url: string;
   state: string;
@@ -1846,6 +2030,47 @@ export interface PageQuery {
   limit: number;
 }
 
+export interface PartnerCreate {
+  user_id: string;
+  details: string;
+  allow_download: boolean;
+}
+
+export interface PartnerEdit {
+  details: string | null;
+  allow_download: boolean | null;
+}
+
+export interface PartnerLibrary {
+  partner_id: string;
+  title: string;
+  owner_name: string;
+  details: string;
+  allow_download: boolean;
+  n_photos: number;
+  months: PartnerMonth[];
+  undated: number;
+}
+
+export interface PartnerMonth {
+  year: number;
+  month: number;
+  count: number;
+}
+
+export interface PartnerShare {
+  partner_id: string;
+  user_id: string;
+  display_name: string;
+  details: string;
+  allow_download: boolean;
+  created_at: string;
+}
+
+export interface PartnerShares {
+  partners: PartnerShare[];
+}
+
 export interface People {
   next_cursor: string | null;
   total: number;
@@ -1896,6 +2121,23 @@ export interface PersonCard {
   photo_count: number;
   cover_url: string | null;
   pinned: boolean;
+}
+
+export interface PersonLink {
+  link_id: string;
+  state: string;
+  person_id: string;
+  person_name: string | null;
+  owner_name: string;
+  crop_url: string;
+  active: boolean;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface PersonLinks {
+  links: PersonLink[];
+  sentence: string | null;
 }
 
 export interface PersonPatch {
@@ -2362,6 +2604,20 @@ export interface RegionTextVoteRequest {
   filter: ItemFilter | null;
 }
 
+export interface RemoteAccess {
+  checks: RemoteAccessCheck[];
+  links_ready: boolean;
+  sentence: string;
+}
+
+export interface RemoteAccessCheck {
+  check: string;
+  state: string;
+  label: string;
+  sentence: string;
+  guide_url: string | null;
+}
+
 export interface Render {
   render_id: string;
   status: string;
@@ -2406,6 +2662,12 @@ export interface ReviewCounts {
   unassigned_faces: number;
   unassigned_faces_capped: boolean;
   unassigned_faces_unknown: boolean;
+}
+
+export interface RoleChoice {
+  value: string;
+  label: string;
+  help: string;
 }
 
 export interface RuleCondition {
@@ -2550,6 +2812,198 @@ export interface SendToProjectResponse {
   n_left_out_by_rules: number;
   n_left_out_trashed: number;
   job_id: string | null;
+}
+
+export interface ShareActivity {
+  items: ShareActivityItem[];
+  next_after: string | null;
+  comments_enabled: boolean;
+}
+
+export interface ShareActivityItem {
+  activity_id: string | null;
+  kind: string;
+  author: AddedBy;
+  body: string | null;
+  image_id: string | null;
+  thumbnail_url: string | null;
+  n_photos: number | null;
+  created_at: string;
+  can_delete: boolean;
+}
+
+export interface ShareChoices {
+  roles: RoleChoice[];
+  details: DetailsChoice[];
+  expiries: ExpiryChoice[];
+  limits: ShareLimits;
+  public_url: string | null;
+  public_url_state: string;
+  public_url_sentence: string | null;
+}
+
+export interface ShareLimits {
+  grants_max: number;
+  group_members_max: number;
+  link_photos_max: number;
+  slug_min: number;
+  slug_max: number;
+  comment_max: number;
+  guest_name_max: number;
+  group_name_max: number;
+  upload_files_default: number;
+  upload_files_max: number;
+  upload_bytes_default: number;
+  upload_bytes_max: number;
+}
+
+export interface ShareLink {
+  link_id: string;
+  target: string;
+  album_id: string | null;
+  album_title: string | null;
+  title: string | null;
+  state: string;
+  has_password: boolean;
+  slug: string | null;
+  expires_at: string;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+  uploaded_files: number;
+  uploaded_bytes: number;
+  n_photos: number | null;
+  created_at: string;
+  last_opened_at: string | null;
+}
+
+export interface ShareLinkCreated {
+  link: ShareLink;
+  url: string;
+  warning: string | null;
+  sentence: string;
+}
+
+export interface ShareLinks {
+  links: ShareLink[];
+  next_after: string | null;
+}
+
+export interface ShareOptout {
+  never_share: boolean;
+}
+
+export interface ShareZip {
+  export_id: string;
+  state: string;
+  state_label: string;
+  n_photos: number;
+  progress_photos: number;
+  size_bytes: number | null;
+  expires_at: string | null;
+  file_url: string | null;
+  sentence: string;
+}
+
+export interface SharedAlbum {
+  share_id: string;
+  title: string;
+  description: string | null;
+  owner_name: string;
+  role: string;
+  cover_url: string | null;
+  photo_count: number;
+  sort: string;
+  revision: number;
+  details: string;
+  allow_download: boolean;
+  comments_enabled: boolean;
+  can_add: boolean;
+  can_remove_any: boolean;
+  can_edit: boolean;
+  can_comment: boolean;
+  can_leave: boolean;
+}
+
+export interface SharedAlbumEdit {
+  title: string | null;
+  description: string | null;
+  cover_image_id: string | null;
+  expected_revision: number;
+}
+
+export interface SharedCopy {
+  from_project: string;
+  image_ids: string[];
+}
+
+export interface SharedOrder {
+  image_ids: string[];
+  after_image_id: string | null;
+  expected_revision: number;
+}
+
+export interface SharedPartners {
+  partners: PartnerLibrary[];
+  sentence: string | null;
+}
+
+export interface SharedPerson {
+  name: string;
+}
+
+export interface SharedPhoto {
+  image_id: string;
+  width: number;
+  height: number;
+  thumbnail_url: string;
+  preview_url: string;
+  full_url: string;
+  download_url: string | null;
+  taken: string | null;
+  added_by: AddedBy | null;
+  can_remove: boolean;
+}
+
+export interface SharedPhotoDetail {
+  image_id: string;
+  width: number;
+  height: number;
+  thumbnail_url: string;
+  preview_url: string;
+  full_url: string;
+  download_url: string | null;
+  taken: string | null;
+  added_by: AddedBy | null;
+  can_remove: boolean;
+  place: string | null;
+  position: number[] | null;
+  camera: string | null;
+  lens: string | null;
+  exposure: string | null;
+  file_name: string | null;
+  people: SharedPerson[];
+  can_download: boolean;
+  can_comment: boolean;
+}
+
+export interface SharedPhotos {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  photos: SharedPhoto[];
+}
+
+export interface SharedRemove {
+  image_ids: string[];
+}
+
+export interface SharedWithMe {
+  albums: SharedAlbum[];
+  sentence: string | null;
 }
 
 export interface SidecarExportRequest {
@@ -3143,6 +3597,40 @@ export interface Understood {
   filter: LibraryFilter;
   unsure: boolean;
   note: string | null;
+}
+
+export interface UnsubscribeView {
+  kind: string;
+  label: string;
+  sentence: string;
+}
+
+export interface UploadGuest {
+  guest_name: string | null;
+  n_photos: number;
+  last_at: string;
+}
+
+export interface UserGroup {
+  group_id: string;
+  name: string;
+  n_members: number;
+  members: UserPick[];
+  created_at: string;
+}
+
+export interface UserGroups {
+  groups: UserGroup[];
+}
+
+export interface UserPick {
+  user_id: string;
+  display_name: string;
+  address_hint: string | null;
+}
+
+export interface UserPicks {
+  picks: UserPick[];
 }
 
 export interface VideoAlong {
