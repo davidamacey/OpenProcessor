@@ -30,6 +30,7 @@ from src.db.repos import event_judge_work, meaning_reads as reads
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
+    newest_photo_waiting,
     photos_needing,
     record_ledger,
 )
@@ -71,6 +72,10 @@ JOB_LABEL: Final = 'Find things in photos'
 LEDGER_KIND: Final = 'meanings'
 ANALYSER_NAME: Final = 'meaning_set'
 BATCH: Final = 5_000
+MAX_PASSES: Final = 5
+"""Reads of the work list in one job: a bound on a library that gains photos faster than they close."""
+NEWEST_WINDOW: Final = 2_000
+"""How many of the newest photos the short-slot tick looks at for a photo waiting on the ledger."""
 STREAM_MIN: Final = 1_000
 STREAM_SPREAD: Final = 2
 """A batch of at least :data:`STREAM_MIN` keys that spans at most this many times its length is read from
@@ -167,14 +172,19 @@ def scored_meanings(
 
 
 def guard_needs(scored: Sequence[ScoredMeaning]) -> reads.GuardNeeds:
-    """What the guards of the scored meanings need read for a batch of photos."""
+    """What the guards of the scored meanings, and the text gate of their keep-out bands, need read for a
+    batch of photos."""
+    gated = any(
+        s.limits.keep_out is not None and s.limits.keep_out_text_min is not None for s in scored
+    )
     return reads.GuardNeeds(
         class_names=sorted(
             {c for s in scored for c in (*s.guards.require_classes, *s.guards.forbid_classes)}
         ),
         camera_make=any('no_camera_make' in s.guards.data_guards for s in scored),
-        text_area=any('text_area_min' in s.guards.data_guards for s in scored),
+        text_area=gated or any('text_area_min' in s.guards.data_guards for s in scored),
         faces=any('no_faces' in s.guards.data_guards for s in scored),
+        text_read=gated,
     )
 
 
@@ -208,9 +218,12 @@ def keep_out_batch(
     matrix: np.ndarray,
     scored: Sequence[ScoredMeaning],
     wanted: Mapping[Pair, float],
+    facts: Mapping[int, PhotoFacts] | None = None,
 ) -> dict[Pair, float]:
     """The ``(meaning entity key, photo key)`` pairs a meaning with a keep-out limit keeps out of
-    created outputs without listing them (at or above the limit, not in ``wanted``), with the score."""
+    created outputs without listing them (at or above the limit, not in ``wanted``), with the score.
+    A band with a text gate lets out a photo whose text was read and is short of it; without ``facts``
+    the plain band holds."""
     out: dict[Pair, float] = {}
     if not len(photo_keys):
         return out
@@ -221,7 +234,15 @@ def keep_out_batch(
         listed = np.fromiter(
             ((s.entity_key, k) in wanted for k in photo_keys), dtype=bool, count=len(photo_keys)
         )
-        for i in np.flatnonzero(kept_out(scores, s.limits.keep_out, listed)):
+        photo_facts = None if facts is None else [facts[k] for k in photo_keys]
+        band = kept_out(
+            scores,
+            s.limits.keep_out,
+            listed,
+            text_min=s.limits.keep_out_text_min,
+            facts=photo_facts,
+        )
+        for i in np.flatnonzero(band):
             out[(s.entity_key, photo_keys[int(i)])] = float(scores.score[int(i)])
     return out
 
@@ -272,7 +293,7 @@ async def build_batch(run: Run, keys: Sequence[int]) -> BatchCounts:
     matrix = np.stack([found[k] for k in ordered]) if ordered else np.zeros((0, run.space.dim))
     matrix = matrix.astype(np.float32, copy=False)
     wanted = await asyncio.to_thread(match_batch, ordered, matrix, run.scored, facts)
-    kept = await asyncio.to_thread(keep_out_batch, ordered, matrix, run.scored, wanted)
+    kept = await asyncio.to_thread(keep_out_batch, ordered, matrix, run.scored, wanted, facts)
     async with async_session_factory()() as session, project_tx(session, run.project):
         await lock_entities(session, run.keys.every)
         held = await lock_photos(session, ordered)
@@ -394,6 +415,27 @@ async def _keys_of(project: uuid.UUID, image_ids: Sequence[str]) -> list[int]:
         return sorted((await photo_keys_by_image_id(session, project, image_ids)).values())
 
 
+async def drain(run: Run, only: Sequence[int] | None, ctx: JobContext) -> BatchCounts:
+    """Score the work list, then read it again while a pass closed photos: a photo that arrived during
+    the build is taken by this job, not left for the next night (the job's exclusive group refuses a
+    second build while this one is active, so the coalescing is here). A pass that closes nothing ends
+    it, which keeps a photo with no vector (it stays on the list) from looping, and so does a job that
+    names its photos, which reads the list once."""
+    totals = BatchCounts()
+    for _ in range(MAX_PASSES):
+        closed = 0
+        async for batch in _work_list(run, only):
+            if ctx.cancelled():
+                return totals
+            done = await build_batch(run, batch)
+            closed += done.photos
+            totals += done
+            await ctx.progress(totals.photos, None, 'meanings', _counts(totals))
+        if only is not None or not closed:
+            break
+    return totals
+
+
 async def run_meanings_job(ctx: JobContext) -> dict[str, Any]:
     """``library_meanings_build``: the photos in ``photo_ids`` when the request names some, else the
     ledger's work list. The result holds counts only."""
@@ -404,11 +446,7 @@ async def run_meanings_job(ctx: JobContext) -> dict[str, Any]:
         if isinstance(run, str):
             return {'state': 'off', 'reason': run, 'photos': 0}
         only = None if image_ids is None else await _keys_of(project, image_ids)
-        async for batch in _work_list(run, only):
-            if ctx.cancelled():
-                break
-            totals += await build_batch(run, batch)
-            await ctx.progress(totals.photos, None, 'meanings', _counts(totals))
+        totals += await drain(run, only, ctx)
         if only is None and not ctx.cancelled():
             totals += BatchCounts(
                 events=await group.judge_waiting_events(
@@ -466,17 +504,56 @@ async def wants_run(session: AsyncSession, project: uuid.UUID) -> bool:
     cur = await status.read_current(session, project)
     if cur.loaded is None:
         return template.scorable_for(cur.model)
-    if not cur.on or cur.model is None:
+    return await _open_work(session, project, cur, vector_table=None)
+
+
+async def wants_incremental_run(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether the short-slot tick starts a build: meanings are on and one of the library's
+    :data:`NEWEST_WINDOW` newest photos waits on the ledger, or an event waits to be judged. Two bounded
+    indexed reads however large the library; a photo older than the window, and the first load of the
+    shipped set, are left to the nightly tick (:func:`wants_run`)."""
+    cur = await status.read_current(session, project)
+    if cur.loaded is None:
+        return False
+    try:
+        space = await frame_space()
+    except EmbeddingSpaceError:
+        return False
+    return await _open_work(session, project, cur, vector_table=space.vector_table)
+
+
+async def _open_work(
+    session: AsyncSession,
+    project: uuid.UUID,
+    cur: status.Current,
+    *,
+    vector_table: str | None,
+) -> bool:
+    """Meanings on and a photo or an event waiting: the whole work list, or, with ``vector_table``, the
+    newest photos that have a vector there."""
+    if not cur.on or cur.model is None or cur.loaded is None:
         return False
     async with project_tx(session, project):
         analyser_id = await meanings_analyser(
             session, cur.loaded.body, cur.loaded.revision, cur.model
         )
-        return bool(
-            await photos_needing(
-                session, project, kind=LEDGER_KIND, analyser_id=analyser_id, limit=1
+        if vector_table is not None:
+            waiting = await newest_photo_waiting(
+                session,
+                project,
+                vector_table=vector_table,
+                kind=LEDGER_KIND,
+                analyser_id=analyser_id,
+                window=NEWEST_WINDOW,
             )
-            or await event_judge_work.waiting(session, project, after_photo_key=0, limit=1)
+        else:
+            waiting = bool(
+                await photos_needing(
+                    session, project, kind=LEDGER_KIND, analyser_id=analyser_id, limit=1
+                )
+            )
+        return waiting or bool(
+            await event_judge_work.waiting(session, project, after_photo_key=0, limit=1)
         )
 
 
@@ -490,6 +567,7 @@ __all__ = [
     'ScoredMeaning',
     'analyser_version',
     'build_batch',
+    'drain',
     'guard_needs',
     'keep_out_batch',
     'match_batch',
@@ -499,5 +577,6 @@ __all__ = [
     'scored_meanings',
     'start_build',
     'start_run',
+    'wants_incremental_run',
     'wants_run',
 ]
