@@ -223,6 +223,7 @@ class FakeApi:
     def __init__(self, gets: dict[str, Any], posts: dict[str, Any] | None = None) -> None:
         self.gets, self.posts = gets, posts or {}
         self.calls: list[tuple[str, str, Any]] = []
+        self.put_answer: Any = lambda path, body: {}
 
     def get(self, path: str, **params: Any) -> Any:
         self.calls.append(('GET', path, params))
@@ -235,6 +236,10 @@ class FakeApi:
         self.calls.append(('POST', path, body))
         found = self.posts[path]
         return found(body) if callable(found) else found
+
+    def put(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append(('PUT', path, body))
+        return self.put_answer(path, body)
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
         self.calls.append(('PATCH', path, body))
@@ -964,4 +969,386 @@ def test_help_lists_the_search_and_people_rows(capsys: pytest.CaptureFixture[str
         ev.main(['--help'])
     out = capsys.readouterr().out
     for row in ('moments', 'text', 'people', 'exclusion', 'captions', '--prepare', '--truth'):
+        assert row in out
+
+
+# --- step 4: playback, motion, trim, storage ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('cls', 'container', 'profile', 'mode'),
+    [
+        ('h264_1080p', 'mp4', 'chrome', 'direct'),
+        ('h264_1080p', 'mp4', 'firefox', 'direct'),
+        ('hevc_4k_10bit', 'mp4', 'chrome', 'direct'),
+        ('hevc_4k_10bit', 'mp4', 'firefox', 'transcode'),
+        ('hevc_4k_10bit', 'mov', 'safari', 'remux'),
+        ('av1', 'mp4', 'safari', 'transcode'),
+        ('av1', 'mp4', 'firefox', 'direct'),
+        ('prores', 'mov', 'chrome', 'transcode'),
+        ('prores', 'mov', 'safari', 'transcode'),
+    ],
+)
+def test_expected_mode_per_codec_class_and_browser(
+    cls: str, container: str, profile: str, mode: str
+) -> None:
+    prof = next(p for p in ev.PROFILES if p.name == profile)
+    assert ev.expected_mode(cls, container, prof) == mode
+
+
+def test_a_probe_is_supported_when_its_codec_family_is_decoded() -> None:
+    probes: list[dict[str, Any]] = [
+        {'key': 'original', 'video': {'content_type': 'video/mp4; codecs="hvc1.2.4.L153.B0"'}},
+        {'key': 'remux', 'video': {'content_type': 'video/mp4; codecs="hvc1.2.4.L153.B0"'}},
+        {'key': 'transcode', 'video': {'content_type': 'video/mp4; codecs="avc1.640028"'}},
+        {'key': 'extra', 'video': None},
+    ]
+    chrome, firefox = ev.PROFILES[0], ev.PROFILES[1]
+    assert ev.probe_support(chrome, probes) == ['original', 'remux', 'transcode']
+    assert ev.probe_support(firefox, probes) == ['transcode']
+    assert ev.content_type_family('video/mp4; codecs="av01.0.08M.08"') == 'av1'
+    assert ev.content_type_family('video/mp4') is None
+
+
+def _probe(key: str, codec: str) -> dict[str, Any]:
+    return {'key': key, 'video': {'content_type': f'video/mp4; codecs="{codec}"'}}
+
+
+def _playback_ctx(tmp_path: Path, served: Any, cls: str = 'hevc_4k_10bit') -> ev.Ctx:
+    entry = _file('a', codec_class=cls)
+    set_v = ev.load_set_v(_manifest(tmp_path, [entry]))
+    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    probes: list[dict[str, Any]] = [
+        _probe('original', 'hvc1.2.4.L153.B0'),
+        _probe('remux', 'hvc1.2.4.L153.B0'),
+        _probe('transcode', 'avc1.640028'),
+    ]
+    gets['/library/videos/i1'] = _detail('a.mp4', probe_types=probes)
+    gets['/library/videos/i1/playback'] = lambda params: served(params['supported'])
+    return _ctx(FakeApi(gets), set_v, tmp_path)
+
+
+def _decision(supported: list[str]) -> dict[str, Any]:
+    mode = {'original': 'direct', 'remux': 'remux', 'transcode': 'transcode'}[supported[0]]
+    return {'mode': mode, 'state': 'ready', 'url': '/u'}
+
+
+def test_playback_row_passes_when_the_server_follows_the_table(tmp_path: Path) -> None:
+    row = next(
+        r
+        for r in ev.row_playback(_playback_ctx(tmp_path, _decision))
+        if r['bar'] == ev.PLAYBACK_MODE_WRONG.name
+    )
+    assert (row['verdict'], row['n']) == ('pass', 3)
+
+
+def test_playback_row_fails_a_direct_play_the_browser_cannot_decode(tmp_path: Path) -> None:
+    def always_direct(supported: list[str]) -> dict[str, Any]:
+        return {'mode': 'direct', 'state': 'ready', 'url': '/u'}
+
+    row = next(
+        r
+        for r in ev.row_playback(_playback_ctx(tmp_path, always_direct))
+        if r['bar'] == ev.PLAYBACK_MODE_WRONG.name
+    )
+    assert row['verdict'] == 'fail'
+    assert (
+        row['cases'] == ['hevc_4k_10bit/firefox', 'hevc_4k_10bit/safari']
+        or 'hevc_4k_10bit/firefox' in row['cases']
+    )
+
+
+def _sdr_ctx(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tags: dict[str, str], states: list[str]
+) -> ev.Ctx:
+    ctx = _playback_ctx(
+        tmp_path,
+        lambda supported: {
+            'mode': 'transcode',
+            'state': states.pop(0) if len(states) > 1 else states[0],
+            'url': '/index',
+        },
+        cls='prores',
+    )
+    ctx.api.posts['/library/videos/i1/playback'] = {'state': 'preparing'}
+    ctx.fetch = FakeFetch({'/index': '#EXTM3U\nseg_00000.m4s\n#EXT-X-ENDLIST'})
+    ctx.sleep = lambda s: None
+    monkeypatch.setattr(rub, 'run_ffprobe', lambda probe, argv: json.dumps({'streams': [tags]}))
+    return ctx
+
+
+def test_playback_row_a_transcode_with_hdr_tags_is_not_sdr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hdr = {'color_space': 'bt2020nc', 'color_transfer': 'smpte2084', 'color_primaries': 'bt2020'}
+    row = next(
+        r
+        for r in ev.row_playback(_sdr_ctx(tmp_path, monkeypatch, hdr, ['ready']))
+        if r['bar'] == ev.PLAYBACK_NOT_SDR.name
+    )
+    assert (row['verdict'], row['value']) == ('fail', 1)
+    sdr = {'color_space': 'bt709', 'color_transfer': 'bt709', 'color_primaries': 'bt709'}
+    row = next(
+        r
+        for r in ev.row_playback(_sdr_ctx(tmp_path, monkeypatch, sdr, ['ready']))
+        if r['bar'] == ev.PLAYBACK_NOT_SDR.name
+    )
+    assert row['verdict'] == 'pass'
+
+
+def test_playback_row_a_transcode_that_never_gets_ready_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ticks = iter(range(0, 100_000, 400))
+    ctx = _sdr_ctx(tmp_path, monkeypatch, {}, ['preparing'])
+    ctx.clock = lambda: float(next(ticks))
+    row = next(r for r in ev.row_playback(ctx) if r['bar'] == ev.PLAYBACK_NOT_SDR.name)
+    assert (row['verdict'], row['never_ready']) == ('fail', 1)
+
+
+def test_hover_preview_longer_than_six_seconds_or_with_sound_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _playback_ctx(tmp_path, _decision)
+    ctx.api.gets['/library/timeline/photos'] = {
+        'photos': [_tile('i1', preview_url='/pv')],
+        'next_cursor': None,
+    }
+    media = {
+        'format': {'duration': '7.5'},
+        'streams': [{'codec_type': 'video', 'width': 480}, {'codec_type': 'audio'}],
+    }
+    monkeypatch.setattr(rub, 'run_ffprobe', lambda probe, argv: json.dumps(media))
+    rows = {r['bar']: r for r in ev.row_playback(ctx)}
+    assert rows[ev.HOVER_MAX_SECONDS.name]['verdict'] == 'fail'
+    assert rows[ev.HOVER_MAX_PIXELS.name]['verdict'] == 'pass'
+    assert rows[ev.HOVER_AUDIO_STREAMS.name]['verdict'] == 'fail'
+
+
+def test_hover_rows_without_any_prepared_preview_are_not_measured(tmp_path: Path) -> None:
+    rows = {r['bar']: r for r in ev.row_playback(_playback_ctx(tmp_path, _decision))}
+    assert rows[ev.HOVER_MAX_SECONDS.name]['verdict'] == 'not_measured'
+
+
+def _motion_ctx(
+    tmp_path: Path,
+    details: dict[str, dict[str, Any]],
+    tiles: dict[str, dict[str, Any]],
+    mode: str = 'direct',
+) -> ev.Ctx:
+    files = [
+        _file('c', kind='motion_crafted', refusal_code='motion_range') | {'file': 'c.jpg'},
+        _file('g', kind='motion_good') | {'file': 'g.jpg'},
+        _file('k', kind='live_collision') | {'file': 'k.jpg'},
+    ]
+    set_v = ev.load_set_v(_manifest(tmp_path, files))
+    gets = _library(
+        [_tile(i, media_kind='photo', **tiles.get(i, {})) for i in ('i1', 'i2', 'i3')], {}
+    )
+    for i, name in (('i1', 'c.jpg'), ('i2', 'g.jpg'), ('i3', 'k.jpg')):
+        gets[f'/library/photos/{i}'] = {'file_name': name} | details.get(i, {})
+    gets['/library/photos/i2/motion/playback'] = {'mode': mode}
+    return _ctx(FakeApi(gets), set_v, tmp_path)
+
+
+def test_motion_row_passes_the_right_code_a_playing_clip_and_no_pairing(tmp_path: Path) -> None:
+    ctx = _motion_ctx(tmp_path, {'i1': {'motion': {'code': 'motion_range'}}}, {})
+    assert {r['verdict'] for r in ev.row_motion(ctx)} == {'pass'}
+
+
+def test_motion_row_fails_a_wrong_code_a_dead_clip_and_a_wrong_pair(tmp_path: Path) -> None:
+    ctx = _motion_ctx(
+        tmp_path, {'i1': {'motion': {'code': 'other'}}}, {'i3': {'motion_url': '/m'}}, mode='none'
+    )
+    rows = {r['bar']: r for r in ev.row_motion(ctx)}
+    assert {r['verdict'] for r in rows.values()} == {'fail'}
+    assert rows[ev.MOTION_WRONG_PAIRS.name]['value'] == 1
+
+
+def test_trim_helpers() -> None:
+    assert ev.trim_span(10.0) == (1.0, 4.0)
+    assert ev.span_equal({'start_s': 1.0004, 'end_s': 4.0}, 1.0, 4.0)
+    assert not ev.span_equal({'start_s': 1.002, 'end_s': 4.0}, 1.0, 4.0)
+    assert not ev.span_equal(None, 1.0, 4.0)
+    assert ev.frames_off(3.034, 3.0, 30.0) == pytest.approx(1.02)
+
+
+def _trim_ctx(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    served_trim: dict[str, Any] | None,
+    copy_s: float,
+    rescan_trim: dict[str, Any] | None,
+) -> ev.Ctx:
+    (tmp_path / 'a.mp4').write_bytes(b'original bytes')
+    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a', duration_s=10.0)]))
+    gets = _library([_tile('i1')], {'i1': 'a.mp4'})
+    gets['/library/videos/i1'] = [_detail('a.mp4'), _detail('a.mp4', trim=rescan_trim)]
+    gets['/library/videos/i1/clip'] = {'state': 'done', 'file_url': '/f'}
+    gets['/jobs/j1'] = {'status': 'completed'}
+    api = FakeApi(gets, {'/library/videos/i1/clip': {'id': 'j1'}})
+    api.put_answer = lambda path, body: {'trim': served_trim}
+    ctx = _ctx(api, set_v, tmp_path, rescan=lambda: None)
+    monkeypatch.setattr(
+        rub,
+        'run_ffprobe',
+        lambda probe, argv: json.dumps({'format': {'duration': str(copy_s)}, 'streams': []}),
+    )
+    return ctx
+
+
+def test_trim_row_passes_exact_trim_copy_within_a_frame_and_survival(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trim = {'start_s': 1.0, 'end_s': 4.0, 'revision': 1}
+    rows = ev.row_trim(_trim_ctx(tmp_path, monkeypatch, trim, 3.02, trim))
+    assert {r['verdict'] for r in rows} == {'pass'}
+
+
+def test_trim_row_fails_each_broken_fact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    trim = {'start_s': 1.0, 'end_s': 4.0, 'revision': 1}
+    rows = {
+        r['bar']: r
+        for r in ev.row_trim(
+            _trim_ctx(tmp_path, monkeypatch, {'start_s': 1.5, 'end_s': 4.0}, 3.2, None)
+        )
+    }
+    assert rows[ev.TRIM_SPAN_WRONG.name]['verdict'] == 'fail'
+    assert rows[ev.TRIM_COPY_FRAMES_OFF.name]['verdict'] == 'fail'  # 0.2 s at 30 fps is 6 frames
+    assert rows[ev.TRIM_LOST_AFTER_RESCAN.name]['verdict'] == 'fail'
+    assert trim  # silence the unused name
+
+
+def test_trim_row_a_changed_original_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    trim = {'start_s': 1.0, 'end_s': 4.0, 'revision': 1}
+    ctx = _trim_ctx(tmp_path, monkeypatch, trim, 3.0, trim)
+    original = ctx.api.put_answer
+
+    def touch(path: str, body: dict[str, Any]) -> Any:
+        (tmp_path / 'a.mp4').write_bytes(b'rewritten')
+        return original(path, body)
+
+    ctx.api.put_answer = touch
+    row = next(r for r in ev.row_trim(ctx) if r['bar'] == ev.TRIM_ORIGINAL_CHANGED.name)
+    assert (row['verdict'], row['value']) == ('fail', 1)
+
+
+def test_relative_error_and_walk_bytes(tmp_path: Path) -> None:
+    assert ev.relative_error(101, 100) == pytest.approx(0.01)
+    assert ev.relative_error(0, 0) == 0.0
+    assert ev.relative_error(5, 0) == 1.0
+    (tmp_path / 'thumbs' / 'a').mkdir(parents=True)
+    (tmp_path / 'thumbs' / 'a' / 'x').write_bytes(b'12345')
+    (tmp_path / 'thumbs' / 'y').write_bytes(b'123')
+    (tmp_path / 'thumbs' / 'link').symlink_to(tmp_path / 'thumbs' / 'y')
+    assert ev.walk_bytes(tmp_path, ['thumbs']) == 8
+
+
+def _storage_ctx(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    served_bytes: int,
+    bucket: dict[str, Any] | None = None,
+) -> ev.Ctx:
+    (tmp_path / 'derived').mkdir(exist_ok=True)
+    (tmp_path / 'derived' / 'f').write_bytes(b'x' * 1000)
+    roots = [
+        {'root': 'store', 'kind': 'local', 'path': str(tmp_path), 'free_bytes': 500, 'known': True}
+    ]
+    roots += [bucket] if bucket else []
+    use = {'bars': [{'kind': 'storyboards', 'bytes': served_bytes}], 'roots': roots}
+    set_v = ev.load_set_v(_manifest(tmp_path, [_file('a', duration_s=3600.0)]))
+    ctx = _ctx(
+        FakeApi({'/library/storage': use}),
+        set_v,
+        tmp_path,
+        measurements={'kind_dirs': {'storyboards': ['derived']}},
+    )
+    ctx.store_root = tmp_path
+    monkeypatch.setattr(ev.shutil, 'disk_usage', lambda path: type('U', (), {'free': 500})())
+    return ctx
+
+
+def test_storage_row_passes_within_one_percent_and_fails_beyond(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {r['bar']: r for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1009))}
+    assert rows[ev.STORAGE_BAR_VS_WALK.name]['verdict'] == 'pass'
+    assert rows[ev.STORAGE_FREE_VS_DF.name]['verdict'] == 'pass'
+    rows = {r['bar']: r for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1020))}
+    assert rows[ev.STORAGE_BAR_VS_WALK.name]['verdict'] == 'fail'
+
+
+def test_storage_row_a_bucket_root_must_say_not_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claims = {'root': 's3', 'kind': 'bucket', 'path': None, 'free_bytes': 12345, 'known': True}
+    rows = {
+        r['bar']: r
+        for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1000, bucket=claims))
+    }
+    assert rows[ev.STORAGE_BUCKET_NOT_UNKNOWN.name]['verdict'] == 'fail'
+    honest = claims | {'free_bytes': None, 'known': False}
+    rows = {
+        r['bar']: r
+        for r in ev.row_storage(_storage_ctx(tmp_path, monkeypatch, 1000, bucket=honest))
+    }
+    assert rows[ev.STORAGE_BUCKET_NOT_UNKNOWN.name]['verdict'] == 'pass'
+
+
+def test_storage_row_reports_derived_bytes_per_video_hour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _storage_ctx(tmp_path, monkeypatch, 1000)
+    info = next(r for r in ev.row_storage(ctx) if r['bar'] == 'derived_bytes_per_video_hour')
+    assert info['value'] == 1000.0  # 1,000 derived bytes over one video hour
+
+
+def test_colour_and_media_parsers_and_ffprobe_path() -> None:
+    assert rub.parse_colour(json.dumps({'streams': [{'color_space': 'bt709'}]})) == (
+        'bt709',
+        None,
+        None,
+    )
+    assert rub.is_bt709(('bt709', 'bt709', 'bt709'))
+    assert not rub.is_bt709(('bt709', None, 'bt709'))  # an absent tag is not SDR proof
+    media = {
+        'format': {'duration': '5.5'},
+        'streams': [{'codec_type': 'video', 'width': 320}, {'codec_type': 'audio'}],
+    }
+    assert rub.parse_media(json.dumps(media)) == {
+        'duration_s': 5.5,
+        'width_px': 320,
+        'audio_streams': 1,
+    }
+    assert rub.ffprobe_of('/opt/ffmpeg/ffmpeg') == '/opt/ffmpeg/ffprobe'
+    assert rub.ffprobe_of('ffmpeg') == 'ffprobe'
+
+
+@pytest.mark.skipif(shutil.which('ffprobe') is None, reason='needs the ffprobe CLI on the PATH')
+def test_ffprobe_reads_a_tiny_synthetic_clip(tmp_path: Path) -> None:
+    clip = tmp_path / 'c.mp4'
+    rub.run_ffmpeg(
+        'ffmpeg',
+        [
+            '-f',
+            'lavfi',
+            '-i',
+            'testsrc=size=64x64:rate=5:duration=2',
+            '-pix_fmt',
+            'yuv420p',
+            str(clip),
+        ],
+    )
+    facts = rub.parse_media(rub.run_ffprobe('ffprobe', rub.media_argv(clip)))
+    assert facts['width_px'] == 64
+    assert facts['duration_s'] == pytest.approx(2.0, abs=0.3)
+    assert facts['audio_streams'] == 0
+
+
+def test_help_lists_the_last_four_rows_of_this_step(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        ev.main(['--help'])
+    out = capsys.readouterr().out
+    for row in ('playback', 'motion', 'trim', 'storage', '--store-root'):
         assert row in out

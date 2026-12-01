@@ -35,10 +35,12 @@ measured; 8 a precondition is missing (``_eval_api.EXIT_PRECONDITION``).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
 import re
+import shutil
 import statistics
 import sys
 import time
@@ -408,6 +410,13 @@ ROUTE_EXCLUSIONS = '/library/exclusions'
 ROUTE_EXCLUSION = '/library/exclusions/{}'
 ROUTE_MEMORIES = '/library/memories'
 ROUTE_MEMORY_TIMELINE = '/library/memories/{}/timeline'
+ROUTE_PLAYBACK = '/library/videos/{}/playback'
+ROUTE_HLS = '/library/videos/{}/hls/{}'
+ROUTE_MOTION_PLAYBACK = '/library/photos/{}/motion/playback'
+ROUTE_TRIM = '/library/videos/{}/trim'
+ROUTE_CLIP = '/library/videos/{}/clip'
+ROUTE_STORAGE = '/library/storage'
+DERIVED_KINDS = ('thumbnails', 'storyboards', 'prepared', 'renders', 'exports')  # INTERFACE D13
 NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoDetail', 'file_name'),
     ('VideoDetail', 'duration_s'),
@@ -429,6 +438,21 @@ NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('VideoPerson', 'spans'),
     ('VideoPersonSpan', 'start_s'),
     ('VideoPersonSpan', 'end_s'),
+    ('PhotoTile', 'preview_url'),
+    ('VideoTrimEdit', 'start_s'),
+    ('VideoTrimEdit', 'end_s'),
+    ('VideoTrimEdit', 'expected_revision'),
+    ('VideoClipRequest', 'source'),
+    ('VideoClipState', 'file_url'),
+    ('StorageUse', 'bars'),
+    ('StorageUse', 'roots'),
+    ('StorageBar', 'kind'),
+    ('StorageBar', 'bytes'),
+    ('StorageRoot', 'root'),
+    ('StorageRoot', 'kind'),
+    ('StorageRoot', 'path'),
+    ('StorageRoot', 'free_bytes'),
+    ('StorageRoot', 'known'),
 )
 ROUTES_TO_CONFIRM: tuple[str, ...] = (
     ROUTE_BUCKETS,
@@ -438,6 +462,12 @@ ROUTES_TO_CONFIRM: tuple[str, ...] = (
     ROUTE_ANALYSE,
     ROUTE_VIDEO_PEOPLE,
     ROUTE_CAPTION,
+    ROUTE_PLAYBACK,
+    ROUTE_HLS,
+    ROUTE_MOTION_PLAYBACK,
+    ROUTE_TRIM,
+    ROUTE_CLIP,
+    ROUTE_STORAGE,
 )
 # The engine's video series (OpenMetrics counters, ``x`` is read as ``x_total``): written with the video analysis plan;
 # the contract file ``frame_engine_video_v1.json`` lists the final names, ``--check-names`` is not able to read
@@ -454,7 +484,7 @@ ENGINE_SERIES = {
 
 def _template(route: str) -> str:
     """A route with ``{}`` holes as the contract writes it (``{image_id}``, then ``{caption_id}``)."""
-    names = iter(('{image_id}', '{caption_id}'))
+    names = iter(('{image_id}', '{name}' if '/hls/' in route else '{caption_id}'))
     return (
         ''.join(part + next(names, '') for part in route.split('{}')[:-1])
         + route.rsplit('{}', maxsplit=1)[-1]
@@ -491,6 +521,8 @@ class VideoFile:
     duration_s: float
     refusal_code: str | None = None  # crafted_bad: the code the file is refused with
     live_clip: str | None = None  # live_still: the file name of its clip
+    container: str = 'mp4'
+    fps: float = 30.0
     caption_truth: tuple[tuple[str, str], ...] = ()  # (source, SubRip file) of each caption source
 
     @property
@@ -529,6 +561,8 @@ def load_set_v(path: Path) -> SetV:
                 duration_s=float(entry['duration_s']),
                 refusal_code=entry.get('refusal_code'),
                 live_clip=entry.get('live_clip'),
+                container=entry.get('container', 'mp4'),
+                fps=float(entry.get('fps', 30.0)),
                 caption_truth=tuple((c[0], c[1]) for c in entry.get('caption_truth', [])),
             )
         )
@@ -597,6 +631,8 @@ class Ctx:
     load_average: Callable[[], float] = lambda: os.getloadavg()[0]
     frame_checks: Callable[[Path, Path, float], tuple[float | None, float | None]] | None = None
     storyboard_cues: Callable[[str], list[Cue]] | None = None
+    sleep: Callable[[float], None] = time.sleep
+    store_root: Path | None = None
     truth: Path | None = None
     ref_api: Any = None
     reference_map: Path | None = None
@@ -1416,6 +1452,354 @@ def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
     ]
 
 
+# --- step 4: playback, motion, trim, storage ----------------------------------------------------------
+
+PLAYBACK_POLL_S = 2.0
+PLAYBACK_TIMEOUT_S = 900.0
+PREVIEW_SAMPLE = 10  # hover previews fetched and probed
+BROWSER_CONTAINERS = frozenset({'mp4', 'm4v', 'webm'})  # containers a browser opens without a remux
+SDR_CLASSES = ('prores', 'hevc_hdr10', 'hevc_hlg')  # codec classes a transcode must bring to SDR
+TRIM_FROM, TRIM_TO = 0.1, 0.4  # the trim of the row: 10 % to 40 % of the clip
+TRIM_FILES = 3
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A browser as the player reports it: the codec families it decodes natively."""
+
+    name: str
+    decodes: frozenset[str]
+
+
+# Registered from the MDN web video codec guide (read 1 December 2026): H.264 and VP9 in all three; AV1 in
+# Chrome and Firefox, in Safari only on hardware that decodes it (left out: the profile is the common case);
+# HEVC in Chrome with a hardware decoder, in Safari, and in Firefox only on recent builds (left out: the
+# profile is the one that sends a HEVC file to a transcode).
+PROFILES = (
+    Profile('chrome', frozenset({'h264', 'hevc', 'vp9', 'av1'})),
+    Profile('firefox', frozenset({'h264', 'vp9', 'av1'})),
+    Profile('safari', frozenset({'h264', 'hevc', 'vp9'})),
+)
+_FAMILY_OF_PREFIX = {
+    'avc1': 'h264',
+    'avc3': 'h264',
+    'hvc1': 'hevc',
+    'hev1': 'hevc',
+    'av01': 'av1',
+    'vp09': 'vp9',
+}
+
+
+def codec_family(codec_class: str) -> str:
+    """The codec family of a set V codec class (``h264_1080p`` is h264, ``hevc_hlg`` is hevc, ...)."""
+    return codec_class.split('_', maxsplit=1)[0]
+
+
+def content_type_family(content_type: str) -> str | None:
+    """The codec family a probe's ``video/mp4; codecs="hvc1...."`` names (``None`` when it names none)."""
+    match = re.search(r'codecs="([^",.]+)', content_type)
+    return _FAMILY_OF_PREFIX.get(match.group(1)) if match else None
+
+
+def probe_support(profile: Profile, probe_types: list[dict[str, Any]]) -> list[str]:
+    """The probe keys this browser says yes to: the codec of the probe's video string is one it decodes.
+
+    The transcode probe is H.264 HLS: every profile plays it. A probe with no video string is left out
+    (the player then relies on ``canPlayType`` alone, which a fixed profile cannot answer)."""
+    keys = []
+    for probe in probe_types:
+        video = probe.get('video')
+        family = content_type_family(video['content_type']) if video else None
+        if family in profile.decodes:
+            keys.append(probe['key'])
+    return keys
+
+
+def expected_mode(codec_class: str, container: str, profile: Profile) -> str:
+    """What the decision table gives (Jellyfin's modes: direct play, direct stream, transcode): the file
+    as it is when the browser decodes the codec and opens the container, a remux when only the container is
+    the problem, a transcode when the codec is not decoded. ProRes is decoded by no browser."""
+    if codec_family(codec_class) not in profile.decodes:
+        return 'transcode'
+    return 'direct' if container in BROWSER_CONTAINERS else 'remux'
+
+
+def _playback_query(supported: list[str]) -> dict[str, Any]:
+    return {'supported': supported, 'failed': []}
+
+
+def wait_playback_ready(ctx: Ctx, image_id: str, supported: list[str]) -> dict[str, Any]:
+    """Poll the playback plan until its state is ``ready`` or ``failed`` (bounded; ``PLAYBACK_TIMEOUT_S``)."""
+    deadline = ctx.clock() + PLAYBACK_TIMEOUT_S
+    plan: dict[str, Any] = ctx.api.get(
+        ROUTE_PLAYBACK.format(image_id), **_playback_query(supported)
+    )
+    while plan['state'] not in ('ready', 'failed') and ctx.clock() < deadline:
+        ctx.sleep(PLAYBACK_POLL_S)
+        plan = ctx.api.get(ROUTE_PLAYBACK.format(image_id), **_playback_query(supported))
+    return plan
+
+
+def _sdr_fetch(ctx: Ctx, f: VideoFile, item: Item, supported: list[str]) -> bool | None:
+    """Prepare a transcode, fetch its init segment and first segment, and read the colour tags (``None`` if
+    the transcode never became ready)."""
+    ctx.api.post(ROUTE_PLAYBACK.format(item.image_id), {'mode': 'transcode'})
+    plan = wait_playback_ready(ctx, item.image_id, supported)
+    if plan['state'] != 'ready':
+        return None
+    playlist = ctx.fetch.get_text(plan['url'])
+    first = next(line for line in playlist.splitlines() if line and not line.startswith('#'))
+    folder = ctx.work / 'sdr' / f.id
+    init = ctx.fetch.get_file(ROUTE_HLS.format(item.image_id, 'init.mp4'), folder / 'init.mp4')
+    seg = ctx.fetch.get_file(ROUTE_HLS.format(item.image_id, first), folder / first)
+    whole = folder / 'first.mp4'
+    whole.write_bytes(init.read_bytes() + seg.read_bytes())
+    probe = rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.colour_argv(whole))
+    return rub.is_bt709(rub.parse_colour(probe))
+
+
+def row_playback(ctx: Ctx) -> list[dict[str, Any]]:
+    """The served mode of each codec class in each browser profile equals the decision table; a ProRes
+    and an HDR file play after a transcode with SDR tags; a hover preview is at most 6 s, silent, 480 px."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    first_of_class: dict[str, VideoFile] = {}
+    for f in set_v.of_kind('clip'):
+        if f.name in items:
+            first_of_class.setdefault(f.codec_class, f)
+    wrong: list[str] = []
+    checks = 0
+    for cls, f in sorted(first_of_class.items()):
+        item = items[f.name]
+        for profile in PROFILES:
+            supported = probe_support(profile, item.detail.get('probe_types', []))
+            plan = ctx.api.get(ROUTE_PLAYBACK.format(item.image_id), **_playback_query(supported))
+            checks += 1
+            if plan['mode'] != expected_mode(cls, f.container, profile):
+                wrong.append(f'{cls}/{profile.name}')
+    sdr = [(f, items[f.name]) for cls, f in first_of_class.items() if cls in SDR_CLASSES]
+    not_sdr = []
+    unready = 0
+    for f, item in sdr:
+        supported = probe_support(PROFILES[1], item.detail.get('probe_types', []))
+        verdict = _sdr_fetch(ctx, f, item, supported)
+        if verdict is None:
+            unready += 1
+        elif not verdict:
+            not_sdr.append(f.name)
+    rows = [
+        judge_threshold(PLAYBACK_MODE_WRONG, len(wrong), checks, cases=wrong[:10]),
+        judge_threshold(
+            PLAYBACK_NOT_SDR, len(not_sdr) + unready if sdr else None, len(sdr), not_sdr=not_sdr, never_ready=unready
+        ),
+    ]  # fmt: skip
+    return [*rows, *_preview_rows(ctx, items)]
+
+
+def _preview_rows(ctx: Ctx, items: dict[str, Item]) -> list[dict[str, Any]]:
+    facts: list[dict[str, float | int | None]] = []
+    for item in items.values():
+        url = item.tile.get('preview_url')
+        if url and len(facts) < PREVIEW_SAMPLE:
+            path = ctx.fetch.get_file(url, ctx.work / 'previews' / f'{item.image_id}.mp4')
+            facts.append(
+                rub.parse_media(rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.media_argv(path)))
+            )
+    if not facts:
+        note = 'no video has a prepared hover preview yet'
+        return [
+            judge_threshold(th, None, note=note)
+            for th in (HOVER_MAX_SECONDS, HOVER_MAX_PIXELS, HOVER_AUDIO_STREAMS)
+        ]
+    longest = max((x['duration_s'] or 0.0) for x in facts)
+    widest = max((x['width_px'] or 0) for x in facts)
+    with_sound = sum(1 for x in facts if x['audio_streams'])
+    return [
+        judge_threshold(HOVER_MAX_SECONDS, longest, len(facts)),
+        judge_threshold(HOVER_MAX_PIXELS, float(widest), len(facts)),
+        judge_threshold(HOVER_AUDIO_STREAMS, with_sound, len(facts)),
+    ]  # fmt: skip
+
+
+# --- row: motion ------------------------------------------------------------------------------------
+
+
+def row_motion(ctx: Ctx) -> list[dict[str, Any]]:
+    """Crafted range files refused with their code, good motion photos playing, no pairing of stem collisions."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    crafted = set_v.of_kind('motion_crafted')
+    refused_wrong = [
+        f.name
+        for f in crafted
+        if f.name not in items
+        or items[f.name].detail.get('motion', {}).get('code') != f.refusal_code
+    ]
+    good = set_v.of_kind('motion_good')
+    not_playing = [
+        f.name
+        for f in good
+        if f.name not in items
+        or ctx.api.get(
+            ROUTE_MOTION_PLAYBACK.format(items[f.name].image_id), **_playback_query(['original'])
+        )['mode']
+        == 'none'
+    ]
+    collisions = set_v.of_kind('live_collision')
+    wrong_pairs = [
+        f.name for f in collisions if f.name in items and items[f.name].tile.get('motion_url')
+    ]
+    return [
+        judge_threshold(MOTION_REFUSAL_WRONG, len(refused_wrong), len(crafted), files=refused_wrong[:10]),
+        judge_threshold(MOTION_GOOD_NOT_PLAYING, len(not_playing), len(good), files=not_playing[:10]),
+        judge_threshold(MOTION_WRONG_PAIRS, len(wrong_pairs), len(collisions), files=wrong_pairs[:10]),
+    ]  # fmt: skip
+
+
+# --- row: trim --------------------------------------------------------------------------------------
+
+
+def sha256_of(path: Path) -> str:
+    """SHA-256 of a file (hashlib ``file_digest``)."""
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def trim_span(duration_s: float) -> tuple[float, float]:
+    """The span the row trims to: 10 % to 40 % of the clip, to the millisecond."""
+    return (round(duration_s * TRIM_FROM, 3), round(duration_s * TRIM_TO, 3))
+
+
+def span_equal(served: dict[str, Any] | None, start_s: float, end_s: float) -> bool:
+    """A served trim equals the requested one (times within a millisecond)."""
+    return bool(
+        served
+        and abs(served['start_s'] - start_s) <= CAPTION_TIME_TOLERANCE_S
+        and abs(served['end_s'] - end_s) <= CAPTION_TIME_TOLERANCE_S
+    )
+
+
+def frames_off(duration_s: float, expected_s: float, fps: float) -> float:
+    """How many frames a copy's length differs from the trim's."""
+    return abs(duration_s - expected_s) * fps
+
+
+def row_trim(ctx: Ctx) -> list[dict[str, Any]]:
+    """Trim three clips, save a copy of each, hash the originals before and after, re-scan, read the trims."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    chosen = [f for f in set_v.of_kind('clip') if f.name in items][:TRIM_FILES]
+    before = {f.name: sha256_of(set_v.root / f.file) for f in chosen}
+    wrong: list[str] = []
+    off: list[float] = []
+    for f in chosen:
+        item = items[f.name]
+        start, end = trim_span(f.duration_s)
+        revision = item.detail.get('trim', {}).get('revision', 0) if item.detail.get('trim') else 0
+        edited = ctx.api.put(
+            ROUTE_TRIM.format(item.image_id),
+            {'start_s': start, 'end_s': end, 'expected_revision': revision},
+        )
+        if not span_equal(edited.get('trim'), start, end):
+            wrong.append(f.name)
+        off.append(_copy_error_frames(ctx, f, item, end - start))
+    changed = [f.name for f in chosen if sha256_of(set_v.root / f.file) != before[f.name]]
+    lost = _trims_lost_by_rescan(ctx, chosen, items)
+    return [
+        judge_threshold(TRIM_SPAN_WRONG, len(wrong), len(chosen), files=wrong),
+        judge_threshold(TRIM_COPY_FRAMES_OFF, max(off) if off else None, len(off)),
+        judge_threshold(TRIM_ORIGINAL_CHANGED, len(changed), len(chosen), files=changed),
+        lost,
+    ]  # fmt: skip
+
+
+def _copy_error_frames(ctx: Ctx, f: VideoFile, item: Item, trim_s: float) -> float:
+    ref = post_when_free(
+        ctx.api, ROUTE_CLIP.format(item.image_id), {'source': 'trim'}, JOB_TIMEOUT_S
+    )
+    if wait_job(ctx.api, ref['id'], JOB_TIMEOUT_S) != 'completed':
+        refuse(f'the clip job of {f.name} did not complete: no saved copy to measure')
+    clip = ctx.api.get(ROUTE_CLIP.format(item.image_id))
+    path = ctx.fetch.get_file(clip['file_url'], ctx.work / 'clips' / f'{f.id}.mp4')
+    facts = rub.parse_media(rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.media_argv(path)))
+    return frames_off(float(facts['duration_s'] or 0.0), trim_s, f.fps)
+
+
+def _trims_lost_by_rescan(
+    ctx: Ctx, chosen: list[VideoFile], items: dict[str, Item]
+) -> dict[str, Any]:
+    if ctx.rescan is None:
+        return judge_threshold(
+            TRIM_LOST_AFTER_RESCAN, None, note='no --set-root: the re-scan was not run'
+        )
+    ctx.rescan()
+    lost = []
+    for f in chosen:
+        start, end = trim_span(f.duration_s)
+        if not span_equal(
+            ctx.api.get(ROUTE_VIDEO.format(items[f.name].image_id)).get('trim'), start, end
+        ):
+            lost.append(f.name)
+    return judge_threshold(TRIM_LOST_AFTER_RESCAN, len(lost), len(chosen), files=lost)
+
+
+# --- row: storage -----------------------------------------------------------------------------------
+
+
+def relative_error(served: float, walked: float) -> float:
+    """``|served - walked| / walked`` (0 when both are 0, 1 when only the walk is empty)."""
+    if walked == 0:
+        return 0.0 if served == 0 else 1.0
+    return abs(served - walked) / walked
+
+
+def walk_bytes(root: Path, dirs: list[str]) -> int:
+    """Bytes of the regular files under ``root/<dir>`` for each ``dir`` (symbolic links are not followed)."""
+    total = 0
+    for d in dirs:
+        for folder, _, names in os.walk(root / d):
+            total += sum(
+                (Path(folder) / n).lstat().st_size
+                for n in names
+                if not (Path(folder) / n).is_symlink()
+            )
+    return total
+
+
+def row_storage(ctx: Ctx) -> list[dict[str, Any]]:
+    """Each served bar against a walk of the store by kind (``--store-root`` and ``--kind-dirs``), free
+    space against ``df``, and a bucket root saying its size is not known. Also reports derived bytes per
+    video hour and the database bytes per video hour the coordinator measured (``--measurements``)."""
+    use = ctx.api.get(ROUTE_STORAGE)
+    kind_dirs: dict[str, list[str]] = ctx.measurements.get('kind_dirs', {})
+    errors = {
+        b['kind']: relative_error(b['bytes'], walk_bytes(ctx.store_root, kind_dirs[b['kind']]))
+        for b in use['bars']
+        if ctx.store_root and b['kind'] in kind_dirs
+    }
+    local = [r for r in use['roots'] if r.get('kind') != 'bucket' and r.get('path')]
+    free_errors = {
+        r['path']: relative_error(r['free_bytes'], shutil.disk_usage(r['path']).free) for r in local
+    }
+    buckets = [r for r in use['roots'] if r.get('kind') == 'bucket']
+    claimed = [r['root'] for r in buckets if r.get('known') or r.get('free_bytes') is not None]
+    hours = (
+        sum(f.duration_s for f in ctx.need_set_v().of_kind('clip')) / 3600.0 if ctx.set_v else 0.0
+    )
+    derived = sum(b['bytes'] for b in use['bars'] if b['kind'] in DERIVED_KINDS)
+    return [
+        judge_threshold(STORAGE_BAR_VS_WALK, max(errors.values()) if errors else None, len(errors), errors=errors),
+        judge_threshold(STORAGE_FREE_VS_DF, max(free_errors.values()) if free_errors else None, len(free_errors)),
+        judge_threshold(STORAGE_BUCKET_NOT_UNKNOWN, len(claimed), len(buckets), roots=claimed),
+        {
+            'bar': 'derived_bytes_per_video_hour',
+            'verdict': 'info',
+            'value': derived / hours if hours else None,
+            'db_bytes_per_video_hour': ctx.measurements.get('db', {}),
+        },
+    ]  # fmt: skip
+
+
 # --- the command line -------------------------------------------------------------------------------
 
 ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
@@ -1428,6 +1812,10 @@ ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
     'people': row_people,
     'exclusion': row_exclusion,
     'captions': row_captions,
+    'playback': row_playback,
+    'motion': row_motion,
+    'trim': row_trim,
+    'storage': row_storage,
 }
 PREPARE_ROWS = {'moments'}  # rows with a --prepare step
 ROW_HELP = {
@@ -1440,6 +1828,10 @@ ROW_HELP = {
     'people': 'track purity, judged appearances found, tracks joining the stills person, face counts',
     'exclusion': 'a person excluded at hide then block: no video in views or created outputs',
     'captions': 'embedded and sidecar captions served as WebVTT equal to the source; caption words searchable',
+    'playback': 'served mode per codec class and browser profile, SDR tags after a transcode, hover preview limits',
+    'motion': 'crafted range files refused with their code, good motion photos play, no wrong Live pairs',
+    'trim': 'the served trim, a saved copy within one frame, the original unchanged, the trim kept by a re-scan',
+    'storage': 'served bars against a walk of the store, free space against df, bucket roots not known',
 }
 
 
@@ -1463,6 +1855,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--measurements', type=Path, help='the decode and photo-rate measurements (L-VD1b, MS14)'
     )
     ap.add_argument('--engine-metrics', help="the frame engine's metrics URL")
+    ap.add_argument('--store-root', type=Path, help='the store folder the storage row walks')
     ap.add_argument('--truth', type=Path, help='the judged truth folder of set V (DV14)')
     ap.add_argument(
         '--prepare',
@@ -1507,6 +1900,7 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         engine_metrics_url=args.engine_metrics,
         rescan=(lambda: _rescan(api, args.set_root)) if args.set_root else None,
         truth=args.truth,
+        store_root=args.store_root,
         ref_api=HttpApi(args.api, args.reference_project) if args.reference_project else None,
         reference_map=reference_path_of(args.work, args.reference_project)
         if args.reference_project
@@ -1541,7 +1935,8 @@ def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> i
     }
     (ctx.work / f'video_eval_{args.row}.json').write_text(json.dumps(report, indent=2, default=str))
     for r in rows:
-        print(f'{r["bar"]}: {r["verdict"]} (value {r["value"]}, bar {r["op"]} {r["threshold"]})')
+        bar = f', bar {r["op"]} {r["threshold"]}' if 'op' in r else ''
+        print(f'{r["bar"]}: {r["verdict"]} (value {r["value"]}{bar})')
     return row_exit_code(rows)
 
 
