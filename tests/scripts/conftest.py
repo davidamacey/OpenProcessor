@@ -38,3 +38,9 @@ def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]
 def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
     _fake, work = stack
     return LateStack(work), work
+
+
+@pytest.fixture(autouse=True)
+def _person_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts under test send the person's key (`OP_API_KEY`); their fake APIs ignore it."""
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)

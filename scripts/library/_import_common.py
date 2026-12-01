@@ -23,12 +23,28 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
-from scripts.bench._eval_api import Api
+from scripts.bench._eval_api import Api, HttpApi
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    import argparse
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
+
+
+def http_api_factory(
+    args: argparse.Namespace, transport: httpx.BaseTransport | None = None
+) -> Callable[[str, str, float], HttpApi]:
+    """The default `(base, project, timeout)` factory of an import script: an `HttpApi` that sends the
+    person's API key (`--api-key` or `OP_API_KEY`); the key is read when the API is made, so a dry run needs none."""
+
+    def make(base: str, project: str, timeout: float) -> HttpApi:
+        headers = api_auth.headers_for(base, args)
+        return HttpApi(base, project, timeout, transport=transport, headers=headers)
+
+    return make
+
 
 BATCH_MAX = 500
 """The most items one batch route call takes (``MAX_IMPORT_ITEMS`` of the wire)."""

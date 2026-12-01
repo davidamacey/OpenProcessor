@@ -44,7 +44,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import contextlib
 
-from scripts.bench._eval_api import HttpApi
+from scripts.lib import api_auth
 from scripts.library import _import_common as common, _takeout_pairing as pairing
 from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
@@ -393,6 +393,7 @@ def _parser() -> argparse.ArgumentParser:
         help='the most --zips may unpack to',
     )
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
+    api_auth.add_api_key_argument(parser)
     parser.add_argument(
         '--year-pattern', default=DEFAULT_YEAR_PATTERN, help='folders that are years, not albums'
     )
@@ -433,7 +434,7 @@ def run(
         )
     api: common.ImportApi | None = None
     if not args.dry_run:
-        make = api_factory or HttpApi
+        make = api_factory or common.http_api_factory(args)
         api = make(args.api_base, args.project, args.timeout)
     try:
         photos, albums = collect(api, root, year, report)

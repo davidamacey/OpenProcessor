@@ -52,7 +52,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import httpx
 
-from scripts.bench._eval_api import HttpApi
+from scripts.lib import api_auth
 from scripts.library import _import_common as common
 from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from src.domain.import_fields import ZONE_MAX_MINUTES, ZONE_MIN_MINUTES, ZONE_STEP_MINUTES
@@ -502,6 +502,7 @@ def _parser() -> argparse.ArgumentParser:
         help='an external library as the API sees it',
     )
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--report', type=Path, help='write the report as JSON here')
     parser.add_argument('--timeout', type=float, default=120.0, help='seconds for one call')
     parser.add_argument('--pause', type=float, default=0.2, help='seconds between pages')
@@ -550,7 +551,9 @@ def run(
         api: common.ImportApi | None = (
             None
             if args.dry_run
-            else (api_factory or HttpApi)(args.api_base, args.project, args.timeout)
+            else (api_factory or common.http_api_factory(args))(
+                args.api_base, args.project, args.timeout
+            )
         )
         if api is not None:
             common.upload_limits(
