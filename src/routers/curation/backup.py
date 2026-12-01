@@ -2,24 +2,38 @@
 one set of backup targets, registered on the projects ``global_router`` under ``/curation``.
 
 ``GET /backup`` serves every target with its state, the kept database and the maintenance state;
-``PATCH /backup/targets/{target_id}`` changes a target's schedule, retention and includes. A target is made, and
-its credentials set, only by the server's command line. Thin adapters over :mod:`src.services.backup.targets`.
+``PATCH /backup/targets/{target_id}`` changes a target's schedule, retention and includes;
+``GET /backup/targets/{target_id}/runs`` and ``.../restore_points`` page a target's history by cursor;
+``POST /backup/targets/{target_id}/run`` backs up now and answers the job. A target is made, and its credentials
+set, only by the server's command line. Thin adapters over :mod:`src.services.backup.targets`.
 """
 
 from __future__ import annotations
 
+from typing import Annotated
+
+from fastapi import Query
+
 from src.core.db_session import DbSessionDep
+from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation.projects import global_router
 from src.schemas.curation.backup import (
     BackupOverview,
+    BackupRuns,
     BackupTarget,
     BackupTargetPatch,
     MaintenanceState,
+    RestorePoints,
 )
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
 from src.services.backup import targets
+from src.services.curation.list_cursor import CursorError
 
 
 TAG = 'Backup'
+CursorParam = Annotated[str | None, Query(description='The `next_cursor` of the previous page.')]
+LimitParam = Annotated[int, Query(ge=1, le=MAX_PAGE)]
 
 
 def current_maintenance() -> MaintenanceState:
@@ -43,3 +57,43 @@ async def patch_backup_target(
     422 for a time zone this build does not know or a source that does not exist; 409 for originals on a
     bucket store."""
     return await targets.patch_target(session, target_id, body)
+
+
+@global_router.get('/backup/targets/{target_id}/runs', response_model=BackupRuns, tags=[TAG])
+async def list_backup_runs(
+    session: DbSessionDep,
+    target_id: str,
+    cursor: CursorParam = None,
+    limit: LimitParam = DEFAULT_PAGE,
+) -> BackupRuns:
+    """What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served
+    sentence and colour. Paged by `cursor`; 404 for an unknown target."""
+    try:
+        return await targets.list_runs(session, target_id, cursor, limit)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+
+
+@global_router.get(
+    '/backup/targets/{target_id}/restore_points', response_model=RestorePoints, tags=[TAG]
+)
+async def list_restore_points(
+    session: DbSessionDep,
+    target_id: str,
+    cursor: CursorParam = None,
+    limit: LimitParam = DEFAULT_PAGE,
+) -> RestorePoints:
+    """The copies of a target a restore can go back to, newest first, each with the phrase a person types to
+    confirm, an estimate of the minutes it takes, and what changed in the library since. Paged by `cursor`."""
+    try:
+        return await targets.list_restore_points(session, target_id, cursor, limit)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+
+
+@global_router.post(
+    '/backup/targets/{target_id}/run', response_model=JobRefWire, status_code=202, tags=[TAG]
+)
+async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
+    """Back up this target now, as a job. While a backup job already runs, the answer is that job."""
+    return await targets.start_run(session, target_id)

@@ -4248,6 +4248,88 @@
         "title": "BackupRun",
         "type": "object"
       },
+      "BackupRuns": {
+        "additionalProperties": false,
+        "description": "``GET /curation/backup/targets/{target_id}/runs``: newest first, by cursor.",
+        "examples": [
+          {
+            "runs": [
+              {
+                "bytes_added": 184000000,
+                "finished_at": "2026-11-30T03:09:00Z",
+                "forgotten": false,
+                "kind": "backup",
+                "message": "Backed up 52,310 photos and what you decided about them.",
+                "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+                "started_at": "2026-11-30T03:00:00Z",
+                "status": "succeeded",
+                "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                "tone": "ok",
+                "verified_at": "2026-11-30T03:41:00Z",
+                "verify": {
+                  "finished_at": "2026-11-30T03:41:00Z",
+                  "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                  "originals_matched": 200,
+                  "originals_sampled": 200,
+                  "passed": true,
+                  "read_subset": "3/28",
+                  "tables_checked": 84
+                }
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "runs"
+        ],
+        "title": "BackupRuns",
+        "type": "object"
+      },
       "BackupSchedule": {
         "additionalProperties": false,
         "description": "When a target is backed up: the hour of the day in its time zone, and the least gap between runs.",
@@ -54396,6 +54478,193 @@
         "title": "ResourceLink",
         "type": "object"
       },
+      "RestorePoint": {
+        "additionalProperties": false,
+        "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
+        "examples": [
+          {
+            "changes_since": "About 120 photos and 40 decisions more than then.",
+            "confirm_phrase": "Monday 30 November 2026, 03:09",
+            "estimate_minutes": 25,
+            "label": "Monday 30 November 2026, 03:09",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "size_bytes": 48000000000,
+            "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
+            "taken_at": "2026-11-30T03:09:00Z",
+            "verified": true,
+            "verified_at": "2026-11-30T03:41:00Z"
+          }
+        ],
+        "properties": {
+          "changes_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: \"about N photos and M decisions more than then\", from the manifest and the catalog estimate; null when it cannot be said.",
+            "title": "Changes Since"
+          },
+          "confirm_phrase": {
+            "default": "",
+            "description": "The text a person types to confirm; the restore compares it as served.",
+            "title": "Confirm Phrase",
+            "type": "string"
+          },
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the last measured restore, scaled by size; null before one.",
+            "title": "Estimate Minutes"
+          },
+          "label": {
+            "default": "",
+            "description": "Served: the point named for a person.",
+            "title": "Label",
+            "type": "string"
+          },
+          "run_id": {
+            "default": "",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "summary": {
+            "default": "",
+            "description": "Served: what the copy holds, from its manifest.",
+            "title": "Summary",
+            "type": "string"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "run_id",
+          "taken_at",
+          "label",
+          "size_bytes",
+          "verified",
+          "verified_at",
+          "confirm_phrase",
+          "estimate_minutes",
+          "changes_since",
+          "summary"
+        ],
+        "title": "RestorePoint",
+        "type": "object"
+      },
+      "RestorePoints": {
+        "additionalProperties": false,
+        "description": "``GET /curation/backup/targets/{target_id}/restore_points``: newest first, by cursor.",
+        "examples": [
+          {
+            "points": [
+              {
+                "changes_since": "About 120 photos and 40 decisions more than then.",
+                "confirm_phrase": "Monday 30 November 2026, 03:09",
+                "estimate_minutes": 25,
+                "label": "Monday 30 November 2026, 03:09",
+                "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+                "size_bytes": 48000000000,
+                "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
+                "taken_at": "2026-11-30T03:09:00Z",
+                "verified": true,
+                "verified_at": "2026-11-30T03:41:00Z"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/RestorePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "points"
+        ],
+        "title": "RestorePoints",
+        "type": "object"
+      },
       "RetentionPolicy": {
         "additionalProperties": false,
         "description": "How many restore points a target keeps (restic forget); 0 keeps none of that kind.",
@@ -69834,6 +70103,258 @@
           }
         },
         "summary": "Patch Backup Target",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/restore_points": {
+      "get": {
+        "description": "The copies of a target a restore can go back to, newest first, each with the phrase a person types to\nconfirm, an estimate of the minutes it takes, and what changed in the library since. Paged by `cursor`.",
+        "operationId": "list_restore_points_curation_backup_targets__target_id__restore_points_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestorePoints"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Restore Points",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/run": {
+      "post": {
+        "description": "Back up this target now, as a job. While a backup job already runs, the answer is that job.",
+        "operationId": "run_backup_now_curation_backup_targets__target_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Backup Now",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/runs": {
+      "get": {
+        "description": "What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served\nsentence and colour. Paged by `cursor`; 404 for an unknown target.",
+        "operationId": "list_backup_runs_curation_backup_targets__target_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRuns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Backup Runs",
         "tags": [
           "Projects",
           "Backup"

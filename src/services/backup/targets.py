@@ -10,6 +10,7 @@ checking them. The state of a target and its colour are computed here and served
 from __future__ import annotations
 
 import datetime as dt
+import math
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,23 +18,31 @@ from typing import TYPE_CHECKING, Any, cast
 
 from src.clients.restic import CREDENTIAL_VARIABLES, ResticClient, ResticRepo
 from src.config.storage import scratch_root, store_is_bucket
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import backup_runs as runs_repo, backup_targets as repo
 from src.db.session import deployment_tx
 from src.domain import backup_words as words
 from src.domain.library_day import zone_names
+from src.domain.list_totals import TOTAL_CAP
 from src.schemas.curation.backup import (
     BackupIncludes,
     BackupOverview,
     BackupRun,
+    BackupRuns,
     BackupSchedule,
     BackupTarget,
     BackupTargetPatch,
     BackupTargetState,
     KeptDatabase,
     MaintenanceState,
+    RestorePoint,
+    RestorePoints,
     RetentionPolicy,
     VerifyResult,
 )
+from src.schemas.curation.config_common import JobRefWire
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.service import start_job
 from src.services.rejections import rejection
 
 
@@ -344,3 +353,185 @@ def restic_client_for(target: TargetRow) -> ResticClient:
             credential_files=credentials,
         )
     )
+
+
+# --- a target's runs and restore points ----------------------------------------------------------------
+
+SORT_ID = 'backup_runs'
+FIRST_PAGE = runs_repo.FIRST_AFTER
+JOB_KIND = 'backup_run'
+JOB_LABEL = 'Backup'
+
+
+@dataclass(frozen=True)
+class LastRestore:
+    """How long the install's last restore took and how big the database it restored was."""
+
+    seconds: float
+    size_bytes: int
+
+
+def last_restore_of(run: RunRow | None) -> LastRestore | None:
+    """The measured restore of a finished ``restore`` row that recorded the size it restored
+    (``detail.size_bytes``, written by the restore); ``None`` otherwise."""
+    if run is None or run.kind != 'restore' or run.finished_at is None:
+        return None
+    size = (run.detail or {}).get('size_bytes')
+    if not isinstance(size, int) or size <= 0:
+        return None
+    return LastRestore((run.finished_at - run.started_at).total_seconds(), size)
+
+
+def run_cursor(run_key: int) -> str:
+    return encode_cursor(SORT_ID, [run_key])
+
+
+def after_of(cursor: str | None) -> int:
+    """The ``run_key`` a page starts after, or the first page.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list.
+    """
+    if cursor is None:
+        return FIRST_PAGE
+    try:
+        return int(decode_cursor(cursor, sort_id=SORT_ID)[0])
+    except (IndexError, TypeError, ValueError) as exc:
+        msg = 'cursor is not one the backup list served'
+        raise CursorError(msg) from exc
+
+
+def page_of(rows: list[RunRow], limit: int) -> tuple[list[RunRow], str | None]:
+    """A page of ``limit`` from ``limit + 1`` rows read, and the cursor when a row was left."""
+    page = rows[:limit]
+    return page, run_cursor(page[-1].run_key) if len(rows) > limit and page else None
+
+
+def _manifest_counts(run: RunRow) -> dict[str, Any]:
+    counts = (run.manifest or {}).get('row_counts')
+    return counts if isinstance(counts, dict) else {}
+
+
+def _changes_since(run: RunRow, now_counts: dict[str, int] | None) -> str | None:
+    then = _manifest_counts(run)
+    if now_counts is None:
+        return None
+    deltas = []
+    for table in runs_repo.COUNTED_TABLES:
+        before, now = then.get(table), now_counts.get(table)
+        if not isinstance(before, int) or now is None or now < 0:
+            return None
+        deltas.append(now - before)
+    return words.changes_since_sentence(*deltas)
+
+
+def restore_point_wire(
+    run: RunRow,
+    target: TargetRow,
+    *,
+    estimate: LastRestore | None,
+    now_counts: dict[str, int] | None,
+) -> RestorePoint:
+    """A good run as a restore point: its time in the target's zone, the phrase to type, what it holds, and
+    what restoring it costs and loses."""
+    taken = run.finished_at or run.started_at
+    label = words.moment_words(taken, target.time_zone)
+    manifest = run.manifest or {}
+    size = manifest.get('bytes_total')
+    size_bytes = size if isinstance(size, int) else 0
+    models = manifest.get('promoted_models')
+    minutes = None
+    if estimate is not None and size_bytes > 0 and estimate.size_bytes > 0:
+        minutes = math.ceil(estimate.seconds * size_bytes / estimate.size_bytes / 60)
+    return RestorePoint(
+        run_id=str(run.run_id),
+        taken_at=_iso(taken),
+        label=label,
+        size_bytes=size_bytes,
+        verified=run.verified_at is not None,
+        verified_at=_iso(run.verified_at),
+        confirm_phrase=label,
+        estimate_minutes=minutes,
+        changes_since=_changes_since(run, now_counts),
+        summary=words.point_summary(_photos(run), len(models) if isinstance(models, list) else 0),
+    )
+
+
+async def _target_or_404(session: AsyncSession, target_id: str) -> TargetRow:
+    target = await repo.get_by_id(session, _target_id(target_id))
+    if target is None:
+        raise rejection(404, 'not_found', f'There is no backup place {target_id}.')
+    return target
+
+
+async def list_runs(
+    session: AsyncSession, target_id: str, cursor: str | None, limit: int
+) -> BackupRuns:
+    """``GET /curation/backup/targets/{target_id}/runs``: newest first, by cursor.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list (400).
+        RequestRejectedError: 404 for an unknown target.
+    """
+    after = after_of(cursor)
+    async with deployment_tx(session, _REASON):
+        target = await _target_or_404(session, target_id)
+        rows = await runs_repo.runs_page(session, target.target_key, after, limit + 1)
+        counted = await runs_repo.count_runs(
+            session, target.target_key, TOTAL_CAP + 1, points=False
+        )
+    page, next_cursor = page_of(rows, limit)
+    return BackupRuns(
+        runs=[run_wire(r) for r in page],
+        next_cursor=next_cursor,
+        total=min(counted, TOTAL_CAP),
+        total_capped=counted > TOTAL_CAP,
+    )
+
+
+async def list_restore_points(
+    session: AsyncSession, target_id: str, cursor: str | None, limit: int
+) -> RestorePoints:
+    """``GET /curation/backup/targets/{target_id}/restore_points``: newest first, by cursor.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list (400).
+        RequestRejectedError: 404 for an unknown target.
+    """
+    after = after_of(cursor)
+    async with deployment_tx(session, _REASON):
+        target = await _target_or_404(session, target_id)
+        rows = await runs_repo.points_page(session, target.target_key, after, limit + 1)
+        counted = await runs_repo.count_runs(session, target.target_key, TOTAL_CAP + 1, points=True)
+        estimate = last_restore_of(await runs_repo.last_restore(session))
+        now_counts = await runs_repo.table_estimates(session)
+    page, next_cursor = page_of(rows, limit)
+    return RestorePoints(
+        points=[
+            restore_point_wire(r, target, estimate=estimate, now_counts=now_counts) for r in page
+        ],
+        next_cursor=next_cursor,
+        total=min(counted, TOTAL_CAP),
+        total_capped=counted > TOTAL_CAP,
+    )
+
+
+async def start_run(session: AsyncSession, target_id: str) -> JobRefWire:
+    """``POST /curation/backup/targets/{target_id}/run``: back up now; while a backup job runs, answer that job.
+
+    Raises:
+        RequestRejectedError: 404 for an unknown target.
+    """
+    async with deployment_tx(session, _REASON):
+        target = await _target_or_404(session, target_id)
+    try:
+        started = await start_job(
+            session, JOB_KIND, None, params={'target_id': str(target.target_id)}, requested_by='api'
+        )
+    except RequestRejectedError as exc:
+        active = exc.detail.get('active_job_id') if isinstance(exc.detail, dict) else None
+        busy = isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
+        if not busy or not active:
+            raise
+        return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(active), label=JOB_LABEL)
+    return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(started.job.id), label=JOB_LABEL)

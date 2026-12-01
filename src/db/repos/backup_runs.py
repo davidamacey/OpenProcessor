@@ -113,6 +113,80 @@ async def newest_restore_step(session: AsyncSession) -> RunRow | None:
     return None if row is None else _run(row)
 
 
+# --- the pages of runs and restore points -----------------------------------------------------------------
+
+FIRST_AFTER: Final = 2**63 - 1
+"""``run_key < FIRST_AFTER`` is every run: one statement for the first page and the next ones."""
+_PAGE: Final = (
+    'SELECT {columns}, t.target_id FROM backup_runs r JOIN backup_targets t ON t.target_key = r.target_key '
+    'WHERE r.target_key = :target_key AND r.run_key < :after{where} ORDER BY r.run_key DESC LIMIT :limit'
+)
+_POINTS_WHERE: Final = (
+    " AND r.kind = 'backup' AND r.status = 'succeeded' AND r.forgotten_at IS NULL"
+)
+R1_RUNS_SQL: Final = _PAGE.format(columns=RUN_COLUMNS, where='')  # nosec B608  constants only
+"""R1, a target's runs newest first, after a cursor (``ix_backup_runs_target``)."""
+R2_POINTS_SQL: Final = _PAGE.format(columns=RUN_COLUMNS, where=_POINTS_WHERE)  # nosec B608  constants only
+"""R2, a target's restore points newest first, after a cursor (``ix_backup_runs_points``)."""
+_COUNT: Final = 'SELECT count(*) FROM (SELECT 1 FROM backup_runs r WHERE r.target_key = :target_key{where} LIMIT :cap) c'
+R1_COUNT_SQL: Final = _COUNT.format(where='')  # nosec B608  constants only
+R2_COUNT_SQL: Final = _COUNT.format(where=_POINTS_WHERE)  # nosec B608  constants only
+"""The capped counts of the two lists: they stop at ``cap`` rows."""
+R10_LAST_RESTORE_SQL: Final = (
+    f'SELECT t.target_id, {RUN_COLUMNS} FROM backup_targets t CROSS JOIN LATERAL ('  # nosec B608  constants only
+    "SELECT * FROM backup_runs x WHERE x.target_key = t.target_key AND x.kind = 'restore' "
+    "AND x.status = 'succeeded' ORDER BY x.run_key DESC LIMIT 1) r ORDER BY r.run_key DESC LIMIT 1"
+)
+"""R10, the install's newest finished restore (``ix_backup_runs_target`` per target): its time scales the estimate."""
+COUNTED_TABLES: Final = ('photos', 'claims')
+"""The tables whose growth since a restore point is told: photos, and claims (what a person decided)."""
+R11_ESTIMATES_SQL: Final = text(
+    'SELECT c.relname AS name, c.reltuples::bigint AS n FROM pg_class c '
+    "WHERE c.oid = ANY (ARRAY['photos'::regclass, 'claims'::regclass])"
+)
+"""R11, the catalogue's row estimates now (``pg_class`` by oid): never a ``count(*)`` in a request. ``-1`` is a
+table nobody has analysed yet."""
+
+
+async def runs_page(session: AsyncSession, target_key: int, after: int, limit: int) -> list[RunRow]:
+    """R1: up to ``limit`` of the target's runs older than ``after``, newest first."""
+    rows = await session.execute(
+        text(R1_RUNS_SQL), {'target_key': target_key, 'after': after, 'limit': limit}
+    )
+    return [_run(r) for r in rows]
+
+
+async def points_page(
+    session: AsyncSession, target_key: int, after: int, limit: int
+) -> list[RunRow]:
+    """R2: up to ``limit`` of the target's restore points older than ``after``, newest first."""
+    rows = await session.execute(
+        text(R2_POINTS_SQL), {'target_key': target_key, 'after': after, 'limit': limit}
+    )
+    return [_run(r) for r in rows]
+
+
+async def count_runs(session: AsyncSession, target_key: int, cap: int, *, points: bool) -> int:
+    """How many runs (or restore points) the target has, stopping at ``cap``."""
+    statement = R2_COUNT_SQL if points else R1_COUNT_SQL
+    return int(
+        (
+            await session.execute(text(statement), {'target_key': target_key, 'cap': cap})
+        ).scalar_one()
+    )
+
+
+async def last_restore(session: AsyncSession) -> RunRow | None:
+    """R10: the newest finished restore of the install, or ``None`` before the first."""
+    row = (await session.execute(text(R10_LAST_RESTORE_SQL))).first()
+    return None if row is None else _run(row)
+
+
+async def table_estimates(session: AsyncSession) -> dict[str, int]:
+    """R11: the catalogue's row estimate of each of ``COUNTED_TABLES`` (``-1``: not analysed yet)."""
+    return {str(r.name): int(r.n) for r in await session.execute(R11_ESTIMATES_SQL)}
+
+
 # --- a run's own rows ----------------------------------------------------------------------------------
 
 INSERT_RUNNING_SQL: Final = text(

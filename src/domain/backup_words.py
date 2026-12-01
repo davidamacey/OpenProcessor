@@ -12,9 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from src.domain.export_words import photos_words, size_words
+from src.domain.library_day import zone
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Mapping
 
 ERROR_WORDS: Final[Mapping[str, str]] = {
@@ -154,6 +156,72 @@ def ago_words(seconds: float) -> str:
             n = whole // length
             return f'{n} {unit} ago' if n == 1 else f'{n} {unit}s ago'
     return 'just now'
+
+
+_WEEKDAYS: Final = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
+_MONTHS: Final = (
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+)
+
+
+def moment_words(moment: dt.datetime, zone_name: str | None) -> str:
+    """``Monday 30 November 2026, 03:09`` in ``zone_name``: the words a person types to confirm a restore.
+
+    Tables, not ``strftime``: the names must not change with the server's locale.
+    """
+    local = moment.astimezone(zone(zone_name))
+    return (
+        f'{_WEEKDAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]} {local.year}, '
+        f'{local:%H:%M}'
+    )
+
+
+def about(n: int) -> int:
+    """``n`` to two significant figures: 123 is 120, 52,310 is 52,000, 99 stays 99."""
+    if n < 100:
+        return n
+    return round(n, 2 - len(str(n)))
+
+
+def _counted(n: int, one: str, many: str) -> str:
+    return f'{n:,} {one if n == 1 else many}'
+
+
+def changes_since_sentence(photos: int, decisions: int) -> str:
+    """What changed in the library since a restore point, from the signed differences of two counts."""
+    parts = [
+        (_counted(about(abs(delta)), one, many), delta > 0)
+        for delta, one, many in ((photos, 'photo', 'photos'), (decisions, 'decision', 'decisions'))
+        if delta
+    ]
+    if not parts:
+        return 'About the same as then.'
+    if len({more for _, more in parts}) == 1:
+        word = 'more' if parts[0][1] else 'fewer'
+        return f'About {" and ".join(text for text, _ in parts)} {word} than then.'
+    mixed = [f'{text} {"more" if more else "fewer"}' for text, more in parts]
+    return f'About {" and ".join(mixed)} than then.'
+
+
+def point_summary(photos: int | None, models: int) -> str:
+    """What a restore point holds, from its manifest."""
+    parts = []
+    if photos is not None:
+        parts.append(photos_words(photos))
+    if models:
+        parts.append(f'{models} trained model{"" if models == 1 else "s"}')
+    return f'{" and ".join(parts)}.' if parts else ''
 
 
 def state_sentence(

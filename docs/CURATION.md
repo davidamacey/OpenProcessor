@@ -2149,4 +2149,16 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   `include_state_files`, `include_promoted_models`, `include_install_files`, `include_sources`), `verify_every_days` and
   `enabled`. A time zone this build does not know or a source that does not exist is a 422; originals on a bucket store
   is a 409 with the reason (a bucket's own versioning and replication protect them); a retention that keeps nothing is a 422.
+- `GET /curation/backup/targets/{target_id}/runs` lists what a target did (backups, checks, clean-ups and restore steps), newest
+  first, by `cursor` and `limit`, each with its served sentence and colour. `GET .../restore_points` lists the copies a restore
+  can go back to: for each, the phrase a person types to confirm (its date and time in the target's time zone, in words), the
+  minutes a restore is expected to take (from the last measured restore, scaled by size; empty before one), and what changed
+  in the library since ("about 120 photos and 40 decisions more than then", from the copy's exact counts against the
+  catalogue's estimates now).
+- `POST /curation/backup/targets/{target_id}/run` backs up now and answers the job (`backup_run`); while a backup job is
+  already running anywhere in the install, it answers that job. A run copies the database and the files the target includes
+  as one consistent copy: the files, then the database read under one snapshot, then the files again, so a photo
+  uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
+  (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
+  run that copied everything but photos erased while it ran is `partial`.
 
