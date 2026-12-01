@@ -24,7 +24,7 @@ _BUILD_SHA_SERVICES = ('api', 'api-py', 'model-export', 'curation-trainer', 'cur
 _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
-    (REPO_ROOT / 'Dockerfile', 'evaluator'),
+    (REPO_ROOT / 'Dockerfile', 'ml'),
     (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile', None),
 )
 
@@ -94,7 +94,8 @@ _CUSTOM_IMAGE_OVERRIDE_VARS = {
     'curation-assist-loop-worker': 'OP_API_IMAGE',
     'model-export': 'OP_EXPORT_IMAGE',
     'model-export-worker': 'OP_EXPORT_IMAGE',
-    'curation-evaluator': 'OP_EVALUATOR_IMAGE',
+    'curation-evaluator': 'OP_ML_IMAGE',
+    'curation-probe-worker': 'OP_ML_IMAGE',
     'segmenter': 'OP_SEGMENTER_IMAGE',
     'frame-engine': 'OP_FRAME_ENGINE_IMAGE',
     'curation-trainer': 'OP_TRAINER_IMAGE',

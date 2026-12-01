@@ -2036,14 +2036,15 @@ services:
   # reserve a GPU for it: `docker compose --profile evaluator up -d curation-evaluator`.
   curation-evaluator:
     init: true
-    image: ${OP_EVALUATOR_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-evaluator:${OP_IMAGE_TAG:-0.6.0}}
+    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
     profiles:
       - evaluator
     restart: unless-stopped
-    # The image's ENTRYPOINT is the Celery worker (queue gpu_eval).
+    # The ml image has no ENTRYPOINT: this command is the bake-off Celery worker (queue gpu_eval).
+    command: celery -A scripts.curation.bakeoff.bakeoff_tasks worker -Q gpu_eval --pool=prefork --concurrency=1 --max-tasks-per-child=5
     stop_grace_period: ${OP_STOP_GRACE_EVAL:-90}s
     env_file:
       - path: ./.env

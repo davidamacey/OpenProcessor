@@ -7,9 +7,9 @@
 # key	parent	max_bytes
 api	-	3000000000
 media	api	150000000
-evaluator	api	6500000000
-export	evaluator	5200000000
-trainer	evaluator	800000000
+ml	api	6500000000
+export	ml	5200000000
+trainer	ml	800000000
 library_render	media	1200000000
 segmenter	-	7100000000
 triton	-	10000000000

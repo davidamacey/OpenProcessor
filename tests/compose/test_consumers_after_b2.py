@@ -37,7 +37,6 @@ EXPECTED = {
 # Images whose Celery worker starts from the image ENTRYPOINT instead of a compose command.
 ENTRYPOINT_FILES = {
     'curation-trainer': 'docker/trainer/Dockerfile',
-    'curation-evaluator': 'Dockerfile',
 }
 
 

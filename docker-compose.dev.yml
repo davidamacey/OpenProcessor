@@ -224,7 +224,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: evaluator
+      target: ml
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./src:/app/src:ro
+
+  curation-probe-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ml
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     volumes:
