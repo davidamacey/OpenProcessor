@@ -6,7 +6,7 @@
     (https://github.com/gtsystem/python-remotezip, MIT) reads the zip's central directory and the chosen
     members by HTTP range (Zenodo answers ``Accept-Ranges: bytes``). Needs ``remotezip``, so run it with the
     research venv (a venv with ``remotezip`` and Pillow).
-``landmarks``  20 landmarks, 5 photos each (100), from https://github.com/cvdfoundation/google-landmark
+``landmarks``  20 landmarks, up to 5 photos each, from https://github.com/cvdfoundation/google-landmark
     (labels CC BY 4.0). ``train_attribution.csv`` gives each photo's author and licence; only CC0, public
     domain, CC BY and CC BY-SA photos are kept, and the picture comes from Wikimedia Commons at the thumbnail
     URL its API returns for a 1024-pixel request.

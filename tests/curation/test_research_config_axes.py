@@ -61,7 +61,7 @@ def test_the_deployment_wide_serving_profile_has_no_axis(client: TestClient) -> 
     assert _axes(client, 'serving_profile') == []
 
 
-OWN_ROUTES = {'memories_ranking'}
+OWN_ROUTES = {'memories_ranking', 'library_automation'}
 """Kinds with no generic document routes: the library's own routes serve them, and no `PUT` can write them."""
 
 

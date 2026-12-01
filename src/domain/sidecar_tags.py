@@ -35,6 +35,7 @@ from src.domain.capture_metadata import (
     XMP_IDENTIFIER_TAG as IDENTIFIER_TAG,
     XMP_LATITUDE_TAG as LATITUDE_TAG,
     XMP_LONGITUDE_TAG as LONGITUDE_TAG,
+    XMP_REGION_INFO_TAG as REGION_TAG,
     XMP_SUBJECT_TAG as SUBJECT_TAG,
     XMP_TITLE_TAG as TITLE_TAG,
     CaptureLocation,
@@ -51,8 +52,6 @@ if TYPE_CHECKING:
 KEYWORD_SEPARATOR: Final = '/'
 HIERARCHY_SEPARATOR: Final = '|'
 
-#: The tag a photo's named faces are written under (an allowed tag of the Rust writer).
-REGION_TAG: Final = 'XMP-mwg-rs:RegionInfo'
 _STRUCT_SPECIALS: Final = frozenset('|,[]{}')
 
 SIDECARS_DIR: Final = 'sidecars'
