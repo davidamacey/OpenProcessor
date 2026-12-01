@@ -3507,3 +3507,11 @@ or oversized one (`print_source_empty` by the kind's own eligibility rule, `prin
 `n_photos` and the source's title in one `ctx.session()`; no transaction is held while it reads and computes. A refusal is stored as
 the `layout` of a `failed` document (`pages: []`, one warning) and ends the job with the same code and sentence; any other error
 leaves a document with a layout a draft and one without it `failed`.
+
+`GET {L}/prints` pages on `ix_print_documents_recent` (cursor `[print_key]`, sort id `prints`, one row more than the page to know whether
+there is a next) and reads each card's newest output as a lateral P5; the page count and the cover photo key are expressions of the
+stored layout, never the layout itself. `GET {L}/prints/{print_id}` reads the document by `uq_print_documents_print_id`, its members by
+the primary key of `print_members` and the eligibility of the photos in its slots by `Eligibility.where_added` through `eligible_among`
+(2,000 keys a statement); a slot is stale when its photo has no member row or fails the rule, and its photo-derived texts (the stored
+`slot_id` of a text names the slot it came from) are served empty. `DELETE` reads the output files by `ix_print_outputs_document`,
+deletes them from the store, then the document row (its members and outputs cascade).

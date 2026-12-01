@@ -7,14 +7,19 @@ Every sentence comes from :mod:`src.domain.print_words`; the catalogue and the t
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import TYPE_CHECKING, Final
 
+from src.clients.storage.roots import build_rooted_store
+from src.config.project_context import project_api_base
+from src.config.storage import storage_root_paths
 from src.db.repos import (
     library_memory_reads as reads,
     library_memory_views as memory_views,
     print_documents as repo,
 )
+from src.db.repos.photo_reads import pin_image_ids
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.print_defaults import paper_size_of
@@ -23,9 +28,11 @@ from src.domain.print_layout import Template, load_templates
 from src.schemas.curation.library_prints import (
     PageSize,
     PrintCreate,
+    PrintDocument,
     PrintKindInfo,
     PrintProfile,
     PrintProfiles,
+    Prints,
     PrintSize,
     PrintStarted,
     PrintTemplate,
@@ -33,21 +40,26 @@ from src.schemas.curation.library_prints import (
     TemplateSlot,
     TemplateText,
 )
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.library import albums, settings as library_settings
 from src.services.library.memories.detail import not_found
-from src.services.library.memories.eligibility import eligibility
-from src.services.library.prints import picks
+from src.services.library.memories.eligibility import Eligibility, eligibility
+from src.services.library.prints import picks, served
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from typing import Any
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
     from src.schemas.curation.library_prints import PrintKind, PrintSource
 
 LAYOUT_KIND: Final = 'library_print_layout'
+LIST_SORT_ID: Final = 'prints'
 DEFAULT_PROFILE_ID = 'office'
 """The profile of an office printer: the one that takes every kind and needs no shop."""
 
@@ -276,3 +288,122 @@ def _source_kind(source: PrintSource) -> str:
     if source.album_id is not None:
         return 'album'
     return 'range' if source.range is not None else 'selection'
+
+
+def print_uuid(print_id: str) -> uuid.UUID:
+    """The wire id as a UUID; text that is none is a document the library does not hold.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found``.
+    """
+    try:
+        return uuid.UUID(print_id)
+    except ValueError:
+        raise not_found_print(print_id) from None
+
+
+def not_found_print(print_id: str) -> Exception:
+    """The 404 of a document that is unknown or another library's."""
+    return rejection(404, 'not_found', f'no print document {print_id!r} in this library')
+
+
+async def eligible_now(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int], e: Eligibility
+) -> set[int]:
+    """The ``keys`` a person may have printed now: the rule of a photo a person chose
+    (``Eligibility.where_added``, fact 12), by set. The session is inside ``project_tx``."""
+    found: set[int] = set()
+    for start in range(0, len(keys), picks.CHUNK):
+        part = keys[start : start + picks.CHUNK]
+        found |= await reads.eligible_among(session, project, part, e.where_added, e.params)
+    return found
+
+
+def _slot_keys(layout: Mapping[str, Any]) -> list[int]:
+    return sorted({int(s['photo_key']) for p in layout.get('pages', []) for s in p['slots']})
+
+
+async def standing_of(
+    session: AsyncSession, project: uuid.UUID, row: repo.DocumentRow, e: Eligibility
+) -> served.Standing:
+    """What is known of the photos of ``row`` now: its member rows, the ones the rule still lets be
+    printed and their wire ids. The session is inside ``project_tx``."""
+    held = (await repo.members_of(session, project, [row.print_key])).get(row.print_key, set())
+    live = [k for k in _slot_keys(row.layout) if k in held]
+    eligible = await eligible_now(session, project, live, e)
+    ids = await pin_image_ids(session, sorted(eligible))
+    return served.Standing(held, eligible, ids, project_api_base())
+
+
+async def get(session: AsyncSession, project: uuid.UUID, print_id: str) -> PrintDocument:
+    """``GET {L}/prints/{print_id}``: the document, a slot whose photo may no longer be printed served stale.
+
+    Raises:
+        RequestRejectedError: 404 for a document the library does not hold.
+    """
+    wanted = print_uuid(print_id)
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        row = await repo.load_document(session, project, wanted)
+        if row is None:
+            raise not_found_print(print_id)
+        standing = await standing_of(session, project, row, e)
+        output = await repo.newest_output(session, project, row.print_key)
+    return served.served_document(row, standing, output)
+
+
+def _after(cursor: str | None) -> int | None:
+    if cursor is None:
+        return None
+    (key,) = decode_cursor(cursor, sort_id=LIST_SORT_ID) or [None]
+    if not isinstance(key, int) or isinstance(key, bool):
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg)
+    return key
+
+
+async def list_prints(
+    session: AsyncSession, project: uuid.UUID, cursor: str | None, limit: int
+) -> Prints:
+    """``GET {L}/prints``: the documents newest first, ``limit`` a page, a cover only while its photo may be
+    printed.
+
+    Raises:
+        CursorError: a cursor this list did not serve.
+    """
+    after = _after(cursor)
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        rows = await repo.list_page(session, project, after, limit + 1)
+        page = rows[:limit]
+        covers = sorted({r.cover_photo_key for r in page if r.cover_photo_key is not None})
+        eligible = await eligible_now(session, project, covers, e)
+        ids = await pin_image_ids(session, sorted(eligible))
+    base = project_api_base()
+    last = page[-1] if len(rows) > limit and page else None
+    return Prints(
+        prints=[served.served_card(r, ids.get(r.cover_photo_key or 0), base) for r in page],
+        next_cursor=None if last is None else encode_cursor(LIST_SORT_ID, [last.print_key]),
+    )
+
+
+async def delete(session: AsyncSession, project: uuid.UUID, print_id: str) -> None:
+    """``DELETE {L}/prints/{print_id}``: the files of its outputs go first, then the document, which takes
+    its members and outputs with it; a file already gone is not an error, so a delete that stopped half way
+    can be repeated.
+
+    Raises:
+        RequestRejectedError: 404 for a document the library does not hold.
+    """
+    wanted = print_uuid(print_id)
+    async with project_tx(session, project):
+        found = await repo.head(session, project, wanted)
+        if found is None:
+            raise not_found_print(print_id)
+        files = await repo.output_files_of(session, found.print_key)
+    if files:
+        store = build_rooted_store(storage_root_paths())
+        for key in files:
+            await asyncio.to_thread(store.delete_prefix, key)
+    async with project_tx(session, project):
+        await repo.delete_document(session, project, wanted)

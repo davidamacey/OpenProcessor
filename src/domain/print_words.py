@@ -186,3 +186,6 @@ def kind_not_in_profile(profile: str, kind: str) -> str:
 def size_not_in_profile(profile: str, size: str) -> str:
     """The refusal ``print_choice_unknown`` for a page size the profile does not take."""
     return f'{profile} does not take the page size {size}. Choose one of its sizes.'
+
+
+SLOT_STALE: Final = 'A photo of this page can no longer be printed.'

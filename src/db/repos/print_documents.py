@@ -26,8 +26,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
-from src.domain.wire_ids import to_wire
-
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -275,7 +273,7 @@ def candidates_sql(where: Sequence[str]) -> str:
 def _document(row: Any) -> DocumentRow:
     return DocumentRow(
         print_key=row.print_key,
-        print_id=to_wire(row.print_id),
+        print_id=str(row.print_id),
         kind=row.kind,
         title=row.title,
         source_kind=row.source_kind,
@@ -362,7 +360,7 @@ async def list_page(
     )
     return [
         CardRow(
-            r.print_key, to_wire(r.print_id), r.kind, r.title, r.state, r.page_count,
+            r.print_key, str(r.print_id), r.kind, r.title, r.state, r.page_count,
             r.cover_photo_key, r.output_status, r.created_at, r.updated_at,
         )
         for r in rows
@@ -404,7 +402,7 @@ async def newest_output(
     if row is None:
         return None
     return OutputRow(
-        row.output_key, to_wire(row.output_id), row.media, row.status, row.layout_revision,
+        row.output_key, str(row.output_id), row.media, row.status, row.layout_revision,
         row.output_key_store, row.size_bytes, row.page_count, row.report, row.job_id,
         row.created_at, row.file_deleted_at,
     )  # fmt: skip
@@ -515,7 +513,7 @@ async def insert_output(
             },
         )
     ).one()
-    return row.output_key, to_wire(row.output_id)
+    return row.output_key, str(row.output_id)
 
 
 async def mark_output_running(session: AsyncSession, output_key: int) -> bool:

@@ -10,18 +10,22 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.library_prints import (
     PrintCreate,
+    PrintDocument,
     PrintKind,
     PrintProfiles,
+    Prints,
     PrintStarted,
     PrintTemplates,
 )
+from src.services.curation.list_cursor import CursorError
 from src.services.library.prints import documents
 from src.services.library.scope import require_library
 
@@ -65,3 +69,45 @@ async def create_print(session: DbSessionDep, body: PrintCreate) -> PrintStarted
     (a profile, page size or print size that does not exist), `print_kind_not_in_profile`,
     `print_source_empty` (no photo of the source may be printed) and `print_source_too_large`."""
     return await documents.create(session, current_project_id(), body)
+
+
+@router.get('/library/prints', response_model=Prints, tags=[TAG], dependencies=LIBRARY)
+async def list_prints(
+    session: DbSessionDep,
+    after: Annotated[
+        str | None, Query(description='The `next_cursor` of the previous page.')
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50,
+) -> Prints:
+    """The documents, newest first, 50 a page by a keyset cursor. A card carries its page count, its state
+    (`laying_out`, `draft`, `failed`), the state of its newest export and a cover while that photo may
+    still be printed."""
+    try:
+        return await documents.list_prints(session, current_project_id(), after, limit)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.get(
+    '/library/prints/{print_id}', response_model=PrintDocument, tags=[TAG], dependencies=LIBRARY
+)
+async def get_print(session: DbSessionDep, print_id: str) -> PrintDocument:
+    """The document with its pages, every photo's resolution and the sentence for it, its warnings and its
+    newest output. The created-output rule is applied now: a photo that was erased or may no longer be
+    printed is served `stale` (no `image_id`, no `thumb_url`, and the texts that came from it empty).
+    404 for a document the library does not hold."""
+    return await documents.get(session, current_project_id(), print_id)
+
+
+@router.delete(
+    '/library/prints/{print_id}',
+    status_code=204,
+    response_class=Response,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def delete_print(session: DbSessionDep, print_id: str) -> Response:
+    """Delete the document, its members and its outputs, and the files of the outputs. 404 for a document the
+    library does not hold."""
+    await documents.delete(session, current_project_id(), print_id)
+    return Response(status_code=204)

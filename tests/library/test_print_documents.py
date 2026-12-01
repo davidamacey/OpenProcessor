@@ -15,13 +15,18 @@ from typing import Any
 
 import pytest
 
+from src.config.job_kinds import KINDS
+from src.config.queue import TaskQueues
+from src.config.task_routes import ROUTES
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import print_documents as repo_module
 from src.domain.framing import PhotoSubject
 from src.domain.job_failure import JobFailedError
 from src.domain.print_geometry import load_catalogue, page_frame
 from src.domain.print_layout import BookPhoto, PageBuilder, load_templates
-from src.domain.print_words import profile_summary
+from src.domain.print_words import RESOLUTION_WORDS, profile_summary
 from src.schemas.curation.library_prints import PrintCreate, PrintKind
+from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.prints import documents, layout_job, picks
 from src.services.library.prints.calendar_marks import CalendarMarks, DayMark
@@ -719,13 +724,319 @@ def test_a_document_deleted_while_it_was_laid_out_takes_no_members(
 
 
 def test_the_layout_job_is_on_the_interactive_queue_with_the_limits_of_the_interface() -> None:
-    from src.config.job_kinds import KINDS
-    from src.config.queue import TaskQueues
-    from src.config.task_routes import ROUTES
-
     kind = KINDS['library_print_layout']
     assert kind.queue == TaskQueues.INTERACTIVE
     assert (kind.soft_limit_s, kind.hard_limit_s, kind.max_queue_wait_s) == (120, 150, 60)
     assert (kind.exclusive_group, kind.exclusive_scope) == ('library_print_layout', 'print_id')
     assert kind.project_scope == 'project'
     assert ROUTES[kind.task_name] == TaskQueues.INTERACTIVE
+
+
+# --- reading, listing and deleting --------------------------------------------------------------------
+
+
+PRINT_ID = '01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10'
+RULE_ADDED = ('ADDED',)
+
+
+@dataclass
+class Shelf:
+    row: Any = None
+    held: set[int] = field(default_factory=set)
+    eligible: set[int] = field(default_factory=set)
+    asked_rules: list[tuple[str, ...]] = field(default_factory=list)
+    pages_asked: list[tuple[int | None, int]] = field(default_factory=list)
+    cards: list[Any] = field(default_factory=list)
+    output: Any = None
+    calls: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+    deleted_prefixes: list[str] = field(default_factory=list)
+
+
+def _document_row(laid: layout_job.Laid, **over: Any) -> Any:
+    values = {
+        'print_key': 9,
+        'print_id': PRINT_ID,
+        'kind': 'contact_sheet',
+        'title': 'Summer in Lisbon',
+        'source_kind': 'memory',
+        'source_entity_key': 70,
+        'source_body': {'memory_id': MEMORY},
+        'profile_id': 'office',
+        'page_size_id': 'a4_portrait',
+        'options': KIND_OPTIONS['contact_sheet'],
+        'layout': laid.layout,
+        'revision': 3,
+        'state': 'draft',
+        'n_photos': len(laid.photo_keys),
+        'created_at': TAKEN,
+        'updated_at': TAKEN,
+    }
+    return SimpleNamespace(**{**values, **over})
+
+
+@pytest.fixture
+def shelf(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Shelf:
+    s = Shelf()
+
+    async def eligible_rules(*_a: Any) -> Eligibility:
+        return RULES
+
+    async def load(_s: Any, _p: Any, wanted: uuid.UUID) -> Any:
+        return s.row if s.row is not None and str(wanted) == PRINT_ID else None
+
+    async def members(_s: Any, _p: Any, keys: Sequence[int]) -> dict[int, set[int]]:
+        return {k: set(s.held) for k in keys}
+
+    async def eligible_among(
+        _s: Any, _p: Any, keys: Sequence[int], where: Sequence[str], _params: Any
+    ) -> set[int]:
+        s.asked_rules.append(tuple(where))
+        return {k for k in keys if k in s.eligible}
+
+    async def pin(_s: Any, keys: Sequence[int]) -> dict[int, str]:
+        return {k: f'{k:032x}' for k in keys}
+
+    async def newest(*_a: Any) -> Any:
+        return s.output
+
+    async def list_page(_s: Any, _p: Any, after: int | None, limit: int) -> list[Any]:
+        s.pages_asked.append((after, limit))
+        return [c for c in s.cards if after is None or c.print_key < after][:limit]
+
+    async def head(_s: Any, _p: Any, wanted: uuid.UUID) -> Any:
+        return SimpleNamespace(print_key=9) if str(wanted) == PRINT_ID else None
+
+    async def files_of(_s: Any, _key: int) -> list[str]:
+        s.calls.append('files')
+        return list(s.files)
+
+    async def delete_document(_s: Any, _p: Any, _wanted: uuid.UUID) -> int:
+        s.calls.append('delete')
+        return 9
+
+    class Store:
+        def delete_prefix(self, key: str) -> None:
+            s.calls.append('file')
+            s.deleted_prefixes.append(key)
+
+    monkeypatch.setattr(documents, 'eligibility', eligible_rules)
+    monkeypatch.setattr(documents, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(documents, 'project_api_base', lambda: '/api/projects/holiday')
+    monkeypatch.setattr(documents, 'pin_image_ids', pin)
+    monkeypatch.setattr(documents.reads, 'eligible_among', eligible_among)
+    monkeypatch.setattr(documents.repo, 'load_document', load)
+    monkeypatch.setattr(documents.repo, 'members_of', members)
+    monkeypatch.setattr(documents.repo, 'newest_output', newest)
+    monkeypatch.setattr(documents.repo, 'list_page', list_page)
+    monkeypatch.setattr(documents.repo, 'head', head)
+    monkeypatch.setattr(documents.repo, 'output_files_of', files_of)
+    monkeypatch.setattr(documents.repo, 'delete_document', delete_document)
+    monkeypatch.setattr(documents, 'build_rooted_store', lambda _roots: Store())
+    monkeypatch.setattr(documents, 'storage_root_paths', lambda: None)
+    laying.picks = [_pick(k) for k in range(1, 6)]
+    laid = _lay_out('contact_sheet', KIND_OPTIONS['contact_sheet'])
+    s.row = _document_row(laid)
+    s.held = set(laid.photo_keys)
+    s.eligible = set(laid.photo_keys)
+    return s
+
+
+def _get() -> Any:
+    return asyncio.run(documents.get(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+
+
+def _slots(doc: Any) -> list[Any]:
+    return [s for p in doc.pages for s in p.slots]
+
+
+def _texts_of(doc: Any, role: str) -> dict[str, str]:
+    return {t.text_id: t.text for p in doc.pages for t in p.texts if t.role == role}
+
+
+def test_a_document_is_served_with_every_photo_its_thumbnail_and_its_resolution_words(
+    shelf: Shelf,
+) -> None:
+    doc = _get()
+    assert (doc.print_id, doc.kind, doc.state, doc.revision) == (
+        PRINT_ID,
+        'contact_sheet',
+        'draft',
+        3,
+    )
+    assert doc.title == 'Summer in Lisbon'
+    assert doc.output is None
+    slots = _slots(doc)
+    assert len(slots) == 5
+    for slot in slots:
+        assert not slot.stale
+        assert slot.image_id is not None
+        assert slot.thumb_url == f'/api/projects/holiday/images/{slot.image_id}/thumbnail'
+        assert slot.ppi_level in ('ok', 'soft', 'low')
+        assert slot.ppi_words == RESOLUTION_WORDS[slot.ppi_level]
+    assert sorted(_texts_of(doc, 'file_name').values()) == [f'IMG_000{k}.JPG' for k in range(1, 6)]
+    assert shelf.asked_rules == [RULE_ADDED]  # what a person chose is read by the shorter rule
+
+
+def test_a_photo_that_may_no_longer_be_printed_is_stale_with_no_thumbnail_and_no_words_of_its_own(
+    shelf: Shelf,
+) -> None:
+    gone = shelf.row.layout['pages'][0]['slots'][1]
+    shelf.eligible.discard(gone['photo_key'])
+    doc = _get()
+    stale = [s for s in _slots(doc) if s.stale]
+    assert [s.slot_id for s in stale] == [gone['slot_id']]
+    (one,) = stale
+    assert one.image_id is None
+    assert one.thumb_url is None
+    assert (one.ppi, one.ppi_level, one.ppi_words) == (None, None, None)
+    names = _texts_of(doc, 'file_name')
+    dates = _texts_of(doc, 'date')
+    index = gone['slot_id'].rsplit('-s', 1)[1]
+    page = gone['slot_id'].rsplit('-s', 1)[0]
+    assert names[f'{page}-file_name{index}'] == ''
+    assert dates[f'{page}-date{index}'] == ''
+    assert sum(1 for v in names.values() if v) == 4  # the other photos keep their words
+    warning = next(w for w in doc.warnings if w.code == 'print_slot_stale')
+    assert (warning.page_id, warning.slot_id) == (page, gone['slot_id'])
+    assert warning.sentence == 'A photo of this page can no longer be printed.'
+    assert 'IMG_' not in json.dumps(one.model_dump())
+
+
+def test_an_erased_photo_whose_member_row_is_gone_is_stale_too(shelf: Shelf) -> None:
+    erased = shelf.row.layout['pages'][0]['slots'][0]['photo_key']
+    shelf.held.discard(erased)
+    shelf.eligible.add(
+        erased
+    )  # even a row the rule would pass is not served once it left the document
+    doc = _get()
+    assert [s.stale for s in _slots(doc)] == [True, False, False, False, False]
+    assert _slots(doc)[0].image_id is None
+
+
+def test_a_photo_the_person_swapped_in_that_the_machine_rule_would_drop_is_not_stale(
+    shelf: Shelf,
+) -> None:
+    # the rule given is the shorter one: a blurry photo or a screenshot passes it
+    doc = _get()
+    assert not any(s.stale for s in _slots(doc))
+    assert all(rule == RULE_ADDED for rule in shelf.asked_rules)
+
+
+def test_a_failed_document_is_served_with_its_reason_and_no_pages(shelf: Shelf) -> None:
+    shelf.row = _document_row(
+        layout_job.Laid(
+            layout_job.refusal('print_too_few_photos', 'Only 3 photos: a book needs 20.'), (), ''
+        ),
+        state='failed',
+        n_photos=0,
+        title='',
+    )
+    doc = _get()
+    assert doc.state == 'failed'
+    assert doc.pages == []
+    assert [(w.code, w.sentence) for w in doc.warnings] == [
+        ('print_too_few_photos', 'Only 3 photos: a book needs 20.')
+    ]
+    assert doc.title == 'Contact sheet'  # no title yet: the kind's own words
+
+
+def test_the_newest_output_is_served_with_a_link_only_while_its_file_is_there(shelf: Shelf) -> None:
+    shelf.output = SimpleNamespace(
+        output_id='01934f30-2a44-7c10-9b6e-5d1e8f3a7c21',
+        media='pdf',
+        status='done',
+        size_bytes=48,
+        page_count=3,
+        report={'warnings': []},
+        created_at=TAKEN,
+        file_deleted_at=None,
+    )
+    doc = _get()
+    assert doc.output is not None
+    assert doc.output.file_url == f'/api/projects/holiday/library/prints/{PRINT_ID}/output/file'
+    shelf.output.file_deleted_at = TAKEN
+    assert _get().output.file_url is None
+
+
+@pytest.mark.parametrize('wanted', ['not-a-uuid', str(uuid.UUID(int=5))])
+def test_a_document_the_library_does_not_hold_is_404(shelf: Shelf, wanted: str) -> None:
+    with pytest.raises(RequestRejectedError) as caught:
+        asyncio.run(documents.get(None, PROJECT, wanted))  # type: ignore[arg-type]
+    assert caught.value.status_code == 404
+    assert caught.value.detail['error'] == 'not_found'
+
+
+def _card(key: int, cover: int | None) -> Any:
+    return SimpleNamespace(
+        print_key=key,
+        print_id=str(uuid.UUID(int=key)),
+        kind='book',
+        title='' if key % 2 else f'Book {key}',
+        state='draft',
+        page_count=24,
+        cover_photo_key=cover,
+        output_status=None,
+        created_at=TAKEN,
+        updated_at=TAKEN,
+    )
+
+
+def _list(cursor: str | None = None, limit: int = 2) -> Any:
+    return asyncio.run(documents.list_prints(None, PROJECT, cursor, limit))  # type: ignore[arg-type]
+
+
+def test_the_list_pages_by_a_cursor_of_the_last_key_and_never_by_offset(shelf: Shelf) -> None:
+    shelf.cards = [_card(k, k) for k in (30, 20, 10)]
+    shelf.eligible = {30, 20, 10}
+    first = _list()
+    assert [c.print_id for c in first.prints] == [str(uuid.UUID(int=30)), str(uuid.UUID(int=20))]
+    assert first.next_cursor is not None
+    second = _list(first.next_cursor)
+    assert [c.print_id for c in second.prints] == [str(uuid.UUID(int=10))]
+    assert second.next_cursor is None
+    assert shelf.pages_asked == [
+        (None, 3),
+        (20, 3),
+    ]  # one more than a page tells whether there is a next
+    assert 'OFFSET' not in repo_module.LIST_SQL.text.upper()
+    assert 'print_key <' in repo_module.LIST_SQL.text
+
+
+def test_a_card_shows_a_cover_only_while_its_photo_may_be_printed_and_names_an_untitled_kind(
+    shelf: Shelf,
+) -> None:
+    shelf.cards = [_card(31, 31), _card(20, 20), _card(11, None)]
+    shelf.eligible = {31}
+    page = _list(limit=10)
+    covers = [c.cover_url for c in page.prints]
+    assert covers[0] == f'/api/projects/holiday/images/{31:032x}/thumbnail'
+    assert covers[1:] == [None, None]
+    assert [c.title for c in page.prints] == ['Photo book', 'Book 20', 'Photo book']
+    assert shelf.asked_rules == [RULE_ADDED]
+
+
+def test_a_cursor_this_list_did_not_serve_is_refused(shelf: Shelf) -> None:
+    for bad in ('garbage', encode_cursor('memories', [5]), encode_cursor('prints', ['x'])):
+        with pytest.raises(CursorError):
+            _list(bad)
+
+
+def test_a_delete_removes_the_files_of_its_outputs_before_the_document(shelf: Shelf) -> None:
+    shelf.files = [
+        'projects/1/derived/exports/prints/a.pdf',
+        'projects/1/derived/exports/prints/b.zip',
+    ]
+    asyncio.run(documents.delete(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    assert shelf.calls == ['files', 'file', 'file', 'delete']
+    assert shelf.deleted_prefixes == shelf.files
+
+
+def test_a_delete_of_a_document_with_no_output_touches_no_store_and_an_unknown_one_is_404(
+    shelf: Shelf,
+) -> None:
+    asyncio.run(documents.delete(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    assert shelf.calls == ['files', 'delete']
+    with pytest.raises(RequestRejectedError) as caught:
+        asyncio.run(documents.delete(None, PROJECT, str(uuid.UUID(int=5))))  # type: ignore[arg-type]
+    assert caught.value.status_code == 404

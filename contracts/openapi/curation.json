@@ -43458,6 +43458,108 @@
         "title": "PreviewRateWire",
         "type": "object"
       },
+      "PrintCard": {
+        "additionalProperties": false,
+        "description": "One document in the list.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "created_at": "2026-12-04T09:58:00Z",
+            "kind": "book",
+            "output_status": "done",
+            "page_count": 24,
+            "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+            "state": "draft",
+            "title": "Summer in Lisbon",
+            "updated_at": "2026-12-04T10:15:00Z"
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "output_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "running",
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest output; null before the first export.",
+            "title": "Output Status"
+          },
+          "page_count": {
+            "minimum": 0.0,
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "print_id": {
+            "title": "Print Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "laying_out",
+              "draft",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "print_id",
+          "kind",
+          "title",
+          "state",
+          "page_count",
+          "cover_url",
+          "output_status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PrintCard",
+        "type": "object"
+      },
       "PrintCreate": {
         "additionalProperties": false,
         "description": "``POST {L}/prints``: answers 202 ``PrintStarted``.",
@@ -43568,6 +43670,444 @@
         "title": "PrintCreate",
         "type": "object"
       },
+      "PrintDocument": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/{print_id}`` and the answer of an edit.",
+        "examples": [
+          {
+            "kind": "book",
+            "options": {
+              "captions": true,
+              "kind": "book"
+            },
+            "page_size_id": "prodigi_210x210",
+            "pages": [
+              {
+                "bleed_mm": 0.0,
+                "gutter_mm": 0.0,
+                "page_id": "p1",
+                "role": "cover",
+                "safe_mm": 10.0,
+                "shapes": [],
+                "side": "single",
+                "slots": [
+                  {
+                    "box_mm": [
+                      0.0,
+                      0.0,
+                      210.0,
+                      210.0
+                    ],
+                    "crop": [
+                      0.0,
+                      0.0,
+                      1.0,
+                      1.0
+                    ],
+                    "fit": "fill",
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked": false,
+                    "ppi": 341.0,
+                    "ppi_level": "ok",
+                    "ppi_words": "Prints sharp at this size.",
+                    "slot_id": "s1",
+                    "stale": false,
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  }
+                ],
+                "template_id": "book_cover",
+                "texts": [
+                  {
+                    "align": "centre",
+                    "box_mm": [
+                      20.0,
+                      150.0,
+                      190.0,
+                      175.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "serif",
+                    "max_chars": 40,
+                    "min_size_pt": 8.0,
+                    "role": "title",
+                    "size_pt": 28.0,
+                    "text": "Summer in Lisbon",
+                    "text_id": "t1"
+                  }
+                ],
+                "trim_mm": [
+                  210.0,
+                  210.0
+                ]
+              },
+              {
+                "bleed_mm": 0.0,
+                "gutter_mm": 0.0,
+                "page_id": "p2",
+                "role": "title",
+                "safe_mm": 10.0,
+                "shapes": [],
+                "side": "right",
+                "slots": [],
+                "template_id": "book_title",
+                "texts": [
+                  {
+                    "align": "centre",
+                    "box_mm": [
+                      20.0,
+                      80.0,
+                      190.0,
+                      110.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "serif",
+                    "max_chars": 40,
+                    "min_size_pt": 8.0,
+                    "role": "title",
+                    "size_pt": 28.0,
+                    "text": "Summer in Lisbon",
+                    "text_id": "t2"
+                  },
+                  {
+                    "align": "centre",
+                    "box_mm": [
+                      20.0,
+                      115.0,
+                      190.0,
+                      130.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "sans",
+                    "max_chars": 60,
+                    "min_size_pt": 8.0,
+                    "role": "subtitle",
+                    "size_pt": 12.0,
+                    "text": "June 10 to June 24, 2019",
+                    "text_id": "t3"
+                  }
+                ],
+                "trim_mm": [
+                  210.0,
+                  210.0
+                ]
+              },
+              {
+                "bleed_mm": 0.0,
+                "gutter_mm": 0.0,
+                "page_id": "p3",
+                "role": "photos",
+                "safe_mm": 10.0,
+                "shapes": [],
+                "side": "left",
+                "slots": [
+                  {
+                    "box_mm": [
+                      10.0,
+                      10.0,
+                      200.0,
+                      165.0
+                    ],
+                    "crop": [
+                      0.0,
+                      0.1,
+                      1.0,
+                      0.9
+                    ],
+                    "fit": "fill",
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked": false,
+                    "ppi": 212.0,
+                    "ppi_level": "soft",
+                    "ppi_words": "May look soft at this size.",
+                    "slot_id": "s1",
+                    "stale": false,
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  }
+                ],
+                "template_id": "book_1_caption",
+                "texts": [
+                  {
+                    "align": "centre",
+                    "box_mm": [
+                      10.0,
+                      172.0,
+                      200.0,
+                      190.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "sans",
+                    "max_chars": 80,
+                    "min_size_pt": 8.0,
+                    "role": "caption",
+                    "size_pt": 11.0,
+                    "text": "Alfama, June 14, 2019",
+                    "text_id": "t4"
+                  }
+                ],
+                "trim_mm": [
+                  210.0,
+                  210.0
+                ]
+              },
+              {
+                "bleed_mm": 0.0,
+                "gutter_mm": 0.0,
+                "page_id": "p4",
+                "role": "photos",
+                "safe_mm": 10.0,
+                "shapes": [],
+                "side": "right",
+                "slots": [
+                  {
+                    "box_mm": [
+                      10.0,
+                      10.0,
+                      200.0,
+                      98.0
+                    ],
+                    "crop": [
+                      0.0,
+                      0.2,
+                      1.0,
+                      0.8
+                    ],
+                    "fit": "fill",
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked": false,
+                    "ppi": 336.0,
+                    "ppi_level": "ok",
+                    "ppi_words": "Prints sharp at this size.",
+                    "slot_id": "s1",
+                    "stale": false,
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  },
+                  {
+                    "box_mm": [
+                      10.0,
+                      112.0,
+                      200.0,
+                      200.0
+                    ],
+                    "crop": [
+                      0.0,
+                      0.1,
+                      1.0,
+                      0.7
+                    ],
+                    "fit": "fill",
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked": false,
+                    "ppi": 322.0,
+                    "ppi_level": "ok",
+                    "ppi_words": "Prints sharp at this size.",
+                    "slot_id": "s2",
+                    "stale": false,
+                    "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  }
+                ],
+                "template_id": "book_2_stacked",
+                "texts": [],
+                "trim_mm": [
+                  210.0,
+                  210.0
+                ]
+              },
+              {
+                "bleed_mm": 0.0,
+                "gutter_mm": 0.0,
+                "page_id": "p5",
+                "role": "chapter",
+                "safe_mm": 10.0,
+                "shapes": [],
+                "side": "left",
+                "slots": [],
+                "template_id": "book_chapter",
+                "texts": [
+                  {
+                    "align": "left",
+                    "box_mm": [
+                      20.0,
+                      85.0,
+                      190.0,
+                      105.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "serif",
+                    "max_chars": 40,
+                    "min_size_pt": 8.0,
+                    "role": "chapter",
+                    "size_pt": 24.0,
+                    "text": "Belem",
+                    "text_id": "t5"
+                  },
+                  {
+                    "align": "left",
+                    "box_mm": [
+                      20.0,
+                      110.0,
+                      190.0,
+                      130.0
+                    ],
+                    "colour": "#1f2328",
+                    "editable": true,
+                    "font": "sans",
+                    "max_chars": 120,
+                    "min_size_pt": 8.0,
+                    "role": "caption",
+                    "size_pt": 11.0,
+                    "text": "A day by the river.",
+                    "text_id": "t6"
+                  }
+                ],
+                "trim_mm": [
+                  210.0,
+                  210.0
+                ]
+              }
+            ],
+            "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+            "profile_id": "prodigi_book",
+            "revision": 3,
+            "source": {
+              "memory_id": "2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72"
+            },
+            "state": "draft",
+            "title": "Summer in Lisbon",
+            "warnings": [
+              {
+                "code": "print_resolution_soft",
+                "page_id": "p3",
+                "sentence": "May look soft at this size.",
+                "slot_id": "s1"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "discriminator": {
+              "mapping": {
+                "book": "#/components/schemas/BookOptions",
+                "calendar": "#/components/schemas/CalendarOptions",
+                "collage": "#/components/schemas/CollageOptions",
+                "contact_sheet": "#/components/schemas/ContactSheetOptions",
+                "prints": "#/components/schemas/PrintsOptions"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BookOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CalendarOptions"
+              },
+              {
+                "$ref": "#/components/schemas/PrintsOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CollageOptions"
+              },
+              {
+                "$ref": "#/components/schemas/ContactSheetOptions"
+              }
+            ],
+            "title": "Options"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintOutput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest output; null before the first export."
+          },
+          "page_size_id": {
+            "title": "Page Size Id",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PrintPage"
+            },
+            "maxItems": 1000,
+            "title": "Pages",
+            "type": "array"
+          },
+          "print_id": {
+            "title": "Print Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Send as `expected_revision` with an edit.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PrintSource"
+          },
+          "state": {
+            "enum": [
+              "laying_out",
+              "draft",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrintWarning"
+            },
+            "maxItems": 1000,
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "print_id",
+          "kind",
+          "title",
+          "source",
+          "profile_id",
+          "page_size_id",
+          "options",
+          "state",
+          "revision",
+          "pages",
+          "warnings",
+          "output"
+        ],
+        "title": "PrintDocument",
+        "type": "object"
+      },
       "PrintKindInfo": {
         "additionalProperties": false,
         "description": "A kind with its served label and sentence.",
@@ -43605,6 +44145,297 @@
           "description"
         ],
         "title": "PrintKindInfo",
+        "type": "object"
+      },
+      "PrintOutput": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/{print_id}/output``: the newest export of a document.",
+        "examples": [
+          {
+            "created_at": "2026-12-04T10:15:00Z",
+            "file_url": "/curation/projects/holiday/library/prints/01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10/output/file",
+            "media": "pdf",
+            "output_id": "01934f30-2a44-7c10-9b6e-5d1e8f3a7c21",
+            "page_count": 24,
+            "progress": 1.0,
+            "size_bytes": 48000000,
+            "status": "done",
+            "warnings": [
+              {
+                "code": "print_slot_stale",
+                "page_id": "p3",
+                "sentence": "A photo of this page can no longer be printed.",
+                "slot_id": "s1"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until `done`, and once the file is swept.",
+            "title": "File Url"
+          },
+          "media": {
+            "enum": [
+              "pdf",
+              "zip"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "output_id": {
+            "title": "Output Id",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrintWarning"
+            },
+            "maxItems": 1000,
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "output_id",
+          "status",
+          "progress",
+          "media",
+          "size_bytes",
+          "page_count",
+          "warnings",
+          "file_url",
+          "created_at"
+        ],
+        "title": "PrintOutput",
+        "type": "object"
+      },
+      "PrintPage": {
+        "additionalProperties": false,
+        "description": "One page with its served geometry.",
+        "examples": [
+          {
+            "bleed_mm": 0.0,
+            "gutter_mm": 0.0,
+            "page_id": "p1",
+            "role": "photos",
+            "safe_mm": 10.0,
+            "shapes": [
+              {
+                "box_mm": [
+                  0.0,
+                  0.0,
+                  210.0,
+                  210.0
+                ],
+                "fill": "#ffffff",
+                "stroke_pt": 0.0
+              }
+            ],
+            "side": "right",
+            "slots": [
+              {
+                "box_mm": [
+                  10.0,
+                  10.0,
+                  200.0,
+                  150.0
+                ],
+                "crop": [
+                  0.0,
+                  0.1,
+                  1.0,
+                  0.9
+                ],
+                "fit": "fill",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "locked": false,
+                "ppi": 212.0,
+                "ppi_level": "soft",
+                "ppi_words": "May look soft at this size.",
+                "slot_id": "s1",
+                "stale": false,
+                "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "template_id": "book_1_caption",
+            "texts": [
+              {
+                "align": "centre",
+                "box_mm": [
+                  20.0,
+                  160.0,
+                  196.0,
+                  175.0
+                ],
+                "colour": "#1f2328",
+                "editable": true,
+                "font": "sans",
+                "max_chars": 80,
+                "min_size_pt": 8.0,
+                "role": "caption",
+                "size_pt": 11.0,
+                "text": "Alfama, June 14, 2019",
+                "text_id": "t1"
+              }
+            ],
+            "trim_mm": [
+              210.0,
+              210.0
+            ]
+          }
+        ],
+        "properties": {
+          "bleed_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Bleed Mm",
+            "type": "number"
+          },
+          "gutter_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Gutter Mm",
+            "type": "number"
+          },
+          "page_id": {
+            "description": "Stable through edits.",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "cover",
+              "title",
+              "chapter",
+              "photos",
+              "month",
+              "sheet",
+              "back"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "safe_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Safe Mm",
+            "type": "number"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/PrintShape"
+            },
+            "maxItems": 300,
+            "title": "Shapes",
+            "type": "array"
+          },
+          "side": {
+            "enum": [
+              "left",
+              "right",
+              "single"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/PrintSlot"
+            },
+            "maxItems": 200,
+            "title": "Slots",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/PrintText"
+            },
+            "maxItems": 300,
+            "title": "Texts",
+            "type": "array"
+          },
+          "trim_mm": {
+            "description": "[width, height] of the finished page.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Trim Mm",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id",
+          "role",
+          "template_id",
+          "slots",
+          "texts",
+          "shapes",
+          "trim_mm",
+          "bleed_mm",
+          "safe_mm",
+          "gutter_mm",
+          "side"
+        ],
+        "title": "PrintPage",
         "type": "object"
       },
       "PrintProfile": {
@@ -43919,6 +44750,73 @@
         "title": "PrintRange",
         "type": "object"
       },
+      "PrintShape": {
+        "additionalProperties": false,
+        "description": "A filled or stroked rectangle (a page colour, a calendar grid line).",
+        "examples": [
+          {
+            "box_mm": [
+              0.0,
+              0.0,
+              210.0,
+              210.0
+            ],
+            "fill": "#ffffff",
+            "stroke_pt": 0.0
+          }
+        ],
+        "properties": {
+          "box_mm": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box Mm",
+            "type": "array"
+          },
+          "fill": {
+            "anyOf": [
+              {
+                "description": "Opaque `#rrggbb`, lower case.",
+                "pattern": "^#[0-9a-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill"
+          },
+          "stroke": {
+            "anyOf": [
+              {
+                "description": "Opaque `#rrggbb`, lower case.",
+                "pattern": "^#[0-9a-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stroke"
+          },
+          "stroke_pt": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Stroke Pt",
+            "type": "number"
+          }
+        },
+        "required": [
+          "box_mm",
+          "fill",
+          "stroke",
+          "stroke_pt"
+        ],
+        "title": "PrintShape",
+        "type": "object"
+      },
       "PrintSize": {
         "additionalProperties": false,
         "description": "A print size of the `prints` kind.",
@@ -43959,6 +44857,158 @@
           "height_mm"
         ],
         "title": "PrintSize",
+        "type": "object"
+      },
+      "PrintSlot": {
+        "additionalProperties": false,
+        "description": "A photo box of a page, in millimetres from the top-left of the trim box.\n\nA slot whose photo may no longer be printed (erased, or not eligible now) is `stale`: its photo\nand thumbnail are null and the texts that came from it are served empty.",
+        "examples": [
+          {
+            "box_mm": [
+              10.0,
+              10.0,
+              200.0,
+              150.0
+            ],
+            "crop": [
+              0.0,
+              0.1,
+              1.0,
+              0.9
+            ],
+            "fit": "fill",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "locked": false,
+            "ppi": 212.0,
+            "ppi_level": "soft",
+            "ppi_words": "May look soft at this size.",
+            "slot_id": "s1",
+            "stale": false,
+            "thumb_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "box_mm": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box Mm",
+            "type": "array"
+          },
+          "crop": {
+            "description": "A rectangle of the oriented photo, as fractions.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Crop",
+            "type": "array"
+          },
+          "fit": {
+            "enum": [
+              "fill",
+              "whole"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the photo was erased.",
+            "title": "Image Id"
+          },
+          "locked": {
+            "description": "The person chose the photo or the crop.",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "ppi": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pixels per inch of the crop in this box; null when `stale`.",
+            "title": "Ppi"
+          },
+          "ppi_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "soft",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`ok` from 300, `soft` from 150, `low` below; null when `stale`.",
+            "title": "Ppi Level"
+          },
+          "ppi_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sentence for `ppi_level`; null when `stale`.",
+            "title": "Ppi Words"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when `stale`.",
+            "title": "Thumb Url"
+          }
+        },
+        "required": [
+          "slot_id",
+          "box_mm",
+          "image_id",
+          "thumb_url",
+          "crop",
+          "fit",
+          "ppi",
+          "ppi_level",
+          "ppi_words",
+          "locked",
+          "stale"
+        ],
+        "title": "PrintSlot",
         "type": "object"
       },
       "PrintSource": {
@@ -44203,6 +45253,231 @@
           "templates"
         ],
         "title": "PrintTemplates",
+        "type": "object"
+      },
+      "PrintText": {
+        "additionalProperties": false,
+        "description": "A text box of a page.",
+        "examples": [
+          {
+            "align": "centre",
+            "box_mm": [
+              20.0,
+              160.0,
+              196.0,
+              175.0
+            ],
+            "colour": "#1f2328",
+            "editable": true,
+            "font": "sans",
+            "max_chars": 80,
+            "min_size_pt": 8.0,
+            "role": "caption",
+            "size_pt": 11.0,
+            "text": "Alfama, June 14, 2019",
+            "text_id": "t1"
+          }
+        ],
+        "properties": {
+          "align": {
+            "enum": [
+              "left",
+              "centre",
+              "right"
+            ],
+            "title": "Align",
+            "type": "string"
+          },
+          "box_mm": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box Mm",
+            "type": "array"
+          },
+          "colour": {
+            "description": "Opaque `#rrggbb`, lower case.",
+            "pattern": "^#[0-9a-f]{6}$",
+            "title": "Colour",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "font": {
+            "enum": [
+              "sans",
+              "sans_bold",
+              "serif"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "max_chars": {
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "min_size_pt": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Min Size Pt",
+            "type": "number"
+          },
+          "role": {
+            "enum": [
+              "title",
+              "subtitle",
+              "chapter",
+              "caption",
+              "date",
+              "place",
+              "month",
+              "weekday",
+              "day",
+              "holiday",
+              "birthday",
+              "file_name",
+              "page_number"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "size_pt": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Size Pt",
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          },
+          "text_id": {
+            "title": "Text Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text_id",
+          "role",
+          "text",
+          "box_mm",
+          "size_pt",
+          "min_size_pt",
+          "font",
+          "align",
+          "colour",
+          "editable",
+          "max_chars"
+        ],
+        "title": "PrintText",
+        "type": "object"
+      },
+      "PrintWarning": {
+        "additionalProperties": false,
+        "description": "Something the person should know, with its words.",
+        "examples": [
+          {
+            "code": "print_slot_stale",
+            "page_id": "p3",
+            "sentence": "A photo of this page can no longer be printed.",
+            "slot_id": "s1"
+          }
+        ],
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "slot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot Id"
+          }
+        },
+        "required": [
+          "code",
+          "sentence",
+          "page_id",
+          "slot_id"
+        ],
+        "title": "PrintWarning",
+        "type": "object"
+      },
+      "Prints": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints?after=&limit=``: newest first, a keyset cursor.",
+        "examples": [
+          {
+            "prints": [
+              {
+                "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "created_at": "2026-12-04T09:58:00Z",
+                "kind": "book",
+                "output_status": "done",
+                "page_count": 24,
+                "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+                "state": "draft",
+                "title": "Summer in Lisbon",
+                "updated_at": "2026-12-04T10:15:00Z"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after`; null at the end.",
+            "title": "Next Cursor"
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/PrintCard"
+            },
+            "maxItems": 50,
+            "title": "Prints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prints",
+          "next_cursor"
+        ],
+        "title": "Prints",
         "type": "object"
       },
       "PrintsOptions": {
@@ -100237,6 +101512,78 @@
       }
     },
     "/curation/projects/{project}/library/prints": {
+      "get": {
+        "description": "The documents, newest first, 50 a page by a keyset cursor. A card carries its page count, its state\n(`laying_out`, `draft`, `failed`), the state of its newest export and a cover while that photo may\nstill be printed.",
+        "operationId": "list_prints_curation_projects__project__library_prints_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prints"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prints",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      },
       "post": {
         "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed) and `print_source_too_large`.",
         "operationId": "create_print_curation_projects__project__library_prints_post",
@@ -100395,6 +101742,103 @@
           }
         },
         "summary": "Get Print Templates",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/prints/{print_id}": {
+      "delete": {
+        "description": "Delete the document, its members and its outputs, and the files of the outputs. 404 for a document the\nlibrary does not hold.",
+        "operationId": "delete_print_curation_projects__project__library_prints__print_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Print",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      },
+      "get": {
+        "description": "The document with its pages, every photo's resolution and the sentence for it, its warnings and its\nnewest output. The created-output rule is applied now: a photo that was erased or may no longer be\nprinted is served `stale` (no `image_id`, no `thumb_url`, and the texts that came from it empty).\n404 for a document the library does not hold.",
+        "operationId": "get_print_curation_projects__project__library_prints__print_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Print",
         "tags": [
           "Curation",
           "Library prints"

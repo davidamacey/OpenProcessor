@@ -2176,6 +2176,16 @@ layout the profile cannot hold ends `failed` with the reason as a served warning
 print size the library does not have), `print_kind_not_in_profile`, `print_source_empty` and `print_source_too_large` (more than
 5,000 photos), and with 404 for a memory or album the library does not hold.
 
+`GET {L}/prints` lists the documents newest first, 50 a page, by a cursor (`after`, the `next_cursor` of the page before); a card
+carries its page count, its state, the state of its newest export and a cover only while that photo may still be printed. `GET
+{L}/prints/{print_id}` serves the document: its pages in millimetres from the top-left of the trim box, each photo's crop, resolution
+level and the sentence for it, the texts, the warnings and the newest output. The created-output rule is applied at every read, by the
+shorter rule of a photo a person chose (a blurry photo or a screenshot they put in stays; an excluded, hidden, trashed or undated one
+goes): a photo that was erased or may no longer be printed is served `stale` (`image_id` and `thumb_url` null, no resolution) with a
+warning `print_slot_stale`, and the texts that came from it (caption, file name, date, place) are served empty. `DELETE
+{L}/prints/{print_id}` removes the document, its members, its outputs and the files of the outputs (404 for one the library does
+not hold); a delete that stopped half way can be repeated.
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",
