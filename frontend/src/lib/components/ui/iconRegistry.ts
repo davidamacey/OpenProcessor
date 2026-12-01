@@ -81,6 +81,7 @@ import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
+import ImageOff from '@lucide/svelte/icons/image-off';
 import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -206,6 +207,7 @@ export const ICONS = {
   split: Split,
   'forget-person': UserRoundX,
   cover: Image,
+  'no-photo': ImageOff,
   // A video beside its route: play it, the video itself, and keeping the map on the moving dot.
   play: Play,
   video: Video,
