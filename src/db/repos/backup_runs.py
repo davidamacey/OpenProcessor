@@ -417,6 +417,10 @@ OTHER_SESSIONS_SQL: Final = text(
     'SELECT count(*) FROM pg_stat_activity a WHERE a.datname = :name AND a.pid <> pg_backend_pid()'
 )
 DATABASE_SIZE_SQL: Final = text('SELECT pg_database_size(:name)')
+TRY_SESSION_LOCK_SQL: Final = text('SELECT pg_try_advisory_lock(:class, 0)')
+SESSION_UNLOCK_SQL: Final = text('SELECT pg_advisory_unlock(:class, 0)')
+"""A session-level advisory lock (PostgreSQL 18, 9.28.10 "Advisory Lock Functions"): held until unlocked or until
+the session ends, whatever happens to the transaction."""
 
 
 def quoted_database(conn: Connection, name: str) -> str:
@@ -461,6 +465,15 @@ def drop_database(conn: Connection, name: str) -> None:
 
 def database_size(conn: Connection, name: str) -> int:
     return int(conn.execute(DATABASE_SIZE_SQL, {'name': name}).scalar_one())
+
+
+def try_session_lock(conn: Connection, lock_class: int) -> bool:
+    """Take ``(lock_class, 0)`` for the connection's session; false when another session holds it."""
+    return bool(conn.execute(TRY_SESSION_LOCK_SQL, {'class': lock_class}).scalar_one())
+
+
+def session_unlock(conn: Connection, lock_class: int) -> None:
+    conn.execute(SESSION_UNLOCK_SQL, {'class': lock_class})
 
 
 # --- the restore: the work that must stop before the swap (the live database, deployment scope) -------------

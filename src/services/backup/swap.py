@@ -37,7 +37,7 @@ import asyncio
 import datetime as dt
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
@@ -47,6 +47,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.clients.restic import ResticError
+from src.config.advisory_locks import RESTORE_SWAP
 from src.config.database import CONNECT_TIMEOUT_S, DatabaseSettings
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
@@ -101,7 +102,7 @@ APPLICATION: Final = 'op-restore-swap'
 MAINTENANCE_DATABASE: Final = 'postgres'
 _REASON = 'restore: the swap stops work and records itself in every library'
 
-Outcome = Literal['nothing', 'done', 'rolled_back']
+Outcome = Literal['nothing', 'done', 'rolled_back', 'busy']
 
 
 class SwapError(RuntimeError):
@@ -150,6 +151,10 @@ class Cluster(Protocol):
 
     def size_bytes(self, name: str) -> int: ...
 
+    def singleton(self) -> AbstractContextManager[bool]:
+        """Hold the one-executor lock for the block; ``False`` inside when another executor holds it."""
+        ...
+
 
 class PgCluster:
     """:class:`Cluster` on the server: each statement on a fresh connection to the ``postgres`` database, so a
@@ -187,6 +192,16 @@ class PgCluster:
         with self._connection() as conn:
             return runs_repo.database_size(conn, name)
 
+    @contextmanager
+    def singleton(self) -> Iterator[bool]:
+        with self._connection() as conn:
+            held = runs_repo.try_session_lock(conn, RESTORE_SWAP)
+            try:
+                yield held
+            finally:
+                if held:
+                    runs_repo.session_unlock(conn, RESTORE_SWAP)
+
 
 @dataclass(frozen=True)
 class SwapDeps:
@@ -213,11 +228,23 @@ def started_at(stamp: str) -> dt.datetime:
 def run(deps: SwapDeps) -> Outcome:
     """Carry the restore the maintenance file names from its journal's step to the end.
 
+    One executor at a time: the run holds the session lock ``RESTORE_SWAP`` on the cluster's ``postgres`` database
+    (never renamed, so the lock outlives the swap, and it ends with the connection when a worker is killed). A
+    second executor sent while the first runs answers ``busy`` and touches nothing.
+
     Raises:
         SwapStoppedError: a step from 4 on failed every try; maintenance stays ``offline``.
         SwapError: before step 4 there is no live database, so nothing can be taken back.
         MaintenanceUnreadableError: the maintenance file cannot be read.
     """
+    with deps.cluster.singleton() as alone:
+        if not alone:
+            logger.info('restore_executor_busy')
+            return 'busy'
+        return _run(deps)
+
+
+def _run(deps: SwapDeps) -> Outcome:
     held = maintenance_state.load(maintenance_state.state_path())
     if held is None or held.journal is None:
         return 'nothing'

@@ -74,3 +74,7 @@ LIBRARY_ZIP_EXPIRE = 93
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
+# pg_try_advisory_lock(110, 0), a session lock on the cluster's ``postgres`` database (the one database a restore never
+# renames, so the lock outlives the swap): one restore executor at a time across every worker, host and the command line
+# (chapter 11). It ends with the executor's connection, also when the worker is killed.
+RESTORE_SWAP = 110

@@ -9,6 +9,7 @@ run, then the executor runs again. Against PostgreSQL (``-m db``, pending the wa
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -64,8 +65,12 @@ class World:
     clock: float = 0.0
     slept: float = 0.0
     snapshots: list[dict[str, bool]] = field(default_factory=list)
+    lock_holder: str | None = None
+    lock_seen_during: set[str] = field(default_factory=set)
 
     def tick(self, what: str) -> None:
+        if self.lock_holder is not None:
+            self.lock_seen_during.add(what)
         self.snapshots.append(dict(self.dbs))
         self.calls[what] = self.calls.get(what, 0) + 1
         self.count += 1
@@ -124,6 +129,17 @@ class FakeCluster:
         self.w.sessions.pop(name, None)
         self.w.tick('drop')
 
+    @contextmanager
+    def singleton(self) -> Iterator[bool]:
+        if self.w.lock_holder is not None:
+            yield False
+            return
+        self.w.lock_holder = 'executor'
+        try:
+            yield True
+        finally:
+            self.w.lock_holder = None
+
     def size_bytes(self, name: str) -> int:
         if name not in self.w.dbs:
             raise _refused(f'database "{name}" does not exist')
@@ -175,8 +191,8 @@ def _counting(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every maintenance write count as a statement (a crash may come after any of them)."""
     real_advance, real_leave = writer.advance, writer.leave
 
-    def advance(step: int, level: str, journal: RestoreJournal | None = None) -> Any:
-        out = real_advance(step, level, journal)
+    def advance(step: int, level: str, journal: RestoreJournal | None = None, **kw: Any) -> Any:
+        out = real_advance(step, level, journal, **kw)
         w.tick(f'advance:{step}:{level}')
         return out
 
@@ -399,6 +415,33 @@ def test_a_second_run_after_a_rollback_that_dropped_the_restore_database_only_fi
     assert not state_file.exists()
 
 
+def test_a_second_executor_is_refused_while_the_lock_is_held_and_touches_nothing(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    before = state_file.read_bytes()
+    world.lock_holder = 'another executor'
+    assert swap.run(_deps(world)) == 'busy'
+    assert world.count == 0
+    assert state_file.read_bytes() == before
+    world.lock_holder = None
+    assert swap.run(_deps(world)) == 'done'
+
+
+def test_the_lock_is_held_through_every_statement_and_released_after_a_crash(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.crash_at = 12
+    with pytest.raises(Crash):
+        swap.run(_deps(world))
+    assert world.lock_holder is None
+    world.crash_at = None
+    swap.run(_deps(world))
+    assert set(world.calls) == world.lock_seen_during
+    assert world.lock_holder is None
+
+
 def test_without_a_journal_the_executor_does_nothing(world: World, state_file: Path) -> None:
     assert swap.run(_deps(world)) == 'nothing'
     assert world.count == 0
@@ -445,6 +488,27 @@ def test_the_server_refuses_a_rename_while_a_session_is_connected(
     assert cluster.size_bytes(second) > 0
     cluster.drop(second)
     assert cluster.databases([second]) == {}
+
+
+@pytest.mark.db
+def test_a_second_executor_on_the_server_does_not_get_the_lock_while_the_first_holds_it(
+    pg_env: PgDatabase,
+) -> None:
+    engines = [
+        swap.super_engine(pg_env.settings, swap.MAINTENANCE_DATABASE, autocommit=True)
+        for _ in range(2)
+    ]
+    try:
+        first, second = (swap.PgCluster(e) for e in engines)
+        with first.singleton() as held:
+            assert held
+            with second.singleton() as also:
+                assert not also
+        with second.singleton() as after:
+            assert after
+    finally:
+        for engine in engines:
+            engine.dispose()
 
 
 @pytest.mark.db
