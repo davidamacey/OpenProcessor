@@ -80,7 +80,7 @@ class HttpApi:
             wait = retry_after(r)
             if wait is None or attempt == RETRIES_503 or waited + wait > RETRY_TOTAL_SECONDS:
                 r.raise_for_status()
-                return r.json()
+                return r.json() if r.content else None  # a 204 has no body
             time.sleep(wait)
             waited += wait
         raise AssertionError('unreachable: the last attempt returns or raises')

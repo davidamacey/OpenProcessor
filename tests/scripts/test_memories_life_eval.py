@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -236,7 +237,7 @@ class Stack:
         self.root = str(work)
 
     def _id(self, file: str) -> str:
-        return f'id-{file}'
+        return hashlib.md5(file.encode(), usedforsecurity=False).hexdigest()  # the product's 32 hex
 
     def _album(self, k: int) -> set[str]:
         held = {
@@ -247,8 +248,8 @@ class Stack:
         return (held | self.extra.get(k, set())) - self.drop
 
     def get(self, path: str, **params: Any) -> Any:
-        if path.startswith('/jobs/'):
-            return {'status': 'completed'}
+        if path.startswith('/jobs'):
+            return {'status': 'completed', 'items': [], 'next_cursor': None}
         if path == '/library/meanings/status':
             return {'state': 'on'}
         if path.startswith('/library/photos/'):
@@ -458,6 +459,7 @@ class LateStack(Stack):
         self.late_missing_from_album: set[str] = set()
         self.traditions: list[str] = []
         self.filters_kind = True
+        self.builds_after_ingest = True  # the product starts a meanings build after a late ingest
 
     def _album(self, k: int) -> set[str]:
         held = {
@@ -468,6 +470,9 @@ class LateStack(Stack):
             and (p['group'] in ('base', 'edge') or self._id(p['file']) in self.ingested)
         }
         return (held | self.extra.get(k, set())) - self.drop - self.late_missing_from_album
+
+    def _late_ids(self) -> set[str]:
+        return {self._id(p['file']) for p in self.photos if p['group'] == 'late'}
 
     def _memory(self, mid: str) -> dict[str, Any]:
         if not self.memories:
@@ -496,7 +501,18 @@ class LateStack(Stack):
         else:
             m['n_new'] = len(pool - m['members'] - m['removed'])
 
+    def _build_status(self) -> str:
+        return 'completed'
+
     def get(self, path: str, **params: Any) -> Any:
+        if path == '/jobs' and params.get('kind') == 'library_meanings_build':
+            late_in = any(i in self.ingested for i in self._late_ids())
+            jobs = (
+                [{'id': 'b-new', 'status': self._build_status()}]
+                if (late_in and self.builds_after_ingest)
+                else []
+            )
+            return {'items': [{'id': 'b-old', 'status': 'completed'}, *jobs]}
         if path == '/library/memories':
             self._memory('m0')
             if params.get('stage') == 'draft':
@@ -629,6 +645,78 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     with pytest.raises(SystemExit) as exit_info:
         life.row_late(run)
     assert exit_info.value.code == 8
+
+
+class BuildingLateStack(LateStack):
+    """The late stack whose product builds meanings after the ingest: late photos reach the albums only once it ends."""
+
+    def __init__(self, work: Path, polls: int) -> None:
+        super().__init__(work)
+        self.polls_left = polls
+
+    def _build_status(self) -> str:
+        running = self.polls_left > 0
+        self.polls_left -= 1
+        return 'running' if running else 'completed'
+
+    def _album(self, k: int) -> set[str]:
+        held = super()._album(k)
+        if self.polls_left > 0:
+            return held - self._late_ids()
+        return held
+
+
+def test_the_late_row_waits_for_the_meanings_build_before_it_checks_the_albums(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = BuildingLateStack(stack[1], polls=3)
+    rows = _late(fake, stack[1])
+    assert {r['verdict'] for r in rows.values()} == {'pass'}
+
+
+def test_a_meanings_build_that_never_ends_reads_absent_timeout_not_pass(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = BuildingLateStack(stack[1], polls=10**6)
+    rows = _late(fake, stack[1])
+    assert rows[life.LATE_IN_ALBUM.name]['reason'] == 'timeout'
+    assert all(r['verdict'] != 'pass' for b, r in rows.items() if b != life.LATE_DRAFTS.name)
+    for r in rows.values():
+        life.print_row(r)
+    assert f'{life.LATE_IN_ALBUM.name}: absent (timeout)' in capsys.readouterr().out
+    assert fake.polls_left < 10**6  # no build was started by the row
+
+
+def test_no_meanings_build_after_the_ingest_reads_absent_timeout_for_every_late_bar_after_drafts(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
+    fake = LateStack(stack[1])
+    fake.builds_after_ingest = False
+    rows = _late(fake, stack[1])
+    assert {b for b, r in rows.items() if r.get('reason') == 'timeout'} == {
+        b.name for b in life.ROW_BARS['late'][1:]
+    }
+
+
+def test_a_build_that_ends_before_the_memory_checks_is_waited_for_again(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = LateStack(stack[1])
+    waits: list[int] = []
+    real = life.wait_meanings_built
+    monkeypatch.setattr(
+        life,
+        'wait_meanings_built',
+        lambda *a: waits.append(1) or real(*a),  # type: ignore[func-returns-value]
+    )
+    _late(fake, stack[1])
+    assert len(waits) == 2
 
 
 class BusyLateStack(LateStack):
@@ -940,7 +1028,8 @@ class SurfaceStack(NamedStack):
             return {
                 'memories': [],
                 'featured': [
-                    {'thumbnail_url': f'/curation/x/photos/{i}/thumbnail'} for i in self.featured
+                    {'thumbnail_url': f'/curation/x/library/images/{i}/thumbnail'}
+                    for i in self.featured
                 ],
             }
         return super().get(path, **params)
@@ -948,7 +1037,7 @@ class SurfaceStack(NamedStack):
     def post(self, path: str, body: dict[str, Any]) -> Any:
         if path == '/library/photos/viewed':
             self.viewed |= set(body['image_ids'])
-            return {}
+            return None  # the real route answers 204 with no body
         if path == '/library/memories/build':
             out = super().post(path, body)
             self._rediscover()
@@ -1211,10 +1300,11 @@ def test_a_build_without_the_today_route_is_exit_8(
 
 def test_image_ids_are_found_in_keys_and_addresses_wherever_they_sit() -> None:
     doc = {
-        'a': [{'image_id': 'x', 'cover_url': '/curation/p/library/photos/y/thumbnail'}],
-        'b': {'c': 'no'},
+        'a': [{'image_id': 'x', 'cover_url': f'/curation/p/library/photos/{"a" * 32}/thumbnail'}],
+        'b': {'c': 'no', 'd': f'/curation/p/images/{"b" * 32}/thumbnail'},
+        'e': '/curation/p/images/not-hex/thumbnail',
     }
-    assert life.image_ids_in(doc) == {'x', 'y'}
+    assert life.image_ids_in(doc) == {'x', 'a' * 32, 'b' * 32}
 
 
 def test_main_runs_one_row_prints_every_verdict_and_exits_with_the_worst(
