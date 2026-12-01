@@ -299,6 +299,22 @@ def test_the_right_photos_get_edges_and_the_ledger_closes_those_with_a_vector(la
     assert counts_of == {'beach': 2, 'snow': 2}
 
 
+def test_a_late_photo_is_eligible_after_the_build_the_run_end_starts_and_not_before(
+    lab: Lab,
+) -> None:
+    photos = _library(lab)
+    early = [photos[n] for n in (0, 1, 2, 3)]
+    late = photos[4]
+    lab.build(_two_meanings(), 1, early)
+    assert lab.eligible() == set(
+        early
+    )  # the late photo waits on the ledger: out of albums and memories
+    lab.build(
+        _two_meanings(), 1, [late]
+    )  # the incremental build takes only what the ledger has not closed
+    assert lab.eligible() == {*early, late}
+
+
 def test_a_second_run_of_the_same_revision_writes_nothing(lab: Lab) -> None:
     photos = _library(lab)
     keys = sorted(photos.values())
