@@ -202,11 +202,10 @@ def test_ingest_row_fails_a_file_that_was_not_registered(tmp_path: Path) -> None
 
 
 def test_ingest_row_refuses_an_erased_video_that_came_back(tmp_path: Path) -> None:
-    set_v = ev.load_set_v(
-        fx.manifest(tmp_path, [fx.file_entry('a'), fx.file_entry('t', kind='tombstone')])
-    )
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
     api = fx.FakeApi(fx.library([fx.tile('i1'), fx.tile('i2')], {'i1': 'a.mp4', 'i2': 't.mp4'}))
-    rows = ev.row_ingest(fx.make_ctx(api, set_v, tmp_path))
+    ctx = fx.make_ctx(api, set_v, tmp_path, measurements={'erased': ['t.mp4']})
+    rows = ev.row_ingest(ctx)
     tomb = next(r for r in rows if r['bar'] == ev.INGEST_TOMBSTONES_REGISTERED.name)
     assert (tomb['verdict'], tomb['value']) == ('fail', 1)
 
@@ -568,13 +567,41 @@ def test_probe_words_are_the_words_no_other_video_has() -> None:
 
 
 def test_load_truth_stops_on_a_missing_file_or_key(tmp_path: Path) -> None:
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
     with pytest.raises(SystemExit) as exc:
-        ev.load_truth(tmp_path, 'moments', ('query',))
+        ev.truth_rows(tmp_path, set_v, 'moments')
     assert exc.value.code == 8
-    (tmp_path / 'moments.jsonl').write_text('{"query": "dog"}\n')
-    assert ev.load_truth(tmp_path, 'moments', ('query',)) == [{'query': 'dog'}]
-    with pytest.raises(SystemExit):
-        ev.load_truth(tmp_path, 'moments', ('query', 'spans'))
+
+
+def test_truth_rows_read_dv14s_truth_folder(tmp_path: Path) -> None:
+    set_v = ev.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a')]))
+    fx.write_truth(
+        tmp_path,
+        'moments',
+        [
+            {
+                'query_id': 'q',
+                'query': 'dog',
+                'spans': [{'video': 'a.mp4', 'start_s': 4.0, 'end_s': 6.0}],
+            }
+        ],
+    )
+    assert ev.truth_rows(tmp_path, set_v, 'moments') == [
+        {
+            'query_id': 'q',
+            'query': 'dog',
+            'spans': [{'video': 'a.mp4', 'start_s': 4.0, 'end_s': 6.0}],
+        }
+    ]
+    fx.write_truth(tmp_path, 'frames', [{'video': 'a.mp4', 't_s': 4.0, 'file': ''}])
+    assert ev.truth_rows(tmp_path, set_v, 'frames') == [
+        {'video': 'a.mp4', 't_s': 4.0, 'file': 'frames/a/00003.jpg'}
+    ]
+    fx.write_truth(
+        tmp_path, 'people', [{'video': 'a.mp4', 'label': 'A', 'start_s': 0.0, 'end_s': 2.0}]
+    )
+    (person,) = ev.truth_rows(tmp_path, set_v, 'people')
+    assert (person['label'], person['live_action'], person['stills']) == ('A', True, [])
 
 
 def _moment_ctx(
@@ -662,7 +689,7 @@ def test_prepare_moments_ingests_the_judged_frames_as_photos_and_maps_them(tmp_p
         'r1': 'a.mp4',
         'r2': 'b.mp4',
     }
-    assert api.calls[0][2]['path'] == '/data/truth/f/a_0.jpg'
+    assert api.calls[0][2]['path'] == '/data/truth/frames/a/00001.jpg'
 
 
 def test_text_row_needs_the_moment_within_two_seconds(tmp_path: Path) -> None:
@@ -828,7 +855,9 @@ def test_exclusion_row_switches_the_rule_off_again(tmp_path: Path) -> None:
 
 
 def _caption_ctx(tmp_path: Path, served: list[ev.SrtCue]) -> ev.Ctx:
-    entry = fx.file_entry('a') | {'caption_truth': [['embedded', 'a.srt']]}
+    entry = fx.file_entry('a') | {
+        'caption_truth': [('embedded', [(1.0, 2.0, 'zebra crossing ahead')])]
+    }
     set_v = ev.load_set_v(fx.manifest(tmp_path, [entry]))
     gets = fx.library([fx.tile('i1')], {'i1': 'a.mp4'})
     gets['/library/videos/i1'] = fx.detail(
@@ -837,7 +866,6 @@ def _caption_ctx(tmp_path: Path, served: list[ev.SrtCue]) -> ev.Ctx:
     gets['/library/search'] = fx.search_answer([{'image_id': 'i1'}])
     fetch = fx.FakeFetch({'/library/videos/i1/captions/c1.vtt': 'WEBVTT'})
     ctx = fx.make_ctx(fx.FakeApi(gets), set_v, tmp_path, fetch=fetch)
-    ctx.srt_cues = lambda path: [(1.0, 2.0, 'zebra crossing ahead')]
     ctx.vtt_cues = lambda text: served
     return ctx
 
@@ -1048,7 +1076,7 @@ def _motion_ctx(
     mode: str = 'direct',
 ) -> ev.Ctx:
     files = [
-        fx.file_entry('c', kind='motion_crafted', refusal_code='motion_range') | {'file': 'c.jpg'},
+        fx.file_entry('c', kind='motion_crafted', refusal_code='outside_file') | {'file': 'c.jpg'},
         fx.file_entry('g', kind='motion_good') | {'file': 'g.jpg'},
         fx.file_entry('k', kind='live_collision') | {'file': 'k.jpg'},
     ]
@@ -1063,7 +1091,7 @@ def _motion_ctx(
 
 
 def test_motion_row_passes_the_right_code_a_playing_clip_and_no_pairing(tmp_path: Path) -> None:
-    ctx = _motion_ctx(tmp_path, {'i1': {'motion': {'code': 'motion_range'}}}, {})
+    ctx = _motion_ctx(tmp_path, {'i1': {'motion': {'code': 'outside_file'}}}, {})
     assert {r['verdict'] for r in ev.row_motion(ctx)} == {'pass'}
 
 

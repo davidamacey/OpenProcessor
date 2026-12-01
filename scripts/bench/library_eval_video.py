@@ -28,16 +28,16 @@ Pre-registered, before anything is scored (``chapters/14_video.md`` section 5; a
   ``False`` until the coordinator writes the value by a change note; the speed row refuses to score before;
 * a timing taken while the 1-minute load average is above ``LOAD_AVERAGE_MAX`` is ``void, re-run alone``.
 
-What the kit reads (one place; DV14's manifest and judge write them, the coordinator supplies the rest):
+What the kit reads (DV14's formats, read by ``_video_set_v_input``; the coordinator supplies the rest):
 
-* ``--set-v``: ``{"root": <folder>, "files": [{id, file, kind, codec_class, duration_s, container?, fps?,
-  refusal_code?, live_clip?, caption_truth?: [[source, srt file]]}]}``; ``kind`` is one of ``clip``,
-  ``crafted_bad``, ``tombstone``, ``live_still``, ``live_collision``, ``motion_crafted``, ``motion_good``;
-* ``--truth``: ``moments.jsonl`` (query_id, query, spans[video, start_s, end_s]), ``frames.jsonl`` (video,
-  t_s, file: the judged frames every 2 s), ``text.jsonl`` (video, string, start_s, end_s) and
-  ``people.jsonl`` (video, label, start_s, end_s, live_action, stills?: file names of that person's stills);
+* ``--set-v``: DV14's ``video_set_v.json``, checked with its ``validate_manifest``; ``--data-root`` (or
+  ``$VIDEO_SET_V_ROOT``) is the folder of the files;
+* ``--truth``: DV14's ``<data root>/truth`` (one ``<clip>.json`` per judged clip, ``moment_truth.json``, and the
+  judged frames under ``frames/<clip>/``);
 * ``--measurements``: ``decode`` (codec_class, engine_fps[], ffmpeg_fps[], load_average[]), ``photo``
-  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders), ``root_paths`` (a local root's id to its folder, for free space) and ``db`` (bytes per video hour);
+  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders), ``root_paths`` (a local root's id to its
+  folder, for free space), ``erased`` (the names of the videos the coordinator erased) and ``db`` (bytes per video
+  hour);
 * the wire names of the routes and models are listed in ``NAMES_TO_CONFIRM`` and ``ENGINE_SERIES``;
   ``--check-names`` compares them with the generated contract.
 
@@ -92,7 +92,9 @@ from scripts.bench._eval_api import (
     wait_job,
 )
 from scripts.bench._eval_stats import rate
+from scripts.bench._video_set_v_input import Cue as SrtCue, SetV, VideoFile, load_set_v, truth_rows
 from scripts.bench.library_eval_encoder_switch import scan_run
+from scripts.datasets.video_set_v import DATA_ROOT_ENV
 
 
 if TYPE_CHECKING:
@@ -549,68 +551,6 @@ def check_names(contract: dict[str, Any], models: dict[str, Any] | None = None) 
     return missing
 
 
-# --- set V's manifest ------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class VideoFile:
-    """One entry of the manifest: the keys the kit reads (DV14's manifest carries them)."""
-
-    id: str
-    file: str
-    kind: str  # clip, crafted_bad, tombstone, live_still, ...
-    codec_class: str
-    duration_s: float
-    refusal_code: str | None = None  # crafted_bad: the code the file is refused with
-    live_clip: str | None = None  # live_still: the file name of its clip
-    container: str = 'mp4'
-    fps: float = 30.0
-    caption_truth: tuple[tuple[str, str], ...] = ()  # (source, SubRip file) of each caption source
-
-    @property
-    def name(self) -> str:
-        return Path(self.file).name
-
-
-@dataclass(frozen=True)
-class SetV:
-    root: Path
-    files: list[VideoFile]
-
-    def of_kind(self, kind: str) -> list[VideoFile]:
-        return [f for f in self.files if f.kind == kind]
-
-
-_REQUIRED = ('id', 'file', 'kind', 'codec_class', 'duration_s')
-
-
-def load_set_v(path: Path) -> SetV:
-    """Read and check set V's manifest; a missing key stops the run (exit 8) naming it."""
-    data = json.loads(path.read_text())
-    files = []
-    for entry in data.get('files', []):
-        for key in _REQUIRED:
-            if key not in entry:
-                refuse(
-                    f'{path}: a manifest entry has no "{key}" (the keys the kit reads: {_REQUIRED})'
-                )
-        files.append(
-            VideoFile(
-                id=entry['id'],
-                file=entry['file'],
-                kind=entry['kind'],
-                codec_class=entry['codec_class'],
-                duration_s=float(entry['duration_s']),
-                refusal_code=entry.get('refusal_code'),
-                live_clip=entry.get('live_clip'),
-                container=entry.get('container', 'mp4'),
-                fps=float(entry.get('fps', 30.0)),
-                caption_truth=tuple((c[0], c[1]) for c in entry.get('caption_truth', [])),
-            )
-        )
-    return SetV(root=Path(data.get('root', path.parent)), files=files)
-
-
 # --- the run context -------------------------------------------------------------------------------
 
 
@@ -683,7 +623,6 @@ class Ctx:
     ref_api: Any = None
     reference_map: Path | None = None
     vtt_cues: Callable[[str], list[SrtCue]] | None = None
-    srt_cues: Callable[[Path], list[SrtCue]] | None = None
 
     def need_set_v(self) -> SetV:
         if self.set_v is None:
@@ -751,7 +690,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
         if f.name not in items
         or items[f.name].detail.get('analysis', {}).get('refusal') != f.refusal_code
     ]
-    erased = [f.name for f in set_v.of_kind('tombstone') if f.name in items]
+    erased = [n for n in ctx.measurements.get('erased', []) if n in items]
     lives = set_v.of_kind('live_still')
     no_clip = [
         f.name for f in lives if f.name not in items or not items[f.name].tile.get('motion_url')
@@ -1126,9 +1065,6 @@ def match_person(still_ids: set[str], photos_by_person: dict[str, set[str]]) -> 
     return best
 
 
-SrtCue = tuple[float, float, str]
-
-
 def compare_cues(
     truth: list[SrtCue], served: list[SrtCue], tol_s: float = CAPTION_TIME_TOLERANCE_S
 ) -> int:
@@ -1153,21 +1089,6 @@ def probe_words(texts_by_video: dict[str, str]) -> dict[str, list[str]]:
         others = set().union(*(w for v, w in words.items() if v != video))
         out[video] = sorted(mine - others)[:CAPTION_PROBE_WORDS]
     return out
-
-
-def load_truth(folder: Path | None, name: str, required: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The rows of ``<truth>/<name>.jsonl`` (DV14's judged truth); a missing file or key stops the run (exit 8)."""
-    if folder is None:
-        refuse(f'the {name} truth needs --truth (the judged truth folder of video set V)')
-    path = folder / f'{name}.jsonl'
-    if not path.is_file():
-        refuse(f'{path} is missing: the judge has not written the {name} truth yet')
-    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    for row in rows:
-        for key in required:
-            if key not in row:
-                refuse(f'{path}: a row has no "{key}" (the keys the kit reads: {required})')
-    return rows
 
 
 def search_tiles(api: Any, q: str) -> list[dict[str, Any]]:
@@ -1198,7 +1119,7 @@ def reference_path_of(work: Path, project: str) -> Path:
 def prepare_moments(ctx: Ctx) -> int:
     """Ingest the judged frames of set V as photos into this (reference) library and record which video
     each belongs to. The moment bar is a ratio to the score of the same queries over these photos."""
-    frames = load_truth(ctx.truth, 'frames', ('video', 't_s', 'file'))
+    frames = truth_rows(ctx.truth, ctx.set_v, 'frames')
     if ctx.ingest_root is None:
         refuse('--prepare needs --ingest-root (the truth folder as the API sees it)')
     photos = [{'file': f['file'], 'video': f['video']} for f in frames]
@@ -1215,7 +1136,7 @@ def prepare_moments(ctx: Ctx) -> int:
 def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
     """Recall at 10 over the judged queries against the photo reference library; the served moment inside
     a judged span (2 s slack) for the hits that are right."""
-    queries = load_truth(ctx.truth, 'moments', ('query_id', 'query', 'spans'))
+    queries = truth_rows(ctx.truth, ctx.set_v, 'moments')
     names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
     ref_names: dict[str, str] | None = (
         json.loads(ctx.reference_map.read_text()) if ctx.reference_map else None
@@ -1255,7 +1176,7 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
 
 def row_text(ctx: Ctx) -> list[dict[str, Any]]:
     """Planted strings found by text search: the video in the first 10 with its moment within 2 s."""
-    planted = load_truth(ctx.truth, 'text', ('video', 'string', 'start_s', 'end_s'))
+    planted = truth_rows(ctx.truth, ctx.set_v, 'text')
     names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
     found = anywhere = 0
     for row in planted:
@@ -1301,7 +1222,7 @@ def persons_of_stills(
 def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     """Purity of persons over their video spans, judged appearances found, tracks joining the person of
     the same actor's stills, and each such person's face count equal to stills plus exemplars."""
-    judged = load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
     items = library_items(ctx.api, library_tiles(ctx.api))
     person_of = persons_of_stills(ctx.api, items, judged)
     served: dict[str, list[tuple[str, float, float]]] = {
@@ -1392,10 +1313,8 @@ def _created_names(
 def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
     """One person excluded at ``hide`` then ``block``: no video of theirs in the views (hide) or in a created
     output (both levels); a video not yet analysed is not in one while the rule exists."""
-    judged = load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
-    queries = [
-        q['query'] for q in load_truth(ctx.truth, 'moments', ('query_id', 'query', 'spans'))
-    ][:EXCLUSION_QUERIES]
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
+    queries = [q['query'] for q in truth_rows(ctx.truth, ctx.set_v, 'moments')][:EXCLUSION_QUERIES]
     items = library_items(ctx.api, library_tiles(ctx.api))
     names = video_names(items)
     person_of = persons_of_stills(ctx.api, items, judged)
@@ -1463,16 +1382,11 @@ def vtt_cues(text: str) -> list[SrtCue]:
     return _cues(_webvtt().from_string(text))
 
 
-def srt_cues(path: Path) -> list[SrtCue]:
-    """Cues of a SubRip file (webvtt-py ``from_srt``)."""
-    return _cues(_webvtt().from_srt(str(path)))
-
-
 def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
     """Every caption source of set V served as WebVTT whose cues equal the source, and its words searchable."""
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api))
-    read_vtt, read_srt = ctx.vtt_cues or vtt_cues, ctx.srt_cues or srt_cues
+    read_vtt = ctx.vtt_cues or vtt_cues
     bad = compared = 0
     texts: dict[str, str] = {}
     for f in set_v.of_kind('clip'):
@@ -1480,8 +1394,7 @@ def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
             continue
         item = items[f.name]
         tracks = item.detail.get('captions', [])
-        for source, srt_file in f.caption_truth:
-            truth = read_srt(set_v.root / srt_file)
+        for source, truth in f.caption_truth:
             track = next((t for t in tracks if t.get('source') == source), None)
             served = (
                 read_vtt(
@@ -1490,7 +1403,7 @@ def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
                 if track
                 else []
             )
-            bad += compare_cues(truth, served)
+            bad += compare_cues(list(truth), served)
             compared += len(truth)
             texts[f.name] = texts.get(f.name, '') + ' ' + ' '.join(t for _, _, t in truth)
     found = probed = 0
@@ -1916,11 +1829,7 @@ def prepare_highlight(ctx: Ctx) -> int:
     span's ends (ebur128 into a metadata file), as one sheet row per highlight, with the rubric beside."""
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api))
-    judged = (
-        load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
-        if ctx.truth
-        else []
-    )
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people') if ctx.truth else []
     label = excluded_label(ctx, items, judged) if judged else None
     folder = ctx.work / 'highlight'
     rows: list[dict[str, Any]] = []
@@ -2031,11 +1940,7 @@ def prepare_memories(ctx: Ctx) -> int:
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api))
     names = video_names(items)
-    judged = (
-        load_truth(ctx.truth, 'people', ('video', 'label', 'start_s', 'end_s', 'live_action'))
-        if ctx.truth
-        else []
-    )
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people') if ctx.truth else []
     label = excluded_label(ctx, items, judged) if judged else None
     records: list[dict[str, Any]] = []
     for card in paged(ctx.api, ROUTE_MEMORIES, 'memories'):
@@ -2147,7 +2052,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--project', help='the library project (one encoder per run)')
     ap.add_argument('--work', type=Path, help='the work folder (pictures and reports of the run)')
     ap.add_argument('--api', default='http://localhost:4603')
-    ap.add_argument('--set-v', type=Path, help="set V's manifest (DV14)")
+    ap.add_argument('--set-v', type=Path, help="set V's manifest (DV14's video_set_v.json)")
+    ap.add_argument(
+        '--data-root', type=Path,
+        help=f'set V data folder as this host sees it (default ${DATA_ROOT_ENV}, else the manifest folder)',
+    )  # fmt: skip
     ap.add_argument(
         '--set-root', help='the folder of set V as the API sees it (the re-scan of the ingest row)'
     )
@@ -2157,7 +2066,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--engine-metrics', help="the frame engine's metrics URL")
     ap.add_argument('--store-root', type=Path, help='the store folder the storage row walks')
-    ap.add_argument('--truth', type=Path, help='the judged truth folder of set V (DV14)')
+    ap.add_argument(
+        '--truth', type=Path, help='the truth folder of set V (DV14: <data root>/truth)'
+    )
     ap.add_argument(
         '--prepare',
         action='store_true',
@@ -2194,6 +2105,11 @@ def _rescan(api: Any, folder: str) -> None:
     scan_run(api, folder)
 
 
+def _env_root() -> Path | None:
+    value = os.environ.get(DATA_ROOT_ENV)
+    return Path(value) if value else None
+
+
 def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, fetch: Any) -> Ctx:
     if not (args.project and args.work):
         ap.error('--row needs --project and --work')
@@ -2203,7 +2119,7 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
     return Ctx(
         api=api,
         fetch=fetch or HttpFetcher(args.api, args.project),
-        set_v=load_set_v(args.set_v) if args.set_v else None,
+        set_v=load_set_v(args.set_v, args.data_root or _env_root()) if args.set_v else None,
         work=args.work,
         ffmpeg=args.ffmpeg,
         timing=args.timing,

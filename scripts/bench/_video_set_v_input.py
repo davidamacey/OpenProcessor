@@ -1,0 +1,273 @@
+"""The video kit's inputs: set V's manifest and judged truth as DV14 writes them (``scripts/datasets/video_set_v.py``).
+
+One format. The manifest is read with DV14's own loader and checked with its ``validate_manifest``; the
+truth folder is the ``truth/`` folder of the data root (``<subject>.json`` per judged clip and
+``moment_truth.json``), checked with DV14's ``truth_errors``. The kit's rows are derived here and nowhere else:
+
+* a ``source``, or a ``derived`` file that is a library video, is a ``clip``; ``video_crafted`` is ``crafted_bad`` with
+  its ``expected_refusal``; ``motion`` is ``motion_good``; ``live_still`` with ``stem_collision`` is
+  ``live_collision``; a motion or Live intermediate (``derive.op`` ``motion_clip``, ``live_clip``) is no library file;
+* ``codec_class`` is read from the probed ``facts`` (:func:`codec_class_of`); ``container`` is the file suffix;
+* the captions of a ``mov_text`` clip are its own ``captions`` cues, those of a sidecar clip the cues of its
+  ``<id>_cues`` entry;
+* a people span may carry ``stills`` (the file names of that person's stills, for the join bar); DV14's judge does not
+  write them yet, so the join row is too small to score until it does;
+* the truth rows are ``frames`` (the JPEG every 2 s), ``moments`` (``moment_truth.json``), ``text`` (the judged
+  text spans and the strings planted by ``text_h264``) and ``people`` (the judged people spans).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from scripts.bench._eval_api import refuse
+from scripts.datasets import video_set_v as dv
+
+
+Cue = tuple[float, float, str]  # start_s, end_s, text
+FRAMES_FOLDER = 'frames'
+LIVE_ACTION_SOURCES = frozenset(
+    {'commons', 'netflix'}
+)  # the judged sources that are not animated films
+INTERMEDIATE_OPS = frozenset(
+    {'motion_clip', 'live_clip'}
+)  # clips cut only to be packed into a motion or Live photo
+SIDECAR_SOURCES = frozenset({'srt', 'vtt'})
+UHD_WIDTH = 3840
+
+
+@dataclass(frozen=True)
+class VideoFile:
+    """One library file of the manifest, in the keys the rows read."""
+
+    id: str
+    file: str
+    kind: str  # clip, crafted_bad, live_still, live_collision, motion_crafted, motion_good
+    codec_class: str
+    duration_s: float
+    refusal_code: str | None = (
+        None  # crafted_bad, motion_crafted: the code the file is refused with
+    )
+    live_clip: str | None = None  # live_still: the file name of its clip
+    container: str = 'mp4'
+    fps: float = 30.0
+    caption_truth: tuple[
+        tuple[str, tuple[Cue, ...]], ...
+    ] = ()  # (source, cues) of each caption source
+
+    @property
+    def name(self) -> str:
+        return Path(self.file).name
+
+
+@dataclass(frozen=True)
+class SetV:
+    root: Path
+    files: list[VideoFile]
+    subjects: dict[str, str]  # manifest id to file name, of every judged original
+    sources: dict[str, str]  # manifest id to source id, of the same
+    planted_text: tuple[
+        dict[str, Any], ...
+    ] = ()  # {video, string, start_s, end_s} of the burned-in strings
+
+    def of_kind(self, kind: str) -> list[VideoFile]:
+        return [f for f in self.files if f.kind == kind]
+
+
+def codec_class_of(facts: dict[str, Any]) -> str:
+    """The decode class of probed ``facts``: ``h264_1080p``, ``hevc_4k_10bit``, ``hevc_hdr10``, ``av1``, ..."""
+    codec = str(facts.get('video_codec', 'unknown'))
+    transfer = facts.get('transfer')
+    if codec == 'hevc' and transfer == 'smpte2084':
+        return 'hevc_hdr10'
+    if codec == 'hevc' and transfer == 'arib-std-b67':
+        return 'hevc_hlg'
+    height, width = int(facts.get('height', 0)), int(facts.get('width', 0))
+    if codec == 'hevc' and width >= UHD_WIDTH and '10' in str(facts.get('pix_fmt', '')):
+        return 'hevc_4k_10bit'
+    if codec in {'av1', 'prores'}:
+        return codec
+    return f'{codec}_{height}p'
+
+
+def _clip_cues(
+    entry: dict[str, Any], by_id: dict[str, dict[str, Any]]
+) -> tuple[tuple[str, tuple[Cue, ...]], ...]:
+    track = entry.get('caption_track')
+    if not track or not entry.get('captions'):
+        return ()
+    source = 'sidecar' if track in SIDECAR_SOURCES else track
+    cues = entry['captions']
+    side = by_id.get(f'{entry["id"]}_cues')
+    if source == 'sidecar' and side is not None:
+        cues = side['captions']
+    return ((source, tuple((c['start_s'], c['end_s'], c['text']) for c in cues)),)
+
+
+def _kind_of(entry: dict[str, Any]) -> str | None:
+    """The kit's kind of a manifest entry, or ``None`` when the file is no library video or photo."""
+    kind = entry['kind']
+    if kind in {'source', 'derived'}:
+        if (
+            entry.get('derive', {}).get('op') in INTERMEDIATE_OPS
+            or 'video_codec' not in entry['facts']
+        ):
+            return None
+        return 'clip'
+    return {
+        'video_crafted': 'crafted_bad',
+        'motion': 'motion_good',
+        'motion_crafted': 'motion_crafted',
+        'live_still': 'live_collision' if entry.get('stem_collision') else 'live_still',
+    }.get(kind)
+
+
+def _video_file(entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: str) -> VideoFile:
+    facts = entry['facts']
+    live_clip = None
+    if kind in {'live_still', 'live_collision'}:
+        group = entry['live_group']
+        live_clip = next(
+            Path(e['path']).name
+            for e in by_id.values()
+            if e['kind'] == 'live_clip' and e.get('live_group') == group
+        )
+    return VideoFile(
+        id=entry['id'],
+        file=entry['path'],
+        kind=kind,
+        codec_class=codec_class_of(facts) if 'video_codec' in facts else 'none',
+        duration_s=float(facts.get('duration_s', 0.0)),
+        refusal_code=entry.get('expected_refusal'),
+        live_clip=live_clip,
+        container=Path(entry['path']).suffix.lstrip('.').lower() or 'mp4',
+        fps=float(facts.get('fps', 30.0)),
+        caption_truth=_clip_cues(entry, by_id),
+    )
+
+
+def _planted(entries: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {
+            'video': Path(e['path']).name,
+            'string': s['text'],
+            'start_s': s['start_s'],
+            'end_s': s['end_s'],
+        }
+        for e in entries
+        for s in e.get('text_spans', [])
+    )
+
+
+def load_set_v(path: Path, root: Path | None = None) -> SetV:
+    """Read DV14's manifest (``path``) of the data folder ``root`` (default: the manifest's folder); an invalid
+    manifest stops the run (exit 8)."""
+    doc = dv.load_manifest(path)
+    errors = dv.validate_manifest(doc)
+    if errors:
+        refuse(f'{path} is not a valid set V manifest: {"; ".join(errors[:5])}')
+    by_id = {e['id']: e for e in doc['files']}
+    files = [_video_file(e, by_id, kind) for e in doc['files'] if (kind := _kind_of(e)) is not None]
+    judged = dv.truth_subjects(doc['files'])
+    return SetV(
+        root=root or path.parent,
+        files=files,
+        subjects={e['id']: Path(e['path']).name for e in judged},
+        sources={e['id']: e['source_id'] for e in judged},
+        planted_text=_planted(doc['files']),
+    )
+
+
+def _read(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        refuse(f'{path} is missing: the judge has not written the truth yet')
+    return dv.read_json(path)
+
+
+def _subject_docs(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
+    """The truth documents of the judged clips (a clip with no document is not judged yet)."""
+    docs = []
+    for subject in sorted(set_v.subjects):
+        path = folder / f'{subject}.json'
+        if not path.is_file():
+            continue
+        doc = dv.read_json(path)
+        errors = dv.truth_errors(doc)
+        if errors:
+            refuse(f'{path}: {"; ".join(errors[:5])}')
+        docs.append(doc)
+    if not docs:
+        refuse(f'{folder} holds no judged clip: the judge has not written the truth yet')
+    return docs
+
+
+def _frames(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
+    step = dv.TRUTH_INTERVAL_S
+    return [
+        {
+            'video': set_v.subjects[doc['subject']],
+            't_s': frame['t_s'],
+            'file': f'{FRAMES_FOLDER}/{doc["subject"]}/{round(frame["t_s"] / step) + 1:05d}.jpg',
+        }
+        for doc in _subject_docs(folder, set_v)
+        for frame in doc['frames']
+        if frame['status'] != 'open'
+    ]
+
+
+def _moments(folder: Path, set_v: SetV) -> list[dict[str, Any]]:
+    doc = _read(folder / 'moment_truth.json')
+    return [
+        {
+            'query_id': q['query_id'],
+            'query': q['text'],
+            'spans': [
+                {
+                    'video': set_v.subjects[s['subject']],
+                    'start_s': s['start_s'],
+                    'end_s': s['end_s'],
+                }
+                for s in q['spans']
+                if s['subject'] in set_v.subjects
+            ],
+        }
+        for q in doc['queries']
+    ]
+
+
+def _spans(folder: Path, set_v: SetV, key: str, field_name: str) -> list[dict[str, Any]]:
+    return [
+        {
+            'video': set_v.subjects[doc['subject']],
+            field_name: s['value'],
+            'start_s': s['start_s'],
+            'end_s': s['end_s'],
+        }
+        | (
+            {
+                'live_action': set_v.sources[doc['subject']] in LIVE_ACTION_SOURCES,
+                'stills': s.get('stills', []),
+            }
+            if key == 'people_spans'
+            else {}
+        )
+        for doc in _subject_docs(folder, set_v)
+        for s in doc[key]
+    ]
+
+
+def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[str, Any]]:
+    """The rows of one truth kind (``frames``, ``moments``, ``text``, ``people``) from DV14's truth folder."""
+    if folder is None or set_v is None:
+        refuse(f'the {name} truth needs --truth (the truth folder of video set V) and --set-v')
+    if name == 'frames':
+        return _frames(folder, set_v)
+    if name == 'moments':
+        return _moments(folder, set_v)
+    if name == 'text':
+        return [*_spans(folder, set_v, 'text_spans', 'string'), *set_v.planted_text]
+    if name == 'people':
+        return _spans(folder, set_v, 'people_spans', 'label')
+    raise ValueError(f'unknown truth kind {name}')
