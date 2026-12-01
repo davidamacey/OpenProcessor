@@ -3,7 +3,7 @@
 # model_stamps.sh - the engine build stamp ledger (.install/precision.tsv):
 # recording, reporting, staleness and adoption of engines built without a stamp
 # =============================================================================
-# Sourced by model_setup.sh, which supplies _ms_triton, _ms_config_input_dtype,
+# Sourced by model_setup.sh, which supplies _ms_export, _ms_config_input_dtype,
 # triton_model_ready, log_info and the group tables of model_groups.sh.
 
 [[ -n "${_MODEL_STAMPS_SH_LOADED:-}" ]] && return 0
@@ -93,9 +93,16 @@ _ms_compute_cap() {
         | head -n1 | tr -d '[:space:]'
 }
 
-# _ms_trt_version: the TensorRT build inside the Triton image (e.g. v110100).
+# _ms_trt_version: the TensorRT build of the export image, which builds every engine, as the stamp
+# writes it: v plus major, minor and patch as six digits (tensorrt 11.5.0.63 is v110500), the form
+# the trtexec banner gave, so a stamp written before the builds moved stays equal. Prints nothing
+# when the version cannot be read. </dev/null: `docker compose run` forwards stdin even with -T,
+# which would swallow the rest of a `while read` loop that stamps the next engine.
 _ms_trt_version() {
-    _ms_triton trtexec --help 2>&1 | sed -n -E 's/.*TensorRT (v[0-9]+).*/\1/p' | head -n1
+    local full
+    full="$(_ms_export python -c 'import tensorrt; print(tensorrt.__version__)' 2>/dev/null </dev/null | tail -n1)"
+    [[ "$full" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] || return 0
+    printf 'v%d%02d%02d' "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))"
 }
 
 # _ms_onnx_sha256 REL_PATH: sha256 of an ONNX under OP_DIR, empty when absent.

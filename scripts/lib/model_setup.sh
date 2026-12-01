@@ -280,12 +280,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_groups.sh"
 # shellcheck source=model_stamps.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_stamps.sh"
 
-# One-shot export-image and Triton-image containers (never need a running API). The export
-# image holds TensorRT, ModelOpt and the model-repo seed; the API image has none of them.
+# One-shot export-image container (never needs a running API). The export image holds TensorRT,
+# Polygraphy, ModelOpt and the model-repo seed; every engine is built, and its TensorRT version
+# read, here and never in triton-server, which only serves engines. The API image has none of them.
 _ms_export() { dc run --rm --no-deps -T -w /app "${_MS_TRT_ENV[@]}" model-export "$@"; }
-# </dev/null: `docker compose run` forwards stdin even with -T, which would swallow the rest of
-# a `while read` loop that stamps the next engine.
-_ms_triton() { dc run --rm --no-deps -T triton-server "$@" </dev/null; }
 
 # _ms_trt_env: the build target, workspace and crop encoder size the one-shot export containers must see.
 # `dc run` does not inherit this shell's environment, so they are passed with -e; the
