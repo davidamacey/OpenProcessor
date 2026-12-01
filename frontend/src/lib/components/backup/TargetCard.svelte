@@ -24,11 +24,13 @@
     timeZones: string[];
     /** The act of this target that is running now, if any. */
     busy: 'run' | 'check' | null;
+    /** Changes when the copies changed, so the restore points are read again. */
+    version: number;
     onrun: (targetId: string) => void;
     oncheck: (targetId: string) => void;
     onsave: (targetId: string, patch: Partial<BackupTargetPatch>) => Promise<void>;
   }
-  let { target, timeZones, busy, onrun, oncheck, onsave }: Props = $props();
+  let { target, timeZones, busy, version, onrun, oncheck, onsave }: Props = $props();
 
   let settingsOpen = $state(false);
   let runsOpen = $state(false);
@@ -151,7 +153,7 @@
 
   <h3 class="mb-2 text-body font-semibold text-fg-1">Restore points</h3>
   <div class="mb-4">
-    <RestorePoints targetId={target.target_id} />
+    {#key version}<RestorePoints targetId={target.target_id} />{/key}
   </div>
 
   <Disclosure

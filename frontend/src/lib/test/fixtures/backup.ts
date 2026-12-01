@@ -4,9 +4,11 @@
  * send. A test overrides any field it cares about.
  */
 import type {
+  BackupOverview,
   BackupRun,
   BackupTarget,
   KeptDatabase,
+  MaintenanceState,
   RestorePoint,
 } from '$contracts/ts/libraryWire';
 
@@ -88,6 +90,29 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
     bytes_total: 48_000_000_000,
     bucket_versioning: null,
     bucket_versioning_message: null,
+    ...over,
+  };
+}
+
+export const OPEN_SERVER: MaintenanceState = {
+  level: 'off',
+  reason: null,
+  run_id: null,
+  step: 0,
+  steps_total: 0,
+  label: '',
+  message: '',
+  since: null,
+};
+
+export function testOverview(over: Partial<BackupOverview> = {}): BackupOverview {
+  return {
+    targets: [testTarget()],
+    kept_database: null,
+    maintenance: OPEN_SERVER,
+    add_target_hint:
+      'Run ./openprocessor backup target add on the server to add a place.',
+    time_zones: ['UTC', 'Europe/Lisbon'],
     ...over,
   };
 }

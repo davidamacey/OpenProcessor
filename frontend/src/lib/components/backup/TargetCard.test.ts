@@ -20,6 +20,7 @@ const open = (over: Record<string, unknown> = {}) => {
     target: testTarget(),
     timeZones: ['UTC', 'Europe/Lisbon'],
     busy: null,
+    version: 0,
     onrun: vi.fn(),
     oncheck: vi.fn(),
     onsave: vi.fn().mockResolvedValue(undefined),
