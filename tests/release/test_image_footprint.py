@@ -176,3 +176,192 @@ def test_cli_prints_a_table_and_json(fp, tmp_path):
     )
     assert 'ns/a:1' in text.stdout
     assert 'distinct' in text.stdout
+
+
+# ── install profiles: the image list of `docker compose config --images` ─────────────────────
+
+COMPOSE_IMAGES = """\
+op-local/openprocessor:0.6.0-s
+op-local/openprocessor-server:0.6.0-s
+op-local/openprocessor:0.6.0-s
+op-local/cropwright:0.6.0-s
+pgvector/pgvector:pg18
+op-local/openprocessor-export:0.6.0-s
+"""
+
+
+def test_image_names_come_from_the_shared_image_table(fp):
+    names = fp.image_names()
+    assert names['api'] == 'openprocessor'
+    assert names['export'] == 'openprocessor-export'
+
+
+def test_compose_output_becomes_our_images_once_each_and_the_third_party_beside(fp):
+    ours, other = fp.split_images(COMPOSE_IMAGES, fp.image_names())
+    assert ours == {
+        'api': 'op-local/openprocessor:0.6.0-s',
+        'server': 'op-local/openprocessor-server:0.6.0-s',
+        'cropwright': 'op-local/cropwright:0.6.0-s',
+        'export': 'op-local/openprocessor-export:0.6.0-s',
+    }
+    assert other == ['pgvector/pgvector:pg18']
+
+
+def test_a_profile_asks_compose_for_its_tier_set_under_the_footprint_project(fp, tmp_path):
+    log = tmp_path / 'argv'
+    docker = tmp_path / 'docker'
+    docker.write_text(
+        f'#!/bin/bash\necho "$@" > {log}\necho "$OP_IMAGE_REPO $OP_IMAGE_TAG" >> {log}\n'
+        f"printf '%s' '{COMPOSE_IMAGES}'\n"
+    )
+    docker.chmod(0o755)
+    out = fp.compose_images(
+        'library-only', docker_bin=str(docker), namespace='op-local', tag='0.6.0-s'
+    )
+    assert out == COMPOSE_IMAGES
+    argv, env = log.read_text().splitlines()
+    assert argv.startswith('compose -p s-footprint -f docker-compose.yml')
+    assert argv.endswith('config --images')
+    for name in ('cropwright', 'render', 'setup'):
+        assert f'--profile {name}' in argv
+    assert '--profile curation' not in argv
+    assert env == 'op-local 0.6.0-s'
+
+
+def test_the_full_profile_enables_every_profile(fp, tmp_path):
+    log = tmp_path / 'argv'
+    docker = tmp_path / 'docker'
+    docker.write_text(f'#!/bin/bash\necho "$@" > {log}\n')
+    docker.chmod(0o755)
+    fp.compose_images('full', docker_bin=str(docker), namespace='op-local', tag='t')
+    assert '--profile *' in log.read_text()
+
+
+def test_an_unknown_profile_is_refused(fp):
+    with pytest.raises(fp.FootprintError, match='nope'):
+        fp.compose_images('nope', docker_bin='docker', namespace='x', tag='t')
+
+
+# ── pulled (compressed) sizes from a registry's manifests ────────────────────────────────────
+
+
+@pytest.fixture
+def registry():
+    """A tiny HTTP registry: one image whose manifest and config blob are served."""
+    import http.server
+    import threading
+
+    layers = [('a', 700), ('b', 900)]
+    config = {'rootfs': {'diff_ids': [diff_id(n) for n, _ in layers]}}
+    cfg = json.dumps(config).encode()
+    cfg_digest = 'sha256:' + hashlib.sha256(cfg).hexdigest()
+    manifest = {
+        'schemaVersion': 2,
+        'mediaType': 'application/vnd.oci.image.manifest.v1+json',
+        'config': {'digest': cfg_digest, 'size': len(cfg)},
+        'layers': [{'digest': 'sha256:' + c * 64, 'size': s} for c, s in (('1', 300), ('2', 400))],
+    }
+    index = {
+        'schemaVersion': 2,
+        'mediaType': 'application/vnd.oci.image.index.v1+json',
+        'manifests': [
+            {
+                'digest': 'sha256:' + 'e' * 64,
+                'platform': {'os': 'linux', 'architecture': 'amd64'},
+            }
+        ],
+    }
+    seen: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            routes = {
+                '/v2/op-local/openprocessor/manifests/1': index,
+                '/v2/op-local/openprocessor/manifests/sha256:' + 'e' * 64: manifest,
+            }
+            if self.path in routes:
+                body = json.dumps(routes[self.path]).encode()
+            elif self.path == f'/v2/op-local/openprocessor/blobs/{cfg_digest}':
+                body = cfg
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f'127.0.0.1:{server.server_port}', seen
+    server.shutdown()
+
+
+def test_registry_sizes_map_compressed_layers_to_diff_ids_through_the_index(fp, registry):
+    host, _ = registry
+    sizes = fp.registry_sizes(host, 'op-local/openprocessor:1', timeout=10)
+    assert sizes == {diff_id('a'): 300, diff_id('b'): 400}
+
+
+def test_a_ref_with_a_registry_host_is_looked_up_by_its_path(fp, registry):
+    host, seen = registry
+    fp.registry_sizes(host, 'someother.example:5000/op-local/openprocessor:1', timeout=10)
+    assert seen[0] == '/v2/op-local/openprocessor/manifests/1'
+
+
+def test_a_missing_manifest_is_an_error_naming_the_image(fp, registry):
+    host, _ = registry
+    with pytest.raises(fp.FootprintError, match='op-local/nothing:1'):
+        fp.registry_sizes(host, 'op-local/nothing:1', timeout=10)
+
+
+def test_measure_adds_distinct_compressed_bytes_when_sizes_are_given(fp, tmp_path):
+    base = [('os', 1000), ('py', 4000)]
+    docker = fake_docker(
+        tmp_path,
+        {'ns/api:1': make_save([*base, ('app', 200)]), 'ns/ml:1': make_save([*base, ('t', 6000)])},
+    )
+    compressed = {
+        diff_id('os'): 400,
+        diff_id('py'): 1500,
+        diff_id('app'): 90,
+        diff_id('t'): 2500,
+    }
+    report = fp.measure(
+        ['ns/api:1', 'ns/ml:1'], docker_bin=docker, timeout=30, compressed=compressed
+    )
+    assert [i.compressed for i in report.images] == [1990, 4400]
+    assert [i.compressed_new for i in report.images] == [1990, 2500]
+    assert report.compressed_distinct == 4490
+
+
+def test_cli_profile_totals_count_shared_layers_once(fp, tmp_path):
+    base = [('os', 1000), ('py', 4000)]
+    store = tmp_path / 'saves'
+    store.mkdir()
+    for ref, layers in {
+        'op-local/openprocessor:0.6.0-s': [*base, ('app', 200)],
+        'op-local/openprocessor-export:0.6.0-s': [*base, ('t', 6000)],
+    }.items():
+        (store / ref.replace('/', '_').replace(':', '_')).write_bytes(make_save(layers))
+    docker = tmp_path / 'docker'
+    docker.write_text(
+        '#!/bin/bash\n'
+        'if [[ "$1" == compose ]]; then\n'
+        '  printf "op-local/openprocessor:0.6.0-s\\nop-local/openprocessor-export:0.6.0-s\\npgvector/pgvector:pg18\\n"\n'
+        'else cat "' + str(store) + '/$(echo "$2" | tr "/:" "__")"; fi\n'
+    )
+    docker.chmod(0o755)
+    run = subprocess.run(
+        [sys.executable, str(MODULE_PATH), '--docker-bin', str(docker), '--json',
+         '--profile', 'library-only', '--tag-suffix', '-s'],
+        capture_output=True, text=True, check=False, timeout=60,
+    )  # fmt: skip
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout)
+    assert out['profiles']['library-only']['distinct_bytes'] == 11200
+    assert 'pgvector/pgvector:pg18' in run.stderr
