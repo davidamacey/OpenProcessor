@@ -9,7 +9,9 @@ phrases there) and a held-out half (the reported threshold, recall and precision
 rate has a Wilson 95 % interval. The union of the five meanings also gets its keep-out limit
 (``utility_rule.keep_out_report``): the highest cosine that still holds ``--recall`` of the utility photos
 on the tuning half, measured on the held-out half with the share of negative photos it would keep out of
-created outputs (``union.keep_out``).
+created outputs (``union.keep_out``). With ``--text-areas`` the report also holds ``union.keep_out_bands``: the
+product's per-meaning bands (``utility_rule.fit_band_limits``, fitted on the tuning half) with and without the
+text gate ``--text-min`` (default 0.01), and the held-out recall and share of ordinary photos kept out of each.
 
 Two steps. First a truth file (photo id, class labels, set) for the library project; then the score.
 
@@ -23,7 +25,8 @@ Two steps. First a truth file (photo id, class labels, set) for the library proj
     python -I scripts/bench/library_eval_utility.py score --api http://127.0.0.1:4703 --project <slug> \
         --truth truth.json --profile now=examples/meanings/default.json \
         --profile cand=examples/meanings/candidates/utility.json [--seed N] [--out report.json] \
-        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]] [--recall 0.98]
+        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]] [--recall 0.98] \
+        [--text-areas areas.json [--text-min 0.01]]
 
 The cosines are the ones the product serves: every phrase is sent once to ``GET {L}/library/search?q=<phrase>``
 (the library's own text tower against the stored frame vectors; no route serves the stored vectors
@@ -44,6 +47,10 @@ file) that really are whiteboard photos; every other photo labelled Whiteboard l
 labels stay; a photo left with no label is dropped from the evaluation (``--unverified-whiteboards drop``,
 the default) or becomes a negative photo (``negative``, which charges room scenes to the phrases). A file
 that is not a labelled whiteboard of the truth file stops the run. The report's ``whiteboard_truth`` counts them.
+
+``areas.json`` is ``{"<image id>": <text area>}``: the share of the frame the whole-photo OCR lines cover (the
+sum of their box areas, the number the ``text_area_min`` guard reads). A photo missing from it was not read and
+keeps the band, as in the product.
 
 Truth file: ``{"schema": "utility-truth/1", "photos": [{"image_id", "file", "set", "classes"}]}``; ``classes``
 are of ``screenshot, document, receipt, whiteboard`` (empty: a negative photo). The report (JSON, schema
@@ -167,6 +174,13 @@ def load_truth(path: Path) -> list[ur.Photo]:
         seen.add(row['image_id'])
         photos.append(ur.Photo(row['image_id'], row['file'], row['set'], frozenset(row['classes'])))
     return photos
+
+
+def load_text_areas(path: Path) -> dict[str, float]:
+    doc = json.loads(path.read_text())
+    if not isinstance(doc, dict) or not all(isinstance(v, int | float) for v in doc.values()):
+        raise EvalInputError(f'{path}: expected {{"<image id>": <text area>}}')
+    return {str(k): float(v) for k, v in doc.items()}
 
 
 def load_verified(path: Path) -> set[str]:
@@ -297,6 +311,7 @@ def _variant_report(
     tuning: set[str],
     held: set[str],
     recall: float,
+    text: TextGate | None = None,
 ) -> dict[str, Any]:
     union_positives = {p.image_id for p in photos if p.classes}
     by_class = {c: {p.image_id for p in photos if c in p.classes} for c in ur.UTILITY_CLASSES}
@@ -335,7 +350,78 @@ def _variant_report(
                 extra_positives=union_positives,
             ),
         }
+    if text is not None:
+        union['keep_out_bands'] = _band_report(
+            variant, phrase_scores, cuts, photos, tuning, held, recall, meanings, text
+        )
     return {'name': variant.name, 'phrases': variant.phrases, 'union': union, 'meanings': meanings}
+
+
+@dataclass(frozen=True)
+class TextGate:
+    """The whole-photo text area per photo (a missing photo was not read) and the gate's minimum."""
+
+    area: dict[str, float]
+    minimum: float
+
+
+def _kept_block(kept: set[str], ids: set[str], positives: set[str]) -> dict[str, Any]:
+    pos = ids & positives
+    neg = ids - positives
+    return {
+        'recall': ur.rate(len(kept & pos), len(pos)),
+        'negatives_kept_out': ur.rate(len(kept & neg), len(neg)),
+    }
+
+
+def _band_report(
+    variant: Variant,
+    phrase_scores: dict[str, dict[str, float]],
+    cuts: dict[str, float],
+    photos: list[ur.Photo],
+    tuning: set[str],
+    held: set[str],
+    recall: float,
+    meanings: dict[str, Any],
+    text: TextGate,
+) -> dict[str, Any]:
+    """The product's per-meaning bands fitted on the tuning half, with and without the text gate."""
+    positives = {p.image_id for p in photos if p.classes}
+    by_meaning = {
+        name: ur.best_scores(phrase_scores, words, cuts)
+        for name, words in variant.phrases.items()
+        if name in ur.UTILITY_CLASSES
+    }
+    # a meaning with no listing threshold on the tuning half has no band to fit: it is left out
+    photo_limits = {
+        name: meanings[name]['tuning']['threshold']
+        for name in by_meaning
+        if meanings[name].get('tuning', {}).get('threshold') is not None
+    }
+    report: dict[str, Any] = {'target_recall': recall, 'text_min': text.minimum}
+    for label, gate in (('no_gate', None), ('gated', text)):
+        limits = ur.fit_band_limits(
+            by_meaning,
+            photo_limits,
+            tuning,
+            positives,
+            recall,
+            text_area=gate.area if gate else None,
+            text_min=gate.minimum if gate else None,
+        )
+        applied = {n: (photo_limits[n], limits[n]) for n in photo_limits}
+        blocks = {}
+        for half, ids in (('tuning', tuning), ('heldout', held)):
+            kept = ur.kept_out_ids(
+                by_meaning,
+                applied,
+                ids,
+                text_area=gate.area if gate else None,
+                text_min=gate.minimum if gate else None,
+            )
+            blocks[half] = _kept_block(kept, ids, positives)
+        report[label] = {'limits': limits, **blocks}
+    return report
 
 
 def run_score(
@@ -344,6 +430,7 @@ def run_score(
     profiles: dict[str, dict[str, dict[str, Any]]],
     seed: int = ur.SEED,
     recall: float = ur.RECALL,
+    text: TextGate | None = None,
 ) -> dict[str, Any]:
     """The report of every variant of ``profiles`` over the photos of the truth file."""
     tuning, held = ur.split_photos(photos, seed)
@@ -377,7 +464,8 @@ def run_score(
         'phrases': {ph: {'hits': len(phrase_scores[ph]), 'cut_at': cuts.get(ph)} for ph in phrases},
         'ignored_hits': len(ignored),
         'variants': [
-            _variant_report(v, phrase_scores, cuts, photos, tuning, held, recall) for v in variants
+            _variant_report(v, phrase_scores, cuts, photos, tuning, held, recall, text)
+            for v in variants
         ],
     }
 
@@ -398,6 +486,20 @@ def summary_lines(report: dict[str, Any]) -> list[str]:
             + (' [at the depth bound]' if block['at_depth_bound'] else '')
         )
         lines.append(_keep_out_line(v['union']['keep_out']))
+        if 'keep_out_bands' in v['union']:
+            lines += _band_lines(v['union']['keep_out_bands'])
+    return lines
+
+
+def _band_lines(report: dict[str, Any]) -> list[str]:
+    lines = []
+    for label in ('no_gate', 'gated'):
+        held = report[label]['heldout']
+        rec, neg = held['recall'], held['negatives_kept_out']
+        lines.append(
+            f'  bands {label} (text gate {report["text_min"]}): held-out recall '
+            f'{rec["k"]}/{rec["n"]}, ordinary photos kept out {neg["k"]}/{neg["n"]}'
+        )
     return lines
 
 
@@ -451,6 +553,18 @@ def build_parser() -> argparse.ArgumentParser:
         help='JSON list of the photo files (labels.csv paths) that are real utility whiteboards; '
         'the other photos labelled Whiteboard lose that label (see the tool help)',
     )
+    score.add_argument(
+        '--text-areas',
+        type=Path,
+        metavar='FILE',
+        help='JSON {image id: whole-photo text area}; adds the per-meaning bands with a text gate',
+    )
+    score.add_argument(
+        '--text-min',
+        type=float,
+        default=0.01,
+        help='the text gate of the bands: a read photo with less text is let out of them',
+    )
     score.add_argument('--unverified-whiteboards', choices=('drop', 'negative'), default='drop')
     score.add_argument('--out', type=Path)
     return ap
@@ -498,6 +612,9 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
             _profiles(args.profile),
             args.seed,
             args.recall,
+            None
+            if args.text_areas is None
+            else TextGate(load_text_areas(args.text_areas), args.text_min),
         )
         if whiteboards:
             report['whiteboard_truth'] = whiteboards
