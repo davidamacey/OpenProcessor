@@ -4,17 +4,21 @@
  * `contracts/ts/libraryWire.ts`. The picture bytes are never fetched here: a page requests the
  * served `thumb_url`.
  */
-import { apiFetch, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   PrintCreate,
   PrintDocument,
   PrintProfiles,
   PrintStarted,
+  Prints,
 } from '$contracts/ts/libraryWire';
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
 const id = encodeURIComponent;
+
+/** One page of documents is at most this many. */
+export const PRINTS_LIMIT = 50;
 
 /** `GET {L}/prints/profiles`: the kinds, profiles, page sizes and print sizes, with the
  *  library's default profile and page size. */
@@ -36,4 +40,13 @@ export function createPrint(body: PrintCreate): Promise<PrintStarted> {
  *  printed served as `stale`. */
 export function getPrint(printId: string, signal?: AbortSignal): Promise<PrintDocument> {
   return apiFetch<PrintDocument>(`${scoped()}/library/prints/${id(printId)}`, {}, signal);
+}
+
+/** `GET {L}/prints`: the documents, newest first, paged by the served cursor. */
+export function listPrints(cursor: string | null, signal?: AbortSignal): Promise<Prints> {
+  return apiFetch<Prints>(
+    `${scoped()}/library/prints${qs({ after: cursor, limit: PRINTS_LIMIT })}`,
+    {},
+    signal,
+  );
 }

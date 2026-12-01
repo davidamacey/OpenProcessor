@@ -111,14 +111,19 @@
     {/if}
   </p>
 
-  {#if status === 'loading'}
-    <Skeleton lines={6} />
-  {:else if status === 'failed' || form === null}
-    <ErrorState
-      title="The choices did not load"
-      error={loadError}
-      onretry={() => void load()}
-    />
+  {#if status === 'loading' || status === 'failed' || form === null}
+    {#if status === 'failed'}
+      <ErrorState
+        title="The choices did not load"
+        error={loadError}
+        onretry={() => void load()}
+      />
+    {:else}
+      <Skeleton lines={6} />
+    {/if}
+    <div class="mt-4 flex justify-end">
+      <Button class="touch:min-h-11" variant="ghost" onclick={onclose}>Cancel</Button>
+    </div>
   {:else}
     <form
       class="flex flex-col gap-4"

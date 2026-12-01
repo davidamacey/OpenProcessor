@@ -42,3 +42,20 @@ export function monthName(month: number): string {
 
 export const LAYOUT_BUSY = 'Laying out the pages';
 export const LAYOUT_FAILED = 'The pages could not be laid out. Try again in a moment.';
+
+/** A document's own state, as the list marks it; a ready document needs no mark. */
+export const STATE_MARKS: Record<string, { text: string; tone: 'info' | 'danger' }> = {
+  laying_out: { text: LAYOUT_BUSY, tone: 'info' },
+  failed: { text: 'The layout failed', tone: 'danger' },
+};
+
+/** The state of a document's newest export, as the list marks it. */
+export const OUTPUT_MARKS: Record<
+  string,
+  { text: string; tone: 'info' | 'success' | 'danger' }
+> = {
+  queued: { text: 'Exporting', tone: 'info' },
+  running: { text: 'Exporting', tone: 'info' },
+  done: { text: 'Export ready', tone: 'success' },
+  failed: { text: 'The export failed', tone: 'danger' },
+};

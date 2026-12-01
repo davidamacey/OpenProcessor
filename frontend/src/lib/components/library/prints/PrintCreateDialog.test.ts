@@ -178,6 +178,22 @@ describe('PrintCreateDialog', () => {
     expect(api.createPrint).not.toHaveBeenCalled();
   });
 
+  it('has a Cancel while the choices load and when they fail to load', async () => {
+    api.getPrintProfiles.mockRejectedValue(new Error('down'));
+    const { onclose } = open();
+    expect(
+      [...document.querySelectorAll('button')].some(
+        (b) => b.textContent?.trim() === 'Cancel',
+      ),
+    ).toBe(true);
+    await settle();
+    expect(document.body.textContent).toContain('The choices did not load');
+    [...document.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Cancel')!
+      .click();
+    expect(onclose).toHaveBeenCalled();
+  });
+
   it('shows the served refusal of a start and stays open', async () => {
     api.createPrint.mockRejectedValue(
       new ApiError(422, '/prints', {

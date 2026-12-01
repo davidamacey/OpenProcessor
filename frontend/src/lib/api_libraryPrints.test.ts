@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import type { PrintCreate } from '$contracts/ts/libraryWire';
-import { createPrint, getPrint, getPrintProfiles } from '$lib/api_libraryPrints';
+import {
+  PRINTS_LIMIT,
+  createPrint,
+  getPrint,
+  getPrintProfiles,
+  listPrints,
+} from '$lib/api_libraryPrints';
 
 const fetchMock = vi.fn();
 const json = (body: unknown): Response =>
@@ -43,5 +49,16 @@ describe('print routes: start a document', () => {
     expect(call(0).url.pathname).toBe(`${L}/prints`);
     expect(call(0).init.method).toBe('POST');
     expect(JSON.parse(call(0).init.body as string)).toEqual(body);
+  });
+});
+
+describe('print routes: the list', () => {
+  it('pages the documents by the served cursor, named after, at the bounded page size', async () => {
+    await listPrints(null);
+    await listPrints('c2');
+    expect(call(0).url.pathname).toBe(`${L}/prints`);
+    expect(call(0).url.searchParams.has('after')).toBe(false);
+    expect(call(0).url.searchParams.get('limit')).toBe(String(PRINTS_LIMIT));
+    expect(call(1).url.searchParams.get('after')).toBe('c2');
   });
 });
