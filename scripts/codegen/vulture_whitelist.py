@@ -266,3 +266,5 @@ _.page_count_ok  # src/domain/print_geometry.py: whether a page count is in a pr
 _.print_size  # src/domain/print_geometry.py: a print size by id: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
+_.first_weekday_of  # src/domain/print_defaults.py: the first day of the week by country: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
