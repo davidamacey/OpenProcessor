@@ -19,13 +19,15 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.repos import account_usage, accounts, audit_events, project_counts
 from src.domain.account_records import AuditRow, PersonRow, SessionRow, UserRecord
-from src.services.accounts import account, admin
+from src.services.accounts import account, admin, deletion
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     import pytest
+
+    from src.db.repos.account_usage import ProjectRef
 
 
 class FakeSession:
@@ -52,6 +54,9 @@ class AdminWorld:
     photos_of: dict[uuid.UUID, int] = field(default_factory=dict)
     roots: dict[int, list[str]] = field(default_factory=dict)
     delete_after: dict[int, dt.datetime | None] = field(default_factory=dict)
+    refs: dict[int, list[ProjectRef]] = field(default_factory=dict)
+    leftovers_deleted: list[int] = field(default_factory=list)
+    hidden: set[int] = field(default_factory=set)
 
 
 def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
@@ -262,11 +267,55 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     async def project_totals(_s: Any, ids: list[uuid.UUID]) -> dict[uuid.UUID, Any]:
         return {p: SimpleNamespace(images=extra.photos_of.get(p, 0)) for p in ids}
 
+    async def schedule_deletion(
+        _s: Any, key: int, _now: dt.datetime, delete_after: dt.datetime
+    ) -> None:
+        world.users[key] = replace(world.users[key], state='deleting')
+        extra.delete_after[key] = delete_after
+
+    async def cancel_deletion(_s: Any, key: int, state: str, _now: dt.datetime) -> None:
+        world.users[key] = replace(world.users[key], state=state)
+        extra.delete_after[key] = None
+
+    async def people_due_for_deletion(
+        _s: Any, now: dt.datetime, limit: int
+    ) -> list[tuple[int, uuid.UUID]]:
+        due = [
+            (k, world.users[k].id)
+            for k, when in extra.delete_after.items()
+            if world.users[k].state == 'deleting' and when is not None and when <= now
+        ]
+        return due[:limit]
+
+    async def tombstone_user(_s: Any, key: int, now: dt.datetime) -> bool:
+        if world.users[key].state != 'deleting':
+            return False
+        world.users[key] = replace(
+            world.users[key],
+            state='deleted',
+            email=None,
+            display_name='',
+            password_hash=None,
+            pin_hash=None,
+            require_passkey=False,
+        )
+        extra.oidc.pop(key, None)
+        return True
+
+    async def delete_sign_in_leftovers(_s: Any, key: int) -> None:
+        extra.leftovers_deleted.append(key)
+        world.passkeys.pop(key, None)
+
+    async def owned_project_refs(_s: Any, key: int) -> list[ProjectRef]:
+        return list(extra.refs.get(key, []))
+
     @asynccontextmanager
     async def tx(_reason: str) -> AsyncIterator[FakeSession]:
         yield FakeSession()
 
     monkeypatch.setattr(account, 'credential_tx', tx)
+    monkeypatch.setattr(deletion, 'credential_tx', tx)
+    monkeypatch.setattr(account_usage, 'owned_project_refs', owned_project_refs)
     monkeypatch.setattr(admin, 'credential_tx', tx)
     monkeypatch.setattr(account_usage, 'owned_projects', owned_projects)
     monkeypatch.setattr(account_usage, 'uploaded_bytes', uploaded_bytes)
@@ -274,6 +323,11 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     monkeypatch.setattr(project_counts, 'project_totals', project_totals)
     monkeypatch.setattr(audit_events, 'page', audit_page)
     for name, function in (
+        ('schedule_deletion', schedule_deletion),
+        ('cancel_deletion', cancel_deletion),
+        ('people_due_for_deletion', people_due_for_deletion),
+        ('tombstone_user', tombstone_user),
+        ('delete_sign_in_leftovers', delete_sign_in_leftovers),
         ('people_page', people_page),
         ('person_by_id', person_by_id),
         ('passkey_counts', passkey_counts),

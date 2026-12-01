@@ -323,7 +323,8 @@ async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
     ]
 
 
-async def _person(session: AsyncSession, public_id: uuid.UUID) -> Person:
+async def person_in(session: AsyncSession, public_id: uuid.UUID) -> Person:
+    """A person with what the administrator's screen shows, in the caller's transaction."""
     row = await accounts.person_by_id(session, public_id)
     if row is None:
         raise PersonNotFoundError(public_id)
@@ -343,7 +344,7 @@ async def list_people(
 
 async def get_person(public_id: uuid.UUID) -> Person:
     async with credential_tx('admin person') as session:
-        return await _person(session, public_id)
+        return await person_in(session, public_id)
 
 
 async def create_with_link(
@@ -370,7 +371,7 @@ async def create_with_link(
             now=now,
         )
         link = await setup_links.issue(session, user_key=created.user_key, context=context, now=now)
-        return await _person(session, created.id), link
+        return await person_in(session, created.id), link
 
 
 async def patch_person(
@@ -398,7 +399,7 @@ async def patch_person(
                 await set_require_passkey(session, key, value, context=context, now=now)
             else:
                 await set_state(session, key, value, context=context, now=now)
-        return await _person(session, public_id)
+        return await person_in(session, public_id)
 
 
 async def issue_link(
@@ -408,7 +409,7 @@ async def issue_link(
     the server's terminal only (409 ``owner_protected``, to every administrator); a disabled or deleting
     person has none (403 ``user_not_active``)."""
     async with credential_tx('admin setup link') as session:
-        user = await _by_public_id(session, public_id)
+        user = await load_by_public_id(session, public_id)
         _refuse_if_owner(user)
         if user.state not in setup_links.SETUP_STATES:
             raise AccountRefusalError(403, 'user_not_active')
@@ -421,7 +422,7 @@ async def revoke_person_sessions(public_id: uuid.UUID, *, context: audit.AuditCo
     """End every session of a person (reason ``revoked``); the owner's cannot be ended from here."""
     now = sessions.utc_now()
     async with credential_tx('admin revoke sessions') as session:
-        user = await _by_public_id(session, public_id)
+        user = await load_by_public_id(session, public_id)
         _refuse_if_owner(user)
         ended = await accounts.revoke_user_sessions(session, user.user_key, 'revoked', now)
         await audit.record_in(
@@ -438,7 +439,7 @@ async def revoke_person_sessions(public_id: uuid.UUID, *, context: audit.AuditCo
 async def user_key_of(public_id: uuid.UUID) -> int:
     """The inner key of a person by public id, for the lists that are keyed on it."""
     async with credential_tx('admin person key') as session:
-        return (await _by_public_id(session, public_id)).user_key
+        return (await load_by_public_id(session, public_id)).user_key
 
 
 async def list_audit(
@@ -453,7 +454,7 @@ async def list_audit(
     """The audit log, newest first (A12); ``user_id`` keeps the rows about that person."""
     after = after_of(cursor, AUDIT_SORT)
     async with credential_tx('admin audit') as session:
-        subject = None if user_id is None else (await _by_public_id(session, user_id)).user_key
+        subject = None if user_id is None else (await load_by_public_id(session, user_id)).user_key
         rows = await audit_events.page(
             session,
             subject_user_key=subject,
@@ -468,7 +469,8 @@ async def list_audit(
     return cut(rows, limit, AUDIT_SORT, lambda r: (r.at, r.event_key))
 
 
-async def _by_public_id(session: AsyncSession, public_id: uuid.UUID) -> UserRecord:
+async def load_by_public_id(session: AsyncSession, public_id: uuid.UUID) -> UserRecord:
+    """A person by public id, or :class:`PersonNotFoundError`."""
     row = await accounts.person_by_id(session, public_id)
     if row is None:
         raise PersonNotFoundError(public_id)

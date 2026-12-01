@@ -37,7 +37,7 @@ from src.schemas.curation.admin_accounts import (
     AdminUserView,
     SetupLinkAnswer,
 )
-from src.services.accounts import account, admin
+from src.services.accounts import account, admin, deletion
 from src.services.curation.list_cursor import CursorError
 
 
@@ -182,6 +182,34 @@ async def new_setup_link(user_id: uuid.UUID, request: Request) -> SetupLinkAnswe
     return SetupLinkAnswer(
         setup_link=_setup_url(request, link), setup_expires_at=stamp(link.expires_at)
     )
+
+
+@global_router.delete(
+    '/admin/users/{user_id}', response_model=AdminUserView, tags=['admin'], dependencies=[StepUp]
+)
+async def delete_user(user_id: uuid.UUID, request: Request) -> AdminUserView:
+    """Schedule the deletion: the person's sessions and keys end now and `delete_after` says the day (seven
+    days on) their libraries are deleted and the account becomes a tombstone. Never the install owner."""
+    try:
+        person = await deletion.schedule(user_id, context=request_context(request))
+    except admin.PersonNotFoundError:
+        raise _not_found() from None
+    return _view(person)
+
+
+@global_router.post(
+    '/admin/users/{user_id}/restore',
+    response_model=AdminUserView,
+    tags=['admin'],
+    dependencies=[StepUp],
+)
+async def restore_user(user_id: uuid.UUID, request: Request) -> AdminUserView:
+    """Cancel a scheduled deletion during the grace."""
+    try:
+        person = await deletion.cancel(user_id, context=request_context(request))
+    except admin.PersonNotFoundError:
+        raise _not_found() from None
+    return _view(person)
 
 
 @global_router.get('/admin/users/{user_id}/sessions', response_model=SessionPage, tags=['admin'])

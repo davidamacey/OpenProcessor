@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
-from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
+from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
 from src.domain.account_records import (
     KeyRecord,
     PersonRow,
@@ -626,6 +626,74 @@ async def set_require_passkey(
         .where(User.user_key == user_key)
         .values(require_passkey=required, updated_at=now)
     )
+
+
+# --- deleting a person ------------------------------------------------------------------------
+
+
+async def schedule_deletion(
+    session: AsyncSession, user_key: int, now: dt.datetime, delete_after: dt.datetime
+) -> None:
+    """One ``UPDATE``: state ``deleting`` and the day it is carried out."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state='deleting', delete_after=delete_after, updated_at=now)
+    )
+
+
+async def cancel_deletion(
+    session: AsyncSession, user_key: int, state: str, now: dt.datetime
+) -> None:
+    """One ``UPDATE`` back to ``state`` with no delete day."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(state=state, delete_after=None, updated_at=now)
+    )
+
+
+async def people_due_for_deletion(
+    session: AsyncSession, now: dt.datetime, limit: int
+) -> list[tuple[int, uuid.UUID]]:
+    """``(user_key, id)`` of people whose grace has ended, longest overdue first (A15, ``ix_users_delete_after``)."""
+    result = await session.execute(
+        select(User.user_key, User.id)
+        .where(User.state == 'deleting', User.delete_after <= now)
+        .order_by(User.delete_after)
+        .limit(limit)
+    )
+    return [(int(key), public_id) for key, public_id in result.all()]
+
+
+async def tombstone_user(session: AsyncSession, user_key: int, now: dt.datetime) -> bool:
+    """The one ``UPDATE`` that makes a person a tombstone: state ``deleted`` and email, name, hashes and
+    provider subject cleared together (the table's check holds them to it). The row stays so every claim,
+    job and audit row that names the person stays valid. Whether a row changed."""
+    result = await session.execute(
+        update(User)
+        .where(User.user_key == user_key, User.state == 'deleting')
+        .values(
+            state='deleted',
+            deleted_at=now,
+            updated_at=now,
+            email=None,
+            display_name='',
+            password_hash=None,
+            pin_hash=None,
+            oidc_issuer=None,
+            oidc_subject=None,
+            require_passkey=False,
+        )
+    )
+    return _changed(result) == 1
+
+
+async def delete_sign_in_leftovers(session: AsyncSession, user_key: int) -> None:
+    """Remove a tombstoned person's passkeys, sign-in flows and source folder grants."""
+    await session.execute(delete(Passkey).where(Passkey.user_key == user_key))
+    await session.execute(delete(AuthFlow).where(AuthFlow.user_key == user_key))
+    await session.execute(delete(UserSourceRoot).where(UserSourceRoot.user_key == user_key))
 
 
 # --- pruning -------------------------------------------------------------------------------

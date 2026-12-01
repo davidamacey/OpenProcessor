@@ -12,7 +12,7 @@ A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accou
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
 
-A5, A10, A12 (lane L-ADM): a person's live sessions, the administrator's list of people and the audit log, each
+A5, A10, A12, A15 (lane L-ADM): a person's live sessions, the administrator's list of people and the audit log, each
 keyset-paged and read from the index named for it with no sort step.
 """
 
@@ -108,7 +108,9 @@ def _users(conn: Any, _project: uuid.UUID, base: int) -> None:
     if base:
         return
     conn.execute(
-        "INSERT INTO users (email, role, state) SELECT 'seed' || n || '@example.test', 'user', 'active' "
+        "INSERT INTO users (email, role, state, delete_after) SELECT 'seed' || n || '@example.test', 'user', "
+        "CASE WHEN n % 500 = 0 THEN 'deleting' ELSE 'active' END, "
+        "CASE WHEN n % 500 = 0 THEN now() + (n % 20 - 10) * interval '1 day' END "
         'FROM generate_series(1, %s) AS n',
         (USERS,),
     )
@@ -307,3 +309,16 @@ def test_a12_the_audit_log_reads_the_index_of_its_filter_without_a_sort(planner)
         assert index in found, found
         assert 'Sort' not in found, found
         assert 'Seq Scan on audit_events' not in found, found
+
+
+def test_a15_people_due_for_deletion_are_found_by_the_partial_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "SELECT u.user_key, u.id FROM users u WHERE u.state = 'deleting' AND u.delete_after <= now() "
+        'ORDER BY u.delete_after LIMIT 50',
+        {},
+    )
+    assert 'ix_users_delete_after' in found, found
+    assert 'Sort' not in found, found
+    assert 'Seq Scan' not in found, found

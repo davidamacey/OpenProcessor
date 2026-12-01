@@ -10,16 +10,37 @@ members on ``ix_project_members_user``, the counter slots of ``project_data_size
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import func, select
 
 from src.db.models.accounts import ProjectMember, UserSourceRoot
+from src.db.models.projects import Project
 from src.db.size_counters import UPLOADED_ORIGINALS
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class ProjectRef(NamedTuple):
+    """A library or workspace a person owns: its public id, its slug and its status."""
+
+    id: uuid.UUID
+    slug: str
+    status: str
+
+
+async def owned_project_refs(session: AsyncSession, user_key: int) -> list[ProjectRef]:
+    """Every project the person owns with its slug and status, whatever the status (A4, ``ix_project_members_user``,
+    then ``projects`` by primary key). A deleted project's tombstone row is still a row."""
+    result = await session.execute(
+        select(Project.id, Project.slug, Project.status)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_key == user_key, ProjectMember.role == 'owner')
+        .order_by(Project.slug)
+    )
+    return [ProjectRef(*row) for row in result.all()]
 
 
 async def owned_projects(session: AsyncSession, user_keys: list[int]) -> dict[int, list[uuid.UUID]]:

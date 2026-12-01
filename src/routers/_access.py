@@ -142,8 +142,10 @@ _ADMIN_USERS = {
         '/curation/admin/users',
         '/curation/admin/users/{user_id}/setup_link',
         '/curation/admin/users/{user_id}/sessions/revoke',
+        '/curation/admin/users/{user_id}/restore',
     ),
     **_routes('admin', 'PATCH', '/curation/admin/users/{user_id}'),
+    **_routes('admin', 'DELETE', '/curation/admin/users/{user_id}'),
 }
 
 _SESSION = {

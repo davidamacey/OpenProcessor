@@ -51,6 +51,7 @@ EXPECTED = {
     'project_size_reconcile',
     'region_text_vote',
     'accounts_prune',
+    'accounts_delete',
 }
 EVERY_HOUR = {
     'library_memories',

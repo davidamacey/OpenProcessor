@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -338,3 +339,100 @@ def test_the_activity_list_holds_only_rows_about_the_person_newest_first_with_na
     assert page['events'][1]['summary'] == 'Signed in.'
     assert {e['subject_user_id'] for e in page['events']} == {str(person.id)}
     assert {o['value'] for o in page['kind_options']} >= {'sign_in', 'user_deleted'}
+
+
+# --- on PostgreSQL (db tier, pending the wave run) -----------------------------------------
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_a_password_change_ends_the_other_sessions_in_the_database(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+    from _accounts_rows import person
+    from limits.storage import storage_from_string
+
+    from src.db.repos import accounts as repo
+    from src.services.accounts import account, audit, passwords, rate_limits, sessions
+    from src.services.accounts.credentials import credential_tx
+
+    storage = storage_from_string('async+memory://')
+    monkeypatch.setattr(rate_limits, '_build_storage', lambda: storage)
+    rate_limits._Process.limiter = None
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        key = person(conn)
+        conn.execute(
+            'UPDATE users SET password_hash = %s WHERE user_key = %s',
+            (await passwords.hash_password(PASSWORD), key),
+        )
+    now = dt.datetime.now(dt.UTC)
+    async with credential_tx('seed') as session:
+        other = await sessions.issue(
+            session, user_key=key, auth_method='password', now=now, ip=None, user_agent=''
+        )
+        here = await sessions.issue(
+            session, user_key=key, auth_method='password', now=now, ip=None, user_agent=''
+        )
+        record = await repo.session_by_token(session, sessions.token_digest(here.token))
+    assert record is not None
+    ended = await account.change_password(record, PASSWORD, OTHER_PASSWORD, audit.AuditContext())
+    assert ended == 1
+    async with credential_tx('read') as session:
+        old = await repo.session_by_token(session, sessions.token_digest(other.token))
+        current = await repo.session_by_token(session, sessions.token_digest(here.token))
+        user = await repo.user_by_key(session, key)
+    assert old is not None
+    assert old.revoked_at is not None
+    assert current is not None
+    assert current.revoked_at is None
+    assert user is not None
+    ok, _ = await passwords.verify_password(user.password_hash, OTHER_PASSWORD)
+    assert ok
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_the_session_list_and_the_activity_list_hold_only_the_persons_own_rows(
+    pg: Any,
+) -> None:
+    import psycopg
+    from _accounts_rows import person, session as seed_session
+
+    from src.services.accounts import account, audit
+    from src.services.accounts.credentials import credential_tx
+
+    marker = f'act-{uuid.uuid4().hex}'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        mine, theirs = person(conn), person(conn)
+        seed_session(conn, mine)
+        seed_session(conn, mine)
+        seed_session(conn, theirs)
+    page = await account.list_sessions(mine, cursor=None, limit=1)
+    assert len(page.rows) == 1
+    assert page.next_cursor is not None
+    rest = await account.list_sessions(mine, cursor=page.next_cursor, limit=1)
+    assert len(rest.rows) == 1
+    assert rest.next_cursor is None
+    assert {r.session_key for r in page.rows + rest.rows}.isdisjoint(
+        {r.session_key for r in (await account.list_sessions(theirs, cursor=None, limit=5)).rows}
+    )
+    for owner in (mine, theirs):
+        await audit.record(
+            'sign_in',
+            'ok',
+            audit.AuditContext(user_agent=marker),
+            subject_user_key=owner,
+            detail={},
+        )
+    seen = await account.activity(mine, cursor=None, limit=50)
+    assert seen.rows
+    assert {r.subject_user_id for r in seen.rows} == {seen.rows[0].subject_user_id}
+    async with credential_tx('who') as session:
+        from src.db.repos import accounts as repo
+
+        me = await repo.user_by_key(session, mine)
+    assert me is not None
+    assert seen.rows[0].subject_user_id == me.id

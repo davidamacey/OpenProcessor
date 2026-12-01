@@ -575,3 +575,145 @@ def test_the_audit_log_filters_by_kind_person_and_time_and_names_people_as_they_
     paged = client.get('/curation/admin/audit?limit=1', headers=headers).json()
     assert len(paged['events']) == 1
     assert paged['next_cursor']
+
+
+# --- on PostgreSQL (db tier, pending the wave run) -----------------------------------------
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_the_people_page_keysets_filters_and_escapes_the_search(pg: Any) -> None:
+    import psycopg
+    from _accounts_rows import person
+
+    from src.db.repos import accounts as repo
+    from src.services.accounts.credentials import credential_tx
+
+    marker = uuid.uuid4().hex[:8]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for n in range(5):
+            key = person(conn, email=f'{marker}-{n}@example.test')
+            conn.execute(
+                "UPDATE users SET display_name = %s, created_at = now() - %s * interval '1 minute' "
+                'WHERE user_key = %s',
+                (f'{marker} person {n}', n, key),
+            )
+        gone = person(conn, email=None, state='deleted')
+        conn.execute(
+            'UPDATE users SET display_name = %s WHERE user_key = %s', (f'{marker} gone', gone)
+        )
+    async with credential_tx('test people') as session:
+        first = await repo.people_page(session, state=None, q=marker, after=None, limit=2)
+        assert [r.display_name for r in first] == [f'{marker} person {n}' for n in range(3)]
+        last = first[1]
+        second = await repo.people_page(
+            session, state=None, q=marker, after=(last.created_at, last.user_key), limit=2
+        )
+        assert [r.display_name for r in second] == [f'{marker} person {n}' for n in (2, 3, 4)]
+        deleted = await repo.people_page(session, state='deleted', q=marker, after=None, limit=5)
+        assert [r.display_name for r in deleted] == [f'{marker} gone']
+        wildcard = await repo.people_page(session, state=None, q='%', after=None, limit=5)
+        assert wildcard == []
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_a_disabled_persons_session_and_key_are_refused_at_once(pg: Any) -> None:
+    import hashlib
+
+    import psycopg
+    from _accounts_rows import person
+
+    from src.db.repos import accounts as repo
+    from src.services.accounts import sessions
+    from src.services.accounts.credentials import credential_tx, key_digest
+
+    secret = uuid.uuid4().hex * 2
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        key = person(conn)
+        conn.execute(
+            'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes) '
+            "VALUES ('person', %s, 'k', 'abcd1234', %s, ARRAY['library.read'])",
+            (key, key_digest(secret)),
+        )
+    async with credential_tx('seed session') as session:
+        issued = await sessions.issue(
+            session,
+            user_key=key,
+            auth_method='password',
+            now=dt.datetime.now(dt.UTC),
+            ip=None,
+            user_agent='',
+        )
+    async with credential_tx('disable') as session:
+        await admin.set_state(
+            session, key, 'disabled', context=audit.AuditContext(actor_user_key=key)
+        )
+    async with credential_tx('read') as session:
+        record = await repo.session_by_token(session, sessions.token_digest(issued.token))
+        found = await repo.key_by_secret(session, key_digest(secret))
+    assert record is not None
+    assert (record.state, record.revoked_at is not None) == ('disabled', True)
+    assert found is not None
+    assert found.revoked_at is not None
+    assert hashlib.sha256(secret.encode()).digest() == key_digest(secret)
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_each_audit_kind_of_this_lane_is_written_once_and_a_taken_email_is_refused(
+    pg: Any,
+) -> None:
+    import psycopg
+    from _accounts_rows import person
+    from sqlalchemy import text
+
+    from src.services.accounts.credentials import credential_tx
+
+    marker = f'adm-{uuid.uuid4().hex}'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        actor = person(conn, role='admin')
+    context = audit.AuditContext(actor_user_key=actor, user_agent=marker)
+    kinds = (
+        'user_created',
+        'user_changed',
+        'user_disabled',
+        'user_enabled',
+        'user_delete_scheduled',
+        'user_delete_cancelled',
+        'user_deleted',
+        'session_revoked',
+        'setup_link_issued',
+        'password_changed',
+    )
+    for kind in kinds:
+        await audit.record(kind, 'ok', context, subject_user_key=actor, detail={})
+    async with credential_tx('read audit') as session:
+        rows = (
+            (
+                await session.execute(
+                    text('SELECT kind FROM audit_events WHERE user_agent = :ua ORDER BY event_key'),
+                    {'ua': marker},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert list(rows) == list(kinds)
+        email = f'{marker}@example.test'
+        await admin.create_person(
+            session, email=email, display_name='A', context=context, now=dt.datetime.now(dt.UTC)
+        )
+    with pytest.raises(AccountRefusalError) as refused:
+        async with credential_tx('again') as session:
+            await admin.create_person(
+                session,
+                email=email.upper(),
+                display_name='B',
+                context=context,
+                now=dt.datetime.now(dt.UTC),
+            )
+    assert refused.value.code == 'email_taken'
