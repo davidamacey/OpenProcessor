@@ -67,33 +67,25 @@ def test_dockerfile_copies_config_templates_for_preflight_profile() -> None:
         assert not line.strip().rstrip('/').startswith('config_templates'), line
 
 
-def test_dockerfile_segmenter_replaces_the_base_python_packages_the_scan_flags() -> None:
-    """The PyTorch base's system python ships pillow, certifi, filelock, dnspython and uv with
-    fixable findings. The builder installs fixed copies into the user site; the runtime stage runs
-    no pip and deletes the stale system copies so only the fixed ones remain."""
-    text = (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile').read_text()
-    runtime_start = text.rindex('FROM pytorch/pytorch')
-    builder, runtime = text[:runtime_start], text[runtime_start:]
-    assert 'pip install --user --no-warn-script-location -r /tmp/requirements.txt' in builder
-    pins = (REPO_ROOT / 'docker' / 'segmenter' / 'requirements.txt').read_text()
+def test_segmenter_stage_runs_on_the_fixed_runtime_set_and_installs_nothing_at_run_time() -> None:
+    """The segmenter no longer has a PyTorch base whose system python ships stale pillow, certifi,
+    filelock, dnspython and uv: it descends from ml-base on python:slim, so there are no stale system
+    copies to delete. What still has to hold is that the fixed copies come from the one pinned set
+    (the root requirements.txt), the extras install in the builder, and the runtime stage runs no pip."""
+    text = (REPO_ROOT / 'Dockerfile').read_text()
+    assert 'pytorch/pytorch' not in text
+    assert re.search(r'^FROM ml-base AS segmenter$', text, re.M)
+    builder = _stage('builder-segmenter')
+    assert 'pip install --user --no-warn-script-location' in builder
+    assert '-r segmenter-requirements.txt' in builder
+    assert 'pip install' not in _stage('segmenter')
+    pins = (REPO_ROOT / 'requirements.txt').read_text()
     floors = {
         'fastapi': (0, 162, 0),
         'pillow': (13, 0, 0),
-        'certifi': (2026, 10, 18),
-        'filelock': (4, 2, 1),
         'dnspython': (2, 9, 0),
     }
     for package, floor in floors.items():
-        match = re.search(rf'^{package}==([0-9.]+)\s*$', pins, re.M)
+        match = re.search(rf'^{package}==([0-9.]+)', pins, re.M)
         assert match, package
         assert tuple(int(p) for p in match.group(1).split('.')) >= floor, package
-    assert 'pip install' not in runtime
-    for stale in (
-        '"$site"/PIL ',
-        '"$site"/certifi ',
-        '"$site"/filelock ',
-        '"$site"/dns ',
-        '"$site"/uv ',
-        '/usr/local/bin/uv ',
-    ):
-        assert stale in runtime

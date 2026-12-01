@@ -1,0 +1,2 @@
+# Lane s-fix2 (chapter S): the segmenter moved onto the ml layer, so its test now checks the root Dockerfile.
+tests/installer/test_dockerfile_seed.py::test_dockerfile_segmenter_replaces_the_base_python_packages_the_scan_flags	python: tests/installer/test_dockerfile_seed.py::test_segmenter_stage_runs_on_the_fixed_runtime_set_and_installs_nothing_at_run_time
