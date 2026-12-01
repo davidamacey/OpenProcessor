@@ -61,6 +61,22 @@ OPTIONS = {
 }
 
 
+@pytest.fixture
+def shot(page, screenshots_dir, request):
+    """`shot('name')` saves a full-page picture of the current view when `--screenshots-dir` is
+    given (the UX hand-over); the test id says the width."""
+
+    def take(name: str) -> None:
+        if screenshots_dir is None:
+            return
+        width = page.viewport_size['width'] if page.viewport_size else 0
+        screenshots_dir.mkdir(parents=True, exist_ok=True)
+        wait_for_paint(page)
+        page.screenshot(path=str(screenshots_dir / f'{name}_{width}.png'), full_page=True)
+
+    return take
+
+
 class SignedIn:
     """The stub's session: signed out until a sign-in route answers."""
 
@@ -94,12 +110,23 @@ def _landing(page, app_url) -> None:
     )
 
 
+def _open_tab(page, label: str) -> None:
+    """The account tabs are links; on a phone they become one select (the kit's Tabs)."""
+    select = page.get_by_label('Account sections')
+    if select.count() and select.first.evaluate('el => el.tagName') == 'SELECT':
+        select.first.select_option(label=label)
+    else:
+        page.get_by_role('link', name=label).click()
+
+
 def _no_sideways_scroll(page) -> None:
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 1
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
-def test_a_signed_out_visit_lands_on_sign_in_with_the_path_kept(stub, page, app_url, viewport):
+def test_a_signed_out_visit_lands_on_sign_in_with_the_path_kept(
+    stub, page, app_url, viewport, shot
+):
     page.set_viewport_size(viewport)
     SignedIn(stub)
     stub.on('GET', r'/auth/status$', auth_status())
@@ -108,10 +135,13 @@ def test_a_signed_out_visit_lands_on_sign_in_with_the_path_kept(stub, page, app_
     assert 'return_to=%2Faccount%3Ftab%3Dsessions' in page.url
     page.get_by_role('heading', name='Sign in').wait_for(timeout=ACTION_TIMEOUT_MS)
     _no_sideways_scroll(page)
+    shot('login_default')
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
-def test_sign_in_with_a_password_goes_back_to_where_the_person_was(stub, page, app_url, viewport):
+def test_sign_in_with_a_password_goes_back_to_where_the_person_was(
+    stub, page, app_url, viewport, shot
+):
     page.set_viewport_size(viewport)
     state = SignedIn(stub)
     stub.on('POST', r'/auth/login$', state.sign_in)
@@ -124,6 +154,7 @@ def test_sign_in_with_a_password_goes_back_to_where_the_person_was(stub, page, a
     email.fill('sam@example.test')
     password.fill('a long enough pass phrase')
     _no_sideways_scroll(page)
+    shot('login_filled')
     with expect_handled(page, lambda r: r.method == 'POST' and r.url.endswith('/auth/login')) as h:
         page.get_by_role('button', name='Sign in', exact=True).click()
     assert json.loads(h.value.post_data) == {
@@ -134,7 +165,9 @@ def test_sign_in_with_a_password_goes_back_to_where_the_person_was(stub, page, a
     assert page.url.endswith('/account')
 
 
-def test_a_refused_sign_in_shows_the_served_sentence(stub, page, app_url):
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_a_refused_sign_in_shows_the_served_sentence(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
     SignedIn(stub)
     stub.on(
         'POST',
@@ -157,11 +190,12 @@ def test_a_refused_sign_in_shows_the_served_sentence(stub, page, app_url):
         'Too many attempts. Try again in 60 seconds.', timeout=ACTION_TIMEOUT_MS
     )
     assert '/login' in page.url
+    shot('login_refused')
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
 def test_the_ways_in_and_the_reasons_a_way_is_off_are_the_served_ones(
-    stub, page, app_url, viewport
+    stub, page, app_url, viewport, shot
 ):
     page.set_viewport_size(viewport)
     SignedIn(stub)
@@ -180,9 +214,14 @@ def test_the_ways_in_and_the_reasons_a_way_is_off_are_the_served_ones(
     expect(page.get_by_test_id('signin-submit')).to_have_attribute('aria-disabled', 'true')
     expect(page.get_by_test_id('signin-passkey')).to_be_enabled()
     _no_sideways_scroll(page)
+    shot('login_methods_off')
 
 
-def test_a_server_not_set_up_shows_the_command_sentence_and_no_form(stub, page, app_url):
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_a_server_not_set_up_shows_the_command_sentence_and_no_form(
+    stub, page, app_url, viewport, shot
+):
+    page.set_viewport_size(viewport)
     SignedIn(stub)
     status = auth_status(
         setup_required=True,
@@ -191,6 +230,7 @@ def test_a_server_not_set_up_shows_the_command_sentence_and_no_form(stub, page, 
     _sign_in_page(stub, page, app_url, status)
     expect(page.get_by_test_id('setup-required')).to_contain_text('owner-link')
     expect(page.get_by_label('Password')).to_have_count(0)
+    shot('login_setup_required')
 
 
 def test_sign_in_with_a_passkey(stub, page, app_url):
@@ -210,7 +250,7 @@ def test_sign_in_with_a_passkey(stub, page, app_url):
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
-def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport):
+def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport, shot):
     page.set_viewport_size(viewport)
     state = SignedIn(stub)
     stub.on('GET', r'/auth/setup/tok-abc$', _setup_info())
@@ -237,6 +277,7 @@ def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport):
     assert page.evaluate('window.__pasteAllowed') is True
     password.fill('a long enough pass phrase')
     _no_sideways_scroll(page)
+    shot('setup_filled')
     with expect_handled(page, lambda r: r.url.endswith('/tok-abc/password')) as h:
         page.get_by_role('button', name='Set password').click()
     assert json.loads(h.value.post_data) == {
@@ -247,7 +288,9 @@ def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport):
     page.wait_for_url(f'{app_url}/', timeout=ACTION_TIMEOUT_MS)
 
 
-def test_a_used_link_shows_the_served_sentence(stub, page, app_url):
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_a_used_link_shows_the_served_sentence(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
     SignedIn(stub)
     stub.on('GET', r'/auth/status$', auth_status())
     stub.on(
@@ -267,6 +310,7 @@ def test_a_used_link_shows_the_served_sentence(stub, page, app_url):
     expect(page.get_by_test_id('setup-link-refused')).to_contain_text(
         'already been used or has expired', timeout=ACTION_TIMEOUT_MS
     )
+    shot('setup_link_refused')
     page.get_by_role('link', name='Go to sign in').click()
     page.get_by_role('heading', name='Sign in').wait_for(timeout=ACTION_TIMEOUT_MS)
 
@@ -319,7 +363,7 @@ class Sessions:
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
-def test_revoke_another_session_after_a_fresh_proof(stub, page, app_url, viewport):
+def test_revoke_another_session_after_a_fresh_proof(stub, page, app_url, viewport, shot):
     page.set_viewport_size(viewport)
     SignedIn(stub, signed_in=True)
     stub.on('GET', r'/account$', _account())
@@ -332,11 +376,13 @@ def test_revoke_another_session_after_a_fresh_proof(stub, page, app_url, viewpor
         0
     )
     _no_sideways_scroll(page)
+    shot('account_sessions')
     row.get_by_role('button', name='Sign out').click()
     page.get_by_role('dialog').get_by_role('button', name='Sign out', exact=True).click()
     # The server asks for a fresh proof: the step-up dialog, then the same act runs again.
     dialog = page.get_by_role('dialog', name='Confirm it is you')
     dialog.get_by_label('Password').fill('my password')
+    shot('step_up_dialog')
     dialog.get_by_role('button', name='Confirm').click()
     expect(page.get_by_test_id('session-phone')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
     assert sessions.revoked == ['phone']
@@ -370,3 +416,291 @@ def _setup_info(**over):
         ],
         **over,
     }
+
+
+SECRET = 'op_abcd1234_' + 'x' * 40
+
+
+def _key(**over):
+    return {
+        'id': 'k1',
+        'name': 'Backup script',
+        'prefix': 'abcd1234',
+        'scope_labels': ['Read photos'],
+        'library_name': None,
+        'created_at': '2026-11-25T08:00:00Z',
+        'last_used_at': None,
+        'expires_at': None,
+        **over,
+    }
+
+
+class Keys:
+    """A stateful list of the person's API keys; a key's secret is only in the create answer."""
+
+    def __init__(self, stub) -> None:
+        self.rows = [_key()]
+        self.created_body = None
+        self.revoked: list[str] = []
+        stub.on('GET', r'/account/api_keys(\?|$)', self._list)
+        stub.on('POST', r'/account/api_keys$', self._create)
+        stub.on('DELETE', r'/account/api_keys/([^/]+)$', self._revoke)
+
+    def _list(self, request, match):
+        return {
+            'items': self.rows,
+            'next_cursor': None,
+            'scope_options': [
+                {
+                    'id': 'library.read',
+                    'label': 'Read photos',
+                    'description': 'See and download your photos.',
+                },
+                {
+                    'id': 'upload',
+                    'label': 'Upload photos',
+                    'description': 'Add photos to your library.',
+                },
+            ],
+            'library_options': [{'id': 'lib-1', 'name': 'Family photos'}],
+        }
+
+    def _create(self, request, match):
+        self.created_body = json.loads(request.post_data)
+        key = _key(id='k2', name=self.created_body['name'], scope_labels=['Upload photos'])
+        self.rows = [*self.rows, key]
+        return {
+            'key': key,
+            'secret': SECRET,
+            'warning': 'Copy this key now. It will not be shown again.',
+        }
+
+    def _revoke(self, request, match):
+        self.revoked.append(match.group(1))
+        self.rows = [r for r in self.rows if r['id'] != match.group(1)]
+        return (204, '', 'text/plain')
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_create_a_key_see_its_secret_once_then_revoke_it(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    SignedIn(stub, signed_in=True)
+    stub.on('GET', r'/account$', _account())
+    keys = Keys(stub)
+    page.goto(f'{app_url}/account?tab=api-keys')
+    page.get_by_test_id('api-key-k1').wait_for(timeout=ACTION_TIMEOUT_MS)
+    _no_sideways_scroll(page)
+    shot('account_api_keys')
+    page.get_by_role('button', name='Create a key').click()
+    dialog = page.get_by_role('dialog', name='Create an API key')
+    dialog.get_by_label('Name').fill('Phone uploader')
+    expect(dialog.get_by_role('button', name='Create key')).to_have_attribute(
+        'aria-disabled', 'true'
+    )
+    dialog.get_by_label('Upload photos').check()
+    dialog.get_by_test_id('api-key-library').select_option('lib-1')
+    shot('api_key_create')
+    with expect_handled(page, lambda r: r.method == 'POST' and r.url.endswith('/account/api_keys')):
+        dialog.get_by_role('button', name='Create key').click()
+    assert keys.created_body['scopes'] == ['upload']
+    assert keys.created_body['project_id'] == 'lib-1'
+    shown = page.get_by_role('dialog', name='Your new API key')
+    expect(shown.get_by_test_id('api-key-secret')).to_have_text(SECRET, timeout=ACTION_TIMEOUT_MS)
+    expect(shown).to_contain_text('will not be shown again')
+    shot('api_key_secret')
+    shown.get_by_role('button', name='Done').click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    # The secret is on the page only while the dialog is open; the list never has it.
+    assert SECRET not in page.content()
+    row = page.get_by_test_id('api-key-k2')
+    row.wait_for(timeout=ACTION_TIMEOUT_MS)
+    row.get_by_role('button', name='Revoke').click()
+    page.get_by_role('dialog').get_by_role('button', name='Revoke key').click()
+    expect(page.get_by_test_id('api-key-k2')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    assert keys.revoked == ['k2']
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_set_a_locked_folder_pin(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    SignedIn(stub, signed_in=True)
+    state = {'pin_set': False}
+    stub.on('GET', r'/account$', lambda r, m: _account(pin_set=state['pin_set']))
+    sent: list = []
+
+    def put_pin(request, match):
+        sent.append(json.loads(request.post_data))
+        state['pin_set'] = True
+        return (204, '', 'text/plain')
+
+    stub.on('PUT', r'/account/pin$', put_pin)
+    page.goto(f'{app_url}/account?tab=locked-folder')
+    expect(page.get_by_test_id('pin-status')).to_have_text(
+        'No PIN is set yet.', timeout=ACTION_TIMEOUT_MS
+    )
+    _no_sideways_scroll(page)
+    shot('account_locked_folder')
+    page.get_by_role('button', name='Set a PIN').click()
+    dialog = page.get_by_role('dialog', name='Set a PIN')
+    pin = dialog.get_by_label('New PIN')
+    assert pin.get_attribute('inputmode') == 'numeric'
+    pin.fill('123456')
+    dialog.get_by_label('Type it again').fill('123457')
+    expect(dialog.get_by_role('button', name='Set PIN')).to_have_attribute('aria-disabled', 'true')
+    dialog.get_by_label('Type it again').fill('123456')
+    shot('pin_dialog')
+    dialog.get_by_role('button', name='Set PIN').click()
+    expect(page.get_by_test_id('pin-status')).to_have_text(
+        'A PIN is set.', timeout=ACTION_TIMEOUT_MS
+    )
+    assert sent == [{'pin': '123456'}]
+    expect(page.get_by_role('button', name='Change PIN')).to_be_visible()
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_activity_tab_pages_through_the_served_rows(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    SignedIn(stub, signed_in=True)
+    stub.on('GET', r'/account$', _account())
+
+    def row(i, **over):
+        return {
+            'id': f'e{i}',
+            'at': '2026-12-01T08:00:00Z',
+            'kind_label': 'Signed in',
+            'outcome': 'ok',
+            'outcome_label': 'Done',
+            'sentence': f'You signed in with a password ({i}).',
+            'ip': '192.168.1.20',
+            'device_label': 'Firefox on Linux',
+            **over,
+        }
+
+    def page_of(request, match):
+        if 'cursor=c2' in request.url:
+            return {'items': [row(3)], 'next_cursor': None}
+        return {
+            'items': [
+                row(1),
+                row(
+                    2, outcome='refused', outcome_label='Refused', sentence='A sign-in was refused.'
+                ),
+            ],
+            'next_cursor': 'c2',
+        }
+
+    stub.on('GET', r'/account/activity(\?|$)', page_of)
+    page.goto(f'{app_url}/account?tab=activity')
+    page.get_by_test_id('activity-e2').wait_for(timeout=ACTION_TIMEOUT_MS)
+    _no_sideways_scroll(page)
+    shot('account_activity')
+    page.get_by_role('button', name='Load more').click()
+    page.get_by_test_id('activity-e3').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('button', name='Load more')).to_have_count(0)
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_profile_and_sign_in_tabs(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    SignedIn(stub, signed_in=True)
+    stub.on('GET', r'/account$', _account())
+    patched: list = []
+
+    def patch(request, match):
+        patched.append(json.loads(request.post_data))
+        return _account(display_name='Sam O')
+
+    stub.on('PATCH', r'/account$', patch)
+    stub.on('POST', r'/account/password$', (204, '', 'text/plain'))
+    stub.on(
+        'GET',
+        r'/account/passkeys(\?|$)',
+        {
+            'items': [
+                {
+                    'id': 'p1',
+                    'name': 'Laptop',
+                    'rp_id': 'photos.example.test',
+                    'backed_up': True,
+                    'created_at': '2026-11-20T08:00:00Z',
+                    'last_used_at': None,
+                }
+            ],
+            'next_cursor': None,
+            'failure_message': 'The passkey was not added. Try again.',
+        },
+    )
+    page.goto(f'{app_url}/account')
+    page.get_by_test_id('profile-form').wait_for(timeout=ACTION_TIMEOUT_MS)
+    _no_sideways_scroll(page)
+    shot('account_profile')
+    page.get_by_label('Name').fill('Sam O')
+    page.get_by_role('button', name='Save changes').click()
+    expect(page.get_by_text('Profile saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert patched == [{'display_name': 'Sam O', 'email': 'sam@example.test'}]
+    _open_tab(page, 'Sign-in')
+    page.get_by_test_id('passkey-p1').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('passkey-p1')).to_contain_text('photos.example.test')
+    _no_sideways_scroll(page)
+    shot('account_sign_in')
+    page.get_by_label('New password').fill('a brand new long pass phrase')
+    page.get_by_role('button', name='Change password').click()
+    expect(page.get_by_text('Password changed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_lists_show_their_empty_and_failed_states(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    SignedIn(stub, signed_in=True)
+    stub.on('GET', r'/account$', _account())
+    stub.on(
+        'GET',
+        r'/account/api_keys(\?|$)',
+        {
+            'items': [],
+            'next_cursor': None,
+            'scope_options': [],
+            'library_options': [],
+        },
+    )
+    stub.on(
+        'GET',
+        r'/account/activity(\?|$)',
+        (500, {'detail': 'The activity could not be read.'}),
+    )
+    page.goto(f'{app_url}/account?tab=api-keys')
+    page.get_by_test_id('empty-state').wait_for(timeout=ACTION_TIMEOUT_MS)
+    shot('account_api_keys_empty')
+    _open_tab(page, 'Activity')
+    page.get_by_test_id('error-state').wait_for(timeout=ACTION_TIMEOUT_MS + 15000)
+    expect(page.get_by_test_id('error-state-message')).to_contain_text('could not be read')
+    shot('account_activity_failed')
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_account_menu_names_the_person_and_signs_out(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    state = SignedIn(stub, signed_in=True)
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+    stub.on('GET', r'/review/new_class_proposals/summary(\?|$)', {'total': 0, 'proposals': []})
+    stub.on('GET', r'/test_holdout/stats(\?|$)', {'total': 0, 'by_class': []})
+    stub.on('GET', r'/auth/status$', auth_status())
+
+    def sign_out(request, match):
+        state.on = False
+        return {'end_session_url': None}
+
+    stub.on('POST', r'/auth/logout$', sign_out)
+    page.goto(f'{app_url}/p/default/classes')
+    menu = page.get_by_test_id('account-menu')
+    menu.wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert menu.get_attribute('aria-label') == 'Account: Sam Owner'
+    box = menu.bounding_box()
+    assert box and box['width'] >= 24 and box['height'] >= 24, box
+    _no_sideways_scroll(page)
+    menu.click()
+    expect(page.get_by_test_id('account-menu-who')).to_have_text('Sam Owner (Owner)')
+    shot('account_menu_open')
+    page.get_by_test_id('account-menu-sign-out').click()
+    page.wait_for_url('**/login', timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('heading', name='Sign in').wait_for(timeout=ACTION_TIMEOUT_MS)

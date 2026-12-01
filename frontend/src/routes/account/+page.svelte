@@ -5,6 +5,9 @@
    * (`?tab=sessions`), so reload and Back work. Every word, option and refusal is served.
    */
   import { page } from '$app/state';
+  import ActivityTab from '$components/account/ActivityTab.svelte';
+  import ApiKeyList from '$components/account/ApiKeyList.svelte';
+  import LockedFolderTab from '$components/account/LockedFolderTab.svelte';
   import ProfileTab from '$components/account/ProfileTab.svelte';
   import SessionList from '$components/account/SessionList.svelte';
   import SignInTab from '$components/account/SignInTab.svelte';
@@ -19,6 +22,9 @@
     { id: 'profile', label: 'Profile', href: '/account' },
     { id: 'sign-in', label: 'Sign-in', href: '/account?tab=sign-in' },
     { id: 'sessions', label: 'Sessions', href: '/account?tab=sessions' },
+    { id: 'api-keys', label: 'API keys', href: '/account?tab=api-keys' },
+    { id: 'locked-folder', label: 'Locked folder', href: '/account?tab=locked-folder' },
+    { id: 'activity', label: 'Activity', href: '/account?tab=activity' },
   ];
 
   const tab = $derived(
@@ -59,8 +65,14 @@
       <ProfileTab {account} onsaved={(v) => (account = v)} />
     {:else if tab === 'sign-in'}
       <SignInTab {account} />
-    {:else}
+    {:else if tab === 'sessions'}
       <SessionList />
+    {:else if tab === 'api-keys'}
+      <ApiKeyList />
+    {:else if tab === 'locked-folder'}
+      <LockedFolderTab {account} onsaved={(v) => (account = v)} />
+    {:else}
+      <ActivityTab />
     {/if}
   </div>
 </PageShell>

@@ -380,3 +380,39 @@ export function revokeSession(sessionId: string): Promise<void> {
 export function revokeOtherSessions(): Promise<void> {
   return post<void>(`${ACCOUNT}/sessions/revoke_others`);
 }
+
+/** `GET /account/api_keys`; `POST /account/api_keys` (step-up);
+ *  `DELETE /account/api_keys/{key_id}` */
+export function listApiKeys(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<ApiKeyPage> {
+  return apiFetch<ApiKeyPage>(
+    `${ACCOUNT}/api_keys${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
+}
+export function createApiKey(body: ApiKeyCreate): Promise<ApiKeyCreated> {
+  return post<ApiKeyCreated>(`${ACCOUNT}/api_keys`, body);
+}
+export function revokeApiKey(keyId: string): Promise<void> {
+  return apiFetch<void>(`${ACCOUNT}/api_keys/${id(keyId)}`, { method: 'DELETE' });
+}
+
+/** `PUT /account/pin` (step-up) */
+export function setPin(body: PinSet): Promise<void> {
+  return apiFetch<void>(`${ACCOUNT}/pin`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+/** `GET /account/activity`: the person's own audit rows, newest first. */
+export function listActivity(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<AuditPage> {
+  return apiFetch<AuditPage>(
+    `${ACCOUNT}/activity${qs({ cursor, limit: 50 })}`,
+    {},
+    signal,
+  );
+}

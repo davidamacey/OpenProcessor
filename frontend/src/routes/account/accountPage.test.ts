@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   getAccount: vi.fn(),
   listSessions: vi.fn(),
   listPasskeys: vi.fn(),
+  listApiKeys: vi.fn(),
+  listActivity: vi.fn(),
 }));
 vi.mock('$lib/api_account', async (orig) => ({
   ...(await orig<typeof import('$lib/api_account')>()),
@@ -32,6 +34,8 @@ describe('account page', () => {
     for (const f of Object.values(api)) f.mockReset();
     api.listSessions.mockReturnValue(never());
     api.listPasskeys.mockReturnValue(never());
+    api.listApiKeys.mockReturnValue(never());
+    api.listActivity.mockReturnValue(never());
   });
 
   it('has a title, a way back and the tabs', async () => {
@@ -40,7 +44,14 @@ describe('account page', () => {
     expect(el.querySelector('h1')!.textContent).toBe('Account');
     expect(q(el, 'page-back')).not.toBeNull();
     const labels = [...el.querySelectorAll('nav a')].map((a) => a.textContent!.trim());
-    expect(labels).toEqual(['Profile', 'Sign-in', 'Sessions']);
+    expect(labels).toEqual([
+      'Profile',
+      'Sign-in',
+      'Sessions',
+      'API keys',
+      'Locked folder',
+      'Activity',
+    ]);
   });
 
   it('loading, then the profile tab by default', async () => {
@@ -80,5 +91,25 @@ describe('account page', () => {
     el = open('?tab=sign-in');
     await vi.waitFor(() => expect(body(el).textContent).toContain('Passkeys'));
     expect(q(el, 'password-change-form')).toBeNull();
+  });
+
+  it.each([
+    ['api-keys', 'API keys'],
+    ['locked-folder', 'Locked folder'],
+    ['activity', 'Activity'],
+  ])('the %s tab shows its own section', async (tab, heading) => {
+    api.getAccount.mockResolvedValue(account());
+    const el = open(`?tab=${tab}`);
+    await vi.waitFor(() =>
+      expect([...body(el).querySelectorAll('h2')].map((h) => h.textContent)).toContain(
+        heading,
+      ),
+    );
+  });
+
+  it('an unknown tab falls back to the profile', async () => {
+    api.getAccount.mockResolvedValue(account());
+    const el = open('?tab=nonsense');
+    await vi.waitFor(() => expect(q(el, 'profile-form')).not.toBeNull());
   });
 });

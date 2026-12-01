@@ -56,3 +56,29 @@ export function typeInto(el: ParentNode, id: string, value: string): void {
 }
 
 export const never = (): Promise<never> => new Promise(() => undefined);
+
+export const apiKey = (over: Record<string, unknown> = {}) => ({
+  id: 'k1',
+  name: 'Backup script',
+  prefix: 'abcd1234',
+  scope_labels: ['Read photos'],
+  library_name: null,
+  created_at: '2026-11-25T08:00:00Z',
+  last_used_at: null,
+  expires_at: null,
+  ...over,
+});
+
+export const keyPage = (items: unknown[]) => ({
+  items,
+  next_cursor: null,
+  scope_options: [
+    {
+      id: 'library.read',
+      label: 'Read photos',
+      description: 'See and download your photos.',
+    },
+    { id: 'upload', label: 'Upload photos', description: 'Add photos to your library.' },
+  ],
+  library_options: [{ id: 'lib-1', name: 'Family photos' }],
+});
