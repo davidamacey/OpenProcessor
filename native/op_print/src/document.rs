@@ -2,7 +2,8 @@
 //! refusal that needs no file. A document that passes [`RenderDocument::from_json`] holds nothing the PDF stage
 //! has to refuse for its shape; the files it names are checked when they are opened.
 
-use std::path::{Component, Path};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -329,6 +330,32 @@ pub fn check_file_name(file: &str) -> Result<(), PrintError> {
         Err(PrintError::new(
             ErrorCode::BadPath,
             "a file name must be a relative path inside the input folder",
+        )
+        .file(file))
+    }
+}
+
+/// The real path of `file` inside `root` (a canonical folder): it must exist and stay inside `root` after symbolic
+/// links are followed.
+///
+/// # Errors
+/// `image_missing` when the file does not exist, `io` when it cannot be opened, `bad_path` when it resolves outside
+/// `root`.
+pub fn resolve_inside(root: &Path, file: &str) -> Result<PathBuf, PrintError> {
+    let path = root.join(file).canonicalize().map_err(|err| {
+        let code = if err.kind() == io::ErrorKind::NotFound {
+            ErrorCode::ImageMissing
+        } else {
+            ErrorCode::Io
+        };
+        PrintError::new(code, format!("cannot open the file: {err}")).file(file)
+    })?;
+    if path.starts_with(root) {
+        Ok(path)
+    } else {
+        Err(PrintError::new(
+            ErrorCode::BadPath,
+            "the file resolves outside the input folder",
         )
         .file(file))
     }

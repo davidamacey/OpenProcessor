@@ -469,7 +469,8 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 The program that writes the printed books, calendars and prints of the photo library. Libraries (exact pins in
 `native/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
 https://github.com/J-F-Liu/lopdf), xmp-writer 0.3.3 (MIT OR Apache-2.0, https://github.com/typst/xmp-writer),
-rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz).
+rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz), img-parts 0.4.2 (MIT OR Apache-2.0,
+https://github.com/paolobarbolini/img-parts; the sRGB profile and the density of a tagged print JPEG).
 
 Files vendored under `native/op_print/assets/` (each with its licence file beside it):
 
@@ -482,6 +483,9 @@ Files vendored under `native/op_print/assets/` (each with its licence file besid
   published by Fogra (www.fogra.org, December 2006). The output intent "FOGRA39" of the PDF/X-4 files embeds it.
   Fogra's own terms for that data were not found on any page; the CC0 claim rests on the colord project and on
   Debian's review of it (`assets/profiles/LICENSE.txt`).
+- **sRGB v2 compact ICC profile** (`sRGB-v2-magic.icc`, 736 bytes), from saucecontrol's Compact-ICC-Profiles
+  (https://github.com/saucecontrol/Compact-ICC-Profiles), **CC0 1.0**, as krilla 0.8.2 ships it. `op-print tag-jpeg`
+  writes it into print JPEGs (`assets/profiles/LICENSE-sRGB-v2-magic.txt`).
 
 Test crops in `native/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
 beside them).
