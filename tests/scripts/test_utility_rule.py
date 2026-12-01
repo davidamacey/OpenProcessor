@@ -184,3 +184,69 @@ def test_keep_out_report_fits_on_the_tuning_half_and_measures_the_held_out_half(
     assert (held['recall']['k'], held['recall']['n']) == (1, 2)
     assert held['negatives_at_or_above']['k'] == 1
     assert report['heldout']['threshold'] == pytest.approx(0.15)
+
+
+# --- the per-meaning band and its text gate ------------------------------------------------------------
+
+
+def _band_world() -> tuple[dict[str, dict[str, float]], list[str], set[str]]:
+    """Meaning ``a``: members above 0.5, a utility photo at 0.35 and ordinary photos at 0.34 (no text) and
+    0.20. Meaning ``b``: a utility photo at 0.25 and an ordinary photo at 0.24."""
+    a = {'u1': 0.9, 'u2': 0.35, 'n1': 0.34, 'n2': 0.20}
+    b = {'u3': 0.25, 'n3': 0.24}
+    ids = ['u1', 'u2', 'u3', 'n1', 'n2', 'n3']
+    return {'a': a, 'b': b}, ids, {'u1', 'u2', 'u3'}
+
+
+def test_a_photo_is_kept_out_as_a_member_or_in_the_band_and_the_gate_frees_only_a_read_short_text() -> (
+    None
+):
+    by_meaning, ids, _ = _band_world()
+    limits = {'a': (0.5, 0.30), 'b': (0.5, None)}
+    plain = ur.kept_out_ids(by_meaning, limits, ids)
+    assert plain == {'u1', 'u2', 'n1'}
+    text = {'u2': 0.05, 'n1': 0.0}
+    gated = ur.kept_out_ids(by_meaning, limits, ids, text_area=text, text_min=0.01)
+    assert gated == {'u1', 'u2'}  # n1 was read and has no text: freed; u2 has text: stays
+    unread = ur.kept_out_ids(by_meaning, limits, ids, text_area={}, text_min=0.01)
+    assert unread == plain  # nothing read: the plain band
+
+
+def test_the_band_fit_lowers_the_meaning_that_adds_the_most_utility_per_ordinary_photo() -> None:
+    by_meaning, ids, positives = _band_world()
+    got = ur.fit_band_limits(by_meaning, {'a': 0.5, 'b': 0.5}, ids, positives, 1.0)
+    # u2 (0.35) costs n1 (0.34) one step later, u3 (0.25) costs n3: both are needed for recall 1.0
+    assert got['a'] is not None
+    assert 0.34 < got['a'] <= 0.35
+    assert got['b'] is not None
+    assert 0.24 < got['b'] <= 0.25
+    assert ur.kept_out_ids(by_meaning, {n: (0.5, got[n]) for n in got}, ids) >= positives
+
+
+def test_the_band_fit_stops_at_the_target_and_never_raises_a_limit_above_its_photo_threshold() -> (
+    None
+):
+    by_meaning, ids, positives = _band_world()
+    got = ur.fit_band_limits(by_meaning, {'a': 0.5, 'b': 0.5}, ids, positives, 2 / 3)
+    assert got['b'] is None  # u1 and u2 already reach 2 of 3
+    assert all(v is None or v <= 0.5 for v in got.values())
+
+
+def test_the_band_fit_with_a_gate_frees_the_ordinary_photo_it_would_otherwise_catch() -> None:
+    by_meaning, ids, positives = _band_world()
+    text = {'u2': 0.05, 'u3': 0.05, 'n1': 0.0, 'n3': 0.0}
+    got = ur.fit_band_limits(
+        by_meaning, {'a': 0.5, 'b': 0.5}, ids, positives, 1.0, text_area=text, text_min=0.01
+    )
+    kept = ur.kept_out_ids(
+        by_meaning, {n: (0.5, got[n]) for n in got}, ids, text_area=text, text_min=0.01
+    )
+    assert kept == positives  # the band reaches down to u2 and u3 without n1 or n3
+    assert got['a'] is not None
+    assert got['a'] <= 0.35
+
+
+def test_the_band_fit_reaches_a_utility_photo_at_the_lowest_score_of_the_data() -> None:
+    scores = {'a': {'u1': 0.9, 'u2': 0.15, 'n1': 0.4}}
+    got = ur.fit_band_limits(scores, {'a': 0.5}, ['u1', 'u2', 'n1'], {'u1', 'u2'}, 1.0)
+    assert got['a'] == pytest.approx(0.15)

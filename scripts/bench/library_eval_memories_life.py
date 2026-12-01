@@ -49,6 +49,7 @@ import random
 import re
 import shutil
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -69,6 +70,8 @@ from scripts.bench import (
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
+    JOB_POLL_SECONDS,
+    TERMINAL,
     Bar,
     exit_code,
     ingest,
@@ -76,6 +79,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
+    run_job,
     wait_job,
     write_exif_time,
 )
@@ -458,6 +462,32 @@ def saved_kept(run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]]) ->
     )
 
 
+def meanings_build_jobs(api: Any) -> list[dict[str, Any]]:
+    """The project's ``library_meanings_build`` jobs (served ``GET /jobs``), newest first."""
+    return list(api.get('/jobs', kind='library_meanings_build', limit=50)['items'])
+
+
+def wait_meanings_built(api: Any, before: set[str], timeout: float) -> bool:
+    """Wait, bounded, until a meanings build the ingest caused has ended and none is queued or running.
+
+    The served meanings status has no "photos waiting" count, so the build is told by its job: one whose id is
+    not in ``before`` (the ids that existed before the ingest). Late photos become eligible only then. The row
+    never starts a build (the bar says "with no rebuild"); False when ``timeout`` passes first."""
+    deadline = time.monotonic() + timeout
+    while True:
+        jobs = meanings_build_jobs(api)
+        new_done = any(j['id'] not in before and j['status'] in TERMINAL for j in jobs)
+        if new_done and all(j['status'] in TERMINAL for j in jobs):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(JOB_POLL_SECONDS)
+
+
+def timed_out(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
+    return [{'bar': b.name, 'verdict': 'fail', 'reason': 'timeout'} for b in bars]
+
+
 def row_late(run: Run) -> list[dict[str, Any]]:
     api = run.api
     late = run.with_group('late')
@@ -478,15 +508,20 @@ def row_late(run: Run) -> list[dict[str, Any]]:
     rows = [judge(LATE_DRAFTS, len(drafts), len(drafts) + len(ready), 0)]
     before = suggested_series(run)
     tracked = track_memories(run, ready)
+    builds_before = {j['id'] for j in meanings_build_jobs(api)}
     failed = ingest(api, late, run.root, lm.SOURCE)
     run.save()
     if failed:
         raise SystemExit(report_ingest_failures(failed, len(late)))
+    if not wait_meanings_built(api, builds_before, JOB_TIMEOUT):
+        return rows + timed_out(ROW_BARS['late'][1:])
     rows.append(late_in_albums(run))
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     ok = (set(run.plan['all_late']) - before) & suggested_series(run)
     rows.append(judge(LATE_SUGGESTION, len(ok), len(run.plan['all_late']), 0))
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    if not wait_meanings_built(api, builds_before, JOB_TIMEOUT):
+        return rows + timed_out((LATE_IN_MEMORY, LATE_SAVED))
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     cards = {c['memory_id']: c for c in listing(api, '/library/memories')}
     counted = [
         c['photo_count'] - t['count'] == len(eligible_late(run, t['series']))
@@ -562,7 +597,7 @@ def row_named(run: Run) -> list[dict[str, Any]]:
     api = run.api
     right_before, n_before = precision(run, series_matches(run))
     name_people(run)
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     after = series_matches(run)
     right_after, n_after = precision(run, after)
     without = right_before / n_before if n_before else None
@@ -635,7 +670,7 @@ def row_twins(run: Run) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ rows rediscover and leaks
 
 VIEW_BATCH = 200  # the beacon takes at most 200 ids
-URL_ID = re.compile(r'/photos/([^/]+)/')
+URL_ID = re.compile(r'/(?:photos|images)/([0-9a-f]{32})/')  # an image id is 32 hex characters
 
 
 def today() -> datetime:
@@ -643,7 +678,7 @@ def today() -> datetime:
 
 
 def image_ids_in(doc: Any) -> set[str]:
-    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` addresses.
+    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` and ``/images/<id>/`` addresses.
 
     The surfaces of this chapter (today card, album suggestions) are read without knowing their field names, so
     a cover or a tile counts wherever it sits.
@@ -699,7 +734,7 @@ def row_rediscover(run: Run) -> list[dict[str, Any]]:
     for start in range(0, len(ordered), VIEW_BATCH):
         body = {'image_ids': ordered[start : start + VIEW_BATCH]}
         routed('POST photos/viewed', partial(api.post, '/library/photos/viewed', body))
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     memories = [m for m in lm.memories_with_photos(api) if m['kind'] == 'rediscover']
     placed = placed_in(memories)
     known = [by_id[i] for i in placed if i in by_id]
@@ -789,7 +824,9 @@ ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
 
 def print_row(row: dict[str, Any]) -> None:
     """One line per verdict: the bar, the verdict, the count, the rate and its bounds (never an id or a name)."""
-    if row['verdict'] in ('not_measured', 'unverified'):
+    if row.get('reason') in ('row_error', 'timeout'):
+        print(f'{row["bar"]}: absent ({row["reason"]})')
+    elif row['verdict'] in ('not_measured', 'unverified'):
         print(f'{row["bar"]}: not measured ({row["reason"]})')
     elif 'k' in row:
         rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
@@ -801,6 +838,29 @@ def print_row(row: dict[str, Any]) -> None:
         print(f'{row["bar"]}: {json.dumps({k: v for k, v in row.items() if k != "bar"})}')
 
 
+def score_row(name: str, run: Run) -> list[dict[str, Any]]:
+    """Run one row and print its lines the moment it is scored, so a later failure loses none of them.
+
+    A row that raises (a job that never finished, a route that failed) prints a ``row_error`` line and one
+    ``absent`` line per bar of the row; the verdict ``fail`` keeps the exit code non-zero and the next row
+    still runs. A ``SystemExit`` with an exit code (a refusal of a missing precondition) is not caught; one
+    with a message (a job that outlived its timeout) is a row error."""
+    try:
+        scored = ROW_FUNCS[name](run)
+    except (Exception, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
+        print(f'row_error: {name}: {type(exc).__name__}: {exc}')
+        scored = [
+            {'bar': bar, 'verdict': 'fail', 'reason': 'row_error'}
+            for bar in [b.name for b in ROW_BARS[name]]
+            + (['by_hand_photos_present'] if name == 'leaks' else [])
+        ]
+    for row in scored:
+        print_row(row)
+    return scored
+
+
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     client = api or LifeApi(args.api, args.project)
@@ -810,9 +870,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):
         if name in ROW_FUNCS:
-            rows += ROW_FUNCS[name](run)
-    for row in rows:
-        print_row(row)
+            rows += score_row(name, run)
     suspects = merged(run.suspects)
     pt.write_suspects(args.work, suspects)
     print(

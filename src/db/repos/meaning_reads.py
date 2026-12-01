@@ -423,6 +423,12 @@ _GUARD_TEXT = text(
     'AS area FROM text_lines WHERE project_id = :project AND photo_key = ANY(:keys) '
     'AND item_key IS NULL GROUP BY photo_key'
 ).bindparams(bindparam('keys', type_=_KEYS))
+# the photos whose whole-photo text was read: the ``text_reader`` ledger row (written at ingest when the
+# text branch ran, whether or not it found a line), by its primary key
+_GUARD_TEXT_READ = text(
+    'SELECT photo_key FROM analysis_ledger WHERE project_id = :project AND photo_key = ANY(:keys) '
+    "AND kind = 'text_reader' AND state = 'done'"
+).bindparams(bindparam('keys', type_=_KEYS))
 _GUARD_FACES = text(
     'SELECT DISTINCT photo_key FROM faces WHERE project_id = :project AND photo_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=_KEYS))
@@ -461,16 +467,23 @@ class StoredMeaning:
 @dataclass(frozen=True)
 class GuardNeeds:
     """Which facts a batch's guards read: the detector class names that matter, and whether the camera
-    make, the text area and the faces are asked at all."""
+    make, the text area, whether the text was read and the faces are asked at all."""
 
     class_names: list[str]
     camera_make: bool
     text_area: bool
     faces: bool
+    text_read: bool = False
 
     @property
     def any(self) -> bool:
-        return bool(self.class_names) or self.camera_make or self.text_area or self.faces
+        return (
+            bool(self.class_names)
+            or self.camera_make
+            or self.text_area
+            or self.faces
+            or self.text_read
+        )
 
 
 @dataclass(frozen=True)
@@ -496,7 +509,9 @@ async def guard_facts(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int], needs: GuardNeeds
 ) -> dict[int, PhotoFacts]:
     """B3: what the guards look at for each photo, one statement per fact asked for. A photo with no
-    capture row has no camera make recorded, one with no text lines covers none of its area."""
+    capture row has no camera make recorded, one with no text lines covers none of its area. A photo's
+    text counts as read when it has a line (``text_area`` asked) or the ledger says the reader ran
+    (``text_read`` asked); asking for neither leaves ``text_read`` false."""
     keys = sorted(set(photo_keys))
     classes: dict[int, dict[str, float]] = {}
     if needs.class_names and keys:
@@ -517,6 +532,12 @@ async def guard_facts(
             int(r.photo_key): float(r.area or 0.0)
             for r in await session.execute(_GUARD_TEXT, {'project': project, 'keys': keys})
         }
+    read: set[int] = set(areas)
+    if needs.text_read and keys:
+        read |= {
+            int(r.photo_key)
+            for r in await session.execute(_GUARD_TEXT_READ, {'project': project, 'keys': keys})
+        }
     faced: set[int] = set()
     if needs.faces and keys:
         faced = {
@@ -530,6 +551,7 @@ async def guard_facts(
             min(areas.get(k, 0.0), 1.0),
             k in faced,
             classes.get(k, {}),
+            k in read,
         )
         for k in keys
     }

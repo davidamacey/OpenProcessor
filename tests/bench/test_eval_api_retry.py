@@ -282,3 +282,8 @@ def test_a_photo_the_library_already_holds_is_taken_with_its_stored_id() -> None
     failed = ingest(_api(handler), photos, '/data', 'src')
     assert photos[0] == {'file': 'a.jpg', 'image_id': 'held-a'}
     assert [f['reason'] for f in failed] == ['status duplicate']
+
+
+def test_a_204_with_no_body_returns_none() -> None:
+    api = _api(lambda _request: httpx.Response(204))
+    assert api.post('/library/photos/viewed', {'image_ids': ['a']}) is None

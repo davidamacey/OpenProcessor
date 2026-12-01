@@ -299,6 +299,63 @@ def test_the_right_photos_get_edges_and_the_ledger_closes_those_with_a_vector(la
     assert counts_of == {'beach': 2, 'snow': 2}
 
 
+def test_a_late_photo_is_eligible_after_the_build_the_run_end_starts_and_not_before(
+    lab: Lab,
+) -> None:
+    photos = _library(lab)
+    early = [photos[n] for n in (0, 1, 2, 3)]
+    late = photos[4]
+    lab.build(_two_meanings(), 1, early)
+    assert lab.eligible() == set(
+        early
+    )  # the late photo waits on the ledger: out of albums and memories
+    lab.build(
+        _two_meanings(), 1, [late]
+    )  # the incremental build takes only what the ledger has not closed
+    assert lab.eligible() == {*early, late}
+
+
+def test_a_photo_ingested_by_a_direct_route_is_seen_by_the_short_slot_read_until_its_build(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A photo stored by ``POST /ingest/image`` has a vector and no ledger row and starts no run: the
+    short-slot tick's read finds it, the build it starts closes it, and the read then answers nothing. A
+    photo with no vector (photo 5) never counts, so the tick does not start a build that closes nothing."""
+    photos = _library(lab)
+    body = _body(_entry('beach', 0), _entry('snow', 1))
+
+    async def save_document() -> tuple[str, MeaningSetBody, int]:
+        with lab.w.bound():
+            async with async_session_factory()() as session, project_tx(session, lab.project):
+                model = (await status.current(session, lab.project, None)).model
+            assert model is not None
+            on = body.model_dump(mode='json')
+            for entry in on['meanings']:
+                entry['thresholds'] = {model: {'photo': PHOTO_LIMIT}}
+            saved = await research_kinds.save_document(
+                document.KIND, document.DOCUMENT, on, expected_revision=None
+            )
+            async with async_session_factory()() as session:
+                loaded = (await status.read_current(session, lab.project)).loaded
+            assert loaded is not None
+            assert loaded.revision == saved.revision
+            return model, loaded.body, loaded.revision
+
+    model, body, revision = asyncio.run(save_document())  # the build's analyser is the saved body's
+    monkeypatch.setitem(globals(), 'MODEL', model)
+
+    async def waiting() -> bool:
+        with lab.w.bound():
+            async with async_session_factory()() as session:
+                return await build.wants_incremental_run(session, lab.project)
+
+    early = [photos[n] for n in (0, 1, 2, 3)]
+    lab.build(body, revision, early)
+    assert asyncio.run(waiting())  # photo 4: a vector, no ledger row
+    lab.build(body, revision, [photos[4]])
+    assert not asyncio.run(waiting())  # photo 5 has no vector
+
+
 def test_a_second_run_of_the_same_revision_writes_nothing(lab: Lab) -> None:
     photos = _library(lab)
     keys = sorted(photos.values())
