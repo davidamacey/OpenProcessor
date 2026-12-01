@@ -175,7 +175,7 @@
       {#if opinion.showAccept}
         <button
           type="button"
-          class="min-h-6 rounded border border-accent/60 bg-accent/15 px-1.5 py-0.5 text-caption text-accent-text hover:bg-accent/25"
+          class="min-h-6 touch:min-h-11 rounded border border-accent/60 bg-accent/15 px-1.5 py-0.5 text-caption text-accent-text hover:bg-accent/25"
           onclick={acceptModelClass}
         >
           Accept model's class
@@ -189,7 +189,7 @@
     <dd>
       <button
         type="button"
-        class="min-h-6 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-caption text-fg-1 hover:bg-surface-2"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-caption text-fg-1 hover:bg-surface-2"
         data-testid="keep-my-label"
         onclick={keepLabel}
       >

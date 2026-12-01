@@ -43,6 +43,24 @@ WORDS: dict[str, dict[str, object]] = {
             'busy': 'Busy, try again.',
             'failed': 'The model did not give an answer. Try again.',
         },
+        'search_language': {
+            'translated': 'Searched as "{english}", translated from {language}.',
+            'not_chosen': (
+                'This looks like {language}, which search does not understand yet, so the words '
+                'were searched as typed. Turn it on in the library settings, under Search.'
+            ),
+            'off': 'Translation is off in the library settings, so the words were searched as typed.',
+            'no_model': 'No model is set up to translate, so the words were searched as typed.',
+            'not_json': (
+                'The active model cannot answer in the form translation needs, so the words were '
+                'searched as typed.'
+            ),
+            'not_on_host': (
+                'The active model is not on this computer and translation is set to local, so the '
+                'words were searched as typed.'
+            ),
+            'failed': 'The translation did not arrive in time, so the words were searched as typed.',
+        },
         'months': [
             'Jan',
             'Feb',

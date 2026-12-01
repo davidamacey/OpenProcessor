@@ -21,6 +21,7 @@ from _research_seed import make_project
 
 from src.db.queries.item_filter.boxes import box_text_predicate
 from src.db.queries.item_filter.scope import Binder
+from src.db.repos import region_text_reread as reread
 from src.domain.region_text import BoxTextQuery, distance1_variants, trigram_threshold
 
 
@@ -130,3 +131,27 @@ def test_the_candidate_folds_are_read_by_item_key(planner: Any) -> None:
     # (item_key, box_id) or, by skip scan, a (project_id, state, item_key) one), never a filter
     assert re.search(r'Index Cond:.*item_key = ANY', plan), plan
     assert 'Seq Scan' not in plan, plan
+
+
+def test_the_reread_page_is_a_key_range_of_items_and_an_index_read_of_their_boxes(
+    planner: Any,
+) -> None:
+    """``readable_boxes_page``: items by the ``item_state`` key, the photo and the accepted-box
+    probe by primary and unique keys, then the boxes of the page by ``uq_box_state_item_box``."""
+    conn, project = planner
+    sql, params = _psycopg(
+        reread.ITEMS_SQL.format(extra=''), {'flt_project': project, 'after': 0, 'n': 200}
+    )
+    plan = _plan(conn, sql, params)
+    assert 'Seq Scan' not in plan, plan
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT item_key FROM item_state WHERE project_id = %s ORDER BY item_key LIMIT 200',
+            (project,),
+        ).fetchall()
+    ]
+    sql, params = _psycopg(reread.BOXES_SQL, {'keys': keys})
+    boxes = _plan(conn, sql, params)
+    assert re.search(r'Index Cond:.*item_key = ANY', boxes), boxes
+    assert 'Seq Scan' not in boxes, boxes

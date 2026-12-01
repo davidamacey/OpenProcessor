@@ -81,7 +81,7 @@
   });
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="@container flex flex-col gap-4">
   <ConfigDocHeader
     name={packName}
     title={ed.doc?.display_name}
@@ -106,7 +106,7 @@
       {@const d = ed.doc}
       <PackActivePanel ctl={ed.active} onrollback={() => ed.active.rollback()} />
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section class="surface flex min-w-0 flex-col gap-4 p-4" aria-label="Pack fields">
           <ConfigEditorLead {ed} {flow} noun="pack" />
 
@@ -152,7 +152,7 @@
         </section>
 
         <aside
-          class="order-first flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:order-none lg:self-start"
+          class="order-first flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:order-none @4xl:self-start"
         >
           <ConfigSavePanel
             {ed}

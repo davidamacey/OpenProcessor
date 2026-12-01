@@ -209,7 +209,7 @@ async def run_vlm_stage(
         # Every selected crop failed: a "completed" run with predicted 0 would read as
         # "nothing to do". Fail closed with the counts.
         msg = (
-            f'the VLM stage labeled nothing: {labeled.failed} request(s) failed and '
+            f'the VLM stage labelled nothing: {labeled.failed} request(s) failed and '
             f'{labeled.unreadable} crop image(s) could not be read, of {cursor.taken} '
             'selected. Check that the VLM endpoint is reachable and the source images are '
             'mounted in the worker.'

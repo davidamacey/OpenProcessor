@@ -19,7 +19,7 @@ import unicodedata
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from rapidfuzz.distance import Levenshtein
 
@@ -82,6 +82,37 @@ def text_tier(text: str | None, conf_char_min: float | None, confident_char_min:
     ):
         return TIER_CONFIDENT
     return TIER_PARTIAL
+
+
+def ocr_reading_row(
+    *,
+    text: str,
+    text_raw: str | None,
+    text_frame: str | None,
+    confidence: float | None,
+    conf_char_min: float | None,
+    tier: str,
+    reader: str,
+    reader_version: str,
+    run_id: uuid.UUID | None,
+) -> dict[str, Any]:
+    """The ``box_texts`` row of one OCR reading, without ``analyser_id``: ``analyser`` names the
+    ``text_reader`` analyser (the reader and its version) that the writer resolves to a key.
+
+    The one builder of the row: the region worker's write and the text re-read job both use it.
+    """
+    return {
+        'reader': 'ocr',
+        'text': text,
+        'invalid': None,
+        'text_raw': text_raw,
+        'text_frame': text_frame,
+        'confidence': confidence,
+        'conf_char_min': conf_char_min,
+        'tier': tier,
+        'run_id': run_id,
+        'analyser': ('text_reader', reader, reader_version),
+    }
 
 
 FRAGMENT_MIN_CHARS = 3

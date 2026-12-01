@@ -39,10 +39,16 @@
           class="size-10 shrink-0 rounded-control bg-surface-2 object-cover"
         />
       {/if}
-      <span class="min-w-0 flex-1 truncate text-body text-fg-1" title={photo?.alt}>
-        {shot.caption ?? photo?.alt ?? 'Photo'}
+      <span class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <span
+          class="line-clamp-2 text-body break-words text-fg-1"
+          title={shot.caption ?? photo?.alt ?? 'Photo'}
+          data-testid="shot-caption"
+        >
+          {shot.caption ?? photo?.alt ?? 'Photo'}
+        </span>
+        {#if photo?.role === 'cover'}<Chip tone="accent">Cover</Chip>{/if}
       </span>
-      {#if photo?.role === 'cover'}<Chip tone="accent">Cover</Chip>{/if}
       <Button
         size="sm"
         icon="arrow-up"

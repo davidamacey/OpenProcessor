@@ -50,6 +50,8 @@
       rows={choices}
       rowKey={(c) => c.role}
       label="Model choices"
+      stack
+      stackUntil="7xl"
       maxHeightClass="max-h-none"
     >
       {#snippet cell(c, col)}
@@ -58,7 +60,7 @@
           <span data-testid="model-choice-row" data-role={c.role}>
             {#if link}
               <a
-                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                 href={resolve(projectHref(link))}
               >
                 {c.label}
@@ -74,7 +76,7 @@
         {:else if col.id === 'dims'}
           <span class="text-meta">{c.dims ?? '—'}</span>
         {:else if col.id === 'options'}
-          <span class="block min-w-40 whitespace-normal text-meta">
+          <span class="block @7xl:min-w-40 whitespace-normal text-meta">
             {#each c.choices as ch (ch.id)}
               <span class="mr-1 inline-block">{ch.label}</span>
             {:else}
@@ -82,7 +84,7 @@
             {/each}
           </span>
         {:else if col.id === 'change'}
-          <span class="block min-w-72 whitespace-normal text-meta text-fg-2">
+          <span class="block @7xl:min-w-72 whitespace-normal text-meta text-fg-2">
             {c.settable ? 'You can change it.' : 'Fixed for this installation.'}
             {#if c.settable_via}<span class="block">{c.settable_via}</span>{/if}
             {#if c.reason}<span class="block">{c.reason}</span>{/if}

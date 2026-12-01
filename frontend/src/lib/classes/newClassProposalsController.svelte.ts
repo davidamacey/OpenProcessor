@@ -95,7 +95,7 @@ export function createNewClassProposalsController() {
       };
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const ok = window.confirm(
-        `Create class "${name}" and assign ${preview.matched} crop(s) proposing "${term.label}"?`,
+        `Create class "${name}" and assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);
@@ -121,7 +121,7 @@ export function createNewClassProposalsController() {
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const cls = classesStore.byId(targetId);
       const ok = window.confirm(
-        `Assign ${preview.matched} crop(s) proposing "${term.label}" to "${cls?.name ?? targetId}"?`,
+        `Assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}" to "${cls?.display_name ?? targetId}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);
@@ -160,7 +160,7 @@ export function createNewClassProposalsController() {
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const cls = classesStore.byId(term.class_id);
       const ok = window.confirm(
-        `Assign ${preview.matched} crop(s) proposing "${term.label}" to "${cls?.name ?? term.class_id}"?`,
+        `Assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}" to "${cls?.display_name ?? term.class_id}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);

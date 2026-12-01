@@ -47,7 +47,7 @@ QUEUE_LABELS: dict[str, tuple[str, str]] = {
         'New class proposals',
         'Needs a class the registry does not have yet',
     ),
-    'audit': ('Audit sample', 'Crops drawn for the accuracy audit that still need a human label'),
+    'audit': ('Audit sample', 'Objects drawn for the accuracy audit that still need a human label'),
     'regions': ('Regions', 'Region detected, needs human confirmation'),
 }
 

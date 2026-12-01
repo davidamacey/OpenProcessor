@@ -19,8 +19,14 @@ if TYPE_CHECKING:
 MAX_RUN: Final = 4
 MAX_WORDS: Final = 60
 WORDS_DIR: Final = Path(__file__).resolve().parents[2] / 'examples' / 'understand'
-WORD = re.compile(r"(?:[^\W_]|[\u0300-\u036f])+(?:['\u2019]s\b)?")
-PIECE = re.compile(r'[^\W_]+')
+IDEOGRAPH: Final = '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff'
+"""The CJK ideographs. There is no word boundary inside a run of them without a dictionary (Unicode
+UAX #29), so each is a word of its own, as Lucene's ``StandardTokenizer`` does; the library's names are
+the dictionary (a candidate run of 1 to 4 ideographs)."""
+WORD = re.compile(rf"[{IDEOGRAPH}]|(?:(?![{IDEOGRAPH}])[^\W_]|[\u0300-\u036f])+(?:['\u2019]s\b)?")
+PIECE = re.compile(rf'[{IDEOGRAPH}]|(?:(?![{IDEOGRAPH}])[^\W_])+')
+_IDEOGRAPH_END = re.compile(rf'[{IDEOGRAPH}]$')
+_IDEOGRAPH_START = re.compile(rf'^[{IDEOGRAPH}]')
 
 
 class WordsError(ValueError):
@@ -34,6 +40,7 @@ class Words:
 
     language: str
     dateparser_language: str
+    english_name: str
     little: frozenset[str]
     any_words: frozenset[str]
     none_words: frozenset[str]
@@ -60,6 +67,7 @@ def load_words(language: str) -> Words:
     return Words(
         language=raw['language'],
         dateparser_language=raw['dateparser_language'],
+        english_name=raw['english_name'],
         little=frozenset(raw['little_words']),
         any_words=frozenset(raw['any_words']),
         none_words=frozenset(raw['none_words']),
@@ -115,13 +123,31 @@ def split(text: str) -> list[Token]:
     return out
 
 
+def join_words(pieces: Iterable[str]) -> str:
+    """``pieces`` joined with a space, except between two ideographs (a name such as ``安娜`` is one
+    string in the library)."""
+    out = ''
+    for piece in pieces:
+        if out and not (_IDEOGRAPH_END.search(out) and _IDEOGRAPH_START.match(piece)):
+            out += ' '
+        out += piece
+    return out
+
+
 def folded(text: str) -> str:
-    """``text`` as the vocabulary names are folded: its words, folded, one space apart."""
-    return ' '.join(PIECE.findall(fold(text)))
+    """``text`` as the vocabulary names are folded: its words, folded, one space apart (ideographs
+    run together)."""
+    return join_words(PIECE.findall(fold(text)))
 
 
 def typed(tokens: Sequence[Token]) -> str:
-    return ' '.join(t.typed for _, t in first_of_word(tokens))
+    return join_words(t.typed for _, t in first_of_word(tokens))
+
+
+def shipped_languages() -> tuple[str, ...]:
+    """The codes of the words files other than English, sorted: the languages a search understands
+    besides English."""
+    return tuple(sorted(p.stem for p in WORDS_DIR.glob('*.json') if p.stem != 'en'))
 
 
 def first_of_word(tokens: Sequence[Token]) -> Iterable[tuple[int, Token]]:
@@ -157,7 +183,7 @@ def candidate_names(text: str, words: Words) -> list[str]:
     names: dict[str, None] = {}
     for s, e in candidates(folded):
         for variant in singular(tuple(folded[s:e]), words.plural_suffixes):
-            names[' '.join(variant)] = None
+            names[join_words(variant)] = None
     return list(names)
 
 

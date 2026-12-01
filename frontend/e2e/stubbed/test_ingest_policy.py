@@ -71,8 +71,13 @@ PREVIEW = {
     'would_not_embed': 600,
     'estimated_vector_mb': 1.6,
     'by_class': [
-        {'name': 'widget', 'would_embed': 300, 'would_not_embed': 100},
-        {'name': 'tag label', 'would_embed': 100, 'would_not_embed': 500},
+        {'name': 'widget', 'display_name': 'Widget', 'would_embed': 300, 'would_not_embed': 100},
+        {
+            'name': 'tag label',
+            'display_name': 'Tag label',
+            'would_embed': 100,
+            'would_not_embed': 500,
+        },
     ],
 }
 

@@ -3,7 +3,7 @@
 The entries are the registry of :mod:`src.domain.outbound`, which the source tree is tested against. Each state
 is read from the real setting, never kept by hand: the active model endpoint of the library and where its URL
 points (:func:`src.services.labeling.vlm_url_policy.acompute_locality`, the same rule that asks for the
-external-images acknowledgement), the library setting ``vlm_titles``, the connected calendar accounts, the map
+external-images acknowledgement), the library settings ``vlm_titles``, ``search_translation`` and ``questions``, the connected calendar accounts, the map
 tile URL, ``OP_STORAGE_URL``, the starter music manifest and ``HF_HUB_OFFLINE``. A destination that cannot be
 resolved counts as outside the host (fail closed).
 
@@ -71,6 +71,8 @@ class Facts:
     any_vlm_endpoint: bool
     active_vlm: Place | None
     titles_hosted: bool
+    translation_hosted: bool
+    questions_hosted: bool
     calendar_providers: frozenset[str]
     tiles: Place
     bucket: Place | None
@@ -86,14 +88,20 @@ def _vlm_images(f: Facts) -> tuple[State, str]:
     return ('on' if active and active.external else 'off'), (active.where if active else ELSEWHERE)
 
 
-def _hosted_titles(f: Facts) -> tuple[State, str]:
-    active = f.active_vlm
-    where = active.where if active else ELSEWHERE
-    if not f.titles_hosted:
-        return 'off', where
-    if active is None:
-        return 'not_configured', where
-    return ('on' if active.external else 'off'), where
+def _hosted_text(hosted: Callable[[Facts], bool]) -> Rule:
+    """The rule of a setting that lets text (never a picture) go to the active model: on only when the
+    setting says ``hosted_text_only`` and that model is outside this host."""
+
+    def rule(f: Facts) -> tuple[State, str]:
+        active = f.active_vlm
+        where = active.where if active else ELSEWHERE
+        if not hosted(f):
+            return 'off', where
+        if active is None:
+            return 'not_configured', where
+        return ('on' if active.external else 'off'), where
+
+    return rule
 
 
 def _calendar(provider: str, where: str) -> Rule:
@@ -111,7 +119,9 @@ def _object_store(f: Facts) -> tuple[State, str]:
 
 RULES: dict[str, Rule] = {
     'vlm_images': _vlm_images,
-    'hosted_titles': _hosted_titles,
+    'hosted_titles': _hosted_text(lambda f: f.titles_hosted),
+    'hosted_search_translation': _hosted_text(lambda f: f.translation_hosted),
+    'hosted_questions': _hosted_text(lambda f: f.questions_hosted),
     'calendar_google': _calendar('google', GOOGLE_HOST),
     'calendar_caldav': _calendar('caldav', ELSEWHERE),
     'calendar_ics_url': _calendar('ics_url', ELSEWHERE),
@@ -188,6 +198,8 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
         any_vlm_endpoint=found,
         active_vlm=active,
         titles_hosted=values.vlm_titles == HOSTED,
+        translation_hosted=values.search_translation == HOSTED,
+        questions_hosted=values.questions == HOSTED,
         calendar_providers=frozenset(a.provider for a in accounts),
         tiles=tiles,
         bucket=None if bucket_url is None else await _place(bucket_url),

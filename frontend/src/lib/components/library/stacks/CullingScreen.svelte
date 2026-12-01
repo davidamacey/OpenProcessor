@@ -25,7 +25,7 @@
     ACCEPT_OPTIONS,
     SUGGEST_LABEL,
   } from '$lib/components/library/stacks/stackLabels';
-  import { formatCount, pluralTotal } from '$lib/format/count';
+  import { formatCount, formatTotal, pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
 
@@ -37,9 +37,6 @@
     return () => store.dispose();
   });
 
-  // A page with more behind it counts the least there are ("100+"), never the page size as the total.
-  const countText = (n: number): string =>
-    `${formatCount(n)}${store.counts.capped ? '+' : ''}`;
   const nothingToApply = $derived(store.counts.pick + store.counts.reject === 0);
 </script>
 
@@ -89,8 +86,12 @@
       aria-label="Suggestions"
       data-testid="culling-counts"
     >
-      <Chip tone="success">{countText(store.counts.pick)} suggested picks</Chip>
-      <Chip tone="danger">{countText(store.counts.reject)} suggested rejects</Chip>
+      <Chip tone="success">
+        {formatTotal(store.counts.pick, store.counts.pick_capped, false)} suggested picks
+      </Chip>
+      <Chip tone="danger">
+        {formatTotal(store.counts.reject, store.counts.reject_capped, false)} suggested rejects
+      </Chip>
       <Chip>{formatCount(store.counts.none)} with no suggestion</Chip>
     </div>
 

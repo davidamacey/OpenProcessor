@@ -73,8 +73,9 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
             'deployment',
             'per_run',
         }
-        for choice in row['choices']:
-            assert choice == {'id': choice['id'], 'label': model_display_name(choice['id'])}
+        if row['role'] not in {'vlm', 'local_vlm_model'}:  # their labels come from their own tables
+            for choice in row['choices']:
+                assert choice == {'id': choice['id'], 'label': model_display_name(choice['id'])}
         if row['settable']:
             assert row['settable_via'], row['role']
         else:
@@ -142,6 +143,10 @@ def test_the_vlm_rows_reflect_the_registry_and_the_local_stack(
     assert by_role['local_vlm_model']['settable'] is False
     assert by_role['local_vlm_model']['reason']
     assert load_catalog()[0].id in [c['id'] for c in by_role['local_vlm_model']['choices']]
+    assert {c['id']: c['label'] for c in by_role['local_vlm_model']['choices']} == {
+        e.id: e.display_name for e in load_catalog()
+    }
+    assert [c['label'] for c in by_role['vlm']['choices']] == ['Alpha', 'Beta']
 
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm:8000/v1')
     monkeypatch.setenv('OP_VLM_MODEL', 'local-vlm')

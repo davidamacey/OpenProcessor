@@ -10,6 +10,7 @@ import pytest
 from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
+from test_export_yolo_synchronous import serve_blocked_export
 from test_ingest_policy import _stub_policy
 from test_region_profiles import open_editor, serve_profiles
 from test_served_sort_and_cohort_counts import _summary
@@ -144,3 +145,72 @@ def test_the_chosen_object_row_says_it_is_pressed_inside_a_named_group(stub, pag
     expect(rows.first).to_have_attribute('aria-pressed', 'true')
     pressed = group.locator('[data-testid=object-list] li > button[aria-pressed=true]')
     expect(pressed).to_have_count(1)
+
+
+@at(430)
+def test_a_reason_caption_never_sits_beside_a_button_in_a_row(stub, page, app_url, width):
+    # the Save panel keeps Save and Discard in one row: the caption of the off Save belongs on the
+    # line below that row, where a finger sees it, not squeezed beside the buttons
+    serve_profiles(stub)
+    open_editor(page, app_url)
+    beside = page.evaluate(
+        """() => [...document.querySelectorAll('.btn-reason')]
+          .filter((r) => r.checkVisibility())
+          .map((r) => {
+            const b = r.previousElementSibling.getBoundingClientRect();
+            const c = r.getBoundingClientRect();
+            return { text: r.textContent.trim(), beside: c.top < b.bottom - 1 };
+          })
+          .filter((x) => x.beside)"""
+    )
+    assert beside == []
+
+
+@at(360, 768)
+def test_the_editor_and_card_controls_are_finger_sized_on_touch(stub, page, app_url, width):
+    Editor(stub).open(page, app_url)
+    expect(page.get_by_test_id('tool-strip')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    small = page.evaluate(
+        """(finger) => [...document.querySelectorAll(
+            '[data-testid=tool-strip] button, [data-testid=objects-toggle], [data-testid=editor-back]')]
+          .filter((el) => el.checkVisibility())
+          .map((el) => ({ n: el.getAttribute('aria-label') || el.textContent.trim().slice(0, 20),
+                          h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width }))
+          .filter((c) => c.h < finger || c.w < finger)""",
+        FINGER_PX,
+    )
+    assert small == []
+
+
+@at(768, 1440)
+def test_the_editor_lists_its_objects_beside_the_photo_once_it_is_wide_enough(
+    stub, page, app_url, width
+):
+    # the layout follows the editor's own width, 768 px here: the objects list is not folded behind
+    # a bar at a tablet width that has room for it
+    Editor(stub).open(page, app_url)
+    expect(page.get_by_test_id('tool-strip')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('objects-toggle')).to_be_hidden()
+    expect(page.locator('[data-testid=object-list]')).to_be_visible()
+    rail = page.get_by_test_id('tool-strip').locator('xpath=..')
+    assert rail.evaluate('el => el.getBoundingClientRect().width') >= 56
+
+
+@at(360, 768, 1440)
+def test_why_export_is_off_is_printed_once_beside_the_button(stub, page, app_url, width):
+    serve_blocked_export(stub)
+    page.goto(f'{app_url}/p/default/export')
+    button = page.get_by_role('button', name='Export', exact=True)
+    expect(button).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    drawn = page.get_by_text('nothing to export: 0 items are class_validated').evaluate_all(
+        'els => els.filter((e) => e.getBoundingClientRect().width > 2).length'
+    )
+    assert drawn == 1
+    note = page.get_by_test_id('export-no-downloads')
+    expect(note).to_be_visible()
+    # the note belongs to the button: in its row, or the line the row wraps to, never below the
+    # filter disclosure further down
+    gap = note.evaluate('el => el.getBoundingClientRect().top') - button.evaluate(
+        'el => el.getBoundingClientRect().bottom'
+    )
+    assert gap < 100, gap

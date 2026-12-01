@@ -9,7 +9,6 @@ look-up and the reaper's clear of the result.
 from __future__ import annotations
 
 import base64
-import io
 import json
 import types
 import uuid
@@ -18,17 +17,17 @@ from typing import Any
 
 import httpx
 import pytest
-from PIL import Image
 
 import src.services.labeling.vlm_url_policy as policy
 from src.core.exceptions import RequestRejectedError
 from src.domain import job_states
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_labeler_lookup import LOOKUP_QUESTION, LOOKUP_SYSTEM
-from src.services.library import lookup
+from src.services.library import lookup, settings
 
 
 JPEG = b'\xff\xd8\xff\xe0 the preview \xff\xd9'
+_REAL_PREVIEW = lookup._preview_jpeg
 CANARY = 'Canarius ferox'
 IMAGE_ID = 'a' * 32
 PROJECT = uuid.uuid4()
@@ -89,7 +88,7 @@ def _use(monkeypatch: pytest.MonkeyPatch, endpoint: Endpoint | None) -> None:
     async def active() -> VlmLabeler | None:
         return None if endpoint is None else endpoint.labeler
 
-    monkeypatch.setattr(lookup, 'active_labeler', active)
+    monkeypatch.setattr(settings, 'active_labeler', active)
     monkeypatch.setattr(lookup, '_model_label', lambda: None if endpoint is None else 'Qwen/Test')
 
 
@@ -145,45 +144,35 @@ async def test_the_request_holds_one_picture_and_the_fixed_question_only(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ('size', 'sent'), [((1600, 1200), (1024, 768)), ((900, 1200), (768, 1024))]
-)
 async def test_the_picture_sent_is_a_jpeg_of_at_most_1024_px_on_its_long_side(
-    size: tuple[int, int],
-    sent: tuple[int, int],
-    dns: dict[str, list[str]],
-    monkeypatch: pytest.MonkeyPatch,
+    dns: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The largest stored rendition (1600 px) is shrunk in memory to what the research measured."""
-    buf = io.BytesIO()
-    Image.new('RGB', size, (200, 80, 40)).save(buf, 'JPEG')
-    stored = buf.getvalue()
-    real_preview = lookup._preview_jpeg
+    """The engine writes the bounded JPEG; the bytes it stored are the bytes sent, with no decode here."""
     dns['localhost'] = ['127.0.0.1']
     endpoint = Endpoint('http://localhost:8000/v1')
     _use(monkeypatch, endpoint)
     job = _job(monkeypatch)
+    asked: list[tuple[Any, ...]] = []
 
     async def photo(*_a: Any) -> Any:
         return types.SimpleNamespace()
 
-    async def key(*_a: Any) -> str:
+    async def key(_photo: Any, box: Any, **bounds: Any) -> str:
+        asked.append((tuple(box), bounds))
         return 'k'
 
-    monkeypatch.setattr(lookup, '_preview_jpeg', real_preview)
+    monkeypatch.setattr(lookup, '_preview_jpeg', _REAL_PREVIEW)
     monkeypatch.setattr(lookup, 'find_photo', photo)
     monkeypatch.setattr(lookup, 'derived_photo', lambda found: found)
-    monkeypatch.setattr(lookup, 'rendition_store_key', key)
-    monkeypatch.setattr(lookup, 'derived_bytes', lambda _key: stored)
+    monkeypatch.setattr(lookup, 'crop_store_key', key)
+    monkeypatch.setattr(lookup, 'derived_bytes', lambda _key: JPEG)
 
     await lookup.run_lookup_job(job)  # type: ignore[arg-type]
 
+    assert asked == [((0.0, 0.0, 1.0, 1.0), {'max_side': 1024})]
     [body] = endpoint.seen
     url = body['messages'][1]['content'][1]['image_url']['url']
-    assert url.startswith('data:image/jpeg;base64,')
-    with Image.open(io.BytesIO(base64.b64decode(url.split(',', 1)[1]))) as picture:
-        assert picture.format == 'JPEG'
-        assert picture.size == sent
+    assert url == 'data:image/jpeg;base64,' + base64.b64encode(JPEG).decode()
 
 
 @pytest.mark.asyncio
@@ -625,3 +614,25 @@ def test_rule_f_clears_the_short_lived_results(monkeypatch: pytest.MonkeyPatch) 
 
     assert asked == [(retention.SHORT_RESULT_KINDS, retention.SHORT_RESULT_MAX_AGE)]
     assert report.deleted['results_cleared'] == 2
+
+
+@pytest.mark.asyncio
+async def test_active_labeler_here_pairs_the_labeler_with_its_locality(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labeler = Endpoint('http://vlm.invalid/v1').labeler
+
+    async def none() -> None:
+        return None
+
+    async def active() -> VlmLabeler:
+        return labeler
+
+    async def on_host(_labeler: VlmLabeler) -> bool:
+        return True
+
+    monkeypatch.setattr(settings, 'active_labeler', none)
+    assert await settings.active_labeler_here() == (None, False)
+    monkeypatch.setattr(settings, 'active_labeler', active)
+    monkeypatch.setattr(settings, 'labeler_on_this_host', on_host)
+    assert await settings.active_labeler_here() == (labeler, True)

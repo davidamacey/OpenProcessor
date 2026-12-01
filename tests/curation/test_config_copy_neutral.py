@@ -87,6 +87,24 @@ def test_region_profile_schema_is_domain_neutral(app_client: TestClient) -> None
     _assert_no_leak(r.json())
 
 
+def _help_texts(schema: dict[str, Any]) -> list[str]:
+    return [f['help'] for f in schema['fields'] if f.get('help')]
+
+
+@pytest.mark.parametrize('route', ['open_vocab', 'region_profiles', 'prompt_packs'])
+def test_the_help_of_a_config_field_names_no_internal_term(
+    app_client: TestClient, route: str
+) -> None:
+    """A person reads this help: no model code name and no storage word."""
+    r = app_client.get(f'/curation/projects/default/{route}/schema')
+    assert r.status_code == 200, r.text
+    helps = _help_texts(r.json())
+    assert helps
+    internal = re.compile(r'(?i)\bSAM ?3\b|registry class')
+    for text in helps:
+        assert not internal.search(text), text
+
+
 def test_config_vocabulary_is_domain_neutral(app_client: TestClient) -> None:
     r = app_client.get('/curation/projects/default/config/vocabulary')
     assert r.status_code == 200, r.text

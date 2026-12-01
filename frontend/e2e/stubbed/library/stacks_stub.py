@@ -173,10 +173,11 @@ def summary(row: StackRow) -> dict[str, Any]:
     }
 
 
-def make_suggestions(n: int) -> list[dict[str, Any]]:
+def make_suggestions(n: int, rejects_first: int = 0) -> list[dict[str, Any]]:
+    """`n` suggestions, a pick for every third; the first `rejects_first` are all rejects."""
     out = []
     for i in range(n):
-        reject = i % 3 != 0
+        reject = i % 3 != 0 or i < rejects_first
         out.append(
             {
                 **tile('2024-05', i, 'May 2024'),
@@ -206,11 +207,14 @@ def make_suggestions(n: int) -> list[dict[str, Any]]:
 
 def counts_of(items: list[dict[str, Any]], capped: bool = False) -> dict[str, Any]:
     """The counts of one served page; `capped` when more pages follow it."""
+    pick = sum(1 for s in items if s['suggest'] == 'pick')
+    reject = sum(1 for s in items if s['suggest'] == 'reject')
     return {
-        'pick': sum(1 for s in items if s['suggest'] == 'pick'),
-        'reject': sum(1 for s in items if s['suggest'] == 'reject'),
+        'pick': pick,
+        'reject': reject,
         'none': 9000,
-        'capped': capped,
+        'pick_capped': capped and pick > 0,
+        'reject_capped': capped and reject > 0,
     }
 
 
@@ -236,13 +240,14 @@ def serve_stacks(
     n_stacks: int = 12,
     base_size: int = 3,
     n_suggestions: int = 9,
+    rejects_first: int = 0,
     hide_low_quality: bool = False,
 ) -> StacksData:
     """Serve a library with stacks: the shell and the Photos timeline (stacked tiles carry their
     size), the stack and culling routes, the library settings, every write and its undo, and
     the duplicate run that makes the stacks again."""
     lib = serve_library(stub, total=240, n_months=6)
-    suggestions = make_suggestions(n_suggestions)
+    suggestions = make_suggestions(n_suggestions, rejects_first)
     data = StacksData(
         make_stacks(n_stacks, base_size),
         {
@@ -380,6 +385,9 @@ def serve_stacks(
             'memories_enabled': False,
             'vlm_titles': 'off',
             'questions': 'off',
+            'search_languages': ['es', 'fr', 'de', 'pt', 'zh'],
+            'search_language_options': ['de', 'es', 'fr', 'pt', 'zh'],
+            'search_translation': 'local',
             'lookup_available': False,
             'calendar_store_descriptions': False,
             'body_link': False,

@@ -29,8 +29,8 @@ READINESS: dict[str, Any] = {
             'count': 2,
             'link': {'section': 'export', 'query': None},
             'classes': [
-                {'class_name': 'bottle', 'count': 0},
-                {'class_name': 'book', 'count': 0},
+                {'class_name': 'bottle', 'display_name': 'Bottle', 'count': 0},
+                {'class_name': 'book', 'display_name': 'Book', 'count': 0},
             ],
         },
         {
@@ -40,7 +40,7 @@ READINESS: dict[str, Any] = {
             'message': '4 classes have under 500 checked examples.',
             'count': 4,
             'link': {'section': 'workspace', 'query': 'view=clusters'},
-            'classes': [{'class_name': 'car', 'count': 74}],
+            'classes': [{'class_name': 'car', 'display_name': 'Car', 'count': 74}],
         },
         {
             'id': 'machine_unchecked',
@@ -71,9 +71,17 @@ READINESS: dict[str, Any] = {
         },
     ],
     'coverage': [
-        {'class_name': 'car', 'validated': 74, 'machine_only': 10, 'detector_only': 412, 'test': 3},
+        {
+            'class_name': 'car',
+            'display_name': 'Car',
+            'validated': 74,
+            'machine_only': 10,
+            'detector_only': 412,
+            'test': 3,
+        },
         {
             'class_name': 'person',
+            'display_name': 'Person',
             'validated': 300,
             'machine_only': 0,
             'detector_only': 380,
@@ -126,3 +134,37 @@ def test_the_near_duplicates_route_is_the_404(stub, page, app_url):
     expect(page.get_by_role('heading', name='Page not found')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
+
+
+def test_a_coverage_table_that_scrolls_says_how_many_rows_are_in_view(stub, page, app_url):
+    many = {
+        **READINESS,
+        'coverage': [
+            {
+                'class_name': f'class_{i:02d}',
+                'display_name': f'Class {i:02d}',
+                'validated': i,
+                'machine_only': 0,
+                'detector_only': 0,
+                'test': 0,
+            }
+            for i in range(60)
+        ],
+    }
+    _serve(stub, many)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/p/default/quality/ready')
+    total = page.get_by_test_id('data-table-total')
+    expect(total).to_contain_text(' of 60 rows in view', timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('data-table').evaluate('el => { el.scrollTop = el.scrollHeight }')
+    expect(total).to_have_text('All 60 rows')
+
+
+def test_a_coverage_table_that_fits_prints_no_row_total(stub, page, app_url):
+    _serve(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/p/default/quality/ready')
+    expect(page.get_by_test_id('readiness-coverage').get_by_role('row')).to_have_count(
+        3, timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('data-table-total')).to_have_count(0)

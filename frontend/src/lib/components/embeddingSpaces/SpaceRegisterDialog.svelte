@@ -76,7 +76,7 @@
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Size
       <select class="input input-sm" bind:value={dim} data-testid="register-dim">
-        <option value="">Native ({picked.native_dim})</option>
+        <option value="">Native ({picked.native_dim_label})</option>
         {#each picked.matryoshka_dims as d (d)}<option value={String(d)}>
             {d}
           </option>{/each}

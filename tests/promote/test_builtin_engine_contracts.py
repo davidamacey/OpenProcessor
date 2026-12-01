@@ -17,6 +17,7 @@ from fixtures.job_rows import deployment_session, sql
 from src.config.crop_encoder import CROP_ENCODERS
 from src.config.settings import TritonModelConfig
 from src.db.repos import embedding_spaces as spaces_repo
+from src.domain.display_names import model_display_name
 from src.schemas.models import (
     EncoderInputSpec,
     EngineInputContract,
@@ -153,8 +154,8 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
             )
             assert not state.available, entry.model_key
             assert state.reason == (
-                f'The installed engine for {entry.triton_image_model!r} was built for a different '
-                'image input than this model expects. Rebuild the engine to use it.'
+                f'The installed engine for {model_display_name(cast("str", entry.triton_image_model))} was built '
+                'for a different image input than this model expects. Rebuild the engine to use it.'
             ), entry.model_key
         else:
             assert wanted == engine, (

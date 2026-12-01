@@ -53,6 +53,7 @@
   rows={cameras}
   rowKey={(r) => `${r.make}|${r.model}|${r.serial_suffix}`}
   label="Cameras in the library"
+  stack
   initialSort={{ column: 'photos', dir: 'desc' }}
 >
   {#snippet cell(row, col)}

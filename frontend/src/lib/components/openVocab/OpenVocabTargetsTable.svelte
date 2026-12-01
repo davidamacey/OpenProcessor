@@ -99,7 +99,7 @@
     {#each targets as t, i (i)}
       <li class="rounded border border-line p-3" data-testid="target-row" data-index={i}>
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-meta text-fg-3 tabular-nums">#{i}</span>
+          <span class="text-meta text-fg-3 tabular-nums">Target {i + 1}</span>
           <span class="truncate text-body text-fg-1">
             {t.prompt || 'untitled target'}
           </span>
@@ -107,7 +107,7 @@
           {#if !readonly}
             <Button
               size="sm"
-              aria-label="Move target {i} up"
+              aria-label="Move target {i + 1} up"
               disabled={i === 0}
               disabledReason="This is the first target."
               data-testid="target-up"
@@ -117,7 +117,7 @@
             </Button>
             <Button
               size="sm"
-              aria-label="Move target {i} down"
+              aria-label="Move target {i + 1} down"
               disabled={i === targets.length - 1}
               disabledReason="This is the last target."
               data-testid="target-down"
@@ -147,9 +147,15 @@
                   {r.label}
                 </label>
                 {#if r.help}<p class="text-meta text-fg-2">{r.help}</p>{/if}
+                {#if (t.class_name ?? '') === ''}
+                  <p class="text-caption text-fg-3" data-testid="discovery-hint">
+                    Empty: discovery mode, hits are stored as unlabelled proposals named
+                    by the prompt.
+                  </p>
+                {/if}
                 <input
                   id="target-{i}-class-name"
-                  class="input input-sm max-w-md"
+                  class="input input-sm mt-auto max-w-md"
                   list="open-vocab-class-names"
                   value={t.class_name ?? ''}
                   {readonly}
@@ -160,12 +166,6 @@
                       (e.currentTarget as HTMLInputElement).value,
                     )}
                 />
-                {#if (t.class_name ?? '') === ''}
-                  <p class="text-caption text-fg-3" data-testid="discovery-hint">
-                    Empty: discovery mode, hits are stored as unlabeled proposals named by
-                    the prompt.
-                  </p>
-                {/if}
                 {#each issuesForTargetField(report, i, r.field) as iss (iss.id)}
                   <p
                     class="text-meta {iss.severity === 'error'
@@ -195,7 +195,7 @@
         {#if advanced.length > 0}
           <button
             type="button"
-            class="mt-2 inline-flex min-h-6 items-center text-meta text-accent-text hover:underline"
+            class="mt-2 inline-flex min-h-6 touch:min-h-11 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
           >

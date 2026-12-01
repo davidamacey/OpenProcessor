@@ -24,7 +24,7 @@ memories the product built (`scripts/research/event_keep_out/measure.py`). The v
 (`scripts/bench/exclusion_truth.py`, `scripts/bench/memories_placed_truth.py`) with the harness fixes of the leak note
 applied first (truth-based identity mapping and a rule for every split person, `library_eval_exclusion.exclude_identities`).
 Standard: fail securely, deny on uncertainty, for created outputs; false keep-outs are the accepted cost
-([OWASP secure design principles](https://owasp.org/www-project-developer-guide/draft/foundations/security_principles/)).
+([OWASP secure design principles](https://owasp.org/www-project-developer-guide/release/foundations/security_principles/)).
 
 **Rule sets.** Both libraries (PE and MobileCLIP), each with three rule sets:
 

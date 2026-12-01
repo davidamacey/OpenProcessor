@@ -2647,8 +2647,8 @@ than the 24 hour retention gets a `reset` event first.
 ## The lock rule
 
 A label or box that a human or a dataset import set is never touched by an
-automated writer. The rule has one implementation (`src/clients/occ_locks.py`)
-and is checked inside the write, not only before it, so an edit that lands
+automated writer. The rule is implemented in `src/domain/fold_locks.py` and its SQL twin
+`src/db/queries/rerun_locks.py`, and is checked inside the write, not only before it, so an edit that lands
 between planning and writing still wins.
 
 | Level | Locked when |
@@ -2659,6 +2659,11 @@ between planning and writing still wins.
 
 An import with `label_trust: suggestion` writes unvalidated labels and
 `proposed` boxes, which the machine pipeline may still replace.
+
+A machine reading of an accepted stored box (`POST region_text/reread`) is a write to the box's text
+aspect only: it changes neither the box (geometry, state, class) nor a typed reading, so it is
+allowed on a locked box. The fold ranks a typed reading above any machine reading, and the re-read
+skips a box with one.
 
 Automated writers that honor the rule: the detection worker (classification
 gate, bulk writer and box merge), `POST /vlm/label_batch`, re-ingest, region
@@ -2829,6 +2834,14 @@ of the caller is ANDed (typed words beside it are `400`). When its example photo
 search runs without it. Every other list that is given such an id as `smart_album` answers `400` "open this saved search
 from search"; the smart album list serves it with `count_unknown` and no cover. `GET {L}/rules/schema` does not list
 `meaning`: only `POST {L}/search/save` makes one.
+`GET {L}/search` with words in a language the library's `search_languages` chooses (Spanish, French, German, Portuguese or
+Chinese; the settings fields `search_languages`, `search_language_options` and `search_translation`) runs the understand step
+on the words first and sends only the words the parser left to the active vision endpoint, as text, to be translated to English
+(a bounded awaited call of 2 seconds in the request, one attempt, no job); the English is what the text tower encodes, the typed
+words stay the words list. A person, place, album, keyword, camera or date the parser resolved is not sent; words it did not
+resolve are sent as typed. `query_echo` carries the served sentence about the translation after the words, and after a saved
+search's own note when there is one; no search wire field is added. English search, and search with no language chosen, call
+no model.
 `LibraryFilter.size_min_bytes` and `size_max_bytes` keep the photos whose stored file is at least and at most that many
 bytes (`photos.size_bytes`, both ends included; a minimum above the maximum is `422`).
 

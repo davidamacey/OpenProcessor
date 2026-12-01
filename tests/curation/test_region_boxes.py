@@ -22,6 +22,7 @@ from src.domain.region_boxes import (
     accepted,
     boxes_write_fields,
     derive_status,
+    expand_box,
     is_human_owned,
     next_box_id,
     read_boxes,
@@ -317,3 +318,8 @@ def test_region_boxes_to_wire_defaults_when_absent() -> None:
     assert item['region_max_score'] is None
     assert item['region_set_complete'] is None
     assert item['region_revision'] == 0
+
+
+def test_expand_box_grows_around_the_centre_and_clips_to_the_frame() -> None:
+    assert expand_box((0.4, 0.4, 0.6, 0.6), 2.0) == pytest.approx((0.3, 0.3, 0.7, 0.7))
+    assert expand_box((0.0, 0.4, 0.2, 0.6), 3.0) == pytest.approx((0.0, 0.2, 0.4, 0.8))
