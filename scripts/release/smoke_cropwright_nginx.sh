@@ -28,21 +28,23 @@ IMAGE="$1"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# A syntactically valid apr1 line (the entrypoint checks the shape, nginx reads it per request).
-HTPASSWD="$WORK/htpasswd"
-# shellcheck disable=SC2016  # the $ signs are literal hash separators
-printf 'smoke:$apr1$abcdefgh$0123456789012345678901\n' > "$HTPASSWD"
-chmod 0644 "$HTPASSWD"
+# A real certificate and key (nginx -t loads them), made by the installer's own script. The folder is
+# readable by the image's uid 101: it is a directory bind mount, where the host's modes apply.
+TLS_DIR="$WORK/tls"
+mkdir "$TLS_DIR"
+bash "$(dirname "${BASH_SOURCE[0]}")/../tls/make_self_signed.sh" "$TLS_DIR" smoke.example.test >/dev/null
+chmod 0755 "$TLS_DIR"
+TLS="-v $TLS_DIR:/run/secrets/op_tls:ro"
 
 # name|docker run arguments (space separated)
 VARIANTS=(
     "defaults|"
-    "basic-auth|-e OP_CROPWRIGHT_BASIC_AUTH=true -v $HTPASSWD:/run/secrets/cropwright_htpasswd:ro"
+    "tls-hsts|$TLS -e OP_TLS_HSTS=true"
     "gateway-subpaths|-e OP_GATEWAY_SUBPATHS=true"
     "small-size-caps|-e OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=1 -e OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=1"
     "large-size-caps|-e OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=65536 -e OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=65536"
     "custom-prefix-and-upstreams|-e PUBLIC_API_PREFIX=/api/v2 -e API_UPSTREAM=https://api.example.test:8443 -e DOCS_UPSTREAM=http://docs:8080"
-    "everything-on|-e OP_CROPWRIGHT_BASIC_AUTH=true -v $HTPASSWD:/run/secrets/cropwright_htpasswd:ro -e OP_GATEWAY_SUBPATHS=true"
+    "everything-on|$TLS -e OP_TLS_HSTS=true -e OP_TRUSTED_PROXIES=10.0.0.0/8,fd00::/8 -e OP_MAP_TILE_URL=/t/{z}/{x}/{y}.png -e OP_GATEWAY_SUBPATHS=true"
 )
 
 failed=0

@@ -1576,8 +1576,12 @@ services:
       # Gateway mode: also serve the monitoring UIs under /grafana/, /prometheus/,
       # and /mlflow/ of this one origin (see x-gateway-wrap below).
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
-      # Optional HTTP basic auth on every route; the htpasswd login is the file mounted below.
-      - OP_CROPWRIGHT_BASIC_AUTH=${OP_CROPWRIGHT_BASIC_AUTH:-false}
+      # The edge. HSTS only for a certificate the person supplied (the installer sets it false for a
+      # self-signed one); the operator's reverse proxies in front of this nginx (their X-Forwarded-For is
+      # believed); the map's tile server, whose origin the content security policy names.
+      - OP_TLS_HSTS=${OP_TLS_HSTS:-false}
+      - OP_TRUSTED_PROXIES=${OP_TRUSTED_PROXIES:-}
+      - OP_MAP_TILE_URL=${OP_MAP_TILE_URL:-}
       # Retired names (renamed to OP_CROPWRIGHT_*): passed through only so the entrypoint
       # can refuse to start while a .env still sets one.
       - CROPWRIGHT_IMAGE=${CROPWRIGHT_IMAGE:-}
@@ -1590,8 +1594,9 @@ services:
       # homelabs), OP_UI_BIND_ADDRESS opens it with the other UIs, and the API stays on loopback.
       - '${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}:${OP_CROPWRIGHT_PORT:-5184}:8080'
     volumes:
-      # The htpasswd login, read-only. /dev/null (an empty file) while basic auth is off.
-      - ${OP_CROPWRIGHT_BASIC_AUTH_FILE:-/dev/null}:/run/secrets/cropwright_htpasswd:ro
+      # fullchain.pem and privkey.pem: with both, the port speaks https only; without them it is plain
+      # http (the API then refuses a non-loopback bind). The installer creates the folder.
+      - ${OP_SECRETS_DIR:-./secrets}/tls:/run/secrets/op_tls:ro
       # The files of library videos, so nginx sends their bytes itself (X-Accel-Redirect; the API only
       # checks the request and names the file): the store holds the prepared versions and kept
       # originals, the source folder the originals read in place. Read-only, at the paths the internal
@@ -1602,9 +1607,11 @@ services:
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     healthcheck:
-      # 127.0.0.1, not localhost: localhost resolves to ::1 and nginx listens on IPv4 only.
-      # /nginx-health is the one route that stays open behind basic auth.
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/nginx-health']
+      # 127.0.0.1, not localhost: localhost resolves to ::1 and nginx listens on IPv4 only. With a
+      # certificate the port is https only, so the second wget asks it without verifying.
+      test:
+        - CMD-SHELL
+        - wget -q --spider http://127.0.0.1:8080/nginx-health || wget -q --spider --no-check-certificate https://127.0.0.1:8080/nginx-health
       interval: 30s
       timeout: 5s
       retries: 3

@@ -4,7 +4,7 @@ SvelteKit + TypeScript app for labeling image crops at scale (product name
 **Cropwright**, package `cropwright`), the human-in-the-loop frontend for
 [OpenProcessor](https://github.com/davidamacey/OpenProcessor). It is a pure consumer
 of the OpenProcessor curation API: no database of its own, no authentication of its own
-(optional nginx basic auth only, see Security).
+(see Security).
 
 This file holds the conventions, layout, commands and rules an agent needs. What a
 page does is in the code and its tests; what changed and when is in `CHANGELOG.md`.
@@ -268,9 +268,9 @@ the API answers those with `X-Accel-Redirect` and nginx sends the file from the 
 The curation API has no request authentication. Every write is reachable by anyone who can
 reach the nginx origin. Never expose Cropwright or the API it proxies to the public
 internet; run it on a trusted LAN/VPN or behind an authenticating reverse proxy.
-The container can put one shared HTTP basic-auth login in front of every route
-(`OP_CROPWRIGHT_BASIC_AUTH`, htpasswd file mounted read-only; `/nginx-health` stays open); the
-installer enables it on a LAN bind. It is not a user system. See the repository `SECURITY.md`.
+The container serves https only when a certificate and key are mounted at `/run/secrets/op_tls`
+(`frontend/nginx-tls.conf`), sends HSTS when `OP_TLS_HSTS` is on, and carries the content security
+policy (`frontend/nginx-csp.conf`, `kit.csp`). The old shared basic-auth login is gone. See the repository `SECURITY.md`.
 
 ## API contract
 
