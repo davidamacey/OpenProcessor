@@ -200,6 +200,14 @@ class ApiKey(Base):
             'job_id',
             postgresql_where=text('job_id IS NOT NULL AND revoked_at IS NULL'),
         ),
+        # A7b: minting a service key revokes that service's earlier live keys by name
+        Index(
+            'ix_api_keys_service_live',
+            'service_name',
+            postgresql_where=text("kind = 'service' AND revoked_at IS NULL"),
+        ),
+        # A14b: dead job keys to prune
+        Index('ix_api_keys_job_expiry', 'expires_at', postgresql_where=text("kind = 'job'")),
     )
 
     key_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
