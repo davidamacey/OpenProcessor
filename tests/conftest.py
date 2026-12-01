@@ -709,3 +709,16 @@ def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     yield
     if main is not None:
         main.app.dependency_overrides.pop(auth.authenticate, None)
+
+
+@pytest.fixture(autouse=True)
+def _system_actor_by_default() -> Iterator[None]:
+    """Every test body acts as the system, as a tick or a script does: each transaction it begins binds an
+    actor (chapter 13 INTERFACE section 7), so a database test needs no person. A test that proves isolation
+    binds a person inside it with ``bind_user_actor``; one that proves the refusal of no actor runs its body
+    in a fresh ``contextvars.Context``. Requests through ``TestClient`` start in a fresh context (above) and
+    get their actor from the app, never from here."""
+    from src.db.session import system_actor
+
+    with system_actor('test'):
+        yield
