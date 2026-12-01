@@ -6,7 +6,8 @@ a role to the source files that read it. The second is checked against the code,
 of a role forces both maps (and the compose files) to be revisited. Why each service needs its
 roles: the vector DDL (``project_create``, the re-index build, the new target of a ``library_send``)
 runs only in the ``jobs`` and ``library`` queue consumers; ``db_backup`` (owner) runs only in the
-``periodic`` consumer; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
+``periodic`` consumer; the library backup (``backup-worker``) holds ``owner`` for the dump and ``super`` for the
+restore; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
         'jobs-worker': {'app', 'vector'},
         'library-worker': {'app', 'vector'},
         'periodic-worker': {'app', 'owner'},
+        'backup-worker': {'app', 'owner', 'super'},
         'db-migrate': set(ALL_ROLES),
     },
     'docker/test/compose.yml': {

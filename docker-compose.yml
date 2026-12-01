@@ -344,6 +344,15 @@ services:
         read_only: true
         volume:
           subpath: projects
+      # The restore's maintenance file (src/services/backup/maintenance_writer.py writes it, only the restore
+      # does). A folder of its own, because the file is replaced by a rename and a single-file mount would
+      # not see the new file; read-only, because the front only reads it. volumes-init makes the folder.
+      - type: volume
+        source: openprocessor-state
+        target: /run/op-maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
     # The read-only root needs a scratch folder for ExifTool.
     tmpfs:
       - /tmp
@@ -587,7 +596,10 @@ services:
   # Health: nothing acts on `unhealthy`; `restart:` fires only when the main process exits.
   # ===================================================================
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    # The image and the command are anchored: `backup-verify-db` restores a backup into a second server
+    # that must be the same build with the same preloaded libraries, or a restore that works there could
+    # fail here (an extension that needs `shared_preload_libraries` does not load without it).
+    image: &postgres_image pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -602,7 +614,7 @@ services:
     restart: unless-stopped
     # The pgvector project's image: the official postgres:18-trixie plus the vector extension.
     # postgres:18 moved PGDATA to /var/lib/postgresql/18/docker and the volume to /var/lib/postgresql.
-    command:
+    command: &postgres_command
       - postgres
       - -c
       - max_connections=${OP_PG_MAX_CONNECTIONS:-400}
@@ -722,7 +734,7 @@ services:
     command:
       - sh
       - -c
-      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /data/store/landing
+      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /var/lib/openprocessor/maintenance /data/store/landing
     volumes:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
@@ -1016,6 +1028,169 @@ services:
         condition: service_healthy
       triton-server:
         condition: service_healthy
+    networks:
+      - triton_net
+
+  # The `backup` queue's only consumer (chapter 11): backups, verifies, prunes and the restore's prepare step,
+  # one at a time. It is the one worker that holds the database owner and superuser passwords (the dump, and
+  # the restore's `pg_restore` and database swap) and it never goes through a pooler: a restore renames the
+  # live database and ends its sessions. Celery: one process (`-c 1`), one message at a time
+  # (`--prefetch-multiplier=1`), a fresh process per job (`--max-tasks-per-child=1`)
+  # (https://docs.celeryq.dev/en/stable/userguide/optimizing.html#prefetch-limits).
+  # The backup folder must be writable by the image's user: `./openprocessor backup init` makes it.
+  backup-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      # The dump scratch and restic's cache are `backup/` below this (the state volume, read-write below).
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # pg_dump as the owner role and pg_restore and the swap as the superuser, straight to Postgres.
+      - OP_DB_DIRECT_HOST=${OP_DB_DIRECT_HOST:-postgres}
+      - OP_DB_OWNER_USER=${OP_DB_OWNER_USER:-op_owner}
+      - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
+      - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The promoted models are found in the model repository.
+      - OP_TRITON_MODEL_REPO=/models
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+      - /tmp
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      # The dump runs as the owner role (the old periodic dump did the same).
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      # pg_restore creates extensions and keeps the owners of the vector and text tables: only the
+      # superuser can, and the swap renames the live database.
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The repository passwords and bucket keys of the backup targets (secrets/backup/<name>/...), written by
+      # `./openprocessor backup init` and `backup target add`.
+      - ${OP_SECRETS_DIR:-./secrets}/backup:/run/secrets/op_backup:ro
+      # The default target's repository: a folder on another disk than the Postgres volume.
+      - ${OP_BACKUP_DIR:-./library-backup}:/backup/local
+      # The originals, derived files and readable tree the run copies; the restore writes back only the files
+      # the new database names and the store lacks (`restic restore --overwrite never`).
+      - openprocessor-store:/data/store
+      # Dataset-import copies, uploads, training runs, the maintenance file and the scratch folder.
+      - openprocessor-state:/var/lib/openprocessor
+      # The promoted models' ONNX files and `config.pbtxt`, copied and written back.
+      - ./models:/models
+      # Free space of the Postgres volume, read before a restore. An empty folder of the cluster
+      # (`pg_twophase`, always there; `18` is the image's major version): the same filesystem, and no
+      # cluster file to read.
+      - type: volume
+        source: openprocessor-pg
+        target: /pgdata
+        read_only: true
+        volume:
+          subpath: 18/docker/pg_twophase
+      # Folder-read originals, copied only when a target names a source.
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      # The install files a target may include (`include_install_files`): the settings file and this file.
+      # A missing settings file stops the start instead of becoming a folder.
+      - type: bind
+        source: ./.env
+        target: /install/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker-compose.yml:/install/docker-compose.yml:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+        reservations:
+          memory: 256m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The scratch PostgreSQL a verify restores a backup into, so the live database is never the test bed. Same
+  # image and same command as `postgres` (the anchors above), its own volume, no published port. Its password
+  # file is made by `./openprocessor backup init`; without it the container says so and stops (three tries),
+  # rather than starting a server with no password or looping.
+  backup-verify-db:
+    image: *postgres_image
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    restart: on-failure:3
+    mem_reservation: 256m
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -s /run/secrets/verify_db_password ]; then
+          echo "backup-verify-db: secrets/backup/verify_db_password is missing or empty; run ./openprocessor backup init" >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command: *postgres_command
+    environment:
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/verify_db_password
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/backup/verify_db_password:/run/secrets/verify_db_password:ro
+      - openprocessor-backup-scratch:/var/lib/postgresql
+    healthcheck:
+      # TCP on purpose, as for `postgres`: the server the entrypoint runs during first init listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
     networks:
       - triton_net
 
@@ -2739,5 +2914,7 @@ volumes:
   # The driver's compiled CUDA filter kernels of the transcode worker (see media-transcode-worker).
   openprocessor-cuda-cache:
   openprocessor-pg:
+  # The data of `backup-verify-db`, the scratch server a verify restores into. Not the live database.
+  openprocessor-backup-scratch:
   openprocessor-queue:
   mlflow_data:
