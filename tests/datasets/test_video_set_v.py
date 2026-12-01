@@ -8,16 +8,15 @@ manifest and truth schemas are validated on small documents.
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING, Any, get_args
+import itertools
+from pathlib import Path
+from typing import Any, get_args
 
 import pytest
 
 from scripts.datasets import video_set_v as v
 from src.schemas.curation.library_video_analysis import VideoRefusal
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SHA = 'a' * 64
 
@@ -438,3 +437,238 @@ def test_only_the_card_s_public_clips_are_linked_never_other_repositories(tmp_pa
 
 def test_the_manifest_notes_record_the_coordinator_decision() -> None:
     assert any('NAS' in n and 'sample' in n for n in v.NOTES)
+
+
+# --- derive: subtitles, argument lists, the job list ------------------------------------------------------
+
+SRT = """1
+00:00:01,000 --> 00:00:03,500
+Hello there.
+
+2
+00:00:04,000 --> 00:00:06,000
+Second line
+two rows
+
+3
+00:01:00,000 --> 00:01:02,000
+Late cue
+"""
+
+
+def test_srt_cues_are_read_rebased_and_written_back() -> None:
+    cues = v.parse_srt(SRT)
+    assert [(c.start_s, c.end_s, c.text) for c in cues] == [
+        (1.0, 3.5, 'Hello there.'), (4.0, 6.0, 'Second line\ntwo rows'), (60.0, 62.0, 'Late cue'),
+    ]  # fmt: skip
+    window = v.rebase_cues(cues, 2.0, 10.0)
+    assert [(c.start_s, c.end_s) for c in window] == [(0.0, 1.5), (2.0, 4.0)]
+    assert v.format_srt(window).startswith('1\n00:00:00,000 --> 00:00:01,500\nHello there.\n\n2\n')
+    assert v.format_vtt(window).startswith(
+        'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello there.\n'
+    )
+    assert v.parse_srt(v.format_srt(window)) == window
+
+
+def test_caption_windows_hold_at_least_three_cues_and_do_not_overlap_while_there_is_room() -> None:
+    cues = [v.Cue(float(t), t + 1.0, f'c{t}') for t in range(0, 300, 5)]
+    starts = v.pick_windows(cues, 4, 60.0)
+    assert len(starts) == 4
+    assert all(b - a >= 60.0 for a, b in itertools.pairwise(starts))
+    assert all(len(v.rebase_cues(cues, s, 60.0)) >= 3 for s in starts)
+    assert (
+        len(v.pick_windows(cues, 8, 60.0)) == 8
+    )  # half-window overlap once the film has no more room
+    assert v.pick_windows([v.Cue(1, 2, 'a')], 3, 60.0) == []
+
+
+def test_the_av1_encoder_is_read_from_the_builds_list() -> None:
+    listing = ' V....D libx264   H.264\n V..... libsvtav1  SVT-AV1\n V....D libaom-av1 libaom\n'
+    assert v.pick_av1_encoder(listing) == 'libsvtav1'
+    assert v.pick_av1_encoder(' V....D libaom-av1 libaom\n') == 'libaom-av1'
+    with pytest.raises(v.FetchError, match='AV1'):
+        v.pick_av1_encoder(' V....D libx264 H.264\n')
+
+
+def test_the_derive_arguments_are_exactly_the_planned_strings() -> None:
+    scale = 'scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30'
+    base = ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error']
+    assert v.phone_h264('/r/in.webm', '/r/out.mp4', 2) == [
+        *base, '-i', '/r/in.webm', '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx264', '-preset',
+        'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags',
+        '+faststart', '-threads', '2', '/r/out.mp4',
+    ]  # fmt: skip
+    assert v.phone_hevc('/r/in.webm', '/r/out.mov', 2) == [
+        *base, '-i', '/r/in.webm', '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx265', '-preset',
+        'fast', '-crf', '26', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', '-c:a',
+        'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', '-threads', '2', '/r/out.mov',
+    ]  # fmt: skip
+    assert v.rot90('/r/a.mp4', '/r/b.mp4') == [
+        *base,
+        '-display_rotation',
+        '90',
+        '-i',
+        '/r/a.mp4',
+        '-c',
+        'copy',
+        '/r/b.mp4',
+    ]
+    assert v.fps60('/r/a.mp4', '/r/b.mp4', 2) == [
+        *base, '-i', '/r/a.mp4', '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'fps=60', '-c:v', 'libx264', '-preset',
+        'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', '-threads', '2',
+        '/r/b.mp4',
+    ]  # fmt: skip
+
+
+def test_the_av1_uhd_and_hdr_arguments() -> None:
+    av1 = v.av1_1080p('/r/t.mov', 30.0, 20.0, '/r/o.mp4', 'libsvtav1', 2)
+    assert av1[5:11] == ['-ss', '30', '-t', '20', '-i', '/r/t.mov']
+    assert av1[av1.index('-c:v') : av1.index('-c:v') + 6] == [
+        '-c:v',
+        'libsvtav1',
+        '-crf',
+        '35',
+        '-preset',
+        '8',
+    ]
+    uhd = v.uhd4k('/r/t.mov', 60.0, 10.0, '/r/o.mp4', 2)
+    assert 'scale=3840:2160:flags=lanczos' in uhd
+    assert '-an' in uhd
+    hdr = v.hdr10_excerpt('/r/m.mp4', 60.0, 60.0, '/r/o.mp4', 2)
+    assert hdr[5:11] == ['-ss', '60', '-t', '60', '-i', '/r/m.mp4']
+    for pair in (
+        ['-pix_fmt', 'yuv420p10le'],
+        ['-color_trc', 'smpte2084'],
+        ['-colorspace', 'bt2020nc'],
+        ['-tag:v', 'hvc1'],
+    ):
+        assert pair[0] in hdr
+        assert hdr[hdr.index(pair[0]) + 1] == pair[1]
+    assert 'hdr10=1' in hdr[hdr.index('-x265-params') + 1]
+    assert 'max-cll=1000,400' in hdr[hdr.index('-x265-params') + 1]
+
+
+def test_the_burned_in_string_uses_a_text_file_and_a_timed_enable() -> None:
+    args = v.burned_text('/r/a.mp4', '/r/t.txt', '/f/Font.ttf', (2.0, 7.0), '/r/o.mp4', 2)
+    vf = args[args.index('-vf') + 1]
+    assert vf == (
+        'drawtext=fontfile=/f/Font.ttf:textfile=/r/t.txt:expansion=none:fontsize=h/12:fontcolor=white:box=1:'
+        "boxcolor=black@0.6:boxborderw=12:x=(w-text_w)/2:y=h-2*th:enable='between(t,2,7)'"
+    )
+    assert ':text=' not in vf
+
+
+def test_the_caption_and_speech_arguments() -> None:
+    emb = v.mov_text('/r/f.mov', 100.0, 60.0, '/r/c.srt', '/r/o.mp4', 2)
+    assert emb[5:11] == ['-ss', '100', '-t', '60', '-i', '/r/f.mov']
+    assert emb[11:13] == ['-i', '/r/c.srt']
+    assert emb[emb.index('-c:s') + 1] == 'mov_text'
+    assert emb[emb.index('1:0') - 1] == '-map'
+    side = v.sidecar_video('/r/f.mov', 100.0, 60.0, '/r/o.mp4', 2)
+    assert '-c:s' not in side
+    sp = v.speech('/r/c.webm', '/r/u.flac', '/r/o.mp4', 2)
+    assert sp[5:9] == ['-stream_loop', '-1', '-i', '/r/c.webm']
+    assert '-shortest' in sp
+    assert sp[sp.index('1:a:0') - 1] == '-map'
+
+
+def test_the_planted_strings_are_thirty_distinct_and_free_of_filter_characters() -> None:
+    assert len(v.PLANTED_STRINGS) == 30 == len(set(v.PLANTED_STRINGS))
+    assert all(not set(s) & set("':\\%,;[]") for s in v.PLANTED_STRINGS)
+
+
+def _commons_files(n: int = 160) -> list[dict[str, Any]]:
+    files = [
+        _entry(id=f'cv_{i:03d}', path=f'commons/cv_{i:03d}.webm', licence='CC0-1.0' if i < 35 else 'CC-BY-4.0',
+               facts={'video_codec': 'vp9', 'width': 1280, 'height': 720, 'duration_s': 30.0})
+        for i in range(n)
+    ]  # fmt: skip
+    files.append(
+        _entry(
+            id='tos_1080p',
+            path='films/tos.mov',
+            source_id='tos',
+            facts={'video_codec': 'h264', 'width': 1920, 'height': 1080, 'duration_s': 734.0},
+        )
+    )
+    files += [
+        _entry(id=f'netflix_{n}', path=f'netflix/{n}.mp4', source_id='netflix')
+        for n in ('meridian', 'chimera')
+    ]
+    files += [
+        _entry(id=f'ls_{i}', path=f'librispeech/{i}.flac', kind='audio', source_id='librispeech', facts={}, transcript=f'words {i}')
+        for i in range(30)
+    ]  # fmt: skip
+    return files
+
+
+def _films() -> dict[str, list[v.Cue]]:
+    cues = [v.Cue(float(t), t + 2.0, f'cue {t}') for t in range(0, 700, 6)]
+    return {'tos': cues, 'sintel': cues}
+
+
+def _planner() -> v.DerivePlanner:
+    files = [
+        *_commons_files(),
+        _entry(id='sintel_1080p', path='films/sintel.mkv', source_id='sintel'),
+    ]
+    return v.DerivePlanner(
+        files, Path('/r'), encoder='libsvtav1', threads=2, font='/f.ttf', films=_films()
+    )
+
+
+def test_the_job_list_has_the_card_s_counts() -> None:
+    plan = _planner()
+    stage_one = plan.stage_one()
+    count = {op: sum(1 for j in stage_one if j.op == op) for op in {j.op for j in stage_one}}
+    assert count['phone_h264'] == 160
+    assert count['phone_hevc'] == 60
+    assert count['av1_1080p'] == 10
+    assert count['uhd4k'] == 10
+    assert count['hdr10_excerpt'] == 2
+    assert count['mov_text'] == 20
+    assert count['sidecar_video'] == 20
+    assert count['speech'] == 30
+    stage_two = plan.stage_two([j.id for j in stage_one if j.op == 'phone_h264'])
+    count2 = {op: sum(1 for j in stage_two if j.op == op) for op in {j.op for j in stage_two}}
+    assert count2 == {'rot90': 20, 'fps60': 10, 'text_h264': 30}
+    assert len({j.id for j in [*stage_one, *stage_two]}) == len(stage_one) + len(stage_two)
+    assert len({j.rel for j in [*stage_one, *stage_two]}) == len(stage_one) + len(stage_two)
+
+
+def test_the_speech_clips_are_cc0_first_and_the_jobs_are_deterministic() -> None:
+    speech_jobs = _planner().speech_jobs()
+    assert [j.inputs[0] for j in speech_jobs][:30] == [f'cv_{i:03d}' for i in range(30)]
+    assert [j.id for j in _planner().stage_one()] == [j.id for j in _planner().stage_one()]
+    assert all(j.meta['transcript'].startswith('words ') for j in speech_jobs)
+
+
+def test_text_jobs_record_their_planted_spans_and_caption_jobs_their_cues() -> None:
+    plan = _planner()
+    phone = [j.id for j in plan.phone() if j.op == 'phone_h264']
+    text = plan.stage_two(phone)
+    text_jobs = [j for j in text if j.op == 'text_h264']
+    spans = {j.meta['text_spans'][0]['text'] for j in text_jobs}
+    assert spans == set(v.PLANTED_STRINGS)
+    assert all(
+        j.support and next(iter(j.support.values())) == j.meta['text_spans'][0]['text']
+        for j in text_jobs
+    )
+    cap = next(j for j in plan.captions() if j.op == 'mov_text')
+    assert cap.meta['captions']
+    assert cap.meta['caption_track'] == 'embedded'
+    srt = next(iter(cap.support.values()))
+    assert [c.text for c in v.parse_srt(srt)] == [c['text'] for c in cap.meta['captions']]
+    sides = [j for j in plan.captions() if j.op == 'sidecar_video']
+    assert {j.sidecar[0].rsplit('.', 1)[1] for j in sides if j.sidecar} == {'srt', 'vtt'}
+
+
+def test_a_film_with_too_few_caption_windows_stops() -> None:
+    planner = _planner()
+    planner.films = {'tos': [v.Cue(1.0, 2.0, 'only')], 'sintel': planner.films['sintel']}
+    with pytest.raises(v.FetchError, match='caption windows'):
+        planner.captions()
+
+
+def test_the_manifest_args_are_portable() -> None:
+    assert v.portable(['-i', '/nas/set/a.mp4', 'x'], Path('/nas/set')) == ['-i', '$ROOT/a.mp4', 'x']
