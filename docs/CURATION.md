@@ -2132,3 +2132,21 @@ keyword a person took the photo out of). The actions are written by the same cod
 operation per action per run (`automation_run`), so Undo in the library operations list takes the run back. A photo a
 person takes back is not acted on again: the rule remembers what it did. A new revision of a rule reads from the start and
 acts only on what it has not acted on.
+
+## Backup targets
+
+A backup copies the library (the database, the files only this install holds and, when chosen, the settings) to a
+target: a folder, a bucket or a restic REST server. Targets belong to the install, not to a project, so their routes sit
+outside `/curation/projects/{project}`. A target is made, and its password and credentials set, only on the server
+(`./openprocessor backup target add`): the API has no login and takes no secret.
+
+- `GET /curation/backup` lists every target with its state (`ok`, `never_run`, `failing`, `target_missing`, `target_full`,
+  `wrong_password`, `overdue`, `not_verified`), the sentence and colour (`tone`: `ok`, `warn`, `bad`, `neutral`) the screen shows
+  for it, what it copies and leaves out and why, its last run, last good backup and size, the library kept from before a
+  restore, and the maintenance state. The words and colours are served; the screen decides none of them.
+- `PATCH /curation/backup/targets/{target_id}` changes the fields sent: the schedule (`time_zone`, `schedule_hour`,
+  `every_hours`), the retention (`keep_daily`, `keep_weekly`, `keep_monthly`), what is copied (`include_originals`,
+  `include_state_files`, `include_promoted_models`, `include_install_files`, `include_sources`), `verify_every_days` and
+  `enabled`. A time zone this build does not know or a source that does not exist is a 422; originals on a bucket store
+  is a 409 with the reason (a bucket's own versioning and replication protect them); a retention that keeps nothing is a 422.
+

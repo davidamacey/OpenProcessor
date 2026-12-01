@@ -1,0 +1,212 @@
+"""The words of the backup page: what every refusal, target state and run says, and the colour each gets.
+
+Chapter 11, ``INTERFACE.md`` sections 6 ("Refusals") and 8. Every sentence a person reads is built here and served;
+the frontend names no state to pick a word or a colour. This lane writes the words of the codes it raises
+(``target_missing``, ``target_full``, ``wrong_password``, ``repository_locked``, ``dump_failed``,
+``source_unreadable``); the lanes that raise the other codes append theirs. Pure: no database, no clock (``now`` is
+an argument).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+from src.domain.export_words import photos_words, size_words
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+ERROR_WORDS: Final[Mapping[str, str]] = {
+    'target_missing': (
+        'This backup place was not found. If it is a disk, check that it is plugged in and mounted. '
+        'Nothing was copied, and no new backup place was made on another disk.'
+    ),
+    'target_full': (
+        'This backup place has too little free space for another backup. Free some space or choose '
+        'another place. Nothing was copied.'
+    ),
+    'wrong_password': (  # nosec B105  a sentence, not a password
+        "This backup place did not accept its password. Check the place's password file on the server. "
+        'Nothing was copied.'
+    ),
+    'repository_locked': (
+        'Another backup job is using this place right now. It tries again at the next scheduled time.'
+    ),
+    'dump_failed': (
+        'Your library database could not be copied, so this backup was not kept. '
+        'Your library and your earlier backups are untouched.'
+    ),
+    'source_unreadable': (
+        'Some of your files could not be read, so this backup was not kept as complete. '
+        'Your library and your earlier backups are untouched.'
+    ),
+}
+INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
+"""A run row left ``running`` by a worker that stopped: marked failed with no code."""
+
+TARGET_STATE_TONES: Final[Mapping[str, str]] = {
+    'ok': 'ok',
+    'never_run': 'neutral',
+    'overdue': 'warn',
+    'failing': 'bad',
+    'target_missing': 'bad',
+    'target_full': 'bad',
+    'wrong_password': 'bad',  # nosec B105  a colour, not a password
+    'not_verified': 'warn',
+}
+RUN_STATUS_TONES: Final[Mapping[str, str]] = {
+    'running': 'neutral',
+    'succeeded': 'ok',
+    'partial': 'warn',
+    'failed': 'bad',
+}
+RUN_KIND_LABELS: Final[Mapping[str, str]] = {
+    'backup': 'Backup',
+    'verify': 'Check',
+    'prune': 'Clean-up of old copies',
+    'restore': 'Restore',
+    'restore_undo': 'Undo of a restore',
+    'restore_discard': 'Freeing the previous library',
+}
+STATUS_WORDS: Final[Mapping[str, str]] = {
+    'running': 'is running',
+    'succeeded': 'finished',
+    'partial': 'finished with a note',
+    'failed': 'did not finish',
+}
+
+BUCKET_ORIGINALS_REFUSAL: Final = (
+    'Your photos are kept in a bucket, and a backup place does not copy them out of it. Turn on the '
+    "bucket's own versioning and replication to protect them; the Backup page checks that every photo "
+    'is still there.'
+)
+NEVER_RAN: Final = 'Nothing has been backed up to this place yet.'
+BACKED_UP: Final = 'Backed up {when}.'
+BACKED_UP_CHECKED: Final = 'Backed up {when} and checked {checked}.'
+FAILING: Final = 'The last backup did not finish. {reason}'
+OVERDUE: Final = 'The last backup was {when}, and the next one is overdue.'
+NOT_VERIFIED: Final = (
+    'Backed up {when}, but no copy has been checked by restoring it in the last {days} days.'
+)
+SUCCEEDED: Final = 'Backed up {photos} and what you decided about them.'
+SUCCEEDED_BARE: Final = 'Backed up what you decided about your library.'
+PARTIAL: Final = (
+    'Backed up. Photos that were removed while the backup ran are not in this copy; the rest is.'
+)
+
+_LEFT_OUT_THUMBS = 'Thumbnails, crops and previews are made again when you look at a photo.'
+_LEFT_OUT_SECRETS = (
+    'The secrets folder (database, bucket and calendar keys, backup passwords) is never copied. '
+    'Keep your own copy.'
+)
+_LEFT_OUT_ACTIVITY = 'The activity log is not copied; it is emptied on every restore.'
+_LEFT_OUT_MONITORING = 'Monitoring history (Prometheus, Grafana, Loki) is not copied.'
+_LEFT_OUT_ORIGINALS = (
+    'Uploaded originals are not copied by this place. Turn the choice on to copy them, '
+    'or keep another copy of them.'
+)
+_LEFT_OUT_BUCKET = (
+    "Your photos are in a bucket and are not copied out of it. Rely on the bucket's own "
+    'versioning and replication; the Backup page checks that every photo is there.'
+)
+_LEFT_OUT_STATE = (
+    'Training runs, dataset copies and workspace uploads are not copied by this place.'
+)
+_LEFT_OUT_MODELS = 'Your trained models are not copied by this place.'
+_LEFT_OUT_INSTALL = "The install folder's settings file and compose overlays are not copied."
+_LEFT_OUT_FOLDERS = (
+    'Photo folders you read in place are your own files and are not copied unless you name them.'
+)
+
+
+def not_included(
+    *,
+    originals: bool,
+    bucket: bool,
+    state_files: bool,
+    promoted_models: bool,
+    install_files: bool,
+    sources: int,
+) -> list[str]:
+    """The sentences of what a target leaves out and why (served; the run keeps the same list in its manifest)."""
+    left = [_LEFT_OUT_THUMBS, _LEFT_OUT_ACTIVITY, _LEFT_OUT_MONITORING, _LEFT_OUT_SECRETS]
+    if bucket:
+        left.append(_LEFT_OUT_BUCKET)
+    elif not originals:
+        left.append(_LEFT_OUT_ORIGINALS)
+    if not state_files:
+        left.append(_LEFT_OUT_STATE)
+    if not promoted_models:
+        left.append(_LEFT_OUT_MODELS)
+    if not install_files:
+        left.append(_LEFT_OUT_INSTALL)
+    if not sources:
+        left.append(_LEFT_OUT_FOLDERS)
+    return left
+
+
+def ago_words(seconds: float) -> str:
+    """``9 minutes ago``, ``1 hour ago``, ``2 days ago`` (``just now`` below a minute)."""
+    whole = max(int(seconds), 0)
+    for unit, length in (('day', 86400), ('hour', 3600), ('minute', 60)):
+        if whole >= length:
+            n = whole // length
+            return f'{n} {unit} ago' if n == 1 else f'{n} {unit}s ago'
+    return 'just now'
+
+
+def state_sentence(
+    state: str,
+    *,
+    last_success_ago: str | None,
+    verified_ago: str | None,
+    error_code: str | None,
+    verify_every_days: int,
+) -> str:
+    """The served sentence of a target state."""
+    when = last_success_ago or ''
+    if state == 'never_run':
+        return NEVER_RAN
+    if state == 'ok':
+        if verified_ago:
+            return BACKED_UP_CHECKED.format(when=when, checked=verified_ago)
+        return BACKED_UP.format(when=when)
+    if state in ('target_missing', 'target_full', 'wrong_password'):
+        return ERROR_WORDS[state]
+    if state == 'failing':
+        reason = ERROR_WORDS.get(error_code or '', INTERRUPTED)
+        return FAILING.format(reason=reason)
+    if state == 'overdue':
+        return OVERDUE.format(when=when)
+    return NOT_VERIFIED.format(when=when, days=verify_every_days)
+
+
+def run_message(
+    kind: str, status: str, error_code: str | None, *, photos: int | None = None
+) -> str:
+    """The served sentence of a run: its result, or why it failed."""
+    if kind == 'backup':
+        if status == 'succeeded':
+            return (
+                SUCCEEDED_BARE if photos is None else SUCCEEDED.format(photos=photos_words(photos))
+            )
+        if status == 'partial':
+            return PARTIAL
+        if status == 'running':
+            return 'Backing up now.'
+        return ERROR_WORDS.get(error_code or '', INTERRUPTED)
+    label = RUN_KIND_LABELS.get(kind, kind)
+    if status == 'failed' and error_code is not None and error_code in ERROR_WORDS:
+        return ERROR_WORDS[error_code]
+    return f'{label} {STATUS_WORDS.get(status, status)}.'
+
+
+def kept_sentences(size_bytes: int) -> tuple[str, str, str]:
+    """The sentence of the library kept before a restore, and the confirm sentences of undo and free."""
+    size = size_words(size_bytes)
+    return (
+        f'Your library from before the restore is kept, using {size}.',
+        'This puts your library back as it was before the restore.',
+        f'This frees {size} for good; you cannot undo the restore afterwards.',
+    )

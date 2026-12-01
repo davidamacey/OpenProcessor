@@ -250,9 +250,7 @@ _.TARGET_NAME_PATTERN  # src/domain/backup_policy.py: the backup_targets name ch
 _.DEFAULT_INCLUDE_SOURCES  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
 _.DEFAULT_CHECK_NEXT_GROUP  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
 _.DEFAULT_CHECK_GROUPS  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
-_.BackupOverview  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
 _.BackupRuns  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
-_.BackupTargetPatch  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RestorePoints  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
 _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane

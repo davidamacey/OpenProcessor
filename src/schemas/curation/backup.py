@@ -59,6 +59,8 @@ BackupErrorCode = Literal[
     'kept_database_exists',
     'jobs_still_running',
 ]
+BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
+"""How a screen colours a state: served, so the frontend never names a state to pick a colour."""
 MaintenanceLevel = Literal['off', 'read_only', 'offline']
 BucketVersioning = Literal['enabled', 'suspended', 'off', 'unknown']
 
@@ -242,6 +244,7 @@ class BackupRun(LibraryResponse):
         target_id=TARGET_ID,
         kind='backup',
         status='succeeded',
+        tone='ok',
         started_at='2026-11-30T03:00:00Z',
         finished_at='2026-11-30T03:09:00Z',
         bytes_added=184_000_000,
@@ -257,6 +260,7 @@ class BackupRun(LibraryResponse):
     target_id: str = ''
     kind: BackupRunKind = 'backup'
     status: BackupRunStatus = 'running'
+    tone: BackupTone = Field(default='neutral', description='Served colour of `status`.')
     started_at: str | None = None
     finished_at: str | None = None
     bytes_added: int | None = Field(default=None, ge=0)
@@ -378,6 +382,7 @@ class BackupTarget(LibraryResponse):
         repository='/backup/local/repository',
         enabled=True,
         state='ok',
+        tone='ok',
         state_message='Backed up 9 minutes ago and checked 2 days ago.',
         schedule=sample(BackupSchedule),
         retention=sample(RetentionPolicy),
@@ -399,6 +404,7 @@ class BackupTarget(LibraryResponse):
     repository: str = Field(default='', description='The repository string, without credentials.')
     enabled: bool = policy.DEFAULT_ENABLED
     state: BackupTargetState = 'never_run'
+    tone: BackupTone = Field(default='neutral', description='Served colour of `state`.')
     state_message: str = Field(default='', description='Served sentence for `state`.')
     schedule: BackupSchedule = Field(default_factory=BackupSchedule)
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)
