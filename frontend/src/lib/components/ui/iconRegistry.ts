@@ -111,6 +111,10 @@ import Keyboard from '@lucide/svelte/icons/keyboard';
 import Import from '@lucide/svelte/icons/import';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import Workflow from '@lucide/svelte/icons/workflow';
+import BookOpen from '@lucide/svelte/icons/book-open';
+import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
+import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+import Printer from '@lucide/svelte/icons/printer';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -235,6 +239,11 @@ export const ICONS = {
   jobs: ListChecks,
   statistics: ChartColumn,
   outbound: Globe,
+  // Prints and books: the area itself and the kinds of document it makes.
+  prints: Printer,
+  book: BookOpen,
+  collage: LayoutDashboard,
+  'contact-sheet': Grid3x3,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
