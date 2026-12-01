@@ -193,6 +193,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'deployment',
         'none: only when you start the download',
         'Settings, Places: do not start the download; the places stay as they are.',
+        ('src.utils.http_download',),
     ),
     OutboundSpec(
         'model_downloads',
