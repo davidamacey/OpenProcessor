@@ -12,6 +12,8 @@ A6 and the libraries a key may be limited to (lane L-KEY): the person's key page
 libraries, read from ``src/db/repos/api_keys.py``.
 A8 (lane L-PK): the passkey statements of ``src/db/repos/accounts.py`` and the single-use spend of a passkey
 ceremony in ``auth_flows`` (A9, by its public id).
+A9, A11 (lane L-OIDC): a provider flow by the hash of its state and the browser's, claimed in one update; a
+person by (issuer, subject) through ``uq_users_oidc``.
 
 A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
@@ -521,4 +523,43 @@ def test_a8_the_last_way_in_check_locks_the_person_and_counts_their_other_passke
         {**params, 'id': uuid.uuid4()},
     )
     assert 'ix_passkeys_user' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+@seeded('users')
+def _oidc_users(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Provider accounts for a share of the people: the unique (issuer, subject) index has real rows."""
+    if base:
+        return
+    conn.execute(
+        'UPDATE users SET oidc_issuer = %s, oidc_subject = %s || user_key '
+        "WHERE email LIKE 'seed%%' AND user_key %% 2 = 0",
+        ('https://idp.example.test', 'sub-'),
+    )
+
+
+def test_a11_a_person_by_issuer_and_subject_reads_the_unique_index(planner) -> None:
+    conn, _ = planner
+    (subject,) = conn.execute(
+        "SELECT oidc_subject FROM users WHERE oidc_issuer = 'https://idp.example.test' LIMIT 1"
+    ).fetchone()
+    found = _plan(
+        conn,
+        'SELECT user_key, state, role FROM users WHERE oidc_issuer = %(i)s AND oidc_subject = %(s)s',
+        {'i': 'https://idp.example.test', 's': subject},
+    )
+    assert 'uq_users_oidc' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a9_a_provider_flow_is_claimed_through_the_state_hash_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'UPDATE auth_flows SET used_at = now() WHERE token_sha256 = %(h)s AND browser_sha256 = %(b)s '
+        "AND kind IN ('oidc_sign_in', 'oidc_reauth') AND used_at IS NULL AND expires_at > now() "
+        'RETURNING id, kind, nonce, code_verifier, return_to, user_key, session_key, created_at',
+        {'h': _digest(conn, '1-f'), 'b': _digest(conn, 'browser')},
+    )
+    assert 'uq_auth_flows_token_sha256' in found, found
     assert 'Seq Scan' not in found, found

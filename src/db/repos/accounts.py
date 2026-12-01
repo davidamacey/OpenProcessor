@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, text, tuple_, update
+from sqlalchemy import and_, delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession, UserSourceRoot
 from src.domain.account_records import (
@@ -73,6 +73,11 @@ async def user_by_email(session: AsyncSession, email: str) -> UserRecord | None:
 
 async def user_by_key(session: AsyncSession, user_key: int) -> UserRecord | None:
     return await _user(session, User.user_key == user_key)
+
+
+async def user_by_oidc(session: AsyncSession, issuer: str, subject: str) -> UserRecord | None:
+    """A person by their provider account (A11, ``uq_users_oidc`` on issuer and subject)."""
+    return await _user(session, and_(User.oidc_issuer == issuer, User.oidc_subject == subject))
 
 
 async def owner_state(session: AsyncSession) -> str | None:
@@ -173,6 +178,18 @@ async def session_by_token(session: AsyncSession, token_sha256: bytes) -> Sessio
             select(*_SESSION_COLUMNS)
             .join(User, User.user_key == UserSession.user_key)
             .where(UserSession.token_sha256 == token_sha256)
+        )
+    ).one_or_none()
+    return None if row is None else SessionRecord(**row._mapping)
+
+
+async def session_by_key(session: AsyncSession, session_key: int) -> SessionRecord | None:
+    """A session and its person by its key (a provider flow keeps the key of the session it confirms)."""
+    row = (
+        await session.execute(
+            select(*_SESSION_COLUMNS)
+            .join(User, User.user_key == UserSession.user_key)
+            .where(UserSession.session_key == session_key)
         )
     ).one_or_none()
     return None if row is None else SessionRecord(**row._mapping)

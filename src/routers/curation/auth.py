@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Request, Response
+from fastapi.responses import RedirectResponse
 
 from src.config.accounts import BIND_ADDRESS_VAR, account_settings, is_loopback_address
 from src.config.env import env_str
@@ -36,6 +37,7 @@ from src.domain.access import (
 from src.domain.account_words import (
     ACCOUNT_REFUSALS,
     AUTH_METHOD_LABELS,
+    LOGIN_ERROR_CODES,
     ROLE_LABELS,
     SESSION_KIND_LABELS,
     SIGN_IN_METHOD_LABELS,
@@ -54,7 +56,14 @@ from src.schemas.curation.accounts import (
     SetupPasswordRequest,
     UserSelf,
 )
-from src.services.accounts import AccountRefusalError, credentials, passkeys, setup_links, sign_in
+from src.services.accounts import (
+    AccountRefusalError,
+    credentials,
+    oidc,
+    passkeys,
+    setup_links,
+    sign_in,
+)
 from src.services.accounts.sessions import IssuedSession, utc_now
 
 
@@ -214,7 +223,9 @@ async def logout(request: Request, response: Response) -> LogoutAnswer:
     record: SessionRecord = request.state.session_record
     await sign_in.sign_out(record, request_context(request))
     clear_session_cookie(response)
-    return LogoutAnswer(end_session_url=None)
+    return LogoutAnswer(
+        end_session_url=await oidc.end_session_url(record, _request_origin(request))
+    )
 
 
 def _info_from_key(user: UserRecord, passkeys: int, scopes: frozenset[str]) -> SessionInfo:
@@ -376,3 +387,112 @@ async def reauth_passkey_verify(body: PasskeyVerifyRequest, request: Request) ->
     answer = Response(status_code=204)
     set_session_cookie(answer, issued.token, issued.expires_at, utc_now())
     return answer
+
+
+# --- single sign-on (OpenID Connect) ---------------------------------------------------------------
+# A provider round trip is a browser navigation, so a refusal the sign-in page words goes back to it as
+# ``/login?error=<code>`` (303); any other refusal answers as every account route does.
+
+
+def _request_origin(request: Request) -> str | None:
+    host = request.headers.get('host')
+    return None if not host else f'{request_scheme(request)}://{host}'.lower()
+
+
+def _clear_flow_cookie(response: Response) -> None:
+    response.delete_cookie(oidc.FLOW_COOKIE, path='/', secure=True, httponly=True, samesite='lax')
+
+
+def _login_error(exc: AccountRefusalError) -> Response:
+    if exc.code not in LOGIN_ERROR_CODES:
+        raise exc
+    response = RedirectResponse(f'{oidc.LOGIN_PATH}?error={exc.code}', status_code=303)
+    _clear_flow_cookie(response)
+    return response
+
+
+def _to_provider(started: oidc.Started) -> Response:
+    response = RedirectResponse(started.url, status_code=303)
+    response.set_cookie(
+        oidc.FLOW_COOKIE,
+        started.browser_secret,
+        max_age=oidc.FLOW_COOKIE_MAX_AGE,
+        path='/',
+        secure=True,
+        httponly=True,
+        samesite='lax',
+    )
+    return response
+
+
+@global_router.get(
+    '/auth/oidc/start', status_code=303, response_class=Response, tags=['auth'], response_model=None
+)
+async def oidc_start(request: Request, return_to: str | None = None) -> Response:
+    """Begin single sign-on: 303 to the provider, with the cookie that binds this browser to the flow."""
+    try:
+        return _to_provider(
+            await oidc.start(
+                request_context(request),
+                return_to=return_to,
+                request_origin=_request_origin(request),
+            )
+        )
+    except AccountRefusalError as exc:
+        return _login_error(exc)
+
+
+@global_router.get(
+    '/auth/oidc/callback',
+    status_code=303,
+    response_class=Response,
+    tags=['auth'],
+    response_model=None,
+)
+async def oidc_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> Response:
+    """The provider sends the browser back: signed in and 303 to where the person was going, or 303 to
+    the sign-in page with the reason's code."""
+    try:
+        done = await oidc.callback(
+            request_context(request),
+            code=code,
+            state=state,
+            provider_error=error,
+            browser_secret=request.cookies.get(oidc.FLOW_COOKIE),
+            request_origin=_request_origin(request),
+        )
+    except AccountRefusalError as exc:
+        return _login_error(exc)
+    response = RedirectResponse(done.return_to, status_code=303)
+    set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
+    _clear_flow_cookie(response)
+    return response
+
+
+@global_router.get(
+    '/auth/oidc/reauth',
+    status_code=303,
+    response_class=Response,
+    tags=['auth'],
+    response_model=None,
+)
+async def oidc_reauth(request: Request, return_to: str | None = None) -> Response:
+    """Confirm a signed-in person at the provider: 303 to it asking to sign them in again; the callback
+    gives a new session with a fresh step-up window."""
+    record: SessionRecord = request.state.session_record
+    try:
+        return _to_provider(
+            await oidc.start_reauth(
+                record,
+                request_context(request),
+                return_to=return_to,
+                request_origin=_request_origin(request),
+            )
+        )
+    except AccountRefusalError as exc:
+        return _login_error(exc)

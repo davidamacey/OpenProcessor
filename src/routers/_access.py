@@ -150,6 +150,7 @@ _ADMIN_USERS = {
 
 _SESSION = {
     **_routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth'),
+    **_routes('session', 'GET', '/curation/auth/oidc/reauth'),
     **_routes(
         'session',
         'GET',

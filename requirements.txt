@@ -135,6 +135,16 @@ ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Lin
 ua-parser-builtins==202610  # the precompiled rules ua-parser needs
 webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration and authentication ceremonies)
 
+# Single sign-on (chapter 13, OpenID Connect): Authlib 1.9.10's httpx client makes the authorization URL (PKCE S256)
+# and the token call; joserfc 1.8.0 checks the ID token. Authlib's client imports httpx2 (not httpx), which needs
+# httpcore2, truststore and idna (RN13, docs/research/accounts_libraries.md section 4).
+authlib==1.9.10  # src/services/accounts/oidc_provider.py
+joserfc==1.8.0  # src/services/accounts/oidc_provider.py
+httpx2==2.13.1  # the client Authlib 1.9.10 builds on
+httpcore2==2.13.1  # httpx2's transport
+truststore==0.10.4  # httpx2 reads the system certificate store through it
+idna==3.20  # httpx2
+
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
 # Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.

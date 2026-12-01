@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from src.config import get_curation_config
+from src.config.accounts import account_settings
 from src.config.env import env_optional_str, env_str
 from src.config.storage import store_is_bucket
 from src.db.repos import library_calendar as calendar_repo
@@ -79,6 +80,8 @@ class Facts:
     """``None``: the store is a folder on this host."""
     music: Place
     models_offline: bool
+    sso: Place | None = None
+    """The single sign-on provider; ``None``: single sign-on is off."""
 
 
 def _vlm_images(f: Facts) -> tuple[State, str]:
@@ -111,6 +114,12 @@ def _calendar(provider: str, where: str) -> Rule:
     return rule
 
 
+def _sso(f: Facts) -> tuple[State, str]:
+    if f.sso is None:
+        return 'not_configured', ELSEWHERE
+    return ('on' if f.sso.external else 'off'), f.sso.where
+
+
 def _object_store(f: Facts) -> tuple[State, str]:
     if f.bucket is None:
         return 'off', ELSEWHERE
@@ -127,6 +136,7 @@ RULES: dict[str, Rule] = {
     'calendar_ics_url': _calendar('ics_url', ELSEWHERE),
     'map_tiles': lambda f: ('on' if f.tiles.external else 'off', f.tiles.where),
     'object_store': _object_store,
+    'sso_provider': _sso,
     'starter_music': lambda f: ('on', f.music.where),
     'points_download': lambda _f: ('off', POINTS_HOST),
     'model_downloads': lambda f: ('off' if f.models_offline else 'on', HF_HOST),
@@ -183,6 +193,15 @@ def _bucket_url() -> str | None:
     return env_optional_str(STORAGE_ENDPOINT_VAR) or 'https://s3.amazonaws.com'
 
 
+async def _sso_place() -> Place | None:
+    settings = account_settings()
+    return (
+        await _place(settings.oidc_issuer)
+        if settings.oidc_enabled and settings.oidc_issuer
+        else None
+    )
+
+
 async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
     found, active = await _active_vlm()
     async with project_tx(session, project):
@@ -205,6 +224,7 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
         bucket=None if bucket_url is None else await _place(bucket_url),
         music=await _place(music_url),
         models_offline=env_str('HF_HUB_OFFLINE', '0').strip().lower() in _TRUE,
+        sso=await _sso_place(),
     )
 
 

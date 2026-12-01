@@ -78,6 +78,7 @@ CLIENT_CALLS: Final[frozenset[str]] = frozenset(
         'google.auth.transport.requests.AuthorizedSession',
         'google.auth.transport.requests.Request',
         'google.oauth2.id_token.verify_oauth2_token',
+        'authlib.integrations.httpx_client.AsyncOAuth2Client',
     }
 )
 """The calls that open a connection: what the registry test looks for in every module."""
@@ -158,6 +159,16 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'A calendar added by web address',
         'Settings, Calendar: remove the calendar.',
         ('src.services.library.calendar.ics_fetch',),
+    ),
+    OutboundSpec(
+        'sso_provider',
+        'Single sign-on provider',
+        'The sign-in of a person who presses the single sign-on button, from this server to {where}: a request '
+        'for its public settings and keys, and the code the person was given. No photo and no library data.',
+        'deployment',
+        'OP_OIDC_ISSUER',
+        'Server settings file: leave OP_OIDC_ISSUER empty to turn single sign-on off.',
+        ('src.services.accounts.oidc_provider',),
     ),
     OutboundSpec(
         'map_tiles',

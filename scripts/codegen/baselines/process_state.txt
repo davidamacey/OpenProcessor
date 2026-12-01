@@ -7,6 +7,7 @@ src/routers/curation/ingest_bulk_preview.py (create_task)	1	a disconnect watcher
 src/routers/curation/pipeline_events.py (create_task)	1	per-process stats cache with an expiry and an in-flight dedup; a stale answer is bounded by the TTL, a task per miss only coalesces local callers
 src/routers/curation/pipeline_events.py (module container)	3	per-process stats cache with an expiry and an in-flight dedup; a stale answer is bounded by the TTL, a task per miss only coalesces local callers
 src/routers/curation/regions_fp.py (module container)	1	per-process cache with a 60 s TTL; a read-only suspected-false-positive summary
+src/services/accounts/oidc_provider.py (module container)	1	per-process cache of the provider's discovery document and key set (an hour each); a stale copy is bounded by that TTL, and the timestamp of the last key-set fetch is a local throttle of one refetch a minute
 src/services/classes/registry.py (module container)	2	per-process registry cache validated against the stored revision before use
 src/services/clustering/assign.py (module container)	1	per-process bounded LRU of prototype sets keyed by id; prototypes are immutable per revision
 src/services/config_store/bound_project.py (module container)	1	per-process memo of slug to project id; ids never change once created
