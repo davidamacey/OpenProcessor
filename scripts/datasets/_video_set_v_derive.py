@@ -148,7 +148,10 @@ COUNTS: Final = {
 }  # fmt: skip
 
 
-CAPTION_WINDOW_S: Final = 60.0
+CAPTION_WINDOW_S: Final = 30.0
+CAPTION_MIN_CUES: Final = 2
+"""30 s clips holding two or more cues: the real subtitles of the two films (Tears of Steel 76 cues, Sintel's French
+26) give 31 + 11 such windows, 42 for the 40 clips; 60 s with three cues gave 20 + 7 (counted 1 Dec 2026)."""
 
 
 UHD_CLIP_S: Final = 10.0
@@ -259,8 +262,10 @@ class DerivePlanner:
         """Window starts per film: the sparse film gives what it has up to half of the clips, the rest is filled
         from the other; refuses, with the counts, when the two films together cannot give them all."""
         total = 2 * COUNTS['mov_text']
-        sintel = pick_windows(self.films['sintel'], total // 2, CAPTION_WINDOW_S)
-        tos = pick_windows(self.films['tos'], total - len(sintel), CAPTION_WINDOW_S)
+        sintel = pick_windows(self.films['sintel'], total // 2, CAPTION_WINDOW_S, CAPTION_MIN_CUES)
+        tos = pick_windows(
+            self.films['tos'], total - len(sintel), CAPTION_WINDOW_S, CAPTION_MIN_CUES
+        )
         if len(sintel) + len(tos) < total:
             raise FetchError(
                 f'only {len(tos)} tos + {len(sintel)} sintel caption windows, {total} needed'
