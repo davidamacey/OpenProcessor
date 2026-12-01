@@ -29,6 +29,7 @@ LIBRARY_OPERATION_KINDS = (
     'annotate',
     'trash',
     'restore',
+    'locked_move',
     'album_edit',
     'album_add',
     'album_remove',
@@ -55,6 +56,14 @@ LIBRARY_OPERATION_KINDS = (
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+LOCKED_MOVE = 'locked_move'
+"""A move of photos into or out of the locked folder. It is recorded so the toast right after it can undo it,
+and it is never listed: the Activity screen must not say, to anyone looking at it, that the folder holds
+photos (chapter 13, INTERFACE section 10)."""
+
+LISTED_OPERATION_KINDS = tuple(k for k in LIBRARY_OPERATION_KINDS if k != LOCKED_MOVE)
+"""The kinds the Activity list and its count serve."""
 
 LIBRARY_IMPORT = 'library_import'
 """One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in

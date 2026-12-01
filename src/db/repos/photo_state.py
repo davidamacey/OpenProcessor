@@ -54,7 +54,7 @@ SELECT :p, u.kind, u.bucket, u.vis, u.n FROM unnest(:kind, :bucket, :vis, :n) AS
     bindparam('vis', type_=ARRAY(SmallInteger())),
     bindparam('n', type_=ARRAY(BigInteger())),
 )
-_KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived')
+_KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived', 'locked')
 _RETURNING = {
     'k': 'new.photo_key',
     'inserted': 'old.photo_key IS NULL',

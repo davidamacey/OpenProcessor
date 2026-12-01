@@ -59,6 +59,7 @@ class PhotoStateRow:
     favourite: bool = False
     pick: str = 'none'
     hidden: bool = False
+    """The person hid the photo, or locked it (a locked photo is hidden too)."""
     archived: bool = False
     trashed_at: dt.datetime | None = None
     title: str | None = None
@@ -68,6 +69,10 @@ class PhotoStateRow:
     revision: int = 0
     utility_by_metadata: bool = False
     """The file says it is a screen capture or a scan (kept out of every created output)."""
+    locked: bool = False
+    """The newest live ``locked_set`` claim says the photo is in the person's locked folder."""
+    locked_at: dt.datetime | None = None
+    """The time of that claim."""
 
 
 @dataclass(frozen=True)
