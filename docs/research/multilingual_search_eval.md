@@ -1,5 +1,9 @@
 # Multilingual search evaluation (chapter 10, run RQ4)
 
+Decision: arm A (translate the query to English, then today's text tower) is adopted on both encoders; every one of the
+five languages reaches at least 1.017 of English recall at 10 and English is unchanged, so lane L-ML runs on arm A.
+Arm B (the distilled query tower) misses the bar on both encoders and is not built; arm C is reference only.
+
 Registered 2026-11-29, before anything was scored. Base: `int/ch10`. Written in a code-only pass: no GPU, no
 container, no model server and no large weight download were used; every result is pending the coordinator's GPU
 run (section "Results").
