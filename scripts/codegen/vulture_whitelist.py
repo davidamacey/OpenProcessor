@@ -238,3 +238,18 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.SyncStreamRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncAckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncResetRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.PhoneConfig  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneConnect  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceReport  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneDevices  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceConnectRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceConnectAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceTokenRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.not_seen_words  # src/domain/phone_words.py: the served words of a phone not seen for days: first caller lane L-DV (chapter 16); entry removed by that lane
