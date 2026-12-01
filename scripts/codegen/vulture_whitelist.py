@@ -238,3 +238,24 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.format_duration  # src/domain/video_words.py: a length as clock words: first caller lane L-VI1a (chapter 14); entry removed by that lane
+_.ANALYSIS_STATE_WORDS  # src/domain/video_words.py: the sentence of each analysis state: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.REFUSAL_WORDS  # src/domain/video_words.py: the sentence of each analysis refusal: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.MOMENT_WHY_WORDS  # src/domain/video_words.py: the sentence of each moment reason: first caller lane L-VSR (chapter 14); entry removed by that lane
+_.CAPTION_SOURCE_WORDS  # src/domain/video_words.py: the words of each caption source: first caller lane L-VCAP (chapter 14); entry removed by that lane
+_.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.CLIP_STATE_WORDS  # src/domain/video_words.py: the sentence of each clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind: first caller lane L-VI1a (chapter 14); entry removed by that lane
+_.STORAGE_KIND_WORDS  # src/domain/video_words.py: the label of each storage bar kind: first caller lane L-ST (chapter 14); entry removed by that lane
+_.STORAGE_ROOT_WORDS  # src/domain/video_words.py: the words of each storage root kind: first caller lane L-ST (chapter 14); entry removed by that lane
+_.VideoAnalysis  # src/schemas/curation/library_video_analysis.py: wire model of the analysis field of a video: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.CaptionTrack  # src/schemas/curation/library_video_analysis.py: wire model of a caption track: first caller lane L-VCAP (chapter 14); entry removed by that lane
+_.VideoTrim  # src/schemas/curation/library_video_analysis.py: wire model of a video trim: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoHighlight  # src/schemas/curation/library_video_analysis.py: wire model of a video highlight: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoMoments  # src/schemas/curation/library_video_analysis.py: wire model of the moments route: first caller lane L-VSR (chapter 14); entry removed by that lane
+_.VideoPeople  # src/schemas/curation/library_video_analysis.py: wire model of the people route: first caller lane L-VFT (chapter 14); entry removed by that lane
+_.VideoTrimEdit  # src/schemas/curation/library_video_analysis.py: wire model of the trim request: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoClipRequest  # src/schemas/curation/library_video_analysis.py: wire model of the clip request: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoClipState  # src/schemas/curation/library_video_analysis.py: wire model of the clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.MAX_CAPTION_TRACKS  # src/schemas/curation/library_video_analysis.py: the bound of a video caption list: first caller lane L-VCAP (chapter 14); entry removed by that lane
+_.StorageUse  # src/schemas/curation/library_storage.py: wire model of the storage route: first caller lane L-ST (chapter 14); entry removed by that lane

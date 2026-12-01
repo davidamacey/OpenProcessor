@@ -80,6 +80,8 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_metadata',
     'src.schemas.curation.library_people',
     'src.schemas.curation.library_video',
+    'src.schemas.curation.library_video_analysis',
+    'src.schemas.curation.library_storage',
     'src.schemas.curation.library_create',
     'src.schemas.curation.library_calendar',
     'src.schemas.curation.library_identity_text',

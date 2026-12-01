@@ -348,6 +348,16 @@ export interface CandidateEvidence {
   face_url: string | null;
 }
 
+export interface CaptionTrack {
+  caption_id: string;
+  source: string;
+  language: string | null;
+  label: string;
+  source_words: string;
+  cue_count: number;
+  url: string;
+}
+
 export interface CaptureLocationWire {
   latitude: number;
   longitude: number;
@@ -2730,6 +2740,26 @@ export interface StatisticsDay {
   photos: number;
 }
 
+export interface StorageBar {
+  kind: string;
+  label: string;
+  size_bytes: number;
+  size_words: string;
+  share: number;
+}
+
+export interface StorageRoot {
+  root_id: string;
+  label: string;
+  kind: string;
+  kind_words: string;
+  bars: StorageBar[];
+  used_bytes: number;
+  used_words: string;
+  free_bytes: number | null;
+  free_words: string;
+}
+
 export interface StorageTree {
   enabled: boolean;
   template: string;
@@ -2738,6 +2768,12 @@ export interface StorageTree {
   last_built_at: string | null;
   refusal: string | null;
   sentence: string;
+}
+
+export interface StorageUse {
+  roots: StorageRoot[];
+  snapshot_at: string | null;
+  note: string;
 }
 
 export interface SuggestItem {
@@ -3153,6 +3189,28 @@ export interface VideoAlong {
   offset_s: number;
 }
 
+export interface VideoAnalysis {
+  state: string;
+  words: string;
+  progress: number | null;
+  windows_done: number;
+  windows_total: number | null;
+  refusal: string | null;
+  analysed_at: string | null;
+}
+
+export interface VideoClipRequest {
+  source: string;
+}
+
+export interface VideoClipState {
+  state: string;
+  source: string | null;
+  file_url: string | null;
+  duration_s: number | null;
+  words: string;
+}
+
 export interface VideoDetail {
   video_id: string;
   file_name: string;
@@ -3169,6 +3227,49 @@ export interface VideoDetail {
   probe_types: ProbeType[];
   has_track: boolean;
   track_id: string | null;
+}
+
+export interface VideoHighlight {
+  start_s: number;
+  end_s: number;
+  score: number;
+  reasons: string[];
+  words: string;
+}
+
+export interface VideoMoment {
+  t_s: number;
+  time_words: string;
+  start_s: number;
+  end_s: number;
+  why: string;
+  why_words: string;
+}
+
+export interface VideoMoments {
+  image_id: string;
+  q: string;
+  moments: VideoMoment[];
+  note: string;
+}
+
+export interface VideoPeople {
+  image_id: string;
+  people: VideoPerson[];
+  note: string;
+}
+
+export interface VideoPerson {
+  person_id: string;
+  name: string | null;
+  cover_url: string | null;
+  spans: VideoPersonSpan[];
+}
+
+export interface VideoPersonSpan {
+  start_s: number;
+  end_s: number;
+  words: string;
 }
 
 export interface VideoRow {
@@ -3212,6 +3313,19 @@ export interface VideoTrackPoint {
 
 export interface VideoTrackSegment {
   points: VideoTrackPoint[];
+}
+
+export interface VideoTrim {
+  start_s: number;
+  end_s: number;
+  revision: number;
+  words: string;
+}
+
+export interface VideoTrimEdit {
+  start_s: number;
+  end_s: number;
+  expected_revision: number;
 }
 
 export interface Videos {

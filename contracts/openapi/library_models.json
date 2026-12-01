@@ -2823,6 +2823,79 @@
         "title": "CandidateEvidence",
         "type": "object"
       },
+      "CaptionTrack": {
+        "additionalProperties": false,
+        "description": "One caption track of a video, offered to the player as a WebVTT text track.",
+        "examples": [
+          {
+            "caption_id": "4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92",
+            "cue_count": 212,
+            "label": "English",
+            "language": "en",
+            "source": "sidecar",
+            "source_words": "Subtitle file beside the video",
+            "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
+          }
+        ],
+        "properties": {
+          "caption_id": {
+            "title": "Caption Id",
+            "type": "string"
+          },
+          "cue_count": {
+            "minimum": 0,
+            "title": "Cue Count",
+            "type": "integer"
+          },
+          "label": {
+            "description": "The track name the captions menu shows.",
+            "title": "Label",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A BCP 47 tag; null when the file names none.",
+            "title": "Language"
+          },
+          "source": {
+            "enum": [
+              "embedded",
+              "sidecar",
+              "speech"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_words": {
+            "description": "The served words for `source`.",
+            "title": "Source Words",
+            "type": "string"
+          },
+          "url": {
+            "description": "The WebVTT route (`text/vtt`); pass through `resolveApiUrl`.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "caption_id",
+          "source",
+          "language",
+          "label",
+          "source_words",
+          "cue_count",
+          "url"
+        ],
+        "title": "CaptionTrack",
+        "type": "object"
+      },
       "CaptureLocationWire": {
         "additionalProperties": false,
         "description": "A valid fix, signed decimal degrees (WGS 84).",
@@ -24961,6 +25034,164 @@
         "title": "StatisticsDay",
         "type": "object"
       },
+      "StorageBar": {
+        "additionalProperties": false,
+        "description": "The bytes one kind of file takes on one root.",
+        "examples": [
+          {
+            "kind": "videos",
+            "label": "Videos",
+            "share": 0.31,
+            "size_bytes": 48200000000,
+            "size_words": "48.2 GB"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "photos",
+              "videos",
+              "live_clips",
+              "thumbnails",
+              "storyboards",
+              "prepared_videos",
+              "renders",
+              "exports"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served name of the kind.",
+            "title": "Label",
+            "type": "string"
+          },
+          "share": {
+            "description": "Of the root's used bytes.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Share",
+            "type": "number"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "size_words": {
+            "description": "`size_bytes` as served words, e.g. `48.2 GB`.",
+            "title": "Size Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "size_bytes",
+          "size_words",
+          "share"
+        ],
+        "title": "StorageBar",
+        "type": "object"
+      },
+      "StorageRoot": {
+        "additionalProperties": false,
+        "description": "One place files live (a folder of this server or a bucket) and what is on it.",
+        "examples": [
+          {
+            "bars": [
+              {
+                "kind": "videos",
+                "label": "Videos",
+                "share": 0.31,
+                "size_bytes": 48200000000,
+                "size_words": "48.2 GB"
+              }
+            ],
+            "free_bytes": 840000000000,
+            "free_words": "840 GB free",
+            "kind": "local",
+            "kind_words": "A folder on this server",
+            "label": "/mnt/photos",
+            "root_id": "store",
+            "used_bytes": 155000000000,
+            "used_words": "155 GB"
+          }
+        ],
+        "properties": {
+          "bars": {
+            "description": "Largest first.",
+            "items": {
+              "$ref": "#/components/schemas/StorageBar"
+            },
+            "maxItems": 16,
+            "title": "Bars",
+            "type": "array"
+          },
+          "free_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a bucket, and for a session that may not see host space.",
+            "title": "Free Bytes"
+          },
+          "free_words": {
+            "description": "The served sentence: the free space or why it is not shown.",
+            "title": "Free Words",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "bucket"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_words": {
+            "description": "The served words for `kind`.",
+            "title": "Kind Words",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "root_id": {
+            "description": "A stable name of the root within this library.",
+            "title": "Root Id",
+            "type": "string"
+          },
+          "used_bytes": {
+            "minimum": 0,
+            "title": "Used Bytes",
+            "type": "integer"
+          },
+          "used_words": {
+            "title": "Used Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "label",
+          "kind",
+          "kind_words",
+          "bars",
+          "used_bytes",
+          "used_words",
+          "free_bytes",
+          "free_words"
+        ],
+        "title": "StorageRoot",
+        "type": "object"
+      },
       "StorageTree": {
         "additionalProperties": false,
         "description": "``GET {L}/storage_tree``: the readable tree of hard links to uploaded originals.",
@@ -25035,6 +25266,71 @@
           "sentence"
         ],
         "title": "StorageTree",
+        "type": "object"
+      },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "``GET {L}/storage``.",
+        "examples": [
+          {
+            "note": "",
+            "roots": [
+              {
+                "bars": [
+                  {
+                    "kind": "videos",
+                    "label": "Videos",
+                    "share": 0.31,
+                    "size_bytes": 48200000000,
+                    "size_words": "48.2 GB"
+                  }
+                ],
+                "free_bytes": 840000000000,
+                "free_words": "840 GB free",
+                "kind": "local",
+                "kind_words": "A folder on this server",
+                "label": "/mnt/photos",
+                "root_id": "store",
+                "used_bytes": 155000000000,
+                "used_words": "155 GB"
+              }
+            ],
+            "snapshot_at": "2026-12-01T03:10:00Z"
+          }
+        ],
+        "properties": {
+          "note": {
+            "description": "The served sentence when there is no snapshot yet; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/StorageRoot"
+            },
+            "maxItems": 20,
+            "title": "Roots",
+            "type": "array"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC time the snapshot was taken; null before one.",
+            "title": "Snapshot At"
+          }
+        },
+        "required": [
+          "roots",
+          "snapshot_at",
+          "note"
+        ],
+        "title": "StorageUse",
         "type": "object"
       },
       "SuggestItem": {
@@ -28964,6 +29260,215 @@
         "title": "VideoAlong",
         "type": "object"
       },
+      "VideoAnalysis": {
+        "additionalProperties": false,
+        "description": "Where the analysis of one video stands, in words.",
+        "examples": [
+          {
+            "analysed_at": null,
+            "progress": 0.4,
+            "refusal": null,
+            "state": "analysing",
+            "windows_done": 2,
+            "windows_total": 5,
+            "words": "Analysing this video."
+          }
+        ],
+        "properties": {
+          "analysed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC time the last window was stored; else null.",
+            "title": "Analysed At"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of the windows done; null before the first window is known.",
+            "title": "Progress"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video_unreadable",
+                  "video_codec",
+                  "video_too_long",
+                  "video_too_large",
+                  "video_corrupt"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the video was refused; null otherwise.",
+            "title": "Refusal"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "waiting",
+              "analysing",
+              "done",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "windows_done": {
+            "minimum": 0,
+            "title": "Windows Done",
+            "type": "integer"
+          },
+          "windows_total": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the length is known.",
+            "title": "Windows Total"
+          },
+          "words": {
+            "description": "The served sentence for `state`, or for `refusal` when refused.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "words",
+          "progress",
+          "windows_done",
+          "windows_total",
+          "refusal",
+          "analysed_at"
+        ],
+        "title": "VideoAnalysis",
+        "type": "object"
+      },
+      "VideoClipRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/{image_id}/clip``: save a copy of the trim or of the highlight.",
+        "examples": [
+          {
+            "source": "highlight"
+          }
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "trim",
+              "highlight"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "VideoClipRequest",
+        "type": "object"
+      },
+      "VideoClipState": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/clip``: the saved copy, or its job.",
+        "examples": [
+          {
+            "duration_s": 8.0,
+            "file_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/clip/file",
+            "source": "highlight",
+            "state": "done",
+            "words": "The copy is saved."
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved copy; null until `state` is `done`.",
+            "title": "File Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "trim",
+                  "highlight"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no copy was asked for.",
+            "title": "Source"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "waiting",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "source",
+          "file_url",
+          "duration_s",
+          "words"
+        ],
+        "title": "VideoClipState",
+        "type": "object"
+      },
       "VideoDetail": {
         "additionalProperties": false,
         "examples": [
@@ -29162,6 +29667,320 @@
           "track_id"
         ],
         "title": "VideoDetail",
+        "type": "object"
+      },
+      "VideoHighlight": {
+        "additionalProperties": false,
+        "description": "The best span of a video (3 to 15 seconds), chosen from its pictures and sound.",
+        "examples": [
+          {
+            "end_s": 79.0,
+            "reasons": [
+              "A face in view",
+              "Sharp pictures"
+            ],
+            "score": 0.82,
+            "start_s": 71.0,
+            "words": "The best 8 seconds, from 1:11."
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "reasons": {
+            "description": "Served words: why this span was chosen.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "score",
+          "reasons",
+          "words"
+        ],
+        "title": "VideoHighlight",
+        "type": "object"
+      },
+      "VideoMoment": {
+        "additionalProperties": false,
+        "description": "One span of a video a search matched, and the second to open the player at.",
+        "examples": [
+          {
+            "end_s": 42.0,
+            "start_s": 40.0,
+            "t_s": 41.0,
+            "time_words": "0:41",
+            "why": "picture",
+            "why_words": "What is in the picture matches."
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "t_s": {
+            "description": "The best second of the span: where the player opens.",
+            "minimum": 0,
+            "title": "T S",
+            "type": "number"
+          },
+          "time_words": {
+            "description": "`t_s` as clock words, e.g. `0:41`.",
+            "title": "Time Words",
+            "type": "string"
+          },
+          "why": {
+            "enum": [
+              "picture",
+              "text",
+              "caption"
+            ],
+            "title": "Why",
+            "type": "string"
+          },
+          "why_words": {
+            "description": "The served sentence for `why`.",
+            "title": "Why Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t_s",
+          "time_words",
+          "start_s",
+          "end_s",
+          "why",
+          "why_words"
+        ],
+        "title": "VideoMoment",
+        "type": "object"
+      },
+      "VideoMoments": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/moments?q=``: the spans of this video the query matches.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "moments": [
+              {
+                "end_s": 42.0,
+                "start_s": 40.0,
+                "t_s": 41.0,
+                "time_words": "0:41",
+                "why": "picture",
+                "why_words": "What is in the picture matches."
+              }
+            ],
+            "note": "",
+            "q": "kids on the beach"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "moments": {
+            "description": "Best first; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/VideoMoment"
+            },
+            "maxItems": 200,
+            "title": "Moments",
+            "type": "array"
+          },
+          "note": {
+            "description": "The served sentence when there is none; empty otherwise.",
+            "title": "Note",
+            "type": "string"
+          },
+          "q": {
+            "description": "The query as it was understood.",
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "q",
+          "moments",
+          "note"
+        ],
+        "title": "VideoMoments",
+        "type": "object"
+      },
+      "VideoPeople": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/people``: the people of one video, eligibility applied.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "note": "",
+            "people": [
+              {
+                "cover_url": "/curation/projects/holiday/library/people/5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11/cover",
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "spans": [
+                  {
+                    "end_s": 20.0,
+                    "start_s": 12.0,
+                    "words": "0:12 to 0:20"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence when no one is listed, e.g. not yet analysed; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPerson"
+            },
+            "maxItems": 50,
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "people",
+          "note"
+        ],
+        "title": "VideoPeople",
+        "type": "object"
+      },
+      "VideoPerson": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/people/5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11/cover",
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "spans": [
+              {
+                "end_s": 20.0,
+                "start_s": 12.0,
+                "words": "0:12 to 0:20"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "spans": {
+            "description": "In time order; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/VideoPersonSpan"
+            },
+            "maxItems": 200,
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "cover_url",
+          "spans"
+        ],
+        "title": "VideoPerson",
+        "type": "object"
+      },
+      "VideoPersonSpan": {
+        "additionalProperties": false,
+        "description": "A stretch of the video in which one person is seen (one face track).",
+        "examples": [
+          {
+            "end_s": 20.0,
+            "start_s": 12.0,
+            "words": "0:12 to 0:20"
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "words": {
+            "description": "The span as clock words.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "words"
+        ],
+        "title": "VideoPersonSpan",
         "type": "object"
       },
       "VideoRow": {
@@ -29571,6 +30390,81 @@
           "points"
         ],
         "title": "VideoTrackSegment",
+        "type": "object"
+      },
+      "VideoTrim": {
+        "additionalProperties": false,
+        "description": "The span a person kept; the original is never changed.",
+        "examples": [
+          {
+            "end_s": 18.5,
+            "revision": 2,
+            "start_s": 3.0,
+            "words": "Keeps 0:03 to 0:18."
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "revision": {
+            "description": "Edit against it: `VideoTrimEdit.expected_revision`.",
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "revision",
+          "words"
+        ],
+        "title": "VideoTrim",
+        "type": "object"
+      },
+      "VideoTrimEdit": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/videos/{image_id}/trim``: keep this span. 422 `video_trim_range` outside the\nduration or shorter than the minimum; 409 on a revision mismatch.",
+        "examples": [
+          {
+            "end_s": 18.5,
+            "expected_revision": 2,
+            "start_s": 3.0
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "expected_revision": {
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "expected_revision"
+        ],
+        "title": "VideoTrimEdit",
         "type": "object"
       },
       "Videos": {
