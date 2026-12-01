@@ -128,7 +128,7 @@
   <PagedFrame
     {list}
     emptyTitle="No users yet"
-    emptyDescription="Add the first person to give them a link to set up their account."
+    emptyDescription="Add the first user to give them a link to set up their account."
     emptyIcon="users"
   >
     <UserTable

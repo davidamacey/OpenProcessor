@@ -17,6 +17,7 @@ from fixtures.wire import (
     library_model,
     session_info,
     session_view,
+    usage_view,
     user_self,
 )
 from harness.constants import ACTION_TIMEOUT_MS
@@ -154,6 +155,7 @@ def test_sign_in_with_a_password_goes_back_to_where_the_person_was(
     state = SignedIn(stub)
     stub.on('POST', r'/auth/login$', state.sign_in)
     stub.on('GET', r'/account$', _account())
+    stub.on('GET', r'/account/usage$', usage_view())
     _sign_in_page(stub, page, app_url)
     email = page.get_by_label('Email')
     password = page.get_by_label('Password')
@@ -247,6 +249,7 @@ def test_sign_in_with_a_passkey(stub, page, app_url):
     stub.on('POST', r'/auth/passkey/sign_in/options$', OPTIONS)
     stub.on('POST', r'/auth/passkey/sign_in/verify$', state.sign_in)
     stub.on('GET', r'/account$', _account())
+    stub.on('GET', r'/account/usage$', usage_view())
     _sign_in_page(stub, page, app_url)
     with expect_handled(page, lambda r: r.url.endswith('/passkey/sign_in/verify')) as h:
         page.get_by_role('button', name='Sign in with a passkey').click()
@@ -423,7 +426,13 @@ SECRET = 'op_abcd1234_' + 'x' * 40
 def _key(**over):
     return library_model(
         'ApiKeyView',
-        **{'scopes': ['library.read'], 'project_id': None, 'project_name': None, **over},
+        **{
+            'key_id': 'k1',
+            'scopes': ['library.read'],
+            'project_id': None,
+            'project_name': None,
+            **over,
+        },
     )
 
 
@@ -599,11 +608,12 @@ def test_the_profile_and_sign_in_tabs(stub, page, app_url, viewport, shot):
     page.set_viewport_size(viewport)
     SignedIn(stub, signed_in=True)
     stub.on('GET', r'/account$', _account())
+    stub.on('GET', r'/account/usage$', usage_view())
     patched: list = []
 
     def patch(request, match):
         patched.append(json.loads(request.post_data))
-        return _account(display_name='Sam O')
+        return _account(user={'display_name': 'Sam O'})
 
     stub.on('PATCH', r'/account$', patch)
     stub.on('POST', r'/account/password$', (204, '', 'text/plain'))

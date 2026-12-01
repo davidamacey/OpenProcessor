@@ -69,7 +69,7 @@
   <PagedFrame
     {list}
     emptyTitle="Not signed in"
-    emptyDescription="This person has no sessions."
+    emptyDescription="This user has no sessions."
     emptyIcon="lock"
   >
     <DataTable
