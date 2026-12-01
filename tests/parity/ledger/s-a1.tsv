@@ -1,0 +1,2 @@
+# Lane A1 (chapter S): the API process holds no CUDA context, so /ready no longer names per-process CUDA memory.
+tests/integration/test_health_endpoints.py::test_cuda_block_is_named_for_what_it_measures	python: tests/integration/test_health_endpoints.py::test_ready_carries_no_cuda_context_of_the_api_process
