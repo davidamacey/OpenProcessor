@@ -49,6 +49,14 @@ RETURN_TO_NOT = r'^//'
 SOURCE_ROOT_PATTERN = r'^[a-z0-9_-]{1,64}$'
 
 
+def user_key_column() -> Mapped[int | None]:
+    """An attribution column: the person ``op_bind_scope`` bound to the transaction (NULL under the system
+    actor), filled by the database. A person is never deleted, so the key needs no ``ON DELETE`` action."""
+    return mapped_column(
+        BigInteger, ForeignKey('users.user_key'), server_default=text('op_scope_user()')
+    )
+
+
 def _bytes_hash_check(column: str) -> str:
     return f'length({column}) = 32'
 

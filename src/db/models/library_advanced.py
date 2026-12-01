@@ -29,6 +29,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, check, in_list
 
@@ -601,7 +602,7 @@ class IdentityTextPolicy(Base):
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]
-    updated_by_user_id: Mapped[uuid.UUID | None]
+    updated_by_user_key: Mapped[int | None] = user_key_column()
 
 
 class MeaningDetail(Base):

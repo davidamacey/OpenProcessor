@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _accounts_rows import api_key, member, owner_key, passkey, person, session
-from _research_seed import make_project
+from _research_seed import make_profile, make_project
+from _storage_seed import photo
 from alembic import command
 from psycopg import errors
 
@@ -35,6 +36,18 @@ _FLOW = (
     "now() + interval '5 minutes', %s)"
 )
 _BIND = 'SELECT op_bind_scope(%s, %s, %s, %s)'
+SEAM_TABLES = (
+    'projects', 'jobs', 'claims', 'config_documents', 'assist_loop_runs', 'assist_loop_reviews',
+    'identity_text_policies',
+)  # fmt: skip
+_USER_ID_COLUMNS = (
+    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "
+    "AND column_name LIKE '%%\\_user\\_id'"
+)
+_FILENODES = (
+    'SELECT relname, pg_relation_filenode(oid) FROM pg_class WHERE relname = ANY(%s) '
+    "AND relkind = 'r' ORDER BY relname"
+)
 
 
 @pytest.fixture(scope='module')
@@ -443,6 +456,63 @@ def test_an_audit_row_cannot_be_written_with_no_scope_bound(pg) -> None:
         conn.execute("INSERT INTO audit_events (kind, outcome) VALUES ('sign_in', 'ok')")
 
 
+# --- the attribution columns, filled by the database ---------------------------------------------
+
+
+_FAVOURITE = (
+    'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload) '
+    "VALUES (%s, 'human', 'api', 'favourite_set', 'photo', %s, '{\"value\": true}'::jsonb) "
+    'RETURNING actor_user_key'
+)
+
+
+def test_a_claim_carries_the_person_who_made_it_and_none_under_the_system(
+    pg, super_conn, world
+) -> None:
+    project = world['project']
+    photo_key = photo(super_conn, project, f'seam-{uuid.uuid4().hex[:6]}')
+    with _bound(pg, 'project', project, 'user', world['alice']) as conn:
+        assert conn.execute(_FAVOURITE, (project, photo_key)).fetchone() == (world['alice'],)
+    with _bound(pg, 'project', project, 'system', None) as conn:
+        assert conn.execute(_FAVOURITE, (project, photo_key)).fetchone() == (None,)
+
+
+def test_a_claim_naming_no_person_is_refused_by_the_foreign_key(super_conn, world) -> None:
+    photo_key = photo(super_conn, world['project'], f'seamfk-{uuid.uuid4().hex[:6]}')
+    with pytest.raises(errors.ForeignKeyViolation, match='fk_claims_actor_user_key_users'):
+        super_conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+            "actor_user_key, payload) VALUES (%s, 'human', 'api', 'favourite_set', 'photo', %s, "
+            '987654321, \'{"value": true}\'::jsonb)',
+            (world['project'], photo_key),
+        )
+
+
+def test_a_job_carries_the_person_who_requested_it(pg, world) -> None:
+    insert = (
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by) '
+        "VALUES (%s, 'noop', 'jobs', 'queued', interval '1 hour', 'test') "
+        'RETURNING requested_by_user_key'
+    )
+    with _bound(pg, 'project', world['project'], 'user', world['alice']) as conn:
+        assert conn.execute(insert, (world['project'],)).fetchone() == (world['alice'],)
+    with _bound(pg, 'project', world['project'], 'system', None) as conn:
+        assert conn.execute(insert, (world['project'],)).fetchone() == (None,)
+
+
+def test_a_changed_document_names_the_person_who_changed_it(pg, super_conn, world) -> None:
+    config_id, _ = make_profile(super_conn, world['project'])
+    update = "UPDATE config_documents SET updated_by = 'edit' WHERE id = %s RETURNING updated_by_user_key"
+    with _bound(pg, 'project', world['project'], 'user', world['alice']) as conn:
+        assert conn.execute(update, (config_id,)).fetchone() == (world['alice'],)
+        conn.commit()
+    assert super_conn.execute(
+        'SELECT updated_by_user_key FROM config_documents WHERE id = %s', (config_id,)
+    ).fetchone() == (world['alice'],)
+    with _bound(pg, 'project', world['project'], 'system', None) as conn:
+        assert conn.execute(update, (config_id,)).fetchone() == (None,)
+
+
 # --- the upgrade of an install -------------------------------------------------------------------
 
 
@@ -467,7 +537,15 @@ def test_the_upgrade_makes_the_owner_and_a_membership_of_every_project_and_the_d
     _downgrade(pg, PREVIOUS_HEAD)
     assert super_conn.execute(probe).fetchone() == (True, True)
     assert migrate.current(pg.settings) == PREVIOUS_HEAD
+    assert super_conn.execute(_USER_ID_COLUMNS).fetchone() == (len(SEAM_TABLES),)
+    files = super_conn.execute(_FILENODES, (list(SEAM_TABLES),)).fetchall()
     _upgrade(pg)
+    # a stable default is stored in the catalogue: no seam table is rewritten (PostgreSQL 18 ALTER TABLE, notes)
+    assert super_conn.execute(_FILENODES, (list(SEAM_TABLES),)).fetchall() == files
+    assert super_conn.execute(_USER_ID_COLUMNS).fetchone() == (0,)
+    assert super_conn.execute(
+        "SELECT convalidated FROM pg_constraint WHERE conname = 'fk_claims_actor_user_key_users'"
+    ).fetchone() == (True,)
     assert migrate.current(pg.settings) == '0036_accounts'
     assert super_conn.execute(
         'SELECT role, is_owner, state, email, password_hash, pin_hash, oidc_subject FROM users '

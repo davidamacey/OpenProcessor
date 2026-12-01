@@ -14,6 +14,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _accounts_plan as accounts
 import _library9_plan as chapter9
 import _library_advanced_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
@@ -84,7 +85,11 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0029 to one
             *chapter9.ADDED_COLUMNS.get(table, ()),  # and 0031 to several
         )
-        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
+        old, new = accounts.SEAM_COLUMNS.get(
+            table, ('', '')
+        )  # revision 0036 renames one column in place
+        planned = [new if c == old else c for c in columns]
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*planned, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name

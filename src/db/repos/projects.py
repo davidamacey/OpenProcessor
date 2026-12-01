@@ -92,7 +92,6 @@ class ProjectRow:
     created_at: dt.datetime
     updated_at: dt.datetime
     created_by: str
-    created_by_user_id: uuid.UUID | None
     kind: str
     reserved: bool
 
@@ -110,7 +109,6 @@ class NewProject:
     description: str = ''
     origin: Any | None = None
     status: str = 'building'
-    created_by_user_id: uuid.UUID | None = None
     kind: str = 'workspace'
     reserved: bool = False
 
@@ -138,7 +136,6 @@ def _row(project: Project) -> ProjectRow:
         created_at=project.created_at,
         updated_at=project.updated_at,
         created_by=project.created_by,
-        created_by_user_id=project.created_by_user_id,
         kind=project.kind,
         reserved=project.reserved,
     )
@@ -324,7 +321,6 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
         'model_prefix': new.model_prefix,
         'mlflow_experiment': new.mlflow_experiment,
         'created_by': new.created_by,
-        'created_by_user_id': new.created_by_user_id,
         'kind': new.kind,
         'reserved': new.reserved,
     }

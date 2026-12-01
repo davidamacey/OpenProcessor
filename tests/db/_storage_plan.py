@@ -7,6 +7,7 @@ with these sets; the database tests compare the migrated database.
 
 from __future__ import annotations
 
+import _accounts_plan as accounts
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -354,7 +355,7 @@ _COLUMNS_BEFORE_0024 = {
     **library.COLUMNS_ERASED_ORIGINALS,
     **advanced.COLUMNS,
 }
-COLUMNS_NOW = {
+_COLUMNS_BEFORE_0036 = {
     **{
         t: (
             *c,
@@ -367,6 +368,10 @@ COLUMNS_NOW = {
     **{t: (*c, *ADDED_COLUMNS_0031.get(t, ())) for t, c in memories8.COLUMNS.items()},
     **library9.COLUMNS,
 }
+# revision 0036 (chapter 13, B13): the seven uuid attribution columns become person keys at the end of their table
+ADDED_COLUMNS_0036 = {t: (new,) for t, (_, new) in accounts.SEAM_COLUMNS.items()}
+FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COLUMNS.items()}
+COLUMNS_NOW = {t: accounts.seamed(t, c) for t, c in _COLUMNS_BEFORE_0036.items()}
 TABLES_NOW = (
     TABLES
     | TABLES_0011

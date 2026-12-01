@@ -5,11 +5,11 @@ from __future__ import annotations
 from alembic import op
 
 from src.db.migrations.schema_0010 import ddl
-from src.db.migrations.schema_0036 import functions, indexes, owner, security, tables
+from src.db.migrations.schema_0036 import functions, indexes, owner, seams, security, tables
 
 
 def upgrade_all() -> None:
-    """The functions the policies read, the tables, their policies and indexes, the owner row."""
+    """The functions the policies read, the tables, their policies and indexes, the seam columns, the owner row."""
     for statement in functions.FUNCTIONS:
         op.execute(statement)
     security.revoke_public_execute()
@@ -17,11 +17,16 @@ def upgrade_all() -> None:
     security.create_policies()
     for statement in (*indexes.UNIQUE_INDEXES, *indexes.INDEXES):
         op.execute(statement)
+    for statement in seams.upgrade_statements():
+        op.execute(statement)
     owner.create_owner()
 
 
 def downgrade_all() -> None:
-    """The tables in reverse order (their policies and indexes go with them), then the functions."""
+    """The seam columns first (their foreign keys name ``users``), the tables in reverse order (their policies
+    and indexes go with them), then the functions."""
+    for statement in seams.downgrade_statements():
+        op.execute(statement)
     for table in reversed(tables.TABLES):
         op.execute(f'DROP TABLE {table.name}')
     for statement in functions.DROP_FUNCTIONS:
