@@ -653,6 +653,25 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 
 ---
 
+## Video set V (test data, not shipped in any image)
+
+`scripts/datasets/video_set_v.py` builds the public video set used by the research runs and the gates of the video
+chapter. Its manifest, `scripts/datasets/manifests/video_set_v.json`, lists the source, licence, author and SHA-256
+of every file. No file of the set is in git or in any image. Only CC0, public-domain, CC BY and CC BY-SA files are
+taken; non-commercial and no-derivatives files are refused by name.
+
+| Source | Licence | Used for |
+|---|---|---|
+| Tears of Steel, Blender Foundation (https://mango.blender.org/), 1080p and English subtitles | CC BY 3.0 | people, speech and caption truth |
+| Sintel, Blender Foundation (https://durian.blender.org/), 1080p and English subtitles | CC BY 3.0 | animation, caption truth |
+| Netflix Open Content (https://opencontent.netflix.com/): Meridian, Chimera (Sparks when the bucket holds a video file) | CC BY 4.0, Netflix, Inc. | HDR10 excerpts |
+| Jellyfin test videos (https://repo.jellyfin.org/test-videos/), courtesy of Gnattu | CC BY-SA 4.0 | codec matrix |
+| GoPro gpmf-parser samples (https://github.com/gopro/gpmf-parser) | the repository's licence, Apache-2.0 or MIT; its page says nothing about the sample media | GPS tracks and decode rows only, never moment, people or text truth |
+| Wikimedia Commons clips and stills (https://commons.wikimedia.org/) | per file: CC0, public domain, CC BY, CC BY-SA; the author and licence of each file are in the manifest | moments, people, text, motion and Live Photo files |
+| LibriSpeech test-clean (https://www.openslr.org/12/), Panayotov et al. | CC BY 4.0 | clean speech with transcripts |
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:
