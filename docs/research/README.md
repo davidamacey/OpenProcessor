@@ -89,6 +89,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [import_takeout_immich.md](import_takeout_immich.md) | Chapter 9 note RN9c: which fields a Google Photos Takeout export and an Immich v3.4.2 library carry (time, zone, albums, favourite, archived, description, location, people), the JSON-to-photo matching rules, the Immich API calls in order, and what an import leaves out. |
 | [decoders_and_linear_light.md](decoders_and_linear_light.md) | Chapter 9 note RN9b: the decoder, version, licence and system library for AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG and Insta360 `.insp` in the Rust engine; resampling stored renditions in linear light (method, CPU twin, measured error against a float64 reference). |
 | [offline_points_of_interest.md](offline_points_of_interest.md) | Chapter 9 note RN9a: offline place names down to a venue; Overture places, OpenStreetMap and GeoNames compared on 2,000 public geotagged photos (hit rates at 100 m and 1 km, a 100-name hand check, load size and time in PostgreSQL), licences, and the adopt decision with the gate bar for lane L-PL. |
+| [image_slim_note.md](image_slim_note.md) | Chapter S note RS: a keep, move or drop decision for every requirements line, the torch-free PE tokenizer, export on CPU torch, SAM 3 and Beat This! pins, one ffmpeg, FAISS wheels, tritonclient extras, trainer on Python 3.13, the PE engine build without trtexec, Lingua size, and the W0/W1 measurements still owed |
 
 ## Related material elsewhere
 
