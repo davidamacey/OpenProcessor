@@ -41,7 +41,7 @@ R5_LAST_RUN_SQL: Final = _PER_TARGET.format(
 """R5, every target's newest backup run, whatever its end (``ix_backup_runs_target``)."""
 R6_LAST_SUCCESS_SQL: Final = _PER_TARGET.format(
     columns=RUN_COLUMNS,
-    where="x.kind = 'backup' AND x.status = 'succeeded' AND x.forgotten_at IS NULL",
+    where="x.kind = 'backup' AND x.status IN ('succeeded', 'partial') AND x.forgotten_at IS NULL",
     order='x.run_key DESC',
 )
 """R6, every target's newest restore point (``ix_backup_runs_points``)."""
@@ -122,7 +122,7 @@ _PAGE: Final = (
     'WHERE r.target_key = :target_key AND r.run_key < :after{where} ORDER BY r.run_key DESC LIMIT :limit'
 )
 _POINTS_WHERE: Final = (
-    " AND r.kind = 'backup' AND r.status = 'succeeded' AND r.forgotten_at IS NULL"
+    " AND r.kind = 'backup' AND r.status IN ('succeeded', 'partial') AND r.forgotten_at IS NULL"
 )
 R1_RUNS_SQL: Final = _PAGE.format(columns=RUN_COLUMNS, where='')  # nosec B608  constants only
 """R1, a target's runs newest first, after a cursor (``ix_backup_runs_target``)."""

@@ -224,14 +224,15 @@ def row_bracket(ctx: Ctx) -> list[dict[str, Any]]:
     uploaded, erased = upload_during_run(ctx, ref)
     cx.finish_job(ctx, ref)
     run = cx.newest_run(ctx, tid)
+    db_snapshot, files_snapshots = cx.run_snapshots(ctx.stack, str(run[wire.RUN_ID]))
     dump = ctx.stack.restic_shell(
         spec,
-        f'restic dump {run[wire.RUN_DB_SNAPSHOT]} {SNAPSHOT_FILE} | pg_restore --data-only -t photos -f -',
+        f'restic dump {db_snapshot} {SNAPSHOT_FILE} | pg_restore --data-only -t photos -f -',
         timeout=ctx.options.restore_seconds,
     )
     in_dump = parse_copy_column(dump.stdout, 'photos', 'content_sha256')
     in_files: set[str] = set()
-    for snap in run[wire.RUN_FILES_SNAPSHOTS]:
+    for snap in files_snapshots:
         listing = ctx.stack.restic(spec, 'ls', '--json', snap, timeout=ctx.options.restore_seconds)
         in_files |= originals_in_listing(listing.stdout)
     ours = uploaded & in_dump
