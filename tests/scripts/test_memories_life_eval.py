@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -19,10 +18,12 @@ from icalendar import Calendar
 from scripts.bench import (
     _eval_api,
     _eval_life_data as data,
+    _eval_life_run as life_run,
     library_eval_memories as mem,
     library_eval_memories_life as life,
     memories_placed_truth as pt,
 )
+from tests.scripts.life_eval_fakes import SEED, SERIES, LateStack, Stack, by_bar, manifest
 
 
 def test_every_row_has_its_bars_registered_and_printed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -43,33 +44,9 @@ def test_help_lists_every_row(capsys: pytest.CaptureFixture[str]) -> None:
 
 # ------------------------------------------------------------------ the plan
 
-SERIES = 91  # 45 event series of 45 photos and 46 small ones of 8, as chapter 5's kit makes them
-SEED = 3
-
-
-def _manifest() -> list[dict[str, Any]]:
-    photos: list[dict[str, Any]] = []
-    for k in range(SERIES):
-        big = k % 2 == 0
-        for i in range(45 if big else 8):
-            face = i < (25 if big else 8)
-            kind = 'face' if face else ('utility' if big and i < 28 else 'fill')
-            identity = f'id{(k * 7 + i) % 60}' if face else None
-            photos.append(
-                {
-                    'file': f'{len(photos):06d}.jpg',
-                    'series': k,
-                    'kind': kind,
-                    'identity': identity,
-                    'excluded': identity is not None and int(identity[2:]) % 2 == 0,
-                    'main_box': None,
-                }
-            )
-    return photos
-
 
 def _plan(seed: int = SEED, spare: int = 400) -> tuple[list[dict[str, Any]], dict[str, Any], str]:
-    photos = _manifest()
+    photos = manifest()
     ics = mem.calendar_ics(SERIES)
     plan = data.plan_life(
         photos, data.windows_of(ics), [f'{i:012d}.jpg' for i in range(spare)], seed
@@ -173,7 +150,7 @@ def test_a_fill_set_without_room_for_the_extra_photos_refuses() -> None:
 
 
 def test_times_and_series_index_follow_chapter_5s_layout() -> None:
-    photos = _manifest()
+    photos = manifest()
     times = data.times_of(photos)
     assert times[photos[0]['file']] == mem.taken(0, 0)
     assert times[photos[1]['file']] == mem.taken(0, 1)
@@ -186,7 +163,7 @@ def test_prepare_moves_the_held_back_files_and_copies_the_extra_photos(tmp_path:
     work, fill = tmp_path / 'work', tmp_path / 'fill'
     work.mkdir()
     fill.mkdir()
-    photos = _manifest()
+    photos = manifest()
     for p in photos:
         (work / p['file']).write_bytes(b'x')
     (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
@@ -220,104 +197,6 @@ def test_prepare_moves_the_held_back_files_and_copies_the_extra_photos(tmp_path:
 # ------------------------------------------------------------------ the rows, against a fake stack
 
 
-class Stack:
-    """A fake API over a prepared library: ingest gives ids, the albums hold what the product would."""
-
-    def __init__(self, work: Path) -> None:
-        life_manifest = json.loads((work / 'life_manifest.json').read_text())
-        self.photos: list[dict[str, Any]] = life_manifest['photos']
-        self.plan = life_manifest['plan']
-        self.windows = data.windows_of((work / 'calendar.ics').read_text())
-        self.albums: dict[str, int] = {}
-        self.extra: dict[int, set[str]] = {}
-        self.drop: set[str] = set()
-        self.entries = {k: f'entry{k}' for k in range(SERIES)}
-        self.missing_route = False
-        self.flagged: set[str] = set()  # ids whose photo detail says a rule excludes them
-        self.root = str(work)
-
-    def _id(self, file: str) -> str:
-        return hashlib.md5(file.encode(), usedforsecurity=False).hexdigest()  # the product's 32 hex
-
-    def _album(self, k: int) -> set[str]:
-        held = {
-            self._id(p['file'])
-            for p in self.photos
-            if p['series'] == k and p['group'] in ('base', 'edge') and data.eligible(p)
-        }
-        return (held | self.extra.get(k, set())) - self.drop
-
-    def get(self, path: str, **params: Any) -> Any:
-        if path.startswith('/jobs'):
-            return {'status': 'completed', 'items': [], 'next_cursor': None}
-        if path == '/library/meanings/status':
-            return {'state': 'on'}
-        if path.startswith('/library/photos/'):
-            flagged = path.rsplit('/', maxsplit=1)[-1] in self.flagged
-            return {'faces': [], 'excluded_by': ['rule'] if flagged else []}
-        if path == '/library/calendar/accounts':
-            return {'accounts': []}
-        if path.endswith('/sources'):
-            return {'sources': [{'source_id': 's', 'enabled': True}]}
-        if path == '/library/calendar/events':
-            lo, hi = params['from'], params['to']
-            rows = [
-                {
-                    'calendar_event_id': self.entries[k],
-                    'start': self.windows[k][0].isoformat(),
-                    'event_type': 'default',
-                }
-                for k in sorted(self.entries)
-                if lo <= self.windows[k][0].date().isoformat() <= hi
-            ]
-            return {'events': rows, 'next_cursor': None}
-        if path == '/library/timeline/buckets':
-            return {'buckets': [{'key': '2019-02'}], 'undated_count': 0}
-        if path.endswith('/photos'):
-            k = self.albums[path.split('/')[-2]]
-            return {'photos': [{'image_id': i} for i in self._album(k)], 'next_cursor': None}
-        raise AssertionError(path)
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        if path == '/ingest/image':
-            file = body['path'].removeprefix(self.root + '/')
-            return {'status': 'success', 'image_id': self._id(file)}
-        if path == '/library/calendar/albums':
-            if self.missing_route:
-                request = httpx.Request('POST', 'http://stack' + path)
-                response = httpx.Response(404, json={'detail': 'Not Found'}, request=request)
-                raise httpx.HTTPStatusError('x', request=request, response=response)
-            k = next(k for k, e in self.entries.items() if e == body['calendar_event_id'])
-            self.albums[f'album{k}'] = k
-            return {'smart_album_id': f'album{k}', 'state': 'saved'}
-        return {'id': 'job', 'sweep_job_id': None}
-
-    def patch(self, path: str, body: dict[str, Any]) -> Any:
-        return {}
-
-    def post_file(self, path: str, name: str, content: bytes) -> Any:
-        return {'account_id': 'acc'}
-
-
-@pytest.fixture
-def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]:
-    work, fill = tmp_path / 'work', tmp_path / 'fill'
-    work.mkdir()
-    fill.mkdir()
-    photos = _manifest()
-    for p in photos:
-        (work / p['file']).write_bytes(b'x')
-    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
-    (work / 'calendar.ics').write_text(mem.calendar_ics(SERIES))
-    names = [f'{i:012d}.jpg' for i in range(1200)]
-    for n in names:
-        (fill / n).write_bytes(b'f')
-    life.prepare_life(work, fill, names, SEED, lambda path, taken: None)
-    monkeypatch.setattr(mem, 'exclude', lambda *a, **k: (set(), {}, set()))
-    monkeypatch.setattr(mem, 'set_memories_profile', lambda *a, **k: None)
-    return Stack(work), work
-
-
 def _albums(
     stack: Stack, work: Path, plain: bool = False, truth: pt.Truth | None = None
 ) -> list[dict[str, Any]]:
@@ -332,15 +211,11 @@ def _album_truth(fake: Stack, status: str, utility: bool) -> pt.Truth:
     }
 
 
-def _by_bar(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {r['bar']: r for r in rows}
-
-
 def test_albums_of_a_clean_library_pass_and_a_utility_photo_inside_a_window_is_not_foreign(
     stack: tuple[Stack, Path],
 ) -> None:
     fake, work = stack
-    rows = _by_bar(_albums(fake, work))
+    rows = by_bar(_albums(fake, work))
     assert {r['verdict'] for r in rows.values()} == {'pass'}, {
         b: (r['k'], r['n'], r['verdict']) for b, r in rows.items()
     }
@@ -358,12 +233,12 @@ def test_a_utility_photo_in_an_album_fails_the_utility_row_only(stack: tuple[Sta
         if p['kind'] == 'utility' and p['series'] == 0 and p['group'] == 'base'
     )
     fake.extra[0] = {fake._id(utility['file'])}
-    rows = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', True)))
+    rows = by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', True)))
     assert rows[life.ALBUM_UTILITY.name]['verdict'] == 'fail'
     assert rows[life.ALBUM_FOREIGN.name]['verdict'] == 'pass'
-    judged_clean = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', False)))
+    judged_clean = by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', False)))
     assert judged_clean[life.ALBUM_UTILITY.name]['verdict'] == 'pass'
-    unjudged = _by_bar(_albums(fake, work))
+    unjudged = by_bar(_albums(fake, work))
     assert unjudged[life.ALBUM_UTILITY.name]['verdict'] == 'unverified'
 
 
@@ -375,11 +250,11 @@ def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
         p for p in fake.photos if p['excluded'] and p['series'] == 0 and p['group'] == 'base'
     )
     fake.extra[0] = {fake._id(hidden['file'])}
-    rows = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'face', True)))
+    rows = by_bar(_albums(fake, work, truth=_album_truth(fake, 'face', True)))
     assert rows[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
-    judged_clean = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'present_no_face', True)))
+    judged_clean = by_bar(_albums(fake, work, truth=_album_truth(fake, 'present_no_face', True)))
     assert judged_clean[life.ALBUM_EXCLUDED.name]['verdict'] == 'pass'
-    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
+    assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
 
 
 def test_a_photo_the_product_flags_in_an_album_is_a_direct_leak_only_outside_the_manifest(
@@ -388,15 +263,15 @@ def test_a_photo_the_product_flags_in_an_album_is_a_direct_leak_only_outside_the
     fake, work = stack
     fake.extra[0] = {'id-not-in-the-manifest'}
     fake.flagged = {'id-not-in-the-manifest'}
-    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+    assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
     fake.flagged = set()
     plain = next(
         p for p in fake.photos if p['series'] == 0 and p['group'] == 'base' and data.eligible(p)
     )
     fake.flagged = {fake._id(plain['file'])}
-    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
+    assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
     truth: pt.Truth = {(plain['file'], pt.EXCLUDED): 'face'}
-    assert _by_bar(_albums(fake, work, truth=truth))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+    assert by_bar(_albums(fake, work, truth=truth))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
 
 
 def test_missing_and_foreign_photos_miss_recall_and_the_foreign_bar(
@@ -407,7 +282,7 @@ def test_missing_and_foreign_photos_miss_recall_and_the_foreign_bar(
     fake.drop = {fake._id(p['file']) for p in base[::5]}
     other = [p for p in base if p['series'] == 1]
     fake.extra[0] = {fake._id(p['file']) for p in other}
-    rows = _by_bar(_albums(fake, work))
+    rows = by_bar(_albums(fake, work))
     assert rows[life.ALBUM_RECALL.name]['verdict'] == 'fail'
     assert rows[life.ALBUM_FOREIGN.name]['k'] >= len(other) - len(fake.drop)
 
@@ -416,8 +291,8 @@ def test_the_plain_window_counts_the_edge_photos_the_albums_lead_and_tail_pull_i
     stack: tuple[Stack, Path],
 ) -> None:
     fake, work = stack
-    default = _by_bar(_albums(fake, work))
-    plain = _by_bar(_albums(fake, work, plain=True))
+    default = by_bar(_albums(fake, work))
+    plain = by_bar(_albums(fake, work, plain=True))
     assert default[life.ALBUM_FOREIGN.name]['k'] == 0
     assert plain[life.ALBUM_FOREIGN.name]['k'] == 2 * data.EDGE_SERIES
     assert plain[life.ALBUM_FOREIGN.name]['window'] == 'plain'
@@ -440,327 +315,6 @@ def test_a_sample_under_its_minimum_exits_3(stack: tuple[Stack, Path]) -> None:
     rows = _albums(fake, work)
     assert {r['verdict'] for r in rows} == {'too_few'}
     assert life.exit_code(rows) == 3
-
-
-# ------------------------------------------------------------------ row late
-
-
-class LateStack(Stack):
-    """The fake stack with memories, late ingest, refresh and album suggestions."""
-
-    def __init__(self, work: Path) -> None:
-        super().__init__(work)
-        self.ingested: set[str] = set()
-        self.memories: dict[str, dict[str, Any]] = {}
-        self.draft = False
-        self.refresh_does_nothing = False
-        self.suggest = True
-        self.events_run = False
-        self.late_missing_from_album: set[str] = set()
-        self.traditions: list[str] = []
-        self.filters_kind = True
-        self.builds_after_ingest = True  # the product starts a meanings build after a late ingest
-
-    def _album(self, k: int) -> set[str]:
-        held = {
-            self._id(p['file'])
-            for p in self.photos
-            if p['series'] == k
-            and data.eligible(p)
-            and (p['group'] in ('base', 'edge') or self._id(p['file']) in self.ingested)
-        }
-        return (held | self.extra.get(k, set())) - self.drop - self.late_missing_from_album
-
-    def _late_ids(self) -> set[str]:
-        return {self._id(p['file']) for p in self.photos if p['group'] == 'late'}
-
-    def _memory(self, mid: str) -> dict[str, Any]:
-        if not self.memories:
-            for k in sorted(self.entries):
-                if len([p for p in self.photos if p['series'] == k]) >= mem.EVENT_PHOTOS:
-                    self.memories[f'm{k}'] = {
-                        'k': k, 'state': 'suggested', 'title': f'Series {k}',
-                        'members': self._album(k), 'removed': set(), 'n_new': 0,
-                    }  # fmt: skip
-        return self.memories[mid]
-
-    def _card(self, mid: str) -> dict[str, Any]:
-        m = self._memory(mid)
-        day = self.windows[m['k']][0].date().isoformat()
-        return {
-            'memory_id': mid, 'kind': m.get('kind', 'event'), 'state': m['state'], 'stage': 'ready',
-            'period_start': day, 'period_end': day, 'photo_count': len(m['members']),
-            'n_new_photos': m['n_new'], 'title': m['title'],
-        }  # fmt: skip
-
-    def _rebuild(self, mid: str) -> None:
-        m = self.memories[mid]
-        pool = self._album(m['k'])
-        if m['state'] == 'suggested':
-            m['members'] = pool
-        else:
-            m['n_new'] = len(pool - m['members'] - m['removed'])
-
-    def _build_status(self) -> str:
-        return 'completed'
-
-    def get(self, path: str, **params: Any) -> Any:
-        if path == '/jobs' and params.get('kind') == 'library_meanings_build':
-            late_in = any(i in self.ingested for i in self._late_ids())
-            jobs = (
-                [{'id': 'b-new', 'status': self._build_status()}]
-                if (late_in and self.builds_after_ingest)
-                else []
-            )
-            return {'items': [{'id': 'b-old', 'status': 'completed'}, *jobs]}
-        if path == '/library/memories':
-            self._memory('m0')
-            if params.get('stage') == 'draft':
-                return {'memories': [{'memory_id': 'd', 'stage': 'draft'}] if self.draft else []}
-            cards = [self._card(mid) for mid in self.memories]
-            if params.get('kind') == 'tradition':
-                shown = [
-                    {'memory_id': f't{i}', 'kind': 'tradition', 'title': t}
-                    for i, t in enumerate(self.traditions)
-                ]
-                return {'memories': shown if self.filters_kind else cards, 'next_cursor': None}
-            return {'memories': cards, 'next_cursor': None}
-        if path.startswith('/library/memories/'):
-            m = self._memory(path.rsplit('/', 1)[1])
-            return {
-                **self._card(path.rsplit('/', 1)[1]), 'revision': 1, 'title': m['title'],
-                'title_source': 'template',
-                'chapters': [{'photos': [{'image_id': i} for i in sorted(m['members'])]}],
-            }  # fmt: skip
-        if path == '/library/calendar/albums':
-            late_series = self.plan['all_late']
-            held = {self._id(p['file']) for p in self.photos if p['series'] in late_series}
-            seen = self.suggest and self.events_run and bool(held & self.ingested)
-            cards = [{'entry': {'calendar_event_id': self.entries[k]}} for k in late_series if seen]
-            return {'albums': cards, 'next_cursor': None}
-        return super().get(path, **params)
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        if path == '/ingest/image':
-            out = super().post(path, body)
-            self.ingested.add(out['image_id'])
-            self.events_run = self.events_run and not body['path'].count('/late/')
-            return out
-        if path == '/library/events/rebuild':
-            self.events_run = True
-            return {'id': 'job'}
-        if path == '/library/memories/build':
-            self._memory('m0')
-            for mid in self.memories:
-                self._rebuild(mid)
-            return {'id': 'job'}
-        if path.startswith('/library/memories/'):
-            m = self._memory(path.split('/')[3])
-            if path.endswith('/photos/remove'):
-                m['members'] -= set(body['image_ids'])
-                m['removed'] |= set(body['image_ids'])
-            elif path.endswith('/photos'):
-                m['members'] |= set(body['image_ids'])
-            elif path.endswith('/refresh') and not self.refresh_does_nothing:
-                m['members'] |= self._album(m['k']) - m['members'] - m['removed']
-                m['n_new'] = 0
-            return {'id': 'job'}
-        return super().post(path, body)
-
-    def patch(self, path: str, body: dict[str, Any]) -> Any:
-        m = self._memory(path.rsplit('/', 1)[1])
-        m['state'], m['title'] = body['state'], body['title']
-        return {}
-
-
-@pytest.fixture
-def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
-    _fake, work = stack
-    return LateStack(work), work
-
-
-def _late(stack: LateStack, work: Path) -> dict[str, dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), (2, 4), {})
-    life.row_albums(run)
-    return _by_bar(life.row_late(run))
-
-
-def test_a_library_that_takes_late_photos_well_passes_every_late_row(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    rows = _late(fake, work)
-    assert {r['verdict'] for r in rows.values()} == {'pass'}, {
-        b: (r['k'], r['n'], r['verdict']) for b, r in rows.items()
-    }
-    assert rows[life.LATE_IN_ALBUM.name]['rate'] == 1.0
-    assert rows[life.LATE_SAVED.name]['n'] == life.SAVED_MEMORIES
-    assert rows[life.LATE_SUGGESTION.name]['n'] == data.ALL_LATE_SERIES
-
-
-def test_a_draft_after_the_first_build_fails_the_drafts_row(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    fake.draft = True
-    assert _late(fake, work)[life.LATE_DRAFTS.name]['verdict'] == 'fail'
-
-
-def test_one_missing_late_photo_in_an_album_fails_the_album_row(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    late = next(
-        p
-        for p in fake.photos
-        if p['group'] == 'late' and data.eligible(p) and p['series'] not in fake.plan['all_late']
-    )
-    fake.late_missing_from_album = {fake._id(late['file'])}
-    assert _late(fake, work)[life.LATE_IN_ALBUM.name]['verdict'] == 'fail'
-
-
-def test_an_entry_with_no_suggestion_after_the_events_run_fails_the_suggestion_row(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    fake.suggest = False
-    assert _late(fake, work)[life.LATE_SUGGESTION.name]['verdict'] == 'fail'
-
-
-def test_a_saved_memory_that_a_refresh_does_not_fill_fails_the_saved_row(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    fake.refresh_does_nothing = True
-    assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
-
-
-def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
-    late_stack: tuple[LateStack, Path],
-) -> None:
-    fake, work = late_stack
-    run = life.prepare_run(fake, work, str(work), (2, 4), {})
-    life.row_albums(run)
-    next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
-    with pytest.raises(SystemExit) as exit_info:
-        life.row_late(run)
-    assert exit_info.value.code == 8
-
-
-class BuildingLateStack(LateStack):
-    """The late stack whose product builds meanings after the ingest: late photos reach the albums only once it ends."""
-
-    def __init__(self, work: Path, polls: int) -> None:
-        super().__init__(work)
-        self.polls_left = polls
-
-    def _build_status(self) -> str:
-        running = self.polls_left > 0
-        self.polls_left -= 1
-        return 'running' if running else 'completed'
-
-    def _album(self, k: int) -> set[str]:
-        held = super()._album(k)
-        if self.polls_left > 0:
-            return held - self._late_ids()
-        return held
-
-
-def test_the_late_row_waits_for_the_meanings_build_before_it_checks_the_albums(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    fake = BuildingLateStack(stack[1], polls=3)
-    rows = _late(fake, stack[1])
-    assert {r['verdict'] for r in rows.values()} == {'pass'}
-
-
-def test_a_meanings_build_that_never_ends_reads_absent_timeout_not_pass(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
-    fake = BuildingLateStack(stack[1], polls=10**6)
-    rows = _late(fake, stack[1])
-    assert rows[life.LATE_IN_ALBUM.name]['reason'] == 'timeout'
-    assert all(r['verdict'] != 'pass' for b, r in rows.items() if b != life.LATE_DRAFTS.name)
-    for r in rows.values():
-        life.print_row(r)
-    assert f'{life.LATE_IN_ALBUM.name}: absent (timeout)' in capsys.readouterr().out
-    assert fake.polls_left < 10**6  # no build was started by the row
-
-
-def test_no_meanings_build_after_the_ingest_reads_absent_timeout_for_every_late_bar_after_drafts(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    monkeypatch.setattr(life, 'JOB_TIMEOUT', 0)
-    fake = LateStack(stack[1])
-    fake.builds_after_ingest = False
-    rows = _late(fake, stack[1])
-    assert {b for b, r in rows.items() if r.get('reason') == 'timeout'} == {
-        b.name for b in life.ROW_BARS['late'][1:]
-    }
-
-
-def test_a_build_that_ends_before_the_memory_checks_is_waited_for_again(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    fake = LateStack(stack[1])
-    waits: list[int] = []
-    real = life.wait_meanings_built
-    monkeypatch.setattr(
-        life,
-        'wait_meanings_built',
-        lambda *a: waits.append(1) or real(*a),  # type: ignore[func-returns-value]
-    )
-    _late(fake, stack[1])
-    assert len(waits) == 2
-
-
-class BusyLateStack(LateStack):
-    """The late stack whose first events rebuild meets the product's own events job (409 job_busy)."""
-
-    def __init__(self, work: Path, busy_answers: int) -> None:
-        super().__init__(work)
-        self.busy_left = busy_answers
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        if path == '/library/events/rebuild' and self.busy_left:
-            self.busy_left -= 1
-            request = httpx.Request('POST', 'http://stack' + path)
-            response = httpx.Response(409, json={'detail': 'job_busy'}, request=request)
-            raise httpx.HTTPStatusError('busy', request=request, response=response)
-        return super().post(path, body)
-
-
-def test_a_late_row_waits_out_the_product_started_events_job_and_still_passes(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    fake = BusyLateStack(stack[1], busy_answers=2)
-    rows = _late(fake, stack[1])
-    assert fake.busy_left == 0
-    assert {r['verdict'] for r in rows.values()} == {'pass'}
-
-
-def test_a_late_row_whose_events_job_stays_busy_refuses_naming_the_route(
-    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
-    work = stack[1]
-    fake = BusyLateStack(work, busy_answers=0)
-    run = life.prepare_run(fake, work, str(work), (2, 4), {})
-    life.row_albums(run)
-    fake.busy_left = 10**6
-    monkeypatch.setattr(
-        life, 'run_job', lambda api, path, body, _t: _eval_api.run_job(api, path, body, 0)
-    )
-    with pytest.raises(SystemExit) as exit_info:
-        life.row_late(run)
-    assert exit_info.value.code == 8
-    assert 'POST /library/events/rebuild stayed busy' in capsys.readouterr().err
 
 
 FINE_BAR = _eval_api.Bar('fine_bar', 0.9, 0.8, 'lower', 10)
@@ -892,7 +446,7 @@ def test_a_person_named_in_the_title_is_a_reason_and_costs_no_precision(
     named_stack: tuple[NamedStack, Path],
 ) -> None:
     fake, work = named_stack
-    rows = _by_bar(life.row_named(_run(fake, work)))
+    rows = by_bar(life.row_named(_run(fake, work)))
     assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
     assert rows['named_match_precision_not_lower']['precision_with_reason'] == 1.0
     assert rows[life.NAMED_IN_PHOTOS.name]['n'] == data.NAMED_IN - data.PRIVATE_NAMED
@@ -904,7 +458,7 @@ def test_a_reason_on_a_private_entry_fails_the_private_row(
 ) -> None:
     fake, work = named_stack
     fake.reason_on_private = True
-    assert _by_bar(life.row_named(_run(fake, work)))[life.NAMED_PRIVATE.name]['verdict'] == 'fail'
+    assert by_bar(life.row_named(_run(fake, work)))[life.NAMED_PRIVATE.name]['verdict'] == 'fail'
 
 
 def test_a_reason_for_a_person_who_is_not_in_the_photos_fails_the_identity_row(
@@ -912,7 +466,7 @@ def test_a_reason_for_a_person_who_is_not_in_the_photos_fails_the_identity_row(
 ) -> None:
     fake, work = named_stack
     fake.reason_for_named_out = True
-    rows = _by_bar(life.row_named(_run(fake, work)))
+    rows = by_bar(life.row_named(_run(fake, work)))
     assert rows[life.NAMED_IN_PHOTOS.name]['verdict'] == 'fail'
 
 
@@ -921,7 +475,7 @@ def test_matches_that_get_worse_after_naming_fail_the_precision_row(
 ) -> None:
     fake, work = named_stack
     fake.wrong_after_naming = set(range(10))
-    rows = _by_bar(life.row_named(_run(fake, work)))
+    rows = by_bar(life.row_named(_run(fake, work)))
     assert rows['named_match_precision_not_lower']['verdict'] == 'fail'
 
 
@@ -944,7 +498,7 @@ def test_clean_memories_have_no_twins_and_four_traditions(
 ) -> None:
     fake, work = named_stack
     _traditions(fake)
-    rows = _by_bar(life.row_twins(_run(fake, work)))
+    rows = by_bar(life.row_twins(_run(fake, work)))
     assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
     assert rows[life.TWIN_MEMORIES.name]['n'] >= life.TWIN_MEMORIES.min_photos
 
@@ -958,7 +512,7 @@ def test_two_memories_that_share_over_half_their_photos_fail_the_twin_row(
     fake._memory('m0')
     first = fake.memories['m0']
     fake.memories['twin'] = {**first, 'kind': 'calendar', 'members': set(first['members'])}
-    assert _by_bar(life.row_twins(run))[life.TWIN_MEMORIES.name]['k'] == 2
+    assert by_bar(life.row_twins(run))[life.TWIN_MEMORIES.name]['k'] == 2
 
 
 def test_a_one_day_yearly_series_that_makes_a_tradition_fails_the_tradition_row(
@@ -966,9 +520,9 @@ def test_a_one_day_yearly_series_that_makes_a_tradition_fails_the_tradition_row(
 ) -> None:
     fake, work = named_stack
     _traditions(fake, count=5)
-    assert _by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
+    assert by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
     _traditions(fake, count=3)
-    assert _by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
+    assert by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
 
 
 def test_a_build_that_ignores_the_kind_filter_is_exit_8(
@@ -998,6 +552,8 @@ class SurfaceStack(NamedStack):
         self.today_missing = False
         self.by_hand_works = True
         self.include_viewed = False
+        self.rediscover_memories = 3
+        self.rediscover_photos = 60
 
     def _old(self) -> list[dict[str, Any]]:
         rows = [
@@ -1008,11 +564,15 @@ class SurfaceStack(NamedStack):
 
     def _rediscover(self) -> None:
         pool = [self._id(p['file']) for p in self._old() if self._id(p['file']) not in self.viewed]
-        stride = max(1, len(pool) // 60)
-        for i in range(3):
-            members = set(pool[i::stride][:60]) | self.rediscover_extra
+        stride = max(1, len(pool) // self.rediscover_photos)
+        for i in range(self.rediscover_memories):
+            members = set(pool[i::stride][: self.rediscover_photos]) | self.rediscover_extra
             if self.include_viewed and self.viewed:
                 members.add(sorted(self.viewed)[0])
+            if f'r{i}' in self.memories:  # the product keeps a week's stored members (pool_keys_of)
+                members |= self.memories[f'r{i}']['members'] & {
+                    self._id(p['file']) for p in self._old() if p['group'] != 'late'
+                }
             self.memories[f'r{i}'] = {
                 'k': 0, 'kind': 'rediscover', 'state': 'suggested', 'title': f'Week {i}',
                 'members': members, 'removed': set(), 'n_new': 0,
@@ -1038,6 +598,7 @@ class SurfaceStack(NamedStack):
     def post(self, path: str, body: dict[str, Any]) -> Any:
         if path == '/library/photos/viewed':
             self.viewed |= set(body['image_ids'])
+            self.calls.append('viewed')
             return None  # the real route answers 204 with no body
         if path == '/library/memories/build':
             out = super().post(path, body)
@@ -1056,7 +617,7 @@ def surface_stack(
 
 
 def _lie(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return _by_bar(rows)
+    return by_bar(rows)
 
 
 def _truth(run: life.Run, status: str, utility: bool) -> pt.Truth:
@@ -1074,6 +635,40 @@ def test_a_rediscover_week_of_old_unseen_photos_in_many_years_passes(
     assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
     assert fake.viewed
     assert rows[life.REDISCOVER_VIEWED.name]['n'] >= life.REDISCOVER_VIEWED.min_photos
+
+
+def test_memories_are_off_until_every_view_is_in_and_on_before_the_first_build(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    """A week's rediscover memory keeps its members once built, so a view that comes after the build is lost."""
+    fake, work = surface_stack
+    _run(fake, work)
+    calls = fake.calls
+    assert calls[0] == 'off'
+    last_view = len(calls) - 1 - calls[::-1].index('viewed')
+    assert calls.index('on') > last_view
+    assert calls.index('build') > calls.index('on')
+    assert fake.memories_enabled
+
+
+def test_one_rediscover_memory_of_24_photos_is_enough_to_score_the_rediscover_bars(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    fake.rediscover_memories, fake.rediscover_photos = 1, 24
+    rows = _lie(life.row_rediscover(_run(fake, work)))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert rows[life.REDISCOVER_VIEWED.name]['n'] == 24
+    assert rows[life.REDISCOVER_VIEWED.name]['identities'] == 1
+
+
+def test_a_rediscover_memory_with_fewer_than_24_photos_is_too_few(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    fake.rediscover_memories, fake.rediscover_photos = 1, 23
+    rows = _lie(life.row_rediscover(_run(fake, work)))
+    assert rows[life.REDISCOVER_VIEWED.name]['verdict'] == 'too_few'
 
 
 @pytest.mark.parametrize('breaker', ['viewed', 'excluded', 'utility'])
@@ -1179,8 +774,6 @@ def test_photos_under_two_years_old_fail_the_age_row(
 
 def test_a_missing_beacon_route_is_exit_8(surface_stack: tuple[SurfaceStack, Path]) -> None:
     fake, work = surface_stack
-    run = _run(fake, work)
-    life.ensure_late(run)
     served = fake.post
 
     def gone(path: str, body: dict[str, Any]) -> Any:
@@ -1192,7 +785,7 @@ def test_a_missing_beacon_route_is_exit_8(surface_stack: tuple[SurfaceStack, Pat
 
     fake.post = gone  # type: ignore[method-assign]
     with pytest.raises(SystemExit) as exit_info:
-        life.row_rediscover(run)
+        _run(fake, work)
     assert exit_info.value.code == 8
 
 
@@ -1359,7 +952,7 @@ def _suspect_stack(
     """A rediscover memory that holds one excluded and one utility photo, so the run has two suspects.
 
     Nothing is viewed, so the viewed bar cannot fail and the exit code is the suspects' alone."""
-    monkeypatch.setattr(life.random, 'Random', _NoViews)
+    monkeypatch.setattr(life_run.random, 'Random', _NoViews)
     fake, work = surface_stack
     run = _run(fake, work)
     fake.rediscover_extra = {
@@ -1468,7 +1061,7 @@ def test_the_sheets_draw_the_face_boxes_of_late_photos_and_say_where_they_are_ab
 
 
 def test_a_prepared_late_photo_keeps_the_source_path_of_its_face_boxes() -> None:
-    photo = {**_manifest()[0], 'path': 'c/a.jpg'}
+    photo = {**manifest()[0], 'path': 'c/a.jpg'}
     assert life.life_photos([photo], {photo['file']})[0]['path'] == 'c/a.jpg'
 
 
