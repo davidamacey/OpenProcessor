@@ -618,7 +618,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         if entry['kind'] in VIDEO_KINDS:
             entry['facts'] = probe_facts(args.ffmpeg, root / entry['path'])
     merge_entries(doc, entries)
-    doc['tools'] = {'ffmpeg': ffmpeg_version(args.ffmpeg), 'ffmpeg_path': args.ffmpeg}
+    doc['tools'] = {'ffmpeg': ffmpeg_version(args.ffmpeg)}
     doc['sample'] = select_sample(doc['files'], DEFAULT_SAMPLE_BYTES)
     save_manifest(args.manifest, doc)
     (root / 'ATTRIBUTION.txt').write_text(attribution_text(doc), encoding='utf-8')

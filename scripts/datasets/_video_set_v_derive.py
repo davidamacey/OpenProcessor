@@ -455,7 +455,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
             merge_entries(doc, derived_entries(job, root, by_id, args.ffmpeg))
     merge_entries(doc, build_crafted_videos(root, args.ffmpeg))
     merge_entries(doc, build_live_motion(root, doc, args.exiftool, args.ffmpeg))
-    doc['tools'] = {**doc.get('tools', {}), 'ffmpeg': ffmpeg_version(args.ffmpeg), 'ffmpeg_path': args.ffmpeg,
+    doc['tools'] = {**doc.get('tools', {}), 'ffmpeg': ffmpeg_version(args.ffmpeg),
                     'av1_encoder': encoder}  # fmt: skip
     doc['sample'] = select_sample(doc['files'], DEFAULT_SAMPLE_BYTES)
     save_manifest(args.manifest, doc)
