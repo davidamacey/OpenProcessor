@@ -1,0 +1,367 @@
+//! The contract test: every wire type is compared, field by field, with the component of the same
+//! shape in the generated contract (`contracts/openapi/curation.json`), so a server change to a model
+//! the phone reads fails here and not on a person's phone.
+//!
+//! The Rust side is the JSON Schema `schemars` derives from the same serde attributes the code
+//! reads and writes with (<https://docs.rs/schemars/1.2.3/schemars/>; the derive exists in
+//! `cfg(test)` only). The two schemas are compared structurally: property names, which are required,
+//! each property's kind and enum values, array items, and the tags of the `SyncLine` union. A
+//! property the contract requires but the phone does not know is a failure; a property the phone
+//! requires but the contract leaves optional is a failure; a nullable field the phone reads as
+//! optional while the contract requires it is allowed (the phone is the more lenient reader).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use schemars::JsonSchema;
+use serde_json::{Map, Value};
+
+use crate::wire::{
+    AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, PhotoRow, SyncAckRequest,
+    SyncLine, SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
+};
+
+/// One side of the comparison: a schema document and the table its `$ref`s name.
+struct Side {
+    defs: Map<String, Value>,
+}
+
+impl Side {
+    fn resolve<'a>(&'a self, schema: &'a Value) -> &'a Value {
+        match schema.get("$ref").and_then(Value::as_str) {
+            Some(target) => {
+                let name = target.rsplit('/').next().unwrap_or(target);
+                self.defs.get(name).map_or(schema, |def| self.resolve(def))
+            }
+            None => schema,
+        }
+    }
+}
+
+/// The schema without its `null` alternative and with `$ref` followed.
+fn strip_null<'a>(side: &'a Side, schema: &'a Value) -> &'a Value {
+    let schema = side.resolve(schema);
+    for key in ["anyOf", "oneOf"] {
+        if let Some(options) = schema.get(key).and_then(Value::as_array) {
+            let live: Vec<&Value> = options
+                .iter()
+                .filter(|o| o.get("type").and_then(Value::as_str) != Some("null"))
+                .collect();
+            if let [only] = live.as_slice()
+                && options.len() > 1
+            {
+                return strip_null(side, only);
+            }
+        }
+    }
+    schema
+}
+
+fn tag_of(variant: &Value) -> Option<String> {
+    let kind = variant.pointer("/properties/type")?;
+    kind.get("const")
+        .or_else(|| kind.get("enum").and_then(|e| e.get(0)))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn enum_values(schema: &Value) -> Option<BTreeSet<String>> {
+    if let Some(values) = schema.get("enum").and_then(Value::as_array) {
+        return Some(
+            values
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+        );
+    }
+    let options = schema.get("oneOf")?.as_array()?;
+    options
+        .iter()
+        .map(|o| o.get("const").and_then(Value::as_str).map(str::to_owned))
+        .collect()
+}
+
+fn kind_of(schema: &Value) -> String {
+    if schema.get("properties").is_some() {
+        return "object".into();
+    }
+    if enum_values(schema).is_some() {
+        return "string".into();
+    }
+    schema
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("any")
+        .to_owned()
+}
+
+fn union_variants<'a>(side: &'a Side, schema: &'a Value) -> Option<BTreeMap<String, &'a Value>> {
+    let options = schema.get("oneOf")?.as_array()?;
+    let mut out = BTreeMap::new();
+    for option in options {
+        let option = side.resolve(option);
+        out.insert(tag_of(option)?, option);
+    }
+    Some(out)
+}
+
+fn property_names(schema: &Value) -> BTreeSet<String> {
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn required_names(schema: &Value) -> BTreeSet<String> {
+    schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn compare_object(
+    rust: (&Side, &Value),
+    contract: (&Side, &Value),
+    at: &str,
+    out: &mut Vec<String>,
+) {
+    let (rs, ct) = (property_names(rust.1), property_names(contract.1));
+    for name in ct.difference(&rs) {
+        out.push(format!(
+            "{at}: the contract has `{name}`, the phone does not"
+        ));
+    }
+    for name in rs.difference(&ct) {
+        out.push(format!(
+            "{at}: the phone has `{name}`, the contract does not"
+        ));
+    }
+    let contract_required = required_names(contract.1);
+    for name in required_names(rust.1).difference(&contract_required) {
+        out.push(format!(
+            "{at}: `{name}` is required by the phone, optional in the contract"
+        ));
+    }
+    for name in rs.intersection(&ct) {
+        let pick = |schema: &Value| schema["properties"][name.as_str()].clone();
+        compare(
+            (rust.0, &pick(rust.1)),
+            (contract.0, &pick(contract.1)),
+            &format!("{at}.{name}"),
+            out,
+        );
+    }
+}
+
+fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut Vec<String>) {
+    let (rschema, cschema) = (
+        strip_null(rust.0, rust.1),
+        strip_null(contract.0, contract.1),
+    );
+    if let (Some(rv), Some(cv)) = (
+        union_variants(rust.0, rschema),
+        union_variants(contract.0, cschema),
+    ) {
+        let keys: BTreeSet<&String> = rv.keys().chain(cv.keys()).collect();
+        for tag in keys {
+            match (rv.get(tag), cv.get(tag)) {
+                (Some(r), Some(c)) => {
+                    compare_object((rust.0, r), (contract.0, c), &format!("{at}[{tag}]"), out);
+                }
+                (None, _) => out.push(format!(
+                    "{at}: the contract has a `{tag}` line the phone lacks"
+                )),
+                (_, None) => out.push(format!(
+                    "{at}: the phone has a `{tag}` line the contract lacks"
+                )),
+            }
+        }
+        return;
+    }
+    let (rk, ck) = (kind_of(rschema), kind_of(cschema));
+    if rk != ck {
+        out.push(format!(
+            "{at}: the phone reads a {rk}, the contract says {ck}"
+        ));
+        return;
+    }
+    match rk.as_str() {
+        "object" => compare_object((rust.0, rschema), (contract.0, cschema), at, out),
+        "array" => {
+            if let (Some(ri), Some(ci)) = (rschema.get("items"), cschema.get("items")) {
+                compare((rust.0, ri), (contract.0, ci), &format!("{at}[]"), out);
+            }
+        }
+        _ => {
+            let (re, ce) = (enum_values(rschema), enum_values(cschema));
+            if re != ce {
+                out.push(format!(
+                    "{at}: enum values differ: phone {re:?}, contract {ce:?}"
+                ));
+            }
+        }
+    }
+}
+
+fn rust_schema<T: JsonSchema>() -> (Side, Value) {
+    let root = serde_json::to_value(schemars::schema_for!(T)).expect("a schema is JSON");
+    let defs = root
+        .get("$defs")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    (Side { defs }, root)
+}
+
+/// The phone's wire types and the contract component each is compared with.
+fn pairs() -> Vec<(&'static str, (Side, Value))> {
+    vec![
+        ("SyncStreamRequest", rust_schema::<SyncStreamRequest>()),
+        ("SyncAckRequest", rust_schema::<SyncAckRequest>()),
+        ("SyncResetRequest", rust_schema::<SyncResetRequest>()),
+        ("SyncLine", rust_schema::<SyncLine>()),
+        ("PhotoRow", rust_schema::<PhotoRow>()),
+        ("AlbumRow", rust_schema::<AlbumRow>()),
+        ("AlbumMemberRow", rust_schema::<AlbumMemberRow>()),
+        ("BackupCheckRequest", rust_schema::<BackupCheckRequest>()),
+        ("BackupCheckAnswer", rust_schema::<BackupCheckAnswer>()),
+        ("VerifyRequest", rust_schema::<VerifyRequest>()),
+        ("VerifyAnswer", rust_schema::<VerifyAnswer>()),
+    ]
+}
+
+/// Every difference between the phone's types and `components` (the `schemas` object of an
+/// OpenAPI document).
+fn differences(components: &Map<String, Value>) -> Vec<String> {
+    let contract = Side {
+        defs: components.clone(),
+    };
+    let mut out = Vec::new();
+    for (name, (side, root)) in pairs() {
+        match components.get(name) {
+            Some(component) => compare((&side, &root), (&contract, component), name, &mut out),
+            None => out.push(format!("{name}: no such model in the contract")),
+        }
+    }
+    out
+}
+
+fn contract_components() -> Map<String, Value> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/openapi/curation.json");
+    let text = std::fs::read_to_string(path).expect("contracts/openapi/curation.json is committed");
+    let doc: Value = serde_json::from_str(&text).expect("the contract is JSON");
+    let mut schemas = doc["components"]["schemas"]
+        .as_object()
+        .cloned()
+        .expect("components.schemas");
+    // A route that streams JSON lines may leave the line union out of the OpenAPI document
+    // (INTERFACE fact 9); lane W16 then writes it to `contracts/json/phone_lines.json`.
+    if !schemas.contains_key("SyncLine") {
+        let lines =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/json/phone_lines.json");
+        if let Ok(text) = std::fs::read_to_string(lines) {
+            let doc: Value = serde_json::from_str(&text).expect("phone_lines.json is JSON");
+            if let Some(defs) = doc.get("$defs").and_then(Value::as_object) {
+                schemas.extend(defs.clone());
+            }
+            schemas.insert("SyncLine".into(), doc);
+        }
+    }
+    schemas
+}
+
+/// The phone's own schema, written as a contract: it must agree with itself.
+fn self_contract() -> Map<String, Value> {
+    let mut components = Map::new();
+    for (name, (side, root)) in pairs() {
+        components.extend(side.defs);
+        components.insert(name.into(), root);
+    }
+    components
+}
+
+#[test]
+fn the_phones_types_agree_with_the_contract_built_from_them() {
+    assert_eq!(differences(&self_contract()), Vec::<String>::new());
+}
+
+#[test]
+fn a_renamed_field_of_a_planted_contract_fails() {
+    let mut planted = self_contract();
+    let photo = planted
+        .get_mut("PhotoRow")
+        .and_then(Value::as_object_mut)
+        .expect("PhotoRow");
+    let props = photo
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .expect("properties");
+    let moved = props.remove("favourite").expect("favourite");
+    props.insert("favorite".into(), moved);
+    let problems = differences(&planted);
+    assert!(
+        problems.iter().any(|p| p.contains("`favourite`")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|p| p.contains("`favorite`")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_changed_enum_a_dropped_union_line_and_a_new_required_field_fail() {
+    let mut planted = self_contract();
+    let media = planted
+        .get_mut("Media")
+        .and_then(Value::as_object_mut)
+        .expect("Media");
+    media.insert(
+        "enum".into(),
+        serde_json::json!(["photo", "video", "motion"]),
+    );
+    media.remove("oneOf");
+    let line = planted
+        .get_mut("SyncLine")
+        .and_then(Value::as_object_mut)
+        .expect("SyncLine");
+    line.get_mut("oneOf")
+        .and_then(Value::as_array_mut)
+        .expect("oneOf")
+        .pop();
+    let album = planted
+        .get_mut("AlbumRow")
+        .and_then(Value::as_object_mut)
+        .expect("AlbumRow");
+    album["properties"]["colour"] = serde_json::json!({"type": "string"});
+    let problems = differences(&planted).join("\n");
+    assert!(problems.contains("enum values differ"), "{problems}");
+    assert!(problems.contains("line the contract lacks"), "{problems}");
+    assert!(problems.contains("the contract has `colour`"), "{problems}");
+}
+
+#[test]
+fn a_type_change_of_a_field_fails() {
+    let mut planted = self_contract();
+    let photo = planted
+        .get_mut("PhotoRow")
+        .and_then(Value::as_object_mut)
+        .expect("PhotoRow");
+    photo["properties"]["aspect"] = serde_json::json!({"type": "string"});
+    let problems = differences(&planted).join("\n");
+    assert!(problems.contains("PhotoRow.aspect"), "{problems}");
+}
+
+/// Waits for lane W16's models to be in `contracts/openapi/curation.json` (the repository's
+/// contract has no phone model at this lane's base); run with `--ignored` once they are merged.
+#[test]
+#[ignore = "pending W16 merge: the generated contract has no phone models yet"]
+fn every_wire_type_matches_the_generated_contract() {
+    assert_eq!(differences(&contract_components()), Vec::<String>::new());
+}

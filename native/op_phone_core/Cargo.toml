@@ -1,0 +1,28 @@
+[package]
+name = "op_phone_core"
+description = "The phone app's core: the content key the server computes, the feed's wire types, the SQLite store of what the feed sent, the feed decoder and the upload planner. Pure logic and storage; no network, no FFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+op_local_file = { path = "../op_local_file" }
+# `bundled` compiles SQLite into the library, so a phone never depends on the system's copy
+# (https://docs.rs/rusqlite/0.43.0/rusqlite/#optional-features).
+rusqlite = { workspace = true, features = ["bundled"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# Derived under `cfg(test)` only: the contract test compares each wire type's schema with the
+# generated contract (https://docs.rs/schemars/1.2.3/schemars/).
+schemars = { workspace = true, features = ["derive", "std"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
