@@ -1,7 +1,7 @@
 """Load the points-of-interest data set into ``geo_points`` (deployment-wide reference data).
 
 ``python -m src.services.library.points_load DIR`` (and the install job, :mod:`points_job`) reads what
-``scripts/library/fetch_points.py`` wrote: ``manifest.json``, the gzipped CSV it names and the notice file.
+``fetch_points.py`` (``points_fetch.py``) wrote: ``manifest.json``, the gzipped CSV it names and the notice file.
 The data is Overture Maps places filtered to landmark classes (research note RN9a); the manifest and every
 row are checked against the note's rules (:mod:`src.domain.points_of_interest`) before anything is written:
 a licence outside the three permissive ones, a version that is not an Overture release, a file whose SHA-256
@@ -33,11 +33,11 @@ from typing import TYPE_CHECKING, Any
 
 from psycopg.errors import UniqueViolation
 
-from scripts.datasets._common import sha256_file
 from src.db.repos import library_places as places_repo, library_points as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import points_of_interest as poi
 from src.services.library import places_load
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
