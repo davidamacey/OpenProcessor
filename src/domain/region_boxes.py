@@ -332,6 +332,27 @@ def is_locked_box(box: RegionBox) -> bool:
     return is_human_owned(box) or (box.source == CANDIDATE_IMPORT and box.state != 'proposed')
 
 
+def expand_box(
+    bbox_in_crop: tuple[float, float, float, float], margin: float
+) -> tuple[float, float, float, float]:
+    """Return an axis-aligned expansion of ``bbox_in_crop`` by ``margin``.
+
+    ``margin=1.8`` means the resulting box is 1.8x the original size,
+    centered on the same point, clipped to ``[0, 1]``.
+    """
+    x1, y1, x2, y2 = bbox_in_crop
+    cx = (x1 + x2) * 0.5
+    cy = (y1 + y2) * 0.5
+    hw = (x2 - x1) * 0.5 * margin
+    hh = (y2 - y1) * 0.5 * margin
+    return (
+        max(0.0, cx - hw),
+        max(0.0, cy - hh),
+        min(1.0, cx + hw),
+        min(1.0, cy + hh),
+    )
+
+
 def derive_status(boxes: Sequence[RegionBox], *, empty_status: RegionStatus) -> RegionStatus:
     """Item status from the box list, in a fixed precedence order."""
     if any(b.state == 'accepted' for b in boxes):
@@ -421,6 +442,7 @@ __all__ = [
     'box_seq_floor',
     'boxes_write_fields',
     'derive_status',
+    'expand_box',
     'finalize_box_ids',
     'has_human_text',
     'is_human_owned',

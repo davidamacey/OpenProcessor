@@ -24,11 +24,11 @@ from src.services.jobs.gpu_pause import vlm_paused
 
 
 if TYPE_CHECKING:
-    from scripts.curation.worker.region_cuts import ItemCuts
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.assist.slot_write import RunMeta
+    from src.services.curation.item_cuts import ItemCuts
     from src.services.detection.region_text import OcrLine
     from src.services.labeling.vlm_client import VlmIdentity
 
