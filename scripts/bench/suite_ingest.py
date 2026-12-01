@@ -31,7 +31,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
-from scripts.lib import api_auth
+from scripts.lib import api_auth_httpx
 
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def ingest_rep(
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     hooks: dict[str, list[Any]] = {'request': [wire.on_request], 'response': [wire.on_response]}
     with httpx.Client(
-        headers=api_auth.headers_for(args.api_url, args),
+        auth=api_auth_httpx.api_only(args.api_url, args),
         timeout=httpx.Timeout(3600.0),
         event_hooks=hooks,
     ) as client:

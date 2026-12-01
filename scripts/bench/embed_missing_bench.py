@@ -45,7 +45,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
-from scripts.lib import api_auth
+from scripts.lib import api_auth, api_auth_httpx
 from src.config.settings import TritonModelConfig
 
 
@@ -115,7 +115,7 @@ def main() -> None:
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     runs: list[dict[str, Any]] = []
     with httpx.Client(
-        headers=api_auth.headers_for(args.api_url, args), timeout=httpx.Timeout(3600.0)
+        auth=api_auth_httpx.api_only(args.api_url, args), timeout=httpx.Timeout(3600.0)
     ) as client:
         client.post(
             f'{args.api_url}{curation_api_prefix()}/projects',

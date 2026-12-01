@@ -73,7 +73,7 @@ from scripts.bench.suite_probes import (
     wait_idle,
 )
 from scripts.datasets.bench_set import load_pin
-from scripts.lib import api_auth
+from scripts.lib import api_auth_httpx
 
 
 PHASES = ('env', 'sweep', 'stages', 'attrib')
@@ -219,7 +219,7 @@ def phase_sweep(args: argparse.Namespace) -> dict[str, Any]:
         },
         'arms': {},
     }
-    with httpx.Client(headers=api_auth.headers_for(args.api_url, args), timeout=60.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=60.0) as client:
         models = TritonModels(client, args.triton_url, args.models_dir)
         try:
             for arm_spec in arms:
@@ -263,7 +263,7 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
     if not args.triton_arms:
         return stages_once(args)
     out: dict[str, Any] = {'arms': {}}
-    with httpx.Client(headers=api_auth.headers_for(args.api_url, args), timeout=60.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=60.0) as client:
         models = TritonModels(client, args.triton_url, args.models_dir)
         try:
             for spec in args.triton_arms.split(';'):
@@ -285,7 +285,7 @@ def stages_once(args: argparse.Namespace) -> dict[str, Any]:
         'mean_megapixels': statistics.fmean(dims[p.name][0] * dims[p.name][1] / 1e6 for p in files),
         'mean_jpeg_bytes': statistics.fmean(len(b) for b in blobs),
     }
-    with httpx.Client(headers=api_auth.headers_for(args.api_url, args), timeout=300.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=300.0) as client:
         for name, path, params in STAGE_ENDPOINTS:
             if args.stage_endpoints and name not in args.stage_endpoints.split(','):
                 continue
@@ -441,7 +441,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         'stages': lambda: phase_stages(args),
         'attrib': lambda: phase_attrib(args),
     }
-    with httpx.Client(headers=api_auth.headers_for(args.api_url, args), timeout=30.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=30.0) as client:
         for phase in phases:
             started = time.monotonic()
             result = phase_env_sweep(args, client) if phase == 'env' else runners[phase]()
