@@ -285,3 +285,6 @@ _.start_relayout  # src/db/repos/print_documents.py: draft becomes laying_out fo
 _.edit_document  # src/db/repos/print_documents.py: an edit against its revision: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.newest_output  # src/db/repos/print_documents.py: the newest output of a document (P5): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
 _.output_files_of  # src/db/repos/print_documents.py: the files of a document's outputs before it is deleted: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.render_document  # src/services/library/prints/render_document.py: the stored layout as print_render/1: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
+_.ladder_px  # src/services/library/prints/render_document.py: the long side a slot's crop is asked at: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
+_.photo_keys  # src/services/library/prints/render_document.py: the photos of a layout: first caller the export job, a later commit of lane L-PX (chapter 12); entry removed by that commit
