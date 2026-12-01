@@ -863,7 +863,7 @@ licence and credit sentences. `POST /curation/projects/{project}/library/points/
 as the job `library_points` (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; `countries` keeps only those two-letter country codes, omitted
 keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
 Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
-reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` (the command line of `src/services/library/points_fetch.py`) then
+reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` (the command line of `src/services/points_fetch.py`) then
 `python -m src.services.library.points_load DIR`.
 
 Maintainers build the published files once per Overture release with `scripts/datasets/build_points.py --release R --out DIR

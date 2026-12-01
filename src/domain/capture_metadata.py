@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from src.domain.capture_regions import REGION_FLAG_TAGS, REGION_TAGS, parse_regions
+from src.domain.capture_regions import parse_regions
 from src.domain.quicktime_time_rules import rule_for
 
 
@@ -73,6 +73,11 @@ XMP_SUBJECT_TAG: Final = 'XMP-dc:Subject'
 XMP_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
 XMP_CREATOR_TOOL_TAG: Final = 'XMP-xmp:CreatorTool'
 XMP_IDENTIFIER_TAG: Final = 'XMP-xmp:Identifier'
+#: The structured face-region tags (Metadata Working Group, Microsoft); the sidecar writer writes the first.
+XMP_REGION_INFO_TAG: Final = 'XMP-mwg-rs:RegionInfo'
+XMP_REGION_INFO_MP_TAG: Final = 'XMP-MP:RegionInfoMP'
+#: Flattened tags the first read asks for only to learn that the file has regions.
+REGION_FLAG_TAGS: Final = ('XMP-mwg-rs:RegionType', 'XMP-MP:RegionPersonDisplayName')
 #: What the exporter writes in ``CreatorTool`` (the XMP Basic property for the tool that made the
 #: resource) and the prefix of its ``Identifier``, which names the exporting library: the two tell a
 #: sidecar OpenProcessor wrote from one another tool wrote, and its library from every other.
@@ -674,7 +679,9 @@ def _with_sidecar(base: CaptureMetadata, sidecar_tags: dict[str, Any]) -> Captur
     A sidecar OpenProcessor exported (its ``CreatorTool``) is not merged: it holds a person's edits,
     which are returned in ``exported_edits`` and leave the file's own values as they are."""
     wanted = {key: sidecar_tags[key] for key in SIDECAR_TAGS if key in sidecar_tags}
-    regions = parse_regions({k: sidecar_tags[k] for k in REGION_TAGS if k in sidecar_tags})
+    regions = parse_regions(
+        sidecar_tags.get(XMP_REGION_INFO_TAG), sidecar_tags.get(XMP_REGION_INFO_MP_TAG)
+    )
     if regions:
         base = replace(base, face_regions=regions)
     if _text(wanted.get(XMP_CREATOR_TOOL_TAG)) == EXPORT_CREATOR:
@@ -749,7 +756,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         title=_first_text(wanted, _TITLE_TAGS, _TITLE_MAX),
         caption=_first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
         keywords_read=_keywords(wanted),
-        face_regions=parse_regions(tags),
+        face_regions=parse_regions(tags.get(XMP_REGION_INFO_TAG), tags.get(XMP_REGION_INFO_MP_TAG)),
         projection=_projection(tags.get(PROJECTION_TAG)),
     )
 
