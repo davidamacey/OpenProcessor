@@ -17,7 +17,12 @@ import math
 
 import pytest
 
-from src.services.detection.cascade_detect.sanity import class_provenance, is_plausible_region_bbox
+from src.services.detection.cascade_detect.sanity import (
+    class_provenance,
+    crop_norm_to_source_norm,
+    is_plausible_region_bbox,
+    source_norm_to_crop_norm,
+)
 
 
 class TestIsPlausibleRegionBbox:
@@ -109,3 +114,17 @@ class TestClassProvenance:
 def test_known_good_plates_pass(bbox: tuple[float, float, float, float]) -> None:
     ok, reason = is_plausible_region_bbox(bbox)
     assert ok, f'expected pass, got reject: {reason} for {bbox}'
+
+
+ITEM = (0.2, 0.2, 0.6, 0.8)
+
+
+def test_the_stored_box_in_the_photo_frame_is_in_the_item_crop_frame_by_the_inverse() -> None:
+    # The numbers of the region cut test: item (0.2, 0.2, 0.6, 0.8), box (0.3, 0.5, 0.5, 0.8).
+    in_crop = source_norm_to_crop_norm((0.3, 0.5, 0.5, 0.8), ITEM)
+    assert in_crop == pytest.approx((0.25, 0.5, 0.75, 1.0))
+    assert crop_norm_to_source_norm(in_crop, ITEM) == pytest.approx((0.3, 0.5, 0.5, 0.8))
+
+
+def test_a_box_outside_the_item_is_clamped_to_its_crop() -> None:
+    assert source_norm_to_crop_norm((0.0, 0.1, 0.9, 0.9), ITEM) == (0.0, 0.0, 1.0, 1.0)

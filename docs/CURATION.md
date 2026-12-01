@@ -375,7 +375,10 @@ re-detect dropped). The scope is read again in every chunk. See
 Going back to `raw` after a purge: a box where a person typed a reading keeps the person's decision.
 The purge removes the text and keeps the fact that a person typed it, so the box shows no text, no
 machine reading fills it and a vote skips it until a person types again. A drawn box whose text the
-purge removed has no typed reading, so a re-read fills it.
+purge removed has no typed reading and no stored reading either (a drawn box has no stored row to
+keep a machine reading on), so a re-read counts it as `claim_only` and a person types its text. To
+have the plate boxes of an import read, import them with `label_trust` `suggestion` and accept
+them: the boxes then keep a stored row and a re-read reads them.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
@@ -399,9 +402,16 @@ out-voted; typed readings that disagree leave the group without a vote.
 one when a project holds readings newer than its last vote, they have been still for 30 seconds
 and no item waits for the region stage. No write sets a flag: the tick compares the highest key of
 the stored readings with the one the last vote covered.
-`POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
-worker, which reads their boxes again with the reader of the active profile (a filter that names a
-text is refused with 422). Both answer a job reference and
+`POST /curation/projects/{project}/region_text/reread` reads the text of the accepted stored boxes of
+a filter's items with the OCR reader of the active profile (a filter that names a text is refused
+with 422). It includes the boxes of an item whose boxes a person or an import validated, and it
+writes only readings: a box, its state, its class and a reading a person typed are never changed,
+and nothing goes back to the region worker or the VLM. The job ends when the readings are stored,
+is pausable and runs in slices, and an engine that is down fails it so it retries. Its run counts
+`items`, `boxes_read` (`confident`, `partial`, `none`), `typed_skipped`, `claim_only` (a box with no
+stored row), `changed_skipped` (the box moved or was typed while it was read) and `unreadable` (its
+cut could not be made). A re-read replaces readings in place and so starts no vote by itself:
+start one with `POST .../region_text/vote` afterwards. Both answer a job reference and
 refuse with 409 `job_busy` while one of the two runs. `GET /curation/projects/{project}/region_text/runs`
 lists the runs with their counts, newest first; a run holds codes and counts, never a reading.
 

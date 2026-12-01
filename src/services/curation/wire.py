@@ -21,6 +21,7 @@ from src.services.curation.class_sources import (
     vlm_suggestion,
     vlm_suggestion_dismissed,
 )
+from src.services.detection.cascade_detect.sanity import source_norm_to_crop_norm
 
 
 if TYPE_CHECKING:
@@ -71,15 +72,7 @@ def _source_to_parent(src: dict[str, Any], region: tuple[float, float, float, fl
     parent = parse_xyxy(src.get('bbox_norm'))
     if parent is None:
         return None
-    px1, py1, px2, py2 = parent
-    pw, ph = px2 - px1, py2 - py1
-    rx1, ry1, rx2, ry2 = region
-    return [
-        min(max((rx1 - px1) / pw, 0.0), 1.0),
-        min(max((ry1 - py1) / ph, 0.0), 1.0),
-        min(max((rx2 - px1) / pw, 0.0), 1.0),
-        min(max((ry2 - py1) / ph, 0.0), 1.0),
-    ]
+    return list(source_norm_to_crop_norm(region, parent))
 
 
 DEFAULT_SLOT_LABEL = 'Region'
