@@ -10778,7 +10778,8 @@
           "source_kind": {
             "enum": [
               "takeout",
-              "immich"
+              "immich",
+              "phone"
             ],
             "title": "Source Kind",
             "type": "string"

@@ -108,6 +108,7 @@ import src.routers.curation.models
 import src.routers.curation.near_duplicates
 import src.routers.curation.open_vocab
 import src.routers.curation.open_vocab_test
+import src.routers.curation.phone
 
 
 import src.routers.curation.pipeline_start  # isort: skip

@@ -10,7 +10,8 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from scripts.codegen import export_api_contracts as export
 from src.domain import phone_words
-from src.schemas.curation import phone as wire
+from src.schemas.curation import library_tidy, phone as wire
+from src.schemas.curation.config_common import ErrorCode
 from src.schemas.curation.library_organise import CountedPage, LibraryResponse, PhotoTile, sample
 from src.schemas.curation.phone import WIRE_MODELS
 
@@ -274,6 +275,33 @@ def test_a_photo_row_mirrors_the_tile_fields_it_shares() -> None:
 
 
 # --- the import source, the words, the refusal codes, the contracts -----------------------
+
+
+def test_the_import_source_accepts_phone() -> None:
+    assert 'phone' in get_args(library_tidy.ImportSource)
+    body = {**_example(library_tidy.Imports)}
+    body['imports'] = [{**body['imports'][0], 'source_kind': 'phone'}]
+    assert library_tidy.Imports.model_validate(body).imports[0].source_kind == 'phone'
+
+
+def test_every_refusal_code_has_a_sentence_and_is_an_error_code() -> None:
+    assert set(phone_words.REFUSAL_CODES) == {
+        'device_not_found',
+        'sync_type_unknown',
+        'photo_withheld',
+        'digest_mismatch',
+        'upload_too_large',
+        'upload_role_invalid',
+        'upload_original_unknown',
+        'library_not_writable',
+        'credential_refused',
+        'device_code_invalid',
+        'quota_exceeded',
+    }
+    codes = set(get_args(ErrorCode))
+    for code, sentence in phone_words.REFUSAL_WORDS.items():
+        assert sentence.strip().endswith('.'), code
+        assert code in codes, code
 
 
 def test_every_device_state_has_words() -> None:
