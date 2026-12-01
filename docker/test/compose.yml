@@ -123,14 +123,16 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/store-cache
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
+        # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
+        for n in detection-worker vlm-worker; do : > /verify-data/secrets/service_keys/$${n}; done
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
-        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/*
+        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/*
         chown -R 1000:1000 /verify-data
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data

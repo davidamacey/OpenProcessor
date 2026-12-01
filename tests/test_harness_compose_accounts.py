@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -28,3 +29,15 @@ def test_the_oidc_overlay_allows_the_plain_http_issuer_of_dex() -> None:
     env = _service_env('compose.oidc.yml', 'api')
     assert env['OP_OIDC_ISSUER'].startswith('http://')
     assert str(env.get('OP_OIDC_ALLOW_HTTP')).lower() == 'true'
+
+
+def test_the_harness_makes_the_service_key_files_before_the_stack_mounts_them() -> None:
+    """A bind mount of a missing file makes a root-owned directory; the init creates each file (the keys
+    are written into them by ``scripts.admin.service_keys``)."""
+    from src.services.accounts.service_keys import SERVICE_KEY_SCOPES
+
+    document = yaml.safe_load((COMPOSE_DIR / 'compose.yml').read_text(encoding='utf-8'))
+    script = ' '.join(document['services']['verify-data-init']['entrypoint'])
+    made = re.search(r'for n in ([^;]+); do : > /verify-data/secrets/service_keys/', script)
+    assert made is not None
+    assert sorted(made.group(1).split()) == sorted(SERVICE_KEY_SCOPES)

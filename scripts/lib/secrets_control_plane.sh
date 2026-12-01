@@ -89,6 +89,22 @@ ensure_storage_secret_files() {
     done
 }
 
+# SERVICE_KEY_NAMES: the services that call the API with a key of their own (SERVICE_KEY_SCOPES in
+# src/services/accounts/service_keys.py; tests/installer keeps the two lists equal).
+SERVICE_KEY_NAMES=(detection-worker vlm-worker)
+
+# ensure_service_key_files ROOT -> secrets/service_keys/<name>, each empty at mode 600 when missing and
+# never rewritten: compose bind-mounts each file, and a missing one becomes a root-owned directory. The
+# keys are written into them by `./openprocessor user service-keys` (the database must be up).
+ensure_service_key_files() {
+    local sdir="${1:-.}/secrets" name
+    ( umask 077; mkdir -p "$sdir/service_keys" ) || return 1
+    chmod 700 "$sdir/service_keys"
+    for name in "${SERVICE_KEY_NAMES[@]}"; do
+        _cp_ensure_empty_file "$sdir/service_keys/$name" || return 1
+    done
+}
+
 # ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library} under ROOT (and the
 # empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it.
@@ -120,6 +136,7 @@ ensure_control_plane_secrets() {
     _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
     _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
     ensure_storage_secret_files "$root" || return 1
+    ensure_service_key_files "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then
         env_get_key "$root/.env" OP_UID >/dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1

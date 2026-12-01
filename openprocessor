@@ -443,6 +443,10 @@ main() {
             load_cli_core_lib
             cmd_ocr "$@"
             ;;
+        user)
+            load_cli_core_lib
+            cmd_user "$@"
+            ;;
         places)
             load_cli_core_lib
             cmd_places "$@"
