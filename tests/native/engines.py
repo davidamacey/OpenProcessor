@@ -32,27 +32,28 @@ from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native' / 'target'))
-BINARY = TARGET / 'release' / 'op-frame-engine'
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 15.0
 DETECTIONS = 2
 
 
-def build_binary() -> Path:
-    """The release binary, built when ``cargo`` is on the path (an up-to-date build is a no-op);
-    CI builds it in the step before. A missing binary fails the tests, it never skips them."""
+def build_binary(package: str = 'frame_engine', binary: str = 'op-frame-engine') -> Path:
+    """The release binary ``binary`` of the crate ``package``, built when ``cargo`` is on the path (an
+    up-to-date build is a no-op); CI builds it in the step before. A missing binary fails the tests, it
+    never skips them."""
     cargo = shutil.which('cargo') or str(Path.home() / '.cargo' / 'bin' / 'cargo')
     if Path(cargo).exists():
         done = subprocess.run(  # fixed argument list, no shell
-            [cargo, 'build', '--release', '--locked', '-p', 'frame_engine'],
+            [cargo, 'build', '--release', '--locked', '-p', package],
             cwd=ROOT / 'native',  # rustup picks the toolchain from native/rust-toolchain.toml here
             capture_output=True, text=True, timeout=1800, check=False,
         )  # fmt: skip
         if done.returncode != 0:
             raise RuntimeError(f'cargo build failed:\n{done.stdout}\n{done.stderr}')
-    if not BINARY.is_file():
-        raise RuntimeError(f'{BINARY} is missing: build the release profile first')
-    return BINARY
+    path = TARGET / 'release' / binary
+    if not path.is_file():
+        raise RuntimeError(f'{path} is missing: build the release profile first')
+    return path
 
 
 def script(**words: Any) -> bytes:
