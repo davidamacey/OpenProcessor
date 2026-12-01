@@ -192,6 +192,44 @@ def test_receipts_documents_and_whiteboards_carry_their_measured_mobileclip_numb
     assert keep_out is None or keep_out <= photo
 
 
+# name -> (keep_out, text gate) on PE: the refit of 2026-12-01 (per-meaning limits fitted at recall 0.98 on the
+# tuning half of the chapter 7 truth, a band only for photos with at least 1 % of their frame in text);
+# a meaning with None has no band (it stays caught by its own photo threshold and the other bands)
+UTILITY_PE_KEEP_OUT = {
+    'screenshot': (0.1205, 0.01),
+    'slide': (0.13, 0.01),
+    'receipt': (0.165, 0.01),
+    'document': (None, None),
+    'whiteboard': (None, None),
+}
+
+
+@pytest.mark.parametrize(('name', 'limits'), sorted(UTILITY_PE_KEEP_OUT.items()))
+def test_the_pe_keep_out_limits_are_per_meaning_and_gated_by_text(
+    body, name: str, limits: tuple[float | None, float | None]
+) -> None:
+    got = _by_name(body)[name].thresholds[PE]
+    assert (got.keep_out, got.keep_out_text_min) == limits
+    resolved = document.limits_for(body, PE)[name]
+    assert resolved is not None
+    assert (resolved.keep_out, resolved.keep_out_text_min) == limits
+    assert limits[0] is None or limits[0] <= got.photo
+
+
+def test_mobileclip_keeps_its_keep_out_limits_and_has_no_text_gate(body) -> None:
+    expected = {
+        **{n: v[1] for n, v in UTILITY_MOBILE.items()},
+        'screenshot': SCREENSHOT_MOBILE_KEEP_OUT,
+    }
+    for name in NAMES['utility']:
+        got = _by_name(body)[name].thresholds.get(MOBILE)
+        if name == 'slide':
+            assert got is None
+        else:
+            assert got is not None
+            assert (got.keep_out, got.keep_out_text_min) == (expected[name], None), name
+
+
 def test_screenshots_on_mobileclip_list_above_a_measured_cosine_and_keep_out_below_it(body) -> None:
     entry = _by_name(body)['screenshot']
     mobile = entry.thresholds[MOBILE]

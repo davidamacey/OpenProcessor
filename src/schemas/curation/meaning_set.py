@@ -51,6 +51,14 @@ class MeaningThreshold(_Strict):
         'outputs (memories, featured photos, slideshows) without being listed under the meaning; at '
         'most `photo`. It is fitted for recall, `photo` for precision.',
     )
+    keep_out_text_min: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description='Needs `keep_out`: the band holds a photo only when the text lines cover at least '
+        'this share of it; a photo with less text is let out, but a photo whose text was never read '
+        'stays in the band.',
+    )
 
 
 class MeaningEntry(_Strict):
@@ -158,6 +166,9 @@ class MeaningEntry(_Strict):
 def _keep_out_fits(entry: MeaningEntry) -> None:
     for model, t in entry.thresholds.items():
         if t.keep_out is None:
+            if t.keep_out_text_min is not None:
+                msg = f'{entry.name!r} ({model}): keep_out_text_min needs a keep_out limit'
+                raise ValueError(msg)
             continue
         if entry.kind != 'utility':
             msg = f'{entry.name!r} is not a utility meaning: keep_out keeps utility photos out'

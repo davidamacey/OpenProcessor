@@ -113,6 +113,56 @@ def test_a_meaning_with_a_keep_out_limit_keeps_out_the_photos_between_it_and_its
     }
 
 
+def _screenshot_world() -> tuple[list[build.ScoredMeaning], list[int], np.ndarray, dict]:
+    """One utility meaning, keep-out 0.3 with a text gate of 0.01; four photos, each 0.4 to it."""
+    body = _body(_entry('beach', 'a beach', kind='utility'))
+    limits = {
+        'beach': resolve_limits((0.5, None), floor=None, keep_out=0.3, keep_out_text_min=0.01)
+    }
+    scored = build.scored_meanings(body, limits, _phrase_vectors(body), {'beach': 100})
+    keys, matrix = _photos(*[[0.4, 0.9165, 0, 0]] * 4)
+    return scored, keys, matrix, build.match_batch(keys, matrix, scored, None)
+
+
+def _facts(area: float, *, read: bool) -> PhotoFacts:
+    return PhotoFacts(frozenset(), True, area, False, text_read=read)
+
+
+def test_the_text_gate_frees_a_photo_whose_text_was_read_and_is_short_of_it() -> None:
+    scored, keys, matrix, wanted = _screenshot_world()
+    facts = {
+        10: _facts(0.02, read=True),
+        11: _facts(0.01, read=True),
+        12: _facts(0.0099, read=True),
+        13: _facts(0.0, read=True),
+    }
+    assert set(build.keep_out_batch(keys, matrix, scored, wanted, facts)) == {(100, 10), (100, 11)}
+
+
+def test_a_photo_with_no_text_read_falls_back_to_the_plain_band() -> None:
+    scored, keys, matrix, wanted = _screenshot_world()
+    unread = {k: _facts(0.0, read=False) for k in keys}
+    assert set(build.keep_out_batch(keys, matrix, scored, wanted, unread)) == {
+        (100, k) for k in keys
+    }
+    assert set(build.keep_out_batch(keys, matrix, scored, wanted)) == {(100, k) for k in keys}
+
+
+def test_a_gated_band_asks_for_the_text_area_and_the_text_read_and_an_ungated_one_does_not() -> (
+    None
+):
+    scored, *_ = _screenshot_world()
+    needs = build.guard_needs(scored)
+    assert (needs.text_area, needs.text_read, needs.any) == (True, True, True)
+    plain = build.scored_meanings(
+        _body(_entry('beach', 'a beach', kind='utility')),
+        {'beach': resolve_limits((0.5, None), floor=None, keep_out=0.3)},
+        {'a beach': _axis(0), 'a beach again': _axis(0)},
+        {'beach': 100},
+    )
+    assert not build.guard_needs(plain).any
+
+
 def test_a_meaning_with_no_limit_is_not_scored() -> None:
     body = _body(_entry('beach', 'a beach'), _entry('snow', 'a snowy field'))
     limits = {'beach': resolve_limits((0.5, None), floor=None), 'snow': None}
