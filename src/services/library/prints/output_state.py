@@ -16,9 +16,11 @@ from src.services.library.prints import stale
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos import print_outputs
+    from src.db.repos import print_documents, print_outputs
     from src.services.library.memories.eligibility import Eligibility
 
 
@@ -42,6 +44,22 @@ async def output_is_stale(
     return bool(
         await stale.stale_print_keys(session, project, rules, [stale.Held(print_key, n_photos)])
     )
+
+
+async def stale_cards(
+    session: AsyncSession,
+    project: uuid.UUID,
+    rules: Eligibility,
+    cards: Sequence[print_documents.CardRow],
+) -> set[int]:
+    """The ``print_key`` of each listed document whose newest output reads stale: the rule of
+    :func:`output_is_stale` for a whole page, in two reads."""
+    held = [
+        stale.Held(c.print_key, c.n_photos)
+        for c in cards
+        if c.output_status == 'done' and c.output_file_deleted_at is None
+    ]
+    return await stale.stale_print_keys(session, project, rules, held) if held else set()
 
 
 async def output_progress(

@@ -441,7 +441,9 @@ def _apply_slot(
         want = (box[2] - box[0]) / (box[3] - box[1])
         if abs(shape / want - 1) > 0.005:
             return _refuse('print_crop_aspect', 'That crop is not the shape of its box.')
-        if crop[0] > 0.45:
+        # The drawn photos hold a face in their left quarter: a crop that starts right of 0.25 cuts it
+        # (the cover's crop of a wide photo can move from 0.15 to 0.30, so the keyboard reaches both).
+        if crop[0] > 0.25:
             return _refuse('print_cut_face', CUT_FACE)
         ppi, level = ppi_of(slot['image_id'], crop)
         slot.update(crop=crop, ppi=ppi, ppi_level=level, ppi_words=WORDS[level], locked=True)
@@ -570,7 +572,7 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
             return {**doc, 'state': state, 'pages': doc['pages'] if state == 'draft' else []}
         return doc
 
-    stub.on('GET', r'/library/prints/([^/]+)$', read)
+    stub.on('GET', r'/library/prints/(?!profiles$|templates$)([^/]+)$', read)
 
     def put(request: Any, m: Any) -> Any:
         body = request.post_data_json
@@ -584,7 +586,7 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
         doc['revision'] += 1
         return doc
 
-    stub.on('PUT', r'/library/prints/([^/]+)$', put)
+    stub.on('PUT', r'/library/prints/(?!profiles$|templates$)([^/]+)$', put)
 
     def candidates(request: Any, m: Any) -> Any:
         data.writes.append(('CANDIDATES', m.group(1), parse_qs(urlparse(request.url).query)))

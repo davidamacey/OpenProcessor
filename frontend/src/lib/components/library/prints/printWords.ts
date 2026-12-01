@@ -52,12 +52,13 @@ export const STATE_MARKS: Record<string, { text: string; tone: 'info' | 'danger'
 /** The state of a document's newest export, as the list marks it. */
 export const OUTPUT_MARKS: Record<
   string,
-  { text: string; tone: 'info' | 'success' | 'danger' }
+  { text: string; tone: 'info' | 'success' | 'warn' | 'danger' }
 > = {
   queued: { text: 'Exporting', tone: 'info' },
   running: { text: 'Exporting', tone: 'info' },
   done: { text: 'Export ready', tone: 'success' },
   failed: { text: 'The export failed', tone: 'danger' },
+  stale: { text: 'Export out of date', tone: 'warn' },
 };
 
 /** The tone a served resolution level is shown in; a level the screen does not know is neutral. */

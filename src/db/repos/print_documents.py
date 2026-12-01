@@ -85,6 +85,9 @@ class CardRow:
     output_status: str | None
     created_at: dt.datetime
     updated_at: dt.datetime
+    n_photos: int
+    output_file_deleted_at: dt.datetime | None
+    """When the newest output's file was swept; null while it is stored (and when there is no output)."""
 
 
 @dataclass(frozen=True)
@@ -122,9 +125,10 @@ HEAD_SQL = text(
 LIST_SQL = text(
     'SELECT d.print_key, d.print_id, d.kind, d.title, d.state, d.created_at, d.updated_at, '
     "COALESCE(jsonb_array_length(d.layout -> 'pages'), 0) AS page_count, "
-    "CAST(d.layout ->> 'cover_photo_key' AS bigint) AS cover_photo_key, o.status AS output_status "
+    "CAST(d.layout ->> 'cover_photo_key' AS bigint) AS cover_photo_key, o.status AS output_status, "
+    'd.n_photos, o.file_deleted_at AS output_file_deleted_at '
     'FROM print_documents d LEFT JOIN LATERAL ('
-    'SELECT x.status FROM print_outputs x WHERE x.print_key = d.print_key '
+    'SELECT x.status, x.file_deleted_at FROM print_outputs x WHERE x.print_key = d.print_key '
     'ORDER BY x.output_key DESC LIMIT 1) o ON TRUE '
     'WHERE d.project_id = :project AND d.print_key < :after ORDER BY d.print_key DESC LIMIT :limit'
 )
@@ -291,7 +295,8 @@ async def list_page(
     return [
         CardRow(
             r.print_key, str(r.print_id), r.kind, r.title, r.state, r.page_count,
-            r.cover_photo_key, r.output_status, r.created_at, r.updated_at,
+            r.cover_photo_key, r.output_status, r.created_at, r.updated_at, r.n_photos,
+            r.output_file_deleted_at,
         )
         for r in rows
     ]  # fmt: skip

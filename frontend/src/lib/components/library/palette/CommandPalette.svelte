@@ -102,15 +102,17 @@
   });
 </script>
 
+<!-- On a phone the button is a 44 px square beside the section select (one pinned row); from md it
+     is the full-width "Commands" row above the sidebar. -->
 <Button
-  class="mb-3 w-full justify-between touch:min-h-11"
+  class="shrink-0 touch:min-h-11 max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-0 md:mb-3 md:w-full md:justify-between"
   icon="command"
   aria-haspopup="dialog"
   data-testid="palette-open"
   onclick={show}
 >
-  Commands
-  <Kbd combo="ctrl+k" class="text-caption" />
+  <span class="max-md:sr-only">Commands</span>
+  <Kbd combo="ctrl+k" class="text-caption max-md:hidden" />
 </Button>
 
 {#if open}

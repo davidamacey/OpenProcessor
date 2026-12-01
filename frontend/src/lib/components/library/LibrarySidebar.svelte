@@ -42,11 +42,14 @@
   );
 </script>
 
-<CommandPalette />
-<SidebarNav
-  {groups}
-  {current}
-  label="Library"
-  selectLabel="Library section"
-  inlineLabel
-/>
+<!-- Below md the palette button and the section select share one pinned row. -->
+<div class="flex items-center gap-2 md:block [&>div]:min-w-0 [&>div]:flex-1">
+  <CommandPalette />
+  <SidebarNav
+    {groups}
+    {current}
+    label="Library"
+    selectLabel="Library section"
+    inlineLabel
+  />
+</div>

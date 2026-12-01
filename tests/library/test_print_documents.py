@@ -1004,6 +1004,8 @@ def _card(key: int, cover: int | None) -> Any:
         page_count=24,
         cover_photo_key=cover,
         output_status=None,
+        output_file_deleted_at=None,
+        n_photos=5,
         created_at=TAKEN,
         updated_at=TAKEN,
     )
@@ -1041,6 +1043,24 @@ def test_a_card_shows_a_cover_only_while_its_photo_may_be_printed_and_names_an_u
     assert covers[1:] == [None, None]
     assert [c.title for c in page.prints] == ['Photo book', 'Book 20', 'Photo book']
     assert shelf.asked_rules == [RULE_ADDED]
+
+
+def test_a_card_reads_its_output_stale_by_the_rule_of_the_document_it_belongs_to(
+    shelf: Shelf,
+) -> None:
+    stored = _card(30, 30)
+    stored.output_status = 'done'
+    removed = _card(20, 20)
+    removed.output_status = 'done'
+    removed.output_file_deleted_at = TAKEN
+    running = _card(10, 10)
+    running.output_status = 'running'
+    shelf.cards = [stored, removed, running]
+    shelf.eligible = {30, 20, 10, 1, 2, 3, 4, 5}
+    shelf.held = {1, 2, 3, 4, 5}
+    assert [c.output_status for c in _list(limit=10).prints] == ['done', 'done', 'running']
+    shelf.held = {1, 2, 3}  # photos erased since the file was made: fewer rows than n_photos
+    assert [c.output_status for c in _list(limit=10).prints] == ['stale', 'done', 'running']
 
 
 def test_a_cursor_this_list_did_not_serve_is_refused(shelf: Shelf) -> None:
