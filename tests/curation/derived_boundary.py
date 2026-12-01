@@ -14,7 +14,8 @@ def patch_derived_boundary(monkeypatch: pytest.MonkeyPatch, jpeg: bytes) -> list
     """Every picture the worker reads is ``jpeg``: the item crop and each cut of a region. The
     photo is known to the front, the engine pool opens and closes. Returns the number of cuts
     asked per ``crop_store_keys`` call (one entry per call)."""
-    from scripts.curation.worker import region_cuts, runner as runner_mod, stage_a as stage_a_mod
+    from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+    from src.services.curation import item_cuts
 
     asked: list[int] = []
 
@@ -27,8 +28,8 @@ def patch_derived_boundary(monkeypatch: pytest.MonkeyPatch, jpeg: bytes) -> list
 
     monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', item_crop)
     monkeypatch.setattr(stage_a_mod, 'photo_file_for_key', AsyncMock(return_value=object()))
-    monkeypatch.setattr(region_cuts, 'crop_store_keys', keys)
-    monkeypatch.setattr(region_cuts, 'derived_bytes', lambda _key: jpeg)
+    monkeypatch.setattr(item_cuts, 'crop_store_keys', keys)
+    monkeypatch.setattr(item_cuts, 'derived_bytes', lambda _key: jpeg)
     monkeypatch.setattr(
         runner_mod, 'open_engine_pool', AsyncMock(return_value=MagicMock(close=AsyncMock()))
     )

@@ -46,6 +46,16 @@ def test_both_kinds_run_on_the_library_queue_and_are_routed_there() -> None:
         assert ROUTES[KINDS[kind].task_name] == TaskQueues.LIBRARY
 
 
+def test_the_reread_is_pausable_and_runs_in_slices_the_others_are_not() -> None:
+    """The re-read reads through the engine for as long as the library is big, so it yields the
+    single library worker after a slice; the vote and the purge keep one delivery."""
+    assert KINDS[REREAD].pausable is True
+    assert KINDS[REREAD].slice_s == 600
+    assert KINDS[REREAD].soft_limit_s > 600
+    assert KINDS[VOTE].slice_s is None
+    assert KINDS[PURGE].slice_s is None
+
+
 def test_a_filter_with_text_would_put_a_reading_in_the_job_row() -> None:
     assert set(TEXT_FIELDS) <= set(ItemFilter.model_fields)
     assert filter_has_text(ItemFilter(region_text='CANARYAAAA01')) is True

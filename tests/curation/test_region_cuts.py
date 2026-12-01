@@ -9,12 +9,12 @@ import pytest
 from curation.derived_fakes import IMAGE_ID, JPEG, FakeDerivedEngine
 from scripts.curation.worker import state as worker_state
 from scripts.curation.worker.region_cuts import cuts_of
-from scripts.curation.worker.region_text_stage import read_region_text
 from src.clients.photo_path import file_key
 from src.config import DetectionProfile
 from src.domain import derived_keys
 from src.services.curation.derived_files import DerivedBusyError
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
+from src.services.detection.region_text_read import read_region_text
 
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ async def test_a_box_inside_an_object_is_one_cut_of_the_photo_in_the_photos_fram
 ) -> None:
     task = _task(photo_front)
     ocr = _Ocr()
-    await read_region_text(ocr, cuts_of(task), (0.25, 0.5, 0.75, 1.0), _profile(), 'crop-1')  # type: ignore[arg-type]
+    await read_region_text(ocr, cuts_of(task), (0.25, 0.5, 0.75, 1.0), _profile())  # type: ignore[arg-type]
     [call] = derived_engine.calls
     [cut] = call['derived'].cuts
     assert cut.box == pytest.approx((0.3, 0.5, 0.5, 0.8))

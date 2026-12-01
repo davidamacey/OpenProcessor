@@ -135,3 +135,24 @@ def crop_norm_to_source_norm(
     sx2 = max(0.0, min(1.0, vx1 + px2 * vw))
     sy2 = max(0.0, min(1.0, vy1 + py2 * vh))
     return (sx1, sy1, sx2, sy2)
+
+
+def source_norm_to_crop_norm(
+    region_in_source: tuple[float, float, float, float],
+    parent_in_source: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    """Inverse of :func:`crop_norm_to_source_norm`: a region in the photo's frame, in the item crop's.
+
+    A stored box is kept in the photo's frame; the region readers take the item crop's frame.
+    The result is clamped to ``[0, 1]``; a degenerate parent width or height counts as ``1e-6``.
+    """
+    vx1, vy1, vx2, vy2 = parent_in_source
+    vw = max(vx2 - vx1, 1e-6)
+    vh = max(vy2 - vy1, 1e-6)
+    sx1, sy1, sx2, sy2 = region_in_source
+    return (
+        max(0.0, min(1.0, (sx1 - vx1) / vw)),
+        max(0.0, min(1.0, (sy1 - vy1) / vh)),
+        max(0.0, min(1.0, (sx2 - vx1) / vw)),
+        max(0.0, min(1.0, (sy2 - vy1) / vh)),
+    )
