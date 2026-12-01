@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
 from src.domain.account_records import (
@@ -23,6 +23,7 @@ from src.domain.account_records import (
     PasskeyRecord,
     SessionRecord,
     SetupLink,
+    SignInWays,
     UserRecord,
 )
 
@@ -403,6 +404,24 @@ def _passkey(row: Any) -> PasskeyRecord:
     return PasskeyRecord(**row._mapping)
 
 
+async def passkey_page(
+    session: AsyncSession,
+    user_key: int,
+    *,
+    limit: int,
+    after: tuple[dt.datetime, int] | None,
+) -> list[PasskeyRecord]:
+    """A person's passkeys, oldest first, keyset by (``created_at``, ``passkey_key``) (A8,
+    ``ix_passkeys_user``)."""
+    stmt = select(*_PASSKEY_COLUMNS).where(Passkey.user_key == user_key)
+    if after is not None:
+        stmt = stmt.where(tuple_(Passkey.created_at, Passkey.passkey_key) > tuple_(*after))
+    rows = await session.execute(
+        stmt.order_by(Passkey.created_at, Passkey.passkey_key).limit(limit)
+    )
+    return [_passkey(row) for row in rows]
+
+
 async def passkey_descriptors(
     session: AsyncSession, user_key: int, *, limit: int
 ) -> list[tuple[bytes, list[str]]]:
@@ -424,6 +443,18 @@ async def passkey_by_credential_id(
     row = (
         await session.execute(
             select(*_PASSKEY_COLUMNS).where(Passkey.credential_id == credential_id)
+        )
+    ).one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def passkey_of_user(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID
+) -> PasskeyRecord | None:
+    """One of a person's passkeys by its public id (``uq_passkeys_id``); another person's is not found."""
+    row = (
+        await session.execute(
+            select(*_PASSKEY_COLUMNS).where(Passkey.id == passkey_id, Passkey.user_key == user_key)
         )
     ).one_or_none()
     return None if row is None else _passkey(row)
@@ -480,6 +511,52 @@ async def use_passkey(
         .values(sign_count=new_count, backed_up=backed_up, last_used_at=now)
     )
     return _changed(result) == 1
+
+
+async def rename_passkey(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID, name: str
+) -> PasskeyRecord | None:
+    result = await session.execute(
+        update(Passkey)
+        .where(Passkey.id == passkey_id, Passkey.user_key == user_key)
+        .values(name=name)
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    row = result.one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def delete_passkey(
+    session: AsyncSession, user_key: int, passkey_id: uuid.UUID
+) -> PasskeyRecord | None:
+    result = await session.execute(
+        delete(Passkey)
+        .where(Passkey.id == passkey_id, Passkey.user_key == user_key)
+        .returning(*_PASSKEY_COLUMNS)
+    )
+    row = result.one_or_none()
+    return None if row is None else _passkey(row)
+
+
+async def sign_in_ways(
+    session: AsyncSession, user_key: int, *, excluding: uuid.UUID
+) -> SignInWays | None:
+    """What a person would have left without the passkey ``excluding``. The person's row is locked for
+    the transaction, so two removals at once cannot each leave the other one behind."""
+    others = (
+        select(func.count())
+        .select_from(Passkey)
+        .where(Passkey.user_key == user_key, Passkey.id != excluding)
+        .scalar_subquery()
+    )
+    row = (
+        await session.execute(
+            select(User.password_hash.is_not(None), User.oidc_subject.is_not(None), others)
+            .where(User.user_key == user_key)
+            .with_for_update()
+        )
+    ).one_or_none()
+    return None if row is None else SignInWays(bool(row[0]), bool(row[1]), int(row[2]))
 
 
 async def insert_flow(

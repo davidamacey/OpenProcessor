@@ -7,15 +7,25 @@ ceremony's relying party is the host of the request's ``Origin`` (``src.services
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.core.auth import Principal, request_context, require_reauth, require_session
+from src.domain.access import MAX_PAGE
 from src.domain.account_words import PASSKEY_WORDS
 from src.domain.video_track_time import iso_utc
+from src.routers.curation._api_error import api_error
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.projects import global_router
-from src.schemas.curation.accounts import PasskeyOptions, PasskeyVerifyRequest, PasskeyView
+from src.schemas.curation.accounts import (
+    PasskeyOptions,
+    PasskeyPage,
+    PasskeyPatch,
+    PasskeyVerifyRequest,
+    PasskeyView,
+)
 from src.services.accounts import AccountRefusalError, passkeys
 
 
@@ -76,3 +86,52 @@ async def passkey_register(
         request_context(request),
     )
     return passkey_view(row)
+
+
+def _passkey_id(raw: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise _not_found() from None
+
+
+def _not_found() -> HTTPException:
+    return api_error(404, 'not_found', 'That passkey does not exist.')
+
+
+@global_router.get('/account/passkeys', response_model=PasskeyPage, tags=['account'])
+async def passkey_list(
+    principal: SessionPrincipal,
+    cursor: CursorQ = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,
+) -> PasskeyPage:
+    """The person's passkeys, oldest first."""
+    user_key, _ = _keys(principal)
+    try:
+        rows, next_cursor = await passkeys.list_page(user_key, limit=limit, cursor=cursor)
+    except ValueError as exc:
+        raise cursor_refused(exc) from None
+    return PasskeyPage(passkeys=[passkey_view(r) for r in rows], next_cursor=next_cursor)
+
+
+@global_router.patch('/account/passkeys/{passkey_id}', response_model=PasskeyView, tags=['account'])
+async def passkey_rename(
+    passkey_id: str, body: PasskeyPatch, principal: SessionPrincipal
+) -> PasskeyView:
+    """Rename one of the person's passkeys."""
+    user_key, _ = _keys(principal)
+    try:
+        return passkey_view(await passkeys.rename(user_key, _passkey_id(passkey_id), body.name))
+    except passkeys.PasskeyNotFoundError:
+        raise _not_found() from None
+
+
+@global_router.delete('/account/passkeys/{passkey_id}', status_code=204, tags=['account'])
+async def passkey_remove(passkey_id: str, request: Request, principal: SteppedUp) -> Response:
+    """Remove a passkey (after a fresh confirmation), unless it is the only way to sign in."""
+    user_key, _ = _keys(principal)
+    try:
+        await passkeys.remove(user_key, _passkey_id(passkey_id), request_context(request))
+    except passkeys.PasskeyNotFoundError:
+        raise _not_found() from None
+    return Response(status_code=204)

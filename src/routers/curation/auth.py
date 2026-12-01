@@ -330,3 +330,29 @@ async def passkey_sign_in_verify(
     )
     set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
     return _info_from_issued(signed.user, signed.passkeys, signed.issued, 'passkey')
+
+
+@global_router.post('/auth/reauth/passkey/options', response_model=PasskeyOptions, tags=['auth'])
+async def reauth_passkey_options(request: Request) -> PasskeyOptions:
+    """The browser's options for confirming the signed-in person with one of their passkeys."""
+    record: SessionRecord = request.state.session_record
+    ceremony = await passkeys.reauth_options(
+        record, request.headers.get('origin'), request_context(request)
+    )
+    return PasskeyOptions(flow_id=str(ceremony.flow_id), options=ceremony.options)
+
+
+@global_router.post('/auth/reauth/passkey/verify', status_code=204, tags=['auth'])
+async def reauth_passkey_verify(body: PasskeyVerifyRequest, request: Request) -> Response:
+    """Confirm with the passkey: a new token and a fresh ten-minute step-up window."""
+    record: SessionRecord = request.state.session_record
+    issued = await passkeys.reauth(
+        record,
+        body.flow_id,
+        body.credential,
+        request.headers.get('origin'),
+        request_context(request),
+    )
+    answer = Response(status_code=204)
+    set_session_cookie(answer, issued.token, issued.expires_at, utc_now())
+    return answer

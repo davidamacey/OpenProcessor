@@ -25,7 +25,10 @@ What this module decides, in the library's terms:
 
 from __future__ import annotations
 
+import base64
+import datetime as dt
 import ipaddress
+import json
 import uuid
 from dataclasses import dataclass, replace
 from functools import partial
@@ -65,11 +68,17 @@ from src.services.accounts.sign_in import SignedIn
 
 
 if TYPE_CHECKING:
-    import datetime as dt
-
     from sqlalchemy.ext.asyncio import AsyncSession
+    from webauthn.authentication.verify_authentication_response import VerifiedAuthentication
 
-    from src.domain.account_records import FlowRecord, PasskeyRecord, UserRecord
+    from src.domain.account_records import (
+        FlowRecord,
+        PasskeyRecord,
+        SessionRecord,
+        SignInWays,
+        UserRecord,
+    )
+    from src.services.accounts.sessions import IssuedSession
 
 RELYING_PARTY_NAME: Final = 'OpenProcessor'
 TIMEOUT_MS: Final = int(FLOW_TTL.total_seconds() * 1000)
@@ -78,6 +87,7 @@ LOCAL_NAME: Final = 'localhost'
 
 KIND_REGISTER: Final = 'passkey_register'
 KIND_SIGN_IN: Final = 'passkey_sign_in'
+KIND_REAUTH: Final = 'passkey_reauth'
 COUNTER_REFUSAL: Final = 'Response sign count of'
 """How py_webauthn 3.0.1 words its refusal of a count that did not rise (its
 ``verify_authentication_response``); a test calls the real library with a regressed count, so an upgrade
@@ -372,7 +382,92 @@ async def setup_register(
     return replace(done, passkeys=done.passkeys + 1)
 
 
-# --- sign in ---------------------------------------------------------------------------------
+# --- an assertion: sign in and step-up -------------------------------------------------------
+
+
+class _AssertionRefusedError(Exception):
+    """An assertion that must not count; ``reason`` is the code the audit row carries."""
+
+    def __init__(
+        self, reason: str, *, passkey_id: uuid.UUID | None = None, subject: int | None = None
+    ) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.passkey_id = passkey_id
+        self.subject = subject
+
+    def detail(self) -> dict[str, str]:
+        found = {} if self.passkey_id is None else {'passkey_id': str(self.passkey_id)}
+        return {'method': 'passkey', 'reason': self.reason, **found}
+
+
+async def _verify_assertion(
+    credential: dict[str, Any],
+    flow: FlowRecord,
+    party: RelyingParty,
+    *,
+    owner: int | None,
+) -> tuple[PasskeyRecord, UserRecord, VerifiedAuthentication]:
+    """Find the credential by its id (A8) and verify the answer against the ceremony.
+
+    ``owner`` is the person the credential must belong to (a step-up); ``None`` takes whoever owns it
+    (a sign-in, which also needs the user handle in the answer to be that person's public id). The
+    library checks the challenge, origin, relying party, user verification, signature and count."""
+    try:
+        parsed = parse_authentication_credential_json(credential)
+    except (WebAuthnException, ValueError):
+        raise _AssertionRefusedError('malformed') from None
+    async with credential_tx('passkey assertion lookup') as session:
+        stored = await accounts.passkey_by_credential_id(session, parsed.raw_id)
+        user = None if stored is None else await accounts.user_by_key(session, stored.user_key)
+    if stored is None or user is None or (owner is not None and user.user_key != owner):
+        raise _AssertionRefusedError('unknown_credential')
+    if user.state != 'active':
+        raise _AssertionRefusedError('user_not_active', subject=user.user_key)
+    handle = parsed.response.user_handle
+    if handle != user.id.bytes and (owner is None or handle is not None):
+        raise _AssertionRefusedError('user_handle', subject=user.user_key)
+    try:
+        verified = await anyio.to_thread.run_sync(
+            partial(
+                verify_authentication_response,
+                credential=parsed,
+                expected_challenge=flow.challenge,
+                expected_rp_id=party.rp_id,
+                expected_origin=party.origin,
+                credential_public_key=stored.public_key,
+                credential_current_sign_count=stored.sign_count,
+                require_user_verification=True,
+            )
+        )
+    except (WebAuthnException, ValueError) as exc:
+        reason = 'counter' if COUNTER_REFUSAL in str(exc) else 'verification'
+        raise _AssertionRefusedError(reason, passkey_id=stored.id, subject=user.user_key) from None
+    return stored, user, verified
+
+
+async def _record_use(
+    session: AsyncSession,
+    stored: PasskeyRecord,
+    verified: VerifiedAuthentication,
+    now: dt.datetime,
+) -> None:
+    """Keep the new count; of two assertions that read the same count only one is recorded."""
+    if not await accounts.use_passkey(
+        session,
+        stored.passkey_key,
+        expected_count=stored.sign_count,
+        new_count=verified.new_sign_count,
+        backed_up=verified.credential_backed_up,
+        now=now,
+    ):
+        raise _AssertionRefusedError('counter', passkey_id=stored.id, subject=stored.user_key)
+
+
+def _acted(context: audit.AuditContext, user_key: int, session_id: uuid.UUID) -> audit.AuditContext:
+    return audit.AuditContext(
+        ip=context.ip, user_agent=context.user_agent, actor_user_key=user_key, session_id=session_id
+    )
 
 
 async def sign_in_options(origin: str | None, context: audit.AuditContext) -> Ceremony:
@@ -401,79 +496,26 @@ async def sign_in_options(origin: str | None, context: audit.AuditContext) -> Ce
     return Ceremony(flow_id, options_to_json_dict(options))
 
 
-async def _refuse_sign_in(
-    context: audit.AuditContext, subject_user_key: int | None, reason: str, **detail: str
-) -> AccountRefusalError:
-    """Audit a refused passkey sign-in (the reason is a code, never the response) and answer 401."""
-    await audit.record(
-        'sign_in_failed',
-        'refused',
-        context,
-        subject_user_key=subject_user_key,
-        detail={'method': 'passkey', 'reason': reason, **detail},
-    )
-    return _failed(401)
-
-
 async def sign_in(
     flow_id: str, credential: dict[str, Any], origin: str | None, context: audit.AuditContext
 ) -> SignedIn:
     """Verify a discoverable-credential assertion and sign the person in with a new session.
 
-    The credential is found by its id (A8), the user handle in the answer must be the owner's public
-    id, and the library checks the challenge, origin, relying party, user verification, signature and
-    count. A person who is not active is refused. Every refusal is one answer (401 ``passkey_failed``)
-    with its reason in the audit row."""
+    Every refusal is one answer (401 ``passkey_failed``); its reason is in the ``sign_in_failed``
+    audit row, and a count that went back shows in the person's activity."""
     party = relying_party(origin)
     await rate_limits.count(
         'passkey_verify_address', rate_limits.address_key(context.ip), context=context
     )
     now = sessions.utc_now()
     try:
-        flow = await _consume(flow_id, KIND_SIGN_IN, now, status=401)
-    except AccountRefusalError:
-        raise await _refuse_sign_in(context, None, 'ceremony') from None
-    try:
-        parsed = parse_authentication_credential_json(credential)
-    except (WebAuthnException, ValueError):
-        raise await _refuse_sign_in(context, None, 'malformed') from None
-    async with credential_tx('passkey sign-in lookup') as session:
-        stored = await accounts.passkey_by_credential_id(session, parsed.raw_id)
-        user = None if stored is None else await accounts.user_by_key(session, stored.user_key)
-    if stored is None or user is None:
-        raise await _refuse_sign_in(context, None, 'unknown_credential')
-    if user.state != 'active':
-        raise await _refuse_sign_in(context, user.user_key, 'user_not_active')
-    if parsed.response.user_handle != user.id.bytes:
-        raise await _refuse_sign_in(context, user.user_key, 'user_handle')
-    try:
-        verified = await anyio.to_thread.run_sync(
-            partial(
-                verify_authentication_response,
-                credential=parsed,
-                expected_challenge=flow.challenge,
-                expected_rp_id=party.rp_id,
-                expected_origin=party.origin,
-                credential_public_key=stored.public_key,
-                credential_current_sign_count=stored.sign_count,
-                require_user_verification=True,
-            )
-        )
-    except (WebAuthnException, ValueError) as exc:
-        reason = 'counter' if COUNTER_REFUSAL in str(exc) else 'verification'
-        raise await _refuse_sign_in(
-            context, user.user_key, reason, passkey_id=str(stored.id)
-        ) from None
-    async with credential_tx('passkey sign-in') as session:
-        recorded = await accounts.use_passkey(
-            session,
-            stored.passkey_key,
-            expected_count=stored.sign_count,
-            new_count=verified.new_sign_count,
-            backed_up=verified.credential_backed_up,
-            now=now,
-        )
-        if recorded:
+        try:
+            flow = await _consume(flow_id, KIND_SIGN_IN, now, status=401)
+        except AccountRefusalError:
+            raise _AssertionRefusedError('ceremony') from None
+        stored, user, verified = await _verify_assertion(credential, flow, party, owner=None)
+        async with credential_tx('passkey sign-in') as session:
+            await _record_use(session, stored, verified, now)
             await accounts.mark_signed_in(session, user.user_key, now)
             issued = await sessions.issue(
                 session,
@@ -487,17 +529,178 @@ async def sign_in(
                 session,
                 'sign_in',
                 'ok',
-                audit.AuditContext(
-                    ip=context.ip,
-                    user_agent=context.user_agent,
-                    actor_user_key=user.user_key,
-                    session_id=issued.session_id,
-                ),
+                _acted(context, user.user_key, issued.session_id),
                 subject_user_key=user.user_key,
                 detail={'method': 'passkey', 'passkey_id': str(stored.id)},
             )
             count = await accounts.count_passkeys(session, user.user_key)
-    if not recorded:
-        # another sign-in with this passkey was recorded first: this count is no longer the next one
-        raise await _refuse_sign_in(context, user.user_key, 'counter', passkey_id=str(stored.id))
+    except _AssertionRefusedError as refused:
+        await audit.record(
+            'sign_in_failed',
+            'refused',
+            context,
+            subject_user_key=refused.subject,
+            detail=refused.detail(),
+        )
+        raise _failed(401) from None
     return SignedIn(user, count, issued)
+
+
+async def reauth_options(
+    old: SessionRecord, origin: str | None, context: audit.AuditContext
+) -> Ceremony:
+    """Options for confirming the signed-in person with one of their own passkeys."""
+    party = relying_party(origin)
+    await rate_limits.count(
+        'flow_create_address', rate_limits.address_key(context.ip), context=context
+    )
+    await rate_limits.ensure_room('step_up_person', str(old.user_key), context=context)
+    now = sessions.utc_now()
+    async with credential_tx('passkey step-up options') as session:
+        own = await accounts.passkey_descriptors(session, old.user_key, limit=MAX_PAGE)
+        if not own:
+            raise _failed()
+        options = generate_authentication_options(
+            rp_id=party.rp_id,
+            timeout=TIMEOUT_MS,
+            allow_credentials=_descriptors(own),
+            user_verification=UserVerificationRequirement.REQUIRED,
+        )
+        flow_id = await accounts.insert_flow(
+            session,
+            kind=KIND_REAUTH,
+            challenge=options.challenge,
+            user_key=old.user_key,
+            session_key=old.session_key,
+            now=now,
+            expires_at=now + FLOW_TTL,
+        )
+    return Ceremony(flow_id, options_to_json_dict(options))
+
+
+async def reauth(
+    old: SessionRecord,
+    flow_id: str,
+    credential: dict[str, Any],
+    origin: str | None,
+    context: audit.AuditContext,
+) -> IssuedSession:
+    """Confirm the signed-in person with one of their passkeys: a new token and a fresh step-up
+    window, as a password confirmation gives."""
+    party = relying_party(origin)
+    await rate_limits.count(
+        'passkey_verify_address', rate_limits.address_key(context.ip), context=context
+    )
+    key = str(old.user_key)
+    await rate_limits.ensure_room('step_up_person', key, context=context)
+    now = sessions.utc_now()
+    try:
+        try:
+            flow = await _consume(flow_id, KIND_REAUTH, now, status=401)
+        except AccountRefusalError:
+            raise _AssertionRefusedError('ceremony') from None
+        if flow.user_key != old.user_key or flow.session_key != old.session_key:
+            raise _AssertionRefusedError('ceremony')
+        stored, _user, verified = await _verify_assertion(
+            credential, flow, party, owner=old.user_key
+        )
+        async with credential_tx('passkey step-up') as session:
+            await _record_use(session, stored, verified, now)
+            issued = await sessions.rotate(
+                session,
+                old,
+                now=now,
+                ip=context.ip,
+                user_agent=context.user_agent,
+                confirmed=True,
+            )
+            await audit.record_in(
+                session,
+                'reauth',
+                'ok',
+                _acted(context, old.user_key, issued.session_id),
+                subject_user_key=old.user_key,
+                detail={'method': 'passkey', 'passkey_id': str(stored.id)},
+            )
+    except _AssertionRefusedError as refused:
+        await rate_limits.record_failure('step_up_person', key)
+        await audit.record(
+            'reauth',
+            'refused',
+            _acted(context, old.user_key, old.id),
+            subject_user_key=old.user_key,
+            detail=refused.detail(),
+        )
+        raise _failed(401) from None
+    await rate_limits.clear('step_up_person', key)
+    return issued
+
+
+# --- the person's own list ---------------------------------------------------------------------
+
+
+class PasskeyNotFoundError(LookupError):
+    """The person has no passkey with that id (another person's is the same answer)."""
+
+
+def _encode_cursor(row: PasskeyRecord) -> str:
+    raw = json.dumps([row.created_at.isoformat(), row.passkey_key]).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def _decode_cursor(cursor: str) -> tuple[dt.datetime, int]:
+    try:
+        stamp, key = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
+        return dt.datetime.fromisoformat(stamp), int(key)
+    except (ValueError, TypeError):
+        msg = 'the cursor is not one this route returned'
+        raise ValueError(msg) from None
+
+
+async def list_page(
+    user_key: int, *, limit: int, cursor: str | None
+) -> tuple[list[PasskeyRecord], str | None]:
+    """A person's passkeys, oldest first; a bad cursor raises ``ValueError``."""
+    after = None if cursor is None else _decode_cursor(cursor)
+    size = min(max(limit, 1), MAX_PAGE)
+    async with credential_tx('passkey list') as session:
+        rows = await accounts.passkey_page(session, user_key, limit=size + 1, after=after)
+    page = rows[:size]
+    return page, _encode_cursor(page[-1]) if len(rows) > size else None
+
+
+async def rename(user_key: int, passkey_id: uuid.UUID, name: str) -> PasskeyRecord:
+    async with credential_tx('passkey rename') as session:
+        row = await accounts.rename_passkey(session, user_key, passkey_id, name)
+    if row is None:
+        raise PasskeyNotFoundError
+    return row
+
+
+def _leaves_a_way_in(ways: SignInWays) -> bool:
+    settings = account_settings()
+    return (
+        ways.other_passkeys > 0
+        or (ways.password and settings.password_sign_in)
+        or (ways.oidc and settings.oidc_enabled)
+    )
+
+
+async def remove(user_key: int, passkey_id: uuid.UUID, context: audit.AuditContext) -> None:
+    """Delete one of the person's passkeys unless it is their only way to sign in (409
+    ``last_sign_in_method``). The person's row is locked while the others are counted."""
+    async with credential_tx('passkey remove') as session:
+        if await accounts.passkey_of_user(session, user_key, passkey_id) is None:
+            raise PasskeyNotFoundError
+        ways = await accounts.sign_in_ways(session, user_key, excluding=passkey_id)
+        if ways is None or not _leaves_a_way_in(ways):
+            raise AccountRefusalError(409, 'last_sign_in_method')
+        await accounts.delete_passkey(session, user_key, passkey_id)
+        await audit.record_in(
+            session,
+            'passkey_removed',
+            'ok',
+            context,
+            subject_user_key=user_key,
+            detail={'passkey_id': str(passkey_id)},
+        )

@@ -40578,6 +40578,74 @@
         "title": "PasskeyOptions",
         "type": "object"
       },
+      "PasskeyPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "passkeys": [
+              {
+                "backed_up": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "name": "Anna phone",
+                "passkey_id": "0192f3a9-5e21-7f08-a3c7-9b04d2e8f165",
+                "synced_label": "Synced across your devices",
+                "transports": [
+                  "internal",
+                  "hybrid"
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/PasskeyView"
+            },
+            "title": "Passkeys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passkeys",
+          "next_cursor"
+        ],
+        "title": "PasskeyPage",
+        "type": "object"
+      },
+      "PasskeyPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /account/passkeys/{passkey_id}``: rename.",
+        "examples": [
+          {
+            "name": "Anna laptop"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyPatch",
+        "type": "object"
+      },
       "PasskeyVerifyRequest": {
         "additionalProperties": false,
         "description": "The browser's answer to a ceremony, with the flow it belongs to.",
@@ -69493,6 +69561,89 @@
   "openapi": "3.1.0",
   "paths": {
     "/curation/account/passkeys": {
+      "get": {
+        "description": "The person's passkeys, oldest first.",
+        "operationId": "passkey_list_curation_account_passkeys_get",
+        "parameters": [
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passkey List",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      },
       "post": {
         "description": "Verify what the authenticator made and store the passkey.",
         "operationId": "passkey_register_curation_account_passkeys_post",
@@ -69592,6 +69743,135 @@
           }
         },
         "summary": "Passkey Register Options",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "Remove a passkey (after a fresh confirmation), unless it is the only way to sign in.",
+        "operationId": "passkey_remove_curation_account_passkeys__passkey_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passkey Remove",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      },
+      "patch": {
+        "description": "Rename one of the person's passkeys.",
+        "operationId": "passkey_rename_curation_account_passkeys__passkey_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passkey Rename",
         "tags": [
           "Projects",
           "account"
@@ -69896,6 +70176,105 @@
           }
         },
         "summary": "Reauth",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/reauth/passkey/options": {
+      "post": {
+        "description": "The browser's options for confirming the signed-in person with one of their passkeys.",
+        "operationId": "reauth_passkey_options_curation_auth_reauth_passkey_options_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Reauth Passkey Options",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/reauth/passkey/verify": {
+      "post": {
+        "description": "Confirm with the passkey: a new token and a fresh ten-minute step-up window.",
+        "operationId": "reauth_passkey_verify_curation_auth_reauth_passkey_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reauth Passkey Verify",
         "tags": [
           "Projects",
           "auth"

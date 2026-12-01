@@ -109,3 +109,12 @@ class FlowRecord:
     challenge: bytes
     user_key: int | None
     session_key: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class SignInWays:
+    """What a person could still sign in with if one passkey went: the shape of the last-way check."""
+
+    password: bool
+    oidc: bool
+    other_passkeys: int

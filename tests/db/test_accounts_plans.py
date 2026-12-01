@@ -301,3 +301,17 @@ def test_a9_a_ceremony_is_spent_by_its_public_id_in_one_update(planner) -> None:
     )
     assert 'uq_auth_flows_id' in found, found
     assert 'Seq Scan' not in found, found
+
+
+def test_a8_the_last_way_in_check_locks_the_person_and_counts_their_other_passkeys_by_index(
+    planner,
+) -> None:
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT u.password_hash IS NOT NULL, u.oidc_subject IS NOT NULL, (SELECT count(*) FROM passkeys p '
+        'WHERE p.user_key = u.user_key AND p.id <> %(id)s) FROM users u WHERE u.user_key = %(u)s FOR UPDATE',
+        {**params, 'id': uuid.uuid4()},
+    )
+    assert 'ix_passkeys_user' in found, found
+    assert 'Seq Scan' not in found, found

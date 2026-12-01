@@ -33,7 +33,7 @@ from webauthn.helpers import bytes_to_base64url
 from src.config.accounts import account_settings
 from src.db.repos import accounts
 from src.domain.access import FLOW_TTL, SESSION_COOKIE
-from src.domain.account_records import FlowRecord, PasskeyRecord
+from src.domain.account_records import FlowRecord, PasskeyRecord, SignInWays
 from src.services.accounts import audit, passkeys, sessions, setup_links
 
 
@@ -205,6 +205,37 @@ def store(world: World, monkeypatch: pytest.MonkeyPatch) -> Store:
         )
         return True
 
+    @patch('passkey_page')
+    async def passkey_page(_s: Any, user_key: int, *, limit: int, after: Any) -> list[Any]:
+        rows = state.of(user_key)
+        if after is not None:
+            rows = [p for p in rows if (p.created_at, p.passkey_key) > after]
+        return rows[:limit]
+
+    @patch('passkey_of_user')
+    async def of_user(_s: Any, user_key: int, passkey_id: uuid.UUID) -> Any:
+        return next((p for p in state.of(user_key) if p.id == passkey_id), None)
+
+    @patch('rename_passkey')
+    async def rename_passkey(_s: Any, user_key: int, passkey_id: uuid.UUID, name: str) -> Any:
+        row = next((p for p in state.of(user_key) if p.id == passkey_id), None)
+        if row is not None:
+            state.passkeys[row.passkey_key] = row = replace(row, name=name)
+        return row
+
+    @patch('delete_passkey')
+    async def delete_passkey(_s: Any, user_key: int, passkey_id: uuid.UUID) -> Any:
+        row = next((p for p in state.of(user_key) if p.id == passkey_id), None)
+        if row is not None:
+            del state.passkeys[row.passkey_key]
+        return row
+
+    @patch('sign_in_ways')
+    async def sign_in_ways(_s: Any, user_key: int, *, excluding: uuid.UUID) -> Any:
+        user = world.users[user_key]
+        others = sum(1 for p in state.of(user_key) if p.id != excluding)
+        return SignInWays(user.password_hash is not None, False, others)
+
     @patch('insert_passkey')
     async def insert_passkey(_s: Any, **kw: Any) -> Any:
         if any(p.credential_id == kw['credential_id'] for p in state.passkeys.values()):
@@ -248,6 +279,7 @@ def _sign_in(client: TestClient, world: World, **changes: Any) -> tuple[Any, str
         json={'email': person.email, 'password': PASSWORD},
         headers={'origin': LOCAL},
     )
+    assert answer.status_code == 200, answer.text
     cookie = set_cookies(answer)[0]
     return person, cookie.split(';', 1)[0].split('=', 1)[1]
 
@@ -530,11 +562,15 @@ async def test_a_setup_ceremony_cannot_be_finished_with_another_persons_link(
 # --- sign in with a discoverable credential -------------------------------------------------
 
 
-def _enrol(client: TestClient, world: World, **changes: Any) -> tuple[Any, SoftAuthenticator]:
-    """A person with one passkey, then no session: the next call is a fresh browser."""
-    person, token = _sign_in(client, world, **changes)
+def _enrol(
+    client: TestClient, world: World, *, passwordless: bool = False
+) -> tuple[Any, SoftAuthenticator]:
+    """A person with one passkey (and, unless ``passwordless``, a password), no session kept."""
+    person, token = _sign_in(client, world)
     auth = SoftAuthenticator()
     assert _register(client, token, auth)[0].status_code == 200
+    if passwordless:
+        world.users[person.user_key] = replace(world.users[person.user_key], password_hash=None)
     return person, auth
 
 
@@ -762,3 +798,242 @@ def test_passkey_verification_is_counted_per_address(
     ]
     assert codes[:30] == [401] * 30
     assert codes[30] == 429
+
+
+# --- step-up with a passkey ----------------------------------------------------------------
+
+REAUTH = '/curation/auth/reauth/passkey'
+
+
+def _stale(world: World) -> None:
+    for row in world.sessions.values():
+        row['reauth_at'] = NOW - dt.timedelta(minutes=30)
+
+
+def _passkey_session(client: TestClient, world: World, auth: SoftAuthenticator, person: Any) -> str:
+    answer = _passkey_sign_in(client, auth, person.id.bytes, counter=auth.counter + 1)
+    assert answer.status_code == 200, answer.text
+    return set_cookies(answer)[0].split(';', 1)[0].split('=', 1)[1]
+
+
+def test_a_step_up_with_a_passkey_gives_a_fresh_window_and_a_new_token(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    token = _passkey_session(client, world, auth, person)
+    _stale(world)
+    assert _post(client, f'{ACCOUNT}/options', token).status_code == 403
+    served = _post(client, f'{REAUTH}/options', token).json()
+    assert [base64url_to_bytes(c['id']) for c in served['options']['allowCredentials']] == [
+        auth.credential_id
+    ]
+    assertion = auth.get(served['options'], user_handle=None, counter=3)
+    done = _post(client, f'{REAUTH}/verify', token, flow_id=served['flow_id'], credential=assertion)
+    assert done.status_code == 204, done.text
+    fresh = set_cookies(done)[0].split(';', 1)[0].split('=', 1)[1]
+    assert fresh != token
+    assert _post(client, f'{ACCOUNT}/options', fresh).status_code == 200
+    assert client.get('/curation/auth/session', headers=cookie_header(token)).status_code == 401
+    assert world.audit[-1]['kind'] == 'reauth'
+    assert world.audit[-1]['detail']['method'] == 'passkey'
+
+
+def test_a_step_up_with_a_count_that_went_back_is_refused_and_audited(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    token = _passkey_session(client, world, auth, person)
+    served = _post(client, f'{REAUTH}/options', token).json()
+    assertion = auth.get(served['options'], user_handle=None, counter=1)
+    answer = _post(
+        client, f'{REAUTH}/verify', token, flow_id=served['flow_id'], credential=assertion
+    )
+    assert answer.status_code == 401
+    assert answer.json()['detail']['error'] == 'passkey_failed'
+    refused = world.audit[-1]
+    assert (refused['kind'], refused['outcome'], refused['detail']['reason']) == (
+        'reauth',
+        'refused',
+        'counter',
+    )
+
+
+def test_a_step_up_with_another_persons_passkey_is_refused(
+    client: TestClient, world: World, store: Store
+) -> None:
+    _, theirs = _enrol(client, world)
+    mine, my_auth = _enrol(client, world)
+    token = _passkey_session(client, world, my_auth, mine)
+    served = _post(client, f'{REAUTH}/options', token).json()
+    assertion = theirs.get(served['options'], user_handle=None, counter=5)
+    answer = _post(
+        client, f'{REAUTH}/verify', token, flow_id=served['flow_id'], credential=assertion
+    )
+    assert answer.status_code == 401
+    assert world.audit[-1]['detail']['reason'] == 'unknown_credential'
+
+
+def test_a_ceremony_of_another_session_cannot_confirm_this_one(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world)
+    one = _passkey_session(client, world, auth, person)
+    other = _passkey_session(client, world, auth, person)
+    served = _post(client, f'{REAUTH}/options', one).json()
+    assertion = auth.get(served['options'], user_handle=None, counter=9)
+    answer = _post(
+        client, f'{REAUTH}/verify', other, flow_id=served['flow_id'], credential=assertion
+    )
+    assert answer.status_code == 401
+
+
+def test_a_person_without_a_passkey_gets_no_step_up_ceremony(
+    client: TestClient, world: World, store: Store
+) -> None:
+    _, token = _sign_in(client, world)
+    assert _post(client, f'{REAUTH}/options', token).status_code == 400
+
+
+def test_the_step_up_routes_need_a_signed_in_session(
+    client: TestClient, world: World, store: Store
+) -> None:
+    assert _post(client, f'{REAUTH}/options').status_code == 401
+
+
+# --- the person's list -----------------------------------------------------------------------
+
+
+def test_the_list_holds_only_the_persons_own_passkeys_oldest_first_in_pages(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, token = _sign_in(client, world)
+    for _ in range(3):
+        assert _register(client, token, SoftAuthenticator())[0].status_code == 200
+    _enrol(client, world)
+    page = client.get(f'{ACCOUNT}?limit=2', headers=cookie_header(token)).json()
+    assert len(page['passkeys']) == 2
+    assert page['next_cursor'] is not None
+    rest = client.get(
+        f'{ACCOUNT}?limit=2&cursor={page["next_cursor"]}', headers=cookie_header(token)
+    ).json()
+    assert len(rest['passkeys']) == 1
+    assert rest['next_cursor'] is None
+    ids = {p['passkey_id'] for p in page['passkeys'] + rest['passkeys']}
+    assert ids == {str(p.id) for p in store.of(person.user_key)}
+
+
+def test_a_garbage_cursor_is_refused(client: TestClient, world: World, store: Store) -> None:
+    _, token = _sign_in(client, world)
+    answer = client.get(f'{ACCOUNT}?cursor=nonsense', headers=cookie_header(token))
+    assert answer.status_code == 400
+    assert answer.json()['detail']['error'] == 'cursor_invalid'
+
+
+def test_a_synced_passkey_is_labelled_in_words(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, token = _sign_in(client, world)
+    assert _register(client, token, SoftAuthenticator())[0].json()['synced_label'] is None
+    row = store.of(person.user_key)[0]
+    store.passkeys[row.passkey_key] = replace(row, backed_up=True)
+    listed = client.get(ACCOUNT, headers=cookie_header(token)).json()['passkeys'][0]
+    assert listed['synced_label'] == 'Synced across your devices'
+
+
+def test_a_passkey_is_renamed_by_its_owner_only(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, token = _sign_in(client, world)
+    mine = _register(client, token, SoftAuthenticator())[0].json()['passkey_id']
+    other, other_token = _sign_in(client, world)
+    headers = cookie_header(token) | {'origin': LOCAL}
+    renamed = client.patch(f'{ACCOUNT}/{mine}', json={'name': 'Anna laptop'}, headers=headers)
+    assert renamed.status_code == 200
+    assert renamed.json()['name'] == 'Anna laptop'
+    theirs = client.patch(
+        f'{ACCOUNT}/{mine}',
+        json={'name': 'mine now'},
+        headers=cookie_header(other_token) | {'origin': LOCAL},
+    )
+    assert theirs.status_code == 404
+    assert store.of(person.user_key)[0].name == 'Anna laptop'
+    assert other
+    assert (
+        client.patch(f'{ACCOUNT}/not-an-id', json={'name': 'x'}, headers=headers).status_code == 404
+    )
+    assert client.patch(f'{ACCOUNT}/{mine}', json={'name': ''}, headers=headers).status_code == 422
+
+
+# --- removal ---------------------------------------------------------------------------------
+
+
+def _delete(client: TestClient, token: str, passkey_id: str) -> Any:
+    return client.delete(
+        f'{ACCOUNT}/{passkey_id}', headers=cookie_header(token) | {'origin': LOCAL}
+    )
+
+
+def test_removing_a_passkey_needs_a_fresh_step_up_and_is_audited(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, token = _sign_in(client, world)
+    mine = _register(client, token, SoftAuthenticator())[0].json()['passkey_id']
+    _stale(world)
+    refused = _delete(client, token, mine)
+    assert refused.status_code == 403
+    assert refused.json()['detail']['error'] == 'reauth_required'
+    assert len(store.of(person.user_key)) == 1
+    for row in world.sessions.values():
+        row['reauth_at'] = NOW
+    assert _delete(client, token, mine).status_code == 204
+    assert store.of(person.user_key) == []
+    assert world.audit[-1]['kind'] == 'passkey_removed'
+    assert world.audit[-1]['detail'] == {'passkey_id': mine}
+
+
+def test_the_only_way_to_sign_in_cannot_be_removed(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world, passwordless=True)
+    token = _passkey_session(client, world, auth, person)
+    only = str(store.of(person.user_key)[0].id)
+    answer = _delete(client, token, only)
+    assert answer.status_code == 409
+    assert answer.json()['detail']['error'] == 'last_sign_in_method'
+    assert len(store.of(person.user_key)) == 1
+
+
+def test_a_passkey_can_go_when_another_passkey_or_a_password_remains(
+    client: TestClient, world: World, store: Store
+) -> None:
+    person, auth = _enrol(client, world, passwordless=True)
+    token = _passkey_session(client, world, auth, person)
+    second = _register(client, token, SoftAuthenticator())[0].json()['passkey_id']
+    assert _delete(client, token, second).status_code == 204
+    with_password, with_token = _sign_in(client, world)
+    only = _register(client, with_token, SoftAuthenticator())[0].json()['passkey_id']
+    assert _delete(client, with_token, only).status_code == 204
+    assert with_password
+
+
+def test_a_disabled_password_sign_in_does_not_count_as_a_way_in(
+    client: TestClient, world: World, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person, token = _sign_in(client, world)
+    only = _register(client, token, SoftAuthenticator())[0].json()['passkey_id']
+    monkeypatch.setenv('OP_PASSWORD_SIGN_IN', 'false')
+    account_settings.cache_clear()
+    assert _delete(client, token, only).status_code == 409
+    assert len(store.of(person.user_key)) == 1
+
+
+def test_another_persons_passkey_cannot_be_removed(
+    client: TestClient, world: World, store: Store
+) -> None:
+    mine, my_token = _sign_in(client, world)
+    _, theirs = _sign_in(client, world)
+    target = _register(client, theirs, SoftAuthenticator())[0].json()['passkey_id']
+    assert _delete(client, my_token, target).status_code == 404
+    assert len(store.passkeys) == 1
+    assert mine
+    assert _delete(client, my_token, str(uuid.uuid4())).status_code == 404
