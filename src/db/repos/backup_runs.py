@@ -187,6 +187,50 @@ async def table_estimates(session: AsyncSession) -> dict[str, int]:
     return {str(r.name): int(r.n) for r in await session.execute(R11_ESTIMATES_SQL)}
 
 
+# --- the reconcile -------------------------------------------------------------------------------------
+
+R4_INSERT_POINTS_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, finished_at, db_snapshot, '
+    "files_snapshots) SELECT p.run_id, :target_key, 'backup', 'succeeded', p.started_at, p.finished_at, "
+    'p.db_snapshot, p.files_snapshots FROM jsonb_to_recordset(:points) AS p(run_id uuid, '
+    'started_at timestamptz, finished_at timestamptz, db_snapshot text, files_snapshots text[]) '
+    'ON CONFLICT DO NOTHING RETURNING run_key'
+).bindparams(bindparam('points', type_=JSONB))
+"""R4, the reconcile's upsert: a point of the repository the index lacks, keyed by ``(target_key, db_snapshot)``
+(``uq_backup_runs_snapshot``) and by ``run_id`` (``uq_backup_runs_run_id``). A row that exists is left as it is."""
+R13_MARK_FORGOTTEN_SQL: Final = text(
+    'UPDATE backup_runs r SET forgotten_at = now() WHERE r.target_key = :target_key '
+    "AND r.kind = 'backup' AND r.forgotten_at IS NULL AND r.db_snapshot IS NOT NULL "
+    'AND NOT EXISTS (SELECT 1 FROM unnest(:present) AS s(id) WHERE starts_with(s.id, r.db_snapshot)) '
+    'RETURNING r.run_key'
+).bindparams(bindparam('present', type_=ARRAY(Text())))
+"""R13, the runs whose dump retention removed (``ix_backup_runs_target``). A stored id may be the short form restic
+prints after a backup, the listing gives the full one: the match is by prefix."""
+
+
+async def insert_missing_points(
+    session: AsyncSession, target_key: int, points: Sequence[Mapping[str, Any]]
+) -> int:
+    """R4: add the repository's complete runs the index does not hold (each a mapping of ``run_id``,
+    ``started_at``, ``finished_at``, ``db_snapshot``, ``files_snapshots``, as JSON scalars); how many were added."""
+    if not points:
+        return 0
+    rows = await session.execute(
+        R4_INSERT_POINTS_SQL, {'target_key': target_key, 'points': list(points)}
+    )
+    return len(rows.all())
+
+
+async def mark_forgotten(
+    session: AsyncSession, target_key: int, present_snapshots: Sequence[str]
+) -> int:
+    """R13: mark the target's runs whose dump is not among ``present_snapshots``; how many were marked."""
+    rows = await session.execute(
+        R13_MARK_FORGOTTEN_SQL, {'target_key': target_key, 'present': list(present_snapshots)}
+    )
+    return len(rows.all())
+
+
 # --- a run's own rows ----------------------------------------------------------------------------------
 
 INSERT_RUNNING_SQL: Final = text(

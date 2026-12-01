@@ -157,3 +157,27 @@ def test_r11_the_row_estimates_come_from_the_catalogue_not_a_count(planner) -> N
     plan = explain_sql(conn, runs_repo.R11_ESTIMATES_SQL.text, {})
     assert 'pg_class' in plan, plan
     assert 'Aggregate' not in plan, plan
+
+
+def test_r4_the_reconcile_upsert_is_one_insert_that_skips_what_exists(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.R4_INSERT_POINTS_SQL.text,
+        {'target_key': _first_target_key(conn), 'points': '[]'},
+    )
+    assert 'Insert on backup_runs' in plan, plan
+    assert 'ON CONFLICT' in plan.upper() or 'Conflict' in plan, plan
+
+
+def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_index(
+    planner,
+) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.R13_MARK_FORGOTTEN_SQL.text,
+        {'target_key': _first_target_key(conn), 'present': ['deadbeef']},
+    )
+    assert 'ix_backup_runs' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan

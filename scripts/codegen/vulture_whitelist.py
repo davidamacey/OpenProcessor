@@ -251,3 +251,5 @@ _.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 r
 _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.reconcile  # src/services/backup/reconcile.py: bring the index in line with the repository: first caller lane L-SC (chapter 11), the prune; entry removed by that lane
+_.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
