@@ -174,7 +174,7 @@ def body(*photos: dict[str, Any], **extra: Any) -> dict[str, Any]:
 async def test_the_key_of_a_known_slug(client: httpx.AsyncClient) -> None:
     answer = await client.get(f'/internal/ingest/v1/projects/{SLUG}')
     assert answer.status_code == 200
-    assert answer.json() == {'project_key': PROJECT_KEY}
+    assert answer.json() == {'project_key': PROJECT_KEY, 'bytes_left': None}
 
 
 @pytest.mark.asyncio

@@ -18,9 +18,11 @@ _SHA256 = re.compile(r'[0-9a-f]{64}')
 
 
 class ProjectKeyAnswer(BaseModel):
-    """What the front needs to name a project: its integer key."""
+    """What the front needs to name a project: its integer key, and (from ``upload_check``) how many
+    bytes its owner may still upload; ``None`` is no limit."""
 
     project_key: int
+    bytes_left: int | None = None
 
 
 class UploadedPhoto(BaseModel):

@@ -417,6 +417,7 @@ exempt-modules = [
     "src.domain.audit_math",                     # AuditOutcome query parameter
     "src.services.curation.region_impact",
     "src.schemas.curation.library_today",        # EventPatch: the body of PATCH {L}/events/{id}
+    "src.domain.access",                         # Role, UserState: field types of the account wire models
     "collections.abc",
 ]
 
