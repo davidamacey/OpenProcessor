@@ -434,3 +434,39 @@ def test_a_targets_client_reads_its_password_and_the_credential_files_that_exist
     assert set(repo.credential_files) == {'AWS_ACCESS_KEY_ID'}
     assert repo.cache_dir == tmp_path / 'scratch' / 'backup' / 'cache'
     assert repo.cache_dir.is_dir()
+
+
+# --- a partial run names what it left out ---------------------------------------------------------------
+
+
+def _partial(*paths: str) -> RunRow:
+    return _run(
+        status='partial',
+        manifest={'row_counts': {'photos': 1}, 'unreadable': list(paths)},
+    )
+
+
+def test_a_partial_run_names_the_files_that_were_erased_while_it_ran() -> None:
+    sha = 'a' * 64
+    served = targets.run_wire(_partial(f'/data/store/projects/1/originals/aa/{sha}'))
+    assert served.status == 'partial'
+    assert served.tone == 'warn'
+    assert sha in served.message
+    assert '1 file' in served.message
+    assert 'is not in this copy' in served.message
+
+
+def test_a_partial_run_names_at_most_five_and_counts_the_rest() -> None:
+    names = [f'{c}' * 64 for c in 'abcdefg']
+    served = targets.run_wire(
+        _partial(*(f'/data/store/projects/1/originals/xx/{n}' for n in names))
+    )
+    assert names[4] in served.message
+    assert names[5] not in served.message
+    assert '7 files' in served.message
+    assert 'and 2 more' in served.message
+
+
+def test_a_partial_run_with_no_recorded_names_still_says_it_is_partial() -> None:
+    served = targets.run_wire(_run(status='partial', manifest=None))
+    assert served.message == words.PARTIAL

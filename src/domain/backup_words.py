@@ -17,7 +17,7 @@ from src.domain.library_day import zone
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 ERROR_WORDS: Final[Mapping[str, str]] = {
     'target_missing': (
@@ -93,6 +93,8 @@ NOT_VERIFIED: Final = (
 )
 SUCCEEDED: Final = 'Backed up {photos} and what you decided about them.'
 SUCCEEDED_BARE: Final = 'Backed up what you decided about your library.'
+PARTIAL_NAMED: Final = 'Backed up. {count} removed while the backup ran {is_are} not in this copy ({names}); everything else is.'
+NAMED_AT_MOST: Final = 5
 PARTIAL: Final = (
     'Backed up. Photos that were removed while the backup ran are not in this copy; the rest is.'
 )
@@ -250,8 +252,27 @@ def state_sentence(
     return NOT_VERIFIED.format(when=when, days=verify_every_days)
 
 
+def partial_message(left_out: Sequence[str]) -> str:
+    """The sentence of a partial run: the files erased while it ran, by name (at most ``NAMED_AT_MOST``)."""
+    if not left_out:
+        return PARTIAL
+    shown = list(left_out[:NAMED_AT_MOST])
+    names = ', '.join(shown)
+    if len(left_out) > len(shown):
+        names += f' and {len(left_out) - len(shown)} more'
+    count = f'{len(left_out)} file' if len(left_out) == 1 else f'{len(left_out)} files'
+    return PARTIAL_NAMED.format(
+        count=count, is_are='is' if len(left_out) == 1 else 'are', names=names
+    )
+
+
 def run_message(
-    kind: str, status: str, error_code: str | None, *, photos: int | None = None
+    kind: str,
+    status: str,
+    error_code: str | None,
+    *,
+    photos: int | None = None,
+    left_out: Sequence[str] = (),
 ) -> str:
     """The served sentence of a run: its result, or why it failed."""
     if kind == 'backup':
@@ -260,7 +281,7 @@ def run_message(
                 SUCCEEDED_BARE if photos is None else SUCCEEDED.format(photos=photos_words(photos))
             )
         if status == 'partial':
-            return PARTIAL
+            return partial_message(left_out)
         if status == 'running':
             return 'Backing up now.'
         return ERROR_WORDS.get(error_code or '', INTERRUPTED)

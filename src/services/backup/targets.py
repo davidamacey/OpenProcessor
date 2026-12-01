@@ -82,6 +82,12 @@ def _photos(run: RunRow) -> int | None:
     return photos if isinstance(photos, int) else None
 
 
+def _left_out(run: RunRow) -> list[str]:
+    """The file names the run could not read (``manifest.unreadable``), for a partial run's sentence."""
+    paths = (run.manifest or {}).get('unreadable')
+    return [Path(p).name for p in paths] if isinstance(paths, list) else []
+
+
 def run_wire(run: RunRow) -> BackupRun:
     """A run as the screen reads it: its served sentence and colour, and its check when it has one."""
     verify = None if run.verify is None else VerifyResult.model_validate(run.verify)
@@ -95,7 +101,9 @@ def run_wire(run: RunRow) -> BackupRun:
         finished_at=_iso(run.finished_at),
         bytes_added=run.bytes_added,
         error_code=cast('Any', run.error_code),
-        message=words.run_message(run.kind, run.status, run.error_code, photos=_photos(run)),
+        message=words.run_message(
+            run.kind, run.status, run.error_code, photos=_photos(run), left_out=_left_out(run)
+        ),
         verified_at=_iso(run.verified_at),
         verify=verify,
         forgotten=run.forgotten_at is not None,
