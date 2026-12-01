@@ -25,6 +25,7 @@ from src.core.error_handlers import (
 )
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
+from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
@@ -90,6 +91,9 @@ def create_app() -> FastAPI:
     install_api_docs(application)
 
     application.add_middleware(RequestOriginMiddleware)
+    application.add_middleware(
+        MaintenanceMiddleware
+    )  # inside CORS: its 503 carries the CORS headers
     add_lan_cors(application)
 
     # Performance Middleware (defined first, runs second in LIFO order)

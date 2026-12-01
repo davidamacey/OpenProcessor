@@ -262,3 +262,6 @@ _.backup_stdin_command  # src/clients/restic.py: the database dump pass: first c
 _.cat_config  # src/clients/restic.py: a run's check that the repository exists: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.enter  # src/services/backup/maintenance_writer.py: starts maintenance for a restore: first caller lane L-RS (chapter 11); entry removed by that lane
+_.advance  # src/services/backup/maintenance_writer.py: moves the restore's step and level: first caller lane L-RS (chapter 11); entry removed by that lane
+_.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane

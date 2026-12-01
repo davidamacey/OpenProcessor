@@ -23,6 +23,7 @@ use op_storage::durable::{SETTINGS_KEYS, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
 
+use crate::middleware::maintenance::MaintenanceSettings;
 use crate::photo_path::land::LandSettings;
 use crate::upload::PyCallSettings;
 
@@ -165,6 +166,8 @@ pub struct ApiSettings {
     pub py_call: PyCallSettings,
     /// The fetch of object-store photos.
     pub land: LandSettings,
+    /// The maintenance file and the rules for what a restore refuses.
+    pub maintenance: MaintenanceSettings,
 }
 
 impl ApiSettings {
@@ -216,6 +219,7 @@ impl ApiSettings {
             photo_path_blocking: count(env, PHOTO_PATH_BLOCKING, default_blocking())?,
             py_call: PyCallSettings::from_env(env)?,
             land: LandSettings::from_env(env)?,
+            maintenance: MaintenanceSettings::from_env(env)?,
         })
     }
 }

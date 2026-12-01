@@ -33131,6 +33131,108 @@
         "title": "LoopVote",
         "type": "object"
       },
+      "MaintenanceState": {
+        "additionalProperties": false,
+        "description": "``GET /curation/maintenance``: whether the server asks everyone to wait, and why, in words.",
+        "examples": [
+          {
+            "label": "Restoring your library",
+            "level": "read_only",
+            "message": "Photos can be looked at but nothing can be changed until the restore is done.",
+            "reason": "restore",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "since": "2026-11-30T03:12:00Z",
+            "step": 2,
+            "steps_total": 11
+          }
+        ],
+        "properties": {
+          "label": {
+            "default": "",
+            "description": "Served title of what is happening.",
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "default": "off",
+            "description": "`read_only` serves reads and refuses writes; `offline` refuses everything but the health routes and this one.",
+            "enum": [
+              "off",
+              "read_only",
+              "offline"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "description": "Served sentence for the person who has to wait.",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short code of why (`restore`, `maintenance_unreadable`).",
+            "title": "Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The restore run that holds the mode.",
+            "title": "Run Id"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the mode was entered.",
+            "title": "Since"
+          },
+          "step": {
+            "default": 0,
+            "description": "The step of the restore now running.",
+            "minimum": 0.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "steps_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Steps Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "reason",
+          "run_id",
+          "step",
+          "steps_total",
+          "label",
+          "message",
+          "since"
+        ],
+        "title": "MaintenanceState",
+        "type": "object"
+      },
       "ManifestCodeVersions": {
         "additionalProperties": true,
         "properties": {
@@ -68960,6 +69062,48 @@
           }
         },
         "summary": "Get Deployment Job",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/curation/maintenance": {
+      "get": {
+        "description": "The state in the file, at most a second old; ``off`` when there is no file.",
+        "operationId": "maintenance_state_curation_maintenance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Maintenance State",
         "tags": [
           "Projects"
         ]
