@@ -57,6 +57,7 @@ _IMPORT_TO_DIST = {
     'umap': 'umap-learn',
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
+    'lingua': 'lingua-language-detector',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*

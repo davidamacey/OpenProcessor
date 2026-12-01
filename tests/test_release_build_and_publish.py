@@ -560,7 +560,7 @@ def _builds(fake_bin: Path) -> list[str]:
     return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
 
 
-def test_one_dockerfile_builds_five_targets_in_cache_friendly_order(
+def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
     sandbox: Path, fake_bin: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
