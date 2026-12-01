@@ -156,6 +156,90 @@ export interface Automations {
   max_actions: number;
 }
 
+export interface BackupIncludes {
+  originals: boolean;
+  state_files: boolean;
+  promoted_models: boolean;
+  install_files: boolean;
+  sources: string[];
+}
+
+export interface BackupOverview {
+  targets: BackupTarget[];
+  kept_database: KeptDatabase | null;
+  maintenance: MaintenanceState;
+  add_target_hint: string;
+  time_zones: string[];
+}
+
+export interface BackupRun {
+  run_id: string;
+  target_id: string;
+  kind: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  bytes_added: number | null;
+  error_code: string | null;
+  message: string;
+  verified_at: string | null;
+  verify: VerifyResult | null;
+  forgotten: boolean;
+  job_id: string | null;
+}
+
+export interface BackupRuns {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  runs: BackupRun[];
+}
+
+export interface BackupSchedule {
+  time_zone: string;
+  schedule_hour: number;
+  every_hours: number;
+}
+
+export interface BackupTarget {
+  target_id: string;
+  name: string;
+  kind: string;
+  repository: string;
+  enabled: boolean;
+  state: string;
+  state_message: string;
+  schedule: BackupSchedule;
+  retention: RetentionPolicy;
+  includes: BackupIncludes;
+  verify_every_days: number;
+  not_included: string[];
+  last_run: BackupRun | null;
+  last_success_at: string | null;
+  last_verified_at: string | null;
+  next_due_at: string | null;
+  bytes_total: number | null;
+  bucket_versioning: string | null;
+  bucket_versioning_message: string | null;
+}
+
+export interface BackupTargetPatch {
+  enabled: boolean | null;
+  time_zone: string | null;
+  schedule_hour: number | null;
+  every_hours: number | null;
+  keep_daily: number | null;
+  keep_weekly: number | null;
+  keep_monthly: number | null;
+  include_originals: boolean | null;
+  include_state_files: boolean | null;
+  include_promoted_models: boolean | null;
+  include_install_files: boolean | null;
+  include_sources: string[] | null;
+  verify_every_days: number | null;
+}
+
 export interface BirthDate {
   month: number;
   day: number;
@@ -1209,6 +1293,15 @@ export interface JobRefWire {
   started_at: string | null;
 }
 
+export interface KeptDatabase {
+  run_id: string;
+  created_at: string | null;
+  size_bytes: number;
+  sentence: string;
+  undo_message: string;
+  discard_message: string;
+}
+
 export interface KeptForModels {
   n_photos: number;
   projects: KeptProject[];
@@ -1444,6 +1537,17 @@ export interface LookUpAnswer {
   answer: string | null;
   caveat: string;
   model_label: string | null;
+}
+
+export interface MaintenanceState {
+  level: string;
+  reason: string | null;
+  run_id: string | null;
+  step: number;
+  steps_total: number;
+  label: string;
+  message: string;
+  since: string | null;
 }
 
 export interface MeaningGroup {
@@ -2389,6 +2493,39 @@ export interface RepresentativeBox {
   same_text_as: string;
 }
 
+export interface RestorePoint {
+  run_id: string;
+  taken_at: string | null;
+  label: string;
+  size_bytes: number;
+  verified: boolean;
+  verified_at: string | null;
+  confirm_phrase: string;
+  estimate_minutes: number | null;
+  changes_since: string | null;
+  summary: string;
+}
+
+export interface RestorePoints {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  points: RestorePoint[];
+}
+
+export interface RestoreRequest {
+  target_id: string;
+  run_id: string;
+  confirm: string;
+}
+
+export interface RetentionPolicy {
+  keep_daily: number;
+  keep_weekly: number;
+  keep_monthly: number;
+}
+
 export interface ReviewCounts {
   unnamed_people: number;
   unnamed_people_capped: boolean;
@@ -3137,6 +3274,21 @@ export interface Understood {
   filter: LibraryFilter;
   unsure: boolean;
   note: string | null;
+}
+
+export interface VerifyRequest {
+  run_id: string | null;
+}
+
+export interface VerifyResult {
+  passed: boolean;
+  error_code: string | null;
+  message: string;
+  finished_at: string | null;
+  read_subset: string | null;
+  tables_checked: number;
+  originals_sampled: number;
+  originals_matched: number;
 }
 
 export interface VideoAlong {

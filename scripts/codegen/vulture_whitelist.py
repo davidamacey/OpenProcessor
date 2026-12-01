@@ -238,3 +238,21 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.DUMP_FORMAT  # src/domain/backup_policy.py: the pg_dump format: first caller lane L-BK (chapter 11); entry removed by that lane
+_.DUMP_COMPRESSION  # src/domain/backup_policy.py: the pg_dump compression: first caller lane L-BK (chapter 11); entry removed by that lane
+_.EXCLUDE_TABLE_DATA  # src/domain/backup_policy.py: the tables whose data a dump leaves out: first caller lane L-BK (chapter 11); entry removed by that lane
+_.RESTORE_JOBS  # src/domain/backup_policy.py: pg_restore -j: first caller lane L-VF (chapter 11); entry removed by that lane
+_.DRAIN_S  # src/domain/backup_policy.py: the swap's wait for requests in flight: first caller lane L-RS (chapter 11); entry removed by that lane
+_.QUIESCE_S  # src/domain/backup_policy.py: the swap's wait for running jobs: first caller lane L-RS (chapter 11); entry removed by that lane
+_.EXECUTOR_STALL_S  # src/domain/backup_policy.py: the stall before the executor is sent again: first caller lane L-RS (chapter 11); entry removed by that lane
+_.SPACE_FACTOR  # src/domain/backup_policy.py: free space a restore needs, times the dump size: first caller lane L-RS (chapter 11); entry removed by that lane
+_.TARGET_NAME_PATTERN  # src/domain/backup_policy.py: the backup_targets name check: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_INCLUDE_SOURCES  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_CHECK_NEXT_GROUP  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_CHECK_GROUPS  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.BackupOverview  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
+_.BackupRuns  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
+_.BackupTargetPatch  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
+_.RestorePoints  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
+_.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
+_.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane
