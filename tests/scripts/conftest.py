@@ -1,0 +1,40 @@
+"""Fixtures of the chapter 8 memories evaluation kit's tests: a prepared library and the fake stacks over it."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from scripts.bench import library_eval_memories as mem, library_eval_memories_life as life
+from tests.scripts.life_eval_fakes import SEED, SERIES, LateStack, Stack, manifest
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture
+def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]:
+    work, fill = tmp_path / 'work', tmp_path / 'fill'
+    work.mkdir()
+    fill.mkdir()
+    photos = manifest()
+    for p in photos:
+        (work / p['file']).write_bytes(b'x')
+    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'calendar.ics').write_text(mem.calendar_ics(SERIES))
+    names = [f'{i:012d}.jpg' for i in range(1200)]
+    for n in names:
+        (fill / n).write_bytes(b'f')
+    life.prepare_life(work, fill, names, SEED, lambda path, taken: None)
+    monkeypatch.setattr(mem, 'exclude', lambda *a, **k: (set(), {}, set()))
+    monkeypatch.setattr(mem, 'set_memories_profile', lambda *a, **k: None)
+    return Stack(work), work
+
+
+@pytest.fixture
+def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
+    _fake, work = stack
+    return LateStack(work), work

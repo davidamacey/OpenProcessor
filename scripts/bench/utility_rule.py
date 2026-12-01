@@ -14,6 +14,13 @@
   section 3.3, "Tuning the decision threshold for class prediction"
   (https://scikit-learn.org/stable/modules/classification_threshold.html); its cost is the share of
   negative photos at or above it (``negatives_at_or_above``);
+* the product's band is per meaning and may carry a text gate (``Limits.keep_out_text_min``): a photo is
+  kept out when it is at or above a meaning's photo threshold (a member) or at or above that meaning's band
+  limit, except a band photo whose text was read and covers less than the gate. ``fit_band_limits`` fits the
+  limits greedily on the tuning half (the one that adds the most utility photos per ordinary photo is
+  lowered, one ``BAND_STEP`` at a time, until the union recall reaches the target; no limit is ever raised
+  above its photo threshold) and ``kept_out_ids`` applies them; a photo with no text area on record was
+  not read and keeps the band (fail closed);
 * every rate carries a two-sided Wilson 95 % interval (``_eval_stats.wilson``: scipy
   ``binomtest(...).proportion_ci(method='wilson')``, the score interval of Wilson 1927, see
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html).
@@ -43,6 +50,8 @@ PRECISION = 0.90
 RECALL = 0.98
 """The keep-out target: the share of the utility photos a created output must keep out."""
 UNSERVED = -2.0  # below every cosine: a photo the search does not serve (below its floor)
+BAND_STEP = 0.0005
+"""The cosine step of ``fit_band_limits``."""
 RECALL_EPSILON = 1e-12
 SEED = 20261117  # the seed of plan R9
 DEPTH_EPSILON = 1e-9
@@ -127,7 +136,7 @@ def fit_recall_threshold(
     return None if floor is not None and limit <= floor else limit
 
 
-def _rate(k: int, n: int) -> dict[str, Any]:
+def rate(k: int, n: int) -> dict[str, Any]:
     low, high = wilson(k, n)
     return {'k': k, 'n': n, 'rate': k / n if n else None, 'low95': low, 'high95': high}
 
@@ -161,16 +170,16 @@ def measure(
     hits = {i for i in ids if i in scores and scores[i] >= threshold}
     true_hits = hits & pos
     block['hits'] = len(hits)
-    block['recall'] = _rate(len(true_hits), len(pos))
-    block['precision'] = _rate(len(true_hits), len(hits))
-    block['negatives_at_or_above'] = _rate(len(hits - pos), len(ids) - len(pos))
+    block['recall'] = rate(len(true_hits), len(pos))
+    block['precision'] = rate(len(true_hits), len(hits))
+    block['negatives_at_or_above'] = rate(len(hits - pos), len(ids) - len(pos))
     if extra_positives is not None:
-        block['precision_any_utility'] = _rate(
+        block['precision_any_utility'] = rate(
             len(hits & {i for i in ids if i in extra_positives}), len(hits)
         )
     if per_class is not None:
         block['per_class_recall'] = {
-            name: _rate(
+            name: rate(
                 len(hits & {i for i in ids if i in members}),
                 len({i for i in ids if i in members}),
             )
@@ -228,6 +237,91 @@ def keep_out_report(
         'heldout': measure(scores, held, positives, t_held, **kwargs),
         'heldout_at_tuning_threshold': measure(scores, held, positives, t_tune, **kwargs),
     }
+
+
+def kept_out_ids(
+    by_meaning: Mapping[str, Mapping[str, float]],
+    limits: Mapping[str, tuple[float, float | None]],
+    ids: Collection[str],
+    *,
+    text_area: Mapping[str, float] | None = None,
+    text_min: float | None = None,
+) -> set[str]:
+    """The photos of ``ids`` the product keeps out of created outputs under per-meaning ``limits``.
+
+    ``limits`` maps a meaning to ``(photo threshold, band limit or None)``; ``by_meaning`` holds the best
+    cosine of each meaning's phrases per photo (a photo with no score is below the search floor). A photo
+    is out when it is a member (score >= photo threshold) or in the band (score >= band limit) unless the
+    band's text gate frees it: ``text_min`` is set, the photo has a text area on record (``text_area``;
+    absent means the text was not read) and that area is below ``text_min``. Contrast phrases are not
+    served by the search, so membership here is the plain threshold.
+    """
+    out: set[str] = set()
+    for name, (photo, band) in limits.items():
+        scores = by_meaning.get(name, {})
+        for i in ids:
+            score = scores.get(i, UNSERVED)
+            if score >= photo:
+                out.add(i)
+            elif band is not None and score >= band:
+                area = None if text_area is None else text_area.get(i)
+                if text_min is None or area is None or area >= text_min:
+                    out.add(i)
+    return out
+
+
+def fit_band_limits(
+    by_meaning: Mapping[str, Mapping[str, float]],
+    photo_limits: Mapping[str, float],
+    ids: Collection[str],
+    positives: Collection[str],
+    target: float = RECALL,
+    *,
+    text_area: Mapping[str, float] | None = None,
+    text_min: float | None = None,
+    step: float = BAND_STEP,
+) -> dict[str, float | None]:
+    """The band limit of each meaning (``None``: no band), fitted greedily on ``ids`` to hold ``target`` of the positives.
+
+    Each round lowers one meaning's limit, from its photo threshold (or its current limit) down by
+    ``step`` until at least one more positive is kept out, and takes the meaning whose lowering adds the
+    most positives per ordinary photo (``added positives / (added ordinary + 1)``); it stops at the
+    target, or when no meaning can add a positive. A limit never exceeds its photo threshold.
+    """
+    ordered = sorted(ids)
+    truth = {i for i in ordered if i in positives}
+    limits: dict[str, float | None] = dict.fromkeys(photo_limits)
+
+    def out_of(trial: Mapping[str, float | None]) -> set[str]:
+        return kept_out_ids(
+            by_meaning,
+            {n: (photo_limits[n], trial[n]) for n in photo_limits},
+            ordered,
+            text_area=text_area,
+            text_min=text_min,
+        )
+
+    current = out_of(limits)
+    lowest = min((v for m in by_meaning.values() for v in m.values()), default=0.0)
+    while truth and len(current & truth) < target * len(truth) - RECALL_EPSILON:
+        best: tuple[float, dict[str, float | None], set[str]] | None = None
+        for name, photo in photo_limits.items():
+            current_limit = limits[name]
+            limit = (photo if current_limit is None else current_limit) - step
+            while limit > lowest - step:
+                trial = {**limits, name: round(limit, 6)}
+                kept = out_of(trial)
+                gained = len(kept & truth) - len(current & truth)
+                if gained > 0:
+                    ratio = gained / (len(kept - truth) - len(current - truth) + 1)
+                    if best is None or ratio > best[0]:
+                        best = (ratio, trial, kept)
+                    break
+                limit -= step
+        if best is None:
+            break
+        _, limits, current = best
+    return limits
 
 
 def phrase_contributions(

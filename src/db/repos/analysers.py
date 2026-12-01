@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
+from src.db.vector_names import checked_table
 from src.domain import colours
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
@@ -374,6 +375,41 @@ async def photos_needing(
         },
     )
     return [r.photo_key for r in rows]
+
+
+def newest_waiting_sql(table: str) -> str:
+    """The newest photos of a project that wait on a kind and have a vector in ``table``: the cheap form
+    of the work list, for a tick that asks often. A subquery over ``ix_photos_project_photo`` (backward,
+    ``:n`` rows), each probed in the vector table and the ledger by primary key, so the cost is bounded
+    by ``:n`` however large the library is. A photo with no vector is left out: a build leaves it on
+    the work list for good, and counting it would start a build that closes nothing every slot."""
+    vec = checked_table(table)
+    return (
+        'SELECT 1 FROM (SELECT p.photo_key FROM photos p WHERE p.project_id = :project '  # nosec B608  validated name
+        'ORDER BY p.photo_key DESC LIMIT :n) newest '
+        f'JOIN {vec} v ON v.subject_key = newest.photo_key AND v.project_id = :project '
+        'LEFT JOIN analysis_ledger l ON l.photo_key = newest.photo_key AND l.kind = :kind '
+        "WHERE l.photo_key IS NULL OR l.analyser_id <> :analyser OR l.state <> 'done' LIMIT 1"
+    )
+
+
+async def newest_photo_waiting(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    vector_table: str,
+    kind: str,
+    analyser_id: int,
+    window: int,
+) -> bool:
+    """Whether any of the project's ``window`` newest photos with a vector in ``vector_table`` waits on
+    the kind (the re-run work list's own test: no ledger row, a row of another analyser, or a row that
+    is not ``done``)."""
+    row = await session.execute(
+        text(newest_waiting_sql(vector_table)),
+        {'project': project_id, 'kind': kind, 'analyser': analyser_id, 'n': window},
+    )
+    return row.first() is not None
 
 
 # Photos of ``ids`` that ingest run :run stored and that have no ledger row of the kind: the run
