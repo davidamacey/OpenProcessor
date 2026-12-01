@@ -260,3 +260,5 @@ _.backup_stdin_command  # src/clients/restic.py: the database dump pass: first c
 _.cat_config  # src/clients/restic.py: a run's check that the repository exists: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.plan_sources  # src/services/backup/sources.py: the paths of a run: first caller lane L-BK (chapter 11), the run commit; entry removed by that commit
+_.source_env  # src/services/backup/sources.py: this worker's folders: first caller lane L-BK (chapter 11), the run commit; entry removed by that commit
