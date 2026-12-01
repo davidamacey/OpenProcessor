@@ -1011,3 +1011,27 @@ def test_segmenter_service_files_are_copied_from_the_root_context() -> None:
     copied = ' '.join(r for k, r in _named_stages()['segmenter'] if k == 'COPY')
     assert 'docker/segmenter/main.py' in copied
     assert 'docker/segmenter/sam3_backend.py' in copied
+
+
+_FORMATS_TABLE_SOURCES = ('src/', 'src/config/', 'src/domain/')
+
+
+def _copy_sources(stage: list[tuple[str, str]]) -> list[str]:
+    return [
+        next(w for w in rest.split() if not w.startswith('--'))
+        for kind, rest in stage
+        if kind == 'COPY' and '--from' not in rest
+    ]
+
+
+def test_every_stage_that_copies_src_config_or_domain_copies_the_accepted_formats_table() -> None:
+    # src/domain/accepted_formats.py reads examples/formats/accepted.tsv at import, and
+    # src.config imports it, so a stage with src but no table fails its first import.
+    missing = []
+    for name, stage in _named_stages().items():
+        sources = {s.rstrip('/') + '/' for s in _copy_sources(stage)}
+        if not sources & set(_FORMATS_TABLE_SOURCES):
+            continue
+        if not sources & {'examples/', 'examples/formats/'}:
+            missing.append(name)
+    assert not missing, f'stages import src but do not copy examples/formats/: {missing}'

@@ -253,6 +253,8 @@ FROM ml-base AS export
 COPY --from=builder-export --chown=appuser:appuser /delta/export/ /home/appuser/.local/
 
 COPY --chown=appuser:appuser src/ ./src/
+# src/domain/accepted_formats.py reads this table at import.
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 # The compose healthcheck of model-export-worker: a task-less probe that imports no export code.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 # What `openprocessor models install` and `sample coco` run in this image: the export scripts,
@@ -362,6 +364,8 @@ FROM runtime-base AS media
 COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
 COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --chown=appuser:appuser src/ ./src/
+# src/domain/accepted_formats.py reads this table at import.
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 # The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
 # that the worker imports nothing else from scripts/.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
@@ -536,6 +540,8 @@ COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
 COPY --chown=appuser:appuser src/db/ ./src/db/
 COPY --chown=appuser:appuser src/config/ ./src/config/
 COPY --chown=appuser:appuser src/domain/ ./src/domain/
+# src/domain/accepted_formats.py reads this table at import.
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 COPY --chown=appuser:appuser src/utils/ ./src/utils/
 # The augmentation preset catalog is shared with the API (which validates and
 # serves it); copied flat so augment.py imports it as a top-level module.
@@ -632,6 +638,8 @@ COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
 COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --from=weights --chown=appuser:appuser /out/final0.ckpt /opt/beat_this/final0.ckpt
 COPY --chown=appuser:appuser src/ ./src/
+# src/domain/accepted_formats.py reads this table at import.
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 # The Celery pool healthcheck the compose service runs.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 
