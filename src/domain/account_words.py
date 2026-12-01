@@ -69,6 +69,8 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'https_required': 'Sign in over HTTPS. Open this server at its https address and try again.',
     'sign_in_busy': 'The server is busy checking other sign-ins. Try again in a moment.',
     'photo_locked': 'A photo in the locked folder cannot be changed. Move it out of the folder first.',
+    'user_not_found': 'There is no such person.',
+    'model_share_other_owner': 'A model can be shared only with libraries and workspaces you own.',
 }
 
 LOGIN_ERROR_CODES: Final[tuple[str, ...]] = (

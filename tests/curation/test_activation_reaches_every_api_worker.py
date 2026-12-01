@@ -51,7 +51,7 @@ async def test_a_project_route_sees_an_activation_made_through_another_worker(
         resources=resources_for_new('alpha', base_curation_config()),
     )
 
-    async def _bind(_slug: str) -> ProjectRecord:
+    async def _bind(_slug: str, **_scope: object) -> ProjectRecord:
         return record
 
     monkeypatch.setattr(_project_deps, '_resolve_and_bind', _bind)

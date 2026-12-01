@@ -232,3 +232,31 @@ def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner)
         {},
     )
     assert 'ix_auth_flows_expires' in flows, flows
+
+
+def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> None:
+    """The project list of ``src/db/repos/projects.py`` (``list_page_stmt`` with ``member_of``): the
+    person's own members first, then their projects by the primary key."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT p.id, p.slug FROM projects p WHERE p.status = ANY(%(statuses)s) AND NOT p.reserved '
+        'AND p.id IN (SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s) '
+        'ORDER BY p.slug LIMIT 51',
+        {**params, 'statuses': ['active', 'archived']},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan on project_members' not in found, found
+
+
+def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> None:
+    """``owned_project_ids``: the set a cross-project act (an erasure walk, a calendar revoke check, a model
+    share) stays inside, by ``ix_project_members_user``."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s AND m.role = %(r)s',
+        {**params, 'r': 'owner'},
+    )
+    assert 'ix_project_members_user' in found, found
+    assert 'Seq Scan' not in found, found

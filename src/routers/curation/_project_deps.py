@@ -6,9 +6,10 @@ endpoint (see ``src.config.project_context``'s module docstring).
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Annotated, cast
 
-from fastapi import Path, Request
+from fastapi import HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 
 from src.config.project_context import set_bound_project, try_current_project
@@ -17,6 +18,7 @@ from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._api_error import api_error
 from src.schemas.curation.config_common import ConfigErrorDetail
+from src.services.projects import membership
 from src.services.projects.registry import get_project_registry
 
 
@@ -31,11 +33,25 @@ logger = get_logger(__name__)
 _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 
-async def _resolve_and_bind(slug: str) -> ProjectRecord:
+def _not_found(slug: str) -> HTTPException:
+    """The one answer for a project that does not exist and for one the person may not reach: nothing
+    tells them apart, so a refusal never says a project exists."""
+    return api_error(404, 'project_not_found', f"no project named '{slug}'", project=slug)
+
+
+def _key_project(request: Request) -> uuid.UUID | None:
+    """The one library the request's key is limited to (``Principal.project_id``), else ``None``."""
+    principal = getattr(getattr(request, 'state', None), 'principal', None)
+    return None if principal is None else principal.project_id
+
+
+async def _resolve_and_bind(slug: str, *, key_project: uuid.UUID | None = None) -> ProjectRecord:
     registry = get_project_registry()
     record = await registry.lookup(slug)
-    if record is None:
-        raise api_error(404, 'project_not_found', f"no project named '{slug}'", project=slug)
+    # Membership comes before the status: a project being built or deleted answers 409 to its owner
+    # only, and 404 to everyone else.
+    if record is None or not await membership.may_reach(record, key_project=key_project):
+        raise _not_found(slug)
     if record.status == 'building':
         raise api_error(
             409, 'project_building', f"project '{slug}' is still being created", project=slug
@@ -62,7 +78,7 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
 
     M2: a read-only bind refuses every non-safe method here, before the
     route handler runs."""
-    record = await _resolve_and_bind(project)
+    record = await _resolve_and_bind(project, key_project=_key_project(request))
     if request.method not in _SAFE_METHODS:
         bound = try_current_project()
         if bound is not None and bound.read_only:
@@ -79,6 +95,34 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
 
     await get_config_store().ensure_fresh()
     return record
+
+
+async def _reachable(request: Request, slug: str, *, owner_only: bool) -> ProjectRecord:
+    record = await get_project_registry().lookup(slug)
+    check = membership.owns if owner_only else membership.may_reach
+    if record is None or not await check(record, key_project=_key_project(request)):
+        raise _not_found(slug)
+    return record
+
+
+async def require_project_member(
+    request: Request, project: Annotated[str, Path()]
+) -> ProjectRecord:
+    """For a global route that reads one project (``GET /projects/{project}``) without binding it: 404
+    ``project_not_found`` unless the acting person is a member."""
+    return await _reachable(request, project, owner_only=False)
+
+
+async def require_project_owner(request: Request, project: Annotated[str, Path()]) -> ProjectRecord:
+    """For a global route that changes or deletes a project: 404 ``project_not_found`` unless the acting
+    person owns it."""
+    return await _reachable(request, project, owner_only=True)
+
+
+async def require_owned_slug(request: Request, slug: str) -> ProjectRecord:
+    """A project a route names in its body (a settings source to clone): the same ownership rule, the
+    same 404, so a person never reads another person's project through a cross-project act."""
+    return await _reachable(request, slug, owner_only=True)
 
 
 def install_project_exception_handlers(app: FastAPI) -> None:

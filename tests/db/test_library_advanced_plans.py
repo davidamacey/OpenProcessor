@@ -148,10 +148,18 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'uq_calendar_accounts_google_identity',
         'calendar_accounts',
-        # subject_is_held: the deployment-wide check before a revoke (no project predicate)
+        # subject_is_held: the check before a revoke, for the system (no project predicate)
         ("SELECT account_key FROM calendar_accounts WHERE provider = 'google' "
         "AND provider_subject = 'sub-77' AND secret_ciphertext IS NOT NULL AND status <> 'disabled' "
         'AND account_key <> 5 LIMIT 1'),
+    ),
+    (
+        'uq_calendar_accounts_google_identity',
+        'calendar_accounts',
+        # subject_is_held for a person: only the projects they own (``in_projects``)
+        ("SELECT account_key FROM calendar_accounts WHERE provider = 'google' "
+        "AND provider_subject = 'sub-77' AND secret_ciphertext IS NOT NULL AND status <> 'disabled' "
+        'AND account_key <> 5 AND project_id = ANY(ARRAY[%(p)s::uuid]) LIMIT 1'),
     ),
     (
         'uq_calendar_events_source_external',

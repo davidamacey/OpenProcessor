@@ -11982,7 +11982,9 @@
               "passkey_required",
               "https_required",
               "sign_in_busy",
-              "photo_locked"
+              "photo_locked",
+              "user_not_found",
+              "model_share_other_owner"
             ],
             "title": "Error",
             "type": "string"
