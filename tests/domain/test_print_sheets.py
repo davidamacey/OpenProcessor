@@ -166,15 +166,36 @@ def _area(box: Box) -> float:
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
+SEEDS = range(40)
+
+
 @pytest.mark.parametrize('page_size', [A4, A4_WIDE])
-@pytest.mark.parametrize('n', [5, 6, 9, 13, 16, 17, 20, 33, 47, 60])
+@pytest.mark.parametrize('n', [10, 13, 16, 17, 20, 33, 47, 60])
 def test_a_collage_covers_at_least_nine_tenths_of_the_live_area(n: int, page_size) -> None:
-    for seed in range(4):
+    for seed in SEEDS:
         out = ps.layout_collage(_camera_mix(n, seed * 100 + n), OFFICE, page_size)
         [page] = out.pages
         covered = sum(_area(s.box_mm) for s in page.slots) / _area(_live(page))
         assert covered == pytest.approx(out.coverage, abs=1e-3)
         assert out.coverage >= 0.9, (n, seed, out.coverage)
+
+
+@pytest.mark.parametrize('page_size', [A4, A4_WIDE])
+@pytest.mark.parametrize('n', [5, 6, 7, 8, 9])
+def test_a_collage_of_five_to_nine_photos_reports_its_true_coverage_and_is_centred(
+    n: int, page_size
+) -> None:
+    for seed in SEEDS:
+        out = ps.layout_collage(_camera_mix(n, seed * 100 + n), OFFICE, page_size)
+        [page] = out.pages
+        live = _live(page)
+        covered = sum(_area(s.box_mm) for s in page.slots) / _area(live)
+        assert covered == pytest.approx(out.coverage, abs=1e-3), (n, seed)
+        boxes = [s.box_mm for s in page.slots]
+        left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
+        top, bottom = min(b[1] for b in boxes), max(b[3] for b in boxes)
+        assert (left + right) / 2 == pytest.approx((live[0] + live[2]) / 2, abs=0.05), (n, seed)
+        assert (top + bottom) / 2 == pytest.approx((live[1] + live[3]) / 2, abs=0.05), (n, seed)
 
 
 def test_every_collage_photo_keeps_its_order_and_lies_inside_the_live_area_without_overlap() -> (

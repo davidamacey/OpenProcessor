@@ -14,7 +14,6 @@ them with a session that is not inside one.
 
 from __future__ import annotations
 
-import calendar
 import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from typing import TYPE_CHECKING, Final
 from src.db.repos.person_details import birthdays_in_months
 from src.db.session import project_tx
 from src.domain import print_words
+from src.domain.birthday_rule import kept_day
 from src.domain.holidays import holidays_in
 from src.services.library import settings as library_settings
 from src.services.library.people.birthdays import left_out_people
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
 MONTHS: Final = 12
 FAVOURITE_BONUS: Final = 0.01
 """As the choice's MMR: a favourite wins a tie of quality."""
-_FEBRUARY, _LEAP_DAY = 2, 29
 
 type Month = tuple[int, int]
 """``(year, month)``."""
@@ -101,13 +100,6 @@ def best_per_month(shots: Sequence[Shot], months: Sequence[Month]) -> dict[Month
     return chosen
 
 
-def _kept_on(year: int, month: int, day: int) -> int:
-    """The day a birth date is kept on in ``year``: 29 February on 28 February in a common year."""
-    if (month, day) == (_FEBRUARY, _LEAP_DAY) and not calendar.isleap(year):
-        return day - 1
-    return day
-
-
 async def _holidays(
     session: AsyncSession, project: uuid.UUID, months: Sequence[Month]
 ) -> tuple[tuple[DayMark, ...], str | None]:
@@ -131,7 +123,7 @@ async def _birthdays(
     rows = await birthdays_in_months(session, project, [m for _y, m in months], left_out)
     marks = [
         DayMark(
-            dt.date(year, month, _kept_on(year, month, row.day)),
+            dt.date(year, month, kept_day(year, month, row.day)),
             print_words.birthday_text(row.name),
         )
         for year, month in months

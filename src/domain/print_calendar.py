@@ -21,6 +21,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
+from src.domain.birthday_rule import FEBRUARY, LEAP_DAY, kept_day
 from src.domain.date_words import month_words, weekday_words
 from src.domain.print_defaults import first_weekday_of
 from src.domain.print_geometry import (
@@ -34,7 +35,13 @@ from src.domain.print_geometry import (
     page_frame,
     round_box,
 )
-from src.domain.print_layout import LayoutWarning, Template, _PageBuilder, _shorten, load_templates
+from src.domain.print_layout import (
+    LayoutWarning,
+    PageBuilder,
+    Template,
+    load_templates,
+    shorten_text,
+)
 from src.domain.print_words import calendar_period_words
 
 
@@ -74,8 +81,6 @@ _COLOURS: Final = {
     'birthday': '#1b5fa8',
     'caption': '#444444',
 }
-_LEAP_DAY: Final = 29
-_FEBRUARY: Final = 2
 _MIN_MARK_LINES: Final = 2
 
 
@@ -139,7 +144,7 @@ def generated_text(
     its box and size unless given, and ``text`` is shortened to it."""
     width = box[2] - box[0]
     limit = chars_that_fit(width, size_pt) if max_chars is None else max_chars
-    shown, _cut = _shorten(text, limit)
+    shown, _cut = shorten_text(text, limit)
     return TextBox(
         text_id=text_id,
         role=role,
@@ -161,15 +166,17 @@ def mark_day(mark: CalendarMark, year: int, month: int) -> int | None:
     only in a leap year."""
     if mark.month != month or (mark.year is not None and mark.year != year):
         return None
-    if mark.month == _FEBRUARY and mark.day == _LEAP_DAY and not calendar.isleap(year):
-        return _LEAP_DAY - 1 if mark.kind == 'birthday' else None
+    if mark.kind == 'birthday':
+        return kept_day(year, mark.month, mark.day)
+    if mark.month == FEBRUARY and mark.day == LEAP_DAY and not calendar.isleap(year):
+        return None
     return mark.day
 
 
 class _MonthGrid:
     """The cells of one month page: where each lies and what fits in it."""
 
-    def __init__(self, builder: _PageBuilder, title_box: Box) -> None:
+    def __init__(self, builder: PageBuilder, title_box: Box) -> None:
         frame = builder.frame
         scale = builder.scale
         safe = frame.safe_box
@@ -316,7 +323,7 @@ def _month_page(
     photo: BookPhoto | None,
     marks: Sequence[CalendarMark],
 ) -> tuple[Page, list[LayoutWarning]]:
-    builder = _PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
+    builder = PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
     warnings: list[LayoutWarning] = []
     if photo is None:
         warnings.append(LayoutWarning('month_without_photo', page_id))
@@ -341,7 +348,7 @@ def _cover_page(
     period: str,
     photo: BookPhoto | None,
 ) -> tuple[Page, list[LayoutWarning]]:
-    builder = _PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
+    builder = PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
     if photo is not None:
         builder.add_photo(0, photo)
     words = {'title': title, 'subtitle': period}

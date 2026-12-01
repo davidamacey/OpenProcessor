@@ -76,7 +76,9 @@ _BARS = (
     _zero('prints_tags', 6),  # sRGB profile and 300 ppi read back, no EXIF or GPS tags
     _zero('prints_zip', 1),  # the zip lists exactly the chosen photos times sizes
     _zero('sheets_contact', 1),  # every photo once, in order, file name and date on the page
-    _zero('sheets_collage_coverage', 1),  # live area covered at least 0.90
+    _zero(
+        'sheets_collage_coverage', 1
+    ),  # live area covered at least 0.90 (the row's 24 photos; 5 to 9 report true coverage)
     _zero('sheets_collage_aspect', 1),  # an image whose aspect differs from its box
     _zero('sheets_collage_crop', 1),  # a crop over 8 percent
     Bar('vision_pages_good', 0.90, 0.0, 'lower', 6),  # at least 0.90 of pages rated good

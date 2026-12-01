@@ -19,6 +19,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.birthday_rule import kept_day
 from src.domain.memory_scoring import GAINS, anniversary, recently_shown
 from src.domain.memory_stage import READY
 
@@ -37,7 +38,6 @@ _OWN_KINDS: Final = frozenset({'rediscover', 'tradition'})
 _TERMS: Final = (*GAINS, 'recently_shown', 'show_less')
 _NO_TERMS: Final = dict.fromkeys(_TERMS, 0.0)
 _DECEMBER, _JANUARY = 12, 1
-_FEBRUARY, _LEAP_DAY = 2, 29
 
 
 @dataclass(frozen=True)
@@ -106,10 +106,7 @@ def review_year(today: dt.date, from_: str, to: str) -> int:
 
 
 def _project(day: dt.date, year: int) -> dt.date:
-    try:
-        return day.replace(year=year)
-    except ValueError:  # 29 February in a common year
-        return day.replace(year=year, day=_LEAP_DAY - 1)
+    return day.replace(year=year, day=kept_day(year, day.month, day.day))
 
 
 def _middle(start: dt.date, end: dt.date) -> dt.date:
