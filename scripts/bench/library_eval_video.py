@@ -816,7 +816,7 @@ def read_storyboard_cues(text: str) -> list[Cue]:
         refuse(
             'the poster row reads WebVTT with webvtt-py, which is not installed in this environment'
         )
-    return [parse_xywh(c.text) or ('', -1, -1, 0, 0) for c in webvtt.from_string(text)]
+    return [parse_xywh(c.text) or ('', -1, -1, 0, 0) for c in webvtt.from_string(text).captions]
 
 
 def default_frame_checks(
@@ -1437,14 +1437,23 @@ def _webvtt() -> Any:
     return webvtt
 
 
+def _cues(document: Any) -> list[SrtCue]:
+    """(start, end, text) of each caption of a webvtt-py document; times in seconds from the millisecond fields."""
+    return [
+        (c.start_in_milliseconds / 1000, c.end_in_milliseconds / 1000, c.text)
+        for c in document.captions
+    ]
+
+
 def vtt_cues(text: str) -> list[SrtCue]:
-    """Cues of a WebVTT text (webvtt-py ``from_string``: start and end in seconds, the cue text)."""
-    return [(c.start_in_seconds, c.end_in_seconds, c.text) for c in _webvtt().from_string(text)]
+    """Cues of a WebVTT text (webvtt-py 0.8.0 ``from_string``; the whole-second ``*_in_seconds`` drop the
+    fractions, so the millisecond fields are read)."""
+    return _cues(_webvtt().from_string(text))
 
 
 def srt_cues(path: Path) -> list[SrtCue]:
     """Cues of a SubRip file (webvtt-py ``from_srt``)."""
-    return [(c.start_in_seconds, c.end_in_seconds, c.text) for c in _webvtt().from_srt(str(path))]
+    return _cues(_webvtt().from_srt(str(path)))
 
 
 def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
