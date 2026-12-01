@@ -69,6 +69,9 @@ class Plan:
     boxes: bool = True
     bleed: bool = True
     texts: tuple[str, ...] = ('Alfama, June 14',)
+    pages: tuple[tuple[str, ...], ...] | None = (
+        None  # the texts of each page, when the file has several
+    )
     image: bytes = field(default_factory=_jpeg)
     real_font: bytes | None = None
     omit_xmp: str | None = None
@@ -151,7 +154,7 @@ def _image(pdf: Pdf, plan: Plan, icc: pikepdf.Object) -> pikepdf.Object:
     return pdf.make_indirect(image)
 
 
-def _content(plan: Plan) -> bytes:
+def _content(plan: Plan, texts: tuple[str, ...]) -> bytes:
     w, h = plan.place_pt
     lines = ['/CS0 cs 0.9 0.9 0.9 sc 0 0 216 222 re f']
     if plan.colour_operator:
@@ -160,17 +163,16 @@ def _content(plan: Plan) -> bytes:
     if plan.extgstate is not None:
         lines.append('/GS0 gs')
     y = 40
-    for text in plan.texts:
+    for text in texts:
         lines.append(f'BT /F1 11 Tf 20 {y} Td ({text}) Tj ET')
         y -= 14
     return '\n'.join(lines).encode()
 
 
 def build(tmp_path: Path, plan: Plan | None = None, name: str = 'doc.pdf') -> Path:
-    """One page: a background, one 300 ppi image, the texts, with the metadata of ``plan``."""
+    """Pages with a background, one 300 ppi image and their texts, with the metadata of ``plan``."""
     plan = plan or Plan()
     pdf = pikepdf.new()
-    page = pdf.add_blank_page(page_size=(MEDIA[2], MEDIA[3]))
     srgb = pikepdf.Stream(pdf, SRGB)
     srgb.N = 3
     resources = Dictionary(
@@ -180,17 +182,19 @@ def build(tmp_path: Path, plan: Plan | None = None, name: str = 'doc.pdf') -> Pa
     )
     if plan.extgstate is not None:
         resources.ExtGState = Dictionary(GS0=Dictionary(plan.extgstate))
-    page.obj.Resources = resources
-    page.obj.Contents = pdf.make_stream(_content(plan))
-    if plan.trim_box:
-        page.obj.TrimBox = list(TRIM) if plan.bleed else list(MEDIA)
-    page.obj.BleedBox = list(plan.bleed_box or MEDIA)
-    if plan.page_group:
-        page.obj.Group = Dictionary(S=Name.Transparency)
-    if plan.annotation:
-        page.obj.Annots = Array(
-            [Dictionary(Type=Name.Annot, Subtype=Name.Link, Rect=[10, 10, 50, 50])]
-        )
+    for texts in plan.pages or (plan.texts,):
+        page = pdf.add_blank_page(page_size=(MEDIA[2], MEDIA[3]))
+        page.obj.Resources = resources
+        page.obj.Contents = pdf.make_stream(_content(plan, texts))
+        if plan.trim_box:
+            page.obj.TrimBox = list(TRIM) if plan.bleed else list(MEDIA)
+        page.obj.BleedBox = list(plan.bleed_box or MEDIA)
+        if plan.page_group:
+            page.obj.Group = Dictionary(S=Name.Transparency)
+        if plan.annotation:
+            page.obj.Annots = Array(
+                [Dictionary(Type=Name.Annot, Subtype=Name.Link, Rect=[10, 10, 50, 50])]
+            )
     if plan.javascript:
         pdf.Root.Names = Dictionary(JavaScript=Dictionary(Names=[]))
     if plan.optional_content:
