@@ -11,10 +11,15 @@
 #   media      the two media workers (video remux and GPU transcode): the API's Python runtime
 #              plus a pinned jellyfin-ffmpeg build, run as a child process
 #
+# The api image also carries `op-print` (native/op_print, built in the op-print-build stage), the
+# program that writes print PDFs and tags print JPEGs; the library worker runs that image.
+#
 #   base ----------------------------> runtime-base --+--> export    (+ builder-export delta)
 #   builder -> builder-export (delta)                  +--> evaluator (+ builder-eval delta)
 #           \-> builder-eval  (delta)                  +--> media     (+ ffmpeg-fetch binary)
 #           \-> ffmpeg-fetch (never an image)          +--> api
+#
+#   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
 #
 # export and evaluator add only their own packages as a file-level delta over the runtime
 # site-packages (docker/buildlib/site_delta.sh), so a host that pulls every target downloads the
@@ -343,12 +348,35 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
+# op-print-build: the print program (native/op_print): a print PDF writer and a JPEG tagger
+# -----------------------------------------------------------------------------
+# One Rust binary and its assets (the Noto fonts and two ICC profiles with their licence files), built
+# the way docker/op-server/Dockerfile builds op-server: the pinned Rust image and the same cargo cache
+# mounts. The files are laid out under /out with their final owner-by-default (root) and modes, so the
+# api stage copies one tree: the binary and the assets are read-only to the app user.
+FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS op-print-build
+
+ENV RUSTUP_TOOLCHAIN=1.100.0
+
+WORKDIR /repo
+COPY native /repo/native
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/repo/native/target \
+    cargo build --release --locked --manifest-path native/Cargo.toml -p op_print \
+    && install -D -m 0755 native/target/release/op-print /out/usr/local/bin/op-print \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/fonts native/op_print/assets/fonts/*.ttf native/op_print/assets/fonts/OFL.txt \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/profiles native/op_print/assets/profiles/*.icc native/op_print/assets/profiles/*.txt
+
+# -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)
 # -----------------------------------------------------------------------------
 # docker-compose.yml overrides CMD with environment-specific worker counts.
 FROM runtime-base AS api
 
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
+# The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user
+# runs them and cannot replace them (tests/compose/test_image_policy.py).
+COPY --from=op-print-build /out/ /
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
 # `docker compose exec api-py python -m scripts.curation...`, the public COCO sample fetcher, and

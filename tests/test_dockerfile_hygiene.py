@@ -163,6 +163,7 @@ _STAGE_ORDER = [
     'evaluator',
     'ffmpeg-fetch',
     'media',
+    'op-print-build',
     'api',
 ]
 _TARGETS = ['api', 'export', 'evaluator', 'media']
