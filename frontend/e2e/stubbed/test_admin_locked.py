@@ -1,13 +1,23 @@
-"""The administrator's users, in a real
+"""The administrator's users and audit log, in a real
 browser against the stub: what the screens show is what the stub serves, and what they send is what
 the wire models take. Every view is taken at 1440 and 430 px for the UX hand-over."""
 
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fixtures.wire import admin_owner, admin_user, admin_users_page, library_model
+from fixtures.wire import (
+    admin_owner,
+    admin_user,
+    admin_users_page,
+    audit_event,
+    audit_page,
+    library_model,
+    session_info,
+    user_self,
+)
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled, wait_for_paint
 from playwright.sync_api import expect
@@ -314,3 +324,120 @@ def test_users_empty_and_failed_states(stub, page, app_url, viewport, shot):
         'Only an administrator can do that.', timeout=ACTION_TIMEOUT_MS
     )
     shot('users_failed')
+
+
+# -- the audit log ------------------------------------------------------------------------------
+
+
+class Audit:
+    """The log: pages by cursor and records the filters of every read."""
+
+    KINDS = [
+        {'value': 'sign_in', 'label': 'Signed in'},
+        {'value': 'sign_in_failed', 'label': 'Sign-in failed'},
+    ]
+
+    def __init__(self, stub) -> None:
+        self.reads: list[dict[str, list[str]]] = []
+        stub.on('GET', r'/admin/audit(\?|$)', self._list)
+        stub.on(
+            'GET',
+            r'/admin/users(\?|$)',
+            lambda r, m: admin_users_page([admin_owner(), admin_user(user_id='u2')]),
+        )
+
+    def _list(self, request, match):
+        query = parse_qs(urlparse(request.url).query)
+        self.reads.append(query)
+        if query.get('cursor') == ['c2']:
+            return audit_page(
+                [audit_event('e3', summary='Ben signed out.')], kind_options=self.KINDS
+            )
+        events = [
+            audit_event('e1', summary='Ben signed in with a password.'),
+            audit_event(
+                'e2',
+                kind='sign_in_failed',
+                kind_label='Sign-in failed',
+                outcome='refused',
+                outcome_label='Refused',
+                summary='A sign-in as Ben was refused.',
+            ),
+        ]
+        if query.get('kind') == ['sign_in_failed']:
+            events = events[1:]
+        return audit_page(
+            events, kind_options=self.KINDS, next_cursor=None if query.get('kind') else 'c2'
+        )
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_audit_log_filters_by_kind_and_person_and_pages(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    audit = Audit(stub)
+    page.goto(f'{app_url}/admin/audit')
+    page.get_by_test_id('audit-e1').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('heading', name='Audit log')).to_be_visible()
+    expect(page.get_by_test_id('audit-e2')).to_contain_text('Refused')
+    _no_sideways_scroll(page)
+    shot('audit_log')
+    page.get_by_role('button', name='Load more').click()
+    page.get_by_test_id('audit-e3').wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert audit.reads[-1]['cursor'] == ['c2']
+    page.get_by_test_id('audit-kind').select_option('sign_in_failed')
+    expect(page.get_by_test_id('audit-e1')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    assert audit.reads[-1]['kind'] == ['sign_in_failed']
+    assert 'cursor' not in audit.reads[-1]
+    page.get_by_test_id('audit-person').select_option('u2')
+    page.get_by_test_id('audit-from').fill('2026-12-01')
+    page.get_by_test_id('audit-to').fill('2026-12-02')
+    expect(page.get_by_test_id('audit-clear')).to_be_visible()
+    shot('audit_filtered')
+    last = audit.reads[-1]
+    assert last['user_id'] == ['u2']
+    assert last['from'] == ['2026-12-01T00:00:00.000Z'] or last['from'][0].startswith('2026-12-01')
+    assert last['to'][0].startswith('2026-12-03')
+    page.get_by_test_id('audit-clear').click()
+    page.get_by_test_id('audit-e1').wait_for(timeout=ACTION_TIMEOUT_MS)
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_audit_log_empty_and_failed_states(stub, page, app_url, viewport, shot):
+    page.set_viewport_size(viewport)
+    stub.on('GET', r'/admin/users(\?|$)', admin_users_page([admin_owner()]))
+    stub.on('GET', r'/admin/audit(\?|$)', audit_page([]))
+    page.goto(f'{app_url}/admin/audit')
+    page.get_by_test_id('empty-state').wait_for(timeout=ACTION_TIMEOUT_MS)
+    shot('audit_empty')
+    stub.on('GET', r'/admin/audit(\?|$)', (500, {'detail': 'The log could not be read.'}))
+    page.goto(f'{app_url}/admin/audit')
+    expect(page.get_by_test_id('error-state-message')).to_contain_text(
+        'could not be read', timeout=ACTION_TIMEOUT_MS + 15000
+    )
+    shot('audit_failed')
+
+
+def _project_page(stub, page, app_url):
+    """A project page, where the top bar and its account menu are."""
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+    stub.on('GET', r'/review/new_class_proposals/summary(\?|$)', {'total': 0, 'proposals': []})
+    stub.on('GET', r'/test_holdout/stats(\?|$)', {'total': 0, 'by_class': []})
+    page.goto(f'{app_url}/p/default/classes')
+    page.get_by_test_id('account-menu').click()
+
+
+def test_the_account_menu_offers_users_and_the_audit_log_to_an_administrator_only(
+    stub, page, app_url
+):
+    page.set_viewport_size(DESKTOP)
+    _project_page(stub, page, app_url)
+    expect(page.get_by_test_id('account-menu-users')).to_have_attribute('href', '/admin/users')
+    expect(page.get_by_test_id('account-menu-audit')).to_have_attribute('href', '/admin/audit')
+    member = session_info(
+        user=user_self(role='user', role_label='Member', is_owner=False, display_name='Ben')
+    )
+    stub.on('GET', r'/auth/session$', member)
+    _project_page(stub, page, app_url)
+    expect(page.get_by_test_id('account-menu-account')).to_be_visible()
+    expect(page.get_by_test_id('account-menu-users')).to_have_count(0)
+    expect(page.get_by_test_id('account-menu-audit')).to_have_count(0)

@@ -74,7 +74,7 @@ describe('AccountMenu', () => {
     );
   });
 
-  it('an administrator is offered Users and a member is not', () => {
+  it('an administrator is offered Users and the audit log, and a member is not', () => {
     state.page.data = { session };
     const el = mountUi(AccountMenu);
     el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
@@ -82,6 +82,9 @@ describe('AccountMenu', () => {
     expect(
       document.querySelector('[data-testid="account-menu-users"]')!.getAttribute('href'),
     ).toBe('/admin/users');
+    expect(
+      document.querySelector('[data-testid="account-menu-audit"]')!.getAttribute('href'),
+    ).toBe('/admin/audit');
     document.body.innerHTML = '';
     state.page.data = { session: member };
     const other = mountUi(AccountMenu);
@@ -89,5 +92,6 @@ describe('AccountMenu', () => {
     flushSync();
     expect(document.querySelector('[data-testid="account-menu-account"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="account-menu-users"]')).toBeNull();
+    expect(document.querySelector('[data-testid="account-menu-audit"]')).toBeNull();
   });
 });

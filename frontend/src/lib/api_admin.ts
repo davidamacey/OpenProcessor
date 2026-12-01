@@ -1,6 +1,6 @@
 /**
  * The administrator's routes (`{prefix}/admin/*`): the people of the server, their setup links,
- * sessions and source folders. Wire models are the generated
+ * sessions and source folders, and the audit log. Wire models are the generated
  * `contracts/ts/libraryWire.ts`; every label, option and sentence on these screens is served by
  * them.
  */
@@ -10,6 +10,7 @@ import type {
   AdminUserPage,
   AdminUserPatch,
   AdminUserView,
+  AuditPage,
   SessionPage,
   SetupLinkAnswer,
   SourceRootGrant,
@@ -23,6 +24,7 @@ export type {
   AdminUserPage,
   AdminUserPatch,
   AdminUserView,
+  AuditPage,
   SetupLinkAnswer,
   SourceRootGrant,
   SourceRootOptions,
@@ -115,4 +117,25 @@ export function putSourceRoots(userId: string, body: SourceRootGrant): Promise<v
     method: 'PUT',
     body: JSON.stringify(body),
   });
+}
+
+/** The filters of the audit log; an empty one is left out of the address. */
+export interface AuditFilter {
+  kind: string | null;
+  user_id: string | null;
+  from: string | null;
+  to: string | null;
+}
+
+/** `GET /admin/audit`: newest first, keyset-paged. The first page also carries the served kinds. */
+export function listAudit(
+  filter: AuditFilter,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<AuditPage> {
+  return apiFetch<AuditPage>(
+    `${ADMIN}/audit${qs({ ...filter, cursor, limit: 100 })}`,
+    {},
+    signal,
+  );
 }

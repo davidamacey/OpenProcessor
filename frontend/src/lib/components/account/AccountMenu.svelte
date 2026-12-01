@@ -46,6 +46,13 @@
               icon: 'users' as const,
               testid: 'account-menu-users',
             },
+            {
+              id: 'audit',
+              label: 'Audit log',
+              href: '/admin/audit',
+              icon: 'audit' as const,
+              testid: 'account-menu-audit',
+            },
           ]
         : []),
       {
