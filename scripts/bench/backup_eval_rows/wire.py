@@ -27,6 +27,9 @@ TRASH: Final = '/library/photos/trash'
 TRASH_LIST: Final = '/library/trash'
 ALBUMS: Final = '/library/albums'
 TRAIN_START: Final = '/train/start'
+AUTOMATION: Final = '/library/automations/{rule_id}'
+AUTOMATION_PREVIEW: Final = '/library/automations/{rule_id}/preview'
+AUTOMATION_RUNS: Final = '/library/automations/{rule_id}/runs'
 
 # --- field names of the wire models ------------------------------------------------------------------------------
 JOB_ID: Final = 'id'  # JobRefWire.id, as the chapter 9 kit reads it
@@ -45,6 +48,14 @@ LEVEL_OFFLINE: Final = 'offline'
 MAINTENANCE_ERROR: Final = 'maintenance'  # the 503 body's "error", INTERFACE section 5
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
+STATE_FILE: Final = '/var/lib/openprocessor/maintenance/state.json'
+MAINTENANCE_STATE: Final = 'state'  # MaintenanceFile.state
+JOURNAL: Final = 'journal'  # MaintenanceFile.journal
+JOURNAL_STEP: Final = 'step'  # RestoreJournal.step
+SWAP_STEPS: Final = tuple(range(1, 12))  # the eleven steps of INTERFACE section 6, "Restore"
+RENAME_DONE_STEP: Final = (
+    4  # the live database is renamed away; step 5 renames the restored one into place
+)
 
 # --- the backup run row and its manifest (INTERFACE section 3; the manifest's key names are the run lane's) ---
 MANIFEST_ROW_COUNTS: Final = 'row_counts'  # manifest.row_counts: {table: exact count}

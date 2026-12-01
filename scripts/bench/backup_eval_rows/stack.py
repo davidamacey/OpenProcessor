@@ -237,3 +237,30 @@ class Stack:
     def up(self) -> None:
         self.compose('up', '-d', '--wait', timeout=1800.0)
         self.mark()
+
+    def worker_container(self) -> str:
+        ids = self.compose('ps', '-q', wire.WORKER_SERVICE).stdout.split()
+        if len(ids) != 1:
+            raise StackError(f'expected one {wire.WORKER_SERVICE} container, found {len(ids)}')
+        return ids[0]
+
+    def kill_worker(self) -> None:
+        """``docker kill`` of the worker by container id (never by name), then ``compose start`` of it."""
+        container = self.worker_container()
+        out = self.run(['docker', 'kill', container], COMMAND_TIMEOUT)
+        if out.returncode != 0:
+            raise StackError(
+                f'docker kill {container} exited {out.returncode}: {out.stderr.strip()[:300]}'
+            )
+        self.compose('start', wire.WORKER_SERVICE)
+
+    def read_maintenance_file(self) -> dict[str, Any] | None:
+        """The parsed ``maintenance/state.json`` (read through ``compose exec``), or ``None`` when it is absent."""
+        out = self.exec(
+            wire.WORKER_SERVICE,
+            'sh',
+            '-c',
+            f'cat {shlex.quote(wire.STATE_FILE)} 2>/dev/null || true',
+        )
+        text = out.stdout.strip()
+        return None if not text else dict(json.loads(text))

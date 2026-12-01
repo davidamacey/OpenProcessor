@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 ALBUM_TITLE = 'ek11-gate-album'
 READY_SECONDS = 600.0
 SWAP_POLL_SECONDS = 2.0
+KEPT_PREFIX = f'{wire.DB_NAME}_before_'
 KEPT_DATABASES_SQL = "SELECT datname FROM pg_database WHERE datname LIKE 'openprocessor_before_%'"
 
 
