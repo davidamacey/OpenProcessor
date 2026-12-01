@@ -447,6 +447,23 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 
 ---
 
+## PDF checking packages (test-only evaluation kit of the print outputs)
+
+### Repository Information
+- **Packages (exact pins, `requirements-test.txt` only, never in an image):** `pikepdf` 10.18.3
+  (https://github.com/pikepdf/pikepdf, https://pikepdf.readthedocs.io/en/latest/), `pypdfium2` 5.15.2
+  (https://github.com/pypdfium2-team/pypdfium2, https://pypdfium2.readthedocs.io/en/stable/)
+- **Licenses:** `pikepdf` MPL-2.0 (it wraps qpdf, Apache-2.0); `pypdfium2` Apache-2.0 or BSD-3-Clause (it bundles PDFium,
+  BSD-3-Clause and Apache-2.0). Both are installed as unmodified libraries and imported.
+
+### Usage in This Project
+- `scripts/bench/_print_rules.py` reads a print PDF's dictionaries and stream bytes with `pikepdf` (qpdf's check, the XMP
+  packet, the output intent, the image placements) and extracts each page's text with `pypdfium2`; the evaluation kit
+  `scripts/bench/library_eval_prints.py` renders the pages for the vision check with `pypdfium2`. No open-source tool certifies
+  PDF/X-4, so the kit checks a written rule list and says "identified and checked by rule".
+
+---
+
 ## Datasets used for public sample fetching
 
 ### COCO 2017
