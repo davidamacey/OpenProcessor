@@ -195,3 +195,63 @@ def test_the_dev_overlay_builds_the_worker_like_every_python_worker() -> None:
 def test_the_settings_template_names_the_backup_folder() -> None:
     template = (REPO_ROOT / 'env.template').read_text()
     assert re.search(r'^# OP_BACKUP_DIR=\./library-backup$', template, re.M)
+
+
+HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
+
+
+def _harness() -> dict[str, dict[str, Any]]:
+    return _load_yaml(HARNESS)['services']
+
+
+def test_the_harness_has_the_backup_worker_twin_and_only_it_consumes_the_queue() -> None:
+    harness = _harness()
+    command = _command(harness[WORKER])
+    assert re.search(r'celery -A src\.tasks\.app worker -Q backup(?: |$)', command)
+    assert '--prefetch-multiplier=1' in command
+    assert '--max-tasks-per-child=1' in command
+    consumers = [
+        name
+        for name, service in harness.items()
+        if re.search(r'-Q [\w,]*\bbackup\b', _command(service) if 'command' in service else '')
+    ]
+    assert consumers == [WORKER]
+
+
+def test_the_harness_backup_worker_holds_what_the_deploy_one_holds() -> None:
+    harness, deploy = _harness(), _services()
+    mounts = _mounts(harness[WORKER])
+    for target in (
+        '/run/secrets/op_pg/app_password',
+        '/run/secrets/op_pg/owner_password',
+        '/run/secrets/op_pg/super_password',
+        '/run/secrets/op_valkey/password',
+        '/run/secrets/op_backup',
+        '/backup/local',
+    ):
+        assert target in mounts, target
+        assert mounts[target]['read_only'] == WORKER_MOUNTS[target][1], target
+    env = harness[WORKER]['environment']
+    env_keys = set(env) if isinstance(env, dict) else {e.split('=', 1)[0] for e in env}
+    deploy_keys = {e.split('=', 1)[0] for e in deploy[WORKER]['environment']}
+    for key in ('OP_DB_OWNER_PASSWORD_FILE', 'OP_DB_SUPER_PASSWORD_FILE', 'OP_DB_DIRECT_HOST'):
+        assert key in env_keys
+        assert key in deploy_keys
+    assert 'backup' in ' '.join(harness[WORKER]['healthcheck']['test'])
+
+
+def test_the_harness_has_the_verify_database_the_worker_restores_into() -> None:
+    harness = _harness()
+    verify = harness[VERIFY_DB]
+    assert verify['image'] == harness['postgres']['image']
+    assert verify['command'] == harness['postgres']['command']
+    assert 'ports' not in verify
+    assert '/run/secrets/verify_db_password' in _mounts(verify)
+    assert 'verify_db_password' in ' '.join(harness['verify-data-init']['entrypoint'])
+
+
+@pytest.mark.parametrize('overlay', ['compose.built.yml', 'compose.store-s3.yml'])
+def test_every_harness_overlay_that_lists_the_workers_lists_the_backup_worker(overlay) -> None:
+    services = _load_yaml(REPO_ROOT / 'docker' / 'test' / overlay)['services']
+    assert WORKER in services
+    assert 'periodic-worker' in services
