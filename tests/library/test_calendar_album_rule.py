@@ -224,10 +224,77 @@ def test_the_utility_test_covers_only_the_photos_the_rule_matched_so_an_added_ph
 
 def test_the_overrides_are_two_probes_of_the_primary_key_of_the_album() -> None:
     sql, params = _album()
-    assert sql.count('o.smart_album_key =') == 3
+    assert (
+        sql.count('o.smart_album_key =') == 4
+    )  # the three decisions and the reach of the added ones
     assert sql.count('o.photo_key = s.photo_key') == 3
     assert {'added', 'pinned', 'removed'} <= set(params.values())
     assert ' AND NOT EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
+
+
+# --- the reach: what lets a count stop at the window and the overrides instead of reading every photo --
+# ``(matched OR pinned) AND ... OR added`` has an OR with a probe in it, so the planner cannot take a range
+# of ``ix_photo_state_taken`` from it and every count read the whole library, each photo through the created
+# output tests. The same test is led by a conjunct that is implied by it and that the planner can serve from
+# the window's index and the album's primary key (BitmapOr).
+REACH_PROBE = 's.photo_key = ANY(ARRAY(SELECT o.photo_key FROM smart_album_overrides o'
+
+
+def _during_album_with(rule: dict[str, Any], *, candidates: bool = False) -> str:
+    scope = LibraryScope(
+        project_id=PROJECT,
+        location_policy='store',
+        smart_album_rules={'album': rule},
+        calendar_albums={
+            'album': CalendarAlbumScope(
+                7, {ENTRY: (LO, HI)}, meanings_on=False, candidates=candidates
+            )
+        },
+    )
+    return smart_album_clause('album', scope, Binder())
+
+
+def test_an_album_leads_with_its_reach_the_window_or_the_photos_the_person_or_the_machine_added() -> (
+    None
+):
+    sql, params = _album()
+    assert REACH_PROBE in sql
+    reach = sql[: sql.index(REACH_PROBE)]
+    assert reach.count('s.taken_local >=') == 1  # the window, ahead of every other test
+    assert 'NOT s.utility_by_metadata' not in reach
+    assert 'o.decision IN (' in sql
+    assert {'added', 'pinned'} <= set(params.values())
+
+
+def test_the_reach_is_a_conjunct_of_the_album_test_not_a_replacement_of_it() -> None:
+    sql, _ = _album()
+    assert sql.count('s.taken_local >=') == 2  # the reach and the rule
+    assert sql.index(REACH_PROBE) < sql.index('NOT s.utility_by_metadata')
+    assert ' AND NOT EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
+
+
+def test_an_entry_with_no_album_yet_reaches_its_window_only() -> None:
+    sql, _ = _album(key=None)
+    assert sql.count('s.taken_local >=') == 2
+    assert REACH_PROBE not in sql
+
+
+def test_the_candidates_of_an_album_are_already_a_range_and_take_no_reach() -> None:
+    sql = _during_album_with(_rule('during').model_dump(mode='json'), candidates=True)
+    assert REACH_PROBE not in sql
+
+
+def test_only_a_rule_that_must_hold_a_during_takes_a_reach() -> None:
+    year = {'field': 'year', 'op': 'in', 'value': ['2026']}
+    during = {'field': 'calendar_event', 'op': 'during', 'value': [ENTRY]}
+    assert REACH_PROBE in _during_album_with({'match': 'all', 'rules': [year, during]})
+    for rule in (
+        {'match': 'any', 'rules': [during, year]},
+        {'match': 'none', 'rules': [during]},
+        {'match': 'all', 'rules': [year]},
+        {'match': 'all', 'rules': [{'group': {'match': 'all', 'rules': [during]}}]},
+    ):
+        assert REACH_PROBE not in _during_album_with(rule)
 
 
 def test_an_entry_with_no_album_yet_has_no_overrides_to_read() -> None:

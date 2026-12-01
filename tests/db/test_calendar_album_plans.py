@@ -25,6 +25,7 @@ from sqlalchemy import ARRAY, Text, and_, func, literal
 from sqlalchemy.dialects import postgresql
 
 from src.db.models.library_advanced import CalendarEvent
+from src.db.queries.library_filter import ORDERS, smart_album_page_sql
 from src.db.queries.library_filter.collections import (
     SMART_ALBUM_COUNT_SQL,
     suggested_albums_page_sql,
@@ -33,7 +34,9 @@ from src.db.queries.library_filter.objects import CalendarAlbumScope, LibrarySco
 from src.db.repos import calendar_albums as repo
 from src.domain.calendar_albums import during_rule
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.list_totals import TOTAL_CAP
 from src.services.library import query
+from src.services.library.smart_albums import SMART_ALBUM_PAGE_BUDGET_MS
 
 
 if TYPE_CHECKING:
@@ -421,3 +424,87 @@ def test_the_marks_of_a_page_and_the_take_out_statements_use_the_primary_keys(pl
         plan = explain(conn, statement.text, keys)
         assert 'Seq Scan on smart_album_overrides' not in plan, plan
         assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+
+
+# --- the counts and covers of a page of albums (pending the wave run) ----------------------------------------------
+# One statement counts and covers every album of a page (``smart_albums.counted``). The albums of entries held
+# an OR with a probe of their overrides, so a count read every photo of the library through the created-output
+# tests and a page of more than a few albums ran over its budget (a 4,877-photo library: about 60 ms an album).
+# The test of an album now leads with its reach (the window, or the photos the album holds as added or pinned).
+
+PAGE_ALBUMS = 25
+WINDOW_DAYS = 2
+
+
+@pytest.fixture(scope='module')
+def page(planner):
+    """``(connection, project, the statement of a page of PAGE_ALBUMS albums and its values)``: the albums of the
+    fixture that hold 10,000 overrides and suggested ones that hold none, each a 2-day window of the library."""
+    conn, project, _ = planner
+    ((first, last),) = conn.execute(
+        'SELECT min(taken_local), max(taken_local) FROM photo_state WHERE project_id = %s',
+        (project,),
+    ).fetchall()
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT smart_album_key FROM smart_albums WHERE project_id = %s AND kind = %s '
+            'ORDER BY smart_album_key LIMIT %s',
+            (project, 'calendar_album', ALBUMS),
+        )
+    ]
+    for n in range(PAGE_ALBUMS - len(keys)):
+        ((key,),) = conn.execute(
+            'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state) '
+            "VALUES (%s, %s, 'calendar_album', %s::jsonb, 1, false, 1, 'suggested') RETURNING smart_album_key",
+            (project, f'page {n}', '{"match": "all", "rules": []}'),
+        ).fetchall()
+        keys.append(key)
+    step = (last - first) / PAGE_ALBUMS
+    entries = [str(uuid.uuid4()) for _ in keys]
+    scope = LibraryScope(
+        project_id=project,
+        location_policy='store',
+        smart_album_rules={f'a{i}': during_rule(e) for i, e in enumerate(entries)},
+        calendar_albums={
+            f'a{i}': CalendarAlbumScope(
+                key,
+                {entries[i]: (first + step * i, first + step * i + dt.timedelta(days=WINDOW_DAYS))},
+                meanings_on=True,
+            )
+            for i, key in enumerate(keys)
+        },
+    )
+    branches: list[tuple[str, ...]] = []
+    params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
+    for i in range(len(keys)):
+        built = query.build(
+            scope, query.ListSpec(LibraryFilterSpec(smart_album=f'a{i}')), prefix=f'sa{i}p'
+        )
+        branches.append(built.where)
+        params.update(built.params)
+    sql = smart_album_page_sql(
+        branches, ORDERS['taken'].sort, cap_param='cap_plus', lessened=[None] * len(keys)
+    )
+    return conn, project, sql, params
+
+
+def _page_plan(page_, options: str = '') -> str:
+    conn, project, sql, params = page_
+    statement = f'EXPLAIN {options} {_psycopg(sql)}'
+    return '\n'.join(r[0] for r in app_explain(conn, statement, params, project=project).fetchall())
+
+
+def test_the_counts_and_covers_of_a_page_of_albums_read_no_photo_outside_the_albums(page) -> None:
+    plan = _page_plan(page)
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'ix_photo_state_taken' in plan, plan
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+
+
+def test_a_page_of_albums_is_counted_and_covered_inside_the_budget_as_the_application_role(
+    page,
+) -> None:
+    plan = _page_plan(page, '(ANALYZE, TIMING OFF)')
+    took = sum(float(m) for m in re.findall(r'(?:Planning|Execution) Time: ([0-9.]+) ms', plan))
+    assert took < SMART_ALBUM_PAGE_BUDGET_MS / 2, f'{took} ms\n{plan}'

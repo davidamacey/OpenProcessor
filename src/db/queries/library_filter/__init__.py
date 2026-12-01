@@ -353,7 +353,43 @@ def _calendar_album_clause(
             + ' AND '.join([*created, matched, f'(NOT (({kept}) OR {added}) OR {removed})'])
             + ')'
         )
-    return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
+    return (
+        '('
+        + ' AND '.join(
+            [
+                *_album_reach(rule, album, scope, b),
+                *created,
+                f'(({kept}) OR {added})',
+                f'NOT {removed}',
+            ]
+        )
+        + ')'
+    )
+
+
+def _album_reach(
+    rule: Mapping[str, Any], album: CalendarAlbumScope, scope: FilterScope, b: Binder
+) -> list[str]:
+    """The conjunct that bounds an album's photos for the planner, or none when its rule does not bound them.
+
+    ``((matched OR pinned) AND ...) OR added`` holds an OR with a probe in it, so the planner takes no range
+    of ``ix_photo_state_taken`` from it and a count (no ORDER BY) reads every photo of the library through
+    the created-output tests: on a 4,877-photo library one album took about 60 ms and a page of more than 4
+    ran over the page budget. Every photo that test keeps is in the window or is one the album holds as
+    ``added`` or ``pinned``, so a test that says so, ahead of the others, changes no row. The window is a
+    range of ``ix_photo_state_taken``, the overrides an uncorrelated ``ARRAY`` of the album's primary key
+    (the form of the ``in`` test of this family), and the planner joins both with a BitmapOr."""
+    window = calendar.during_reach(rule, scope, b)
+    if window is None:
+        return []
+    if album.album_key is None:
+        return [window]
+    held = (
+        'SELECT o.photo_key FROM smart_album_overrides o '  # nosec B608  constant fragments; values are bound
+        f'WHERE o.smart_album_key = {b.bind(album.album_key, cast="bigint")} '
+        f'AND o.decision IN ({b.bind("added")}, {b.bind("pinned")})'
+    )
+    return [f'({window} OR s.photo_key = ANY(ARRAY({held})))']
 
 
 def smart_album_page_sql(
