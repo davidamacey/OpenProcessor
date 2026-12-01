@@ -35,8 +35,12 @@ def test_dockerfile_installs_pinned_perception_models_without_deps() -> None:
 
 
 def test_pe_encoder_runtime_deps_declared() -> None:
+    """The API runs the torch-free PE text path (src/utils/cache.py: CLIPTokenizer, ftfy); the
+    tower's own libraries (einops, timm, OpenCLIP) belong to the export image."""
     names = {re.split(r'[<>=\[ ;@]', ln, maxsplit=1)[0].lower() for ln in _requirement_lines()}
-    assert {'einops', 'regex', 'timm', 'ftfy', 'huggingface_hub'} <= names
+    assert {'regex', 'ftfy', 'huggingface_hub', 'transformers'} <= names
+    assert not {'einops', 'timm', 'open-clip-torch'} & names
+    assert {'einops', 'timm', 'open-clip-torch'} <= set(_file_specs('requirements-export.txt'))
 
 
 def test_the_image_pins_fastapi_as_the_tests_do() -> None:
@@ -70,19 +74,68 @@ def test_runtime_requirements_carry_no_export_toolchain() -> None:
     names = {re.split(r'[<>=\[ ;@]', ln, maxsplit=1)[0].lower() for ln in _requirement_lines()}
     leaked = sorted(n for n in names if n.startswith(_EXPORT_ONLY))
     assert leaked == []
-    assert {'onnx', 'onnxruntime-gpu', 'cupy-cuda13x'} <= names
+    assert {'onnx', 'nvidia-ml-py', 'faiss-cpu'} <= names
+    assert 'tritonclient[grpc]' in ' '.join(_requirement_lines())
+
+
+# What the runtime set (API and every Celery worker on the API image) must not carry: the ML set
+# (requirements-ml.txt), the export set, and the packages note RS dropped
+# (docs/research/image_slim_note.md, last table). A prefix names a family (`torch` and
+# `torchvision`, `opencv-python` and its headless wheel).
+_ML_STACK = (
+    'torch',
+    'ultralytics',
+    'onnxruntime',
+    'opencv-python',
+    'matplotlib',
+    'pandas',
+    'timm',
+    'open-clip-torch',
+    'einops',
+    'seaborn',
+    'tabulate',
+    'hdbscan',
+    'cupy',
+    'faiss-gpu',
+    'polars',
+)
+
+
+def test_runtime_requirements_carry_no_ml_stack() -> None:
+    """The API image imports no CUDA machine-learning library: the ML set lives in
+    requirements-ml.txt and ships only in the ml and export images."""
+    runtime = set(_file_specs('requirements.txt'))
+    leaked = sorted(n for n in runtime if n.startswith(_ML_STACK))
+    assert leaked == []
+    own = set(_file_specs('requirements-ml.txt')) | set(_file_specs('requirements-export.txt'))
+    assert sorted(runtime & own) == [], 'a package is in the runtime set and in an extra set'
+    ml = set(_file_specs('requirements-ml.txt'))
+    assert {'torch', 'torchvision', 'onnxruntime-gpu', 'opencv-python-headless'} <= ml
+    assert any(n.startswith('ultralytics') for n in ml)
+
+
+def test_bakeoff_requirements_repeat_no_package_of_their_parents() -> None:
+    """builder-eval installs under the ML freeze: a package the runtime, ML or export sets pin
+    must not be pinned a second time (a second pin can only disagree)."""
+    parents: set[str] = set()
+    for path in ('requirements.txt', 'requirements-ml.txt'):
+        parents |= set(_file_specs(path))
+    own = set(_file_specs('scripts/curation/bakeoff/requirements.txt'))
+    assert sorted(own & parents) == []
 
 
 def _ultralytics_specs() -> dict[str, str]:
+    """The release each manifest pins, as ``ultralytics==X``. The ML set installs the headless
+    distribution of the same release (``ultralytics-opencv-headless``: the plain one requires the
+    GUI OpenCV wheel, which would sit beside ``opencv-python-headless`` and both own ``cv2/``)."""
     specs = {}
-    for path in ('requirements.txt', 'requirements-test.txt'):
+    for path in ('requirements-ml.txt', 'requirements-test.txt'):
         for ln in (ROOT / path).read_text(encoding='utf-8').splitlines():
             spec = ln.split('#', 1)[0].strip()
             if spec.startswith('ultralytics'):
-                specs[path] = spec
-    with (ROOT / 'pyproject.toml').open('rb') as f:
-        deps = tomllib.load(f)['project']['dependencies']
-    specs['pyproject.toml'] = next(d for d in deps if d.startswith('ultralytics'))
+                specs[path] = spec.replace('ultralytics-opencv-headless', 'ultralytics')
+    ml_extra = _pyproject_specs('ml')
+    specs['pyproject.toml'] = 'ultralytics' + ml_extra['ultralytics-opencv-headless']
     return specs
 
 
@@ -99,10 +152,10 @@ def _trainer_ultralytics() -> tuple[str, list[str]]:
 
 def test_ultralytics_is_one_exact_version_everywhere() -> None:
     """A range lets each image build resolve a different release, and the export head
-    changed inside 8.4.x without notice (#447). The API, test and export manifests carry the
+    changed inside 8.4.x without notice (#447). The ML, test and pyproject manifests carry the
     same ``==``; the trainer image documents the same release next to the commit it builds."""
     specs = _ultralytics_specs()
-    assert set(specs) == {'requirements.txt', 'requirements-test.txt', 'pyproject.toml'}
+    assert set(specs) == {'requirements-ml.txt', 'requirements-test.txt', 'pyproject.toml'}
     assert all(re.fullmatch(r'ultralytics==\d+\.\d+\.\d+', s) for s in specs.values()), specs
     assert len(set(specs.values())) == 1, specs
     trainer_version, trainer_shas = _trainer_ultralytics()
@@ -133,6 +186,7 @@ _REQ_RE = re.compile(
 _VERSION_FAMILIES = {
     'onnxruntime-gpu': 'onnxruntime',
     'opencv-python-headless': 'opencv-python',
+    'ultralytics-opencv-headless': 'ultralytics',
 }
 # CPU and CUDA builds of faiss are versioned independently and never share a venv.
 _NO_SHARED_VERSION = frozenset({'faiss-cpu', 'faiss-gpu-cu12'})
@@ -171,13 +225,22 @@ def _runtime_manifests() -> dict[str, dict[str, str]]:
     }
 
 
+def _pinned_manifests() -> dict[str, dict[str, str]]:
+    """Every manifest whose exact pins must agree: the runtime ones and the ML set."""
+    return {
+        **_runtime_manifests(),
+        'requirements-ml.txt': _file_specs('requirements-ml.txt'),
+        'pyproject.toml[ml]': _pyproject_specs('ml'),
+    }
+
+
 def _family(name: str) -> str:
     return _VERSION_FAMILIES.get(name, name)
 
 
 def test_exact_pins_are_identical_across_runtime_manifests() -> None:
     versions: dict[str, dict[str, str]] = {}
-    for manifest, specs in _runtime_manifests().items():
+    for manifest, specs in _pinned_manifests().items():
         for name, spec in specs.items():
             if spec.startswith('==') and name not in _NO_SHARED_VERSION:
                 versions.setdefault(_family(name), {})[manifest] = spec
@@ -206,7 +269,9 @@ def _loose_runtime_lines() -> set[str]:
         *_runtime_manifests().values(),
         _pyproject_specs('dev'),
         _pyproject_specs('export'),
+        _pyproject_specs('ml'),
         _file_specs('requirements-export.txt'),
+        _file_specs('requirements-ml.txt'),
         _file_specs('docker/trainer/requirements.txt'),
     ]
     for specs in groups:

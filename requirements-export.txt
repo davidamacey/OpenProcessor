@@ -1,8 +1,9 @@
 # =============================================================================
 # Engine-build toolchain (export image only)
 # =============================================================================
-# Installed on top of the runtime set (requirements.txt) into the `export` target of the root
-# Dockerfile, with the runtime freeze as pip constraints so nothing in the runtime set moves.
+# Installed on top of the ML set (requirements-ml.txt, itself on top of requirements.txt) into the
+# `builder-export` stage of the root Dockerfile, with the ML freeze as pip constraints so nothing
+# of either set moves. The `perception_models` package is installed there too, with --no-deps.
 # Never install this file into the host .venv, and never into the API image.
 # Mirrors the [project.optional-dependencies] `export` extra in pyproject.toml.
 tensorrt-cu13==11.5.0.63  # MUST match the Triton image TensorRT (11.4.0.106 -- asserted at image build) for engine compatibility -- bump only together with the Dockerfile.triton TRT_VERSION assertion
@@ -12,4 +13,8 @@ onnx-graphsurgeon==0.6.1  # required by nvidia-modelopt[onnx] (>=0.6.1); pinned 
 onnxsim==0.8.1
 onnxslim==0.1.99
 onnxscript==0.7.2
-nvidia-ml-py==13.615.71  # NVML card inventory of the GPU worker (src/tasks/runtime/gpu_app.py imports it as pynvml) and the engine build architecture
+# Moved here from requirements.txt (the API image no longer carries them): OpenCLIP and its
+# libraries, used only by the export scripts under export/.
+einops==0.8.2  # export/pe_rearrange_shim.py; required by perception_models
+open-clip-torch==4.2.2  # OpenCLIP; MobileCLIP2-S2 configs need >=3.2 (a pre-3.2 release has no MobileCLIP2 configs)
+timm==1.0.31  # required by open-clip-torch (MobileCLIP architecture)
