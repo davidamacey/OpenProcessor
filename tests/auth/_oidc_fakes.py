@@ -86,6 +86,9 @@ def install_oidc(world: World, monkeypatch: pytest.MonkeyPatch) -> OidcWorld:
             created_at=flow['created_at'],
         )
 
+    async def quota_of(_s: Any, key: int) -> int | None:
+        return extra.quotas.get(key)
+
     async def link_pending(_s: Any, key: int, issuer: str, subject: str, _now: dt.datetime) -> bool:
         user = world.users[key]
         if (
@@ -108,6 +111,7 @@ def install_oidc(world: World, monkeypatch: pytest.MonkeyPatch) -> OidcWorld:
     for name, function in (
         ('insert_flow', insert_flow),
         ('claim_flow', claim_flow),
+        ('quota_of', quota_of),
         ('link_pending', link_pending),
         ('set_session_issuer', set_session_issuer),
     ):

@@ -104,6 +104,12 @@ async def claim_flow(
     return None if row is None else OidcFlow(**row._mapping)
 
 
+async def quota_of(session: AsyncSession, user_key: int) -> int | None:
+    """A person's storage limit in bytes (``None``: no limit)."""
+    result = await session.execute(select(User.quota_bytes).where(User.user_key == user_key))
+    return result.scalar_one_or_none()
+
+
 async def link_pending(
     session: AsyncSession, user_key: int, issuer: str, subject: str, now: dt.datetime
 ) -> bool:

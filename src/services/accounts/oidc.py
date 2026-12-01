@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import re
 import secrets
 from dataclasses import dataclass, replace
@@ -62,6 +63,9 @@ FLOW_COOKIE_MAX_AGE: Final = int(FLOW_TTL.total_seconds())
 CALLBACK_PATH: Final = '/curation/auth/oidc/callback'
 LOGIN_PATH: Final = '/login'
 DEFAULT_RETURN: Final = '/'
+GIB: Final = 1024**3
+MAX_QUOTA_BYTES: Final = 2**62
+"""Below the largest ``bigint``; a larger claim is a mistake, not a quota."""
 MAX_DISPLAY_NAME: Final = 120
 MAX_PARAMETER: Final = 2048
 """A longer ``code`` or ``state`` is not a provider's."""
@@ -326,6 +330,59 @@ async def _first_sign_in(
     return made, True, False
 
 
+def _claimed_role(settings: AccountSettings, claims: dict[str, Any]) -> str | None:
+    """``admin`` when the role claim lists the administrator group, ``user`` when it lists anything else
+    or nothing, ``None`` when no claim is configured or the token has none."""
+    name = settings.oidc_role_claim
+    if name is None or name not in claims:
+        return None
+    value = claims[name]
+    groups = [value] if isinstance(value, str) else value
+    if not isinstance(groups, list):
+        return None
+    return 'admin' if settings.oidc_admin_group in groups else 'user'
+
+
+def _claimed_quota(settings: AccountSettings, claims: dict[str, Any]) -> int | None:
+    """The quota claim (gibibytes) in bytes; ``None`` when none is configured, present and sensible."""
+    name = settings.oidc_quota_claim
+    value = None if name is None else claims.get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value < 0 or value * GIB > MAX_QUOTA_BYTES:
+        return None
+    return round(value * GIB)
+
+
+async def _apply_claims(
+    session: AsyncSession,
+    settings: AccountSettings,
+    user: UserRecord,
+    claims: dict[str, Any],
+    context: audit.AuditContext,
+    now: dt.datetime,
+) -> None:
+    """The provider's role and quota, through the admin functions (never a second writer of ``users``)."""
+    changed: list[str] = []
+    role = _claimed_role(settings, claims)
+    if role is not None and not user.is_owner and role != user.role:
+        await admin.set_role(session, user.user_key, role, context=context, now=now)
+        changed.append('role')
+    quota = _claimed_quota(settings, claims)
+    if quota is not None and quota != await oidc_flows.quota_of(session, user.user_key):
+        await admin.set_quota(session, user.user_key, quota, context=context, now=now)
+        changed.append('quota_bytes')
+    if changed:
+        await audit.record_in(
+            session,
+            'oidc_claims_applied',
+            'ok',
+            context,
+            subject_user_key=user.user_key,
+            detail={'fields': changed},
+        )
+
+
 async def _sign_in(
     config: ProviderConfig,
     settings: AccountSettings,
@@ -342,6 +399,7 @@ async def _sign_in(
             )
         if user.state != 'active':
             raise AccountRefusalError(403, 'user_not_active')
+        await _apply_claims(session, settings, user, claims, context, now)
         await accounts.mark_signed_in(session, user.user_key, now)
         issued = await sessions.issue(
             session,
