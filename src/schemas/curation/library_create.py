@@ -533,6 +533,11 @@ class MemoriesQuery(PageQuery):
     stage: MemoryLifecycleStage | None = Field(
         default=None, description='Left out means `ready`; `draft` lists what still collects.'
     )
+    mark_seen: bool = Field(
+        default=True,
+        description='Whether the memories of the page are marked seen. A screen that only fills a '
+        'chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.',
+    )
 
 
 class Memories(CountedPage):

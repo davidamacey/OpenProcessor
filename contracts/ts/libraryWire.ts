@@ -1579,6 +1579,7 @@ export interface MemoriesQuery {
   state: string | null;
   kind: string | null;
   stage: string | null;
+  mark_seen: boolean;
 }
 
 export interface Memory {

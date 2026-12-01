@@ -66,7 +66,11 @@ describe('PrintSourceFields', () => {
     expect(select.options[1]!.textContent).toContain('40 photos');
     q<HTMLButtonElement>('print-source-more')!.click();
     await settle();
-    expect(api.listMemories.mock.calls[1]![0]).toMatchObject({ cursor: 'c2' });
+    expect(api.listMemories.mock.calls[0]![0]).toMatchObject({ markSeen: false });
+    expect(api.listMemories.mock.calls[1]![0]).toMatchObject({
+      cursor: 'c2',
+      markSeen: false,
+    });
     expect(select.options).toHaveLength(3);
     select.value = 'm2';
     select.dispatchEvent(new Event('change', { bubbles: true }));

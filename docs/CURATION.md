@@ -1188,7 +1188,7 @@ makes the memory from its photos) rebuilds it once, keeping what you changed. A 
 
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
 `dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, `kinds` counts the memories of each kind the list would show for the same `state` and `stage` (with the kind's label), and the list
-marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
+marks the cards it serves as seen (`is_new` is what they were before) unless the query says `mark_seen=false`, which a screen that only fills a chooser sends. `GET {L}/memories/{memory_id}` adds the
 chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
 match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
 operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes photos out (`memory_photos_remove`).

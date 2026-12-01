@@ -48,10 +48,22 @@ describe('memory routes', () => {
     expect(call(0).url.pathname).toBe(`${L}/memories`);
     expect(call(0).url.searchParams.get('state')).toBe('saved');
     expect(call(0).url.searchParams.get('cursor')).toBe('c1');
+    expect(call(0).url.searchParams.has('mark_seen')).toBe(false);
     expect(call(0).url.searchParams.get('limit')).toBe('50');
     expect(call(1).url.pathname).toBe(`${L}/memories/m%2F1`);
     expect(call(2).url.pathname).toBe(`${L}/memories/m1/timeline`);
     expect(call(3).url.pathname).toBe(`${L}/featured`);
+  });
+
+  it('asks the list not to mark the memories seen when a chooser reads it', async () => {
+    await listMemories({
+      state: null,
+      kind: null,
+      stage: null,
+      cursor: null,
+      markSeen: false,
+    });
+    expect(call(0).url.searchParams.get('mark_seen')).toBe('false');
   });
 
   it('writes a memory with PATCH and its timeline with PUT, both with the revision', async () => {

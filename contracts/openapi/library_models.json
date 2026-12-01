@@ -14137,6 +14137,12 @@
             "title": "Limit",
             "type": "integer"
           },
+          "mark_seen": {
+            "default": true,
+            "description": "Whether the memories of the page are marked seen. A screen that only fills a chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.",
+            "title": "Mark Seen",
+            "type": "boolean"
+          },
           "stage": {
             "anyOf": [
               {

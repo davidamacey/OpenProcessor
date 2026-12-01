@@ -93862,7 +93862,7 @@
     },
     "/curation/projects/{project}/library/memories": {
       "get": {
-        "description": "The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out\nmeans the ready ones; `draft` lists what still collects photos). Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen: `is_new` is what it was before this\ncall.",
+        "description": "The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out\nmeans the ready ones; `draft` lists what still collects photos). Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen (`is_new` is what it was before this\ncall) unless `mark_seen` is false.",
         "operationId": "list_memories_curation_projects__project__library_memories_get",
         "parameters": [
           {
@@ -93975,6 +93975,18 @@
               ],
               "description": "Left out means `ready`; `draft` lists what still collects.",
               "title": "Stage"
+            }
+          },
+          {
+            "description": "Whether the memories of the page are marked seen. A screen that only fills a chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.",
+            "in": "query",
+            "name": "mark_seen",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Whether the memories of the page are marked seen. A screen that only fills a chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.",
+              "title": "Mark Seen",
+              "type": "boolean"
             }
           }
         ],
