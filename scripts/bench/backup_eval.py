@@ -31,7 +31,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import EXIT_PRECONDITION, HttpApi, exit_code, refuse
-from scripts.bench.backup_eval_rows import rows_crash, rows_repo, rows_restore
+from scripts.bench.backup_eval_rows import rows_apple, rows_crash, rows_repo, rows_restore
 from scripts.bench.backup_eval_rows.bars import ROW_BARS, ROWS, failed_to_run, row_ran
 from scripts.bench.backup_eval_rows.context import Ctx, GlobalApi, Options
 from scripts.bench.backup_eval_rows.stack import Stack, StackError, read_targets
@@ -52,6 +52,7 @@ ROW_FUNCS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
     'targets': rows_repo.row_targets,
     'bracket': rows_repo.row_bracket,
     'bucket': rows_repo.row_bucket,
+    'apple': rows_apple.row_apple,
 }
 NEEDS_STACK_UP = tuple(r for r in ROWS if r != 'roundtrip')
 ROW_ERRORS = (StackError, httpx.HTTPError, RuntimeError, KeyError, ValueError)
