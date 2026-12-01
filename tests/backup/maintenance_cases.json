@@ -471,6 +471,12 @@
    "content": "{\"state\":null}",
    "level": "offline",
    "unreadable": true
+  },
+  {
+   "name": "read_only with a journal that names its error",
+   "content": "{\"state\": {\"level\": \"read_only\", \"reason\": \"restore\", \"step\": 3, \"steps_total\": 11}, \"journal\": {\"run_id\": \"r\", \"target_id\": \"t\", \"stamp\": \"20261130031200\", \"step\": 3, \"restore_db\": \"openprocessor_restore_x\", \"before_db\": \"openprocessor_before_x\", \"updated_at\": \"2026-11-30T03:12:00+00:00\", \"error\": \"rename refused\"}}",
+   "level": "read_only",
+   "unreadable": false
   }
  ]
 }

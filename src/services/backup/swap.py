@@ -56,7 +56,7 @@ from src.db.engine import DRIVER, HIDE_PARAMETERS, run_with_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy
-from src.domain.maintenance import STEPS_TOTAL
+from src.domain.maintenance import REASON_RESTORE, REASON_RESTORE_STOPPED, STEPS_TOTAL
 from src.services.backup import maintenance_writer as writer, post_restore, reconcile, targets
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.jobs.service import cancel_job, pause_job
@@ -96,6 +96,8 @@ HEARTBEAT_S: Final = 60.0
 """A wait re-writes the journal this often, so the stall tick never sends a second executor while one waits."""
 FORWARD_TRIES: Final = 3
 RETRY_PAUSE_S: Final = 5.0
+ERROR_CHARS: Final = 500
+"""The longest error a stopped journal keeps (a driver message can be long)."""
 REQUESTER: Final = 'restore'
 RESTORE_KIND: Final = 'restore'
 APPLICATION: Final = 'op-restore-swap'
@@ -267,8 +269,8 @@ def _set_aside(deps: SwapDeps, journal: RestoreJournal) -> bool:
 
 
 def _advance(journal: RestoreJournal, step: int, level: str) -> RestoreJournal:
-    moved = journal.model_copy(update={'step': step})
-    writer.advance(step, level, moved)
+    moved = journal.model_copy(update={'step': step, 'error': None})
+    writer.advance(step, level, moved, reason=REASON_RESTORE)
     return moved
 
 
@@ -337,15 +339,18 @@ def _roll_back(deps: SwapDeps, journal: RestoreJournal, code: str | None) -> Non
 
 
 def _tried(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJournal:
+    error = ''
     for attempt in range(1, FORWARD_TRIES + 1):
         try:
             return _forward(deps, journal, step)
         except RETRYABLE as exc:
+            error = f'step {step}: {type(exc).__name__}: {exc}'[:ERROR_CHARS]
             logger.warning('restore_step_failed', step=step, attempt=attempt, error=str(exc))
             if attempt < FORWARD_TRIES:
                 deps.sleep(RETRY_PAUSE_S)
     if step < STEP_OFF:
-        writer.advance(journal.step, 'offline', journal)
+        stopped = journal.model_copy(update={'error': error})
+        writer.advance(journal.step, 'offline', stopped, reason=REASON_RESTORE_STOPPED)
     raise SwapStoppedError(step)
 
 

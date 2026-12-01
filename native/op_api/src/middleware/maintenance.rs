@@ -109,6 +109,8 @@ struct Journal {
     restore_db: String,
     before_db: String,
     updated_at: String,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

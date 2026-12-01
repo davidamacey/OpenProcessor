@@ -151,6 +151,18 @@
             "title": "Before Db",
             "type": "string"
           },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
           "restore_db": {
             "title": "Restore Db",
             "type": "string"

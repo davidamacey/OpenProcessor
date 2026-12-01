@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from src.domain import backup_policy as policy
-from src.domain.maintenance import RestoreJournal
+from src.domain.maintenance import REASON_RESTORE_STOPPED, RestoreJournal, words
 from src.services.backup import maintenance_writer as writer, swap
 from src.utils import maintenance_state
 
@@ -338,9 +338,25 @@ def test_steps_4_to_6_cannot_be_left_by_hand_while_a_crash_leaves_them_pending(
     assert held.journal is not None
     assert held.journal.step == swap.STEP_SWITCH
     assert held.state.level == 'offline'
+    assert held.state.reason == REASON_RESTORE_STOPPED
+    assert held.state.message == words('offline', REASON_RESTORE_STOPPED)[1]
+    assert held.journal.error is not None
+    assert held.journal.error.startswith('step 6: OperationalError')
     with pytest.raises(writer.MaintenanceWriteError):
         writer.leave()
-    assert swap.run(_deps(world)) == 'done'
+    resumed: list[Any] = []
+    real_advance = writer.advance
+
+    def seen(step: int, level: str, journal: RestoreJournal | None = None, **kw: Any) -> Any:
+        out = real_advance(step, level, journal, **kw)
+        resumed.append(maintenance_state.load(state_file))
+        return out
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(writer, 'advance', seen)
+        assert swap.run(_deps(world)) == 'done'
+    assert resumed[0].state.reason == 'restore'
+    assert resumed[0].journal.error is None
     assert world.dbs == {LIVE: True, BEFORE: False}
 
 
