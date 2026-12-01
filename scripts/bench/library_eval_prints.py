@@ -44,6 +44,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import (
     _print_eval_rows_book as rows_book,
+    _print_eval_rows_calendar as rows_calendar,
+    _print_eval_rows_eligibility as rows_eligibility,
     _print_eval_rows_layout as rows_layout,
     library_eval_memories as mem,
 )
@@ -167,12 +169,15 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
             )
 
 
+# makers first (they record the documents), then the rows that read them, then the one that changes the library
 ROW_FUNCTIONS = {
     'book': rows_book.row_book,
     'book_sources': rows_book.row_book_sources,
+    'profiles': rows_layout.row_profiles,
+    'calendar': rows_calendar.row_calendar,
     'faces': rows_layout.row_faces,
     'resolution': rows_layout.row_resolution,
-    'profiles': rows_layout.row_profiles,
+    'eligibility': rows_eligibility.row_eligibility,
 }
 
 

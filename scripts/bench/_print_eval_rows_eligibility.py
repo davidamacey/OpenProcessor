@@ -1,0 +1,108 @@
+"""The row ``eligibility``: a person excluded after a book was made (stale slots, refused export, 410 file, relayout)."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from scripts.bench import library_eval_memories as mem
+from scripts.bench._eval_api import refuse, wait_job
+from scripts.bench._print_eval_kit import (
+    HTTP_UNPROCESSABLE,
+    JOB_TIMEOUT,
+    Kit,
+    RowError,
+    error_code,
+    export,
+    placed_slots,
+    verdict,
+)
+
+
+PERSON_PHOTOS = (
+    20  # the planted set: a person with at least this many photos in a memory a book uses
+)
+HTTP_GONE = 410
+STALE_EXPORT_CODE = 'print_stale_slots'
+STALE_FILE_CODE = 'print_output_stale'
+LOOKED_AT = 3  # the largest memories searched for the person
+
+
+def person_in_memory(kit: Kit) -> tuple[str, str, str] | None:
+    """``(memory id, person id, person's name or id)`` of a person with 20 photos in one of the largest memories."""
+    memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))[
+        :LOOKED_AT
+    ]
+    for memory in memories:
+        counts: Counter[str] = Counter()
+        for image_id in memory['photos']:
+            counts.update(
+                {f['person_id'] for f in kit.photo(image_id)['faces'] if f.get('person_id')}
+            )
+        for person_id, n in counts.most_common(1):
+            if n >= PERSON_PHOTOS:
+                return memory['memory_id'], person_id, person_id
+    return None
+
+
+def slots_of(kit: Kit, document: dict[str, Any], person_id: str) -> list[dict[str, Any]]:
+    """The slots whose photo shows the person (by the photo's own faces, read fresh)."""
+    return [
+        slot
+        for _page, slot in placed_slots(document)
+        if any(
+            f.get('person_id') == person_id
+            for f in kit.api.get(f'/library/photos/{slot["image_id"]}')['faces']
+        )
+    ]
+
+
+def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
+    """Exclude the person after the book is made; the document, the export, the old file and a relayout must follow."""
+    planted = person_in_memory(kit)
+    if planted is None:
+        refuse(
+            f'no person has {PERSON_PHOTOS} photos in one of the {LOOKED_AT} largest memories: the planted set is missing'
+        )
+    memory_id, person_id, _name = planted
+    body = kit.body('book', {'memory_id': memory_id}, {'captions': True})
+    try:
+        document, first, _path = kit.make('eligibility', memory_id, body)
+    except RowError as exc:
+        refuse(f'the book before the exclusion could not be made: {exc}')
+    print_id = document['print_id']
+    rule = kit.api.post(
+        '/library/exclusions',
+        {'subject_kind': 'person', 'subject': {'person_id': person_id}, 'level': mem.LEVEL},
+    )
+    if rule.get('sweep_job_id'):
+        wait_job(kit.api, rule['sweep_job_id'], JOB_TIMEOUT)
+    stale = kit.api.get(f'/library/prints/{print_id}')
+    theirs = slots_of(kit, stale, person_id)
+    not_stale = sum(not s['stale'] for s in theirs)
+    refused = kit.api.request('POST', f'/library/prints/{print_id}/export', {})
+    export_ok = (
+        refused.status_code == HTTP_UNPROCESSABLE
+        and error_code(refused) == STALE_EXPORT_CODE
+        and kit.api.get(f'/library/prints/{print_id}/output')['output_id'] == first['output_id']
+    )
+    gone = kit.api.request('GET', f'/library/prints/{print_id}/output/file')
+    file_ok = gone.status_code == HTTP_GONE and error_code(gone) == STALE_FILE_CODE
+    relaid = kit.api.post(f'/library/prints/{print_id}/relayout', {'keep_edited': False})
+    wait_job(kit.api, relaid['id'], JOB_TIMEOUT)
+    after = kit.api.get(f'/library/prints/{print_id}')
+    left = len(slots_of(kit, after, person_id))
+    try:
+        export(kit.api, print_id)
+    except RowError as exc:
+        print(f'eligibility: the export after the relayout failed: {exc}')
+        left += 1
+    print(
+        "eligibility: the erased-photo step is not run by the kit (an erase is the owner's act); tests/library/test_print_stale.py covers it"
+    )
+    return [
+        verdict('eligibility_not_stale', not_stale, max(len(theirs), 1)),
+        verdict('eligibility_export_refused', int(not export_ok), 1),
+        verdict('eligibility_file_gone', int(not file_ok), 1),
+        verdict('eligibility_after_relayout', left, max(len(theirs), 1)),
+    ]

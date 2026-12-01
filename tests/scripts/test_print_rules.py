@@ -162,10 +162,9 @@ def _content(plan: Plan, texts: tuple[str, ...]) -> bytes:
     lines.append(f'q {w} 0 0 {h} 36 100 cm /Im0 Do Q')
     if plan.extgstate is not None:
         lines.append('/GS0 gs')
-    y = 40
-    for text in texts:
-        lines.append(f'BT /F1 11 Tf 20 {y} Td ({text}) Tj ET')
-        y -= 14
+    for i, text in enumerate(texts):
+        escaped = text.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+        lines.append(f'BT /F1 4 Tf 10 {215 - i * 3.5} Td ({escaped}) Tj ET')
     return '\n'.join(lines).encode()
 
 

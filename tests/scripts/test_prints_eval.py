@@ -3,10 +3,13 @@ preparation and every row against a fake API (lane EK12)."""
 
 from __future__ import annotations
 
+import calendar
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
 
+import holidays as holidays_lib
 import httpx
 import pytest
 from test_print_rules import Plan, _real_font, build
@@ -15,6 +18,8 @@ from scripts.bench import (
     _print_eval_geometry as geo,
     _print_eval_kit as kit_mod,
     _print_eval_rows_book as rows_book,
+    _print_eval_rows_calendar as rows_calendar,
+    _print_eval_rows_eligibility as rows_eligibility,
     _print_eval_rows_layout as rows_layout,
     _print_rules as pr,
     library_eval_memories as mem,
@@ -211,6 +216,13 @@ FEWEST_PHOTOS = 4  # the fake's minimum for a selection
 MEMORY = {'title': 'Summer in Lisbon', 'chapters': ['Alfama', 'Belem']}
 
 
+def _birthday_on(birth: dict[str, int], month: int, day: int, year: int) -> bool:
+    """29 February is shown on 28 February in a common year."""
+    if (birth['month'], birth['day']) == (2, 29) and not calendar.isleap(year):
+        return (month, day) == (2, 28)
+    return (birth['month'], birth['day']) == (month, day)
+
+
 def _page(
     number: int,
     role: str,
@@ -241,7 +253,7 @@ class FakePrints:
         self.pdfs: dict[str, Path] = {}
         self.created: list[dict[str, Any]] = []
         self.photos: dict[str, dict[str, Any]] = {
-            f'img{i}': {'capture': {'taken_local': f'2025-01-01T{i // 60:02d}:{i % 60:02d}:00'}, 'near_dup_group_id': None,
+            f'img{i}': {'capture': {'taken_local': f'2025-{i % 12 + 1:02d}-{i // 12 + 1:02d}T10:00:00'}, 'near_dup_group_id': None,
                         'width': 4000, 'height': 3000, 'faces': []}
             for i in range(300)
         }  # fmt: skip
@@ -252,12 +264,33 @@ class FakePrints:
             if 'photo_size' in faults:
                 photo['width'], photo['height'] = faults['photo_size']
         self.profile_list = faults.get('profiles', [PROFILE])
+        self.country: str | None = 'PT'
+        self.excluded: set[str] = set()
+        self.outputs: dict[str, str] = {}
+        self.exports: list[str] = []
+        self.people: dict[str, dict[str, Any]] = {
+            f'p{n}': {
+                'person_id': f'p{n}',
+                'name': None,
+                'photo_count': 100 - n,
+                'birth_date': None,
+                'revision': 1,
+            }
+            for n in range(6)
+        }
+        for i in range(24):
+            self.photos[f'img{i}'].update(
+                {'person': 'p0', 'faces': [{'person_id': 'p0', 'box': [0.45, 0.45, 0.55, 0.6]}]}
+            )
         self.album_order = [
             f'img{i}' for i in range(299, -1, -1)
         ]  # the album's own order, not the capture order
 
     # -- reads
     def get(self, path: str, **params: Any) -> Any:
+        more = self._more_get(path)
+        if more is not None:
+            return more
         fixed = {
             '/library/prints/profiles': {
                 'profiles': self.profile_list, 'default_profile_id': 'office', 'default_page_size_id': 'a4',
@@ -271,7 +304,8 @@ class FakePrints:
             '/library/memories/m1': {
                 'title': MEMORY['title'], 'title_source': 'generated',
                 'chapters': [
-                    {'title': t, 'photos': [{'image_id': f'img{i}'}]} for i, t in enumerate(MEMORY['chapters'])
+                    {'title': t, 'photos': [{'image_id': f'img{j}'} for j in range(12 * i, 12 * i + 12)]}
+                    for i, t in enumerate(MEMORY['chapters'])
                 ],
             },
             '/library/albums': {'albums': [{'album_id': 'alb', 'title': kit_mod.KIT_ALBUM}], 'next_cursor': None},
@@ -296,16 +330,23 @@ class FakePrints:
             return {
                 'status': 'done',
                 'media': 'pdf',
+                'output_id': self.outputs.get(path.split('/')[3], 'o0'),
                 'warnings': warned if self.faults.get('warn_all') else [],
             }
         return self.documents[path.rsplit('/', 1)[1]]
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
+        more = self._more_post(path, body)
+        if more is not None:
+            return more
         if path == '/library/prints':
             return self.create(body)
         return {'job_id': 'j-export'}
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> httpx.Response:
+        special = self._more_request(method, path)
+        if special is not None:
+            return special
         assert body is not None
         if len(body['source'].get('selection', {}).get('image_ids', [])) < FEWEST_PHOTOS:
             if self.faults.get('accept_too_few'):
@@ -323,11 +364,14 @@ class FakePrints:
     def create(self, body: dict[str, Any]) -> dict[str, str]:
         print_id = f'doc{len(self.documents)}'
         source = body['source']
-        if 'memory_id' in source:
+        if body['kind'] == 'calendar':
+            pages = self._calendar_pages(body['options'])
+        elif 'memory_id' in source:
             title = self.faults.get('title', MEMORY['title'])
             chapters = [c for c in MEMORY['chapters'] if c != self.faults.get('drop_chapter')]
             pages = [_page(1, 'title', [title])] + [
-                _page(2 + i, 'chapter', [c]) for i, c in enumerate(chapters)
+                _page(2 + i, 'chapter', [c], tuple(f'img{j}' for j in range(12 * i, 12 * i + 12)))
+                for i, c in enumerate(chapters)
             ]
         else:
             ids = self._source_ids(source)
@@ -352,6 +396,174 @@ class FakePrints:
         path = build(self.tmp, plan, f'{print_id}.pdf')
         self.pdfs[print_id] = path
         return {'print_id': print_id, 'job_id': f'j-{print_id}'}
+
+    # -- people, settings, calendars, exclusions (the rows calendar and eligibility)
+    def _more_get(self, path: str) -> Any:
+        if path == '/library/settings':
+            return {'holiday_country': self.country, 'revision': 1}
+        if path == '/library/people':
+            return {
+                'people': [
+                    {'person_id': p, 'photo_count': c['photo_count']}
+                    for p, c in self.people.items()
+                ],
+                'next_cursor': None,
+            }
+        if path.startswith('/library/people/'):
+            return self.people[path.rsplit('/', 1)[1]]
+        if (
+            path.startswith('/library/prints/')
+            and path.count('/') == 3
+            and path.rsplit('/', 1)[1] in self.documents
+        ):
+            return self._served(self.documents[path.rsplit('/', 1)[1]])
+        return None
+
+    def _served(self, document: dict[str, Any]) -> dict[str, Any]:
+        """The document as the product serves it: a slot of an excluded person is stale (the fault 'no_stale' skips that)."""
+        if not self.excluded or self.faults.get('no_stale'):
+            return document
+        pages = [
+            {
+                **p,
+                'slots': [
+                    {**s, 'stale': self.photos[s['image_id']].get('person') in self.excluded}
+                    for s in p['slots']
+                ],
+            }
+            for p in document['pages']
+        ]
+        return {**document, 'pages': pages}
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/library/settings':
+            self.country = body.get('holiday_country', self.country)
+            return {}
+        self.people[path.rsplit('/', 1)[1]].update(
+            {k: v for k, v in body.items() if k != 'expected_revision'}
+        )
+        return self.people[path.rsplit('/', 1)[1]]
+
+    def _more_post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/library/exclusions':
+            self.excluded.add(body['subject']['person_id'])
+            return {'sweep_job_id': None}
+        if path.endswith('/relayout'):
+            if not self.faults.get('relayout_keeps'):
+                self.excluded_dropped = True
+                document = self.documents[path.split('/')[3]]
+                for page in document['pages']:
+                    page['slots'] = [
+                        s
+                        for s in page['slots']
+                        if self.photos[s['image_id']].get('person') not in self.excluded
+                    ]
+            return {'id': 'j-relayout'}
+        if path.endswith('/export'):
+            self.outputs[path.split('/')[3]] = f'o{len(self.outputs) + 1}{len(self.exports)}'
+            self.exports.append(path)
+            return {'job_id': 'j-export'}
+        return None
+
+    def _more_request(self, method: str, path: str) -> httpx.Response | None:
+        document = self.documents.get(path.split('/')[3]) if path.count('/') >= 3 else None
+        stale = (
+            bool(self.excluded)
+            and not self.faults.get('no_stale')
+            and document is not None
+            and any(
+                self.photos[s['image_id']].get('person') in self.excluded
+                for p in document['pages']
+                for s in p['slots']
+            )
+        )
+        if path.endswith('/export') and stale and not self.faults.get('export_goes_through'):
+            return httpx.Response(
+                422, json={'detail': {'code': 'print_stale_slots', 'pages': ['pg1']}}
+            )
+        if path.endswith('/export'):
+            return httpx.Response(202, json=self._more_post(path, {}))
+        if path.endswith('/output/file') and stale and not self.faults.get('file_served'):
+            return httpx.Response(410, json={'detail': {'code': 'print_output_stale'}})
+        if path.endswith('/output/file'):
+            return httpx.Response(200, content=b'a file')
+        return None
+
+    def _calendar_pages(self, options: dict[str, Any]) -> list[dict[str, Any]]:
+        """A cover and twelve month pages with the grid, holidays, birthdays and the month's photo, as the layout serves them."""
+        year, first = options['year'], options['start_month']
+        firstweekday = (
+            calendar.MONDAY
+            if self.faults.get('grid_off')
+            else {'monday': 0, 'sunday': 6}[options['week_starts']]
+        )
+        pages = [_page(0, 'cover', ['A year'])]
+        for i in range(12):
+            month, page_year = (first - 1 + i) % 12 + 1, year + (first - 1 + i) // 12
+            texts: list[dict[str, Any]] = [
+                {
+                    'text_id': f'm{i}',
+                    'role': 'month',
+                    'text': f'{calendar.month_name[month]} {page_year}',
+                    'box_mm': [8, 5, 60, 12],
+                }
+            ]
+            names: Any = (
+                holidays_lib.country_holidays(
+                    self.country, years=page_year, observed=False, language='en_US'
+                )
+                if self.country
+                else {}
+            )
+            for r, week in enumerate(
+                calendar.Calendar(firstweekday).monthdayscalendar(page_year, month)
+            ):
+                for c, day in enumerate(week):
+                    if not day:
+                        continue
+                    x0, y0 = 8 + c * 9, 30 + r * 7
+                    texts.append(
+                        {
+                            'text_id': f'd{i}_{day}',
+                            'role': 'day',
+                            'text': str(day),
+                            'box_mm': [x0, y0, x0 + 4, y0 + 3],
+                        }
+                    )
+                    if options['holidays'] and not self.faults.get('no_holidays'):
+                        texts.extend(
+                            {
+                                'text_id': f'h{i}_{day}',
+                                'role': 'holiday',
+                                'text': name,
+                                'box_mm': [x0, y0 + 3, x0 + 8, y0 + 6],
+                            }
+                            for name in names.get_list(dt.date(page_year, month, day))
+                        )
+                    if (
+                        options['birthdays'] or self.faults.get('birthdays_when_off')
+                    ) and not self.faults.get('no_birthdays'):
+                        for person in self.people.values():
+                            birth = person.get('birth_date')
+                            if birth and _birthday_on(birth, month, day, page_year):
+                                texts.append(
+                                    {
+                                        'text_id': f'b{i}_{day}',
+                                        'role': 'birthday',
+                                        'text': person['name'].split()[0],
+                                        'box_mm': [x0, y0 + 3, x0 + 8, y0 + 6],
+                                    }
+                                )
+            wanted = month if not self.faults.get('wrong_month_photo') else month % 12 + 1
+            image_id = next(
+                i2
+                for i2, ph in self.photos.items()
+                if int(ph['capture']['taken_local'][5:7]) == wanted
+            )
+            page = _page(1 + i, 'month', [], (image_id,))
+            page['texts'] = texts
+            pages.append(page)
+        return pages
 
     def _by_profile(
         self, pages: list[dict[str, Any]], profile: dict[str, Any]
@@ -764,3 +976,125 @@ def test_the_boxes_of_a_pdf_are_read_in_millimetres(tmp_path: Path) -> None:
     [boxes] = pr.page_boxes_mm(build(tmp_path))
     assert boxes['media'][2] == pytest.approx(216 * 25.4 / 72)
     assert boxes['trim'][0] == pytest.approx(3 * 25.4 / 72)
+
+
+# ------------------------------------------------------------------ the row calendar
+
+
+def _calendar_kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
+    """A kit whose plan holds the five birth dates."""
+    k, api = _kit(tmp_path, **faults)
+    plan = {'year': 2025, 'album_files': [], 'birth_dates': [list(d) for d in kit.BIRTH_DATES]}
+    (tmp_path / 'plan.json').write_text(json.dumps(plan))
+    return k, api
+
+
+def _by(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {r['bar']: r for r in rows}
+
+
+def test_the_reference_grid_is_the_standard_librarys_padded_to_six_rows() -> None:
+    grid = rows_calendar.reference_grid(2028, 2, calendar.MONDAY)  # a leap February
+    assert len(grid) == 6
+    assert 29 in [d for week in grid for d in week]
+    assert (
+        rows_calendar.reference_grid(2027, 2, calendar.SUNDAY)[0]
+        != rows_calendar.reference_grid(2027, 2, calendar.MONDAY)[0]
+    )
+
+
+def test_a_29_february_birthday_is_accepted_on_the_28th_or_the_1st_in_a_common_year() -> None:
+    assert rows_calendar.birthday_cells(2, 29, 2028) == [(2, 29)]
+    assert rows_calendar.birthday_cells(2, 29, 2027) == [(2, 28), (3, 1)]
+    assert rows_calendar.birthday_cells(7, 4, 2027) == [(7, 4)]
+    marks = {(2027, 2): {28: ['Anna']}, (2027, 3): {}}
+    assert rows_calendar.birthday_on_page('Anna', 2, 29, 2027, marks)
+    assert not rows_calendar.birthday_on_page('Boris', 2, 29, 2027, marks)
+    assert rows_calendar.birthday_on_page('Anna', 7, 4, 2027, marks) is None
+
+
+@needs_font
+def test_calendars_that_follow_the_standard_librarys_grids_pass(tmp_path: Path) -> None:
+    k, _api = _calendar_kit(tmp_path)
+    rows = _by(rows_calendar.row_calendar(k))
+    assert {name: rows[name]['k'] for name in rows} == {
+        'calendar_grid': 0, 'calendar_holidays': 0, 'calendar_birthdays': 0, 'calendar_month_photo': 0,
+    }  # fmt: skip
+    assert (
+        rows['calendar_grid']['n'] == 192
+    )  # 2 countries x 2 years x 2 week starts x birthdays on and off x 12
+    assert rows['calendar_birthdays']['n'] > 5
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('fault', 'bar'),
+    [
+        ('grid_off', 'calendar_grid'),
+        ('no_holidays', 'calendar_holidays'),
+        ('no_birthdays', 'calendar_birthdays'),
+        ('birthdays_when_off', 'calendar_birthdays'),
+        ('wrong_month_photo', 'calendar_month_photo'),
+    ],
+)
+def test_a_planted_calendar_fault_is_counted_by_its_bar(
+    tmp_path: Path, fault: str, bar: str
+) -> None:
+    k, _api = _calendar_kit(tmp_path, **{fault: True})
+    assert _by(rows_calendar.row_calendar(k))[bar]['k'] > 0
+
+
+@needs_font
+def test_the_librarys_holiday_country_is_put_back_and_one_calendar_is_recorded(
+    tmp_path: Path,
+) -> None:
+    k, api = _calendar_kit(tmp_path)
+    rows_calendar.row_calendar(k)
+    assert api.country == 'PT'
+    assert [c.row for c in k.cases.all()] == ['calendar']
+    assert k.plan['year'] == 2025
+
+
+# ------------------------------------------------------------------ the row eligibility
+
+
+@needs_font
+def test_a_person_excluded_after_the_book_is_served_stale_refused_410_and_gone_after_the_relayout(
+    tmp_path: Path,
+) -> None:
+    k, _api = _kit(tmp_path)
+    rows = _by(rows_eligibility.row_eligibility(k))
+    assert {name: rows[name]['k'] for name in rows} == {
+        'eligibility_not_stale': 0, 'eligibility_export_refused': 0, 'eligibility_file_gone': 0, 'eligibility_after_relayout': 0,
+    }  # fmt: skip
+    assert rows['eligibility_not_stale']['n'] == 24
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('fault', 'bar'),
+    [
+        ('no_stale', 'eligibility_not_stale'),
+        ('export_goes_through', 'eligibility_export_refused'),
+        ('file_served', 'eligibility_file_gone'),
+        ('relayout_keeps', 'eligibility_after_relayout'),
+    ],
+)
+def test_a_planted_eligibility_fault_is_counted_by_its_bar(
+    tmp_path: Path, fault: str, bar: str
+) -> None:
+    k, _api = _kit(tmp_path, **{fault: True})
+    assert _by(rows_eligibility.row_eligibility(k))[bar]['k'] > 0
+
+
+@needs_font
+def test_a_library_without_the_planted_person_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, api = _kit(tmp_path)
+    for photo in api.photos.values():
+        photo['faces'] = []
+    with pytest.raises(SystemExit) as stop:
+        rows_eligibility.row_eligibility(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'planted set is missing' in capsys.readouterr().err
