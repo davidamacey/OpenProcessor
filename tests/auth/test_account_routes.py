@@ -107,9 +107,12 @@ def test_an_email_change_needs_step_up_and_then_applies(
     assert world.audit[-1]['detail'] == {'fields': ['email']}
 
 
-def test_an_email_another_person_uses_is_not_told_apart_from_nothing_happening(
+def test_an_email_another_person_uses_is_refused_with_the_code_the_admin_create_uses(
     client: TestClient, world: World, extra: AdminWorld
 ) -> None:
+    """A 200 with the email unchanged would tell the person a change happened when it did not, so the
+    answer is the 409 ``email_taken`` of the admin create. Nothing is changed (not the name either), and
+    the refusal is audited."""
     person = world.add_user()
     taken = world.add_user(email='taken@example.test')
     headers = _login(client, person.email)
@@ -118,10 +121,10 @@ def test_an_email_another_person_uses_is_not_told_apart_from_nothing_happening(
         json={'email': taken.email, 'display_name': 'Benny'},
         headers=headers,
     )
-    assert answer.status_code == 200
-    assert 'email_taken' not in answer.text
-    assert answer.json()['user']['email'] == person.email
-    assert answer.json()['user']['display_name'] == 'Benny'
+    assert answer.status_code == 409
+    assert answer.json()['detail']['error'] == 'email_taken'
+    assert world.users[person.user_key].email == person.email
+    assert world.users[person.user_key].display_name == person.display_name
     refused = world.audit[-1]
     assert (refused['kind'], refused['outcome']) == ('user_changed', 'refused')
     assert refused['detail'] == {'fields': ['email']}

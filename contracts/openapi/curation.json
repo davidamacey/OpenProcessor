@@ -71277,7 +71277,7 @@
         ]
       },
       "patch": {
-        "description": "Change the name, and the email of a password account (step-up). An email another person uses leaves\nthe email as it was, with no answer that says so: it must not tell which addresses exist.",
+        "description": "Change the name, and the email of a password account (step-up). An email another person uses is\n409 `email_taken`, the answer the admin create gives, and nothing is changed.",
         "operationId": "patch_account_curation_account_patch",
         "requestBody": {
           "content": {

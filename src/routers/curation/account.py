@@ -100,8 +100,8 @@ async def get_account(principal: PrincipalDep) -> AccountView:
 async def patch_account(
     body: AccountPatch, request: Request, principal: PrincipalDep
 ) -> AccountView:
-    """Change the name, and the email of a password account (step-up). An email another person uses leaves
-    the email as it was, with no answer that says so: it must not tell which addresses exist."""
+    """Change the name, and the email of a password account (step-up). An email another person uses is
+    409 `email_taken`, the answer the admin create gives, and nothing is changed."""
     user_key = _person(principal)
     if body.email is not None:
         require_reauth(principal)
