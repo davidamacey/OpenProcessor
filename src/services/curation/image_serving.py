@@ -21,7 +21,7 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
-from src.config.storage import configured_source_roots, storage_root_paths
+from src.config.storage import allowed_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
 from src.db.session import project_tx
@@ -107,13 +107,13 @@ def _bound_originals_dir() -> Path | None:
 
 def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
     """Every root a photo of the bound project may be served from: the roots of
-    :func:`~src.config.storage.configured_source_roots` plus the project's kept originals.
+    :func:`~src.config.storage.allowed_source_roots` (the person's) plus the project's kept originals.
 
     Consulted by :func:`resolve_safe_path`'s absolute-path branch and by
     :func:`resolve_crop_root` — anything outside this list is rejected / unmatched. The folder
-    a run walks is only ``configured_source_roots``: a run is never pointed at the originals.
+    a run walks is only ``allowed_source_roots``: a run is never pointed at the originals.
     """
-    roots = configured_source_roots(config or get_curation_config())
+    roots = allowed_source_roots(config or get_curation_config())
     kept = _bound_originals_dir()
     return roots if kept is None else (*roots, kept)
 

@@ -94,6 +94,7 @@ _ADMIN = {
         '/health/pe_text',
         '/connection_pool_info',
         ADMIN_CHECK_ROUTE,
+        '/curation/admin/source_roots',
         *_v1('/models/exports', '/models/export/{task_id}'),
     ),
     **_routes(
@@ -114,6 +115,7 @@ _ADMIN = {
     **_routes(
         'admin',
         'PUT',
+        '/curation/admin/users/{user_id}/source_roots',
         '/curation/serving_profiles/{name}',
         '/curation/vlm/endpoints/{name}',
     ),

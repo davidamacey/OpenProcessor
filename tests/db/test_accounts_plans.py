@@ -234,6 +234,18 @@ def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner)
     assert 'ix_auth_flows_expires' in flows, flows
 
 
+@seeded('user_source_roots')
+def _source_roots(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Two granted roots for each of the first people (the foreign keys are off while seeding)."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO user_source_roots (user_key, root_name) '
+        "SELECT 1000000 + (n %% %s), 'root' || (n / %s) FROM generate_series(1, %s) AS n",
+        (USERS, USERS, 2 * USERS - 1),
+    )
+
+
 def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> None:
     """The project list of ``src/db/repos/projects.py`` (``list_page_stmt`` with ``member_of``): the
     person's own members first, then their projects by the primary key."""
@@ -271,4 +283,15 @@ def test_the_owner_of_a_project_is_found_by_the_member_primary_key(planner) -> N
         {**params, 'r': 'owner'},
     )
     assert 'pk_project_members' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a17_the_source_roots_of_a_person_read_the_primary_key(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT root_name FROM user_source_roots WHERE user_key = %(u)s',
+        {'u': 1000007},
+    )
+    assert 'pk_user_source_roots' in found, found
     assert 'Seq Scan' not in found, found

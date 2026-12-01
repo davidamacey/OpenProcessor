@@ -59930,6 +59930,94 @@
         "title": "SourceObjectError",
         "type": "object"
       },
+      "SourceRootGrant": {
+        "additionalProperties": false,
+        "description": "``PUT /admin/users/{user_id}/source_roots`` (step-up): the full list this person may use.",
+        "examples": [
+          {
+            "root_names": [
+              "family"
+            ]
+          }
+        ],
+        "properties": {
+          "root_names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Root Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "root_names"
+        ],
+        "title": "SourceRootGrant",
+        "type": "object"
+      },
+      "SourceRootOption": {
+        "additionalProperties": false,
+        "description": "A source folder the server offers, by the name the install gave it.",
+        "examples": [
+          {
+            "granted_count": 2,
+            "label": "family",
+            "root_name": "family"
+          }
+        ],
+        "properties": {
+          "granted_count": {
+            "description": "People who may ingest from it.",
+            "title": "Granted Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "root_name": {
+            "title": "Root Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_name",
+          "label",
+          "granted_count"
+        ],
+        "title": "SourceRootOption",
+        "type": "object"
+      },
+      "SourceRootOptions": {
+        "additionalProperties": false,
+        "description": "``GET /admin/source_roots``.",
+        "examples": [
+          {
+            "roots": [
+              {
+                "granted_count": 2,
+                "label": "family",
+                "root_name": "family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRootOption"
+            },
+            "title": "Roots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roots"
+        ],
+        "title": "SourceRootOptions",
+        "type": "object"
+      },
       "SourceRunSummary": {
         "properties": {
           "duplicates": {
@@ -69356,6 +69444,117 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/admin/source_roots": {
+      "get": {
+        "description": "Every source folder the server offers, by name, and how many people may use it.",
+        "operationId": "list_source_roots_curation_admin_source_roots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRootOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "List Source Roots",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}/source_roots": {
+      "put": {
+        "description": "Make the person's source folders exactly ``root_names``. 404 ``user_not_found`` for an unknown\nperson; 422 for a name the server does not offer.",
+        "operationId": "set_source_roots_curation_admin_users__user_id__source_roots_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRootGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Source Roots",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
     "/curation/auth/admin_check": {
       "get": {
         "description": "204 for an administrator: the target of nginx's ``auth_request`` for the gateway sub-paths.",

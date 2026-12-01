@@ -18,6 +18,7 @@ from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._api_error import api_error
 from src.schemas.curation.config_common import ConfigErrorDetail
+from src.services.accounts import source_roots
 from src.services.projects import membership
 from src.services.projects.registry import get_project_registry
 
@@ -79,6 +80,9 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
     M2: a read-only bind refuses every non-safe method here, before the
     route handler runs."""
     record = await _resolve_and_bind(project, key_project=_key_project(request))
+    principal = getattr(getattr(request, 'state', None), 'principal', None)
+    if principal is not None:
+        await source_roots.limit_for(principal.user_key, admin=principal.role == 'admin')
     if request.method not in _SAFE_METHODS:
         bound = try_current_project()
         if bound is not None and bound.read_only:

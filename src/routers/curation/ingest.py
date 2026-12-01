@@ -29,7 +29,7 @@ from src.clients import photo_path
 from src.config.direct_upload import direct_upload_enabled
 from src.config.project_context import current_project, current_project_id
 from src.config.projects import CORE_SLUG
-from src.config.storage import configured_source_roots
+from src.config.storage import allowed_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import EngineUnavailableError
@@ -289,7 +289,7 @@ async def ingest_config() -> IngestConfigResponse:
         ),
         batch=IngestBatchConfig(
             max_items=cfg.batch_max_items_per_request,
-            source_roots=[str(r) for r in configured_source_roots(cfg)],
+            source_roots=[str(r) for r in allowed_source_roots(cfg)],
         ),
         region_drain=IngestRegionDrainConfig(
             poll_interval_s=region_drain_poll_interval_s(),
