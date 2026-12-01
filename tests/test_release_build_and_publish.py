@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.release.test_image_footprint import make_save
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / 'scripts' / 'release' / 'build_and_publish.sh'
@@ -74,7 +76,13 @@ def sandbox(tmp_path: Path) -> Path:
     (release_dir / 'build_and_publish.sh').chmod(0o755)
     (release_dir / 'trivy-allowlist.txt').write_text('# no waivers\n')
     # the script smoke-tests the Cropwright image after building it; the fake docker answers its runs
-    for name in ('audit_image_files.py', 'image_audit_allowlist.txt', 'smoke_cropwright_nginx.sh'):
+    for name in (
+        'audit_image_files.py',
+        'image_audit_allowlist.txt',
+        'smoke_cropwright_nginx.sh',
+        'image_footprint.py',
+        'image_budgets.tsv',
+    ):
         shutil.copy(REPO_ROOT / 'scripts' / 'release' / name, release_dir / name)
 
     subprocess.run(['git', 'add', '-A'], cwd=repo, check=True)
@@ -89,6 +97,8 @@ def fake_bin(tmp_path: Path) -> Path:
     bindir.mkdir()
 
     calls_log = tmp_path / 'docker_calls.log'
+    # `docker save` of any image: one 1000-byte layer (the footprint check reads it)
+    (bindir / 'save.tar').write_bytes(make_save([('only-layer', 1000)]))
 
     _write_shim(
         bindir / 'docker',
@@ -97,6 +107,7 @@ echo "$@" >> "{calls_log}"
 case "$1" in
     build) exit 0 ;;
     push) exit 0 ;;
+    save) cat "{bindir}/save.tar" ;;
     image)
         case "$2" in
             inspect)
@@ -696,3 +707,32 @@ def test_an_empty_os_refresh_value_is_misuse(sandbox: Path, fake_bin: Path) -> N
     result = _run(sandbox, fake_bin, ['--dry-run', '--os-refresh', ''])
     assert result.returncode == 2
     assert not (fake_bin.parent / 'docker_calls.log').exists()  # nothing was built
+
+
+def test_usage_names_the_size_budget_check(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, [])
+    assert 'image_budgets.tsv' in result.stderr
+
+
+def test_a_full_build_fails_when_an_image_regrew_past_its_budget(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    budgets = tmp_path / 'tight.tsv'
+    budgets.write_text(''.join(f'{k}\t-\t999\n' for k in ('api',)) + 'media\t-\t10000\n')
+    result = _run(sandbox, fake_bin, ['--dry-run'], {'IMAGE_BUDGETS_FILE': str(budgets)})
+    assert result.returncode == 1
+    assert 'OVER BUDGET api' in result.stderr
+
+
+def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run'])
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_subset_build_does_not_run_the_size_check(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    calls = tmp_path / 'docker_calls.log'
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
+    assert result.returncode == 0, result.stderr
+    assert ' save ' not in f' {calls.read_text()}'
