@@ -439,3 +439,15 @@ async def test_the_session_list_and_the_activity_list_hold_only_the_persons_own_
         me = await repo.user_by_key(session, mine)
     assert me is not None
     assert seen.rows[0].subject_user_id == me.id
+
+
+def test_the_view_helpers_of_the_auth_router_are_public_and_shared() -> None:
+    """``iso`` and ``user_self`` are imported by the account and admin views; no router keeps a copy."""
+    from src.routers.curation import _account_views, account, account_api_keys, auth
+
+    assert auth.iso(None) is None
+    assert auth.iso(dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC)) == '2026-12-01T10:00:00Z'
+    assert callable(auth.user_self)
+    assert account_api_keys.iso is auth.iso
+    assert account.user_self is auth.user_self
+    assert _account_views.iso is auth.iso

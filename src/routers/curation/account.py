@@ -25,7 +25,7 @@ from src.domain.account_words import SESSION_NOT_FOUND, SIGN_IN_METHOD_LABELS
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
-from src.routers.curation.auth import _user_self
+from src.routers.curation.auth import user_self
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
     AccountPageQuery,
@@ -72,7 +72,7 @@ async def _view(user_key: int) -> AccountView:
         if present
     ]
     return AccountView(
-        user=_user_self(snap.user, snap.passkeys),
+        user=user_self(snap.user, snap.passkeys),
         email_editable=not snap.oidc_linked,
         sign_in_methods=methods,
         created_at=stamp(snap.user.created_at),
