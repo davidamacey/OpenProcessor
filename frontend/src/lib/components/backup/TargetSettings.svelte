@@ -8,6 +8,7 @@
   import type { BackupTarget, BackupTargetPatch } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { maintenance } from '$stores/maintenance.svelte';
+  import { INCLUDES, type IncludeKey } from './includeLabels';
 
   interface Props {
     target: BackupTarget;
@@ -23,12 +24,7 @@
     | 'keep_weekly'
     | 'keep_monthly'
     | 'verify_every_days';
-  type FlagKey =
-    | 'enabled'
-    | 'include_originals'
-    | 'include_state_files'
-    | 'include_promoted_models'
-    | 'include_install_files';
+  type FlagKey = 'enabled' | IncludeKey;
 
   const NUMBERS: { key: NumberKey; id: string; label: string; help?: string }[] = [
     {
@@ -43,21 +39,6 @@
     { key: 'keep_monthly', id: 'keep-monthly', label: 'Monthly copies to keep' },
     { key: 'verify_every_days', id: 'verify-days', label: 'Check a copy every (days)' },
   ];
-  const FLAGS: { key: FlagKey; id: string; label: string }[] = [
-    { key: 'include_originals', id: 'originals', label: 'Photos you uploaded' },
-    {
-      key: 'include_state_files',
-      id: 'state-files',
-      label: 'Training runs and imported files',
-    },
-    { key: 'include_promoted_models', id: 'promoted-models', label: 'Promoted models' },
-    {
-      key: 'include_install_files',
-      id: 'install-files',
-      label: 'Settings files of this install',
-    },
-  ];
-
   function served(t: BackupTarget): {
     numbers: Record<NumberKey, number>;
     flags: Record<FlagKey, boolean>;
@@ -117,7 +98,7 @@
       if (String(draft.numbers[key]) !== String(now.numbers[key]))
         out[key] = Number(draft.numbers[key]);
     }
-    for (const { key } of FLAGS) {
+    for (const { key } of INCLUDES) {
       if (draft.flags[key] !== now.flags[key]) out[key] = draft.flags[key];
     }
     if (draft.flags.enabled !== now.flags.enabled) out.enabled = draft.flags.enabled;
@@ -205,7 +186,7 @@
 
   <fieldset class="flex flex-col gap-1">
     <legend class="mb-1 text-meta text-fg-2">What is copied</legend>
-    {#each FLAGS as field (field.key)}
+    {#each INCLUDES as field (field.key)}
       <label class="flex items-center gap-2 text-body text-fg-1 touch:min-h-11">
         <input
           type="checkbox"

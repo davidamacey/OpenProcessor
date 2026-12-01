@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountUi } from '$lib/test/mountUi';
+import { TARGET_ID, testRun, testTarget } from '$lib/test/fixtures/backup';
+import { maintenance } from '$stores/maintenance.svelte';
+import * as api from '$lib/api_backup';
+import TargetCard from './TargetCard.svelte';
+
+vi.mock('$lib/api_backup', async (original) => ({
+  ...(await original<typeof import('$lib/api_backup')>()),
+  getBackupRuns: vi.fn(),
+  getRestorePoints: vi.fn(),
+}));
+
+const empty = { next_cursor: null, total: 0, total_capped: false, total_unknown: false };
+const byId = (id: string) =>
+  document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+const open = (over: Record<string, unknown> = {}) => {
+  const props = {
+    target: testTarget(),
+    timeZones: ['UTC', 'Europe/Lisbon'],
+    busy: null,
+    onrun: vi.fn(),
+    oncheck: vi.fn(),
+    onsave: vi.fn().mockResolvedValue(undefined),
+    ...over,
+  };
+  mountUi(TargetCard, props);
+  flushSync();
+  return props;
+};
+
+beforeEach(() => {
+  vi.mocked(api.getRestorePoints)
+    .mockReset()
+    .mockResolvedValue({ ...empty, points: [] });
+  vi.mocked(api.getBackupRuns)
+    .mockReset()
+    .mockResolvedValue({ ...empty, runs: [] });
+});
+afterEach(() => maintenance.reset());
+
+describe('TargetCard', () => {
+  it('shows the served state sentence and carries the served state as an attribute', () => {
+    open({
+      target: testTarget({
+        state: 'served-state',
+        state_message: 'Backed up 9 minutes ago.',
+      }),
+    });
+    const card = byId('backup-target');
+    expect(card.textContent).toContain('Backed up 9 minutes ago.');
+    expect(card.getAttribute('data-state')).toBe('served-state');
+  });
+
+  it('shows the last good backup, the last backup, the next one and the size', () => {
+    open();
+    const text = byId('backup-target').textContent!;
+    expect(byId('target-last-good').textContent).toContain('2026');
+    expect(byId('target-last-run').textContent).toContain('2026');
+    expect(byId('target-next').textContent).toContain('2026');
+    expect(text).toContain('48.0 GB');
+    expect(text).toContain('Every 24 hours');
+    expect(text).toContain('14 daily, 8 weekly, 12 monthly');
+  });
+
+  it('says plainly when nothing has run, been checked or been scheduled', () => {
+    open({
+      target: testTarget({
+        enabled: false,
+        last_run: null,
+        last_success_at: null,
+        last_verified_at: null,
+        next_due_at: null,
+        bytes_total: null,
+      }),
+    });
+    expect(byId('target-last-good').textContent).toContain('Not checked yet');
+    expect(byId('target-last-run').textContent).toContain('No backup yet');
+    expect(byId('target-next').textContent).toContain('Not scheduled');
+    expect(byId('backup-target').textContent).toContain('Scheduled backups are off');
+  });
+
+  it('lists what is copied, the folders named, and what is left out in the served words', () => {
+    open({
+      target: testTarget({
+        includes: {
+          originals: true,
+          state_files: false,
+          promoted_models: true,
+          install_files: false,
+          sources: ['holiday-folder'],
+        },
+        not_included: ['Thumbnails are made again when you look at a photo.'],
+        bucket_versioning_message: 'The bucket keeps old versions of files.',
+      }),
+    });
+    const text = byId('backup-target').textContent!;
+    expect(text).toContain('Photos you uploaded');
+    expect(text).toContain('Promoted models');
+    expect(text).not.toContain('Training runs and imported files, ');
+    expect(text).toContain('holiday-folder');
+    expect(text).toContain('Thumbnails are made again when you look at a photo.');
+    expect(text).toContain('The bucket keeps old versions of files.');
+  });
+
+  it('starts a backup and a check from their buttons', () => {
+    const props = open();
+    byId('target-run').click();
+    byId('target-check').click();
+    expect(props.onrun).toHaveBeenCalledWith(TARGET_ID);
+    expect(props.oncheck).toHaveBeenCalledWith(TARGET_ID);
+  });
+
+  it('shows the running act busy and the other off with a reason', () => {
+    open({ busy: 'run' });
+    expect(byId('target-run').getAttribute('aria-busy')).toBe('true');
+    expect(byId('target-check').getAttribute('aria-disabled')).toBe('true');
+    expect(byId('target-check').title).not.toBe('');
+  });
+
+  it('turns both acts off, with the served reason, while the server is in maintenance', () => {
+    maintenance.accept({
+      level: 'read_only',
+      reason: 'restore',
+      run_id: null,
+      step: 1,
+      steps_total: 11,
+      label: 'Restoring',
+      message: 'Nothing can be changed until the restore is done.',
+      since: null,
+    });
+    open();
+    for (const id of ['target-run', 'target-check']) {
+      expect(byId(id).getAttribute('aria-disabled')).toBe('true');
+      expect(byId(id).title).toBe('Nothing can be changed until the restore is done.');
+    }
+  });
+
+  it('reads the restore points at once and the runs only when asked', async () => {
+    open({ target: testTarget({ last_run: testRun() }) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getRestorePoints).toHaveBeenCalledTimes(1);
+    expect(api.getBackupRuns).not.toHaveBeenCalled();
+    byId('target-runs-disclosure').querySelector('summary')!.click();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getBackupRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('has the editors behind its own heading', () => {
+    open();
+    expect(
+      byId('backup-target').querySelector('[data-testid="target-settings"]'),
+    ).not.toBeNull();
+  });
+});
