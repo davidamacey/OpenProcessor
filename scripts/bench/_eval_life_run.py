@@ -27,7 +27,7 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
-    wait_job,
+    run_job,
 )
 from scripts.bench.library_eval_exclusion import require_main_boxes
 
@@ -142,9 +142,9 @@ def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
     run.meanings_on = api.get('/library/meanings/status')['state'] == 'on'
     numbers, _ = lm.profile_numbers(base, run.meanings_on)
     lm.set_memories_profile(api, numbers)
-    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     connect_calendar(run)
-    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    run_job(api, '/library/memories/build', {}, JOB_TIMEOUT)
     return run
 
 
@@ -234,4 +234,4 @@ def ensure_late(run: Run) -> None:
         ('/library/events/rebuild', {'scope': 'full'}),
         ('/library/memories/build', {}),
     ):
-        wait_job(run.api, run.api.post(path, body)['id'], JOB_TIMEOUT)
+        run_job(run.api, path, body, JOB_TIMEOUT)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -14,6 +16,7 @@ import pytest
 from icalendar import Calendar
 
 from scripts.bench import (
+    _eval_api,
     _eval_life_data as data,
     library_eval_memories as mem,
     library_eval_memories_life as life,
@@ -625,6 +628,103 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
     with pytest.raises(SystemExit) as exit_info:
         life.row_late(run)
+    assert exit_info.value.code == 8
+
+
+class BusyLateStack(LateStack):
+    """The late stack whose first events rebuild meets the product's own events job (409 job_busy)."""
+
+    def __init__(self, work: Path, busy_answers: int) -> None:
+        super().__init__(work)
+        self.busy_left = busy_answers
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/library/events/rebuild' and self.busy_left:
+            self.busy_left -= 1
+            request = httpx.Request('POST', 'http://stack' + path)
+            response = httpx.Response(409, json={'detail': 'job_busy'}, request=request)
+            raise httpx.HTTPStatusError('busy', request=request, response=response)
+        return super().post(path, body)
+
+
+def test_a_late_row_waits_out_the_product_started_events_job_and_still_passes(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    fake = BusyLateStack(stack[1], busy_answers=2)
+    rows = _late(fake, stack[1])
+    assert fake.busy_left == 0
+    assert {r['verdict'] for r in rows.values()} == {'pass'}
+
+
+def test_a_late_row_whose_events_job_stays_busy_refuses_naming_the_route(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
+    work = stack[1]
+    fake = BusyLateStack(work, busy_answers=0)
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    fake.busy_left = 10**6
+    monkeypatch.setattr(
+        life, 'run_job', lambda api, path, body, _t: _eval_api.run_job(api, path, body, 0)
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_late(run)
+    assert exit_info.value.code == 8
+    assert 'POST /library/events/rebuild stayed busy' in capsys.readouterr().err
+
+
+FINE_BAR = _eval_api.Bar('fine_bar', 0.9, 0.8, 'lower', 10)
+
+
+def judge_row(bar: _eval_api.Bar) -> dict[str, Any]:
+    return _eval_api.judge(bar, 100, 100, 0)
+
+
+def _score_rows(monkeypatch: pytest.MonkeyPatch, funcs: dict[str, Any], row: str = 'all') -> int:
+    monkeypatch.setattr(life, 'ROW_FUNCS', funcs)
+    monkeypatch.setattr(life, 'prepare_run', lambda *a, **k: SimpleNamespace(suspects=[]))
+    monkeypatch.setattr(life, 'merged', lambda suspects: [])
+    monkeypatch.setattr(pt, 'write_suspects', lambda *a, **k: None)
+    args = argparse.Namespace(
+        placed_truth=None, api='x', project='p', work=Path(), ingest_root=None,
+        window='default', row=row,
+    )  # fmt: skip
+    return life.run_rows(args, api=object())
+
+
+def test_a_row_that_raises_prints_its_error_and_absent_bars_and_the_next_row_still_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(_run: object) -> list[dict[str, Any]]:
+        raise RuntimeError('events rebuild was refused')
+
+    def fine(_run: object) -> list[dict[str, Any]]:
+        return [judge_row(FINE_BAR)]
+
+    code = _score_rows(monkeypatch, {'albums': broken, 'late': fine, 'named': fine})
+    out = capsys.readouterr().out.splitlines()
+    assert 'row_error: albums: RuntimeError: events rebuild was refused' in out
+    for bar in life.ROW_BARS['albums']:
+        assert f'{bar.name}: absent (row_error)' in out
+    assert sum(line.startswith('fine_bar: pass') for line in out) == 2
+    assert code == 1
+
+
+def test_a_row_that_stops_with_a_message_is_a_row_error_but_an_exit_code_is_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def timed_out(_run: object) -> list[dict[str, Any]]:
+        raise SystemExit('job did not finish within 5 s')
+
+    def refused(_run: object) -> list[dict[str, Any]]:
+        raise SystemExit(8)
+
+    assert _score_rows(monkeypatch, {'albums': timed_out}) == 1
+    assert 'row_error: albums: SystemExit: job did not finish within 5 s' in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_info:
+        _score_rows(monkeypatch, {'albums': refused})
     assert exit_info.value.code == 8
 
 
