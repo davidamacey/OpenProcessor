@@ -32,6 +32,7 @@ EXPECTED = {
     TaskQueues.GPU_TRAIN: 'curation-trainer',
     TaskQueues.GPU_EXPORT: 'model-export-worker',
     TaskQueues.GPU_EVAL: 'curation-evaluator',
+    TaskQueues.GPU_PROBE: 'curation-probe-worker',
 }
 # Images whose Celery worker starts from the image ENTRYPOINT instead of a compose command.
 ENTRYPOINT_FILES = {

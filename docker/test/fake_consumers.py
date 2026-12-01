@@ -1,11 +1,11 @@
 """Fake consumers for the queues whose real handlers need a GPU, a model or a Docker socket.
 
-One module, one Celery app, four job kinds: each handler is the production worker shape
+One module, one Celery app, five job kinds: each handler is the production worker shape
 (``src/tasks/runtime``: claim, heartbeat, fenced progress, terminal state) with the work replaced
 by a result that names the queue and the worker host, so a live check can prove which worker
 claimed which job::
 
-    celery -A fake_consumers:app worker -Q open_vocab    # also autolabel, gpu_export, gpu_eval
+    celery -A fake_consumers:app worker -Q open_vocab    # also autolabel, gpu_export, gpu_eval, gpu_probe
 
 Docs: https://docs.celeryq.dev/en/stable/reference/cli.html#celery-worker (``-Q``).
 """
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 app = make_app(include=['fake_consumers'])
 
-FAKE_KINDS = ('autolabel', 'open_vocab_drain', 'model_export', 'bakeoff')
+FAKE_KINDS = ('autolabel', 'open_vocab_drain', 'model_export', 'bakeoff', 'probe')
 
 
 def _handler(kind: str) -> Any:

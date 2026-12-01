@@ -38,6 +38,7 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
     TaskQueues.AUTOLABEL: ('autolabel-worker', 'autolabel', {}),
     TaskQueues.GPU_EXPORT: ('export-worker', 'model_export', {'triton_name': 'delivery_probe'}),
     TaskQueues.GPU_EVAL: ('eval-worker', 'bakeoff', {}),
+    TaskQueues.GPU_PROBE: ('probe-worker', 'probe', {}),
 }
 # These three need real inputs (a cluster run, a training set, an assist-loop project); a job on
 # each is claimed and finished by its consumer in test_live_clusters.py, test_live_train.py and

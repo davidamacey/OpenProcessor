@@ -37,6 +37,7 @@ TWIN = {
     'detection-worker': 'curation-detection-worker',
     'eval-worker': 'curation-evaluator',
     'export-worker': 'model-export-worker',
+    'probe-worker': 'curation-probe-worker',
     'trainer': 'curation-trainer',
 }
 # Test-only services: no deploy twin.

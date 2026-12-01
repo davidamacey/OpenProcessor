@@ -29,6 +29,7 @@ PYTHON_SERVICES = (
     'library-render',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
+    'curation-probe-worker',
 )
 # The GPU consumers keep the default capability set the NVIDIA runtime expects; they still get
 # no-new-privileges.

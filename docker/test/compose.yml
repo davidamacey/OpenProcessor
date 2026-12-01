@@ -724,6 +724,23 @@ services:
     networks:
       - verify_net
 
+  # The consumer of `gpu_probe`: the probe job's fake handler, no card.
+  probe-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *fake-volumes
+    environment: *fake-env
+    command: celery -A fake_consumers:app worker -Q gpu_probe --pool=prefork --concurrency=1 --hostname gpu_probe@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"gpu_probe@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
   # The region cascade (detector leg, text read), as `curation-detection-worker` runs it in a
   # deployment: it claims items awaiting detection, calls Triton (the fake serves the detector and
   # OCR) and writes the boxes and their text. Not part of the default stack: it would also work the

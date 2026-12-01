@@ -37,6 +37,7 @@ WORKER_SERVICES = (
     'library-render',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
+    'curation-probe-worker',
 )
 
 
