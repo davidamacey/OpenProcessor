@@ -532,7 +532,9 @@ def exclude_identities(
     An identity with no such person cannot be excluded by anyone: it gets no rule and is returned in the
     second set. Fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run before any
     rule is written; ``min_scored`` replaces that floor for a caller whose registered set is smaller and that
-    scores counts, not a recall bar (the event keep-out run). ``rule_ids`` receives each identity's rule ids; ``strict`` stops the run when a sweep
+    scores counts, not a recall bar (the event keep-out run). ``rule_ids`` receives each identity's rule ids (a
+    person that already has an enabled ``block`` rule, left by an earlier run in the project, gets no second rule:
+    its id is recorded instead); ``strict`` stops the run when a sweep
     does not complete: the body link's scoring is void when its sweep failed (for example
     ``body_cut_missing``). Returns per identity how its faces split over persons."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
@@ -556,8 +558,16 @@ def exclude_identities(
             f'only {len(grouped)} of {len(identities)} excluded identities have a person in the library '
             f'after a full grouping run; at least {floor} are needed, so nothing is scored'
         )
+    ruled = {
+        r['subject'].get('person_id'): r['rule_id']
+        for r in api.get('/library/exclusions')['rules']
+        if r['subject_kind'] == 'person' and r['level'] == 'block' and r['enabled']
+    }
     for who, people_of in grouped.items():
         for person in people_of:
+            if person in ruled:
+                rule_ids.setdefault(who, []).append(ruled[person])
+                continue
             rule = api.post(
                 '/library/exclusions',
                 {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},

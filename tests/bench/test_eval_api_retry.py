@@ -204,7 +204,8 @@ def test_a_scoring_run_with_failed_photos_reports_them_and_does_not_score(
 ) -> None:
     main = importlib.import_module(f'scripts.bench.{module}').main
     _manifest(tmp_path)
-    truth = ['--truth', str(tmp_path / 'truth.jsonl')] if module == 'library_eval_exclusion' else []
+    option = {'library_eval_exclusion': '--truth', 'library_eval_memories': '--truth-jsonl'}
+    truth = [option[module], str(tmp_path / 'truth.jsonl')] if module in option else []
     code = main(
         ['--project', 'p', '--work', str(tmp_path), '--ingest-root', '/data', *truth],
         api=_Refusing(),

@@ -12,7 +12,7 @@
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
         [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
-        [--placed-truth <validated truth file>]
+        --truth-jsonl <identity truth of the photos> [--placed-truth <validated truth file>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -93,6 +93,7 @@ from scripts.bench._eval_life_run import (
     routed,
     series_of_card,
 )
+from scripts.bench.library_eval_exclusion import main_face_person
 from src.domain.memory_scoring import overlap
 
 
@@ -534,7 +535,7 @@ def name_people(run: Run) -> int:
     """Name the people of the identities the plan puts in titles; the number of people that exist to name."""
     api, base, named = run.api, run.with_group('base'), 0
     for identity, label in sorted(run.plan['labels'].items()):
-        person, _ = lm.main_face_person(api, [p for p in base if p['identity'] == identity])
+        person, _ = main_face_person(api, [p for p in base if p['identity'] == identity])
         if person is not None:
             revision = api.get(f'/library/people/{person}')['revision']
             api.patch(f'/library/people/{person}', {'name': label, 'expected_revision': revision})
@@ -803,9 +804,12 @@ def print_row(row: dict[str, Any]) -> None:
 
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
+    identity_truth = load_identity_truth(args)
     client = api or LifeApi(args.api, args.project)
     print(json.dumps(registered()))
-    run = prepare_run(client, args.work, args.ingest_root or str(args.work), HOURS[args.window])
+    run = prepare_run(
+        client, args.work, args.ingest_root or str(args.work), HOURS[args.window], identity_truth
+    )
     run.truth = truth
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):
@@ -854,6 +858,20 @@ def load_truth(path: Path | None) -> pt.Truth | None:
         return None
     try:
         return pt.load(path)
+    except et.TruthError as bad:
+        refuse(bad.sentence())
+
+
+def load_identity_truth(args: argparse.Namespace) -> dict[str, et.Truth]:
+    """The identity truth of every photo of the life manifest (``--truth-jsonl``), which decides the rules."""
+    if not args.truth_jsonl:
+        refuse(
+            'no scoring without the identity truth file of the photos: pass --truth-jsonl '
+            '(exclusion_truth.py)'
+        )
+    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
+    try:
+        return et.load_truth(args.truth_jsonl, photos, lambda f: et.oriented_size(args.work / f))
     except et.TruthError as bad:
         refuse(bad.sentence())
 

@@ -317,7 +317,7 @@ def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]
 def _albums(
     stack: Stack, work: Path, plain: bool = False, truth: pt.Truth | None = None
 ) -> list[dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), (0, 0) if plain else (2, 4))
+    run = life.prepare_run(stack, work, str(work), (0, 0) if plain else (2, 4), {})
     run.truth = truth
     return life.row_albums(run)
 
@@ -561,7 +561,7 @@ def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
 
 
 def _late(stack: LateStack, work: Path) -> dict[str, dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), (2, 4))
+    run = life.prepare_run(stack, work, str(work), (2, 4), {})
     life.row_albums(run)
     return _by_bar(life.row_late(run))
 
@@ -620,7 +620,7 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     late_stack: tuple[LateStack, Path],
 ) -> None:
     fake, work = late_stack
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
     with pytest.raises(SystemExit) as exit_info:
@@ -688,13 +688,13 @@ def named_stack(
 ) -> tuple[NamedStack, Path]:
     _, work = stack
     monkeypatch.setattr(
-        mem, 'main_face_person', lambda api, photos: (f'person-{photos[0]["identity"]}', {})
+        life, 'main_face_person', lambda api, photos: (f'person-{photos[0]["identity"]}', {})
     )
     return NamedStack(work), work
 
 
 def _run(fake: Stack, work: Path) -> life.Run:
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     return run
 
@@ -1117,15 +1117,41 @@ def test_image_ids_are_found_in_keys_and_addresses_wherever_they_sit() -> None:
     assert life.image_ids_in(doc) == {'x', 'y'}
 
 
+def _identity_truth(work: Path) -> list[str]:
+    """``--truth-jsonl`` for the life manifest: an excluded photo has no visible face, any other is kept."""
+    photos = json.loads((work / life.LIFE_MANIFEST).read_text())['photos']
+    rows = [
+        {'file': p['file'], 'status': 'absent'}
+        if p['excluded']
+        else {'file': p['file'], 'status': 'kept', 'excluded_present': None}
+        for p in photos
+    ]
+    path = work / 'identity_truth.jsonl'
+    path.write_text('\n'.join(json.dumps(r) for r in rows))
+    return ['--truth-jsonl', str(path)]
+
+
 def test_main_runs_one_row_prints_every_verdict_and_exits_with_the_worst(
     stack: tuple[Stack, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake, work = stack
-    code = life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
+    code = life.main(
+        ['--project', 'p', '--work', str(work), '--row', 'albums', *_identity_truth(work)], api=fake
+    )
     out = capsys.readouterr().out
     assert code == 0
     assert all(bar.name in out for bar in life.ROW_BARS['albums'])
     assert 'rate 1.0000' in out
+
+
+def test_a_scoring_run_without_the_identity_truth_file_exits_8_before_the_api_is_called(
+    stack: tuple[Stack, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, work = stack
+    with pytest.raises(SystemExit) as exit_info:
+        life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
+    assert exit_info.value.code == 8
+    assert '--truth-jsonl' in capsys.readouterr().err
 
 
 class _NoViews:
@@ -1158,7 +1184,10 @@ def test_a_run_with_suspects_and_no_truth_is_not_measured_exit_8_and_writes_the_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake, work = _suspect_stack(surface_stack, monkeypatch)
-    code = life.main(['--project', 'p', '--work', str(work), '--row', 'rediscover'], api=fake)
+    code = life.main(
+        ['--project', 'p', '--work', str(work), '--row', 'rediscover', *_identity_truth(work)],
+        api=fake,
+    )
     out = capsys.readouterr().out
     assert code == 8
     assert f'{life.REDISCOVER_EXCLUDED.name}: not measured (no verified truth' in out
@@ -1173,7 +1202,7 @@ def test_the_sheets_step_validates_a_filled_template_and_the_truth_it_writes_dec
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake, work = _suspect_stack(surface_stack, monkeypatch)
-    argv = ['--project', 'p', '--work', str(work), '--row', 'rediscover']
+    argv = ['--project', 'p', '--work', str(work), '--row', 'rediscover', *_identity_truth(work)]
     assert life.main(argv, api=fake) == 8
     filled, truth = tmp_path / 'filled.jsonl', tmp_path / 'truth.jsonl'
     rows = [

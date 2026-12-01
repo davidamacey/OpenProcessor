@@ -16,6 +16,7 @@ import httpx
 
 from scripts.bench import (
     _eval_life_data as data,
+    exclusion_truth as et,
     library_eval_memories as lm,
     memories_placed_truth as pt,
 )
@@ -119,8 +120,12 @@ def ingest_first(run: Run) -> None:
         raise SystemExit(report_ingest_failures(failed, len(first)))
 
 
-def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
-    """Ingest the first part of the library, group people, exclude, set the profile, build, add the calendar."""
+def prepare_run(
+    api: Any, work: Path, root: str, hours: tuple[int, int], identity_truth: dict[str, et.Truth]
+) -> Run:
+    """Ingest the first part of the library, group people, exclude, set the profile, build, add the calendar.
+
+    ``identity_truth`` (``--truth-jsonl``, by file name) decides which persons the rules exclude."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
     life = json.loads((work / LIFE_MANIFEST).read_text())
@@ -136,7 +141,9 @@ def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
     ingest_first(run)
     group_people(api, JOB_TIMEOUT)
     base = run.with_group('base', 'late')
-    run.persons, _, not_grouped = lm.exclude(api, run.with_group('base'), JOB_TIMEOUT)
+    run.persons, _, not_grouped = lm.exclude(
+        api, run.with_group('base'), JOB_TIMEOUT, identity_truth
+    )
     for p in base:
         p['excluded'] = p['excluded'] and p['identity'] not in not_grouped
     run.meanings_on = api.get('/library/meanings/status')['state'] == 'on'

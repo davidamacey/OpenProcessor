@@ -28,6 +28,8 @@ class BodyApi:
             return {'body_link': self.setting, 'revision': self.revision}
         if path.startswith('/jobs/'):
             return {'status': self.job_status}
+        if path == '/library/exclusions':
+            return {'rules': []}
         if path.endswith('/candidates'):
             who = self.rules[path.split('/')[3]]
             return {'photos': self.candidates.get(who, []), 'next_cursor': None}
