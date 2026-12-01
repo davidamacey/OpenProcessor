@@ -683,3 +683,21 @@ def _stream_claims_without_database(
 
     monkeypatch.setattr(stream_claims.ProjectClaims, 'select', select)
     monkeypatch.setattr(stream_claims.ProjectClaims, 'arelease_all', arelease_all)
+
+
+@pytest.fixture(autouse=True)
+def _system_actor_by_default() -> Iterator[None]:
+    """Every test body acts as the system, as a tick or a script does: each transaction it begins binds an
+    actor (chapter 13 INTERFACE section 7), so a database test needs no person. A test that proves isolation
+    binds a person inside it with ``bind_user_actor``; one that proves the refusal of no actor runs its body
+    in a fresh ``contextvars.Context``. Requests through ``TestClient`` start in a fresh context (above) and
+    get their actor from the app, never from here."""
+    from src.db import session as session_mod
+    from src.db.session import system_actor
+
+    try:
+        with system_actor('test'):
+            yield
+    finally:
+        # A script entry point run in-process binds the whole process; never let that leak.
+        session_mod._PROCESS.actor = None  # test-only reset

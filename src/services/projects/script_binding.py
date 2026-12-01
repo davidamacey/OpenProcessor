@@ -8,6 +8,12 @@ ContextVars do not follow it into the threads it starts. Every slug,
 stored status always applies (an archived project binds read-only; a
 building/deleting/failed/deleted one refuses). A registry that cannot be
 read refuses to bind at all: a script never guesses.
+
+A script also acts as the system (chapter 13 INTERFACE section 7): :func:`bind_script_actor` sets a
+process-level system actor, which the threads a script starts see too. ``bind_script_project`` binds it
+first, so the registry read that resolves the slug already has an actor; a script that opens a
+transaction without binding a project calls ``bind_script_actor`` itself. The API and the workers never
+call it: their actor is set per request and per task.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from typing import TYPE_CHECKING
 from src.config.env import env_str
 from src.config.project_context import bind_process_project
 from src.config.projects import DEFAULT_SLUG
+from src.db.session import bind_process_system_actor
 from src.services.projects.registry import ProjectRegistry
 
 
@@ -62,12 +69,19 @@ async def resolve_project(slug: str) -> ProjectRecord:
     return record
 
 
+def bind_script_actor(reason: str) -> None:
+    """Act as the system for the rest of this script process; ``reason`` names the script's work. Call
+    once, at the start of the entry point, before the first transaction."""
+    bind_process_system_actor(reason)
+
+
 def bind_script_project(slug: str) -> ProjectRecord:
     """Resolve ``slug`` and bind it for this whole script process. Call
     once, right after argument parsing and before anything reads
     project-scoped config. Must not run inside an event loop (it starts
     its own for the lookup); async entry points use
     :func:`abind_script_project`."""
+    bind_script_actor(f'script bound to project {slug}')
     record = asyncio.run(resolve_project(slug))
     bind_process_project(record, read_only=record.status == 'archived')
     return record
@@ -76,6 +90,7 @@ def bind_script_project(slug: str) -> ProjectRecord:
 async def abind_script_project(slug: str) -> ProjectRecord:
     """:func:`bind_script_project` for an entry point already running in
     an event loop."""
+    bind_script_actor(f'script bound to project {slug}')
     record = await resolve_project(slug)
     bind_process_project(record, read_only=record.status == 'archived')
     return record

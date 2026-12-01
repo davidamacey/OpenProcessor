@@ -1,4 +1,4 @@
-"""Which modules may open a deployment-wide transaction.
+"""Which modules may open a deployment-wide transaction, rebind a project, or act as the system.
 
 ``project_tx`` needs no permission: it narrows access. ``deployment_tx`` sees every project's
 rows, so only modules that must are listed. Entries are ``fnmatch`` patterns on the importing
@@ -41,3 +41,24 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
 REBIND_PROJECT_MODULES: tuple[str, ...] = (
     'src.services.projects.combine.runs',  # a send's job is the library's, its combine run row is the target's
 )
+
+SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
+    'src.app.lifespan',  # startup work and the tasks the API starts belong to no person
+    'src.tasks',  # the job runtime claims a job before it knows its person; ticks, reaper and liveness
+    'src.services.periodic*',  # the beat tick bodies act on every project for no one person
+    'src.services.accounts.credentials',  # a session or key lookup runs before the person is known
+    'src.services.accounts.deletion',  # removing a person's data after the grace runs for no person
+    'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission
+    'src.services.projects.script_binding',  # a script or stream worker binds the system once per process
+    'scripts.db',  # migration runner and db verify
+    'scripts.admin',  # admin command-line tools
+)
+"""Who may bind the system actor (``system_actor``): every row a project allows is visible to it, and the
+account tables' deployment-wide branch opens only to it. A person's actor (``bind_user_actor``) narrows and
+needs no entry."""
+
+PROCESS_ACTOR_MODULES: tuple[str, ...] = (
+    'src.services.projects.script_binding',  # bind_script_actor: a script binds the system once per process
+)
+"""Who may set the process-level system actor (a script's, which its threads see). Never the API or a worker:
+their actor is set per request and per task."""

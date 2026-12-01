@@ -14,6 +14,11 @@ is told to retry (503 ``database_busy`` with ``Retry-After``); a request that ca
 ``database_unavailable``. Neither is a 500, and neither is retried in-process. A request that needs a role
 whose password file this service does not hold gets 503 ``database_role_unavailable`` naming the variable
 (an operator fixes the deployment; a retry does not help, so there is no ``Retry-After``).
+
+The database refuses to bind a transaction to a project for a person who is not an active member of it
+(``op_bind_scope``, SQLSTATE 42501 ``not_a_member`` or ``user_not_active``): 404 ``project_not_found``, the
+answer a project that does not exist gets, so a refusal never tells that the project exists. A bind with no
+actor (``actor_not_set``) is a server bug: 500 ``internal_isolation_error``.
 """
 
 from __future__ import annotations
@@ -23,12 +28,13 @@ from typing import TYPE_CHECKING, Annotated
 import psycopg
 from fastapi import Depends
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import OperationalError, ProgrammingError, TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger, get_request_id
-from src.db.session import async_session_factory
+from src.db.session import actor_refusal, async_session_factory
+from src.schemas.curation.config_common import error_body
 
 
 if TYPE_CHECKING:
@@ -115,10 +121,28 @@ async def database_role_unavailable_response(
     )
 
 
+async def actor_refused_response(request: Request, exc: ProgrammingError) -> JSONResponse:
+    """The database refused the actor of the request's transaction (``op_bind_scope``)."""
+    refusal = actor_refusal(exc)
+    if refusal is None:
+        raise exc
+    if refusal == 'actor_not_set':
+        logger.error('internal_isolation_error', path=request.url.path, error=refusal)
+        body = error_body(
+            'internal_isolation_error', 'The request was refused to keep projects isolated.'
+        )
+        return JSONResponse(status_code=500, content={'detail': body})
+    logger.info('project_refused', path=request.url.path, reason=refusal)
+    return JSONResponse(
+        status_code=404, content={'detail': error_body('project_not_found', 'no such project')}
+    )
+
+
 def install_database_error_handlers(application: FastAPI) -> None:
     application.exception_handler(DatabaseConfigError)(database_role_unavailable_response)
     application.exception_handler(PoolTimeoutError)(database_busy_response)
     application.exception_handler(OperationalError)(database_unavailable_response)
+    application.exception_handler(ProgrammingError)(actor_refused_response)
 
 
 __all__ = ['DbSessionDep', 'get_db', 'install_database_error_handlers']

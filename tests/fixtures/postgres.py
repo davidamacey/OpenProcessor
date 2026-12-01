@@ -305,7 +305,7 @@ class _Protected:
 # Keyed by database name; filled by the ``pg`` fixture, so a database the tests did not build
 # (and every non-db test) is never guarded.
 _PROTECTED: dict[str, _Protected] = {}
-_APPLIES_SCOPE = "set_config('op.scope'"  # the statement ``src.db.session`` runs after each begin
+_APPLIES_SCOPE = 'op_bind_scope('  # the statement ``src.db.session`` runs after each begin
 _SCOPED_KEY = 'op_test_scope_applied'
 _SKIPPED_MODULES = ('sqlalchemy', 'asyncio', 'greenlet', 'fixtures.postgres', 'src.db.session')
 
