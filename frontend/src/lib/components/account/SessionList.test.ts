@@ -17,9 +17,9 @@ vi.mock('$lib/api_account', async (orig) => ({
 import SessionList from './SessionList.svelte';
 import { stepUp } from './stepUp.svelte';
 
-const page = (items: unknown[]) => ({ items, next_cursor: null });
-const THIS = session({ id: 'cur', device_label: 'Chrome on Mac', current: true });
-const OTHER = session({ id: 'oth', device_label: 'Safari on iPhone' });
+const page = (sessions: unknown[]) => ({ sessions, next_cursor: null });
+const THIS = session({ session_id: 'cur', device: 'Chrome on Mac', current: true });
+const OTHER = session({ session_id: 'oth', device: 'Safari on iPhone' });
 const confirmButton = () =>
   [
     ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button.btn-danger'),
@@ -85,7 +85,9 @@ describe('SessionList', () => {
     await vi.waitFor(() => expect(q(el, 'session-cur')).not.toBeNull());
     expect(q(el, 'sessions-end-others')!.hasAttribute('aria-disabled')).toBe(true);
 
-    api.listSessions.mockResolvedValue(page([THIS, OTHER, session({ id: 'o2' })]));
+    api.listSessions.mockResolvedValue(
+      page([THIS, OTHER, session({ session_id: 'o2' })]),
+    );
     api.revokeOtherSessions.mockResolvedValue(undefined);
     el = mountUi(SessionList);
     await vi.waitFor(() => expect(q(el, 'session-o2')).not.toBeNull());

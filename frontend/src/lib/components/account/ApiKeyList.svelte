@@ -25,7 +25,7 @@
   import PagedFrame from './PagedFrame.svelte';
   import { PagedList } from './pagedList.svelte';
 
-  const list = new PagedList<ApiKeyView, ApiKeyPage>(listApiKeys);
+  const list = new PagedList<ApiKeyView, ApiKeyPage>(listApiKeys, (page) => page.keys);
   let creating = $state(false);
   let created = $state<ApiKeyCreatedView | null>(null);
   let revoking = $state<ApiKeyView | null>(null);
@@ -36,11 +36,16 @@
     return () => list.dispose();
   });
 
+  // The words of a scope are the page's served options; a scope the person may no longer give
+  // is shown by its id.
+  const scopeLabel = (scope: string): string =>
+    list.first?.scope_options.find((o) => o.scope === scope)?.label ?? scope;
+
   const columns: Column<ApiKeyView>[] = [
     { id: 'name', label: 'Name', value: (k) => k.name },
     { id: 'prefix', label: 'Key starts', value: (k) => k.prefix },
     { id: 'scopes', label: 'Permissions' },
-    { id: 'library', label: 'Library', value: (k) => k.library_name ?? '' },
+    { id: 'library', label: 'Library', value: (k) => k.project_name ?? '' },
     { id: 'used', label: 'Last used', value: (k) => k.last_used_at ?? '' },
     { id: 'expires', label: 'Ends', value: (k) => k.expires_at ?? '' },
     { id: 'acts', label: 'Actions', acts: true },
@@ -61,7 +66,7 @@
     if (!target) return;
     revoking = null;
     busy = true;
-    const done = await accountAct(() => revokeApiKey(target.id), 'API key revoked');
+    const done = await accountAct(() => revokeApiKey(target.key_id), 'API key revoked');
     busy = false;
     if (done) await list.load();
   }
@@ -91,8 +96,8 @@
     <DataTable
       {columns}
       rows={list.items}
-      rowKey={(k) => k.id}
-      rowTestId={(k) => `api-key-${k.id}`}
+      rowKey={(k) => k.key_id}
+      rowTestId={(k) => `api-key-${k.key_id}`}
       label="API keys"
     >
       {#snippet cell(row, col)}
@@ -101,9 +106,9 @@
         {:else if col.id === 'prefix'}
           <code>{row.prefix}</code>
         {:else if col.id === 'scopes'}
-          {row.scope_labels.join(', ')}
+          {row.scopes.map(scopeLabel).join(', ')}
         {:else if col.id === 'library'}
-          {row.library_name ?? 'All my libraries'}
+          {row.project_name ?? 'All my libraries'}
         {:else if col.id === 'used'}
           {formatInstant(row.last_used_at)}
         {:else if col.id === 'expires'}

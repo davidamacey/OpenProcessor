@@ -9,7 +9,10 @@
   import PagedFrame from './PagedFrame.svelte';
   import { PagedList } from './pagedList.svelte';
 
-  const list = new PagedList<AuditEventView, AuditPage>(listActivity);
+  const list = new PagedList<AuditEventView, AuditPage>(
+    listActivity,
+    (page) => page.events,
+  );
   onMount(() => {
     void list.load();
     return () => list.dispose();
@@ -22,7 +25,11 @@
     { id: 'device', label: 'Device' },
     { id: 'ip', label: 'Address' },
   ];
-  const TONE = { ok: 'success', refused: 'warn', failed: 'danger' } as const;
+  const TONE: Record<string, 'success' | 'warn' | 'danger'> = {
+    ok: 'success',
+    refused: 'warn',
+    failed: 'danger',
+  };
 </script>
 
 <Section title="Activity" description="Recent sign-ins and changes to your account.">
@@ -34,8 +41,8 @@
     <DataTable
       {columns}
       rows={list.items}
-      rowKey={(e) => e.id}
-      rowTestId={(e) => `activity-${e.id}`}
+      rowKey={(e) => e.event_id}
+      rowTestId={(e) => `activity-${e.event_id}`}
       label="Activity"
       stack
     >
@@ -43,13 +50,13 @@
         {#if col.id === 'at'}
           {formatInstant(row.at)}
         {:else if col.id === 'what'}
-          {row.sentence}
+          {row.summary}
         {:else if col.id === 'outcome'}
-          <Chip tone={TONE[row.outcome]}>{row.outcome_label}</Chip>
+          <Chip tone={TONE[row.outcome] ?? 'neutral'}>{row.outcome_label}</Chip>
         {:else if col.id === 'device'}
-          {row.device_label}
+          {row.device}
         {:else}
-          {row.ip ?? '—'}
+          {row.address ?? '—'}
         {/if}
       {/snippet}
     </DataTable>

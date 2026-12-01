@@ -1,4 +1,4 @@
-<script lang="ts" generics="T, P extends import('./pagedList.svelte').PageShape<T>">
+<script lang="ts" generics="T, P extends import('./pagedList.svelte').PageShape">
   /**
    * The four states of an account list in one place: loading (a skeleton of the list), failed
    * (the served sentence and a retry), empty (why, and the one next step) and the rows, with

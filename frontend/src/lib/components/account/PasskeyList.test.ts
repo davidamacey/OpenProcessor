@@ -5,6 +5,7 @@ import { toastStore } from '$stores/toast.svelte';
 import { never, passkey, q, refusal, typeInto } from './testSupport';
 
 const api = vi.hoisted(() => ({
+  getAuthStatus: vi.fn(),
   listPasskeys: vi.fn(),
   passkeyRegisterOptions: vi.fn(),
   registerPasskey: vi.fn(),
@@ -23,10 +24,20 @@ vi.mock('@simplewebauthn/browser', () => webauthn);
 
 import PasskeyList from './PasskeyList.svelte';
 
-const page = (items: unknown[]) => ({
-  items,
-  next_cursor: null,
-  failure_message: 'The passkey was not added. Try again.',
+const page = (passkeys: unknown[]) => ({ passkeys, next_cursor: null });
+const status = (over: Record<string, unknown> = {}) => ({
+  methods: [
+    {
+      method: 'passkey',
+      label: 'Passkey',
+      offered: true,
+      reason_code: null,
+      reason: null,
+      button_text: null,
+      failure_message: 'The passkey was not added. Try again.',
+      ...over,
+    },
+  ],
 });
 const dangerConfirm = () =>
   document.querySelector<HTMLButtonElement>('[role="dialog"] button.btn-danger')!;
@@ -37,6 +48,7 @@ describe('PasskeyList', () => {
     webauthn.startRegistration.mockReset();
     webauthn.browserSupportsWebAuthn.mockReturnValue(true);
     toastStore.toasts = [];
+    api.getAuthStatus.mockResolvedValue(status());
   });
 
   it('loads, shows empty and failed states', async () => {
@@ -54,12 +66,12 @@ describe('PasskeyList', () => {
     await vi.waitFor(() => expect(q(failed, 'error-state')).not.toBeNull());
   });
 
-  it('lists each passkey with the address it works on', async () => {
+  it('lists each passkey with the served words for how it is kept', async () => {
     api.listPasskeys.mockResolvedValue(page([passkey()]));
     const el = mountUi(PasskeyList);
     await vi.waitFor(() => expect(q(el, 'passkey-p1')).not.toBeNull());
     expect(q(el, 'passkey-p1')!.textContent).toContain('Laptop');
-    expect(q(el, 'passkey-p1')!.textContent).toContain('photos.example.test');
+    expect(q(el, 'passkey-p1')!.textContent).toContain('Synced across your devices');
   });
 
   it('adds a passkey: served options to the browser, credential back, list reloaded', async () => {
@@ -163,9 +175,29 @@ describe('PasskeyList', () => {
     api.listPasskeys.mockResolvedValue(page([]));
     const el = mountUi(PasskeyList);
     await vi.waitFor(() => expect(q(el, 'empty-state')).not.toBeNull());
-    expect(q(el, 'passkey-add')!.hasAttribute('aria-disabled')).toBe(true);
-    expect(q(el, 'passkey-add')!.getAttribute('title')).toBe(
-      'The passkey was not added. Try again.',
+    await vi.waitFor(() =>
+      expect(q(el, 'passkey-add')!.getAttribute('title')).toBe(
+        'The passkey was not added. Try again.',
+      ),
     );
+    expect(q(el, 'passkey-add')!.hasAttribute('aria-disabled')).toBe(true);
+  });
+
+  it('a server that cannot do passkeys disables Add with its served reason', async () => {
+    api.getAuthStatus.mockResolvedValue(
+      status({
+        offered: false,
+        reason_code: 'https_required',
+        reason: 'Passkeys need this server to be opened over HTTPS.',
+      }),
+    );
+    api.listPasskeys.mockResolvedValue(page([]));
+    const el = mountUi(PasskeyList);
+    await vi.waitFor(() =>
+      expect(q(el, 'passkey-add')!.getAttribute('title')).toBe(
+        'Passkeys need this server to be opened over HTTPS.',
+      ),
+    );
+    expect(q(el, 'passkey-add')!.hasAttribute('aria-disabled')).toBe(true);
   });
 });

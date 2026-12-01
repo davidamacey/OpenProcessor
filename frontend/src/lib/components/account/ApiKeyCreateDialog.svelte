@@ -57,18 +57,18 @@
     <fieldset>
       <legend class="mb-1 text-control text-fg-1">Permissions</legend>
       <div class="space-y-2">
-        {#each options.scope_options as scope (scope.id)}
+        {#each options.scope_options as scope (scope.scope)}
           <label class="flex items-start gap-2 text-body text-fg-1">
             <input
               type="checkbox"
               class="mt-1"
-              value={scope.id}
+              value={scope.scope}
               bind:group={scopes}
-              data-testid="api-key-scope-{scope.id}"
+              data-testid="api-key-scope-{scope.scope}"
             />
             <span>
               {scope.label}
-              <span class="block text-meta text-fg-2">{scope.description}</span>
+              <span class="block text-meta text-fg-2">{scope.help}</span>
             </span>
           </label>
         {/each}
@@ -87,8 +87,8 @@
           data-testid="api-key-library"
         >
           <option value="">All my libraries</option>
-          {#each options.library_options as lib (lib.id)}
-            <option value={lib.id}>{lib.name}</option>
+          {#each options.library_options as lib (lib.value)}
+            <option value={lib.value}>{lib.label}</option>
           {/each}
         </select>
         <p id="key-library-help-{id}" class="mt-1 text-meta text-fg-2">

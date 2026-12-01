@@ -218,6 +218,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The sign-in, setup and account screens read the server's account models from the generated contract instead of a hand-written copy. The password change asks for the current password. The passkey list shows how each passkey is kept (served) and takes its "cannot add here" reason and the words for a prompt the browser could not finish from the passkey offer of `GET /auth/status`; the step-up dialog's ways to confirm come with the session; the API-key list names each permission by the page's served options and offers the libraries the server says the person owns.
 - prettier-plugin-svelte 4.2.0: element content goes on its own lines (Svelte 5 drops the whitespace at an element's start and end, so nothing renders differently) and an empty `{:catch}` is kept; every `.svelte` file is reformatted once. A detections chip renders its label and count as one text so the words do not depend on formatting.
 - Dates follow the person's locale: the US-only month/day/year and the ISO UTC instants are gone (memory periods read "Nov 24 – 30, 2026", instants "Sep 24, 2026, 9:13 PM"). The stubbed suite fixes locale `en-US` and zone UTC.
 - Every page has one content column width (7xl); `PageShell` has no `wide` option.

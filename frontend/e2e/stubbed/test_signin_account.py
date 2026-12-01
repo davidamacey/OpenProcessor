@@ -10,7 +10,15 @@ from __future__ import annotations
 import json
 
 import pytest
-from fixtures.wire import auth_method_offer, auth_methods, auth_status, session_info, session_view
+from fixtures.wire import (
+    auth_method_offer,
+    auth_methods,
+    auth_status,
+    library_model,
+    session_info,
+    session_view,
+    user_self,
+)
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled, wait_for_paint
 from playwright.sync_api import expect
@@ -263,7 +271,7 @@ def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport, shot)
     assert page.locator('meta[name="referrer"]').get_attribute('content') == 'no-referrer'
     password = page.get_by_label('Password')
     assert password.get_attribute('autocomplete') == 'new-password'
-    expect(page.get_by_text('At least 15 characters.')).to_be_visible()
+    expect(page.get_by_text(_setup_info()['password_hint'])).to_be_visible()
     # Paste must work: a password manager and a pasted pass phrase both arrive this way.
     page.evaluate(
         """() => {
@@ -337,8 +345,8 @@ class Sessions:
 
     def __init__(self, stub) -> None:
         self.rows = [
-            session_view(id='cur', device_label='Chrome on Linux', current=True),
-            session_view(id='phone', device_label='Safari on iPhone', current=False),
+            session_view(session_id='cur', device='Chrome on Linux', current=True),
+            session_view(session_id='phone', device='Safari on iPhone', current=False),
         ]
         self.revoked: list[str] = []
         self.need_step_up = True
@@ -347,7 +355,7 @@ class Sessions:
         stub.on('POST', r'/auth/reauth$', (204, '', 'text/plain'))
 
     def _list(self, request, match):
-        return {'items': self.rows, 'next_cursor': None}
+        return {'sessions': self.rows, 'next_cursor': None}
 
     def _revoke(self, request, match):
         if self.need_step_up:
@@ -358,7 +366,7 @@ class Sessions:
             )
         sid = match.group(1)
         self.revoked.append(sid)
-        self.rows = [r for r in self.rows if r['id'] != sid]
+        self.rows = [r for r in self.rows if r['session_id'] != sid]
         return (204, '', 'text/plain')
 
 
@@ -389,50 +397,34 @@ def test_revoke_another_session_after_a_fresh_proof(stub, page, app_url, viewpor
 
 
 def _account(**over):
-    return {
-        'display_name': 'Sam Owner',
-        'email': 'sam@example.test',
-        'email_editable': True,
-        'role_label': 'Owner',
-        'is_owner': True,
-        'has_password': True,
-        'password_hint': 'At least 15 characters.',
-        'pin_set': False,
-        'created_at': '2026-10-01T08:00:00Z',
-        'last_sign_in_at': '2026-12-01T08:00:00Z',
-        **over,
-    }
+    user = over.pop('user', {})
+    return library_model('AccountView', **{'user': user_self(**user), **over})
 
 
 def _setup_info(**over):
-    return {
-        'display_name': 'Alex Guest',
-        'email': 'alex@example.test',
-        'email_editable': False,
-        'password_hint': 'At least 15 characters.',
-        'methods': [
-            auth_method_offer('password', 'Set password'),
-            auth_method_offer('passkey', 'Use a passkey instead'),
-        ],
-        **over,
-    }
+    return library_model(
+        'SetupInfo',
+        **{
+            'display_name': 'Alex Guest',
+            'email': 'alex@example.test',
+            'email_editable': False,
+            'methods': [
+                auth_method_offer('password', 'Set password'),
+                auth_method_offer('passkey', 'Use a passkey instead'),
+            ],
+            **over,
+        },
+    )
 
 
 SECRET = 'op_abcd1234_' + 'x' * 40
 
 
 def _key(**over):
-    return {
-        'id': 'k1',
-        'name': 'Backup script',
-        'prefix': 'abcd1234',
-        'scope_labels': ['Read photos'],
-        'library_name': None,
-        'created_at': '2026-11-25T08:00:00Z',
-        'last_used_at': None,
-        'expires_at': None,
-        **over,
-    }
+    return library_model(
+        'ApiKeyView',
+        **{'scopes': ['library.read'], 'project_id': None, 'project_name': None, **over},
+    )
 
 
 class Keys:
@@ -447,37 +439,39 @@ class Keys:
         stub.on('DELETE', r'/account/api_keys/([^/]+)$', self._revoke)
 
     def _list(self, request, match):
-        return {
-            'items': self.rows,
-            'next_cursor': None,
-            'scope_options': [
+        return library_model(
+            'ApiKeyPage',
+            keys=self.rows,
+            next_cursor=None,
+            scope_options=[
                 {
-                    'id': 'library.read',
+                    'scope': 'library.read',
                     'label': 'Read photos',
-                    'description': 'See and download your photos.',
+                    'help': 'See and download your photos.',
                 },
                 {
-                    'id': 'upload',
+                    'scope': 'upload',
                     'label': 'Upload photos',
-                    'description': 'Add photos to your library.',
+                    'help': 'Add photos to your library.',
                 },
             ],
-            'library_options': [{'id': 'lib-1', 'name': 'Family photos'}],
-        }
+            library_options=[{'value': 'lib-1', 'label': 'Family photos'}],
+        )
 
     def _create(self, request, match):
         self.created_body = json.loads(request.post_data)
-        key = _key(id='k2', name=self.created_body['name'], scope_labels=['Upload photos'])
+        key = _key(key_id='k2', name=self.created_body['name'], scopes=['upload'])
         self.rows = [*self.rows, key]
-        return {
-            'key': key,
-            'secret': SECRET,
-            'warning': 'Copy this key now. It will not be shown again.',
-        }
+        return library_model(
+            'ApiKeyCreated',
+            key=key,
+            secret=SECRET,
+            warning='Copy this key now. It is shown once.',
+        )
 
     def _revoke(self, request, match):
         self.revoked.append(match.group(1))
-        self.rows = [r for r in self.rows if r['id'] != match.group(1)]
+        self.rows = [r for r in self.rows if r['key_id'] != match.group(1)]
         return (204, '', 'text/plain')
 
 
@@ -506,7 +500,7 @@ def test_create_a_key_see_its_secret_once_then_revoke_it(stub, page, app_url, vi
     assert keys.created_body['project_id'] == 'lib-1'
     shown = page.get_by_role('dialog', name='Your new API key')
     expect(shown.get_by_test_id('api-key-secret')).to_have_text(SECRET, timeout=ACTION_TIMEOUT_MS)
-    expect(shown).to_contain_text('will not be shown again')
+    expect(shown).to_contain_text('is shown once')
     shot('api_key_secret')
     shown.get_by_role('button', name='Done').click()
     expect(page.get_by_role('dialog')).to_have_count(0)
@@ -525,7 +519,11 @@ def test_set_a_locked_folder_pin(stub, page, app_url, viewport, shot):
     page.set_viewport_size(viewport)
     SignedIn(stub, signed_in=True)
     state = {'pin_set': False}
-    stub.on('GET', r'/account$', lambda r, m: _account(pin_set=state['pin_set']))
+    stub.on(
+        'GET',
+        r'/account$',
+        lambda r, m: _account(user={'has_pin': state['pin_set']}),
+    )
     sent: list = []
 
     def put_pin(request, match):
@@ -564,26 +562,23 @@ def test_the_activity_tab_pages_through_the_served_rows(stub, page, app_url, vie
     stub.on('GET', r'/account$', _account())
 
     def row(i, **over):
-        return {
-            'id': f'e{i}',
-            'at': '2026-12-01T08:00:00Z',
-            'kind_label': 'Signed in',
-            'outcome': 'ok',
-            'outcome_label': 'Done',
-            'sentence': f'You signed in with a password ({i}).',
-            'ip': '192.168.1.20',
-            'device_label': 'Firefox on Linux',
-            **over,
-        }
+        return library_model(
+            'AuditEventView',
+            **{
+                'event_id': f'e{i}',
+                'summary': f'You signed in with a password ({i}).',
+                **over,
+            },
+        )
 
     def page_of(request, match):
         if 'cursor=c2' in request.url:
-            return {'items': [row(3)], 'next_cursor': None}
+            return {'events': [row(3)], 'next_cursor': None}
         return {
-            'items': [
+            'events': [
                 row(1),
                 row(
-                    2, outcome='refused', outcome_label='Refused', sentence='A sign-in was refused.'
+                    2, outcome='refused', outcome_label='Refused', summary='A sign-in was refused.'
                 ),
             ],
             'next_cursor': 'c2',
@@ -612,22 +607,13 @@ def test_the_profile_and_sign_in_tabs(stub, page, app_url, viewport, shot):
 
     stub.on('PATCH', r'/account$', patch)
     stub.on('POST', r'/account/password$', (204, '', 'text/plain'))
+    stub.on('GET', r'/auth/status$', auth_status())
     stub.on(
         'GET',
         r'/account/passkeys(\?|$)',
         {
-            'items': [
-                {
-                    'id': 'p1',
-                    'name': 'Laptop',
-                    'rp_id': 'photos.example.test',
-                    'backed_up': True,
-                    'created_at': '2026-11-20T08:00:00Z',
-                    'last_used_at': None,
-                }
-            ],
+            'passkeys': [library_model('PasskeyView', passkey_id='p1', name='Laptop')],
             'next_cursor': None,
-            'failure_message': 'The passkey was not added. Try again.',
         },
     )
     page.goto(f'{app_url}/account')
@@ -640,9 +626,10 @@ def test_the_profile_and_sign_in_tabs(stub, page, app_url, viewport, shot):
     assert patched == [{'display_name': 'Sam O', 'email': 'sam@example.test'}]
     _open_tab(page, 'Sign-in')
     page.get_by_test_id('passkey-p1').wait_for(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('passkey-p1')).to_contain_text('photos.example.test')
+    expect(page.get_by_test_id('passkey-p1')).to_contain_text('Synced across your devices')
     _no_sideways_scroll(page)
     shot('account_sign_in')
+    page.get_by_label('Current password').fill('the old pass phrase')
     page.get_by_label('New password').fill('a brand new long pass phrase')
     page.get_by_role('button', name='Change password').click()
     expect(page.get_by_text('Password changed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
@@ -656,12 +643,7 @@ def test_lists_show_their_empty_and_failed_states(stub, page, app_url, viewport,
     stub.on(
         'GET',
         r'/account/api_keys(\?|$)',
-        {
-            'items': [],
-            'next_cursor': None,
-            'scope_options': [],
-            'library_options': [],
-        },
+        library_model('ApiKeyPage', keys=[], scope_options=[], library_options=[]),
     )
     stub.on(
         'GET',
