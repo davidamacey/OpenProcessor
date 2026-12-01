@@ -25,6 +25,7 @@ from scripts.bench import (
     _print_eval_rows_eligibility as rows_eligibility,
     _print_eval_rows_files as rows_files,
     _print_eval_rows_layout as rows_layout,
+    _print_eval_vision as vision,
     _print_rules as pr,
     library_eval_memories as mem,
     library_eval_prints as kit,
@@ -666,7 +667,14 @@ class FakePrints:
 def _args(tmp_path: Path, **over: Any) -> Any:
     from types import SimpleNamespace
 
-    base = {'project': 'prj', 'work': tmp_path, 'crops': None, 'derived_root': None}
+    base = {
+        'project': 'prj',
+        'work': tmp_path,
+        'crops': None,
+        'derived_root': None,
+        'prepare': False,
+        'score': False,
+    }
     return SimpleNamespace(**{**base, **over})
 
 
@@ -1284,3 +1292,160 @@ def test_a_contact_sheet_and_a_collage_that_follow_the_rules_pass(tmp_path: Path
 def test_a_planted_sheet_fault_is_counted_by_its_bar(tmp_path: Path, fault: str, bar: str) -> None:
     k, _api = _kit(tmp_path, **{fault: True})
     assert next(r for r in rows_files.row_sheets(k) if r['bar'] == bar)['k'] > 0
+
+
+# ------------------------------------------------------------------ the vision check and the timing
+
+
+def test_the_rubric_names_every_question_the_judge_answers() -> None:
+    assert [k for k, _ in vision.RUBRIC][:7] == list(vision.DEFECT_KEYS)
+    for key, question in vision.RUBRIC:
+        assert f'- {key}: {question}' in vision.RUBRIC_TEXT
+    assert 'tofu' in vision.RUBRIC_TEXT
+    assert vision.RATINGS == ('good', 'fair', 'poor')
+
+
+def test_ssim_is_one_for_equal_images_and_low_for_different_ones() -> None:
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    a = rng.integers(0, 256, (64, 64)).astype(np.uint8)
+    assert vision.ssim(a, a) == pytest.approx(1.0)
+    assert vision.ssim(a, 255 - a) < 0.5
+    assert (
+        vision.ssim(np.full((32, 32), 200, np.uint8), np.full((32, 32), 20, np.uint8))
+        < vision.SSIM_MIN
+    )
+
+
+def test_pages_are_rendered_at_100_dpi(tmp_path: Path) -> None:
+    pdf = build(tmp_path, Plan(pages=(('a',), ('b',), ('c',))))
+    pages = vision.render_pages(pdf, tmp_path / 'png')
+    assert [p.name for p in pages] == ['p001.png', 'p002.png', 'p003.png']
+    with Image.open(pages[0]) as picture:
+        width, height = picture.size  # 216 x 222 pt at 100 dpi, pdfium rounds a fraction up
+        assert (width, height) == (300, 309)
+    vision.overview(pages, tmp_path / 'overview.png')
+    assert (tmp_path / 'overview.png').is_file()
+
+
+def _flat_slot() -> tuple[dict[str, Any], dict[str, Any]]:
+    """The builder's one image (144 x 72 pt at 36, 100 from the bottom left) as a slot of a page with 3 pt bleed."""
+    page = {'trim_mm': [210 * PT_MM, 216 * PT_MM], 'bleed_mm': 3 * PT_MM}
+    slot = {'box_mm': [33 * PT_MM, 47 * PT_MM, 177 * PT_MM, 119 * PT_MM]}
+    return page, slot
+
+
+def test_a_slot_that_shows_its_crop_has_a_high_similarity_and_a_wrong_photo_a_low_one(
+    tmp_path: Path,
+) -> None:
+    pages = vision.render_pages(build(tmp_path), tmp_path / 'png')
+    page, slot = _flat_slot()
+    same = tmp_path / 'same.jpg'
+    same.write_bytes(Plan().image)
+    other = tmp_path / 'other.jpg'
+    out = io.BytesIO()
+    Image.new('RGB', (600, 300), (10, 200, 10)).save(out, 'JPEG')
+    other.write_bytes(out.getvalue())
+    assert vision.slot_similarity(pages[0], slot, page, same) >= vision.SSIM_MIN
+    assert vision.slot_similarity(pages[0], slot, page, other) < vision.SSIM_MIN
+
+
+def _judged(path: Path, **change: Any) -> None:
+    """Fill ``judgements.json`` the way a judge would: no defect, every page good, then apply ``change`` to page 1."""
+    data = json.loads(path.read_text())
+    for entry in data['pages'].values():
+        entry['answers'] = {key: False for key, _ in vision.RUBRIC}
+        entry['rating'] = 'good'
+    first = next(iter(data['pages'].values()))
+    first.update(change)
+    path.write_text(json.dumps(data))
+
+
+@needs_font
+def test_prepare_renders_every_page_and_writes_the_template_the_judge_fills(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    assert vision.vision_prepare(k) == 0
+    root = tmp_path / 'vision' / 'prj'
+    template = json.loads((root / 'judgements.json').read_text())
+    assert len(template['pages']) == 3  # title page and two chapters
+    assert all(
+        e['rating'] is None and set(e['answers'].values()) == {None}
+        for e in template['pages'].values()
+    )
+    assert 'tofu' in template['rubric']
+    mechanical = json.loads((root / 'mechanical.json').read_text())
+    assert mechanical['measured'] is False
+    assert mechanical['pages_per_minute'] > 0
+    assert (root / 'doc0' / 'overview.png').is_file()
+
+
+@needs_font
+def test_score_refuses_a_file_with_a_page_the_judge_did_not_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    vision.vision_prepare(k)
+    with pytest.raises(SystemExit) as stop:
+        vision.vision_score(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'not judged' in capsys.readouterr().err
+
+
+@needs_font
+def test_score_counts_defect_pages_good_pages_and_the_mechanical_result(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    vision.vision_prepare(k)
+    path = tmp_path / 'vision' / 'prj' / 'judgements.json'
+    _judged(path)
+    rows = _by(vision.vision_score(k))
+    assert (rows['vision_defect_pages']['k'], rows['vision_pages_good']['k']) == (0, 3)
+    assert rows['vision_ssim_below_95']['verdict'] == 'not_measured'
+    _judged(
+        path, rating='poor', answers={**{key: False for key, _ in vision.RUBRIC}, 'face_cut': True}
+    )
+    rows = _by(vision.vision_score(k))
+    assert (rows['vision_defect_pages']['k'], rows['vision_pages_good']['k']) == (1, 2)
+
+
+@needs_font
+def test_the_judges_unanswered_question_counts_as_not_judged(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    vision.vision_prepare(k)
+    path = tmp_path / 'vision' / 'prj' / 'judgements.json'
+    _judged(path, answers={'face_cut': False})
+    with pytest.raises(SystemExit):
+        vision.vision_score(k)
+
+
+@needs_font
+def test_only_the_documents_the_judge_reads_are_rendered(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book_sources(k)  # recorded as book_sources: not part of the vision set
+    with pytest.raises(SystemExit):
+        vision.vision_cases(k)
+
+
+@needs_font
+def test_every_exported_document_records_its_timings(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    [case] = k.cases.all()
+    assert set(case.extra) >= {'layout_s', 'export_s', 'pages', 'bytes'}
+    assert case.extra['pages'] == 3
+
+
+@needs_font
+def test_the_timing_report_lists_each_document_and_names_what_it_cannot_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, _api = _kit(tmp_path)
+    rows_book.row_book(k)
+    kit.print_timing(k)
+    out = capsys.readouterr().out
+    assert 'bytes per page' in out
+    assert 'peak memory of the program: not measured' in out

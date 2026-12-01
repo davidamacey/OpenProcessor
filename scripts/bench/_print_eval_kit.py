@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -295,6 +296,7 @@ class Kit:
         self.work: Path = args.work
         self.crops: Path | None = args.crops
         self.derived: Path | None = args.derived_root
+        self.vision: str | None = 'prepare' if args.prepare else 'score' if args.score else None
         self.cases = Cases(self.work, self.project)
         self.outputs = self.work / 'outputs' / self.project
         self.profiles: dict[str, Any] = {}
@@ -322,10 +324,19 @@ class Kit:
     def make(
         self, row: str, label: str, body: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any], Path]:
-        """Create, export and download one document; record it as a case of ``row``."""
+        """Create, export and download one document; record it, with its timings, as a case of ``row``."""
+        started = time.monotonic()
         document = create(self.api, body)
+        laid_out = time.monotonic()
         output = export(self.api, document['print_id'])
+        exported = time.monotonic()
         path = download(self.api, document['print_id'], output, self.outputs)
+        timings = {
+            'layout_s': laid_out - started,
+            'export_s': exported - laid_out,
+            'pages': len(document['pages']),
+            'bytes': path.stat().st_size,
+        }
         self.cases.add(
             Case(
                 self.project,
@@ -335,6 +346,7 @@ class Kit:
                 body['kind'],
                 output['media'],
                 str(path),
+                timings,
             )
         )
         return document, output, path

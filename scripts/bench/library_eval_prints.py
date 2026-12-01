@@ -48,6 +48,7 @@ from scripts.bench import (
     _print_eval_rows_eligibility as rows_eligibility,
     _print_eval_rows_files as rows_files,
     _print_eval_rows_layout as rows_layout,
+    _print_eval_vision as vision,
     library_eval_memories as mem,
 )
 from scripts.bench._eval_api import (
@@ -181,6 +182,7 @@ ROW_FUNCTIONS = {
     'faces': rows_layout.row_faces,
     'resolution': rows_layout.row_resolution,
     'eligibility': rows_eligibility.row_eligibility,
+    'vision': vision.row_vision,
 }
 
 
@@ -196,6 +198,27 @@ def ensure_album(api: Prints, plan: dict[str, Any], manifest: dict[str, Any]) ->
     )
     if added.get('job_id'):
         wait_job(api, added['job_id'], ALBUM_ADD_TIMEOUT)
+
+
+def print_timing(kit: Kit) -> None:
+    """The measurements of the chapter's section 6 that the kit can take; what it cannot is named, not guessed."""
+    for case in kit.cases.all():
+        e = case.extra
+        per_page = e['bytes'] / e['pages'] if e.get('pages') else 0
+        print(
+            f'timing {case.row}/{case.label}: {e["pages"]} pages, layout {e["layout_s"]:.1f} s, '
+            f'export {e["export_s"]:.1f} s, {e["bytes"]} bytes ({per_page:.0f} bytes per page)'
+        )
+    mechanical = kit.work / 'vision' / kit.project / 'mechanical.json'
+    if mechanical.is_file() and 'pages_per_minute' in json.loads(mechanical.read_text()):
+        rate = json.loads(mechanical.read_text())['pages_per_minute']
+        print(f'timing vision render: {rate:.0f} pages per minute')
+    print(
+        'timing peak memory of the program: not measured (it runs in the library worker; read docker stats there)'
+    )
+    print(
+        'timing derived bytes written and forgotten per export: not measured (the kit lists the store before and after only)'
+    )
 
 
 def library(api: Prints, args: argparse.Namespace) -> None:
@@ -230,11 +253,15 @@ def main(argv: list[str] | None = None, api: Prints | None = None) -> int:
             return 0
     started = time.monotonic()
     kit = Kit(api, args)
-    selected = tuple(ROW_FUNCTIONS) if args.row == 'all' else (args.row,)
+    selected = (
+        tuple(r for r in ROW_FUNCTIONS if r != 'vision') if args.row == 'all' else (args.row,)
+    )
     rows: list[dict[str, Any]] = []
     for name in selected:
         rows += ROW_FUNCTIONS[name](kit)
     print_rows(rows)
+    if args.timing:
+        print_timing(kit)
     print(f'elapsed {time.monotonic() - started:.0f} s')
     return exit_code(rows)
 
