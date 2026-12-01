@@ -130,3 +130,27 @@ def test_no_tracked_file_outside_the_past_records_names_the_retired_evaluator_im
     ).stdout.split()
     stale = [h for h in hits if not h.startswith(PAST_RECORDS)]
     assert not stale, f'retired image name still in: {stale}'
+
+
+def test_the_ci_scan_matrix_covers_every_built_image_and_filters_each() -> None:
+    workflow = _load_yaml(SCAN_WORKFLOW)
+    scan = workflow['jobs']['image-scan']
+    rows = {row['image']: row for row in scan['strategy']['matrix']['include']}
+    table = {key: (dockerfile, target) for key, _, dockerfile, target in image_table()}
+    assert set(rows) == set(table)
+    for key, (dockerfile, target) in table.items():
+        assert REPO_ROOT / rows[key]['file'] == dockerfile, key
+        assert (rows[key]['target'] or '') == target, key
+    filters = next(
+        step['with']['filters'] for step in scan['steps'] if 'paths-filter' in step.get('uses', '')
+    )
+    filter_keys = set(re.findall(r'^(\w+):', filters, re.MULTILINE))
+    assert filter_keys == set(table) | {'root'}
+    root = filters.split('api: *root')[0]
+    assert "'requirements-ml.txt'" in root
+
+
+def test_the_ci_scan_builds_the_named_contexts_the_rust_images_need() -> None:
+    text = SCAN_WORKFLOW.read_text()
+    assert 'contains(fromJSON(\'["server", "frame_engine"]\'), matrix.image)' in text
+    assert "'--build-context contracts_json=contracts/json'" in text

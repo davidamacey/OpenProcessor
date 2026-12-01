@@ -62,10 +62,18 @@ jobs:
             file: Dockerfile
             context: .
             target: export
-          - image: evaluator
+          - image: ml
             file: Dockerfile
             context: .
-            target: evaluator
+            target: ml
+          - image: media
+            file: Dockerfile
+            context: .
+            target: media
+          - image: server
+            file: docker/op-server/Dockerfile
+            context: .
+            target: ''
           - image: trainer
             file: docker/trainer/Dockerfile
             context: .
@@ -107,10 +115,14 @@ jobs:
               - 'Dockerfile'
               - 'requirements.txt'
               - 'requirements-export.txt'
+              - 'requirements-ml.txt'
               - 'scripts/curation/bakeoff/requirements.txt'
             api: *root
             export: *root
-            evaluator: *root
+            ml: *root
+            media: *root
+            server:
+              - 'docker/op-server/Dockerfile'
             trainer:
               - 'docker/trainer/Dockerfile'
               - 'docker/trainer/requirements.txt'
@@ -161,6 +173,7 @@ jobs:
         run: >
           docker build ${TARGET:+--target "$TARGET"}
           ${{ matrix.image == 'cropwright' && '--build-context contracts=contracts' || '' }}
+          ${{ contains(fromJSON('["server", "frame_engine"]'), matrix.image) && '--build-context contracts_json=contracts/json' || '' }}
           -t openprocessor-scan:${{ matrix.image }}
           -f ${{ matrix.file }} ${{ matrix.context }}
 
