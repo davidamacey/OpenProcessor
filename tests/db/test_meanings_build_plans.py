@@ -337,6 +337,21 @@ def test_closing_a_page_of_judging_rows_probes_by_photo_key_whatever_the_backlog
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
+def test_the_short_slot_read_of_newest_waiting_photos_is_bounded_by_its_window(planner) -> None:
+    """The incremental tick asks every ten minutes: the newest photos by the project key index, each
+    probed in the vector table and the ledger by primary key, whatever the library holds."""
+    from src.db.repos import analysers
+    from src.services.library.meanings import build
+
+    conn, params, table = planner
+    given = {**params, 'kind': 'meanings', 'analyser': 1, 'n': build.NEWEST_WINDOW}
+    plan = explain(conn, _psycopg(analysers.newest_waiting_sql(table)), given)
+    assert 'ix_photos_project_photo' in plan, plan
+    assert 'pk_analysis_ledger' in plan or 'analysis_ledger_pkey' in plan, plan
+    for large in ('photos', 'analysis_ledger', table.split('.', 1)[-1]):
+        assert f'Seq Scan on {large}' not in plan, plan
+
+
 def test_the_class_guard_reads_the_largest_box_share_of_each_class(planner) -> None:
     """A class's share is its largest box over the frame: a dog with a big and a small box answers the big one."""
     conn, params, _table = planner
