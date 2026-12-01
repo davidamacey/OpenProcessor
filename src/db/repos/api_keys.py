@@ -14,11 +14,12 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, update
 
 from src.db.models.accounts import ApiKey, ProjectMember
 from src.db.models.projects import Project
 from src.db.queries.keyset import SortKey, keyset_clause, order_by, sort_spec
+from src.db.repos.accounts import PRUNE_BATCH
 from src.domain.api_key_records import KeyRow, OwnedLibrary
 
 
@@ -273,3 +274,16 @@ def project_owner(session: Session, project_id: uuid.UUID) -> int | None:
         )
     )
     return result.scalar_one_or_none()
+
+
+async def delete_dead_job_keys(session: AsyncSession, before: dt.datetime) -> int:
+    """Delete up to ``PRUNE_BATCH`` job keys that expired before ``before`` (``ix_api_keys_job_expiry``).
+    A job key always has an expiry within ``JOB_KEY_MAX_TTL`` of its making, so one that expired long ago
+    is dead whether it was revoked or ran out; the audit rows of a job's act are the record."""
+    doomed = (
+        select(ApiKey.key_key)
+        .where(ApiKey.kind == 'job', ApiKey.expires_at < before)
+        .limit(PRUNE_BATCH)
+    )
+    result: Any = await session.execute(delete(ApiKey).where(ApiKey.key_key.in_(doomed)))
+    return int(result.rowcount)

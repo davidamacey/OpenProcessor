@@ -49,6 +49,8 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_api_keys_service_live ON api_keys (service_name) '
         "WHERE kind = 'service' AND revoked_at IS NULL"
     ),
+    # A14b: dead job keys to prune
+    "CREATE INDEX ix_api_keys_job_expiry ON api_keys (expires_at) WHERE kind = 'job'",
     # A8: a person's passkeys (a passkey by credential id is the unique key)
     'CREATE INDEX ix_passkeys_user ON passkeys (user_key, created_at)',
     # A10: the admin list of people, keyset by (created_at desc, user_key desc)

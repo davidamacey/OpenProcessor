@@ -183,3 +183,32 @@ async def test_minting_a_service_key_revokes_that_services_earlier_live_keys_onl
     assert await service_keys.is_current('vlm-worker', other.raw)
     async with credential_tx('test') as session:
         assert await repo.revoke_live_service_keys(session, 'no-such-service', NOW) == []
+
+
+@pytest.mark.asyncio
+async def test_the_prune_deletes_job_keys_that_expired_long_ago_and_nothing_else(
+    pg, people
+) -> None:
+    from fixtures.job_rows import make_project
+
+    alice, _ = people
+    project = make_project(pg)
+    old = NOW - dt.timedelta(days=40)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        member(conn, project, alice)
+        for expires, revoked in ((old, old), (old, None), (NOW + dt.timedelta(hours=1), None)):
+            fresh = new_secret()
+            conn.execute(
+                'INSERT INTO api_keys (kind, user_key, job_id, project_id, name, prefix, secret_sha256, '
+                "scopes, expires_at, revoked_at) VALUES ('job', %s, %s, %s, 'job', %s, %s, "
+                "ARRAY['curation.write'], %s, %s)",
+                (alice, uuid.uuid4(), project, fresh.prefix, fresh.digest, expires, revoked),
+            )
+        person_key = await _make(alice)
+    async with credential_tx('test') as session:
+        assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 2
+        assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 0
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        kinds = sorted(r[0] for r in conn.execute('SELECT kind FROM api_keys').fetchall())
+    assert kinds == ['job', 'person']
+    assert person_key.key.id is not None

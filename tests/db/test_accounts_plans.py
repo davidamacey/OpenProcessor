@@ -491,6 +491,18 @@ def test_a_new_service_key_finds_the_live_keys_of_its_service_by_the_partial_ind
     assert 'Seq Scan' not in found, found
 
 
+def test_a_dead_job_key_is_found_by_the_expiry_partial_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "DELETE FROM api_keys WHERE key_key IN (SELECT key_key FROM api_keys WHERE kind = 'job' "
+        "AND expires_at < now() - interval '30 days' LIMIT 1000)",
+        {},
+    )
+    assert 'ix_api_keys_job_expiry' in found, found
+    assert 'Seq Scan' not in found, found
+
+
 PASSKEYS = 100_000
 
 
