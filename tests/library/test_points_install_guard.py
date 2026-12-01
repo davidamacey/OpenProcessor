@@ -15,7 +15,8 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_points as repo
 from src.domain import points_of_interest as poi
 from src.schemas.curation.library_points import PointsInstallRequest
-from src.services.library import points_fetch, points_job
+from src.services import points_fetch
+from src.services.library import points_job
 
 
 WORLD = poi.version_of(points_fetch.RELEASE, None)

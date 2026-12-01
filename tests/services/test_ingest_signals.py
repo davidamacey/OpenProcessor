@@ -319,7 +319,11 @@ async def test_a_plan_without_the_branch_stores_no_signals_row(
 async def test_a_failed_signals_branch_stores_the_rest(
     record_rows: Any, writes: LibraryWrites, bound_library
 ) -> None:
-    await commit_group(_service(), [_photo('failsig', _library_answer(failed='signals'))])
-    assert writes.signals == []
+    photo = _photo('failsig', _library_answer(failed='signals'))
+    await commit_group(_service(), [photo])
+    # a NULL row, so the partial index of the photos still without colours counts the photo
+    assert [(r['sharpness'], r['exposure'], r['colours']) for r in writes.signals] == [
+        (None, None, None)
+    ]
     assert len(writes.faces) == 2
     assert sorted(writes.text) != []
