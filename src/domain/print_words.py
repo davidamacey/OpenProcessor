@@ -145,3 +145,18 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'cancelled': 'The export was cancelled.',
     'unavailable': 'The print program is not installed on this server.',
 }
+
+
+# The export (``INTERFACE.md`` sections 9 and 11): why a job ended, what an output says about itself.
+
+EXPORT_FAILURE_WORDS: Final[dict[str, str]] = {
+    'print_changed': 'The print was changed while its file was being made. Export it again.',
+    'print_stale_slots': 'A photo of this print can no longer be printed. Swap it, then export again.',
+    'print_layout_unreadable': 'The layout of this print could not be read. Lay it out again.',
+    'photo_unreadable': 'A photo of this print could not be read. Try the export again.',
+    'engine_busy': 'The photo engine was too busy to cut the pictures. Try again in a moment.',
+    'out_of_space': 'There is no space left to write the file. Free some space on the server and try again.',
+    'store_unavailable': 'The file store could not be reached. Try again in a moment.',
+    'export_failed': 'The export did not finish. Try it again.',
+    'cancelled': ENGINE_ERROR_WORDS['cancelled'],
+}

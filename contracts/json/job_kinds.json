@@ -1013,6 +1013,24 @@
       "task_name": "op.library_points.run"
     },
     {
+      "auto_resume": false,
+      "exclusive_group": "library_print_export",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 7200,
+      "name": "library_print_export",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.library_print_export.export"
+    },
+    {
       "auto_resume": true,
       "exclusive_group": "library_print_sweep",
       "exclusive_scope": "",

@@ -22,7 +22,15 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.print_geometry import PPI_OK, inches, ladder_side, round_box, round_mm
+from src.domain.print_geometry import (
+    PPI_OK,
+    inches,
+    ladder_side,
+    level_of,
+    ppi_of,
+    round_box,
+    round_mm,
+)
 
 
 if TYPE_CHECKING:
@@ -110,11 +118,6 @@ def slot_needs(layout: Mapping[str, Any]) -> list[SlotNeed]:
     return needs
 
 
-def photo_keys(layout: Mapping[str, Any]) -> list[int]:
-    """The distinct photos of the layout in order of first use."""
-    return list(dict.fromkeys(need.photo_key for need in slot_needs(layout)))
-
-
 def _crop_pixels(need: SlotNeed, size: tuple[int, int]) -> tuple[float, float]:
     """The pixels of the crop's own region of a photo of ``size`` (the engine never enlarges)."""
     width, height = size
@@ -137,14 +140,27 @@ def _picture_box(need: SlotNeed, size: tuple[int, int]) -> Box:
     return inscribed(crop_w / crop_h, need.box_mm)
 
 
+def _shown_mm(need: SlotNeed, size: tuple[int, int]) -> float:
+    """The long side of the picture on paper."""
+    shown = _picture_box(need, size)
+    return max(shown[2] - shown[0], shown[3] - shown[1])
+
+
 def ladder_px(need: SlotNeed, size: tuple[int, int]) -> int:
     """The long side the engine is asked for: the lowest ladder rung that holds 300 ppi in the slot, or all
     of the crop's own pixels when it holds fewer (the same rule as the layout's resolution)."""
     crop_w, crop_h = _crop_pixels(need, size)
-    shown = _picture_box(need, size)
-    shown_mm = max(shown[2] - shown[0], shown[3] - shown[1])
-    needed = math.ceil(inches(shown_mm) * PPI_OK - _EDGE)
+    needed = math.ceil(inches(_shown_mm(need, size)) * PPI_OK - _EDGE)
     return ladder_side(needed, round(max(crop_w, crop_h)))
+
+
+def resolution(need: SlotNeed, size: tuple[int, int]) -> tuple[float, str]:
+    """The ppi the slot prints at and its level: the crop's own pixels, capped by what is asked of the engine
+    (it never enlarges), over the picture's long side on paper."""
+    crop_w, crop_h = _crop_pixels(need, size)
+    pixels = min(max(crop_w, crop_h), ladder_px(need, size))
+    ppi = ppi_of(pixels, inches(_shown_mm(need, size)))
+    return round(ppi, 1), level_of(ppi)
 
 
 def _shift(box: Box, bleed: float) -> list[float]:

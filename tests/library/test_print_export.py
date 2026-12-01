@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
+import uuid
+import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.clients import print_engine
+from src.db.repos import print_documents
+from src.db.repos.photos import PhotoRow
+from src.domain.job_failure import JobFailedError
 from src.services.curation.derived_files import CropCut, DerivedBusyError, DerivedPhoto
-from src.services.library.prints import render_document
+from src.services.library.prints import export_job, render_document, stale
 from src.services.library.render import crops
 
 
@@ -213,7 +222,6 @@ def test_the_slots_are_listed_in_page_order_with_safe_file_names() -> None:
         (2, 1, 'b', 'p002_s1.jpg'),
         (2, 2, 'c', 'p002_s2.jpg'),
     ]
-    assert render_document.photo_keys(layout) == [1, 2]
 
 
 def _need(box: list[float], crop: list[float], fit: str = 'fill') -> render_document.SlotNeed:
@@ -238,3 +246,423 @@ def test_the_ladder_of_a_whole_slot_follows_the_photo_inside_the_box() -> None:
     # 2:1 photo in a 100 x 80 mm box: shown 100 mm = 3.94 in = 1,181 px: the 1,200 rung
     need = _need([20.0, 20.0, 120.0, 100.0], [0.0, 0.0, 1.0, 1.0], fit='whole')
     assert render_document.ladder_px(need, (4000, 2000)) == 1200
+
+
+def test_the_resolution_is_the_crops_own_pixels_over_the_pictures_size_on_paper() -> None:
+    # 216 mm = 8.5 in: a 2,551 px crop is 300 ppi, a 1,276 px one 150
+    need = _need([-3.0, -3.0, 213.0, 147.0], [0.0, 0.0, 1.0, 1.0])
+    assert render_document.resolution(need, (6000, 4000)) == (352.8, 'ok')  # asked at 3,000 px
+    assert render_document.resolution(need, (1276, 850)) == (150.0, 'soft')
+    assert render_document.resolution(need, (800, 600))[1] == 'low'
+
+
+# === the job: crops, the program, the stored file ===
+
+PROJECT = uuid.uuid4()
+PRINT_ID = '01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10'
+OUTPUT_ID = '01934f30-2a44-7c10-9b6e-5d1e8f3a7c21'
+OUTPUT_KEY = 5
+PROJECT_KEY = 12
+PHOTO_SIZE = (4000, 3000)
+FULL = [0.0, 0.0, 1.0, 1.0]
+PAGE_BOX = [-3.0, -3.0, 213.0, 147.0]
+SLIDESHOW_SIDE = 2151
+
+
+class FakeStore:
+    """A folder store: the part file is renamed to its final key, a prefix delete removes a file."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.deleted: list[str] = []
+
+    def local_path_for(self, key: str, *, write: bool = False) -> Path:
+        return self.root / key
+
+    def reserve_path(self, key: str) -> Path:
+        path = self.root / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def commit(self, part_key: str, final_key: str) -> None:
+        (self.root / part_key).rename(self.root / final_key)
+
+    def delete_prefix(self, key: str) -> int:
+        self.deleted.append(key)
+        path = self.root / key
+        if path.is_file():
+            path.unlink()
+            return 1
+        return 0
+
+
+class World:
+    """The faked database, engine, program and store, and what the job did to them."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.store = FakeStore(tmp / 'store')
+        self.crops = tmp / 'crops'
+        self.crops.mkdir()
+        self.layout: dict[str, Any] = {}
+        self.media = 'pdf'
+        self.kind = 'book'
+        self.profile_id = 'shop_bleed'
+        self.revision = 3
+        self.output_revision = 3
+        self.state = 'draft'
+        self.n_photos = 0
+        self.stale = False
+        self.cancel_at_slice: int | None = None
+        self.slices = 0
+        self.engine_calls: list[tuple[str, list[CropCut]]] = []
+        self.forgotten: list[dict[str, list[str]]] = []
+        self.done: dict[str, Any] | None = None
+        self.failed: str | None = None
+        self.running = True
+        self.progress: list[tuple[int, int | None, str | None]] = []
+        self.program_runs: list[dict[str, Any]] = []
+        self.tagged: list[str] = []
+        self.program_error: print_engine.PrintEngineError | None = None
+        self.queued_sweeps = 0
+        self.job_id = uuid.uuid4()
+
+    def crop_path(self, image_id: str, name: str) -> Path:
+        return self.crops / f'{image_id}_{name}'
+
+
+def _layout(
+    photos: int, *, slots_per_page: int = 1, trim: tuple[float, float] = (210.0, 216.0)
+) -> dict[str, Any]:
+    pages = []
+    for n in range(photos):
+        slots = [
+            _slot(f's{k}', n + 1, PAGE_BOX, [0.0, 0.0, 1.0 - 0.1 * k, 1.0])
+            for k in range(slots_per_page)
+        ]
+        pages.append(_page(slots, page_id=f'p{n + 1}', trim_mm=list(trim)))
+    return {'pages': pages}
+
+
+def _photo_row(key: int) -> PhotoRow:
+    return PhotoRow(
+        key, f'{key:032x}', b'\x00' * 16, None, f'source/IMG_{key:04d}.jpg', 1000,
+        PHOTO_SIZE[0], PHOTO_SIZE[1], 0, 'present', 'gpu', 'folder',
+    )  # fmt: skip
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) -> World:
+    state = World(tmp_path)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(scratch))
+
+    def output() -> print_documents.OutputRow:
+        return print_documents.OutputRow(
+            OUTPUT_KEY, OUTPUT_ID, state.media, 'queued', state.output_revision, None, None, None,
+            None, state.job_id, dt.datetime.now(dt.UTC), None,
+        )  # fmt: skip
+
+    async def load_document(_s: Any, _p: Any, _id: Any) -> print_documents.DocumentRow:
+        now = dt.datetime.now(dt.UTC)
+        return print_documents.DocumentRow(
+            9, PRINT_ID, state.kind, 'Summer in Lisbon', 'album', None, {}, state.profile_id, 'a4', {},
+            state.layout, state.revision, state.state, state.n_photos, now, now,
+        )  # fmt: skip
+
+    async def newest_output(_s: Any, _p: Any, _k: int) -> print_documents.OutputRow:
+        return output()
+
+    async def mark_running(_s: Any, _k: int) -> bool:
+        return state.running
+
+    async def mark_done(_s: Any, _k: int, **fields: Any) -> bool:
+        state.done = fields
+        return True
+
+    async def mark_failed(_s: Any, _k: int, *, report: str) -> None:
+        state.failed = json.loads(report)['failed']
+
+    async def stale_keys(_s: Any, _p: Any, _e: Any, held: Any) -> set[int]:
+        return {h.print_key for h in held} if state.stale else set()
+
+    async def photos(_s: Any, _p: Any, keys: Any) -> list[PhotoRow]:
+        return [_photo_row(k) for k in sorted(set(keys))]
+
+    async def names(_s: Any, _p: Any, keys: Any) -> dict[int, tuple[str | None, str]]:
+        return {k: (f'IMG_{k:04d}.jpg', f'source/IMG_{k:04d}.jpg') for k in keys}
+
+    async def rules(_s: Any, _p: Any) -> Any:
+        return object()
+
+    @asynccontextmanager
+    async def plain_session() -> Any:
+        yield None
+
+    async def engine(photo: DerivedPhoto, cuts: Any) -> list[str]:
+        state.engine_calls.append((photo.image_id, list(cuts)))
+        for cut in cuts:
+            path = state.crop_path(photo.image_id, cut.name)
+            if not path.exists():
+                path.write_bytes(f'JPEG {photo.image_id} {cut.box} {cut.max_side}'.encode())
+        return [f'{photo.image_id}_{c.name}' for c in cuts]
+
+    async def missing(photo: DerivedPhoto, cuts: Any) -> list[CropCut]:
+        return [c for c in cuts if not state.crop_path(photo.image_id, c.name).exists()]
+
+    async def tick(_project: Any) -> None:
+        state.queued_sweeps += 1
+
+    class Client:
+        async def forget_derived(self, _key: int, *, names: dict[str, list[str]]) -> int:
+            state.forgotten.append({k: list(v) for k, v in names.items()})
+            for image_id, group in names.items():
+                for name in group:
+                    state.crop_path(image_id, name).unlink()
+            return 1
+
+    def render_pdf(document: Path, input_dir: Path, output: Path, **kw: Any) -> Any:
+        if state.program_error is not None:
+            raise state.program_error
+        state.program_runs.append(
+            {
+                'document': json.loads(document.read_text()),
+                'files': {p.name: p.read_bytes() for p in sorted(input_dir.iterdir())},
+                'timeout': kw['timeout_s'],
+            }
+        )
+        output.write_bytes(b'%PDF-1.6 fake')
+        pages = len(state.program_runs[-1]['document']['pages'])
+        return print_engine.PdfReport(
+            pages=pages, bytes=13, images=[], texts_shrunk=[], texts_cut=[], texts_unprintable=[]
+        )
+
+    def tag_jpegs(listing: Path, input_dir: Path, output_dir: Path, **kw: Any) -> Any:
+        files = json.loads(listing.read_text())['files']
+        state.tagged = files
+        for name in files:
+            (output_dir / name).write_bytes(b'TAGGED ' + (input_dir / name).read_bytes())
+        return print_engine.TagReport(files=[])
+
+    monkeypatch.setattr(print_documents, 'load_document', load_document)
+    monkeypatch.setattr(print_documents, 'newest_output', newest_output)
+    monkeypatch.setattr(print_documents, 'mark_output_running', mark_running)
+    monkeypatch.setattr(print_documents, 'mark_output_done', mark_done)
+    monkeypatch.setattr(print_documents, 'mark_output_failed', mark_failed)
+    monkeypatch.setattr(stale, 'stale_print_keys', stale_keys)
+    monkeypatch.setattr(export_job, 'load_photos', photos)
+    monkeypatch.setattr(export_job, 'photo_names', names)
+    monkeypatch.setattr(export_job, 'eligibility', rules)
+    monkeypatch.setattr(export_job, 'async_session_factory', lambda: plain_session)
+    monkeypatch.setattr(export_job, 'build_rooted_store', lambda _paths: state.store)
+    monkeypatch.setattr(export_job, 'storage_root_paths', lambda: None)
+    monkeypatch.setattr(export_job, 'current_project_key', lambda: PROJECT_KEY)
+    monkeypatch.setattr(export_job, 'store_is_bucket', lambda: False)
+    monkeypatch.setattr(export_job, 'get_photo_path_client', lambda: Client())
+    monkeypatch.setattr(export_job.sweep, 'queue_sweep', tick)
+    monkeypatch.setattr(print_engine, 'render_pdf', render_pdf)
+    monkeypatch.setattr(print_engine, 'tag_jpegs', tag_jpegs)
+    monkeypatch.setattr(crops, 'crop_store_keys', engine)
+    monkeypatch.setattr(crops, 'missing_crop_cuts', missing)
+    monkeypatch.setattr(crops, 'served_file', lambda key: state.crops / key)
+    monkeypatch.setattr(crops, 'RETRY_AFTER_SECONDS', 0)
+    return state
+
+
+def _ctx(state: World) -> SimpleNamespace:
+    @asynccontextmanager
+    async def session() -> Any:
+        yield None
+
+    async def progress(
+        done: int, total: int | None = None, stage: str | None = None, *_a: Any, **_k: Any
+    ) -> None:
+        state.progress.append((done, total, stage))
+
+    def cancelled() -> bool:
+        if state.cancel_at_slice is None:
+            return False
+        state.slices += 1
+        return state.slices > state.cancel_at_slice
+
+    return SimpleNamespace(
+        job_id=state.job_id, project_id=PROJECT, project_slug='home', session=session,
+        params={'print_id': PRINT_ID}, progress=progress, cancelled=cancelled,
+    )  # fmt: skip
+
+
+def _run(state: World) -> dict[str, Any]:
+    return asyncio.run(export_job.run(_ctx(state)))  # type: ignore[arg-type]
+
+
+def _keys(media: str = 'pdf') -> export_job.OutputKeys:
+    return export_job.output_keys(PROJECT_KEY, OUTPUT_ID, media)
+
+
+def _book(state: World, photos: int = 12, **more: Any) -> None:
+    state.layout = _layout(photos, **more)
+    state.n_photos = photos
+
+
+def test_a_twelve_page_book_is_one_pdf_whose_pictures_are_the_cut_crops(world: World) -> None:
+    _book(world)
+    result = _run(world)
+    final = world.store.root / _keys().final
+    assert final.read_bytes() == b'%PDF-1.6 fake'
+    assert not (world.store.root / _keys().part).exists()
+    [run] = world.program_runs
+    assert len(run['document']['pages']) == 12
+    assert world.done is not None
+    assert (world.done['store_key'], world.done['page_count']) == (_keys().final, 12)
+    assert world.done['size_bytes'] == len(b'%PDF-1.6 fake')
+    assert result == {'bytes': 13, 'pages': 12, 'media': 'pdf', 'warnings': 0}
+    # every picture of the document is a file the program was given, and each is the engine's crop
+    images = [
+        item['image']['file']
+        for page in run['document']['pages']
+        for item in page['items']
+        if 'image' in item
+    ]
+    assert images == [f'p{n:03d}_s1.jpg' for n in range(1, 13)]
+    for n, name in enumerate(images, start=1):
+        assert run['files'][name].startswith(f'JPEG {n:032x}'.encode())
+    assert run['document']['document_id'] == export_job.document_id(PRINT_ID)
+    assert run['document']['standard'] == 'pdf_x4'
+    assert world.queued_sweeps == 1
+
+
+def test_each_photo_is_cut_in_one_engine_call_for_all_its_slots_at_its_ladder_side(
+    world: World,
+) -> None:
+    _book(world, photos=3, slots_per_page=2)
+    _run(world)
+    assert [image for image, _ in world.engine_calls] == [f'{n:032x}' for n in (1, 2, 3)]
+    for _image, cuts in world.engine_calls:
+        assert len(cuts) == 2
+        assert {c.max_side for c in cuts} == {3000}  # 216 mm is 8.5 in: 2,551 px, the 3,000 rung
+
+
+def test_the_forget_names_exactly_the_crops_the_job_cut_and_never_a_slideshow_crop(
+    world: World,
+) -> None:
+    _book(world, photos=2)
+    # the library already holds a slideshow crop of photo 1 and, by chance, the ladder crop of photo 2
+    slideshow = world.crop_path(
+        f'{1:032x}', CropCut((0.0, 0.0, 1.0, 1.0), max_side=SLIDESHOW_SIDE).name
+    )
+    slideshow.write_bytes(b'slideshow')
+    cached = CropCut((0.0, 0.0, 1.0, 1.0), max_side=3000)
+    world.crop_path(f'{2:032x}', cached.name).write_bytes(b'already there')
+    _run(world)
+    [forgotten] = world.forgotten
+    assert set(forgotten) == {
+        f'{1:032x}'
+    }  # photo 2's crop was there before the job: not the job's to forget
+    assert forgotten[f'{1:032x}'] == [CropCut((0.0, 0.0, 1.0, 1.0), max_side=3000).name]
+    assert slideshow.read_bytes() == b'slideshow'
+    assert world.crop_path(f'{2:032x}', cached.name).exists()
+
+
+def test_a_slot_with_a_stale_photo_refuses_and_writes_nothing(world: World) -> None:
+    _book(world, photos=3)
+    world.stale = True
+    with pytest.raises(JobFailedError) as caught:
+        _run(world)
+    assert caught.value.code == 'print_stale_slots'
+    assert world.engine_calls == []
+    assert world.program_runs == []
+    assert world.failed == 'print_stale_slots'
+    assert not (world.store.root / _keys().final).exists()
+
+
+def test_a_document_changed_since_the_press_is_not_printed(world: World) -> None:
+    _book(world, photos=1)
+    world.revision = 4
+    with pytest.raises(JobFailedError) as caught:
+        _run(world)
+    assert caught.value.code == 'print_changed'
+    assert world.engine_calls == []
+
+
+def test_a_cancelled_job_leaves_no_file_and_no_part_file(world: World) -> None:
+    _book(world, photos=45)
+    world.cancel_at_slice = 1  # after the first twenty photos
+    result = _run(world)
+    assert result == {'cancelled': True}
+    assert world.done is None
+    assert world.failed == 'cancelled'
+    assert not (world.store.root / _keys().final).exists()
+    assert not (world.store.root / _keys().part).exists()
+    assert world.program_runs == []
+    assert len(world.engine_calls) == 20
+    assert world.forgotten
+    assert sum(len(v) for v in world.forgotten[0].values()) == 20
+
+
+def test_a_program_that_is_cancelled_while_it_runs_leaves_no_part_file(world: World) -> None:
+    _book(world, photos=2)
+    world.program_error = print_engine.PrintEngineError('cancelled')
+    assert _run(world) == {'cancelled': True}
+    assert not (world.store.root / _keys().part).exists()
+    assert world.failed == 'cancelled'
+
+
+def test_a_program_that_refuses_fails_the_job_with_its_sentence_and_leaves_nothing(
+    world: World,
+) -> None:
+    _book(world, photos=2)
+    world.program_error = print_engine.PrintEngineError('image_aspect', log_message='p001_s1.jpg')
+    with pytest.raises(JobFailedError) as caught:
+        _run(world)
+    assert caught.value.code == 'image_aspect'
+    assert 'p001' not in str(caught.value)
+    assert world.failed == 'image_aspect'
+    assert not (world.store.root / _keys().final).exists()
+
+
+def test_progress_is_written_every_twenty_photos(world: World) -> None:
+    _book(world, photos=45)
+    _run(world)
+    cutting = [(done, total) for done, total, stage in world.progress if stage == 'cutting']
+    assert cutting == [(20, 45), (40, 45), (45, 45)]
+
+
+def test_the_program_gets_the_jobs_remaining_time_not_a_fixed_one(world: World) -> None:
+    _book(world, photos=1)
+    _run(world)
+    [run] = world.program_runs
+    assert 0 < run['timeout'] <= export_job.EXPORT_SOFT_LIMIT_S - export_job.LIMIT_MARGIN_S
+
+
+def test_prints_are_tagged_and_packed_with_stored_entries_named_by_file_and_size(
+    world: World,
+) -> None:
+    world.media, world.kind = 'zip', 'prints'
+    world.layout = {
+        'pages': [
+            _page([_slot('s1', 1, [0.0, 0.0, 101.6, 152.4], FULL)], page_id='p1', trim_mm=[101.6, 152.4], bleed_mm=0.0),
+            _page([_slot('s1', 1, [0.0, 0.0, 127.0, 177.8], FULL)], page_id='p2', trim_mm=[127.0, 177.8], bleed_mm=0.0),
+            _page([_slot('s1', 2, [0.0, 0.0, 101.6, 152.4], FULL)], page_id='p3', trim_mm=[101.6, 152.4], bleed_mm=0.0),
+        ]
+    }  # fmt: skip
+    world.n_photos = 2
+    result = _run(world)
+    assert result['media'] == 'zip'
+    assert world.tagged == ['p001_s1.jpg', 'p002_s1.jpg', 'p003_s1.jpg']
+    assert world.program_runs == []  # no PDF for prints
+    with zipfile.ZipFile(world.store.root / _keys('zip').final) as pack:
+        assert pack.namelist() == [
+            'IMG_0001_4x6_in.jpg', 'IMG_0001_5x7_in.jpg', 'IMG_0002_4x6_in.jpg', 'manifest.json',
+        ]  # fmt: skip
+        assert {i.compress_type for i in pack.infolist()} == {zipfile.ZIP_STORED}
+        assert pack.read('IMG_0001_4x6_in.jpg').startswith(b'TAGGED JPEG ')
+        manifest = json.loads(pack.read('manifest.json'))
+    assert manifest['n_files'] == 3
+    assert [f['size'] for f in manifest['files']] == ['4x6_in', '5x7_in', '4x6_in']
+    assert 'GPS' not in json.dumps(manifest)
+
+
+def test_a_re_export_keeps_the_pdf_document_id_of_the_print() -> None:
+    assert export_job.document_id(PRINT_ID) == export_job.document_id(PRINT_ID)
+    assert export_job.document_id(PRINT_ID) != export_job.document_id(OUTPUT_ID)
+    assert str(uuid.UUID(export_job.document_id(PRINT_ID))) == export_job.document_id(PRINT_ID)
