@@ -1,6 +1,7 @@
 {
   "language": "en",
   "dateparser_language": "en",
+  "english_name": "English",
   "little_words": [
     "in", "at", "on", "of", "with", "from", "during", "the", "a", "an", "my", "our", "me", "i", "we",
     "some", "all", "photos", "photo", "pictures", "picture", "images", "image", "pics", "pic", "taken",
@@ -19,10 +20,11 @@
     "winter": "winter", "spring": "spring", "summer": "summer", "autumn": "autumn", "fall": "autumn"
   },
   "dates": {
-    "yesterday": "yesterday",
-    "last": "last",
-    "this": "this",
-    "ago": "ago",
+    "yesterday": ["yesterday"],
+    "last": ["last"],
+    "this": ["this"],
+    "ago": ["ago"],
+    "last_after": false,
     "units": {
       "day": "day", "days": "day", "week": "week", "weeks": "week", "weekend": "weekend",
       "month": "month", "months": "month", "year": "year", "years": "year"

@@ -235,7 +235,7 @@ def _answer(
 ) -> Understood:
     chips = [_wire_chip(c, served) for c in parsed.chips]
     unsure = not chips and not dropped
-    words = sentence.strip() if unsure else ' '.join(parsed.words)
+    words = sentence.strip() if unsure else qs.join_words(parsed.words)
     return Understood(
         sentence=sentence,
         chips=chips,
