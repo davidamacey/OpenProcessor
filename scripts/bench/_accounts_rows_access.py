@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
 import sys
 import threading
@@ -145,8 +146,9 @@ def _create_person(ctx: Ctx, admin: Client, person: Person, quota: int | None = 
     token = find_setup_token(reply.text)
     if reply.status not in (200, 201) or token is None:
         raise RuntimeError(f'creating {person.name} answered {reply.status} {reply.error}')
-    ctx._sessions[person.name] = _redeem(ctx, token, person)
-    session = ctx._sessions[person.name].send('GET', wire.SESSION)
+    ctx.remember(token)
+    ctx.set_session(person.name, _redeem(ctx, token, person))
+    session = ctx.session(person.name).send('GET', wire.SESSION)
     person.user_id = str((session.json() or {}).get('user', {}).get('id', ''))
 
 
@@ -162,7 +164,9 @@ def make_key_with_id(
     if reply.status not in (200, 201):
         raise RuntimeError(f'key creation of {name} answered {reply.status} {reply.error}')
     found = _first_id(reply.json())
-    return _first_key(reply.text), found
+    secret = _first_key(reply.text)
+    ctx.remember(secret)
+    return secret, found
 
 
 def make_key(ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **extra: Any) -> str:
@@ -180,16 +184,39 @@ def add_person(ctx: Ctx, name: str, quota: int | None = None) -> Person:
     return person
 
 
-def _setup_token(ctx: Ctx) -> str:
-    text = ctx.options.setup_link
-    if not text:
-        text = ctx.stack.cli('user', 'setup-link').stdout
+def setup_token(ctx: Ctx) -> str:
+    """The owner's setup token, from ``--setup-link`` or from the CLI's own ``user setup-link``."""
+    text = ctx.options.setup_link or ctx.stack.cli('user', 'setup-link').stdout
     token = find_setup_token(text)
     if token is None:
         raise RuntimeError(
             'no setup link: pass --setup-link or let ./openprocessor user setup-link print one'
         )
+    ctx.remember(token)
     return token
+
+
+def setup_owner(ctx: Ctx) -> Person:
+    """The owner sets a password from the setup link; the session stays in the kit's jar for person ``a``."""
+    owner = Person('a', 'a@example.test', new_password())
+    ctx.people['a'] = owner
+    ctx.set_session('a', _redeem(ctx, setup_token(ctx), owner))
+    me = ctx.session('a').send('GET', wire.SESSION).json() or {}
+    owner.user_id = str(me.get('user', {}).get('id', ''))
+    ctx.save()
+    return owner
+
+
+def run_walk(ctx: Ctx) -> bool:
+    """The label-and-train walk (``--walk-cmd``) signed in as A through ``OP_API_KEY``; did it exit 0?"""
+    walk = ctx.options.extra.get('walk_cmd')
+    if not walk:
+        raise RuntimeError('--walk-cmd (the label-and-train walk) is required')
+    env = environment_with(OP_API_KEY=ctx.people['a'].key, OP_API=ctx.options.app_url)
+    done = subprocess.run(  # nosec B603  the operator's own walk command; the key rides the environment
+        shlex.split(str(walk)), env=env, capture_output=True, text=True, timeout=14400, check=False
+    )
+    return done.returncode == 0
 
 
 def _library_tool(ctx: Ctx, key: str, *args: str) -> None:
@@ -225,13 +252,7 @@ def upload_folder(
 
 def row_bootstrap(ctx: Ctx) -> dict[str, Any]:
     """The owner sets up from the link, adds B and a disposable person, and loads the public libraries."""
-    token = _setup_token(ctx)
-    a = Person('a', 'a@example.test', new_password())
-    ctx.people['a'] = a
-    ctx._sessions['a'] = _redeem(ctx, token, a)
-    owner = ctx.session('a')
-    me = owner.send('GET', wire.SESSION).json() or {}
-    a.user_id = str(me.get('user', {}).get('id', ''))
+    a = setup_owner(ctx)
     add_person(ctx, 'b')
     ctx.people['a'].key = make_key(ctx, 'a')
     ctx.people['b'].key = make_key(ctx, 'b')

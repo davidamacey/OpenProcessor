@@ -57,7 +57,8 @@ class Ctx:
     ops: list[tuple[str, str]]
     specs: list[dict[str, Any]]
     people: dict[str, Person] = field(default_factory=dict)
-    slugs: dict[str, str] = field(default_factory=dict)  # a_lib, a_work, b_lib
+    slugs: dict[str, str] = field(default_factory=dict)  # a_lib, b_lib
+    issued: list[str] = field(default_factory=list)  # setup tokens, key secrets, PINs the kit made
     _sessions: dict[str, Client] = field(default_factory=dict)
 
     def new_client(self) -> Client:
@@ -73,13 +74,28 @@ class Ctx:
     def fresh_session(self, name: str) -> Client:
         return sign_in(self.new_client(), self.people[name])
 
+    def set_session(self, name: str, client: Client) -> None:
+        self._sessions[name] = client
+
+    def remember(self, secret: str) -> None:
+        """Keep a secret the kit issued so the audit and dump rows can prove it is nowhere it must not be."""
+        self.issued.append(secret)
+        self.save()
+
+    def secrets_issued(self) -> list[str]:
+        return [s for p in self.people.values() for s in (p.password, p.key) if s] + self.issued
+
     @property
     def state_path(self) -> Path:
         return self.work / 'state' / STATE_NAME
 
     def save(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        body = {'people': {k: asdict(p) for k, p in self.people.items()}, 'slugs': self.slugs}
+        body = {
+            'people': {k: asdict(p) for k, p in self.people.items()},
+            'slugs': self.slugs,
+            'issued': self.issued,
+        }
         self.state_path.write_text(json.dumps(body))
         self.state_path.chmod(0o600)
 
@@ -88,6 +104,7 @@ class Ctx:
             body = json.loads(self.state_path.read_text())
             self.people = {k: Person(**v) for k, v in body['people'].items()}
             self.slugs = body['slugs']
+            self.issued = body.get('issued', [])
 
 
 def new_password() -> str:

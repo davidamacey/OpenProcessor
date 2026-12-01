@@ -100,3 +100,13 @@ REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'PinSet': ('pin',),
     'PinUnlock': ('pin',),
 }
+
+# The audit kinds a person's account can show, closed (the kit counts the rows of each).
+AUDIT_KINDS: Final = (
+    'sign_in', 'sign_in_failed', 'sign_out', 'session_revoked', 'reauth', 'setup_link_issued',
+    'setup_completed', 'password_changed', 'passkey_added', 'passkey_removed', 'api_key_created',
+    'api_key_revoked', 'pin_set', 'pin_failed', 'locked_unlocked', 'locked_moved_in',
+    'locked_moved_out', 'user_created', 'user_changed', 'user_disabled', 'user_enabled',
+    'user_delete_scheduled', 'user_delete_cancelled', 'user_deleted', 'source_roots_changed',
+    'oidc_claims_applied', 'owner_setup', 'rate_limited',
+)  # fmt: skip

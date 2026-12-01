@@ -110,6 +110,16 @@ class Stack:
                 raise StackError(f'{service} not healthy within {seconds:.0f} s')
             sleep(1.0)
 
+    def psql_raw(self, sql: str) -> Result:
+        """The raw result of ``psql -c`` (a refused statement is an answer here, not an error)."""
+        return self.compose(
+            'exec', '-T', DB_SERVICE, 'psql', '-U', DB_SUPERUSER, '-d', DB_NAME, '-X', '-v', 'ON_ERROR_STOP=1', '-c', sql,
+            check=False,
+        )  # fmt: skip
+
+    def logs(self, service: str) -> str:
+        return self.compose('logs', '--no-color', service, check=False, timeout=600.0).stdout
+
     def query(self, template: str, **params: str | int) -> list[list[str]]:
         """``psql`` rows of a template whose ``{name}`` slots take quoted literals (never a raw value)."""
         return self.psql(template.format(**{k: lit(v) for k, v in params.items()}))

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import random
-import shlex
-import subprocess  # nosec B404  fixed argv lists, no shell
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
@@ -15,7 +12,13 @@ from scripts.bench import (
     _accounts_judge_data as judge,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_rows_access import _library_tool, add_person, make_key, reauth
+from scripts.bench._accounts_rows_access import (
+    _library_tool,
+    add_person,
+    make_key,
+    reauth,
+    run_walk,
+)
 
 
 if TYPE_CHECKING:
@@ -83,17 +86,9 @@ def _failure_code(ctx: Ctx, job_id: str, want: str) -> str | None:
 
 def row_jobs(ctx: Ctx) -> dict[str, Any]:
     """A runs the label-and-train walk; the job rows, claims and keys are read from the database as the owner role."""
-    walk = ctx.options.extra.get('walk_cmd')
-    if not walk:
-        raise RuntimeError(
-            '--walk-cmd (the label-and-train walk, signed in as A through OP_API_KEY) is required'
-        )
     a_key = _user_key(ctx, 'a')
-    done = subprocess.run(  # nosec B603  the operator's own walk command, key in the environment
-        shlex.split(walk), env=_with_key(ctx), capture_output=True, text=True, timeout=14400, check=False,
-    )  # fmt: skip
-    if done.returncode != 0:
-        raise RuntimeError(f'the walk exited {done.returncode}')
+    if not run_walk(ctx):
+        raise RuntimeError('the walk did not exit 0')
     jobs: dict[str, dict[str, bool]] = {}
     for kind, needle in (('bulk_ingest', 'ingest'), ('vlm', 'vlm'), ('training', 'train')):
         mine, total, member = (
@@ -129,10 +124,6 @@ def row_jobs(ctx: Ctx) -> dict[str, Any]:
     got_disabled = _failure_code(ctx, d_job, wire.USER_NOT_ACTIVE)
     del removed
     return judge.judge_jobs({'jobs': jobs, 'removed': got_removed, 'disabled': got_disabled})
-
-
-def _with_key(ctx: Ctx) -> dict[str, str]:
-    return {**os.environ, 'OP_API_KEY': ctx.people['a'].key, 'OP_API': ctx.options.app_url}
 
 
 def _keys_revoked(ctx: Ctx) -> bool:
@@ -269,6 +260,7 @@ def row_locked(ctx: Ctx) -> dict[str, Any]:
     a, slug = ctx.session('a'), ctx.slugs['a_lib']
     pin = f'{random.SystemRandom().randrange(10**6):06d}'  # a throwaway PIN of the gate stack
     reauth(a, ctx.people['a'])
+    ctx.remember(pin)
     a.send('PUT', wire.ACCOUNT_PIN, json={'pin': pin})
     a.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
     page = a.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 200}).json() or {}

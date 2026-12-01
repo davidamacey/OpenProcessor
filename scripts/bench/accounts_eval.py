@@ -134,6 +134,59 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='make the Dex users and print the export lines the overlay needs, then stop',
     )
+    parser.add_argument(
+        '--backup-cmd', default='', help='restore row: the backup tool of the backup chapter'
+    )
+    parser.add_argument(
+        '--restore-cmd', default='', help='restore row: restores the point the backup made'
+    )
+    parser.add_argument(
+        '--fresh-restore-cmd', default='', help='restore row: restores onto a fresh install'
+    )
+    parser.add_argument(
+        '--pages',
+        type=Path,
+        help='headers row: one app path per line (default /, /login, /account)',
+    )
+    parser.add_argument(
+        '--no-hsts',
+        action='store_true',
+        help='headers row: the certificate is the self-signed one, HSTS is off by design',
+    )
+    parser.add_argument(
+        '--zap-exceptions',
+        type=Path,
+        help='zap row: JSON {plugin id: reason} written in the hand-over',
+    )
+    parser.add_argument(
+        '--zap-network',
+        default='',
+        help="zap row: the stack's compose network (default <project>_verify_net)",
+    )
+    parser.add_argument(
+        '--bind-read',
+        action='append',
+        default=[],
+        metavar='NAME=FILE',
+        help='bind_cost row: a captured read statement',
+    )
+    parser.add_argument(
+        '--bulk-keep-json',
+        type=Path,
+        help='bind_cost row: {"new_rows_per_s", "old_rows_per_s"} of the 500-photo keep',
+    )
+    parser.add_argument(
+        '--client-address',
+        action='append',
+        default=[],
+        help='proxy_address row: a local source address (repeat)',
+    )
+    parser.add_argument(
+        '--log-service',
+        action='append',
+        default=[],
+        help='audit row: a service whose log is searched (repeat)',
+    )
     parser.add_argument('--bars', action='store_true', help='print every bar and stop')
     return parser
 
@@ -171,7 +224,14 @@ def make_ctx(args: argparse.Namespace, stack: Stack, specs: list[dict[str, Any]]
         py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link,
         a_libraries=parse_libraries(args.a_library), b_upload_folder=args.b_upload_folder,
         expiry_wait_s=args.expiry_wait_s,
-        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir},
+        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir,
+            'backup_cmd': args.backup_cmd, 'restore_cmd': args.restore_cmd, 'fresh_restore_cmd': args.fresh_restore_cmd,
+            'pages': args.pages.read_text().split() if args.pages else None, 'expect_hsts': not args.no_hsts,
+            'zap_exceptions': args.zap_exceptions, 'zap_network': args.zap_network,
+            'bind_reads': {n: Path(f) for n, _, f in (x.partition('=') for x in args.bind_read)} or None,
+            'bulk_keep_json': args.bulk_keep_json, 'client_addresses': args.client_address or None,
+            'log_services': tuple(args.log_service) or ('api', 'front', 'cropwright'),
+        },
     )  # fmt: skip
     ctx = Ctx(stack, args.work, options, contract.all_operations(specs), specs)
     ctx.load()

@@ -8,6 +8,7 @@ from scripts.bench import (
     _accounts_rows_access as access,
     _accounts_rows_creds as creds,
     _accounts_rows_data as data,
+    _accounts_rows_ops as ops,
     _accounts_rows_sso as sso,
 )
 
@@ -32,4 +33,12 @@ ROW_FUNCS: dict[str, Callable[[Ctx], dict[str, Any]]] = {
     'locked': data.row_locked,
     'oidc': sso.row_oidc,
     'passkeys': sso.row_passkeys,
+    'upgrade': ops.row_upgrade,
+    'audit': ops.row_audit,
+    'restore': ops.row_restore,
+    'headers': ops.row_headers,
+    'zap': ops.row_zap,
+    'bind_cost': ops.row_bind_cost,
+    'gateway': ops.row_gateway,
+    'proxy_address': ops.row_proxy_address,
 }

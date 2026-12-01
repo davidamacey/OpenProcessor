@@ -21,6 +21,7 @@ from scripts.bench import (
     _accounts_judge as judge,
     _accounts_judge_creds as jc,
     _accounts_judge_data as jd,
+    _accounts_judge_ops as jo,
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
@@ -651,3 +652,206 @@ def test_the_overlay_pins_dex_by_digest_publishes_nothing_and_reads_its_secrets_
     assert 'sessions' in config  # the end-session endpoint
     assert config['staticClients'][0]['secretEnv'] == 'DEX_CLIENT_SECRET'
     assert overlay['services']['api']['environment']['OP_OIDC_ROLE_CLAIM'] == 'groups'
+
+
+# --- operations rows -------------------------------------------------------------------------------------------
+
+
+def test_row_count_differences_ignore_new_tables_and_name_a_changed_one() -> None:
+    before = {'photos': 10, 'claims': 5}
+    assert jo.row_count_differences(before, {'photos': 10, 'claims': 5, 'users': 1}) == []
+    assert jo.row_count_differences(before, {'photos': 9, 'claims': 5}) == ['photos: 10 -> 9']
+
+
+UPGRADE_OK: dict[str, Any] = {
+    'before_setup': (401, 'setup_required'), 'setup_link': True, 'count_differences': [],
+    'projects_without_owner': 0, 'walk_ok': True,
+}  # fmt: skip
+
+
+def test_upgrade_passes_and_fails_on_each_break() -> None:
+    assert jo.judge_upgrade(UPGRADE_OK)['verdict'] == 'pass'
+    breaks: list[dict[str, Any]] = [
+        {'before_setup': (401, 'not_signed_in')}, {'setup_link': False}, {'count_differences': ['x: 1 -> 0']},
+        {'projects_without_owner': 2}, {'walk_ok': False},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jo.judge_upgrade({**UPGRADE_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_audit_wants_exactly_one_row_per_scenario_and_nothing_secret() -> None:
+    kinds = ['sign_in', 'pin_set', 'rate_limited']
+    ok: dict[str, Any] = {
+        'counts': {'sign_in': 1, 'pin_set': 1, 'rate_limited': None},
+        'mutation_refused': True,
+        'secret_hits': 0,
+        'log_hits': 0,
+    }
+    out = jo.judge_audit(ok, kinds)
+    assert out['verdict'] == 'pass'
+    assert out['measured']['owed_to_other_rows'] == ['rate_limited']
+    breaks: list[dict[str, Any]] = [
+        {'counts': {**ok['counts'], 'sign_in': 2}}, {'counts': {**ok['counts'], 'pin_set': 0}},
+        {'counts': {'sign_in': 1, 'pin_set': 1}}, {'mutation_refused': False}, {'secret_hits': 1}, {'log_hits': 3},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jo.judge_audit({**ok, **broken}, kinds)['verdict'] == 'fail', broken
+
+
+def test_restore_needs_every_check_true_not_just_unfailed() -> None:
+    ok = dict.fromkeys(('new_password_works', 'old_password_refused', 'revoked_key_stays_revoked', 'passkey_stays', 'sessions_ended', 'audit_kept', 'fresh_owner_signs_in'), True)  # fmt: skip
+    assert jo.judge_restore(ok)['verdict'] == 'pass'
+    assert jo.judge_restore({**ok, 'passkey_stays': None})['verdict'] == 'fail'
+
+
+def test_header_problems_name_what_a_page_lacks() -> None:
+    good = {
+        'Strict-Transport-Security': 'max-age=1',
+        'Content-Security-Policy': "default-src 'self'",
+        'X-Content-Type-Options': 'nosniff',
+    }
+    assert jo.header_problems(good, hsts=True) == []
+    assert (
+        jo.header_problems(
+            {k: v for k, v in good.items() if k != 'Strict-Transport-Security'}, hsts=False
+        )
+        == []
+    )
+    assert 'no Strict-Transport-Security' in jo.header_problems({}, hsts=True)
+    assert "CSP allows 'unsafe-eval'" in jo.header_problems(
+        {**good, 'Content-Security-Policy': "script-src 'unsafe-eval'"}, hsts=True
+    )
+
+
+def test_headers_judge_the_redirect_the_pages_and_the_console() -> None:
+    ok = {'redirect': (301, 'https://lan:5184/'), 'pages': {'/': []}, 'csp_violations': {'/': []}}
+    assert jo.judge_headers(ok)['verdict'] == 'pass'
+    for broken in (
+        {'redirect': (200, '')},
+        {'redirect': (301, 'http://lan/')},
+        {'pages': {'/': ['no X']}},
+        {'csp_violations': {'/': ['blocked']}},
+    ):
+        assert jo.judge_headers({**ok, **broken})['verdict'] == 'fail', broken
+    assert jo.judge_headers({**ok, 'pages': {}})['verdict'] == 'not_measured'
+
+
+REPORT = {'site': [{'alerts': [
+    {'pluginid': '10038', 'name': 'CSP missing', 'riskcode': '2'},
+    {'pluginid': '40012', 'alert': 'XSS', 'riskcode': '3'},
+    {'pluginid': '10049', 'name': 'Cache', 'riskcode': '1'},
+]}]}  # fmt: skip
+
+
+def test_zap_counts_high_and_medium_less_the_written_exceptions() -> None:
+    alerts = jo.zap_alerts(REPORT)
+    assert [a['risk'] for a in alerts] == [2, 3, 1]
+    out = jo.judge_zap(alerts, {}, scans=2)
+    assert (out['verdict'], out['measured']['high'], out['measured']['medium']) == ('fail', 1, 1)
+    clean = jo.judge_zap(alerts, {'10038': 'reason', '40012': 'reason'}, scans=2)
+    assert clean['verdict'] == 'pass'
+    assert clean['measured']['excepted'] == ['10038', '40012']
+    assert jo.judge_zap(alerts, {}, scans=1)['verdict'] == 'not_measured'
+
+
+def test_bind_cost_bars_are_five_percent_on_reads_and_on_the_bulk_keep() -> None:
+    old = [1.0] * 100
+    reads = {'timeline': ([1.04] * 100, old)}
+    keep = {'new_rows_per_s': 960.0, 'old_rows_per_s': 1000.0}
+    assert jo.judge_bind_cost(reads, keep)['verdict'] == 'pass'
+    assert jo.judge_bind_cost({'timeline': ([1.2] * 100, old)}, keep)['verdict'] == 'fail'
+    assert (
+        jo.judge_bind_cost(reads, {'new_rows_per_s': 900.0, 'old_rows_per_s': 1000.0})['verdict']
+        == 'fail'
+    )
+    assert jo.judge_bind_cost(reads, {})['verdict'] == 'not_measured'
+
+
+def test_gateway_wants_a_refusal_for_nobody_a_403_for_a_person_and_a_page_for_the_owner() -> None:
+    ok = {p: {'anonymous': 401, 'person': 403, 'owner': 200} for p in ('/grafana/', '/mlflow/')}
+    assert jo.judge_gateway(ok)['verdict'] == 'pass'
+    assert (
+        jo.judge_gateway({'/grafana/': {'anonymous': 302, 'person': 403, 'owner': 200}})['verdict']
+        == 'pass'
+    )
+    for who, bad in (('anonymous', 200), ('person', 200), ('owner', 403)):
+        assert jo.judge_gateway({'/grafana/': {**ok['/grafana/'], who: bad}})['verdict'] == 'fail'
+
+
+def test_proxy_address_wants_each_real_address_and_ignores_a_forged_header() -> None:
+    ok = jo.judge_proxy(
+        ['10.0.0.2', '10.0.0.3'],
+        ['10.0.0.3', '10.0.0.2'],
+        '203.0.113.9',
+        '10.0.0.2',
+        ['10.0.0.2', '10.0.0.3'],
+    )
+    assert ok['verdict'] == 'pass'
+    nginx = jo.judge_proxy(
+        ['172.18.0.5', '172.18.0.5'], ['10.0.0.2', '10.0.0.3'], '203.0.113.9', '172.18.0.5', []
+    )
+    assert nginx['verdict'] == 'fail'
+    trusted = jo.judge_proxy(
+        ['10.0.0.2', '10.0.0.3'],
+        ['10.0.0.2', '10.0.0.3'],
+        '203.0.113.9',
+        '203.0.113.9',
+        ['10.0.0.2', '10.0.0.3'],
+    )
+    assert trusted['verdict'] == 'fail'
+
+
+# --- the command line ------------------------------------------------------------------------------------------
+
+
+def test_every_row_has_a_function_and_the_run_writes_one_json_per_row(tmp_path: Path) -> None:
+    from scripts.bench import accounts_eval
+    from scripts.bench._accounts_bars import ROWS
+    from scripts.bench._accounts_ctx import Ctx, Options
+    from scripts.bench._accounts_rows import ROW_FUNCS
+
+    assert set(ROW_FUNCS) == set(ROWS)
+    ctx = Ctx(
+        Stack('op-ch13-gate', tmp_path, tmp_path),
+        tmp_path,
+        Options(tmp_path, 'https://app.test', 'https://app.test'),
+        [],
+        [],
+    )
+    results = accounts_eval.run_rows(ctx, ['anonymous'])
+    written = json.loads((tmp_path / 'anonymous.json').read_text())
+    assert results[0]['verdict'] == 'fail'  # no state file: the row could not run, and says so
+    assert written['row'] == 'anonymous'
+    assert {'bar', 'measured', 'verdict'} <= set(written)
+    assert accounts_eval.exit_code(results) == 1
+    assert accounts_eval.exit_code([{'verdict': 'not_measured'}]) == 8
+    assert accounts_eval.exit_code([{'verdict': 'pass'}]) == 0
+
+
+def test_the_preflight_names_a_route_or_field_the_contract_lacks() -> None:
+    from scripts.bench import accounts_eval
+
+    specs = [
+        {
+            'paths': {'/curation/auth/login': {}},
+            'components': {'schemas': {'LoginRequest': {'properties': {'email': {}}}}},
+        }
+    ]
+    missing = accounts_eval.preflight(specs)
+    assert 'route /curation/auth/logout' in missing
+    assert 'LoginRequest.password' in missing
+
+
+def test_a_row_needing_a_flag_it_lacks_fails_naming_the_flag() -> None:
+    from scripts.bench._accounts_ctx import Ctx, Options
+    from scripts.bench._accounts_rows_ops import row_restore
+
+    ctx = Ctx(
+        Stack('op-ch13-gate', Path(), Path()),
+        Path(),
+        Options(Path(), 'https://a', 'https://a'),
+        [],
+        [],
+    )
+    with pytest.raises(RuntimeError, match='--backup-cmd'):
+        row_restore(ctx)
