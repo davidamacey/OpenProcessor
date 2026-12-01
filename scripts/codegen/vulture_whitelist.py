@@ -263,3 +263,4 @@ _.layout_calendar  # src/domain/print_calendar.py: the printed calendar layout: 
 _.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a library with no holiday country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane

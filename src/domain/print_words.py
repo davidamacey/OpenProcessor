@@ -62,3 +62,8 @@ def calendar_period_words(year: int, start_month: int) -> str:
     if start_month == 1:
         return str(year)
     return f'{month_words(year, start_month)} to {month_words(year + 1, start_month - 1)}'
+
+
+def page_number_words(number: int, total: int) -> str:
+    """The page number of a contact sheet's header: "Page 2 of 5"."""
+    return f'Page {number} of {total}'

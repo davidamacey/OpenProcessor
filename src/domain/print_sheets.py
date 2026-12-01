@@ -15,7 +15,15 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from src.domain.print_calendar import PagesLayout, template_by_id
+from src.domain.date_words import day_words
+from src.domain.memory_timeline import FULL_FRAME
+from src.domain.print_calendar import (
+    LEADING,
+    PagesLayout,
+    generated_text,
+    points_to_mm,
+    template_by_id,
+)
 from src.domain.print_geometry import (
     PPI_OK,
     Box,
@@ -23,19 +31,25 @@ from src.domain.print_geometry import (
     PageFrame,
     PageSize,
     Profile,
+    Slot,
     inches,
     page_frame,
+    round_box,
 )
 from src.domain.print_layout import (
     LayoutWarning,
+    Placed,
     Template,
     TemplateSlot,
     _PageBuilder,
     load_templates,
+    resolution_of,
 )
+from src.domain.print_words import page_number_words
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Sequence
 
     from src.domain.print_geometry import PrintCatalogue
@@ -293,3 +307,149 @@ def layout_collage(
     page = builder.page()
     covered = sum((s.box_mm[2] - s.box_mm[0]) * (s.box_mm[3] - s.box_mm[1]) for s in page.slots)
     return CollageLayout((page,), tuple(builder.warnings), covered / (width * height))
+
+
+# === contact sheet ===
+
+MIN_COLUMNS: Final = 3
+MAX_COLUMNS: Final = 8
+SHEET_GAP_MM: Final = 3.0
+SHEET_TEXT_PT: Final = 7.0
+CELL_ASPECT: Final = 0.75
+"""The height of a cell's picture area over its width that sets how many rows a page holds."""
+
+
+def _check_parallel(
+    values: Sequence[object] | None, photos: Sequence[BookPhoto], what: str
+) -> None:
+    if values is not None and len(values) != len(photos):
+        msg = f'{len(values)} {what} for {len(photos)} photos'
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class _Cells:
+    """The grid of a sheet page: where each cell's picture area lies."""
+
+    columns: int
+    rows: int
+    cell_w: float
+    picture_h: float
+    text_h: float
+    line_h: float
+    gap: float
+    left: float
+    top: float
+
+    def picture(self, index: int) -> Box:
+        row, col = divmod(index, self.columns)
+        x = self.left + col * (self.cell_w + self.gap)
+        y = self.top + row * (self.picture_h + self.text_h + self.gap)
+        return (x, y, x + self.cell_w, y + self.picture_h)
+
+
+def _cells(builder: _PageBuilder, columns: int, text_lines: int, header_bottom: float) -> _Cells:
+    x0, _y0, x1, y1 = builder.frame.safe_box
+    scale = builder.scale
+    gap = SHEET_GAP_MM * scale
+    cell_w = (x1 - x0 - gap * (columns - 1)) / columns
+    line_h = points_to_mm(SHEET_TEXT_PT * scale) * LEADING
+    text_h = text_lines * line_h + (gap / 2 if text_lines else 0.0)
+    top = header_bottom + gap
+    pitch = cell_w * CELL_ASPECT + text_h + gap
+    rows = max(1, round((y1 - top + gap) / pitch))
+    picture_h = (y1 - top - gap * (rows - 1)) / rows - text_h
+    return _Cells(columns, rows, cell_w, picture_h, text_h, line_h, gap, x0, top)
+
+
+def layout_contact_sheet(
+    photos: Sequence[BookPhoto],
+    profile: Profile,
+    page_size: PageSize,
+    columns: int,
+    file_names: Sequence[str | None] | None,
+    dates: Sequence[dt.date | None] | None,
+    *,
+    title: str,
+    templates: Sequence[Template] | None = None,
+) -> PagesLayout:
+    """The photographer's proof sheet: ``columns`` equal cells per row, as many rows as fill the live
+    height under the header, each photo whole in its cell with its file name and capture date under it
+    (a ``None`` list leaves that text out of every cell; a ``None`` entry leaves it out of one), and a
+    header with ``title`` and the page number. Photos in order, page after page."""
+    if 'contact_sheet' not in profile.kinds:
+        msg = f'the profile {profile.profile_id!r} does not print a contact sheet'
+        raise ValueError(msg)
+    if not MIN_COLUMNS <= columns <= MAX_COLUMNS:
+        msg = f'a contact sheet has {MIN_COLUMNS} to {MAX_COLUMNS} columns, not {columns}'
+        raise ValueError(msg)
+    if not photos:
+        msg = 'a contact sheet needs at least one photo'
+        raise ValueError(msg)
+    _check_parallel(file_names, photos, 'file names')
+    _check_parallel(dates, photos, 'dates')
+    base = template_by_id(templates if templates is not None else load_templates(), 'sheet_page')
+    frame = page_frame(profile, page_size, 'single')
+    probe = _PageBuilder('probe', base, frame)
+    header_bottom = max(frame.live_box(t.box)[3] for t in base.texts)
+    cells = _cells(probe, columns, (file_names is not None) + (dates is not None), header_bottom)
+    per_page = columns * cells.rows
+    total = math.ceil(len(photos) / per_page)
+    pages = []
+    for number in range(1, total + 1):
+        builder = _PageBuilder(f'page-{number:04d}', base, frame)
+        builder.add_text(0, title)
+        builder.add_text(1, page_number_words(number, total))
+        for local, index in enumerate(
+            range(per_page * (number - 1), min(len(photos), per_page * number))
+        ):
+            _add_cell(builder, cells, local, photos[index], index, file_names, dates)
+        pages.append(builder.page())
+    return PagesLayout(tuple(pages), ())
+
+
+def _add_cell(
+    builder: _PageBuilder,
+    cells: _Cells,
+    local: int,
+    photo: BookPhoto,
+    index: int,
+    file_names: Sequence[str | None] | None,
+    dates: Sequence[dt.date | None] | None,
+) -> None:
+    box = round_box(cells.picture(local))
+    ppi, level, asked = resolution_of(photo, Placed(box, FULL_FRAME, 'whole', 0.0))
+    builder.slots.append(
+        Slot(
+            f'{builder.page_id}-s{local}',
+            box,
+            photo.photo_key,
+            FULL_FRAME,
+            'whole',
+            False,
+            ppi,
+            level,
+            asked,
+        )
+    )
+    lines: list[tuple[str, str | None]] = []
+    if file_names is not None:
+        lines.append(('file_name', file_names[index]))
+    if dates is not None:
+        day = dates[index]
+        lines.append(('date', None if day is None else day_words(day)))
+    line_h = cells.line_h
+    for line, (role, text) in enumerate(lines):
+        if not text:
+            continue
+        y = box[3] + cells.gap / 4 + line * line_h
+        builder.texts.append(
+            generated_text(
+                f'{builder.page_id}-{role}{local}',
+                role,
+                text,
+                (box[0], y, box[2], y + line_h),
+                SHEET_TEXT_PT * builder.scale,
+                align='centre',
+            )
+        )

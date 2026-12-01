@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 import random
 
 import pytest
 
 from src.domain import print_sheets as ps
+from src.domain.date_words import day_words
 from src.domain.framing import PhotoSubject
 from src.domain.print_geometry import PPI_OK, Box, Page, inches, load_catalogue
 from src.domain.print_layout import BookPhoto, load_templates
+from src.domain.print_words import page_number_words
 
 
 _CATALOGUE = load_catalogue()
@@ -247,3 +250,152 @@ def test_photos_no_page_can_tile_are_laid_out_whole_with_the_truthful_coverage()
     for s in page.slots:
         w, h = s.box_mm[2] - s.box_mm[0], s.box_mm[3] - s.box_mm[1]
         assert 1.0 - min((w / h) / (4 / 6), (4 / 6) / (w / h)) <= _MAX_CROP + 0.005
+
+
+# --- contact sheet --------------------------------------------------------------------------
+
+
+def _sheet(
+    n: int,
+    columns: int = 5,
+    names: bool = True,
+    dated: bool = True,
+    page_size=A4,
+):
+    photos = _mixed(n, n)
+    file_names = [f'IMG_{i:04d}.jpg' for i in range(n)] if names else None
+    dates = [dt.date(2024, 1, 1) + dt.timedelta(days=i * 37) for i in range(n)] if dated else None
+    return (
+        photos,
+        file_names,
+        dates,
+        ps.layout_contact_sheet(
+            photos, OFFICE, page_size, columns, file_names, dates, title='Holiday 2024'
+        ),
+    )
+
+
+def _rows_of(page: Page) -> int:
+    return len({round(s.box_mm[1], 2) for s in page.slots})
+
+
+@pytest.mark.parametrize('columns', [3, 5, 8])
+@pytest.mark.parametrize('n', [1, 7, 23, 60, 101])
+def test_a_contact_sheet_shows_every_photo_once_in_order_and_pages_by_ceil(
+    n: int, columns: int
+) -> None:
+    photos, _names, _dates, out = _sheet(n, columns)
+    first = out.pages[0]
+    rows = max(len({round(s.box_mm[1], 2) for s in p.slots}) for p in out.pages)
+    assert len(out.pages) == math.ceil(n / (columns * rows))
+    keys = [s.photo_key for p in out.pages for s in p.slots]
+    assert keys == [p.photo_key for p in photos]
+    assert {len({round(s.box_mm[0], 2) for s in p.slots}) for p in out.pages} <= set(
+        range(1, columns + 1)
+    )
+    assert first.role == 'sheet'
+    assert {p.template_id for p in out.pages} == {'sheet_page'}
+
+
+def test_each_photo_is_whole_in_its_cell_and_the_cells_are_equal() -> None:
+    _p, _n, _d, out = _sheet(40, 4)
+    widths = [s.box_mm[2] - s.box_mm[0] for p in out.pages for s in p.slots]
+    heights = [s.box_mm[3] - s.box_mm[1] for p in out.pages for s in p.slots]
+    assert max(widths) - min(widths) <= 0.02
+    assert max(heights) - min(heights) <= 0.02
+    for p in out.pages:
+        for s in p.slots:
+            assert s.fit == 'whole'
+            assert s.crop == (0.0, 0.0, 1.0, 1.0)
+            assert _contains(p.frame.safe_box, s.box_mm, 0.02)
+
+
+def test_the_file_name_and_date_are_under_their_photo() -> None:
+    _photos, names, dates, out = _sheet(14, 4)
+    assert names is not None
+    assert dates is not None
+    index = 0
+    for page in out.pages:
+        for slot in page.slots:
+            under = [
+                t
+                for t in page.texts
+                if t.role in ('file_name', 'date')
+                and slot.box_mm[0] - 0.02 <= t.box_mm[0] <= slot.box_mm[2]
+                and t.box_mm[1] >= slot.box_mm[3] - 0.02
+                and t.box_mm[1] - slot.box_mm[3] < 12
+            ]
+            by_role = {t.role: t for t in under}
+            assert by_role['file_name'].text == names[index]
+            assert by_role['date'].text == day_words(dates[index])
+            assert by_role['file_name'].box_mm[3] <= by_role['date'].box_mm[1] + 0.02
+            assert all(_contains(page.frame.safe_box, t.box_mm, 0.02) for t in under)
+            index += 1
+    assert index == 14
+
+
+def test_a_sheet_without_names_or_dates_has_those_texts_left_out() -> None:
+    _p, _n, _d, no_names = _sheet(9, 3, names=False)
+    roles = {t.role for p in no_names.pages for t in p.texts}
+    assert 'file_name' not in roles
+    assert 'date' in roles
+    _p, _n, _d, bare = _sheet(9, 3, names=False, dated=False)
+    assert {t.role for p in bare.pages for t in p.texts} == {'title', 'page_number'}
+
+
+def test_a_missing_name_or_date_of_one_photo_leaves_only_its_own_text_out() -> None:
+    photos = _mixed(3, 1)
+    out = ps.layout_contact_sheet(
+        photos,
+        OFFICE,
+        A4,
+        3,
+        ['a.jpg', None, 'c.jpg'],
+        [None, dt.date(2020, 2, 3), None],
+        title='T',
+    )
+    texts = [(t.role, t.text) for t in out.pages[0].texts if t.role in ('file_name', 'date')]
+    assert texts == [('file_name', 'a.jpg'), ('date', 'February 3, 2020'), ('file_name', 'c.jpg')]
+
+
+def test_the_header_has_the_title_and_the_page_number_of_every_page() -> None:
+    _p, _n, _d, out = _sheet(90, 3)
+    total = len(out.pages)
+    assert total >= 2
+    for number, page in enumerate(out.pages, start=1):
+        header = {t.role: t for t in page.texts if t.role in ('title', 'page_number')}
+        assert header['title'].text == 'Holiday 2024'
+        assert header['page_number'].text == page_number_words(number, total)
+        top_slot = min(s.box_mm[1] for s in page.slots)
+        assert all(t.box_mm[3] <= top_slot for t in header.values())
+
+
+def test_a_long_file_name_is_shortened_to_its_cell() -> None:
+    out = ps.layout_contact_sheet(
+        _mixed(2, 1), OFFICE, A4, 8, ['n' * 90, 'short.jpg'], None, title='T'
+    )
+    long_name = next(t for t in out.pages[0].texts if t.role == 'file_name')
+    assert len(long_name.text) == long_name.max_chars < 90
+    assert long_name.text.endswith('…')
+
+
+def test_the_sheet_refuses_what_it_cannot_lay_out() -> None:
+    photos = _mixed(4, 1)
+    for columns in (2, 9):
+        with pytest.raises(ValueError, match='columns'):
+            ps.layout_contact_sheet(photos, OFFICE, A4, columns, None, None, title='T')
+    with pytest.raises(ValueError, match='file names'):
+        ps.layout_contact_sheet(photos, OFFICE, A4, 4, ['a'], None, title='T')
+    with pytest.raises(ValueError, match='dates'):
+        ps.layout_contact_sheet(photos, OFFICE, A4, 4, None, [None], title='T')
+    with pytest.raises(ValueError, match='photo'):
+        ps.layout_contact_sheet([], OFFICE, A4, 4, None, None, title='T')
+    with pytest.raises(ValueError, match='contact sheet'):
+        ps.layout_contact_sheet(
+            photos, _CATALOGUE.profile('prodigi_book'), A4, 4, None, None, title='T'
+        )
+
+
+def test_the_collage_and_sheet_templates_are_data() -> None:
+    ids = {t.template_id for t in load_templates()}
+    assert {'prints_one', 'collage_page', 'sheet_page'} <= ids
