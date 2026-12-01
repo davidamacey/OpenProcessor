@@ -19,9 +19,6 @@ import math
 from typing import Any, Final
 
 
-REGION_TAGS: Final = ('XMP-mwg-rs:RegionInfo', 'XMP-MP:RegionInfoMP')
-#: Flattened tags the first read asks for only to learn that the file has regions.
-REGION_FLAG_TAGS: Final = ('XMP-mwg-rs:RegionType', 'XMP-MP:RegionPersonDisplayName')
 REGIONS_MAX: Final = 200
 _NAME_MAX: Final = 128
 
@@ -137,12 +134,12 @@ def _region(
     }
 
 
-def parse_regions(tags: dict[str, Any]) -> list[dict[str, Any]]:
-    """The named face regions in ``tags`` (a read after the structured read): the MWG list's items
-    of ``Type`` ``Face`` with a name and a valid normalised area, else Microsoft's named rectangles.
-    At most :data:`REGIONS_MAX`, in file order."""
+def parse_regions(mwg: Any, mp: Any) -> list[dict[str, Any]]:
+    """The named face regions of the structured read's two tags (``mwg`` the Metadata Working Group's
+    ``RegionInfo``, ``mp`` Microsoft's ``RegionInfoMP``; the mapper in :mod:`src.domain.capture_metadata`
+    names them): the MWG list's items of ``Type`` ``Face`` with a name and a valid normalised area, else
+    Microsoft's named rectangles. At most :data:`REGIONS_MAX`, in file order."""
     found: list[dict[str, Any]] = []
-    mwg, mp = tags.get(REGION_TAGS[0]), tags.get(REGION_TAGS[1])
     if isinstance(mwg, dict):
         applied = _applied_to(mwg)
         found = [r for item in _items(mwg.get('RegionList')) if (r := _mwg_region(item, applied))]

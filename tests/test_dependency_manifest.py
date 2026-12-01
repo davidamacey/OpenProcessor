@@ -48,6 +48,7 @@ _IMPORT_TO_DIST = {
     'cupy': 'cupy-cuda13x',
     'onnxruntime': 'onnxruntime-gpu',
     'umap': 'umap-learn',
+    'lingua': 'lingua-language-detector',
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
     # facebookresearch/perception_models installs a top-level `core`

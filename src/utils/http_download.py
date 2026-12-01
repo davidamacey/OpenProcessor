@@ -1,7 +1,7 @@
 """A verified HTTP download with a byte cap, retries and a SHA-256 check.
 
 The primitive the dataset fetchers (``scripts/datasets/_common.py``) and the points-of-interest job
-(``src/services/library/points_fetch.py``) share, so neither carries its own network or hashing code.
+(``src/services/points_fetch.py``) share, so neither carries its own network or hashing code.
 """
 
 from __future__ import annotations
