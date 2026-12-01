@@ -236,14 +236,11 @@ log "Engine built ($PE_PRECISION): $PLAN_TMP ($(du -h "$PLAN_TMP" | cut -f1))"
 for models_dir in $MODELS_DIRS; do
     mkdir -p "$models_dir/$MODEL_NAME/1"
     install -m 0644 "$PLAN_TMP" "$models_dir/$MODEL_NAME/1/model.plan"
-    # a leftover ONNX would sit beside the plan; the config names the plan.
-    rm -f "$models_dir/$MODEL_NAME/1/model.onnx"
     log "installed: $models_dir/$MODEL_NAME/1/model.plan"
 
     "$PYTHON" "$SCRIPT_DIR/export_pe_image_encoder.py" \
         ${EXPORT_ARGS[@]+"${EXPORT_ARGS[@]}"} \
         --config-only \
-        --platform tensorrt_plan \
         --models-dir "$models_dir" \
         --max-batch "$MAX_BATCH" \
         --image-size "$IMAGE_SIZE"

@@ -5,18 +5,12 @@ PE-Core-L14-336 Image Encoder Export Script
 
 Export the Perception Encoder (PE-Core-L14-336) **vision tower** to ONNX and
 render the Triton ``config.pbtxt`` the curation stack's PE client already
-expects. The heavyweight TensorRT engine build lives in the two companion
-shell scripts so it can run inside the Triton container (which is where
-``trtexec`` lives):
+expects. The TensorRT engine build lives in a companion shell script that
+runs ``export/build_pe_engine.py`` in this image (TensorRT and Polygraphy are
+installed here; Triton only serves the plan):
 
 1. ``export/export_pe_image_encoder.py`` — PyTorch -> ONNX (this file)
-2. ``export/build_pe_trt.sh``            — ONNX -> TensorRT plan  (Path 1)
-3. ``export/build_pe_ort_fallback.sh``   — ONNX served as-is      (Path 2)
-
-Path 2 exists because PE's attention-pooling head has, on some TensorRT
-releases, hit unsupported ops. Triton's ``onnxruntime_onnx`` backend serves
-the same graph on the CUDA execution provider instead, at lower throughput
-but with identical numerics.
+2. ``export/build_pe_trt.sh``            — ONNX -> TensorRT plan
 
 Why this model matters
 ----------------------
@@ -67,16 +61,12 @@ Usage
     python export/export_pe_image_encoder.py \\
         --onnx-out /tmp/pe_image_encoder.onnx --no-write-config
 
-    # Re-render just the config.pbtxt for the ONNX-Runtime fallback path
-    python export/export_pe_image_encoder.py --config-only \\
-        --platform onnxruntime_onnx --models-dir ./models
+    # Re-render just the config.pbtxt
+    python export/export_pe_image_encoder.py --config-only --models-dir ./models
 
 Then build the engine:
 
-    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx \\
-        bash export/build_pe_trt.sh        # Path 1 (preferred)
-    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx \\
-        bash export/build_pe_ort_fallback.sh  # Path 2 (fallback)
+    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
 
 The crop encoder (``--crop``)
 -----------------------------
@@ -107,9 +97,7 @@ from pe_image_constants import (
     IMAGE_SIZE,
     MODELS_DIR,
     ONNX_OPSET_VERSION,
-    ORT_PLATFORM,
     PE_VARIANT,
-    PLATFORMS,
     TRITON_MODEL_NAME,
     TRT_PLATFORM,
     crop_image_size,
@@ -218,13 +206,6 @@ def build_parser() -> argparse.ArgumentParser:
         'with --crop; the client reads it from PE_IMAGE_MODEL / PE_CROP_MODEL)',
     )
     parser.add_argument(
-        '--platform',
-        choices=list(PLATFORMS),
-        default=TRT_PLATFORM,
-        help=f'Triton platform to write into config.pbtxt (default: {TRT_PLATFORM}). '
-        f'Use {ORT_PLATFORM} for the ONNX-Runtime fallback path.',
-    )
-    parser.add_argument(
         '--max-batch',
         type=int,
         default=DEFAULT_MAX_BATCH,
@@ -295,7 +276,6 @@ def config_from_args(args: argparse.Namespace) -> PETritonConfig:
     resolve_role(args)
     return PETritonConfig(
         model_name=args.triton_name,
-        platform=args.platform,
         max_batch_size=args.max_batch,
         image_size=args.image_size,
         embedding_dim=args.embedding_dim,
@@ -370,14 +350,13 @@ def main(argv: list[str] | None = None) -> int:
 
     logger.info('=' * 70)
     logger.info(f'ONNX:     {onnx_path}')
-    logger.info(f'Model:    {cfg.model_name} ({cfg.platform}, max_batch={cfg.max_batch_size})')
+    logger.info(f'Model:    {cfg.model_name} ({TRT_PLATFORM}, max_batch={cfg.max_batch_size})')
     logger.info(
         f'Contract: {cfg.input_name} [B, 3, {cfg.image_size}, {cfg.image_size}] UINT8 -> '
         f'{cfg.output_name} [B, {cfg.embedding_dim}] FP32'
     )
     logger.info('Next:')
-    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_trt.sh          # Path 1: TensorRT')
-    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_ort_fallback.sh # Path 2: ORT')
+    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_trt.sh')
     logger.info('=' * 70)
 
     if problems:
