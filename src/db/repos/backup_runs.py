@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 RUN_COLUMNS: Final = (
     'r.run_key, r.run_id, r.target_key, r.job_id, r.kind, r.status, r.started_at, r.finished_at, '
@@ -390,3 +391,65 @@ def ping(conn: Connection) -> None:
 def keys_held_in(conn: Connection, keys: Sequence[str]) -> set[str]:
     """The storage keys among ``keys`` a photo holds in the connection's snapshot."""
     return {r[0] for r in conn.execute(KEYS_HELD_SQL, {'keys': list(keys)})}
+
+
+# --- the restore: the post-restore transaction, in the restored database as the superuser --------------------
+# A logical restore keeps ``xid8`` values of the cluster that wrote them; in a new cluster they can lie above its
+# counter (PostgreSQL 18, 9.27.5: xid8 "does not wrap around during the life of an installation"). Rows at or above
+# ``pg_snapshot_xmin(pg_current_snapshot())`` are settled to it. ``claims`` is append only, so its trigger is off
+# for the settle and on again inside the same transaction (the pattern of revision ``0010b``).
+
+SETTLED_XID_SQL: Final = text('SELECT pg_snapshot_xmin(pg_current_snapshot())::text')
+TRUNCATE_EVENTS_SQL: Final = text('TRUNCATE events')
+CLAIMS_TRIGGER_OFF_SQL: Final = text('ALTER TABLE claims DISABLE TRIGGER claims_append_only')
+CLAIMS_TRIGGER_ON_SQL: Final = text('ALTER TABLE claims ENABLE TRIGGER claims_append_only')
+SETTLE_PHOTOS_SQL: Final = text(
+    'UPDATE photos SET added_xid = CAST(:settled AS xid8) WHERE added_xid >= CAST(:settled AS xid8)'
+)
+SETTLE_CLAIMS_SQL: Final = text(
+    'UPDATE claims SET added_xid = CAST(:settled AS xid8) WHERE added_xid >= CAST(:settled AS xid8)'
+)
+"""The two settles: job statements over whole tables, timed at 500,000 photos by the gate."""
+EXPIRE_LEASES_SQL: Final = text(
+    "UPDATE jobs SET lease_expires_at = now() - interval '1 second' "
+    "WHERE status IN ('running', 'cancelling')"
+)
+"""The restored jobs that say they run belong to workers of another time: their leases end now, so the reaper's
+rule a (``jobs_reaper.lose_expired``) moves them (``ix_jobs_live``)."""
+FINISH_RESTORE_SQL: Final = text(
+    "UPDATE backup_runs SET status = 'succeeded', finished_at = now(), error_code = NULL, "
+    "detail = coalesce(detail, '{}'::jsonb) || :detail WHERE run_id = :run_id "
+    "AND kind IN ('restore', 'restore_undo') RETURNING run_key"
+).bindparams(bindparam('detail', type_=JSONB))
+"""The restore's own row, written into the restore database by the prepare, closed (``uq_backup_runs_run_id``)."""
+
+
+def settled_xid(session: Session) -> str:
+    return str(session.execute(SETTLED_XID_SQL).scalar_one())
+
+
+def truncate_events(session: Session) -> None:
+    session.execute(TRUNCATE_EVENTS_SQL)
+
+
+def settle_added_xids(session: Session, settled: str) -> tuple[int, int]:
+    """Bring ``photos.added_xid`` and ``claims.added_xid`` at or above ``settled`` down to it; how many of each."""
+    photos = _rowcount(session.execute(SETTLE_PHOTOS_SQL, {'settled': settled}))
+    session.execute(CLAIMS_TRIGGER_OFF_SQL)
+    claims = _rowcount(session.execute(SETTLE_CLAIMS_SQL, {'settled': settled}))
+    session.execute(CLAIMS_TRIGGER_ON_SQL)
+    return photos, claims
+
+
+def expire_live_leases(session: Session) -> int:
+    return _rowcount(session.execute(EXPIRE_LEASES_SQL))
+
+
+def _rowcount(result: Any) -> int:
+    return int(result.rowcount)
+
+
+def finish_restore(session: Session, run_id: uuid.UUID, detail: Mapping[str, Any]) -> bool:
+    """Close the restore's row; false when the restored database holds no such row."""
+    rows = session.execute(FINISH_RESTORE_SQL, {'run_id': run_id, 'detail': dict(detail)})
+    return rows.first() is not None

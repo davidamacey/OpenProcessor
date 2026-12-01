@@ -256,3 +256,4 @@ _.advance  # src/services/backup/maintenance_writer.py: moves the restore's step
 _.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane
 _.reconcile  # src/services/backup/reconcile.py: bring the index in line with the repository: first caller lane L-SC (chapter 11), the prune; entry removed by that lane
 _.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
+_.settle  # src/services/backup/post_restore.py: step 6 of the restore: first caller the swap executor of lane L-RS (chapter 11), next commit; entry removed by it
