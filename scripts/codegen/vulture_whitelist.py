@@ -261,3 +261,6 @@ _.first_weekday_of  # src/domain/print_defaults.py: the first day of the week by
 _.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
+_.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane
+_.words_for  # src/services/library/prints/captions.py: the words of a print: first caller lane L-PD (chapter 12); entry removed by that lane
+_.calendar_marks  # src/services/library/prints/calendar_marks.py: the month photos and day marks of a printed calendar: first caller lane L-PD (chapter 12); entry removed by that lane
