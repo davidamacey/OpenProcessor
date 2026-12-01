@@ -353,7 +353,62 @@ def _calendar_album_clause(
             + ' AND '.join([*created, matched, f'(NOT (({kept}) OR {added}) OR {removed})'])
             + ')'
         )
-    return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
+    return (
+        '('
+        + ' AND '.join(
+            [
+                *_album_reach(rule, album, scope, b),
+                *created,
+                f'(({kept}) OR {added})',
+                f'NOT {removed}',
+            ]
+        )
+        + ')'
+    )
+
+
+def _album_reach(
+    rule: Mapping[str, Any], album: CalendarAlbumScope, scope: FilterScope, b: Binder
+) -> list[str]:
+    """The conjunct that bounds an album's photos for the planner, or none when its rule does not bound them.
+
+    ``((matched OR pinned) AND ...) OR added`` holds an OR with a probe in it, so the planner takes no range
+    of ``ix_photo_state_taken`` from it and a count (no ORDER BY) reads every photo of the library through
+    the created-output tests: on a 4,877-photo library one album took about 60 ms and a page of more than 4
+    ran over the page budget. Every photo that test keeps is in the window or is one the album holds as
+    ``added`` or ``pinned``, so a test that says so, ahead of the others, changes no row. The window is a
+    range of ``ix_photo_state_taken``, the overrides an uncorrelated ``ARRAY`` of the album's primary key
+    (the form of the ``in`` test of this family), and the planner joins both with a BitmapOr."""
+    window = calendar.during_reach(rule, scope, b)
+    if window is None:
+        return []
+    if album.album_key is None:
+        return [window]
+    held = (
+        'SELECT o.photo_key FROM smart_album_overrides o '  # nosec B608  constant fragments; values are bound
+        f'WHERE o.smart_album_key = {b.bind(album.album_key, cast="bigint")} '
+        f'AND o.decision IN ({b.bind("added")}, {b.bind("pinned")})'
+    )
+    return [f'({window} OR s.photo_key = ANY(ARRAY({held})))']
+
+
+def _count_and_cover(cond: str, sort: SortSpec, cap_param: str, less: str | None) -> str:
+    """``(count) AS n, cover AS cover`` of one album whose test is ``cond``: the count to ``:cap_param`` rows, and the
+    first photo in the taken order (dated first, then undated), each probe a walk of the timeline index. When
+    ``less`` is a test (the photos a show-less rule covers) the cover is the first photo it does not cover, and the
+    first photo of all only when it covers every one."""
+    counted = (
+        f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
+    )
+    conds = [f'{cond} AND NOT {less}'] if less else []
+    covers = [
+        '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
+        f'WHERE {picked} AND {keyset_clause(sort, None, seg).sql} '
+        f'ORDER BY {index_order(sort)} LIMIT 1)'
+        for picked in [*conds, cond]
+        for seg in ('v', 'n')
+    ]
+    return f'{counted} AS n, COALESCE({", ".join(covers)}) AS cover'
 
 
 def smart_album_page_sql(
@@ -362,28 +417,75 @@ def smart_album_page_sql(
     *,
     cap_param: str,
     lessened: Sequence[str | None] = (),
+    rows: Sequence[int] = (),
 ) -> str:
     """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
-    ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album ``i`` (its conjuncts
-    ``branches[i]``), the cover being the album's first photo in the taken order (dated first, then
-    undated), each probe a walk of the timeline index. ``lessened[i]``, when it is a test, names the photos a
-    show-less rule covers: album ``i``'s cover is the first photo that test does not cover, and the first
-    photo of all only when it covers every one."""
-    rows = []
-    for i, where in enumerate(branches):
-        cond = ' AND '.join(where)
-        counted = f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
-        less = lessened[i] if i < len(lessened) else None
-        conds = [f'{cond} AND NOT {less}'] if less else []
-        covers = [
-            '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
-            f'WHERE {picked} AND {keyset_clause(sort, None, seg).sql} '
-            f'ORDER BY {index_order(sort)} LIMIT 1)'
-            for picked in [*conds, cond]
-            for seg in ('v', 'n')
-        ]
-        rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')
-    return ' UNION ALL '.join(rows)
+    ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album (its conjuncts ``branches[i]``), see
+    :func:`_count_and_cover`; ``i`` is ``rows[i]``, the album's place on the page (``i`` itself when ``rows`` is
+    empty). ``lessened[i]``, when it is a test, names the photos a show-less rule covers."""
+    rows_sql = [
+        f'SELECT {rows[i] if rows else i} AS i, '
+        + _count_and_cover(
+            ' AND '.join(where), sort, cap_param, lessened[i] if i < len(lessened) else None
+        )
+        for i, where in enumerate(branches)
+    ]
+    return ' UNION ALL '.join(rows_sql)
+
+
+PAGE_ALBUM = 'a'
+"""The alias of the page of calendar albums that :func:`calendar_page_sql` walks: its columns ``i`` (the row of the
+page), ``lo`` and ``hi`` (the window) and ``album_key``."""
+
+
+def calendar_page_test(album: CalendarAlbumScope, scope: FilterScope, b: Binder) -> list[str]:
+    """The test of an album of a calendar entry whose rule is one ``during`` (:func:`calendar.single_window`),
+    over the columns of :data:`PAGE_ALBUM` instead of bound values: the conjuncts of
+    :func:`_calendar_album_clause` for a page of such albums that one statement plans once. ``album`` gives
+    only ``meanings_on``."""
+    a = PAGE_ALBUM
+    window = f'(s.taken_local IS NOT NULL AND (s.taken_local >= {a}.lo AND s.taken_local < {a}.hi))'
+    key = f'{a}.album_key'
+    added, pinned, removed = (
+        collections.album_override_of(key, decision, b)
+        for decision in ('added', 'pinned', 'removed')
+    )
+    kept = ' AND '.join([f'({window} OR {pinned})', *utility_clause(album.meanings_on)])
+    held = (
+        'SELECT o.photo_key FROM smart_album_overrides o '  # nosec B608  constant fragments; values are bound
+        f'WHERE o.smart_album_key = {key} '
+        f'AND o.decision IN ({b.bind("added")}, {b.bind("pinned")})'
+    )
+    created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    return [
+        f'({window} OR s.photo_key = ANY(ARRAY({held})))',
+        *created,
+        f'(({kept}) OR {added})',
+        f'NOT {removed}',
+    ]
+
+
+def calendar_page_sql(
+    base: Sequence[str],
+    test: Sequence[str],
+    sort: SortSpec,
+    *,
+    cap_param: str,
+    less: str | None,
+) -> str:
+    """The count and the cover of every calendar album of a page, as :func:`smart_album_page_sql` answers them
+    (rows ``(i, n, cover)``), from ONE correlated statement: the albums are the arrays ``:cal_idx``, ``:cal_lo``,
+    ``:cal_hi`` and ``:cal_key`` (the row of the page, the window, the key of the overrides), and the album's test
+    ``test`` (:func:`calendar_page_test`) is written once after ``base`` (the project and the visibility list).
+    Written once, the statement is planned once, where a ``UNION ALL`` of one arm per album repeats the whole
+    created-output test in every arm and its planning alone took about 190 ms for 25 albums."""
+    cond = ' AND '.join([*base, *test])
+    return (
+        f'SELECT {PAGE_ALBUM}.i, c.n, c.cover FROM unnest(CAST(:cal_idx AS integer[]), '
+        'CAST(:cal_lo AS timestamp[]), CAST(:cal_hi AS timestamp[]), CAST(:cal_key AS bigint[])) '
+        f'AS {PAGE_ALBUM}(i, lo, hi, album_key) '
+        f'CROSS JOIN LATERAL (SELECT {_count_and_cover(cond, sort, cap_param, less)}) c'  # nosec B608  constant fragments; values are bound
+    )
 
 
 def index_order(sort: SortSpec, *, reverse: bool = False) -> str:
