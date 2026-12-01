@@ -11,12 +11,18 @@ const api = {
   putPrint: vi.fn(),
   getPrintCandidates: vi.fn(),
   getPrintTemplates: vi.fn(),
+  getPrintProfiles: vi.fn((..._a: unknown[]) => Promise.reject(new Error('none'))),
+  exportPrint: vi.fn(),
+  getPrintOutput: vi.fn(),
 };
 vi.mock('$lib/api_libraryPrints', () => ({
   getPrint: (...a: unknown[]) => api.getPrint(...a),
   putPrint: (...a: unknown[]) => api.putPrint(...a),
   getPrintCandidates: (...a: unknown[]) => api.getPrintCandidates(...a),
   getPrintTemplates: (...a: unknown[]) => api.getPrintTemplates(...a),
+  getPrintProfiles: (...a: unknown[]) => api.getPrintProfiles(...a),
+  exportPrint: (...a: unknown[]) => api.exportPrint(...a),
+  getPrintOutput: (...a: unknown[]) => api.getPrintOutput(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/jobs/followJob', () => ({
@@ -109,6 +115,15 @@ function viewWidth(width: number): void {
 }
 
 describe('PrintEditor', () => {
+  it('jumps to the page and photo an export link names', async () => {
+    api.getPrint.mockResolvedValue(doc());
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    all('export-jump').at(-1)!.click();
+    flushSync();
+    expect(q('editor-position')!.textContent).toBe('Page 3 of 3');
+  });
+
   it('shows the title, the first page, the page strip and the count of pages', async () => {
     api.getPrint.mockResolvedValue(doc());
     mountUi(PrintEditor, { printId: 'p1' });

@@ -10,6 +10,8 @@ import type {
   PrintCreate,
   PrintDocument,
   PrintEdit,
+  PrintOutput,
+  PrintOutputStarted,
   PrintProfiles,
   PrintStarted,
   PrintTemplates,
@@ -89,6 +91,30 @@ export function getPrintTemplates(
 ): Promise<PrintTemplates> {
   return apiFetch<PrintTemplates>(
     `${scoped()}/library/prints/templates${qs({ kind })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/prints/{print_id}/export`: queues the file; 422 with the served sentence when a
+ *  photo can no longer be printed or the document is too large. */
+export function exportPrint(printId: string): Promise<PrintOutputStarted> {
+  return apiFetch<PrintOutputStarted>(
+    `${scoped()}/library/prints/${id(printId)}/export`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+/** `GET {L}/prints/{print_id}/output`: the newest export of the document, with its progress and,
+ *  once written, the served `file_url`. */
+export function getPrintOutput(
+  printId: string,
+  signal?: AbortSignal,
+): Promise<PrintOutput> {
+  return apiFetch<PrintOutput>(
+    `${scoped()}/library/prints/${id(printId)}/output`,
     {},
     signal,
   );
