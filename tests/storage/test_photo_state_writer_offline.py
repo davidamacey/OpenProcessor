@@ -35,18 +35,21 @@ def run(coro: Any) -> Any:
 def _written(
     key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...], *, text: bool | None = None
 ) -> Row:
-    """An upsert ``RETURNING`` row: (taken_local, trashed_at, hidden, archived) before and after;
+    """An upsert ``RETURNING`` row: (taken_local, trashed_at, hidden, archived[, locked]) before and after
+    (a photo that is not locked unless the tuple says so);
     ``text``: a new row or a changed title or caption (a new row by default); no position
     moved (the pending place work is proven against PostgreSQL in tests/library/test_places_job.py)."""
-    columns = ('taken_local', 'trashed_at', 'hidden', 'archived')
-    before = old or (None, None, False, False)
+    columns = ('taken_local', 'trashed_at', 'hidden', 'archived', 'locked')
+    before = tuple(old or (None, None, False, False))
+    after = tuple(new)
+    before, after = ((*t, False) if len(t) == len(columns) - 1 else t for t in (before, after))
     return Row(
         k=key,
         inserted=old is None,
         text=old is None if text is None else text,
         moved=False,
         **{f'o_{c}': v for c, v in zip(columns, before, strict=True)},
-        **{f'n_{c}': v for c, v in zip(columns, new, strict=True)},
+        **{f'n_{c}': v for c, v in zip(columns, after, strict=True)},
     )
 
 
@@ -86,6 +89,21 @@ def test_a_move_of_month_or_visibility_is_minus_the_old_key_plus_the_new_one() -
         (KIND_TIMELINE, dt.date(2019, 5, 1), 3, 1),  # trashed beats hidden
         (KIND_TIMELINE, dt.date(2019, 6, 1), 0, 1),
     ]
+
+
+def test_a_photo_moved_into_the_locked_folder_is_counted_apart_and_back_again() -> None:
+    into = _store(_written(1, (MAY, None, False, False), (MAY, None, True, False, True)))
+    assert sorted(_deltas(into)) == [
+        (KIND_TIMELINE, dt.date(2019, 5, 1), 0, -1),
+        (KIND_TIMELINE, dt.date(2019, 5, 1), 4, 1),
+    ]
+    out = _store(_written(1, (MAY, None, True, False, True), (MAY, None, False, False)))
+    assert sorted(_deltas(out)) == [
+        (KIND_TIMELINE, dt.date(2019, 5, 1), 0, 1),
+        (KIND_TIMELINE, dt.date(2019, 5, 1), 4, -1),
+    ]
+    upsert = next(str(s) for s, _p in into.calls if 'INSERT INTO photo_state' in str(s))
+    assert 'new.locked AS n_locked' in upsert
 
 
 def test_a_change_that_keeps_month_and_visibility_or_no_change_inserts_no_delta() -> None:
@@ -132,8 +150,20 @@ def test_delete_reverses_the_counts_of_the_rows_it_removes() -> None:
     session = FakeSession(
         FakeResult(
             [
-                Row(o_taken_local=MAY, o_trashed_at=None, o_hidden=False, o_archived=True),
-                Row(o_taken_local=None, o_trashed_at=None, o_hidden=False, o_archived=False),
+                Row(
+                    o_taken_local=MAY,
+                    o_trashed_at=None,
+                    o_hidden=False,
+                    o_archived=True,
+                    o_locked=False,
+                ),
+                Row(
+                    o_taken_local=None,
+                    o_trashed_at=None,
+                    o_hidden=False,
+                    o_archived=False,
+                    o_locked=False,
+                ),
             ]
         )
     )

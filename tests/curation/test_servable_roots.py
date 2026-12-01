@@ -102,9 +102,16 @@ def test_a_photo_is_found_by_its_key_through_the_store(
         ),
     ):
         source: Any = SimpleNamespace(
-            image_id='i', storage_key=key, content_sha256=None, size_bytes=1, imohash=None
+            image_id='i',
+            storage_key=key,
+            content_sha256=None,
+            size_bytes=1,
+            imohash=None,
+            locked=False,
         )
         assert derived_photo(source).image_path == str(expected)
-    source = SimpleNamespace(image_id='i', storage_key='source/nowhere/a.jpg', content_sha256=None)
+    source = SimpleNamespace(
+        image_id='i', storage_key='source/nowhere/a.jpg', content_sha256=None, locked=False
+    )
     with pytest.raises(RequestRejectedError, match='not reachable'):
         derived_photo(source)

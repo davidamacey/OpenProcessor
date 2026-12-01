@@ -7,10 +7,14 @@ The database tier of the same lane is ``test_locked_surfaces.py`` and ``tests/db
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import re
 import uuid
-from typing import Any, cast, get_args
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast, get_args
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _route_helpers import api_routes
@@ -18,8 +22,9 @@ from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 from src.core.auth import Principal
+from src.core.exceptions import RequestRejectedError
 from src.db.queries.library_filter.visibility import summary_vis, visibility_clause
-from src.db.repos import photos
+from src.db.repos import photo_reads, photos, vector_search
 from src.db.repos.library_annotations import PhotoMarks
 from src.domain import claim_builders_library_photo as builders, locked_elevation
 from src.domain.account_records import SessionRecord
@@ -41,15 +46,22 @@ from src.domain.library_visibility import (
 from src.domain.tallies import timeline_key
 from src.main import app
 from src.routers._access import required_scope, route_class
+from src.routers.curation import _derived_send as derived_send
 from src.schemas.curation.library_organise import (
     LibraryFilter,
     LibrarySelection,
     Visibility as WireVisibility,
 )
+from src.services import core_search
 from src.services.accounts import AccountRefusalError, locked_access
-from src.services.library import annotations as photo_acts, query
+from src.services.curation import image_serving
+from src.services.library import annotations as photo_acts, exclusion_filters, query
 
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+SRC = Path(__file__).resolve().parents[2] / 'src'
 OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000cc'))
 T0 = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
 TRASH_TIME = dt.datetime(2026, 11, 1, tzinfo=dt.UTC)
@@ -473,3 +485,189 @@ def test_the_moves_say_in_words_what_they_did() -> None:
         == '2 photos would move to the locked folder.'
     )
     assert 'locked folder' in locked_move_sentence(0, into=False, dry_run=False)
+
+
+# --- every surface that takes the view leaves a locked photo out -----------------------------
+
+
+def test_the_view_leaves_locked_photos_out_of_every_count_and_list() -> None:
+    project = uuid.uuid4()
+    plain = exclusion_filters.with_locked_out(exclusion_filters.ViewFilter(), project)
+    assert plain.where == ('NOT s.locked',)
+    assert plain.applies is True
+    assert plain.params['xlk_project'] == project
+    assert plain.left_out.startswith('SELECT xlk.photo_key FROM photo_state xlk')
+    ruled = exclusion_filters.with_locked_out(
+        exclusion_filters.ViewFilter(
+            where=('NOT (r1)',), params={'xv1': 1}, left_out='SELECT xh.photo_key FROM x'
+        ),
+        project,
+    )
+    assert ruled.where == ('NOT (r1)', 'NOT s.locked')
+    assert ruled.params['xv1'] == 1
+    assert ruled.left_out.startswith('SELECT xh.photo_key FROM x UNION SELECT xlk.photo_key')
+    assert 'photo_state s WHERE' in ruled.on('f.photo_key')[0]
+    assert 'NOT s.locked' in ruled.on('f.photo_key')[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('holds_one', [False, True])
+async def test_the_view_filter_asks_the_partial_index_once_and_changes_only_for_a_library_with_a_lock(
+    monkeypatch: pytest.MonkeyPatch, holds_one: bool
+) -> None:
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(scalar_one=lambda: holds_one))
+    monkeypatch.setattr(
+        query, 'library_scope', AsyncMock(return_value=MagicMock(exclusion_rules=()))
+    )
+    view = await exclusion_filters.view_filter(session, uuid.uuid4())
+    assert session.execute.await_count == 1
+    assert 'locked' in str(session.execute.await_args.args[0])
+    assert view.where == (('NOT s.locked',) if holds_one else ())
+    assert view.applies is holds_one
+
+
+@pytest.mark.asyncio
+async def test_a_created_output_and_send_to_project_never_keep_a_locked_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[list[str]] = []
+
+    async def kept(_session: Any, keys: Any, where: list[str], _params: Any) -> list[int]:
+        seen.append(list(where))
+        return list(keys)
+
+    monkeypatch.setattr(exclusion_filters, '_kept', kept)
+    await exclusion_filters.created_photo_keys(MagicMock(), MagicMock(exclusion_rules=()), [1, 2])
+    assert seen == [['NOT s.locked']]
+
+
+def test_the_face_search_of_the_built_in_library_answers_no_hidden_photo() -> None:
+    chosen = core_search.face_filter(exclusion_filters.ViewFilter())
+    assert 'NOT ps.hidden' in chosen.where
+    assert 'ps.trashed_at IS NULL' in vector_search._FACE_FROM
+
+
+# --- the file routes ----------------------------------------------------------------------
+
+
+def _source(*, locked: bool) -> photo_reads.PhotoSource:
+    return photo_reads.PhotoSource(
+        photo_key=7,
+        image_id=uuid.uuid4().hex,
+        storage_key='store/aa/bb',
+        size_bytes=10,
+        imohash='00',
+        content_sha256=None,
+        width=4,
+        height=3,
+        locked=locked,
+    )
+
+
+@pytest.fixture
+def photo_of(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``find_photo`` and ``find_crop`` over one photo the test makes."""
+
+    @asynccontextmanager
+    async def no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(image_serving, 'project_tx', no_tx)
+
+    def make(source: photo_reads.PhotoSource) -> None:
+        crop = photo_reads.CropSource(source, 1, (0.1, 0.1, 0.5, 0.5), None, None)
+        monkeypatch.setattr(photo_reads, 'photo_source', AsyncMock(return_value=source))
+        monkeypatch.setattr(photo_reads, 'crop_source', AsyncMock(return_value=crop))
+
+    return make
+
+
+@pytest.mark.asyncio
+async def test_a_locked_photo_is_missing_to_every_file_route_until_the_folder_is_open(
+    photo_of: Any,
+) -> None:
+    source = _source(locked=True)
+    photo_of(source)
+    for find, name in (
+        (image_serving.find_photo, source.image_id),
+        (image_serving.find_crop, uuid.uuid4().hex),
+    ):
+        with pytest.raises(RequestRejectedError) as shut:
+            await find(MagicMock(), uuid.uuid4(), name)
+        assert shut.value.status_code == 404
+    with locked_access.bound(_session(open_until=None)), pytest.raises(RequestRejectedError):
+        await image_serving.find_photo(MagicMock(), uuid.uuid4(), source.image_id)
+
+
+@pytest.mark.asyncio
+async def test_an_open_folder_serves_the_locked_photo_and_marks_the_read(
+    photo_of: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _source(locked=True)
+    photo_of(source)
+    touched = AsyncMock()
+    monkeypatch.setattr(locked_access, 'touch', touched)
+    monkeypatch.setattr(
+        image_serving,
+        'build_rooted_store',
+        lambda _roots: MagicMock(local_path_for=lambda key: f'/store/{key}'),
+    )
+    now = dt.datetime.now(dt.UTC)
+    with locked_access.bound(_session(open_until=now + dt.timedelta(minutes=5), at=now)):
+        found = await image_serving.find_photo(MagicMock(), uuid.uuid4(), source.image_id)
+        crop = await image_serving.find_crop(MagicMock(), uuid.uuid4(), uuid.uuid4().hex)
+    assert found.locked is True
+    assert crop.photo.locked is True
+    assert image_serving.derived_photo(found).locked is True
+    assert touched.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_photo_that_is_not_locked_is_served_to_anyone_and_touches_nothing(
+    photo_of: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _source(locked=False)
+    photo_of(source)
+    touched = AsyncMock()
+    monkeypatch.setattr(locked_access, 'touch', touched)
+    found = await image_serving.find_photo(MagicMock(), uuid.uuid4(), source.image_id)
+    assert found.locked is False
+    touched.assert_not_called()
+
+
+def test_a_locked_photos_answers_are_never_stored_by_a_browser() -> None:
+    kept = {'Cache-Control': 'public, max-age=31536000, immutable'}
+    assert derived_send.protected(kept, locked=False) == kept
+    shut = derived_send.protected(kept, locked=True)
+    assert shut['Cache-Control'] == 'no-store'
+    assert shut['Vary'] == 'Cookie'
+
+
+def _calls(name: str) -> list[tuple[str, int, set[str]]]:
+    return [
+        (path.name, node.lineno, {k.arg or '' for k in node.keywords})
+        for path in sorted((SRC / 'routers').rglob('*.py'))
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == name
+    ]
+
+
+@pytest.mark.parametrize('sender', ['send_derived', 'send_stored_original'])
+def test_every_route_that_sends_a_photos_bytes_says_whether_the_photo_is_locked(
+    sender: str,
+) -> None:
+    calls = _calls(sender)
+    assert calls, sender
+    assert [c[:2] for c in calls if 'locked' not in c[2]] == []
+
+
+def test_only_the_gate_and_the_inline_embed_read_a_photo_or_a_crop_source_by_id() -> None:
+    """A new reader of ``photo_source`` or ``crop_source`` that is not ``find_photo`` or ``find_crop`` would
+    bypass the folder's gate: it is named here, so adding one is a decision a review sees."""
+    readers = set()
+    for path in sorted(SRC.rglob('*.py')):
+        text = path.read_text(encoding='utf-8')
+        if re.search(r'\b(photo_source|crop_source)\(', text) and path.name != 'photo_reads.py':
+            readers.add(path.name)
+    assert readers == {'image_serving.py', 'item_embed_inline.py'}

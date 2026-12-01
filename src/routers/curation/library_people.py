@@ -298,6 +298,7 @@ async def get_face_thumbnail(face_id: str, q: Annotated[FaceThumbnailQuery, Quer
         photo.image_path,
         _THUMBNAIL_HEADERS,
         'face crop render failed',
+        locked=photo.locked,
     )
 
 

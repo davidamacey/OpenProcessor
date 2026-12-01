@@ -31,7 +31,7 @@ from src.services.curation.image_serving import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Mapping
 
     from fastapi.responses import Response
 
@@ -42,6 +42,13 @@ _BUSY_MESSAGE = 'The image engine is busy. Trying again shortly.'
 _DOWN_MESSAGE = 'The image engine is not running. Start it, or ask the administrator.'
 # A kept original is named by its content hash: the file has no extension to say what it is.
 _ORIGINAL_MEDIA_TYPE = 'application/octet-stream'
+# A locked photo's bytes and tiles are never kept: the immutable header they had would outlive Lock in the browser.
+NO_STORE_HEADERS = {'Cache-Control': 'no-store', 'Vary': 'Cookie'}
+
+
+def protected(headers: Mapping[str, str], *, locked: bool) -> dict[str, str]:
+    """``headers`` as the answer carries them: the cache rules of a locked photo replace the file's own."""
+    return {**headers, **NO_STORE_HEADERS} if locked else dict(headers)
 
 
 def source_missing(image_path: str) -> HTTPException:
@@ -50,7 +57,12 @@ def source_missing(image_path: str) -> HTTPException:
 
 
 async def send_derived(
-    key_of: Awaitable[str], image_path: str, headers: dict[str, str], failure: str
+    key_of: Awaitable[str],
+    image_path: str,
+    headers: dict[str, str],
+    failure: str,
+    *,
+    locked: bool = False,
 ) -> Response:
     """Send the derived file ``key_of`` names. A miss makes the engine write it first: the typed
     ``source_missing`` 404 when the original is gone, the typed ``source_changed`` 409 when the original is no longer the ingested file,
@@ -77,14 +89,20 @@ async def send_derived(
         raise HTTPException(status_code=409, detail=source_changed_detail(image_path)) from exc
     except DerivedRenderError as exc:
         raise server_error(500, failure, exc) from exc
-    return store_response(derived_stored_file(key, headers))
+    return store_response(derived_stored_file(key, protected(headers, locked=locked)))
 
 
-async def send_stored_original(key: str, image_path: str, headers: dict[str, str]) -> Response:
+async def send_stored_original(
+    key: str, image_path: str, headers: dict[str, str], *, locked: bool = False
+) -> Response:
     """Send the kept original ``key`` names; the typed ``source_missing`` 404 when the store no
     longer holds it. The file is the user's: it is sent with the headers that stop a browser from running it."""
     if not await asyncio.to_thread(stored_original_present, key):
         raise source_missing(image_path)
     return store_response(
-        StoredFile(key, _ORIGINAL_MEDIA_TYPE, {**headers, **UNTRUSTED_FILE_HEADERS})
+        StoredFile(
+            key,
+            _ORIGINAL_MEDIA_TYPE,
+            {**protected(headers, locked=locked), **UNTRUSTED_FILE_HEADERS},
+        )
     )

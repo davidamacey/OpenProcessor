@@ -206,6 +206,7 @@ _PHOTO_ROW: dict[str, object] = {
     'content_sha256': None,
     'width': 40,
     'height': 30,
+    'locked': False,
 }
 
 

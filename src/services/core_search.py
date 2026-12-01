@@ -76,9 +76,10 @@ def frame_filter(view: ViewFilter) -> FilterSql:
 
 
 def face_filter(view: ViewFilter) -> FilterSql:
-    """The faces a face search may answer: those on a photo the exclusion rules keep (the face
-    space's photo is ``fc.photo_key``)."""
-    return FilterSql(' AND '.join(view.on('fc.photo_key')), view.params)
+    """The faces a face search may answer: those on a photo that is not hidden (a locked photo is hidden
+    too: ``ps`` is the face's ``photo_state``) and that the exclusion rules keep (the face space's photo is
+    ``fc.photo_key``)."""
+    return FilterSql(' AND '.join(['NOT ps.hidden', *view.on('fc.photo_key')]), view.params)
 
 
 def _metadata(photo: reads.PhotoRow) -> dict[str, Any] | None:
