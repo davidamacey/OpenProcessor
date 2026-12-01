@@ -3,7 +3,12 @@
  * examples of the wire models in `contracts/ts/libraryWire.ts` with the words a server would
  * send. A test overrides any field it cares about.
  */
-import type { KeptDatabase, RestorePoint } from '$contracts/ts/libraryWire';
+import type {
+  BackupRun,
+  BackupTarget,
+  KeptDatabase,
+  RestorePoint,
+} from '$contracts/ts/libraryWire';
 
 export const TARGET_ID = '7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64';
 export const RUN_ID = '2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92';
@@ -33,6 +38,56 @@ export function testKeptDatabase(over: Partial<KeptDatabase> = {}): KeptDatabase
     undo_message: 'Undoing puts your library back as it was just before the restore.',
     discard_message:
       'Freeing the space deletes the library as it was before the restore.',
+    ...over,
+  };
+}
+
+export function testRun(over: Partial<BackupRun> = {}): BackupRun {
+  return {
+    run_id: RUN_ID,
+    target_id: TARGET_ID,
+    kind: 'backup',
+    status: 'succeeded',
+    started_at: '2026-11-30T03:00:00Z',
+    finished_at: '2026-11-30T03:09:00Z',
+    bytes_added: 184_000_000,
+    error_code: null,
+    message: 'Backed up 52,310 photos and what you decided about them.',
+    verified_at: '2026-11-30T03:41:00Z',
+    verify: null,
+    forgotten: false,
+    job_id: null,
+    ...over,
+  };
+}
+
+export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
+  return {
+    target_id: TARGET_ID,
+    name: 'local',
+    kind: 'local',
+    repository: '/backup/local/repository',
+    enabled: true,
+    state: 'state-served',
+    state_message: 'Backed up 9 minutes ago and checked 2 days ago.',
+    schedule: { time_zone: 'Europe/Lisbon', schedule_hour: 3, every_hours: 24 },
+    retention: { keep_daily: 14, keep_weekly: 8, keep_monthly: 12 },
+    includes: {
+      originals: false,
+      state_files: true,
+      promoted_models: true,
+      install_files: false,
+      sources: [],
+    },
+    verify_every_days: 7,
+    not_included: ['Thumbnails are made again when you look at a photo.'],
+    last_run: testRun(),
+    last_success_at: '2026-11-30T03:09:00Z',
+    last_verified_at: '2026-11-30T03:41:00Z',
+    next_due_at: '2026-12-01T03:00:00Z',
+    bytes_total: 48_000_000_000,
+    bucket_versioning: null,
+    bucket_versioning_message: null,
     ...over,
   };
 }
