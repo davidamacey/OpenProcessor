@@ -83,9 +83,40 @@ def test_a_job_route_that_answers_busy_is_retried_until_the_running_job_ends() -
     assert posts == ['/curation/projects/p/library/events/rebuild'] * 2
 
 
-def test_a_route_still_busy_at_the_deadline_raises() -> None:
+def test_a_route_still_busy_at_the_deadline_raises(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={'detail': 'job_busy'})
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(SystemExit) as stopped:
         _eval_api.post_when_free(_api(handler), '/library/events/rebuild', {'scope': 'full'}, 0.0)
+    assert stopped.value.code == EXIT_PRECONDITION
+    err = capsys.readouterr().err
+    assert '/library/events/rebuild' in err
+    assert 'job_busy' in err
+
+
+def test_a_conflict_that_is_not_a_busy_job_raises_at_once() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={'detail': 'stale_revision'})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _eval_api.post_when_free(_api(handler), '/library/events/rebuild', {}, 60.0)
+
+
+def test_run_job_waits_out_a_busy_job_starts_and_waits_for_the_new_one() -> None:
+    posts = iter(
+        [httpx.Response(409, json={'detail': 'job_busy'}), httpx.Response(202, json={'id': 'ev2'})]
+    )
+    polled: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            return next(posts)
+        polled.append(request.url.path)
+        return httpx.Response(200, json={'status': 'completed'})
+
+    status = _eval_api.run_job(_api(handler), '/library/events/rebuild', {'scope': 'full'}, 60.0)
+    assert status == 'completed'
+    assert polled == ['/curation/projects/p/jobs/ev2']

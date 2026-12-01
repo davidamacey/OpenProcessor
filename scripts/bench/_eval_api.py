@@ -241,15 +241,29 @@ def post_when_free(api: Api, path: str, body: dict[str, Any], timeout: float) ->
 
     The product starts some jobs by itself (an events rebuild after a photo run, a grouping run after a
     bulk ingest), so a tool's own request can meet one in flight; it is retried every
-    ``BUSY_RETRY_SECONDS`` until ``timeout``. Any other answer, or a busy job past the deadline, raises."""
+    ``BUSY_RETRY_SECONDS`` until ``timeout``. A job still busy at the deadline stops the run
+    (``refuse``, naming the route); any other answer raises."""
     deadline = time.monotonic() + timeout
     while True:
         try:
             return dict(api.post(path, body))
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code != HTTP_CONFLICT or time.monotonic() >= deadline:
+            if exc.response.status_code != HTTP_CONFLICT or 'job_busy' not in exc.response.text:
                 raise
+            if time.monotonic() >= deadline:
+                refuse(
+                    f'POST {path} stayed busy (409 job_busy) for {timeout:.0f} s: no job started'
+                )
             time.sleep(BUSY_RETRY_SECONDS)
+
+
+def run_job(api: Api, path: str, body: dict[str, Any], timeout: float) -> str:
+    """Start the job route ``path`` (waiting out a busy job) and wait for the job; its terminal status.
+
+    ``timeout`` bounds the wait to start and the wait for the job together."""
+    deadline = time.monotonic() + timeout
+    ref = post_when_free(api, path, body, timeout)
+    return wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
 
 
 def group_people(api: Api, timeout: float) -> None:
