@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import io
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import holidays as holidays_lib
 import httpx
 import pytest
+from PIL import Image
 from test_print_rules import Plan, _real_font, build
 
 from scripts.bench import (
@@ -20,6 +23,7 @@ from scripts.bench import (
     _print_eval_rows_book as rows_book,
     _print_eval_rows_calendar as rows_calendar,
     _print_eval_rows_eligibility as rows_eligibility,
+    _print_eval_rows_files as rows_files,
     _print_eval_rows_layout as rows_layout,
     _print_rules as pr,
     library_eval_memories as mem,
@@ -191,7 +195,7 @@ needs_font = pytest.mark.skipif(
     FONT is None, reason='no TrueType font on this host: pdfium needs one to extract text'
 )
 PROFILE: dict[str, Any] = {
-    'profile_id': 'office', 'title': 'Office', 'description': '', 'kinds': ['book'], 'standard': 'pdf_x4',
+    'profile_id': 'office', 'title': 'Office', 'description': '', 'kinds': ['book', 'calendar', 'prints', 'collage', 'contact_sheet'], 'standard': 'pdf_x4',
     'bleed_mm': 3 * 25.4 / 72, 'safe_mm': 5.0, 'gutter_mm': 0.0, 'page_size_ids': ['a4'], 'min_pages': 2,
     'max_pages': 20, 'page_step': 1, 'cover_pages': 'none', 'first_page_side': 'any',
     'source_url': None, 'checked_on': None,
@@ -212,6 +216,10 @@ PAGE_SIZES = {
         'height_mm': 222 * PT_MM,
     },
 }
+PRINT_SIZES = [
+    {'print_size_id': '4x6', 'title': '4 x 6 in', 'width_mm': 101.6, 'height_mm': 152.4},
+    {'print_size_id': '5x7', 'title': '5 x 7 in', 'width_mm': 127.0, 'height_mm': 177.8},
+]
 FEWEST_PHOTOS = 4  # the fake's minimum for a selection
 MEMORY = {'title': 'Summer in Lisbon', 'chapters': ['Alfama', 'Belem']}
 
@@ -253,7 +261,7 @@ class FakePrints:
         self.pdfs: dict[str, Path] = {}
         self.created: list[dict[str, Any]] = []
         self.photos: dict[str, dict[str, Any]] = {
-            f'img{i}': {'capture': {'taken_local': f'2025-{i % 12 + 1:02d}-{i // 12 + 1:02d}T10:00:00'}, 'near_dup_group_id': None,
+            f'img{i}': {'file_name': f'IMG_{i:04d}.jpg', 'capture': {'taken_local': f'2025-{i % 12 + 1:02d}-{i // 12 + 1:02d}T10:00:00'}, 'near_dup_group_id': None,
                         'width': 4000, 'height': 3000, 'faces': []}
             for i in range(300)
         }  # fmt: skip
@@ -293,7 +301,7 @@ class FakePrints:
             return more
         fixed = {
             '/library/prints/profiles': {
-                'profiles': self.profile_list, 'default_profile_id': 'office', 'default_page_size_id': 'a4',
+                'profiles': self.profile_list, 'default_profile_id': 'office', 'default_page_size_id': 'a4', 'print_sizes': PRINT_SIZES,
                 'page_sizes': [{**size, 'width_mm': size['width_mm'] + self.faults.get('size_off', 0.0)}
                                for size in PAGE_SIZES.values()],
             },
@@ -329,7 +337,7 @@ class FakePrints:
             ]
             return {
                 'status': 'done',
-                'media': 'pdf',
+                'media': 'zip' if document['kind'] == 'prints' else 'pdf',
                 'output_id': self.outputs.get(path.split('/')[3], 'o0'),
                 'warnings': warned if self.faults.get('warn_all') else [],
             }
@@ -366,6 +374,10 @@ class FakePrints:
         source = body['source']
         if body['kind'] == 'calendar':
             pages = self._calendar_pages(body['options'])
+        elif body['kind'] in ('contact_sheet', 'collage'):
+            pages = self._files_pages(body)
+        elif body['kind'] == 'prints':
+            pages = []
         elif 'memory_id' in source:
             title = self.faults.get('title', MEMORY['title'])
             chapters = [c for c in MEMORY['chapters'] if c != self.faults.get('drop_chapter')]
@@ -393,7 +405,11 @@ class FakePrints:
         plan = Plan(
             real_font=FONT, pages=texts, bleed=profile['bleed_mm'] > 0, **self.faults.get('pdf', {})
         )
-        path = build(self.tmp, plan, f'{print_id}.pdf')
+        if body['kind'] == 'prints':
+            path = self.tmp / f'{print_id}.zip'
+            self._zip_of(body, path)
+        else:
+            path = build(self.tmp, plan, f'{print_id}.pdf')
         self.pdfs[print_id] = path
         return {'print_id': print_id, 'job_id': f'j-{print_id}'}
 
@@ -564,6 +580,56 @@ class FakePrints:
             page['texts'] = texts
             pages.append(page)
         return pages
+
+    # -- print files and sheets (the rows prints and sheets)
+    def _files_pages(self, body: dict[str, Any]) -> list[dict[str, Any]]:
+        """Contact-sheet pages (20 photos each, their file names and dates) or the collage's one page of tiles."""
+        ids = self._source_ids(body['source'])
+        if body['kind'] == 'contact_sheet':
+            ids = [
+                i for n, i in enumerate(ids) if not (self.faults.get('sheet_missing') and n == 5)
+            ]
+            if self.faults.get('sheet_unordered'):
+                ids[3], ids[4] = ids[4], ids[3]
+            pages = []
+            for p in range(0, len(ids), 20):
+                page = _page(p // 20 + 1, 'sheet', [], tuple(ids[p : p + 20]))
+                page['texts'] = [
+                    {'text_id': f'f{n}', 'role': role, 'text': text, 'box_mm': [5, 5, 20, 8]}
+                    for n, image_id in enumerate(ids[p : p + 20])
+                    for role, text in (
+                        ('file_name', self.photos[image_id]['file_name']),
+                        ('date', '' if self.faults.get('no_dates') else '1 January 2025'),
+                    )
+                ]
+                pages.append(page)
+            return pages
+        crop_loss = 0.15 if self.faults.get('collage_crop') else 0.0
+        tiles = 12 if self.faults.get('collage_gap') else 20
+        width, height = 16.02, 12.015 * (1 - crop_loss)
+        page = _page(1, 'photos', [], tuple(ids[:tiles]))
+        for n, slot in enumerate(page['slots']):
+            x0, y0 = 5 + (n % 4) * width, 5 + (n // 4) * height
+            slot['box_mm'] = [x0, y0, x0 + width, y0 + height]
+            slot['crop'] = [0, 0, 1, 1 - crop_loss]
+        return [page]
+
+    def _zip_of(self, body: dict[str, Any], path: Path) -> None:
+        """A zip with one JPEG per photo and size, at the 300 ppi pixel counts (a fault shortens, resizes or drops one)."""
+        sizes = [s for s in PRINT_SIZES if s['print_size_id'] in body['options']['size_ids']]
+        with zipfile.ZipFile(path, 'w') as pack:
+            for n, image_id in enumerate(body['source']['selection']['image_ids']):
+                for size in sizes:
+                    if self.faults.get('zip_short') and (n, size['print_size_id']) == (
+                        0,
+                        sizes[0]['print_size_id'],
+                    ):
+                        continue
+                    long_side, short_side = rows_files.expected_pixels(size)
+                    off = 10 if self.faults.get('wrong_pixels') else 0
+                    out = io.BytesIO()
+                    Image.new('RGB', (long_side + off, short_side), 'white').save(out, 'JPEG')
+                    pack.writestr(f'{image_id}_{size["print_size_id"]}.jpg', out.getvalue())
 
     def _by_profile(
         self, pages: list[dict[str, Any]], profile: dict[str, Any]
@@ -1098,3 +1164,123 @@ def test_a_library_without_the_planted_person_stops_the_run(
         rows_eligibility.row_eligibility(k)
     assert stop.value.code == EXIT_PRECONDITION
     assert 'planted set is missing' in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------ the rows prints and sheets
+
+
+GOOD_TAGS = {
+    'JFIF:XResolution': 300, 'JFIF:YResolution': 300, 'JFIF:ResolutionUnit': 1,
+    'ICC_Profile:ProfileDescription': 'sRGB IEC61966-2.1', 'File:FileName': 'x.jpg',
+}  # fmt: skip
+
+
+def _tags_of(extra: dict[str, Any] | None = None, drop: str | None = None) -> dict[str, Any]:
+    tags = {**GOOD_TAGS, **(extra or {})}
+    tags.pop(drop or '', None)
+    return tags
+
+
+def test_good_print_tags_have_no_fault() -> None:
+    assert rows_files.tag_faults(_tags_of()) == []
+
+
+@pytest.mark.parametrize(
+    ('tags', 'fault'),
+    [
+        (_tags_of(drop='ICC_Profile:ProfileDescription'), 'srgb'),
+        (_tags_of({'ICC_Profile:ProfileDescription': 'Adobe RGB (1998)'}), 'srgb'),
+        (_tags_of({'JFIF:XResolution': 72}), 'density'),
+        (_tags_of(drop='JFIF:ResolutionUnit'), 'density'),
+        (_tags_of({'GPS:GPSLatitude': 38.7}), 'exif'),
+        (_tags_of({'ExifIFD:DateTimeOriginal': '2025:01:01 10:00:00'}), 'exif'),
+        (_tags_of({'IFD0:Make': 'Camera'}), 'exif'),
+    ],
+)
+def test_a_print_tag_fault_is_named(tags: dict[str, Any], fault: str) -> None:
+    assert fault in rows_files.tag_faults(tags)
+
+
+def test_a_density_per_centimetre_is_read_as_per_inch() -> None:
+    cm = {'JFIF:XResolution': 118.11, 'JFIF:ResolutionUnit': 2}
+    assert rows_files.density_ppi(cm) == pytest.approx(300.0, abs=0.1)
+    assert rows_files.density_ppi({'IFD0:XResolution': 300, 'IFD0:ResolutionUnit': 2}) == 300.0
+    assert rows_files.density_ppi({}) is None
+
+
+def test_print_sizes_are_300_ppi_pixel_counts_within_one() -> None:
+    four_by_six = {'width_mm': 101.6, 'height_mm': 152.4}
+    assert rows_files.expected_pixels(four_by_six) == (1800, 1200)
+    sizes = [four_by_six, {'width_mm': 127.0, 'height_mm': 177.8}]
+    assert not rows_files.size_fault((1800, 1200), sizes)
+    assert not rows_files.size_fault((1200, 1801), sizes)
+    assert rows_files.size_fault((1810, 1200), sizes)
+    assert rows_files.size_fault((1800, 1000), sizes)
+
+
+def _prints_kit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **faults: Any
+) -> tuple[kit_mod.Kit, FakePrints]:
+    k, api = _kit(tmp_path, profiles=[PROFILE], photo_size=(5000, 3500), **faults)
+    tags = {'GPS:GPSLatitude': 1.0, **GOOD_TAGS} if faults.get('bad_tags') else GOOD_TAGS
+    monkeypatch.setattr(rows_files, 'read_tags', lambda paths: {p.name: tags for p in paths})
+    return k, api
+
+
+@needs_font
+def test_prints_at_every_size_pass_the_size_tag_and_zip_bars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    k, _api = _prints_kit(tmp_path, monkeypatch)
+    counts = {r['bar']: r['k'] for r in rows_files.row_prints(k)}
+    assert counts == {'prints_size': 0, 'prints_tags': 0, 'prints_zip': 0}
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('fault', 'bar'),
+    [('wrong_pixels', 'prints_size'), ('bad_tags', 'prints_tags'), ('zip_short', 'prints_zip')],
+)
+def test_a_planted_prints_fault_is_counted_by_its_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, bar: str
+) -> None:
+    k, _api = _prints_kit(tmp_path, monkeypatch, **{fault: True})
+    assert next(r for r in rows_files.row_prints(k) if r['bar'] == bar)['k'] > 0
+
+
+@needs_font
+def test_too_few_high_resolution_photos_stop_the_prints_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, _api = _kit(tmp_path)  # the fake's photos are 4,000 px wide
+    with pytest.raises(SystemExit) as stop:
+        rows_files.row_prints(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'reach 4300 px' in capsys.readouterr().err
+
+
+@needs_font
+def test_a_contact_sheet_and_a_collage_that_follow_the_rules_pass(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path)
+    rows = {r['bar']: r for r in rows_files.row_sheets(k)}
+    assert {name: row['k'] for name, row in rows.items()} == {
+        'sheets_contact': 0, 'sheets_collage_coverage': 0, 'sheets_collage_aspect': 0, 'sheets_collage_crop': 0,
+    }  # fmt: skip
+    assert rows['sheets_contact']['n'] == 300
+    assert [c.label for c in k.cases.all()] == ['contact', 'collage']
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('fault', 'bar'),
+    [
+        ('sheet_missing', 'sheets_contact'),
+        ('sheet_unordered', 'sheets_contact'),
+        ('no_dates', 'sheets_contact'),
+        ('collage_gap', 'sheets_collage_coverage'),
+        ('collage_crop', 'sheets_collage_crop'),
+    ],
+)
+def test_a_planted_sheet_fault_is_counted_by_its_bar(tmp_path: Path, fault: str, bar: str) -> None:
+    k, _api = _kit(tmp_path, **{fault: True})
+    assert next(r for r in rows_files.row_sheets(k) if r['bar'] == bar)['k'] > 0

@@ -46,6 +46,7 @@ from scripts.bench import (
     _print_eval_rows_book as rows_book,
     _print_eval_rows_calendar as rows_calendar,
     _print_eval_rows_eligibility as rows_eligibility,
+    _print_eval_rows_files as rows_files,
     _print_eval_rows_layout as rows_layout,
     library_eval_memories as mem,
 )
@@ -175,6 +176,8 @@ ROW_FUNCTIONS = {
     'book_sources': rows_book.row_book_sources,
     'profiles': rows_layout.row_profiles,
     'calendar': rows_calendar.row_calendar,
+    'prints': rows_files.row_prints,
+    'sheets': rows_files.row_sheets,
     'faces': rows_layout.row_faces,
     'resolution': rows_layout.row_resolution,
     'eligibility': rows_eligibility.row_eligibility,
