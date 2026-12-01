@@ -382,6 +382,92 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
+# builder-render: Beat This! and torchaudio on top of the ML set
+# -----------------------------------------------------------------------------
+# Beat This! imports torchaudio at module level (MelSpectrogram) and no torchaudio matches torch 2.15;
+# torchaudio 2.11.1 is pure Python with no ABI tie to torch, so the ML layer's CUDA torch serves the
+# beat analysis and the render image adds only the extras (docs/research/image_slim_note.md, question 5).
+FROM builder-ml AS builder-render
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+COPY docker/library-render/requirements.txt render-requirements.txt
+
+RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
+    && pip install --user --no-warn-script-location \
+        -c /tmp/ml.freeze \
+        -r render-requirements.txt \
+    && pip freeze --user | LC_ALL=C sort > /tmp/render.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/render.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
+    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
+        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
+        /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
+    && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/render
+
+# -----------------------------------------------------------------------------
+# weights: the Beat This! checkpoint, checked against its pinned hash (never reaches an image as a stage)
+# -----------------------------------------------------------------------------
+FROM base AS weights
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# SHA-256 of final0.ckpt (81,058,141 bytes) fetched from BEAT_THIS_CHECKPOINT_URL, the checkpoint
+# link of the Beat This! README, "Pretrained models" (https://github.com/CPJKU/beat_this).
+# Hash read 2026-11-25. The build stops on any other content; a new checkpoint is a deliberate edit.
+# An empty value (--build-arg BEAT_THIS_CHECKPOINT_SHA256=) fails the build too.
+ARG BEAT_THIS_CHECKPOINT_SHA256=8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331
+ARG BEAT_THIS_CHECKPOINT_URL=https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt
+RUN test -n "${BEAT_THIS_CHECKPOINT_SHA256}" \
+    || { echo "set --build-arg BEAT_THIS_CHECKPOINT_SHA256 to the sha256 of final0.ckpt" >&2; exit 1; }; \
+    mkdir -p /out \
+    && curl -fsSL --max-time 900 -o /out/final0.ckpt "${BEAT_THIS_CHECKPOINT_URL}" \
+    && echo "${BEAT_THIS_CHECKPOINT_SHA256}  /out/final0.ckpt" | sha256sum -c -
+
+# -----------------------------------------------------------------------------
+# render: the library render worker (compose service library-render, profile render, queue media_render)
+# -----------------------------------------------------------------------------
+# Renders a memory's slideshow to an MP4 (an FFmpeg filtergraph over files the engine cut) and analyses
+# the beats of a music track (Beat This!, on the CPU). It builds on ml-base for torch, so it shares those
+# layers with the ml and export images, and takes the media image's one jellyfin-ffmpeg, a separate
+# program run as a child process and never linked (GPL-3.0 section 6: the licence text is shipped at
+# /usr/share/doc/media/ and the source is the tag named in the labels). The build is GPL and never
+# `--enable-nonfree` (tests/docker/test_render_image_licence.py). The worker reads the local checkpoint
+# and never downloads at run time.
+FROM ml-base AS render
+
+COPY --from=builder-render --chown=appuser:appuser /delta/render/ /home/appuser/.local/
+COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
+COPY --from=weights --chown=appuser:appuser /out/final0.ckpt /opt/beat_this/final0.ckpt
+COPY --chown=appuser:appuser src/ ./src/
+# The Celery pool healthcheck the compose service runs.
+COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
+
+USER appuser
+
+ENV PYTHONPATH=/app
+
+# A build that cannot import the Celery app and every task module is refused here, not at the first job.
+RUN OP_QUEUE_URL=redis://valkey:6379/0 python -c "import importlib, src.tasks.app as a; [importlib.import_module(m) for m in a.TASK_MODULES]"
+
+# Healthy while the worker answers a control ping on its own node name (compose passes the command).
+HEALTHCHECK --interval=60s --timeout=15s --start-period=60s --retries=3 \
+    CMD ["python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_render"]
+
+CMD ["celery", "-A", "src.tasks.app", "worker", "-Q", "media_render", "-c", "1", "--max-tasks-per-child=20", "--hostname", "media_render@%h", "-E"]
+
+LABEL org.opencontainers.image.title="OpenProcessor Library Render Worker" \
+      org.opencontainers.image.description="Slideshow render and music beat analysis worker (media_render queue); bundles jellyfin-ffmpeg 8.1.3-2 (GPL-3.0-or-later, no nonfree), source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2; Beat This! (MIT)" \
+      org.opencontainers.image.vendor="OpenProcessor" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
+# Build identity: see the export target.
+ARG OP_BUILD_SHA=""
+ENV OP_BUILD_SHA=${OP_BUILD_SHA}
+LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
+
+# -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)
 # -----------------------------------------------------------------------------
 # docker-compose.yml overrides CMD with environment-specific worker counts.

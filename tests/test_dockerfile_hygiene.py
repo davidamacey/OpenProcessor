@@ -29,7 +29,6 @@ _ROOT_CONTEXT = (
     'Dockerfile',
     'Dockerfile.triton',
     'docker/trainer/Dockerfile',
-    'docker/library-render/Dockerfile',
 )
 
 
@@ -166,11 +165,14 @@ _STAGE_PARENTS = {
     'ml': 'ml-base',
     'ffmpeg-fetch': 'builder',
     'media': 'runtime-base',
+    'builder-render': 'builder-ml',
+    'weights': 'base',
+    'render': 'ml-base',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
-_TARGETS = ['api', 'export', 'ml', 'media']
-_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'api']
+_TARGETS = ['api', 'export', 'ml', 'media', 'render']
+_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'render', 'api']
 
 
 def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
@@ -197,10 +199,22 @@ def test_root_dockerfile_stage_graph() -> None:
 
 
 def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
-    for target in ('ml', 'export'):
+    for target in ('ml', 'export', 'render'):
         assert 'ml-base' in _stage_chain(target)
     for target in ('api', 'media'):
         assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
+
+
+def test_render_target_copies_the_one_ffmpeg_of_the_media_target_and_the_checked_checkpoint() -> (
+    None
+):
+    copies = {
+        tuple(w for w in r.split() if not w.startswith('--chown'))[:1] + tuple(r.split()[-2:])
+        for k, r in _named_stages()['render']
+        if k == 'COPY' and '--from=' in r
+    }
+    assert ('--from=ffmpeg-fetch', '/out/ffmpeg', '/opt/ffmpeg/ffmpeg') in copies
+    assert ('--from=weights', '/out/final0.ckpt', '/opt/beat_this/final0.ckpt') in copies
 
 
 def test_ml_set_is_one_copy_into_ml_base_and_nothing_else_copies_it() -> None:
@@ -310,6 +324,7 @@ _FREEZE_OF_PARENT = {
     'builder-ml': 'runtime.freeze',
     'builder-export': 'ml.freeze',
     'builder-eval': 'ml.freeze',
+    'builder-render': 'ml.freeze',
 }
 
 
