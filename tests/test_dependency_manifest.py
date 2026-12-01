@@ -55,9 +55,9 @@ _IMPORT_TO_DIST = {
     # the ml set installs the headless distribution of the same release (requirements-ml.txt)
     'ultralytics': 'ultralytics-opencv-headless',
     'umap': 'umap-learn',
+    'lingua': 'lingua-language-detector',
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
-    'lingua': 'lingua-language-detector',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*
