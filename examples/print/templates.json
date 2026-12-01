@@ -116,6 +116,64 @@
       "title": "Back cover",
       "slots": [],
       "texts": []
+    },
+    {
+      "template_id": "calendar_cover",
+      "kind": "calendar",
+      "role": "cover",
+      "title": "Calendar cover",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0], "to_trim": ["left", "top", "right", "bottom"]}],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.8, 1.0, 0.92], "alt_box": [0.0, 0.0, 1.0, 0.12], "max_chars": 60, "size_pt": 32, "min_size_pt": 16, "font": "sans_bold", "align": "left", "colour": "#ffffff"},
+        {"role": "subtitle", "box": [0.0, 0.92, 1.0, 1.0], "alt_box": [0.0, 0.12, 1.0, 0.2], "max_chars": 60, "size_pt": 18, "min_size_pt": 10, "font": "sans", "align": "left", "colour": "#ffffff"}
+      ]
+    },
+    {
+      "template_id": "calendar_month_portrait",
+      "kind": "calendar",
+      "role": "month",
+      "title": "Month, photo above the grid (portrait page)",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.5], "to_trim": ["left", "top", "right"]}],
+      "texts": [
+        {"role": "month", "box": [0.0, 0.52, 1.0, 0.6], "max_chars": 40, "size_pt": 22, "min_size_pt": 12, "font": "serif", "align": "centre"}
+      ]
+    },
+    {
+      "template_id": "calendar_month_landscape",
+      "kind": "calendar",
+      "role": "month",
+      "title": "Month, photo above the grid (landscape page)",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.46], "to_trim": ["left", "top", "right"]}],
+      "texts": [
+        {"role": "month", "box": [0.0, 0.48, 1.0, 0.57], "max_chars": 40, "size_pt": 22, "min_size_pt": 12, "font": "serif", "align": "centre"}
+      ]
+    },
+    {
+      "template_id": "prints_one",
+      "kind": "prints",
+      "role": "photos",
+      "title": "One print",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "collage_page",
+      "kind": "collage",
+      "role": "photos",
+      "title": "Collage",
+      "slots": [],
+      "texts": []
+    },
+    {
+      "template_id": "sheet_page",
+      "kind": "contact_sheet",
+      "role": "sheet",
+      "title": "Contact sheet",
+      "slots": [],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.0, 0.76, 0.04], "max_chars": 60, "size_pt": 14, "min_size_pt": 9, "font": "sans_bold", "align": "left"},
+        {"role": "page_number", "box": [0.76, 0.0, 1.0, 0.04], "max_chars": 20, "size_pt": 9, "min_size_pt": 7, "font": "sans", "align": "right", "colour": "#555555"}
+      ]
     }
   ]
 }

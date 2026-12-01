@@ -254,13 +254,16 @@ _.TAG  # src/routers/curation/library_prints.py: the router tag of chapter 12's 
 _.LIBRARY  # src/routers/curation/library_prints.py: the library-project dependency of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
 _.load_catalogue  # src/domain/print_geometry.py: the profiles file as the profiles route serves it: first caller lane L-PD (chapter 12); entry removed by that lane
 _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
-_.print_size  # src/domain/print_geometry.py: a print size by id: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
-_.first_weekday_of  # src/domain/print_defaults.py: the first day of the week by country: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.paper_size_of  # src/domain/print_defaults.py: the default paper by country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_book  # src/domain/print_layout.py: the book layout: first caller lane L-PD (chapter 12); entry removed by that lane
 _.WARNING_WORDS  # src/domain/print_words.py: the served sentences of the layout's warnings: first caller lane L-PD (chapter 12); entry removed by that lane
 _.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane
 _.words_for  # src/services/library/prints/captions.py: the words of a print: first caller lane L-PD (chapter 12); entry removed by that lane
 _.calendar_marks  # src/services/library/prints/calendar_marks.py: the month photos and day marks of a printed calendar: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_calendar  # src/domain/print_calendar.py: the printed calendar layout: first caller lane L-PD (chapter 12); entry removed by that lane
+_.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a library with no holiday country: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
+_.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane
