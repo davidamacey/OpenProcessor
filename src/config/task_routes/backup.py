@@ -7,4 +7,5 @@ from src.config.queue import TaskQueues
 
 ROUTES: dict[str, str] = {
     'op.backup.run': TaskQueues.BACKUP,
+    'op.backup.prune': TaskQueues.BACKUP,
 }

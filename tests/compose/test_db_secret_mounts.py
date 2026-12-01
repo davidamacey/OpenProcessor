@@ -5,8 +5,7 @@ and no other service does (least privilege).
 a role to the source files that read it. The second is checked against the code, so a new reader
 of a role forces both maps (and the compose files) to be revisited. Why each service needs its
 roles: the vector DDL (``project_create``, the re-index build, the new target of a ``library_send``)
-runs only in the ``jobs`` and ``library`` queue consumers; ``db_backup`` (owner) runs only in the
-``periodic`` consumer; the library backup (``backup-worker``) holds ``owner`` for the dump and ``super`` for the
+runs only in the ``jobs`` and ``library`` queue consumers; the library backup (``backup-worker``) holds ``owner`` for the dump and ``super`` for the
 restore; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
 """
 
@@ -64,7 +63,7 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
         **{name: {'app'} for name in APP_ONLY_PROD},
         'jobs-worker': {'app', 'vector'},
         'library-worker': {'app', 'vector'},
-        'periodic-worker': {'app', 'owner'},
+        'periodic-worker': {'app'},
         'backup-worker': {'app', 'owner', 'super'},
         'db-migrate': set(ALL_ROLES),
     },
@@ -87,7 +86,6 @@ READERS: dict[str, set[str]] = {
         'scripts/db/migrate.py',
         'src/db/roles.py',
         'src/services/backup/runs.py',
-        'src/services/periodic/db_backup.py',
     },
     'super': {'scripts/db/migrate.py'},
 }

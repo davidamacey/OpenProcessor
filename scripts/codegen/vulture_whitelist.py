@@ -254,5 +254,3 @@ _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller
 _.enter  # src/services/backup/maintenance_writer.py: starts maintenance for a restore: first caller lane L-RS (chapter 11); entry removed by that lane
 _.advance  # src/services/backup/maintenance_writer.py: moves the restore's step and level: first caller lane L-RS (chapter 11); entry removed by that lane
 _.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane
-_.reconcile  # src/services/backup/reconcile.py: bring the index in line with the repository: first caller lane L-SC (chapter 11), the prune; entry removed by that lane
-_.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane

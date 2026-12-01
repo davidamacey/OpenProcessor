@@ -205,3 +205,26 @@ def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_in
     )
     assert 'ix_backup_runs' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r14_the_newest_unchecked_backup_of_each_target_uses_the_target_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R14_PENDING_VERIFY_SQL, {})
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r15_the_newest_prune_of_each_target_uses_the_target_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R15_LAST_PRUNE_SQL, {})
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_the_stale_prune_rows_are_found_through_the_target_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn, runs_repo.FAIL_STALE_PRUNE_SQL.text, {'target_key': _first_target_key(conn)}
+    )
+    assert 'ix_backup_runs' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
