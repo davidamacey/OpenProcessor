@@ -1,0 +1,204 @@
+"""The closed lists and constants of accounts and access: scopes, roles, route classes, audit kinds,
+the lifetimes and the rate-limit strings.
+
+One copy: the wire models (``src/schemas/curation/accounts.py``), the access table
+(``src/routers/_access.py``), the database checks of ``0036_accounts`` and the words
+(``account_words``) all read these names. A list changes here and in the migration's check
+together; the tests of ``tests/domain/test_access_catalogue.py`` compare them.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final, Literal, get_args
+
+
+# --- scopes and roles ---------------------------------------------------------------------
+
+Scope = Literal[
+    'library.read',
+    'library.write',
+    'upload',
+    'curation.read',
+    'curation.write',
+    'inference',
+    'admin',
+    'events.publish',
+]
+SCOPES: Final[tuple[str, ...]] = get_args(Scope)
+"""The one scope list (the migration's check on ``api_keys.scopes`` reads it)."""
+
+ADMIN_SCOPE: Final = 'admin'
+SERVICE_SCOPE: Final = 'events.publish'
+PERSON_KEY_SCOPES: Final[tuple[str, ...]] = tuple(s for s in SCOPES if s != SERVICE_SCOPE)
+"""What a person's key may hold: every scope but the services' own."""
+
+Role = Literal['admin', 'user']
+ROLES: Final[tuple[str, ...]] = get_args(Role)
+
+UserState = Literal['pending', 'active', 'disabled', 'deleting', 'deleted']
+USER_STATES: Final[tuple[str, ...]] = get_args(UserState)
+
+# --- sign-in and sessions -----------------------------------------------------------------
+
+AuthMethod = Literal['password', 'passkey', 'oidc', 'setup']
+AUTH_METHODS: Final[tuple[str, ...]] = get_args(AuthMethod)
+"""How a session was made (``user_sessions.auth_method``); ``setup`` is a setup link."""
+
+SignInMethod = Literal['password', 'passkey', 'oidc']
+SIGN_IN_METHODS: Final[tuple[str, ...]] = get_args(SignInMethod)
+"""The ways a person can sign in; a person always keeps at least one."""
+
+SessionState = Literal['current', 'active', 'expired', 'revoked']
+SESSION_STATES: Final[tuple[str, ...]] = get_args(SessionState)
+
+SessionRevokedReason = Literal[
+    'sign_out', 'revoked', 'password_changed', 'user_disabled', 'user_deleted', 'restore', 'expired'
+]
+SESSION_REVOKED_REASONS: Final[tuple[str, ...]] = get_args(SessionRevokedReason)
+
+# --- audit ---------------------------------------------------------------------------------
+
+AuditKind = Literal[
+    'sign_in',
+    'sign_in_failed',
+    'sign_out',
+    'session_revoked',
+    'reauth',
+    'setup_link_issued',
+    'setup_completed',
+    'password_changed',
+    'passkey_added',
+    'passkey_removed',
+    'api_key_created',
+    'api_key_revoked',
+    'pin_set',
+    'pin_failed',
+    'locked_unlocked',
+    'locked_moved_in',
+    'locked_moved_out',
+    'user_created',
+    'user_changed',
+    'user_disabled',
+    'user_enabled',
+    'user_delete_scheduled',
+    'user_delete_cancelled',
+    'user_deleted',
+    'source_roots_changed',
+    'oidc_claims_applied',
+    'owner_setup',
+    'rate_limited',
+]
+AUDIT_KINDS: Final[tuple[str, ...]] = get_args(AuditKind)
+"""The closed list (``audit_events.kind``'s check). ``detail`` holds codes, counts and public ids,
+never a token, secret, PIN, password, email or name."""
+
+AuditOutcome = Literal['ok', 'refused', 'failed']
+AUDIT_OUTCOMES: Final[tuple[str, ...]] = get_args(AuditOutcome)
+
+# --- route classes -------------------------------------------------------------------------
+
+RouteClass = Literal['public', 'session', 'member', 'user', 'inference', 'admin', 'internal']
+ROUTE_CLASSES: Final[tuple[str, ...]] = get_args(RouteClass)
+"""Every route of the app is in exactly one (``ROUTE_ACCESS`` in ``src/routers/_access.py``)."""
+
+PROBE_ROUTES: Final[tuple[str, ...]] = ('/live', '/ready', '/health', '/metrics')
+"""Public, no credential: the compose healthcheck, ``scripts/lib/api_ready.sh`` and Prometheus call
+them (the front refuses ``/metrics`` on its public port)."""
+
+ADMIN_CHECK_ROUTE: Final = '/curation/auth/admin_check'
+"""Class ``admin``: 204 for an admin session, else 401 or 403; the target of nginx's ``auth_request``
+for the gateway sub-paths."""
+
+PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
+    ('GET', '/'),
+    *(('GET', path) for path in PROBE_ROUTES),
+    ('GET', '/curation/auth/status'),
+    ('POST', '/curation/auth/login'),
+    ('GET', '/curation/auth/setup/{token}'),
+    ('POST', '/curation/auth/setup/{token}/password'),
+    ('POST', '/curation/auth/setup/{token}/passkey/options'),
+    ('POST', '/curation/auth/setup/{token}/passkey/verify'),
+    ('POST', '/curation/auth/passkey/sign_in/options'),
+    ('POST', '/curation/auth/passkey/sign_in/verify'),
+    ('GET', '/curation/auth/oidc/start'),
+    ('GET', '/curation/auth/oidc/callback'),
+)
+"""The public routes (method, path): the walk test and the docs read this one list."""
+
+CLASS_SCOPES: Final[dict[str, tuple[str, ...]]] = {
+    'public': (),
+    'session': (),
+    'member': ('library.read', 'library.write', 'curation.read', 'curation.write', 'upload'),
+    'user': ('curation.read', 'curation.write'),
+    'inference': ('inference',),
+    'admin': ('admin',),
+    'internal': ('upload',),
+}
+"""The scopes a key needs, per class: a member route needs the one of its kind (library reads
+``library.read``, library writes ``library.write``, workspaces ``curation.*``, the front's upload
+``upload``); a cookie session has every scope its role allows."""
+
+# --- credentials and lifetimes -------------------------------------------------------------
+
+SESSION_COOKIE: Final = '__Host-op_session'
+"""``Secure; HttpOnly; SameSite=Lax; Path=/``, no ``Domain`` (the ``__Host-`` prefix needs that)."""
+
+API_KEY_PREFIX: Final = 'op_'
+"""A key is ``op_<prefix>_<secret>``; the prefix is ``API_KEY_PREFIX_LENGTH`` characters long."""
+API_KEY_PREFIX_LENGTH: Final = 8
+
+SESSION_IDLE: Final = timedelta(days=14)
+SESSION_ABSOLUTE: Final = timedelta(days=90)
+LAST_SEEN_WRITE_EVERY: Final = timedelta(minutes=5)
+"""``last_seen_at``, ``idle_expires_at`` and a key's ``last_used_at`` are written at most this often."""
+STEP_UP_WINDOW: Final = timedelta(minutes=10)
+ELEVATION: Final = timedelta(minutes=15)
+ELEVATION_MAX: Final = timedelta(minutes=60)
+SETUP_LINK_TTL: Final = timedelta(hours=72)
+FLOW_TTL: Final = timedelta(minutes=5)
+JOB_KEY_MAX_TTL: Final = timedelta(hours=24)
+AUDIT_RETENTION: Final = timedelta(days=400)
+DELETE_GRACE: Final = timedelta(days=7)
+
+PASSWORD_MIN_LENGTH: Final = 15
+PASSWORD_MAX_LENGTH: Final = 256
+"""Characters, after NFKC normalisation (NIST SP 800-63B-4 section 3.1.1.2)."""
+PIN_LENGTH: Final = 6
+PIN_WRONG_LIMIT: Final = 5
+PIN_LOCK: Final = timedelta(minutes=15)
+
+HASH_CONCURRENCY: Final = 2
+"""Password hashes in flight per process (the default Argon2 profile holds 64 MiB each)."""
+HASH_WAIT_SECONDS: Final = 2.0
+"""A hash that waits longer for a slot answers 503 ``sign_in_busy``."""
+
+MAX_PAGE: Final = 200
+"""The largest ``limit`` of an account or admin list."""
+
+# --- rate limits ---------------------------------------------------------------------------
+# ``limits`` rate-limit strings (https://limits.readthedocs.io/en/stable/quickstart.html#rate-limit-string-notation),
+# counted on the Valkey of ``src/config/queue.py`` under the key prefix ``RATE_LIMIT_KEY_PREFIX``.
+
+RATE_LIMIT_KEY_PREFIX: Final = 'op:rl:'
+SIGN_IN_PER_ACCOUNT: Final = '5/minute;20/hour'
+SIGN_IN_PER_ADDRESS: Final = '30/minute'
+SETUP_LINK_PER_ADDRESS: Final = '10/minute'
+PASSKEY_VERIFY_PER_ADDRESS: Final = '30/minute'
+STEP_UP_PER_PERSON: Final = '5/minute'
+PIN_PER_PERSON: Final = '5/15 minutes'
+FAILED_KEY_PER_ADDRESS: Final = '60/minute'
+FLOW_CREATE_PER_ADDRESS: Final = '60/minute'
+"""The three passkey routes that start a flow and the OIDC ``start`` and ``callback``: a flow row
+is made per call, so an anonymous caller cannot grow ``auth_flows`` without bound."""
+
+RATE_LIMITS: Final[dict[str, str]] = {
+    'sign_in_account': SIGN_IN_PER_ACCOUNT,
+    'sign_in_address': SIGN_IN_PER_ADDRESS,
+    'setup_link_address': SETUP_LINK_PER_ADDRESS,
+    'passkey_verify_address': PASSKEY_VERIFY_PER_ADDRESS,
+    'step_up_person': STEP_UP_PER_PERSON,
+    'pin_person': PIN_PER_PERSON,
+    'failed_key_address': FAILED_KEY_PER_ADDRESS,
+    'flow_create_address': FLOW_CREATE_PER_ADDRESS,
+}
