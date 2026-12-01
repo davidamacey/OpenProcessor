@@ -160,6 +160,25 @@ async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
     return with_locked_out(view, project) if found.scalar_one() else view
 
 
+_ANY_UNLISTED = text(
+    'SELECT EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND hidden) '
+    'OR EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND trashed_at IS NOT NULL)'
+)
+UNLISTED_OUT: Final = ('NOT s.hidden', 's.trashed_at IS NULL')
+"""The conjuncts over ``photo_state s`` that leave a hidden photo and one in the trash out."""
+
+
+async def people_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
+    """:func:`view_filter` that also leaves out the photos that are hidden or in the trash, for the people
+    surfaces (their stored count already does, :mod:`src.db.repos.gallery_state`): one probe of the two partial
+    indexes, and the view as it was for a library with none."""
+    view = await view_filter(session, project)
+    found = await session.execute(_ANY_UNLISTED, {'p': project})
+    if not found.scalar_one():
+        return view
+    return replace(view, where=(*view.where, *UNLISTED_OUT))
+
+
 NO_VIEW = ''
 """The digest of a library with no enabled hide-level rule and no locked photo."""
 DIGEST_BUDGET_MS: Final = 2_000
@@ -246,6 +265,7 @@ __all__ = [
     'ViewFilter',
     'created_photo_keys',
     'keys_kept_by',
+    'people_filter',
     'view_digest',
     'view_filter',
     'view_filter_of',

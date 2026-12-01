@@ -25,9 +25,10 @@ from src.domain.person_age import age_on
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.schemas.curation.library_today import BirthDate
+from src.services.accounts import locked_access
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library import settings
-from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, view_filter
+from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, people_filter
 from src.services.rejections import rejection
 
 
@@ -123,16 +124,19 @@ async def person_page(session: AsyncSession, project: uuid.UUID, person_id: str)
     named it), never a read route."""
     async with project_tx(session, project):
         row = await require_person(session, project, person_id)
-        return await read_person(session, project, row, await view_filter(session, project))
+        return await read_person(session, project, row, await people_filter(session, project))
 
 
 async def person_detail(session: AsyncSession, project: uuid.UUID, person_id: str) -> Person:
     """``GET {L}/people/{person_id}``: the page; 404 for a person a hide rule names, as the people
-    list leaves it out."""
+    list leaves it out, and for a person who is only in the locked folder while the folder is shut."""
     async with project_tx(session, project):
         row = await require_person(session, project, person_id)
-        view = await view_filter(session, project)
-        if row.entity_key in view.hidden_persons:
+        view = await people_filter(session, project)
+        if row.entity_key in view.hidden_persons or (
+            not locked_access.is_open()
+            and await reads.only_in_locked_photos(session, row.entity_key)
+        ):
             raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
         return await read_person(session, project, row, view)
 
@@ -156,7 +160,7 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
     sort = reads.PEOPLE_SORTS[q.sort]
     after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
     async with project_tx(session, project):
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         left_out = people_view(view)
         total = _carried(q.cursor, sort.sort_id)
         if total is None:

@@ -300,7 +300,7 @@ def _stub_detail(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]
 
     monkeypatch.setattr(core_people, 'project_tx', tx)
     monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
-    monkeypatch.setattr(core_people, 'view_filter', the_view)
+    monkeypatch.setattr(core_people, 'people_filter', the_view)
     monkeypatch.setattr(core_people.listing, 'require_person', require)
     monkeypatch.setattr(core_people.listing, 'person_wire', lambda p: str(p))
     monkeypatch.setattr(core_people.reads, 'face_counts_of_persons', counts)
