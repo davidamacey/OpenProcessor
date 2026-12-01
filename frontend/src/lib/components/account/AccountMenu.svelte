@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The person's menu in the top bar: who is signed in (name and the served role label), a link
-   * to the account page and Sign out. Shown only when the root load found a session.
+   * to the account page, the administrator's pages when the served session says administrator,
+   * and Sign out. Shown only when the root load found a session.
    */
   import { page } from '$app/state';
   import Menu from '$components/ui/Menu.svelte';
@@ -12,6 +13,8 @@
     ((page.data as { session?: SessionInfo | null } | undefined)?.session ??
       null) as SessionInfo | null,
   );
+  // The served session says what the person is; the administrator's pages are for `admin` only.
+  const isAdmin = $derived(session?.user.role === 'admin');
 </script>
 
 {#if session}
@@ -34,6 +37,17 @@
         href: '/account',
         testid: 'account-menu-account',
       },
+      ...(isAdmin
+        ? [
+            {
+              id: 'users',
+              label: 'Users',
+              href: '/admin/users',
+              icon: 'users' as const,
+              testid: 'account-menu-users',
+            },
+          ]
+        : []),
       {
         id: 'sign-out',
         label: 'Sign out',

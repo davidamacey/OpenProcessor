@@ -659,3 +659,51 @@ def session_info(**over: Any) -> dict[str, Any]:
         'SessionInfo',
         **{'user': user_self(), 'session_id': SESSION_ID, 'reauth_methods': auth_methods(), **over},
     )
+
+
+# -- the administrator's people, the audit log, the locked folder and usage --
+
+
+def admin_user(**over: Any) -> dict[str, Any]:
+    """One person as an administrator sees them (an active member with a quota)."""
+    return library_model('AdminUserView', **over)
+
+
+def admin_owner(**over: Any) -> dict[str, Any]:
+    """The install owner: the served row marks every protected act as absent."""
+    return admin_user(
+        **{
+            'user_id': USER_ID,
+            'email': 'sam@example.test',
+            'display_name': 'Sam Owner',
+            'role': 'admin',
+            'role_label': 'Administrator',
+            'is_owner': True,
+            'owner_protected': True,
+            'setup_link_allowed': False,
+            'quota_bytes': None,
+            'source_roots': [],
+            **over,
+        }
+    )
+
+
+def admin_users_page(users: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AdminUserPage', **{'users': users, 'next_cursor': None, **over})
+
+
+def audit_event(event_id: str, **over: Any) -> dict[str, Any]:
+    return library_model('AuditEventView', **{'event_id': event_id, **over})
+
+
+def audit_page(events: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AuditPage', **{'events': events, 'next_cursor': None, **over})
+
+
+def elevation(**over: Any) -> dict[str, Any]:
+    """``POST /account/locked/unlock``: open for 15 minutes."""
+    return library_model('ElevationView', **{'seconds_left': 900, **over})
+
+
+def usage_view(**over: Any) -> dict[str, Any]:
+    return library_model('UsageView', **over)

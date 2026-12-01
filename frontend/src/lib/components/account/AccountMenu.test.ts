@@ -20,8 +20,9 @@ import { setNavigator } from '$lib/api';
 import AccountMenu from './AccountMenu.svelte';
 
 const session = {
-  user: { display_name: 'Sam Owner', role_label: 'Owner' },
+  user: { display_name: 'Sam Owner', role: 'admin', role_label: 'Owner' },
 };
+const member = { user: { display_name: 'Ben', role: 'user', role_label: 'Member' } };
 
 describe('AccountMenu', () => {
   const left = vi.fn();
@@ -71,5 +72,22 @@ describe('AccountMenu', () => {
     await vi.waitFor(() =>
       expect(left).toHaveBeenCalledWith('https://idp.example.test/logout'),
     );
+  });
+
+  it('an administrator is offered Users and a member is not', () => {
+    state.page.data = { session };
+    const el = mountUi(AccountMenu);
+    el.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    expect(
+      document.querySelector('[data-testid="account-menu-users"]')!.getAttribute('href'),
+    ).toBe('/admin/users');
+    document.body.innerHTML = '';
+    state.page.data = { session: member };
+    const other = mountUi(AccountMenu);
+    other.querySelector<HTMLButtonElement>('[data-testid="account-menu"]')!.click();
+    flushSync();
+    expect(document.querySelector('[data-testid="account-menu-account"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="account-menu-users"]')).toBeNull();
   });
 });
