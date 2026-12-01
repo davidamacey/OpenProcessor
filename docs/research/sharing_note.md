@@ -457,3 +457,113 @@ or header holds a file name, a place, a key or a photo of the owner's kept-out s
 OP\_PUBLIC\_URL is https; `smtplib` with a 10 s timeout and `ssl.create_default_context()`; the three security modes above; no
 send from a request handler; Mailpit v1.34.1 with the environment above for EK15; the real-provider `h=` check is a single manual
 step by the owner, recorded when done.
+
+---
+
+# 7. The client address behind none, one or two proxies
+
+Pages read (2026-12-01): [ngx_http_realip_module](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
+(`set_real_ip_from`, `real_ip_header`, `real_ip_recursive`, `$realip_remote_addr`; a hostname is accepted since 1.13.1);
+[uvicorn settings](https://uvicorn.dev/settings/) (`--proxy-headers`, `--forwarded-allow-ips`; the page does not say which
+entry is used, so the installed uvicorn 0.55.0 `middleware/proxy_headers.py` was read and probed: RN13 section 16 did the
+same and is not repeated); Caddy [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) and
+[global options](https://caddyserver.com/docs/caddyfile/options) (`servers { trusted_proxies static <ranges> }`, "by default,
+no proxies are trusted", `client_ip_headers` defaults to `X-Forwarded-For`); the Tailscale Serve source of section 5.
+Code read: `frontend/nginx.conf` (every API location sets `X-Forwarded-For $proxy_add_x_forwarded_for` and
+`X-Forwarded-Proto $scheme`), `native/op_api/src/forward/headers.rs:63-80` (`add_forwarded` writes the TCP peer's address
+as `X-Forwarded-For` and keeps a client's `X-Forwarded-Proto`), `docker-compose.yml:523` (`api-py` starts with
+`--forwarded-allow-ips=*`).
+
+**The chain today.** browser, [proxy], Cropwright's nginx (published port), the Rust front, `api-py`. The front throws away
+any `X-Forwarded-For` and writes its own peer: the address of the **nginx container**. Everything of chapter 15 that
+keys on "the address" (the link open limit, the password limits, the audit rows) would be one bucket for every visitor in the
+world. Chapter 13's lane L-FR changes the front (finding 7 of the table above names what it changes); this section is what
+chapter 15 needs from the whole chain.
+
+**What each hop must do.**
+
+| Hop | Rule | Setting |
+|---|---|---|
+| a proxy in front (Caddy, Tailscale Serve) | tell nginx the client's address in one header it controls | Caddy: nothing for one proxy (it sets `X-Forwarded-For` and ignores a forged one); behind another proxy: `servers { trusted_proxies static <that proxy's range> }`. Serve: sets `X-Forwarded-For` to the tailnet address of the source with a replacing `Header.Set` |
+| nginx (edge) | replace the peer address with the header's address only when the peer is a configured proxy; walk the chain from the right skipping configured proxies; then pass **one** address on | `set_real_ip_from <proxy>;` once per entry, `real_ip_header X-Forwarded-For;`, `real_ip_recursive on;` (docs: with recursive on, "the last non-trusted address sent in the request header field" replaces the client; with it off, the last address of the header, a proxy, would win) and in every API location `proxy_set_header X-Forwarded-For $remote_addr;` (chapter 13's B3: replace, never `$proxy_add_x_forwarded_for`) |
+| the front | keep the header only from nginx, and keep it only if it is exactly one valid address; otherwise write the peer | chapter 13's L-FR rule; the trusted peer is nginx's container name `cropwright` (a name; the front resolves it itself every 30 s) |
+| `api-py` (uvicorn) | believe the front's header and nothing else | `--forwarded-allow-ips`: see the probe; RN13 finding 8 says `*` lets any container on the network choose its address |
+
+**nginx, exact.** No proxy: no `set_real_ip_from` line at all; the module then changes nothing and `$remote_addr` is the TCP
+peer (a visitor's forged `X-Forwarded-For` is ignored because the peer is not trusted). One proxy on the host (the
+published port is reached from the Docker bridge, so nginx sees the **bridge gateway address**, not `127.0.0.1`; the
+spike measures it): one `set_real_ip_from <that address>;`. Two proxies (Tailscale Serve to Caddy to nginx, all on the host): the
+header nginx receives is `<tailnet client>, 127.0.0.1` (Caddy keeps the incoming value only for a trusted sender and
+appends the peer it saw), so nginx trusts both the address it sees Caddy at **and** `127.0.0.1`, and `real_ip_recursive
+on` walks past both to the client. Guide rule: one proxy, not two; the two-proxy line exists for people who already run one.
+
+```
+# rendered by Cropwright's entrypoint from the trusted-proxies setting, one line per entry
+set_real_ip_from 172.18.0.1;      # the address nginx sees the proxy at (spike S2 prints it)
+set_real_ip_from 127.0.0.1;       # only with a second proxy
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+```
+
+**One setting, two readers (finding 7).** The setting that names the proxies in front of Cropwright is read by nginx (above)
+and, in chapter 13's plan, by the front as "the peers whose headers it believes", with the default `cropwright`. Set to
+Caddy's address it would make the front stop believing nginx. The fix is in what compose passes: the front always trusts
+`cropwright` and adds whatever the operator listed (the front's peer is always nginx, so extra entries do no harm and no
+good); nginx reads the operator's list alone. L-FR and L-EX state it in one line each and chapter 13's L-CLI documents the
+setting once.
+
+**`X-Forwarded-Proto` is not the scheme (finding 8).** nginx sends `$scheme` (the map `$forwarded_proto` at the top of
+`frontend/nginx.conf` is declared and never used), so behind a proxy that ends TLS the API sees `http`. Chapter 13's
+`https_required` rule applies only on a non-loopback bind, where chapter 13 makes nginx itself speak TLS; the three setups of
+section 5 keep the bind on loopback. Chapter 15 therefore never asks the request whether it is https: links, cookie flags
+and email addresses follow the public address setting, whose `https` scheme is validated when the link is made.
+
+**Probe (in process, uvicorn 0.55.0, `ProxyHeadersMiddleware` called with a fake ASGI scope; the script is six lines per
+case, `nice -n 19 .venv/bin/python -I`).** `peer` is the address that connected to `api-py`; `trusted` is the
+`--forwarded-allow-ips` value. Addresses are from the documentation ranges and the compose bridge.
+
+| Case | trusted | peer | `X-Forwarded-For` | `request.client` |
+|---|---|---|---|---|
+| the front forwards one address (the intended chain) | `*` | the front | `198.51.100.7` | `198.51.100.7` |
+| the same, trust limited to the front | the front's address | the front | `198.51.100.7` | `198.51.100.7` |
+| another container calls `api-py` directly with a forged header | `*` | other container | `6.6.6.6` | **`6.6.6.6`** (spoofed) |
+| the same | the front's address | other container | `6.6.6.6` | the container's own address (header ignored) |
+| the front forwards a chain, client entry first | `*` | the front | `6.6.6.6, 198.51.100.7` | **`6.6.6.6`** (leftmost wins) |
+| the same | the front's address | the front | `6.6.6.6, 198.51.100.7` | `198.51.100.7` (rightmost untrusted) |
+| `X-Forwarded-Proto: https` from an untrusted peer | the front's address | other container | `1.2.3.4` | scheme stays `http` |
+| `X-Forwarded-Proto: https` from the front | the front's address | the front | `1.2.3.4` | scheme `https` |
+
+(Results read: `198.51.100.7`, `198.51.100.7`, `6.6.6.6`, `172.18.0.99`, `6.6.6.6`, `198.51.100.7`; scheme lines `http` and `https`.)
+Two lessons that reach the cards: with `*` uvicorn takes the **leftmost** entry, so the front's one-address rule is what
+protects the chain, and any container that can reach `api-py:4613` is a spoofing path; and a trust list of the front's address
+makes the same cases safe. uvicorn compares literals and ranges only (RN13 section 16), so the trust list is the front's
+address as the compose network assigns it or a range of that network, not the name `cropwright`: L-FR and L-AU pick which and
+record it (chapter 13 owns this; chapter 15 only needs one address per request to exist).
+
+**Spike S2 (written, not run; owed to the stage 1 wave, section 9).** Extends S1 with the edge rules (the nginx here is the
+pinned image with the real directives; the stack's own front is not needed to prove the nginx leg):
+
+```bash
+cat > "$S/edge.conf" <<'CONF'
+server { listen 8080; default_type text/plain;
+  set_real_ip_from 172.16.0.0/12;  real_ip_header X-Forwarded-For;  real_ip_recursive on;
+  location / { return 200 "client=$remote_addr|tcp_peer=$realip_remote_addr|xff_in=$http_x_forwarded_for\n"; } }
+CONF
+docker run -d --rm --name rn15-edge --network rn15-spike -v "$S/edge.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:1.31.7-alpine3.24
+# repoint the Caddyfile's reverse_proxy at rn15-edge:8080 and add: servers { trusted_proxies static private_ranges }
+# (a) no proxy: from a second LAN machine (ssh macstudio): curl -sS http://<host lan ip>:<published edge port>/ -H 'X-Forwarded-For: 6.6.6.6'
+# (b) one proxy:   curl $R --cacert "$S/root.crt" https://photos.internal:18443/ -H 'X-Forwarded-For: 6.6.6.6'
+# (c) two proxies: the same with -H 'X-Forwarded-For: 203.0.113.9' (the host's curl plays the outer proxy, trusted by private_ranges)
+```
+
+Pass rule: (a) `client=` is the second machine's own address and `6.6.6.6` appears only in `xff_in`, never as `client=` (the peer
+is not a listed proxy); (b) `client=` is the host's address as the Docker bridge shows it (record it: it is the value for the
+trusted-proxies setting) and not `6.6.6.6`; (c) `client=203.0.113.9`. Then the live leg, in the gate's stack with the real
+front: the same three requests against the link open route; the address in the audit row `share_link_opened` (and the
+limiter's key, read from Valkey) must be the real one in (a) and (b); the forged one must never appear. Cleanup as S1.
+
+**Decision.** One address per request, produced by: proxy header, nginx real-ip with `real_ip_recursive on` and one
+`set_real_ip_from` per listed proxy, `X-Forwarded-For $remote_addr` in every API location, the front's one-address rule, and
+a uvicorn trust list that names the front only (not `*`). Chapter 15 keys every limit on chapter 13's `client_address(request)` and
+reads no forwarding header itself. Tests chapter 15 owns: the limiter tests pass an address through that function; EK15's
+live row repeats the spike's three cases against the link routes.
