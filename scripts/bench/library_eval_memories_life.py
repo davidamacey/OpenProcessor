@@ -49,6 +49,7 @@ import random
 import re
 import shutil
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -69,6 +70,8 @@ from scripts.bench import (
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
+    JOB_POLL_SECONDS,
+    TERMINAL,
     Bar,
     exit_code,
     ingest,
@@ -459,6 +462,24 @@ def saved_kept(run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]]) ->
     )
 
 
+def meanings_build_active(api: Any) -> bool:
+    """Whether a ``library_meanings_build`` job is queued or running (served ``GET /jobs``)."""
+    jobs = api.get('/jobs', kind='library_meanings_build', limit=20)['items']
+    return any(j['status'] not in TERMINAL for j in jobs)
+
+
+def wait_meanings_idle(api: Any, timeout: float) -> bool:
+    """Wait, bounded, until no meanings build is queued or running: late photos become eligible only when it ends.
+
+    The row never starts a build (the bar says "with no rebuild"); False when ``timeout`` passes first."""
+    deadline = time.monotonic() + timeout
+    while meanings_build_active(api):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(JOB_POLL_SECONDS)
+    return True
+
+
 def row_late(run: Run) -> list[dict[str, Any]]:
     api = run.api
     late = run.with_group('late')
@@ -483,6 +504,10 @@ def row_late(run: Run) -> list[dict[str, Any]]:
     run.save()
     if failed:
         raise SystemExit(report_ingest_failures(failed, len(late)))
+    if not wait_meanings_idle(api, JOB_TIMEOUT):
+        return [
+            {'bar': b.name, 'verdict': 'fail', 'reason': 'timeout'} for b in ROW_BARS['late'][1:]
+        ] + rows
     rows.append(late_in_albums(run))
     run_job(api, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT)
     ok = (set(run.plan['all_late']) - before) & suggested_series(run)
@@ -636,7 +661,7 @@ def row_twins(run: Run) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ rows rediscover and leaks
 
 VIEW_BATCH = 200  # the beacon takes at most 200 ids
-URL_ID = re.compile(r'/photos/([^/]+)/')
+URL_ID = re.compile(r'/(?:photos|images)/([0-9a-f]{32})/')  # an image id is 32 hex characters
 
 
 def today() -> datetime:
@@ -644,7 +669,7 @@ def today() -> datetime:
 
 
 def image_ids_in(doc: Any) -> set[str]:
-    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` addresses.
+    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` and ``/images/<id>/`` addresses.
 
     The surfaces of this chapter (today card, album suggestions) are read without knowing their field names, so
     a cover or a tile counts wherever it sits.
@@ -790,7 +815,7 @@ ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
 
 def print_row(row: dict[str, Any]) -> None:
     """One line per verdict: the bar, the verdict, the count, the rate and its bounds (never an id or a name)."""
-    if row.get('reason') == 'row_error':
+    if row.get('reason') in ('row_error', 'timeout'):
         print(f'{row["bar"]}: absent ({row["reason"]})')
     elif row['verdict'] in ('not_measured', 'unverified'):
         print(f'{row["bar"]}: not measured ({row["reason"]})')
