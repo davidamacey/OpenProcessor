@@ -252,3 +252,17 @@ _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a 
 _.PrintCandidate  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.TAG  # src/routers/curation/library_prints.py: the router tag of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
 _.LIBRARY  # src/routers/curation/library_prints.py: the library-project dependency of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
+_.book_page_side  # src/domain/print_geometry.py: the side of a book page by profile: first caller lane L-LO2 and L-PD (chapter 12); entry removed by that lane
+_.ladder_side  # src/domain/print_geometry.py: the long side asked of the engine for a slot: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.level_of  # src/domain/print_geometry.py: the resolution level of a ppi: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.load_catalogue  # src/domain/print_geometry.py: the profiles file as the profiles route serves it: first caller lane L-PD (chapter 12); entry removed by that lane
+_.page_frame  # src/domain/print_geometry.py: the frame of a page under a profile: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.ppi_of  # src/domain/print_geometry.py: pixels per inch of a slot: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.round_box  # src/domain/print_geometry.py: a box rounded to 0.01 mm: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.grow_into_bleed  # src/domain/print_geometry.py: a slot grown into the bleed: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.live_box  # src/domain/print_geometry.py: a template box in millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.page_count_ok  # src/domain/print_geometry.py: whether a page count is in a profile range and step: first caller lane L-PD (chapter 12); entry removed by that lane
+_.print_size  # src/domain/print_geometry.py: a print size by id: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
+_.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
