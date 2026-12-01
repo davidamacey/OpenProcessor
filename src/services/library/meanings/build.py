@@ -30,6 +30,7 @@ from src.db.repos import event_judge_work, meaning_reads as reads
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
+    newest_photo_waiting,
     photos_needing,
     record_ledger,
 )
@@ -73,6 +74,8 @@ ANALYSER_NAME: Final = 'meaning_set'
 BATCH: Final = 5_000
 MAX_PASSES: Final = 5
 """Reads of the work list in one job: a bound on a library that gains photos faster than they close."""
+NEWEST_WINDOW: Final = 2_000
+"""How many of the newest photos the short-slot tick looks at for a photo waiting on the ledger."""
 STREAM_MIN: Final = 1_000
 STREAM_SPREAD: Final = 2
 """A batch of at least :data:`STREAM_MIN` keys that spans at most this many times its length is read from
@@ -485,17 +488,56 @@ async def wants_run(session: AsyncSession, project: uuid.UUID) -> bool:
     cur = await status.read_current(session, project)
     if cur.loaded is None:
         return template.scorable_for(cur.model)
-    if not cur.on or cur.model is None:
+    return await _open_work(session, project, cur, vector_table=None)
+
+
+async def wants_incremental_run(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether the short-slot tick starts a build: meanings are on and one of the library's
+    :data:`NEWEST_WINDOW` newest photos waits on the ledger, or an event waits to be judged. Two bounded
+    indexed reads however large the library; a photo older than the window, and the first load of the
+    shipped set, are left to the nightly tick (:func:`wants_run`)."""
+    cur = await status.read_current(session, project)
+    if cur.loaded is None:
+        return False
+    try:
+        space = await frame_space()
+    except EmbeddingSpaceError:
+        return False
+    return await _open_work(session, project, cur, vector_table=space.vector_table)
+
+
+async def _open_work(
+    session: AsyncSession,
+    project: uuid.UUID,
+    cur: status.Current,
+    *,
+    vector_table: str | None,
+) -> bool:
+    """Meanings on and a photo or an event waiting: the whole work list, or, with ``vector_table``, the
+    newest photos that have a vector there."""
+    if not cur.on or cur.model is None or cur.loaded is None:
         return False
     async with project_tx(session, project):
         analyser_id = await meanings_analyser(
             session, cur.loaded.body, cur.loaded.revision, cur.model
         )
-        return bool(
-            await photos_needing(
-                session, project, kind=LEDGER_KIND, analyser_id=analyser_id, limit=1
+        if vector_table is not None:
+            waiting = await newest_photo_waiting(
+                session,
+                project,
+                vector_table=vector_table,
+                kind=LEDGER_KIND,
+                analyser_id=analyser_id,
+                window=NEWEST_WINDOW,
             )
-            or await event_judge_work.waiting(session, project, after_photo_key=0, limit=1)
+        else:
+            waiting = bool(
+                await photos_needing(
+                    session, project, kind=LEDGER_KIND, analyser_id=analyser_id, limit=1
+                )
+            )
+        return waiting or bool(
+            await event_judge_work.waiting(session, project, after_photo_key=0, limit=1)
         )
 
 
@@ -519,5 +561,6 @@ __all__ = [
     'scored_meanings',
     'start_build',
     'start_run',
+    'wants_incremental_run',
     'wants_run',
 ]
