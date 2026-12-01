@@ -61,6 +61,7 @@ TRIVY_BIN="${TRIVY_BIN:-trivy}"
 TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-30m}"
 ALLOWLIST_FILE="${TRIVY_ALLOWLIST_FILE:-$SCRIPT_DIR/trivy-allowlist.txt}"
 LOCK_FILE="${IMAGES_LOCK_FILE:-$REPO_ROOT/images.lock}"
+BUDGETS_FILE="${IMAGE_BUDGETS_FILE:-$SCRIPT_DIR/image_budgets.tsv}"
 LOCK_SUMS_FILE="${IMAGES_LOCK_SUMS_FILE:-${LOCK_FILE}.sha256}"
 if [[ "$(basename "$LOCK_SUMS_FILE")" == release-manifest.txt || "$(basename "$LOCK_FILE")" == release-manifest.txt ]]; then
     err "release-manifest.txt is the installer's file list; the release script never writes it"
@@ -116,6 +117,9 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
+
+A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
+(scripts/release/image_footprint.py --budgets) and fails with exit 1 when an image has regrown past its bar.
 EOF
 }
 
@@ -441,6 +445,20 @@ for svc in "${SERVICES[@]}"; do
 done
 
 $FAILED && { err "one or more builds failed"; exit "$EXIT_GATE"; }
+
+# size budgets: only a build of every image can be compared (an --only subset lacks the parents)
+check_size_budgets() {
+    local -a refs=()
+    local svc
+    for svc in "${SERVICES[@]}"; do
+        refs+=("${svc}=${BUILT_TAGS[$svc]}")
+    done
+    log "checking image sizes against $BUDGETS_FILE"
+    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
+        || { err "an image is over its size budget (or could not be measured); nothing will be pushed"; return 1; }
+    ok "image sizes within budget"
+}
+[[ -z "$ONLY" ]] && { check_size_budgets || exit "$EXIT_GATE"; }
 
 for svc in "${SERVICES[@]}"; do
     scan_image "$svc" "${BUILT_TAGS[$svc]}" || FAILED=true
