@@ -89,6 +89,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [import_takeout_immich.md](import_takeout_immich.md) | Chapter 9 note RN9c: which fields a Google Photos Takeout export and an Immich v3.4.2 library carry (time, zone, albums, favourite, archived, description, location, people), the JSON-to-photo matching rules, the Immich API calls in order, and what an import leaves out. |
 | [decoders_and_linear_light.md](decoders_and_linear_light.md) | Chapter 9 note RN9b: the decoder, version, licence and system library for AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG and Insta360 `.insp` in the Rust engine; resampling stored renditions in linear light (method, CPU twin, measured error against a float64 reference). |
 | [offline_points_of_interest.md](offline_points_of_interest.md) | Chapter 9 note RN9a: offline place names down to a venue; Overture places, OpenStreetMap and GeoNames compared on 2,000 public geotagged photos (hit rates at 100 m and 1 km, a 100-name hand check, load size and time in PostgreSQL), licences, and the adopt decision with the gate bar for lane L-PL. |
+| [print_pdf_stack.md](print_pdf_stack.md) | Chapter 12 note RN12: the print PDF stack (krilla, lopdf, xmp-writer, img-parts, rustybuzz) proved on a 300-page spike against 8 PDF/X-4 rules; shop page rules (Prodigi, Lulu), output-intent profile, fonts, country paper defaults from CLDR, JPEG quality for print |
 
 ## Related material elsewhere
 
