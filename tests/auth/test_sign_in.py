@@ -68,7 +68,7 @@ def test_every_failure_is_one_answer_and_each_pays_for_a_hash(
     from src.services.accounts import passwords
 
     seen: list[str] = []
-    real = passwords._HASHER
+    real = passwords._hasher()
 
     class Spy:
         def verify(self, hashed: str, password: str) -> bool:
@@ -81,7 +81,7 @@ def test_every_failure_is_one_answer_and_each_pays_for_a_hash(
         def check_needs_rehash(self, hashed: str) -> bool:
             return real.check_needs_rehash(hashed)
 
-    monkeypatch.setattr(passwords, '_HASHER', Spy())
+    monkeypatch.setattr(passwords, '_hasher', lambda: Spy())
     person = world.add_user()
     pending = world.add_user(state='pending')
     disabled = world.add_user(state='disabled')

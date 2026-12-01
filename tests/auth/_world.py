@@ -11,11 +11,13 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import uuid
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from argon2 import PasswordHasher
+from argon2.profiles import CHEAPEST
 from limits.storage import storage_from_string
 
 from src.db.repos import accounts, audit_events
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     import pytest
 
 PASSWORD = 'a long phrase about happy cats'
-HASHED = PasswordHasher().hash(PASSWORD)
+HASHED = PasswordHasher.from_parameters(CHEAPEST).hash(PASSWORD)
 NOW = dt.datetime.now(dt.UTC)
 
 
@@ -272,9 +274,31 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
             patch(name, function)
     monkeypatch.setattr(audit_events, 'insert_event', insert_event)
 
-    storage = storage_from_string('async+memory://')
+    storage = new_memory_storage()
     monkeypatch.setattr(rate_limits, '_build_storage', lambda: storage)
     rate_limits._Process.limiter = None
+
+
+class _NoLock:
+    """An async lock that never blocks: one test thread, and no event loop owns it."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def new_memory_storage() -> Any:
+    """``limits`` memory storage for the tests, with locks no event loop owns.
+
+    ``TestClient`` without ``with`` runs each request in its own event loop; the stock storage's
+    expiry task holds an ``asyncio.Lock`` across a thread call, so under load a request could end
+    holding it and the next request failed with ``bound to a different event loop``.
+    """
+    storage: Any = storage_from_string('async+memory://')
+    storage.locks = defaultdict(_NoLock)
+    return storage
 
 
 def token_hash(token: str) -> bytes:

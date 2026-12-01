@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
+
+from argon2 import PasswordHasher
 
 from src.config.env import EnvError, env_bool, env_optional_str, env_str
 
@@ -135,6 +137,10 @@ class AccountSettings:
     loopback_ports: tuple[int, ...]
     extra_origins: tuple[str, ...]
     trusted_proxies: tuple[str, ...]
+    # Not read from the environment, so no deployment can weaken it: argon2-cffi's defaults (the
+    # RFC 9106 low-memory profile). Tests build settings with ``argon2.profiles.CHEAPEST`` so a hash
+    # does not hold 64 MiB under host load.
+    password_hasher: PasswordHasher = field(default_factory=PasswordHasher)
 
     @classmethod
     def from_env(cls) -> AccountSettings:

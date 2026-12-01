@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import fields
 from typing import TYPE_CHECKING, Any
 
 import anyio
@@ -70,6 +71,20 @@ async def test_a_hash_verifies_and_a_wrong_password_does_not() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_hasher_is_a_setting_and_the_product_default_is_rfc_9106(world: object) -> None:
+    from src.config.accounts import AccountSettings
+
+    factory = next(
+        f for f in fields(AccountSettings) if f.name == 'password_hasher'
+    ).default_factory
+    assert callable(factory)
+    default = factory()
+    assert default.hash(GOOD).startswith('$argon2id$v=19$m=65536,t=3,p=4$')
+    # the ``world`` fixture builds settings with argon2-cffi's cheapest profile, so a hash is cheap
+    assert (await passwords.hash_password(GOOD)).startswith('$argon2id$v=19$m=8,t=1,p=1$')
+
+
+@pytest.mark.asyncio
 async def test_a_hash_made_with_old_parameters_is_rehashed_after_a_good_sign_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -79,7 +94,7 @@ async def test_a_hash_made_with_old_parameters_is_rehashed_after_a_good_sign_in(
     assert ok is True
     assert new_hash is not None
     assert new_hash.startswith('$argon2id$v=19$m=65536,t=3,p=4$')
-    assert passwords._HASHER.verify(new_hash, GOOD)
+    assert passwords._hasher().verify(new_hash, GOOD)
 
 
 @pytest.mark.asyncio
@@ -98,7 +113,7 @@ async def test_with_nothing_to_verify_the_dummy_hash_is_verified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[str] = []
-    real = passwords._HASHER
+    real = passwords._hasher()
 
     class Spy:
         def verify(self, hashed: str, password: str) -> bool:
@@ -108,8 +123,8 @@ async def test_with_nothing_to_verify_the_dummy_hash_is_verified(
         def hash(self, password: str) -> str:
             return real.hash(password)
 
-    monkeypatch.setattr(passwords, '_HASHER', Spy())
-    monkeypatch.setattr(passwords._Dummy, 'hashed', None)
+    monkeypatch.setattr(passwords, '_hasher', lambda: Spy())
+    passwords._dummy_hash_for.cache_clear()
     for stored in (None, ''):
         assert await passwords.verify_password(stored, GOOD) == (False, None)
     assert len(seen) == 2
