@@ -418,6 +418,10 @@ pub fn settings(upstream: SocketAddr, extra: &[(&str, &str)]) -> ApiSettings {
         ),
         ("OP_SOURCE_ROOT".to_owned(), sources.display().to_string()),
         ("OP_EXIFTOOL_POOL_SIZE".to_owned(), "1".to_owned()),
+        // the upload disk guard measures the real volume under the temp folder, so a test that is
+        // not about the guard must not depend on how full the host disk is
+        ("OP_DISK_LOW_PCT".to_owned(), "0".to_owned()),
+        ("OP_DISK_CRITICAL_PCT".to_owned(), "0".to_owned()),
     ];
     pairs.extend(
         extra
