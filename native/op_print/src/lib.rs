@@ -6,4 +6,5 @@
 #![forbid(unsafe_code)]
 
 pub mod document;
+pub mod pdf;
 pub mod report;

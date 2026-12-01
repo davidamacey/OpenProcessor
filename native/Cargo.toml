@@ -45,6 +45,7 @@ http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
+krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
 murmur3 = "=0.5.2"
@@ -61,6 +62,7 @@ reqwest = { version = "=0.13.5", default-features = false }
 rustix = "=1.1.6"
 rustls = { version = "=0.23.46", default-features = false }
 rustls-platform-verifier = "=0.7.1"
+rustybuzz = "=0.20.1"
 serde = "=1.0.229"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
