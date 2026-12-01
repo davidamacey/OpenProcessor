@@ -33,8 +33,18 @@ COLUMNS = {
 
 UNIQUE_CONSTRAINTS = {'uq_print_documents_print_id', 'uq_print_outputs_output_id'}
 
-PARTIAL_INDEXES: set[str] = set()
-PLAIN_INDEXES: set[str] = set()
+# indexes with a WHERE; the statement each serves (INTERFACE section 4) is in schema_0035/indexes.py
+PARTIAL_INDEXES = {
+    'ix_print_outputs_file',  # P6, the sweep of superseded and stale files
+    # foreign keys that no key leads with: the SET NULL of a deleted entity and of a deleted job
+    'ix_print_documents_source_entity_key', 'ix_print_documents_job_id',
+}  # fmt: skip
+PLAIN_INDEXES = {
+    'ix_print_documents_recent',  # P1, the list of documents, newest first
+    'ix_print_members_photo',  # P4, the documents that hold any of a set of photos
+    'ix_print_outputs_document',  # P5, the newest output of a document
+    'ix_print_members_project_id',  # the project column of the table whose key is the document
+}  # fmt: skip
 NULLS_NOT_DISTINCT: set[str] = set()
 
 POLICIES = {(t, f'p_{t}_project') for t in TABLES}

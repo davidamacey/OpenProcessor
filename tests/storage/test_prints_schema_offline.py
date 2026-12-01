@@ -232,3 +232,72 @@ def test_every_new_table_is_in_the_table_use_list_and_the_photo_key_in_the_erasu
     assert ('print_members', 'photo_key', 'cascade', 'photos') in reach
     # a document, its outputs and the entity and job it names hold no photo key: they go with the project or stay
     assert not {'print_documents', 'print_outputs'} & catalogue.tables()
+
+
+INDEX_SQL = {
+    'ix_print_documents_recent': (
+        'CREATE INDEX ix_print_documents_recent ON print_documents (project_id, print_key DESC);'
+    ),
+    'ix_print_members_photo': 'CREATE INDEX ix_print_members_photo ON print_members (photo_key);',
+    'ix_print_outputs_document': (
+        'CREATE INDEX ix_print_outputs_document ON print_outputs (print_key, output_key DESC);'
+    ),
+    'ix_print_outputs_file': (
+        'CREATE INDEX ix_print_outputs_file ON print_outputs (project_id, output_key) '
+        "WHERE status = 'done' AND file_deleted_at IS NULL;"
+    ),
+    'ix_print_documents_source_entity_key': (
+        'CREATE INDEX ix_print_documents_source_entity_key ON print_documents (source_entity_key) '
+        'WHERE source_entity_key IS NOT NULL;'
+    ),
+    'ix_print_documents_job_id': (
+        'CREATE INDEX ix_print_documents_job_id ON print_documents (job_id) '
+        'WHERE job_id IS NOT NULL;'
+    ),
+    'ix_print_members_project_id': (
+        'CREATE INDEX ix_print_members_project_id ON print_members (project_id);'
+    ),
+}
+
+
+def test_the_indexes_are_exactly_the_planned_ones_and_partial_where_planned() -> None:
+    sql = upgrade_sql()
+    found = re.findall(r'^CREATE (?:UNIQUE )?INDEX (\w+) ON [^;]*;', sql, flags=re.M)
+    assert sorted(found) == sorted(plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES)
+    for match in re.finditer(r'^CREATE (?:UNIQUE )?INDEX (\w+) ON ([^;]*);', sql, flags=re.M):
+        assert (' WHERE ' in match.group(2)) == (match.group(1) in plan.PARTIAL_INDEXES), (
+            match.group(1)
+        )
+
+
+@pytest.mark.parametrize('name', sorted(INDEX_SQL))
+def test_each_index_is_the_statement_of_the_interface(name: str) -> None:
+    assert INDEX_SQL[name] in upgrade_sql()
+
+
+def test_the_indexes_are_built_in_the_revisions_transaction_because_the_tables_are_new() -> None:
+    assert 'CONCURRENTLY' not in upgrade_sql()
+    assert 'DROP INDEX' not in downgrade_sql(), 'dropping a table drops its indexes'
+
+
+def test_the_models_carry_the_same_indexes() -> None:
+    found = {index.name for table in plan.TABLES for index in Base.metadata.tables[table].indexes}
+    assert found == plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
+    for table in plan.TABLES:
+        for index in Base.metadata.tables[table].indexes:
+            partial = index.dialect_options['postgresql']['where'] is not None
+            assert partial == (index.name in plan.PARTIAL_INDEXES), index.name
+    recent = next(
+        i
+        for i in Base.metadata.tables['print_documents'].indexes
+        if i.name == 'ix_print_documents_recent'
+    )
+    assert [str(e) for e in recent.expressions] == ['print_documents.project_id', 'print_key DESC']
+    file_index = next(
+        i
+        for i in Base.metadata.tables['print_outputs'].indexes
+        if i.name == 'ix_print_outputs_file'
+    )
+    assert str(file_index.dialect_options['postgresql']['where']) == (
+        "status = 'done' AND file_deleted_at IS NULL"
+    )

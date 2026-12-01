@@ -14,12 +14,12 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Integer, UniqueConstraint, text
+from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Integer, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
-from src.db.models.storage_common import project_column
+from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, check, in_list
 
 
@@ -38,6 +38,9 @@ class PrintDocument(Base):
     __tablename__ = 'print_documents'
     __table_args__ = (
         UniqueConstraint('project_id', 'print_id', name='uq_print_documents_print_id'),
+        Index('ix_print_documents_recent', 'project_id', text('print_key DESC')),
+        fk_index('print_documents', 'source_entity_key', partial=True),
+        fk_index('print_documents', 'job_id', partial=True),
         check('kind', in_list('kind', PRINT_KINDS)),
         check('source_kind', in_list('source_kind', PRINT_SOURCE_KINDS)),
         check('state', in_list('state', PRINT_STATES)),
@@ -67,9 +70,14 @@ class PrintDocument(Base):
 
 class PrintMember(Base):
     """A photo a document holds; an erased photo cascades its row away, so a document with fewer rows than
-    ``print_documents.n_photos`` is stale. The primary key serves the members of a document."""
+    ``print_documents.n_photos`` is stale. The primary key serves P3, the members of a document;
+    ``ix_print_members_photo`` serves P4, the documents that hold any of a set of photos."""
 
     __tablename__ = 'print_members'
+    __table_args__ = (
+        fk_index('print_members', 'project_id'),
+        Index('ix_print_members_photo', 'photo_key'),
+    )
 
     print_key: Mapped[int] = mapped_column(
         BigInteger, ForeignKey('print_documents.print_key', ondelete='CASCADE'), primary_key=True
@@ -84,11 +92,19 @@ class PrintOutput(Base):
     """One file made from one revision of a document (a PDF, or a zip of JPEGs). ``report`` holds counts,
     levels, page ids and slot ids only, never a file name or a caption, so an erased photo leaves nothing in
     it. ``output_key_store`` is the key of the file in the store; ``file_deleted_at`` is set when the sweep
-    removed the file."""
+    removed the file. ``ix_print_outputs_document`` serves P5, the newest output of a document;
+    ``ix_print_outputs_file`` serves P6, the sweep's walk over the done outputs that still have a file."""
 
     __tablename__ = 'print_outputs'
     __table_args__ = (
         UniqueConstraint('project_id', 'output_id', name='uq_print_outputs_output_id'),
+        Index('ix_print_outputs_document', 'print_key', text('output_key DESC')),
+        Index(
+            'ix_print_outputs_file',
+            'project_id',
+            'output_key',
+            postgresql_where=text("status = 'done' AND file_deleted_at IS NULL"),
+        ),
         check('media', in_list('media', PRINT_OUTPUT_MEDIA)),
         check('status', in_list('status', PRINT_OUTPUT_STATUSES)),
     )
