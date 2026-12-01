@@ -149,3 +149,30 @@ def test_the_user_is_uid_1000_and_the_final_user_is_not_root() -> None:
     assert re.search(r'-u \$TRITON_SERVER_USER\)" -eq 1000', _TEXT)
     users = re.findall(r'^USER (\S+)', _TEXT, re.M)
     assert users == ['triton-server']
+
+
+# One Triton Dockerfile: the second, unpublished build under docker/hardened and the Python
+# security floors it and this file once shared are gone, and nothing points at them.
+_GONE = ('docker/hardened', 'docker/triton')
+_MENTIONERS = (
+    '.dockerignore',
+    '.github/dependabot.yml',
+    '.github/workflows/security-scan.yml',
+    'CLAUDE.md',
+    'docs/releases/RELEASE_CHECKLIST.md',
+    'docs/security/triton_cve_hardening.md',
+    'tests/test_base_image_pins.py',
+    'tests/test_dockerfile_hygiene.py',
+)
+
+
+@pytest.mark.parametrize('path', _GONE)
+def test_the_removed_triton_side_folders_are_gone(path: str) -> None:
+    assert not (ROOT / path).exists()
+
+
+@pytest.mark.parametrize('rel', _MENTIONERS)
+def test_nothing_names_the_removed_triton_side_folders(rel: str) -> None:
+    text = (ROOT / rel).read_text(encoding='utf-8')
+    for path in _GONE:
+        assert path not in text, f'{rel} still names {path}'

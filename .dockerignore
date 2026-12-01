@@ -54,9 +54,9 @@ frontend/
 .install/
 export_*/
 # Runtime data, secrets, generated contracts, monitoring configs and side-car image contexts:
-# none is COPY-ed by Dockerfile (the trainer is one of its targets) or Dockerfile.triton. docker/hardened
-# stays: its Dockerfile builds from this context, and so does docker/segmenter (the segmenter
-# target of the root Dockerfile copies its service files).
+# none is COPY-ed by Dockerfile (the trainer is one of its targets) or Dockerfile.triton (which copies nothing
+# from this context). docker/segmenter stays: the segmenter target of the root Dockerfile copies
+# its service files.
 data/
 secrets/
 contracts/

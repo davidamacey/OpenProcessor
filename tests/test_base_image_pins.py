@@ -39,9 +39,6 @@ def test_the_triton_release_is_one_tag_in_every_file_that_names_it() -> None:
         'scripts/bench/suite_phases.py': _one(
             rf"^SDK_IMAGE = '{_TRITON_TAG}-sdk'$", 'scripts/bench/suite_phases.py'
         ),
-        'docker/hardened/triton/Dockerfile': _one(
-            r'^ARG TRITON_TAG=(\d{2}\.\d{2})-py3$', 'docker/hardened/triton/Dockerfile'
-        ),
     }
     assert len(set(tags.values())) == 1, tags
 

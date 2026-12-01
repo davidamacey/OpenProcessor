@@ -74,7 +74,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
 | `models/` | Triton model repository (`config.pbtxt` per model; `.plan` engines are built, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
-| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), `hardened/`, plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image; the root `Dockerfile` holds the `api`, `export` and `evaluator` targets; `op-server/` builds the Rust server image (service `api`) |
+| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image; the root `Dockerfile` holds the `api`, `export` and `evaluator` targets; `op-server/` builds the Rust server image (service `api`) |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
