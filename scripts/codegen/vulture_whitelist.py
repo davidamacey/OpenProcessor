@@ -270,3 +270,18 @@ _.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sh
 _.render_pdf  # src/clients/print_engine.py: runs op-print pdf as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
 _.tag_jpegs  # src/clients/print_engine.py: runs op-print tag-jpeg as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
 _.write_tag_list  # src/clients/print_engine.py: writes the list file tag-jpeg reads: first caller lane L-PX (chapter 12); entry removed by that lane
+_.documents_holding  # src/db/repos/print_documents.py: the documents that hold a set of photos (P4): first caller lane L-PX (chapter 12); entry removed by that lane
+_.insert_output  # src/db/repos/print_documents.py: a queued output of a document: first caller lane L-PX (chapter 12); entry removed by that lane
+_.mark_output_running  # src/db/repos/print_documents.py: an output that starts running: first caller lane L-PX (chapter 12); entry removed by that lane
+_.mark_output_done  # src/db/repos/print_documents.py: an output whose file is stored: first caller lane L-PX (chapter 12); entry removed by that lane
+_.mark_output_failed  # src/db/repos/print_documents.py: an output that failed: first caller lane L-PX (chapter 12); entry removed by that lane
+_.mark_outputs_swept  # src/db/repos/print_documents.py: outputs whose file was deleted: first caller lane L-PX (chapter 12); entry removed by that lane
+_.output_files_page  # src/db/repos/print_documents.py: the sweep's walk over outputs with a file (P6): first caller lane L-PX (chapter 12); entry removed by that lane
+_.insert_document  # src/db/repos/print_documents.py: a document waiting for its layout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.load_document  # src/db/repos/print_documents.py: one document by wire id (P2): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.finish_layout  # src/db/repos/print_documents.py: the layout job's result: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.fail_layout  # src/db/repos/print_documents.py: a layout job that ended without a layout: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.start_relayout  # src/db/repos/print_documents.py: draft becomes laying_out for a relayout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.edit_document  # src/db/repos/print_documents.py: an edit against its revision: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.newest_output  # src/db/repos/print_documents.py: the newest output of a document (P5): first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
+_.output_files_of  # src/db/repos/print_documents.py: the files of a document's outputs before it is deleted: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
