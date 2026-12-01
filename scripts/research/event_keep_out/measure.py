@@ -543,7 +543,11 @@ def _rules(args: argparse.Namespace) -> int:
 
 def _apply(args: argparse.Namespace) -> int:
     from scripts.bench._eval_api import HttpApi
-    from scripts.bench.library_eval_exclusion import attach_truth, exclude_identities
+    from scripts.bench.library_eval_exclusion import (
+        MIN_EXCLUDED_SCORED,
+        attach_truth,
+        exclude_identities,
+    )
 
     chosen = next(s for s in json.loads(args.rule_sets.read_text()) if s['label'] == args.label)
     rule_set = rules.RuleSet(chosen['name'], tuple(chosen['identities']), chosen['seed'])
@@ -551,8 +555,16 @@ def _apply(args: argparse.Namespace) -> int:
     truth = et.load_truth(args.truth_jsonl, photos, lambda f: et.oriented_size(args.work / f))
     marked = [p for p in rules.mark_excluded(photos, rule_set) if p['excluded']]
     ids: dict[str, list[str]] = {}
+    # The registered leak (8) and realistic (3) sets score leak counts, not the stress recall bar, so the
+    # floor is the set's own size, capped at the stress floor.
+    registered = len(rule_set.identities)
     report, not_grouped = exclude_identities(
-        HttpApi(args.api, args.project), attach_truth(marked, truth), 3600.0, ids, strict=True
+        HttpApi(args.api, args.project),
+        attach_truth(marked, truth),
+        3600.0,
+        ids,
+        strict=True,
+        min_scored=min(registered, MIN_EXCLUDED_SCORED),
     )
     sys.stdout.write(
         json.dumps({'rule_ids': ids, 'not_grouped': sorted(not_grouped), 'split': report}) + '\n'

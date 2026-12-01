@@ -361,6 +361,19 @@ def test_too_few_identities_with_a_person_refuses_before_any_rule_names_both_cou
     assert 'at least 2' in err
 
 
+def test_a_smaller_registered_set_passes_its_own_floor_and_the_default_still_refuses() -> None:
+    photos = [p for p in _photos() if p['excluded']]
+    with pytest.raises(SystemExit) as stopped:
+        ev.exclude_identities(FakeApi(photos), photos, 5.0, {})
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    ids: dict[str, list[str]] = {}
+    report, not_grouped = ev.exclude_identities(
+        FakeApi(photos), photos, 5.0, ids, min_scored=len({p['identity'] for p in photos})
+    )
+    assert not_grouped == set()
+    assert set(ids) == set(report)
+
+
 def test_an_identity_that_is_two_clusters_gets_a_rule_for_each_and_recall_counts_both(
     small_bars: None,
 ) -> None:
