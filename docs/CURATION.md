@@ -1447,8 +1447,13 @@ library's own document the first time the build runs, only when the library's im
 with it; after that the library edits its own copy.
 
 `POST {L}/meanings/build` queues the job `library_meanings_build` (all photos the build has not seen under
-the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also runs
-every night from 01:30 in the library's time zone in each library with photos waiting. The job encodes the phrases once, scores
+the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also starts by
+itself when a photo run of the library ends and photos wait for it, so a photo that arrived by day reaches
+the albums and memories without waiting for the night (one build at a time: a run that ends while a build
+is queued or running starts none, and the running build reads its work list again while a pass closed photos, up
+to five passes, so photos that arrived during it are taken by it; photos added by single `POST /ingest` calls
+with no photo run wait for the night's build), and runs every night from 01:30 in the library's time zone in each
+library with photos waiting. The job encodes the phrases once, scores
 each photo's stored frame vector against them and writes the matches as edges, 5,000 photos at a
 time; it reads vectors, never recomputes them, and a run after a phrase edit or a model change writes only
 the rows that differ. A person's removal ("not this") survives every run. With no threshold and no

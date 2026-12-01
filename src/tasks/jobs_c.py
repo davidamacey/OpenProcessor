@@ -154,10 +154,15 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
 async def _start_after_library_run(ctx: JobContext) -> None:
     """The photo run of a library is done: its videos, GPX files and members are read next, a
     library with faces and no full grouping run gets one, and a library with no stacks yet gets its
-    first near-duplicate build. A start that fails does not fail the finished run: the ticks start
-    the first two again, and the next run end the third."""
+    first near-duplicate build, and a library with meanings on and photos waiting gets its meanings
+    build, so a photo that arrived by day reaches the albums and memories without the night's build.
+    A start that fails does not fail the finished run: the ticks start the first two and the meanings
+    build again, and the next run end the third."""
+    from sqlalchemy.exc import SQLAlchemyError
+
     from src.core.exceptions import RequestRejectedError
     from src.services.library import stack_chain
+    from src.services.library.meanings import chain as meanings_chain
     from src.services.library.metadata import chain as metadata_chain
     from src.services.library.people import chain as people_chain
 
@@ -166,10 +171,11 @@ async def _start_after_library_run(ctx: JobContext) -> None:
         ('library_metadata_scan', metadata_chain.start_after_run),
         ('library_people_group', people_chain.start_after_run),
         ('near_dup_score', stack_chain.start_after_run),
+        ('library_meanings_build', meanings_chain.start_after_run),
     ):
         try:
             await start(ctx.project_id, ctx.job_id)
-        except RequestRejectedError as exc:
+        except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
             logger.warning(
                 'library_chain_not_started', job=name, run=str(ctx.job_id), error=str(exc)
             )

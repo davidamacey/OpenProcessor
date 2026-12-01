@@ -71,6 +71,8 @@ JOB_LABEL: Final = 'Find things in photos'
 LEDGER_KIND: Final = 'meanings'
 ANALYSER_NAME: Final = 'meaning_set'
 BATCH: Final = 5_000
+MAX_PASSES: Final = 5
+"""Reads of the work list in one job: a bound on a library that gains photos faster than they close."""
 STREAM_MIN: Final = 1_000
 STREAM_SPREAD: Final = 2
 """A batch of at least :data:`STREAM_MIN` keys that spans at most this many times its length is read from
@@ -394,6 +396,27 @@ async def _keys_of(project: uuid.UUID, image_ids: Sequence[str]) -> list[int]:
         return sorted((await photo_keys_by_image_id(session, project, image_ids)).values())
 
 
+async def drain(run: Run, only: Sequence[int] | None, ctx: JobContext) -> BatchCounts:
+    """Score the work list, then read it again while a pass closed photos: a photo that arrived during
+    the build is taken by this job, not left for the next night (the job's exclusive group refuses a
+    second build while this one is active, so the coalescing is here). A pass that closes nothing ends
+    it, which keeps a photo with no vector (it stays on the list) from looping, and so does a job that
+    names its photos, which reads the list once."""
+    totals = BatchCounts()
+    for _ in range(MAX_PASSES):
+        closed = 0
+        async for batch in _work_list(run, only):
+            if ctx.cancelled():
+                return totals
+            done = await build_batch(run, batch)
+            closed += done.photos
+            totals += done
+            await ctx.progress(totals.photos, None, 'meanings', _counts(totals))
+        if only is not None or not closed:
+            break
+    return totals
+
+
 async def run_meanings_job(ctx: JobContext) -> dict[str, Any]:
     """``library_meanings_build``: the photos in ``photo_ids`` when the request names some, else the
     ledger's work list. The result holds counts only."""
@@ -404,11 +427,7 @@ async def run_meanings_job(ctx: JobContext) -> dict[str, Any]:
         if isinstance(run, str):
             return {'state': 'off', 'reason': run, 'photos': 0}
         only = None if image_ids is None else await _keys_of(project, image_ids)
-        async for batch in _work_list(run, only):
-            if ctx.cancelled():
-                break
-            totals += await build_batch(run, batch)
-            await ctx.progress(totals.photos, None, 'meanings', _counts(totals))
+        totals += await drain(run, only, ctx)
         if only is None and not ctx.cancelled():
             totals += BatchCounts(
                 events=await group.judge_waiting_events(
@@ -490,6 +509,7 @@ __all__ = [
     'ScoredMeaning',
     'analyser_version',
     'build_batch',
+    'drain',
     'guard_needs',
     'keep_out_batch',
     'match_batch',
