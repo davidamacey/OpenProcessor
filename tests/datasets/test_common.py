@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts.datasets import _common
+from src.utils import http_download as _dl
 
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ def test_download_skips_existing_file_with_matching_checksum(
     def _boom(*_a, **_k):
         raise AssertionError('network should not be touched when the file is already correct')
 
-    monkeypatch.setattr(_common.urllib.request, 'urlopen', _boom)
+    monkeypatch.setattr(_dl.urllib.request, 'urlopen', _boom)
     out = _common.download('http://example.invalid/img.jpg', dest, expected_sha256=expected)
     assert out == dest
     assert dest.read_bytes() == b'cached bytes'
@@ -48,11 +49,12 @@ def test_download_redownloads_on_checksum_mismatch(
     dest = tmp_path / 'img.jpg'
     dest.write_bytes(b'stale bytes')
     fresh = b'fresh bytes'
-    fresh_sha = _common.hashlib.sha256(fresh).hexdigest()
+    fresh_sha = _dl.hashlib.sha256(fresh).hexdigest()
 
     class _FakeResp:
         def __init__(self, payload: bytes) -> None:
             self._chunks = [payload, b'']
+            self.headers: dict[str, str] = {}
 
         def __enter__(self):
             return self
@@ -63,7 +65,7 @@ def test_download_redownloads_on_checksum_mismatch(
         def read(self, _n):
             return self._chunks.pop(0) if self._chunks else b''
 
-    monkeypatch.setattr(_common.urllib.request, 'urlopen', lambda *_a, **_k: _FakeResp(fresh))
+    monkeypatch.setattr(_dl.urllib.request, 'urlopen', lambda *_a, **_k: _FakeResp(fresh))
     out = _common.download('http://example.invalid/img.jpg', dest, expected_sha256=fresh_sha)
     assert out.read_bytes() == fresh
 
