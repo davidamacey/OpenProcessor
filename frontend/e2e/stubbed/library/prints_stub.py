@@ -570,7 +570,7 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
             return {**doc, 'state': state, 'pages': doc['pages'] if state == 'draft' else []}
         return doc
 
-    stub.on('GET', r'/library/prints/([^/]+)$', read)
+    stub.on('GET', r'/library/prints/(?!profiles$|templates$)([^/]+)$', read)
 
     def put(request: Any, m: Any) -> Any:
         body = request.post_data_json
@@ -584,7 +584,7 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
         doc['revision'] += 1
         return doc
 
-    stub.on('PUT', r'/library/prints/([^/]+)$', put)
+    stub.on('PUT', r'/library/prints/(?!profiles$|templates$)([^/]+)$', put)
 
     def candidates(request: Any, m: Any) -> Any:
         data.writes.append(('CANDIDATES', m.group(1), parse_qs(urlparse(request.url).query)))
