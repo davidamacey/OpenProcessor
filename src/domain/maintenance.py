@@ -16,11 +16,9 @@ allow lists and words from ``contracts/json/maintenance_file.json`` (rendered by
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from src.schemas.curation.backup import MaintenanceState
 
 
 STATE_SUBPATH: Final = 'maintenance/state.json'
@@ -67,6 +65,26 @@ OFFLINE_ALLOWED: Final[tuple[Allowed, ...]] = (
 )
 
 
+class MaintenanceMode(BaseModel):
+    """The ``state`` of the file: the fields of the wire model ``MaintenanceState`` that
+    ``GET /curation/maintenance`` serves (a test keeps the two equal).
+
+    It is its own model, not an import of the wire schema, because the job runtime asks for the state
+    before it claims a job and the trainer image carries ``src/domain`` and not ``src/schemas``.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    level: Literal['off', 'read_only', 'offline'] = 'off'
+    reason: str | None = None
+    run_id: str | None = None
+    step: int = Field(default=0, ge=0)
+    steps_total: int = Field(default=0, ge=0)
+    label: str = ''
+    message: str = ''
+    since: str | None = None
+
+
 class RestoreJournal(BaseModel):
     """What the restore executor needs to carry on after a restart (``run_id`` to ``updated_at``).
 
@@ -90,7 +108,7 @@ class MaintenanceFile(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    state: MaintenanceState = Field(default_factory=MaintenanceState)
+    state: MaintenanceMode = Field(default_factory=MaintenanceMode)
     journal: RestoreJournal | None = None
 
 
@@ -130,10 +148,10 @@ _WORDS: Final[dict[tuple[str | None, str], tuple[str, str]]] = {
 }
 
 
-def unreadable_state() -> MaintenanceState:
+def unreadable_state() -> MaintenanceMode:
     """What every process answers when the file or its folder cannot be read: ``offline``, fail closed."""
     label, message = words('offline', REASON_UNREADABLE)
-    return MaintenanceState(level='offline', reason=REASON_UNREADABLE, label=label, message=message)
+    return MaintenanceMode(level='offline', reason=REASON_UNREADABLE, label=label, message=message)
 
 
 def _allowed(method: str, path: str) -> bool:
@@ -159,7 +177,7 @@ def refuses(level: str, method: str, path: str, *, preflight: bool = False) -> b
     return not _allowed(method, path)
 
 
-def refusal_body(state: MaintenanceState) -> dict[str, object]:
+def refusal_body(state: MaintenanceMode) -> dict[str, object]:
     """The body of the 503: the message, the code the frontend branches on, and the whole state."""
     return {
         'detail': state.message,

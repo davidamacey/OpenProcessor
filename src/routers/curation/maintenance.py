@@ -15,4 +15,4 @@ from src.utils.maintenance_state import read_state
 @global_router.get('/maintenance', response_model=MaintenanceState)
 async def maintenance_state() -> MaintenanceState:
     """The state in the file, at most a second old; ``off`` when there is no file."""
-    return read_state().state
+    return MaintenanceState.model_validate(read_state().state.model_dump())

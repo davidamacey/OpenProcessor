@@ -412,10 +412,12 @@ def test_offline_serves_the_root_and_the_maintenance_route_and_nothing_else(
 
 
 def test_with_no_file_everything_is_served_and_the_route_says_off(client: TestClient) -> None:
+    from src.schemas.curation.backup import MaintenanceState
+
     assert client.post('/photos').status_code == 200
     answer = client.get('/curation/maintenance')
     assert answer.json()['level'] == 'off'
-    assert set(answer.json()) == set(domain.MaintenanceState.model_fields)
+    assert set(answer.json()) == set(MaintenanceState.model_fields)
 
 
 def test_an_unreadable_file_refuses_requests_and_the_route_still_answers_with_words(
@@ -487,3 +489,38 @@ def test_the_app_puts_the_maintenance_layer_inside_cors_so_its_503_carries_cors_
         getattr(m.cls, '__name__', '') for m in create_app().user_middleware
     ]  # outermost first
     assert names.index('CORSMiddleware') < names.index('MaintenanceMiddleware')
+
+
+# --- the leaf layer ------------------------------------------------------------------------------
+
+
+def test_the_state_reader_loads_no_wire_schema_so_the_job_runtime_stays_a_leaf() -> None:
+    """The trainer image carries ``src/domain``, ``src/utils`` and ``src/config``, not ``src/schemas``,
+    and its runtime asks the reader before it claims a job."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys; sys.path.insert(0, '.'); import src.utils.maintenance_state; "
+        "print(','.join(sorted(m for m in sys.modules if m.startswith('src.schemas'))))"
+    )
+    result = subprocess.run(
+        [sys.executable, '-I', '-c', probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).resolve().parents[2],
+        timeout=120,
+    )
+    assert result.stdout.strip() == ''
+
+
+def test_the_file_state_has_the_fields_of_the_wire_state_the_route_serves() -> None:
+    from src.schemas.curation.backup import MaintenanceState
+
+    mode = domain.MaintenanceMode.model_fields
+    wire = MaintenanceState.model_fields
+    assert list(mode) == list(wire)
+    for name in wire:
+        assert mode[name].annotation == wire[name].annotation, name
+        assert mode[name].default == wire[name].default, name
