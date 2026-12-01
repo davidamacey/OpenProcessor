@@ -248,6 +248,10 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
         found = next((u for u in world.users.values() if u.id == public_id), None)
         return None if found is None else person_row(found)
 
+    async def user_key_of(_s: Any, public_id: uuid.UUID) -> int | None:
+        found = next((u for u in world.users.values() if u.id == public_id), None)
+        return None if found is None else found.user_key
+
     async def passkey_counts(_s: Any, keys: list[int]) -> dict[int, int]:
         return {k: world.passkeys[k] for k in keys if world.passkeys.get(k)}
 
@@ -336,6 +340,7 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
         ('delete_sign_in_leftovers', delete_sign_in_leftovers),
         ('people_page', people_page),
         ('person_by_id', person_by_id),
+        ('user_key_of', user_key_of),
         ('passkey_counts', passkey_counts),
         ('set_display_name', set_display_name),
         ('set_require_passkey', set_require_passkey),

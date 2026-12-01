@@ -13,11 +13,10 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.accounts import User, UserSourceRoot
+from src.db.models.accounts import UserSourceRoot
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Collection
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,12 +33,6 @@ async def grant_counts(session: AsyncSession) -> dict[str, int]:
     configured root, and only the admin route reads it."""
     stmt = select(UserSourceRoot.root_name, func.count()).group_by(UserSourceRoot.root_name)
     return {name: int(count) for name, count in (await session.execute(stmt)).all()}
-
-
-async def user_key_of(session: AsyncSession, user_id: uuid.UUID) -> int | None:
-    """The key of the person with this public id (``users.id`` is unique), or ``None``."""
-    stmt = select(User.user_key).where(User.id == user_id)
-    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def replace_grants(

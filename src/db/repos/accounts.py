@@ -619,6 +619,12 @@ async def person_by_id(session: AsyncSession, public_id: uuid.UUID) -> PersonRow
     return None if row is None else PersonRow(**row._mapping)
 
 
+async def user_key_of(session: AsyncSession, public_id: uuid.UUID) -> int | None:
+    """The key of the person with this public id (``users.id`` is unique), or ``None``."""
+    stmt = select(User.user_key).where(User.id == public_id)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
 async def passkey_counts(session: AsyncSession, user_keys: list[int]) -> dict[int, int]:
     """Passkeys per person for a page of people (A8, ``ix_passkeys_user``)."""
     result = await session.execute(

@@ -449,7 +449,10 @@ async def revoke_person_sessions(public_id: uuid.UUID, *, context: audit.AuditCo
 async def user_key_of(public_id: uuid.UUID) -> int:
     """The inner key of a person by public id, for the lists that are keyed on it."""
     async with credential_tx('admin person key') as session:
-        return (await load_by_public_id(session, public_id)).user_key
+        key = await accounts.user_key_of(session, public_id)
+    if key is None:
+        raise PersonNotFoundError(public_id)
+    return key
 
 
 async def list_audit(
