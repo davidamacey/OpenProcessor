@@ -254,3 +254,4 @@ _.TAG  # src/routers/curation/library_prints.py: the router tag of chapter 12's 
 _.LIBRARY  # src/routers/curation/library_prints.py: the library-project dependency of chapter 12's routes: first caller lane L-PD (chapter 12); entry removed by that lane
 _.picks_for  # src/services/library/prints/picks.py: the photos of a print: first caller lane L-PD (chapter 12); entry removed by that lane
 _.words_for  # src/services/library/prints/captions.py: the words of a print: first caller lane L-PD (chapter 12); entry removed by that lane
+_.calendar_marks  # src/services/library/prints/calendar_marks.py: the month photos and day marks of a printed calendar: first caller lane L-PD (chapter 12); entry removed by that lane

@@ -26,7 +26,7 @@ from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import print_words
-from src.domain.memory_selection import Selection, select
+from src.domain.memory_selection import Selection, Shot, select
 from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
 from src.services.library import albums, query
 from src.services.library.annotations import selection_scope
@@ -350,3 +350,30 @@ async def _finish(session: AsyncSession, project: uuid.UUID, rows: list[_Row]) -
         for r in rows
         if r.photo_key in ids and r.photo_key in subjects
     ]  # fmt: skip
+
+
+async def eligible_shots(
+    session: AsyncSession, project: uuid.UUID, source: PrintSource
+) -> tuple[Shot, ...]:
+    """Every photo of ``source`` the automatic choice may take (``Eligibility.where``; a memory's own
+    served photos), as the choice reads it, with no capacity: what a calendar picks its month photos
+    from."""
+    if source.memory_id is not None:
+        rows = await _memory_rows(session, project, source.memory_id, MAX_POOL)
+        keys = [r.photo_key for r in rows]
+        e = await eligibility(session, project)
+    else:
+        e = await eligibility(session, project)
+        async with project_tx(session, project):
+            raw, _own_order = await source_keys(session, project, source)
+            keys = await _eligible_keys(session, project, raw, e, 'calendar')
+    async with project_tx(session, project):
+        profile = await load_profile(session, project)
+        return (await shots_of(session, project, keys, e, profile)).shots
+
+
+async def picks_of_shots(
+    session: AsyncSession, project: uuid.UUID, shots: Sequence[Shot]
+) -> list[PrintPick]:
+    """The :class:`PrintPick` of each chosen shot, in the order given, in one chapter and none the cover."""
+    return await _finish(session, project, [_Row(s.photo_key, s.taken) for s in shots])

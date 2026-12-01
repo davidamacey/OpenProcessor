@@ -21,8 +21,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from _exclusion_worlds import create_person_rule, make_world
+from _memories_world import bound, meanings_off
 
 from src.db.repos import library_place_reads
+from src.db.session import async_session_factory
 from src.domain.framing import PhotoSubject
 from src.domain.memory_selection import Shot
 from src.schemas.curation.library_organise import LibrarySelection
@@ -641,3 +644,33 @@ def test_a_print_with_no_photo_has_no_period_and_asks_for_no_town(words_world: W
     assert got.period == ''
     assert got.places == ()
     assert got.photos == {}
+
+
+# --- against a database (pending the wave run) --------------------------------------------------
+
+
+@pytest.fixture
+def library(pg: Any, bound_async_engine: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The eight photos of June 2019 of the exclusion world; Ana is in the first two."""
+    meanings_off(monkeypatch)
+    return make_world(pg)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_blocked_person_is_in_no_print_of_a_range_and_the_rest_are_in_time_order(
+    library: dict[str, Any],
+) -> None:
+    await create_person_rule(library, 'block')
+    keys = library['keys']
+    source = PrintSource(range=PrintRange(start='2019-06-01', end='2019-06-30'))
+    async with bound(library), async_session_factory()() as session:
+        sheet = await picks.picks_for(session, library['project'], source, 'contact_sheet', 100)
+        book = await picks.picks_for(session, library['project'], source, 'book', 100)
+    others = set(keys) - set(keys[:2])
+    assert {p.photo_key for p in sheet} == others
+    assert book
+    assert {p.photo_key for p in book} <= others
+    assert [p.taken for p in sheet] == sorted(p.taken for p in sheet)
+    assert sum(p.cover for p in book) == 1
+    assert all(p.width > 0 and p.height > 0 for p in sheet)

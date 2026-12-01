@@ -52,3 +52,14 @@ def source_too_large(limit: int) -> str:
         f'This source holds more than {limit:,} photos. '
         'Choose a shorter range, a smaller selection or an album.'
     )
+
+
+NO_HOLIDAY_COUNTRY: Final = (
+    'No holidays are shown: the library has no holiday country. '
+    'Choose one in the library settings and make the calendar again.'
+)
+
+
+def birthday_text(name: str) -> str:
+    """The text of a person's birthday in a day of a printed calendar."""
+    return f"{name}'s birthday"
