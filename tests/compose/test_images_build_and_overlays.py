@@ -18,12 +18,20 @@ from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_yaml, _services
 # than a dev checkout's live `git rev-parse HEAD` fallback.
 # =============================================================================
 
-_BUILD_SHA_SERVICES = ('api', 'api-py', 'model-export', 'curation-trainer', 'curation-evaluator')
+_BUILD_SHA_SERVICES = (
+    'api',
+    'api-py',
+    'model-export',
+    'curation-trainer',
+    'curation-evaluator',
+    'segmenter',
+)
 
 # (Dockerfile, stage the published image is built to; None = the last stage)
 _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
+    (REPO_ROOT / 'Dockerfile', 'segmenter'),
     (REPO_ROOT / 'Dockerfile', 'evaluator'),
     (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile', None),
 )

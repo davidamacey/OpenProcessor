@@ -35,7 +35,6 @@ def _write_shim(path: Path, body: str) -> None:
 def sandbox(tmp_path: Path) -> Path:
     """A minimal repo: VERSION, one Dockerfile per image spec, git-initted."""
     repo = tmp_path / 'repo'
-    (repo / 'docker' / 'segmenter').mkdir(parents=True)
     (repo / 'docker' / 'frame-engine').mkdir(parents=True)
     (repo / 'docker' / 'op-server').mkdir(parents=True)
     (repo / 'docker' / 'trainer').mkdir(parents=True)
@@ -44,7 +43,6 @@ def sandbox(tmp_path: Path) -> Path:
     for df in [
         'Dockerfile',
         'Dockerfile.triton',
-        'docker/segmenter/Dockerfile',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
         'docker/trainer/Dockerfile',
@@ -54,7 +52,9 @@ def sandbox(tmp_path: Path) -> Path:
         (repo / df).write_text('FROM scratch\n')
     # the root Dockerfile is multi-target
     (repo / 'Dockerfile').write_text(
-        ''.join(f'FROM scratch AS {t}\n' for t in ('export', 'evaluator', 'media', 'api'))
+        ''.join(
+            f'FROM scratch AS {t}\n' for t in ('export', 'evaluator', 'media', 'segmenter', 'api')
+        )
     )
     (repo / 'VERSION').write_text('1.2.3\n')
 
@@ -270,7 +270,7 @@ def test_failed_docker_build_is_reported_not_logged_as_built(sandbox: Path, fake
     assert 'built ' not in result.stderr.replace('builds failed', '')
 
 
-def test_segmenter_builds_with_its_own_directory_as_context(
+def test_segmenter_builds_as_a_target_of_the_root_dockerfile(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'segmenter,frame_engine,api'])
@@ -280,10 +280,12 @@ def test_segmenter_builds_with_its_own_directory_as_context(
         for ln in (tmp_path / 'docker_calls.log').read_text().splitlines()
         if ln.startswith('build ')
     ]
-    seg = next(ln for ln in builds if 'docker/segmenter/Dockerfile' in ln)
+    seg = next(ln for ln in builds if '--target segmenter' in ln)
     engine = next(ln for ln in builds if 'docker/frame-engine/Dockerfile' in ln)
-    api = next(ln for ln in builds if '/Dockerfile ' in ln and 'docker/' not in ln)
-    assert seg.endswith('/docker/segmenter')
+    api = next(ln for ln in builds if '--target api ' in ln)
+    assert '/Dockerfile ' in seg
+    assert 'docker/segmenter' not in seg
+    assert seg.endswith('/.')
     # the engine image builds native/ from the repository root and embeds its wire contract from
     # the named build context
     assert engine.endswith('/.')
@@ -561,14 +563,14 @@ def _builds(fake_bin: Path) -> list[str]:
     return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
 
 
-def test_one_dockerfile_builds_four_targets_in_cache_friendly_order(
+def test_one_dockerfile_builds_five_targets_in_cache_friendly_order(
     sandbox: Path, fake_bin: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'evaluator', 'media']
+    assert targets == ['api', 'export', 'evaluator', 'media', 'segmenter']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
@@ -576,11 +578,12 @@ def test_one_dockerfile_builds_four_targets_in_cache_friendly_order(
         'openprocessor-export:1.2.3',
         'openprocessor-evaluator:1.2.3',
         'openprocessor-media:1.2.3',
+        'openprocessor-segmenter:1.2.3',
     ]
-    # single-stage Dockerfiles are built without --target: server, triton, segmenter, frame
+    # single-stage Dockerfiles are built without --target: server, triton, frame
     # engine, trainer, library render and cropwright
     others = [b for b in _builds(fake_bin) if '--target' not in b]
-    assert len(others) == 7
+    assert len(others) == 6
     server = next(b for b in others if 'docker/op-server/Dockerfile' in b)
     assert '--build-context contracts_json=' in server
     assert server.endswith('/.')
