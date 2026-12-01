@@ -98,6 +98,8 @@ impl PdfReport {
 /// served sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
+    /// A command line the program cannot read: a missing option, an unknown command or option.
+    BadArguments,
     /// The render document is not JSON of the `print_render/1` shape, or its title is empty.
     BadDocument,
     /// `version` is not 1.
@@ -147,6 +149,7 @@ impl ErrorCode {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::BadArguments => "bad_arguments",
             Self::BadDocument => "bad_document",
             Self::UnsupportedVersion => "unsupported_version",
             Self::UnknownStandard => "unknown_standard",

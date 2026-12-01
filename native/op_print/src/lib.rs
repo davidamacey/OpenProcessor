@@ -2,7 +2,8 @@
 //!
 //! krilla writes the pages, the font subsets and the JPEG streams (the file's bytes, never decoded); for
 //! `pdf_x4` a lopdf pass adds the PDF/X-4 identification. `jpeg_tag` copies print JPEGs with the sRGB profile and a
-//! 300 ppi density. The command line is added by the lane that owns it (`INTERFACE.md` section 7).
+//! 300 ppi density. The `op-print` command line is
+//! `src/main.rs` (`INTERFACE.md` section 7).
 #![forbid(unsafe_code)]
 
 pub mod document;

@@ -3085,6 +3085,7 @@ name = "op_print"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "clap",
  "img-parts",
  "krilla",
  "lopdf",
