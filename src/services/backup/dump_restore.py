@@ -34,7 +34,6 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import URL
 
-from scripts.db.migrate import ROLES_LOCK, upgrade
 from src.clients.restic import ResticError
 from src.clients.storage.scratch import ScratchSpaceError, require_free_space
 from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE, DatabaseSettings
@@ -43,6 +42,7 @@ from src.core.logging import get_logger
 from src.db import roles
 from src.db.repos import backup_databases as databases
 from src.db.schema_check import MIGRATIONS_DIR
+from src.db.schema_upgrade import ROLES_LOCK, upgrade
 from src.domain import backup_policy as policy
 from src.services.backup import targets
 from src.services.backup.runs import DUMP_FILENAME, write_pgpass

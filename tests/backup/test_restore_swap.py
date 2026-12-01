@@ -479,7 +479,7 @@ def scratch_databases(pg_env: PgDatabase) -> Iterator[tuple[swap.PgCluster, str,
         conn.execute(f'CREATE DATABASE {first}')
     engine = swap.super_engine(pg_env.settings, MAINTENANCE_DATABASE, autocommit=True)
     try:
-        yield swap.PgCluster(engine), first, second
+        yield swap.PgCluster(engine, pg_env.settings.name), first, second
     finally:
         with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
             for name in (first, second):
@@ -515,7 +515,7 @@ def test_a_second_executor_on_the_server_does_not_get_the_lock_while_the_first_h
         swap.super_engine(pg_env.settings, MAINTENANCE_DATABASE, autocommit=True) for _ in range(2)
     ]
     try:
-        first, second = (swap.PgCluster(e) for e in engines)
+        first, second = (swap.PgCluster(e, pg_env.settings.name) for e in engines)
         with first.singleton() as held:
             assert held
             with second.singleton() as also:
@@ -612,3 +612,67 @@ def test_an_undo_taken_back_before_the_renames_keeps_the_kept_library(state_file
     assert w.dbs == {LIVE: True, BEFORE: False}
     assert w.rollbacks == ['jobs_still_running']
     assert not state_file.exists()
+
+
+# --- one restore lock per install, offline ---------------------------------------------------------------
+
+
+class _RecordingConnection:
+    def __init__(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
+        self.statements = statements
+
+    def __enter__(self) -> _RecordingConnection:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.statements.append((str(statement), params))
+
+        class _Result:
+            @staticmethod
+            def scalar_one() -> bool:
+                return True
+
+        return _Result()
+
+
+class _RecordingEngine:
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, dict[str, Any]]] = []
+
+    def connect(self) -> _RecordingConnection:
+        return _RecordingConnection(self.statements)
+
+
+def test_the_restore_lock_is_keyed_by_the_live_database_name_so_two_installs_do_not_share_it() -> (
+    None
+):
+    engine = _RecordingEngine()
+    cluster = swap.PgCluster(engine, 'op_install_a')  # type: ignore[arg-type]
+    with cluster.singleton() as held:
+        assert held
+    take, release = engine.statements
+    assert 'hashtext(:key)' in take[0]
+    assert 'hashtext(:key)' in release[0]
+    assert take[1] == release[1] == {'class': 110, 'key': 'op_install_a'}
+
+
+@pytest.mark.db
+def test_two_installs_on_one_server_each_get_their_own_restore_lock(pg_env: PgDatabase) -> None:
+    engines = [
+        swap.super_engine(pg_env.settings, MAINTENANCE_DATABASE, autocommit=True) for _ in range(2)
+    ]
+    try:
+        first, second = (
+            swap.PgCluster(e, name)
+            for e, name in zip(engines, ('op_install_a', 'op_install_b'), strict=True)
+        )
+        with first.singleton() as held:
+            assert held
+            with second.singleton() as other:
+                assert other
+    finally:
+        for engine in engines:
+            engine.dispose()
