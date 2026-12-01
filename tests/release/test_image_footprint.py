@@ -365,3 +365,128 @@ def test_cli_profile_totals_count_shared_layers_once(fp, tmp_path):
     out = json.loads(run.stdout)
     assert out['profiles']['library-only']['distinct_bytes'] == 11200
     assert 'pgvector/pgvector:pg18' in run.stderr
+
+
+# ── size budgets ─────────────────────────────────────────────────────────────────────────────
+
+BUDGETS = """\
+# key  parent  max_bytes
+api\t-\t6000
+ml\tapi\t6500
+"""
+
+
+def _two_images(fp, tmp_path):
+    base = [('os', 1000), ('py', 4000)]
+    docker = fake_docker(
+        tmp_path,
+        {
+            'ns/api:1': make_save([*base, ('app', 200)]),
+            'ns/ml:1': make_save([*base, ('torch', 6000)]),
+        },
+    )
+    return fp.measure(['ns/api:1', 'ns/ml:1'], docker_bin=docker, timeout=30)
+
+
+def test_budgets_file_rows_are_parsed_and_comments_skipped(fp, tmp_path):
+    f = tmp_path / 'b.tsv'
+    f.write_text(BUDGETS)
+    assert fp.load_budgets(f) == {'api': (None, 6000), 'ml': ('api', 6500)}
+
+
+@pytest.mark.parametrize(
+    'row', ['api\t-', 'api\t-\tlots', 'api\t-\t-5', 'api\t-\t1\nml\t-\t2\napi\t-\t3']
+)
+def test_a_malformed_budgets_file_is_refused(fp, tmp_path, row):
+    f = tmp_path / 'b.tsv'
+    f.write_text(row + '\n')
+    with pytest.raises(fp.FootprintError):
+        fp.load_budgets(f)
+
+
+def test_an_image_within_its_budgets_passes_and_over_parent_counts_only_new_bytes(fp, tmp_path):
+    report = _two_images(fp, tmp_path)
+    # ml is 11000 bytes in all but only 6000 over api
+    assert (
+        fp.check_budgets(
+            report, {'ns/api:1': 'api', 'ns/ml:1': 'ml'}, {'api': (None, 6000), 'ml': ('api', 6500)}
+        )
+        == []
+    )
+
+
+def test_an_image_over_its_budget_is_named(fp, tmp_path):
+    report = _two_images(fp, tmp_path)
+    breaches = fp.check_budgets(
+        report, {'ns/api:1': 'api', 'ns/ml:1': 'ml'}, {'api': (None, 5000), 'ml': ('api', 5999)}
+    )
+    assert len(breaches) == 2
+    assert 'api' in breaches[0]
+    assert '5200' in breaches[0]
+    assert 'ml' in breaches[1]
+    assert 'over api' in breaches[1]
+    assert '6000' in breaches[1]
+
+
+def test_an_image_without_a_budget_row_is_a_breach_not_a_pass(fp, tmp_path):
+    report = _two_images(fp, tmp_path)
+    breaches = fp.check_budgets(report, {'ns/api:1': 'api', 'ns/ml:1': 'ml'}, {'api': (None, 6000)})
+    assert any('ml' in b and 'no budget' in b for b in breaches)
+
+
+def test_a_parent_that_was_not_measured_is_an_error(fp, tmp_path):
+    docker = fake_docker(tmp_path, {'ns/ml:1': make_save([('os', 1000), ('torch', 6000)])})
+    report = fp.measure(['ns/ml:1'], docker_bin=docker, timeout=30)
+    with pytest.raises(fp.FootprintError, match='parent'):
+        fp.check_budgets(report, {'ns/ml:1': 'ml'}, {'ml': ('api', 9999)})
+
+
+def test_cli_exits_one_naming_the_image_over_budget(fp, tmp_path):
+    docker = fake_docker(tmp_path, {'ns/api:1': make_save([('os', 1000), ('app', 200)])})
+    budgets = tmp_path / 'b.tsv'
+    budgets.write_text('api\t-\t1100\n')
+    run = subprocess.run(
+        [
+            sys.executable,
+            str(MODULE_PATH),
+            '--docker-bin',
+            docker,
+            '--budgets',
+            str(budgets),
+            'api=ns/api:1',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert run.returncode == 1
+    assert 'api' in run.stderr
+    assert '1200' in run.stderr
+    ok = tmp_path / 'ok.tsv'
+    ok.write_text('api\t-\t1200\n')
+    run = subprocess.run(
+        [
+            sys.executable,
+            str(MODULE_PATH),
+            '--docker-bin',
+            docker,
+            '--budgets',
+            str(ok),
+            'api=ns/api:1',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+
+
+def test_the_shipped_budgets_cover_every_image_of_the_table(fp):
+    budgets = fp.load_budgets(MODULE_PATH.parent / 'image_budgets.tsv')
+    assert set(budgets) == set(fp.image_names())
+    for key, (parent, limit) in budgets.items():
+        assert limit > 0
+        assert parent is None or parent in budgets, key
+        assert parent != key

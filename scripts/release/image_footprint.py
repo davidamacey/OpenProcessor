@@ -19,7 +19,9 @@ Usage:
   image_footprint.py REF [REF ...]                 images by reference (a KEY=REF form names the key)
   image_footprint.py --profile full --profile library-only --namespace op-local --tag-suffix -s-w2-abc
 
-Exit codes: 0 ok, 2 misuse or an image could not be measured.
+Budgets: --budgets scripts/release/image_budgets.tsv exits 1 and names every image over its bar.
+
+Exit codes: 0 ok, 1 an image is over its budget, 2 misuse or an image could not be measured.
 Standard library only.
 """
 
@@ -39,6 +41,7 @@ from pathlib import Path
 from typing import IO
 
 
+EXIT_OVER_BUDGET = 1
 EXIT_ERROR = 2
 _JSON_BLOB_LIMIT = 1 << 20  # config, manifest and index blobs are far smaller than a layer
 
@@ -362,6 +365,60 @@ def to_json(report: Report, profiles: dict[str, tuple[int, int | None]] | None =
     }
 
 
+# ── size budgets ─────────────────────────────────────────────────────────────────────────────
+
+
+def load_budgets(path: Path) -> dict[str, tuple[str | None, int]]:
+    """{key: (parent key or None, max bytes)} from a tab-separated budgets file."""
+    budgets: dict[str, tuple[str | None, int]] = {}
+    for n, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        cols = line.split('\t')
+        if len(cols) != 3 or not cols[2].isdigit() or int(cols[2]) <= 0:
+            raise FootprintError(
+                f'{path}:{n}: want "key<TAB>parent or -<TAB>max_bytes", got {raw!r}'
+            )
+        key, parent, limit = cols
+        if key in budgets:
+            raise FootprintError(f'{path}:{n}: {key} appears twice')
+        budgets[key] = (None if parent == '-' else parent, int(limit))
+    return budgets
+
+
+def check_budgets(
+    report: Report, keys: dict[str, str], budgets: dict[str, tuple[str | None, int]]
+) -> list[str]:
+    """One message per image over its bar or without a budget row; [] when all pass.
+
+    `keys` maps a measured ref to its image key. An unmeasured parent cannot be compared with: error.
+    """
+    by_key = {keys[i.ref]: i for i in report.images}
+    breaches: list[str] = []
+    for item in report.images:
+        key = keys[item.ref]
+        if key not in budgets:
+            breaches.append(f'{key} ({item.ref}): no budget row in the budgets file')
+            continue
+        parent, limit = budgets[key]
+        if parent is None:
+            used, what = item.size, 'bytes'
+        else:
+            if parent not in by_key:
+                raise FootprintError(
+                    f'{key}: its budget parent {parent} was not measured; list it too'
+                )
+            held = {d for d, _ in by_key[parent].layers}
+            used = sum(s for d, s in dict(item.layers).items() if d not in held)
+            what = f'bytes over {parent}'
+        if used > limit:
+            breaches.append(
+                f'{key} ({item.ref}): {used} {what}, budget {limit} (over by {used - limit})'
+            )
+    return breaches
+
+
 def _version() -> str:
     return (REPO_ROOT / 'VERSION').read_text().strip().removeprefix('v')
 
@@ -431,10 +488,16 @@ def main(argv: list[str] | None = None) -> int:
         default=1800.0,
         help='seconds allowed per `docker save` and per registry request (default 1800)',
     )
+    ap.add_argument(
+        '--budgets',
+        type=Path,
+        metavar='FILE',
+        help='size budgets (key, parent, max bytes); exit 1 on any image over its bar',
+    )
     ap.add_argument('--json', action='store_true', help='print JSON instead of the text table')
     args = ap.parse_args(_glue_suffix(sys.argv[1:] if argv is None else argv))
     try:
-        refs, members, _keys = _collect(args)
+        refs, members, keys = _collect(args)
         if not refs:
             ap.error('give image references or --profile')
         compressed: dict[str, int] | None = None
@@ -447,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
         report = measure(
             refs, docker_bin=args.docker_bin, timeout=args.timeout, compressed=compressed
         )
+        breaches = check_budgets(report, keys, load_budgets(args.budgets)) if args.budgets else []
     except FootprintError as exc:
         print(f'image_footprint: {exc}', file=sys.stderr)
         return EXIT_ERROR
@@ -460,7 +524,9 @@ def main(argv: list[str] | None = None) -> int:
         else format_text(report, profiles),
         end='\n' if args.json else '',
     )
-    return 0
+    for line in breaches:
+        print(f'image_footprint: OVER BUDGET {line}', file=sys.stderr)
+    return EXIT_OVER_BUDGET if breaches else 0
 
 
 if __name__ == '__main__':
