@@ -177,6 +177,7 @@ export interface BackupRun {
   target_id: string;
   kind: string;
   status: string;
+  tone: string;
   started_at: string | null;
   finished_at: string | null;
   bytes_added: number | null;
@@ -209,6 +210,7 @@ export interface BackupTarget {
   repository: string;
   enabled: boolean;
   state: string;
+  tone: string;
   state_message: string;
   schedule: BackupSchedule;
   retention: RetentionPolicy;

@@ -1373,6 +1373,7 @@
                   "started_at": "2026-11-30T03:00:00Z",
                   "status": "succeeded",
                   "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                  "tone": "ok",
                   "verified_at": "2026-11-30T03:41:00Z",
                   "verify": {
                     "error_code": null,
@@ -1406,6 +1407,7 @@
                 "state": "ok",
                 "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                "tone": "ok",
                 "verify_every_days": 7
               }
             ],
@@ -1478,6 +1480,7 @@
             "started_at": "2026-11-30T03:00:00Z",
             "status": "succeeded",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+            "tone": "ok",
             "verified_at": "2026-11-30T03:41:00Z",
             "verify": {
               "error_code": null,
@@ -1616,6 +1619,18 @@
             "title": "Target Id",
             "type": "string"
           },
+          "tone": {
+            "default": "neutral",
+            "description": "Served colour of `status`.",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
           "verified_at": {
             "anyOf": [
               {
@@ -1645,6 +1660,7 @@
           "target_id",
           "kind",
           "status",
+          "tone",
           "started_at",
           "finished_at",
           "bytes_added",
@@ -1677,6 +1693,7 @@
                 "started_at": "2026-11-30T03:00:00Z",
                 "status": "succeeded",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                "tone": "ok",
                 "verified_at": "2026-11-30T03:41:00Z",
                 "verify": {
                   "error_code": null,
@@ -1812,6 +1829,7 @@
               "started_at": "2026-11-30T03:00:00Z",
               "status": "succeeded",
               "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+              "tone": "ok",
               "verified_at": "2026-11-30T03:41:00Z",
               "verify": {
                 "error_code": null,
@@ -1845,6 +1863,7 @@
             "state": "ok",
             "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+            "tone": "ok",
             "verify_every_days": 7
           }
         ],
@@ -2011,6 +2030,18 @@
             "title": "Target Id",
             "type": "string"
           },
+          "tone": {
+            "default": "neutral",
+            "description": "Served colour of `state`.",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
           "verify_every_days": {
             "default": 7,
             "maximum": 365,
@@ -2026,6 +2057,7 @@
           "repository",
           "enabled",
           "state",
+          "tone",
           "state_message",
           "schedule",
           "retention",

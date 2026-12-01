@@ -1,0 +1,472 @@
+"""Targets of the backup page: the served words and colours, the patch checks and the wire a row becomes.
+
+Offline: the rows are built by hand, no database. The database statements are in ``tests/db/test_backup_plans.py``
+and ``tests/db/test_backup_targets_db.py`` (pending the wave run).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import uuid
+from pathlib import Path
+from typing import get_args
+
+import pytest
+
+from src.core.exceptions import RequestRejectedError
+from src.db.repos.backup_runs import RunRow
+from src.db.repos.backup_targets import TargetRow
+from src.domain import backup_words as words
+from src.schemas.curation import backup as wire
+from src.schemas.curation.backup import BackupTargetPatch
+from src.services.backup import targets
+
+
+REPO = Path(__file__).resolve().parents[2]
+NOW = dt.datetime(2026, 11, 30, 12, 0, tzinfo=dt.UTC)
+TARGET_ID = uuid.UUID('7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64')
+
+
+def _target(**over: object) -> TargetRow:
+    base: dict[str, object] = {
+        'target_key': 1,
+        'target_id': TARGET_ID,
+        'name': 'local',
+        'kind': 'local',
+        'repository': '/backup/local/repository',
+        'enabled': True,
+        'time_zone': 'Europe/Lisbon',
+        'schedule_hour': 3,
+        'every_hours': 24,
+        'keep_daily': 14,
+        'keep_weekly': 8,
+        'keep_monthly': 12,
+        'include_originals': False,
+        'include_state_files': True,
+        'include_promoted_models': True,
+        'include_install_files': False,
+        'include_sources': [],
+        'verify_every_days': 7,
+        'check_next_group': 1,
+        'check_groups': 28,
+    }
+    base.update(over)
+    return TargetRow(**base)  # type: ignore[arg-type]
+
+
+def _run(**over: object) -> RunRow:
+    base: dict[str, object] = {
+        'run_key': 10,
+        'run_id': uuid.UUID('2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92'),
+        'target_key': 1,
+        'target_id': TARGET_ID,
+        'job_id': None,
+        'kind': 'backup',
+        'status': 'succeeded',
+        'started_at': NOW - dt.timedelta(minutes=19),
+        'finished_at': NOW - dt.timedelta(minutes=9),
+        'db_snapshot': 'a1b2c3d4',
+        'files_snapshots': ['e5f6a7b8'],
+        'schema_revision': '0034_library_backup',
+        'manifest': {'row_counts': {'photos': 52_310}, 'bytes_total': 48_000_000_000},
+        'bytes_added': 184_000_000,
+        'error_code': None,
+        'verified_at': None,
+        'verify': None,
+        'forgotten_at': None,
+        'detail': None,
+    }
+    base.update(over)
+    return RunRow(**base)  # type: ignore[arg-type]
+
+
+# --- the words and colours are closed over the wire's own lists ---------------------------------
+
+
+def test_every_error_word_names_a_code_of_the_wire_list() -> None:
+    assert set(words.ERROR_WORDS) <= set(get_args(wire.BackupErrorCode))
+
+
+def test_this_lanes_codes_have_words() -> None:
+    mine = {
+        'target_missing',
+        'target_full',
+        'wrong_password',
+        'repository_locked',
+        'dump_failed',
+        'source_unreadable',
+    }
+    assert mine <= set(words.ERROR_WORDS)
+
+
+def test_every_state_and_run_status_has_a_tone_of_the_wire_list() -> None:
+    tones = set(get_args(wire.BackupTone))
+    assert set(words.TARGET_STATE_TONES) == set(get_args(wire.BackupTargetState))
+    assert set(words.RUN_STATUS_TONES) == set(get_args(wire.BackupRunStatus))
+    assert set(words.TARGET_STATE_TONES.values()) <= tones
+    assert set(words.RUN_STATUS_TONES.values()) <= tones
+
+
+def test_a_failure_is_never_coloured_as_good() -> None:
+    assert words.RUN_STATUS_TONES['failed'] == 'bad'
+    assert words.RUN_STATUS_TONES['succeeded'] == 'ok'
+    for state in ('failing', 'target_missing', 'target_full', 'wrong_password'):
+        assert words.TARGET_STATE_TONES[state] == 'bad'
+
+
+def test_the_wire_carries_a_tone_on_a_target_and_on_a_run() -> None:
+    assert 'tone' in wire.BackupTarget.model_fields
+    assert 'tone' in wire.BackupRun.model_fields
+
+
+# --- the words of a moment ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('seconds', 'said'),
+    [
+        (5, 'just now'),
+        (9 * 60, '9 minutes ago'),
+        (60, '1 minute ago'),
+        (3 * 3600, '3 hours ago'),
+        (3600, '1 hour ago'),
+        (2 * 86400 + 5, '2 days ago'),
+        (86400, '1 day ago'),
+    ],
+)
+def test_ago_words(seconds: int, said: str) -> None:
+    assert words.ago_words(seconds) == said
+
+
+# --- what is left out is said ------------------------------------------------------------------------
+
+
+def _left_out(**over: object) -> list[str]:
+    args: dict[str, object] = {
+        'originals': False,
+        'bucket': False,
+        'state_files': True,
+        'promoted_models': True,
+        'install_files': False,
+        'sources': 0,
+    }
+    args.update(over)
+    return words.not_included(**args)  # type: ignore[arg-type]
+
+
+def test_thumbnails_and_the_secrets_folder_are_always_named_as_left_out() -> None:
+    said = ' '.join(_left_out())
+    assert 'Thumbnails' in said
+    assert 'secrets' in said
+
+
+def test_originals_off_is_said_and_originals_on_is_not() -> None:
+    assert any('originals' in s.lower() for s in _left_out(originals=False))
+    assert not any(
+        'uploaded originals are not copied' in s.lower() for s in _left_out(originals=True)
+    )
+
+
+def test_a_bucket_store_says_the_bucket_protects_the_originals() -> None:
+    said = ' '.join(_left_out(bucket=True))
+    assert 'bucket' in said
+
+
+def test_a_switched_off_include_is_named() -> None:
+    said = ' '.join(_left_out(state_files=False, promoted_models=False))
+    assert 'trained models' in said.lower() or 'training' in said.lower()
+    assert 'promoted' in said.lower() or 'models' in said.lower()
+
+
+# --- the patch checks -------------------------------------------------------------------------------------
+
+
+def _patch(**fields: object) -> BackupTargetPatch:
+    return BackupTargetPatch.model_validate(fields)
+
+
+def test_an_empty_patch_changes_nothing() -> None:
+    assert targets.checked_patch(_patch(), bucket=False, known_sources=set()) == {}
+
+
+def test_a_patch_names_only_the_fields_sent() -> None:
+    changed = targets.checked_patch(
+        _patch(schedule_hour=5, keep_daily=30, enabled=False), bucket=False, known_sources=set()
+    )
+    assert changed == {'schedule_hour': 5, 'keep_daily': 30, 'enabled': False}
+
+
+def test_a_time_zone_this_build_does_not_know_is_refused_with_its_sentence() -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        targets.checked_patch(_patch(time_zone='Mars/Olympus'), bucket=False, known_sources=set())
+    assert raised.value.status_code == 422
+    assert 'Mars/Olympus' in json.dumps(raised.value.detail)
+
+
+def test_a_known_time_zone_passes() -> None:
+    assert targets.checked_patch(
+        _patch(time_zone='Europe/Lisbon'), bucket=False, known_sources=set()
+    ) == {'time_zone': 'Europe/Lisbon'}
+
+
+def test_a_source_that_does_not_exist_is_refused_by_id() -> None:
+    known = str(uuid.uuid4())
+    missing = str(uuid.uuid4())
+    with pytest.raises(RequestRejectedError) as raised:
+        targets.checked_patch(
+            _patch(include_sources=[known, missing]), bucket=False, known_sources={known}
+        )
+    assert raised.value.status_code == 422
+    assert missing in json.dumps(raised.value.detail)
+
+
+def test_sources_that_exist_are_kept_once_and_in_order() -> None:
+    a, b = str(uuid.uuid4()), str(uuid.uuid4())
+    changed = targets.checked_patch(
+        _patch(include_sources=[b, a, b]), bucket=False, known_sources={a, b}
+    )
+    assert changed == {'include_sources': [b, a]}
+
+
+def test_originals_on_a_bucket_store_is_refused_with_the_served_sentence() -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        targets.checked_patch(_patch(include_originals=True), bucket=True, known_sources=set())
+    assert raised.value.status_code == 409
+    assert words.BUCKET_ORIGINALS_REFUSAL in json.dumps(raised.value.detail)
+
+
+def test_originals_off_is_fine_on_a_bucket_store() -> None:
+    assert targets.checked_patch(
+        _patch(include_originals=False), bucket=True, known_sources=set()
+    ) == {'include_originals': False}
+
+
+def test_a_patch_cannot_make_a_retention_that_keeps_nothing() -> None:
+    row = _target(keep_daily=1, keep_weekly=0, keep_monthly=0)
+    with pytest.raises(RequestRejectedError) as raised:
+        targets.checked_patch(_patch(keep_daily=0), bucket=False, known_sources=set(), current=row)
+    assert raised.value.status_code == 422
+
+
+# --- what a row becomes on the wire -----------------------------------------------------------------------
+
+
+def _facts(**over: object) -> targets.TargetFacts:
+    return targets.TargetFacts(
+        last_run=over.get('last_run'),  # type: ignore[arg-type]
+        last_success=over.get('last_success'),  # type: ignore[arg-type]
+        last_verified=over.get('last_verified'),  # type: ignore[arg-type]
+    )
+
+
+def test_a_target_that_never_ran_says_so() -> None:
+    served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
+    assert served.state == 'never_run'
+    assert served.tone == 'neutral'
+    assert served.last_run is None
+    assert served.state_message
+
+
+def test_a_good_last_run_is_ok_and_shows_when_it_ran() -> None:
+    done = _run()
+    served = targets.target_wire(
+        _target(), _facts(last_run=done, last_success=done), bucket=False, now=NOW
+    )
+    assert served.state == 'ok'
+    assert served.tone == 'ok'
+    assert '9 minutes ago' in served.state_message
+    assert served.last_success_at == '2026-11-30T11:51:00Z'
+    assert served.bytes_total == 48_000_000_000
+    assert served.last_run is not None
+    assert served.last_run.tone == 'ok'
+    assert served.last_run.run_id == str(done.run_id)
+    assert served.last_run.target_id == str(TARGET_ID)
+
+
+@pytest.mark.parametrize('code', ['target_missing', 'target_full', 'wrong_password'])
+def test_the_three_target_refusals_are_the_target_state(code: str) -> None:
+    failed = _run(status='failed', error_code=code, manifest=None, bytes_added=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.state == code
+    assert served.tone == 'bad'
+    assert served.state_message == words.ERROR_WORDS[code]
+
+
+def test_any_other_failed_last_run_is_failing_with_its_words() -> None:
+    failed = _run(status='failed', error_code='dump_failed', manifest=None)
+    served = targets.target_wire(_target(), _facts(last_run=failed), bucket=False, now=NOW)
+    assert served.state == 'failing'
+    assert words.ERROR_WORDS['dump_failed'] in served.state_message
+    assert served.last_run is not None
+    assert served.last_run.error_code == 'dump_failed'
+    assert served.last_run.message == words.ERROR_WORDS['dump_failed']
+    assert served.last_run.tone == 'bad'
+
+
+def test_a_failed_last_run_after_a_good_one_is_failing_not_ok() -> None:
+    good = _run(run_key=9)
+    failed = _run(run_key=10, status='failed', error_code='source_unreadable', manifest=None)
+    served = targets.target_wire(
+        _target(), _facts(last_run=failed, last_success=good), bucket=False, now=NOW
+    )
+    assert served.state == 'failing'
+    assert served.last_success_at is not None
+
+
+def test_a_running_last_run_does_not_hide_the_last_good_backup() -> None:
+    good = _run(run_key=9)
+    running = _run(run_key=10, status='running', finished_at=None, manifest=None, bytes_added=None)
+    served = targets.target_wire(
+        _target(), _facts(last_run=running, last_success=good), bucket=False, now=NOW
+    )
+    assert served.state == 'ok'
+    assert served.last_run is not None
+    assert served.last_run.status == 'running'
+    assert served.last_run.tone == 'neutral'
+
+
+def test_the_repository_is_shown_without_credentials_and_there_is_no_secret_field() -> None:
+    served = targets.target_wire(_target(), _facts(), bucket=False, now=NOW)
+    assert served.repository == '/backup/local/repository'
+    assert not [f for f in wire.BackupTarget.model_fields if 'password' in f or 'secret' in f]
+
+
+def test_a_target_serves_its_schedule_retention_includes_and_what_is_left_out() -> None:
+    served = targets.target_wire(
+        _target(include_originals=True, include_sources=['s1']), _facts(), bucket=False, now=NOW
+    )
+    assert served.schedule.time_zone == 'Europe/Lisbon'
+    assert served.retention.keep_monthly == 12
+    assert served.includes.originals is True
+    assert served.includes.sources == ['s1']
+    assert served.verify_every_days == 7
+    assert any('Thumbnails' in s for s in served.not_included)
+
+
+def test_a_bucket_store_reports_why_originals_are_not_copied() -> None:
+    served = targets.target_wire(_target(), _facts(), bucket=True, now=NOW)
+    assert any('bucket' in s for s in served.not_included)
+
+
+def test_a_verified_run_is_served_as_the_last_good_backup() -> None:
+    done = _run(
+        verified_at=NOW - dt.timedelta(days=2),
+        verify={
+            'passed': True,
+            'error_code': None,
+            'message': 'Every count matched.',
+            'finished_at': '2026-11-28T12:00:00Z',
+            'read_subset': '3/28',
+            'tables_checked': 84,
+            'originals_sampled': 200,
+            'originals_matched': 200,
+        },
+    )
+    served = targets.target_wire(
+        _target(),
+        _facts(last_run=done, last_success=done, last_verified=done),
+        bucket=False,
+        now=NOW,
+    )
+    assert served.last_verified_at == '2026-11-28T12:00:00Z'
+    assert served.last_run is not None
+    assert served.last_run.verify is not None
+    assert served.last_run.verify.passed is True
+
+
+# --- the kept database ----------------------------------------------------------------------------
+
+
+def test_a_restore_that_kept_the_old_database_is_served_with_its_size_and_words() -> None:
+    restore = _run(
+        kind='restore',
+        detail={
+            'kept_database': {'size_bytes': 21_000_000_000, 'created_at': '2026-11-30T04:10:00Z'}
+        },
+    )
+    kept = targets.kept_database_wire(restore)
+    assert kept is not None
+    assert kept.run_id == str(restore.run_id)
+    assert kept.size_bytes == 21_000_000_000
+    assert '21 GB' in kept.sentence
+    assert '21 GB' in kept.discard_message
+    assert kept.undo_message
+
+
+@pytest.mark.parametrize('kind', ['restore_undo', 'restore_discard'])
+def test_after_an_undo_or_a_discard_nothing_is_kept(kind: str) -> None:
+    assert targets.kept_database_wire(_run(kind=kind, detail={'source_run_id': 'x'})) is None
+
+
+def test_no_restore_at_all_keeps_nothing() -> None:
+    assert targets.kept_database_wire(None) is None
+
+
+# --- the contract names the routes ------------------------------------------------------------------
+
+
+def test_the_contract_holds_the_overview_and_the_patch_route() -> None:
+    contract = json.loads((REPO / 'contracts/openapi/curation.json').read_text(encoding='utf-8'))
+    paths = contract['paths']
+    assert 'get' in paths['/curation/backup']
+    assert 'patch' in paths['/curation/backup/targets/{target_id}']
+
+
+# --- the client of a target ---------------------------------------------------------------------------
+
+
+def test_a_targets_client_reads_its_password_and_the_credential_files_that_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets = tmp_path / 'op_backup'
+    (secrets / 'offsite').mkdir(parents=True)
+    (secrets / 'offsite' / 'repository_password').write_text('pw', encoding='utf-8')
+    (secrets / 'offsite' / 'AWS_ACCESS_KEY_ID').write_text('id', encoding='utf-8')
+    (secrets / 'offsite' / 'notes.txt').write_text('ignored', encoding='utf-8')
+    monkeypatch.setattr(targets, 'BACKUP_SECRETS_DIR', secrets)
+    monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch'))
+    client = targets.restic_client_for(
+        _target(name='offsite', kind='s3', repository='s3:https://s3.example/bucket')
+    )
+    repo = client._repo  # the one way to see what the client was built with
+    assert repo.password_file == secrets / 'offsite' / 'repository_password'
+    assert set(repo.credential_files) == {'AWS_ACCESS_KEY_ID'}
+    assert repo.cache_dir == tmp_path / 'scratch' / 'backup' / 'cache'
+    assert repo.cache_dir.is_dir()
+
+
+# --- a partial run names what it left out ---------------------------------------------------------------
+
+
+def _partial(*paths: str) -> RunRow:
+    return _run(
+        status='partial',
+        manifest={'row_counts': {'photos': 1}, 'unreadable': list(paths)},
+    )
+
+
+def test_a_partial_run_names_the_files_that_were_erased_while_it_ran() -> None:
+    sha = 'a' * 64
+    served = targets.run_wire(_partial(f'/data/store/projects/1/originals/aa/{sha}'))
+    assert served.status == 'partial'
+    assert served.tone == 'warn'
+    assert sha in served.message
+    assert '1 file' in served.message
+    assert 'is not in this copy' in served.message
+
+
+def test_a_partial_run_names_at_most_five_and_counts_the_rest() -> None:
+    names = [f'{c}' * 64 for c in 'abcdefg']
+    served = targets.run_wire(
+        _partial(*(f'/data/store/projects/1/originals/xx/{n}' for n in names))
+    )
+    assert names[4] in served.message
+    assert names[5] not in served.message
+    assert '7 files' in served.message
+    assert 'and 2 more' in served.message
+
+
+def test_a_partial_run_with_no_recorded_names_still_says_it_is_partial() -> None:
+    served = targets.run_wire(_run(status='partial', manifest=None))
+    assert served.message == words.PARTIAL

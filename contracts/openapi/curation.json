@@ -1893,7 +1893,7 @@
           "verify": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/VerifyResult"
+                "$ref": "#/components/schemas/src__services__curation__assist__models__VerifyResult"
               },
               {
                 "type": "null"
@@ -3876,6 +3876,951 @@
           "max_actions"
         ],
         "title": "Automations",
+        "type": "object"
+      },
+      "BackupIncludes": {
+        "additionalProperties": false,
+        "description": "What a target copies besides the database, which is always copied.",
+        "examples": [
+          {
+            "install_files": false,
+            "originals": false,
+            "promoted_models": true,
+            "sources": [],
+            "state_files": true
+          }
+        ],
+        "properties": {
+          "install_files": {
+            "default": false,
+            "description": "The install folder's `.env` and compose overlays.",
+            "title": "Install Files",
+            "type": "boolean"
+          },
+          "originals": {
+            "default": false,
+            "description": "Uploaded originals and the readable tree.",
+            "title": "Originals",
+            "type": "boolean"
+          },
+          "promoted_models": {
+            "default": true,
+            "title": "Promoted Models",
+            "type": "boolean"
+          },
+          "sources": {
+            "description": "Ids of the folder sources copied as well.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "state_files": {
+            "default": true,
+            "description": "Dataset-import copies, workspace uploads and training runs.",
+            "title": "State Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "originals",
+          "state_files",
+          "promoted_models",
+          "install_files",
+          "sources"
+        ],
+        "title": "BackupIncludes",
+        "type": "object"
+      },
+      "BackupOverview": {
+        "additionalProperties": false,
+        "description": "``GET /curation/backup``: every target, the kept database, and the maintenance state.",
+        "examples": [
+          {
+            "add_target_hint": "Run ./openprocessor backup target add on the server to add a place.",
+            "maintenance": {
+              "label": "Restoring your library",
+              "level": "read_only",
+              "message": "Photos can be looked at but nothing can be changed until the restore is done.",
+              "reason": "restore",
+              "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+              "since": "2026-11-30T03:12:00Z",
+              "step": 2,
+              "steps_total": 11
+            },
+            "targets": [
+              {
+                "bytes_total": 48000000000,
+                "enabled": true,
+                "includes": {
+                  "install_files": false,
+                  "originals": false,
+                  "promoted_models": true,
+                  "sources": [],
+                  "state_files": true
+                },
+                "kind": "local",
+                "last_run": {
+                  "bytes_added": 184000000,
+                  "finished_at": "2026-11-30T03:09:00Z",
+                  "forgotten": false,
+                  "kind": "backup",
+                  "message": "Backed up 52,310 photos and what you decided about them.",
+                  "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+                  "started_at": "2026-11-30T03:00:00Z",
+                  "status": "succeeded",
+                  "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                  "tone": "ok",
+                  "verified_at": "2026-11-30T03:41:00Z",
+                  "verify": {
+                    "finished_at": "2026-11-30T03:41:00Z",
+                    "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                    "originals_matched": 200,
+                    "originals_sampled": 200,
+                    "passed": true,
+                    "read_subset": "3/28",
+                    "tables_checked": 84
+                  }
+                },
+                "last_success_at": "2026-11-30T03:09:00Z",
+                "last_verified_at": "2026-11-30T03:41:00Z",
+                "name": "local",
+                "next_due_at": "2026-12-01T03:00:00Z",
+                "not_included": [
+                  "Thumbnails are made again when you look at a photo."
+                ],
+                "repository": "/backup/local/repository",
+                "retention": {
+                  "keep_daily": 14,
+                  "keep_monthly": 12,
+                  "keep_weekly": 8
+                },
+                "schedule": {
+                  "every_hours": 24,
+                  "schedule_hour": 3,
+                  "time_zone": "Europe/Lisbon"
+                },
+                "state": "ok",
+                "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
+                "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                "tone": "ok",
+                "verify_every_days": 7
+              }
+            ],
+            "time_zones": [
+              "UTC",
+              "Europe/Lisbon"
+            ]
+          }
+        ],
+        "properties": {
+          "add_target_hint": {
+            "default": "",
+            "description": "Served command text for adding a target on the server.",
+            "title": "Add Target Hint",
+            "type": "string"
+          },
+          "kept_database": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/MaintenanceState"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/BackupTarget"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "time_zones": {
+            "description": "The names a schedule accepts.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "kept_database",
+          "maintenance",
+          "add_target_hint",
+          "time_zones"
+        ],
+        "title": "BackupOverview",
+        "type": "object"
+      },
+      "BackupRun": {
+        "additionalProperties": false,
+        "description": "One run of a target: a backup, a verify, a prune or a step of a restore.",
+        "examples": [
+          {
+            "bytes_added": 184000000,
+            "finished_at": "2026-11-30T03:09:00Z",
+            "forgotten": false,
+            "kind": "backup",
+            "message": "Backed up 52,310 photos and what you decided about them.",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "started_at": "2026-11-30T03:00:00Z",
+            "status": "succeeded",
+            "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+            "tone": "ok",
+            "verified_at": "2026-11-30T03:41:00Z",
+            "verify": {
+              "finished_at": "2026-11-30T03:41:00Z",
+              "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+              "originals_matched": 200,
+              "originals_sampled": 200,
+              "passed": true,
+              "read_subset": "3/28",
+              "tables_checked": 84
+            }
+          }
+        ],
+        "properties": {
+          "bytes_added": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes Added"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "target_missing",
+                  "target_full",
+                  "wrong_password",
+                  "repository_locked",
+                  "dump_failed",
+                  "source_unreadable",
+                  "verify_mismatch",
+                  "not_enough_space",
+                  "pooler_in_path",
+                  "schema_too_new",
+                  "backup_queue_paused",
+                  "restore_running",
+                  "kept_database_exists",
+                  "jobs_still_running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "forgotten": {
+            "default": false,
+            "description": "Retention removed this run from the repository.",
+            "title": "Forgotten",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job to follow while `status` is `running`.",
+            "title": "Job Id"
+          },
+          "kind": {
+            "default": "backup",
+            "enum": [
+              "backup",
+              "verify",
+              "prune",
+              "restore",
+              "restore_undo",
+              "restore_discard"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "description": "Served sentence: the result, or why it failed.",
+            "title": "Message",
+            "type": "string"
+          },
+          "run_id": {
+            "default": "",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "running",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "partial"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_id": {
+            "default": "",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "tone": {
+            "default": "neutral",
+            "description": "Served colour of `status`.",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/src__schemas__curation__backup__VerifyResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "target_id",
+          "kind",
+          "status",
+          "tone",
+          "started_at",
+          "finished_at",
+          "bytes_added",
+          "error_code",
+          "message",
+          "verified_at",
+          "verify",
+          "forgotten",
+          "job_id"
+        ],
+        "title": "BackupRun",
+        "type": "object"
+      },
+      "BackupRuns": {
+        "additionalProperties": false,
+        "description": "``GET /curation/backup/targets/{target_id}/runs``: newest first, by cursor.",
+        "examples": [
+          {
+            "runs": [
+              {
+                "bytes_added": 184000000,
+                "finished_at": "2026-11-30T03:09:00Z",
+                "forgotten": false,
+                "kind": "backup",
+                "message": "Backed up 52,310 photos and what you decided about them.",
+                "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+                "started_at": "2026-11-30T03:00:00Z",
+                "status": "succeeded",
+                "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+                "tone": "ok",
+                "verified_at": "2026-11-30T03:41:00Z",
+                "verify": {
+                  "finished_at": "2026-11-30T03:41:00Z",
+                  "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                  "originals_matched": 200,
+                  "originals_sampled": 200,
+                  "passed": true,
+                  "read_subset": "3/28",
+                  "tables_checked": 84
+                }
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "runs"
+        ],
+        "title": "BackupRuns",
+        "type": "object"
+      },
+      "BackupSchedule": {
+        "additionalProperties": false,
+        "description": "When a target is backed up: the hour of the day in its time zone, and the least gap between runs.",
+        "examples": [
+          {
+            "every_hours": 24,
+            "schedule_hour": 3,
+            "time_zone": "Europe/Lisbon"
+          }
+        ],
+        "properties": {
+          "every_hours": {
+            "default": 24,
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Every Hours",
+            "type": "integer"
+          },
+          "schedule_hour": {
+            "default": 3,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Schedule Hour",
+            "type": "integer"
+          },
+          "time_zone": {
+            "default": "UTC",
+            "description": "One of the served `time_zones`; the service checks it.",
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone",
+          "schedule_hour",
+          "every_hours"
+        ],
+        "title": "BackupSchedule",
+        "type": "object"
+      },
+      "BackupTarget": {
+        "additionalProperties": false,
+        "description": "A place copies go to, with its state and settings. Credentials never appear.",
+        "examples": [
+          {
+            "bytes_total": 48000000000,
+            "enabled": true,
+            "includes": {
+              "install_files": false,
+              "originals": false,
+              "promoted_models": true,
+              "sources": [],
+              "state_files": true
+            },
+            "kind": "local",
+            "last_run": {
+              "bytes_added": 184000000,
+              "finished_at": "2026-11-30T03:09:00Z",
+              "forgotten": false,
+              "kind": "backup",
+              "message": "Backed up 52,310 photos and what you decided about them.",
+              "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+              "started_at": "2026-11-30T03:00:00Z",
+              "status": "succeeded",
+              "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+              "tone": "ok",
+              "verified_at": "2026-11-30T03:41:00Z",
+              "verify": {
+                "finished_at": "2026-11-30T03:41:00Z",
+                "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+                "originals_matched": 200,
+                "originals_sampled": 200,
+                "passed": true,
+                "read_subset": "3/28",
+                "tables_checked": 84
+              }
+            },
+            "last_success_at": "2026-11-30T03:09:00Z",
+            "last_verified_at": "2026-11-30T03:41:00Z",
+            "name": "local",
+            "next_due_at": "2026-12-01T03:00:00Z",
+            "not_included": [
+              "Thumbnails are made again when you look at a photo."
+            ],
+            "repository": "/backup/local/repository",
+            "retention": {
+              "keep_daily": 14,
+              "keep_monthly": 12,
+              "keep_weekly": 8
+            },
+            "schedule": {
+              "every_hours": 24,
+              "schedule_hour": 3,
+              "time_zone": "Europe/Lisbon"
+            },
+            "state": "ok",
+            "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
+            "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
+            "tone": "ok",
+            "verify_every_days": 7
+          }
+        ],
+        "properties": {
+          "bucket_versioning": {
+            "anyOf": [
+              {
+                "enum": [
+                  "enabled",
+                  "suspended",
+                  "off",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a bucket store; null for the other kinds.",
+            "title": "Bucket Versioning"
+          },
+          "bucket_versioning_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket Versioning Message"
+          },
+          "bytes_total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size of the last run.",
+            "title": "Bytes Total"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "includes": {
+            "$ref": "#/components/schemas/BackupIncludes"
+          },
+          "kind": {
+            "default": "local",
+            "enum": [
+              "local",
+              "s3",
+              "rest"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest verified run: the last good backup.",
+            "title": "Last Verified At"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "next_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due At"
+          },
+          "not_included": {
+            "description": "Served sentences: what is left out and why.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Included",
+            "type": "array"
+          },
+          "repository": {
+            "default": "",
+            "description": "The repository string, without credentials.",
+            "title": "Repository",
+            "type": "string"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/RetentionPolicy"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/BackupSchedule"
+          },
+          "state": {
+            "default": "never_run",
+            "enum": [
+              "ok",
+              "never_run",
+              "overdue",
+              "failing",
+              "target_missing",
+              "target_full",
+              "wrong_password",
+              "not_verified"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_message": {
+            "default": "",
+            "description": "Served sentence for `state`.",
+            "title": "State Message",
+            "type": "string"
+          },
+          "target_id": {
+            "default": "",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "tone": {
+            "default": "neutral",
+            "description": "Served colour of `state`.",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "verify_every_days": {
+            "default": 7,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Verify Every Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target_id",
+          "name",
+          "kind",
+          "repository",
+          "enabled",
+          "state",
+          "tone",
+          "state_message",
+          "schedule",
+          "retention",
+          "includes",
+          "verify_every_days",
+          "not_included",
+          "last_run",
+          "last_success_at",
+          "last_verified_at",
+          "next_due_at",
+          "bytes_total",
+          "bucket_versioning",
+          "bucket_versioning_message"
+        ],
+        "title": "BackupTarget",
+        "type": "object"
+      },
+      "BackupTargetPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /curation/backup/targets/{target_id}``: only the fields sent change.\n\nThe fields are those of ``BackupSchedule``, ``RetentionPolicy`` and ``BackupIncludes``, flat and optional:\na model used both as a request and inside an answer cannot have two shapes in the exported schema. A target\nis made, and its credentials set, only by the server's command line.",
+        "examples": [
+          {
+            "enabled": true,
+            "every_hours": 24,
+            "include_originals": false,
+            "include_sources": [],
+            "keep_daily": 14,
+            "schedule_hour": 3,
+            "time_zone": "Europe/Lisbon",
+            "verify_every_days": 7
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "every_hours": {
+            "anyOf": [
+              {
+                "maximum": 168.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Hours"
+          },
+          "include_install_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Install Files"
+          },
+          "include_originals": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Originals"
+          },
+          "include_promoted_models": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Promoted Models"
+          },
+          "include_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Sources"
+          },
+          "include_state_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include State Files"
+          },
+          "keep_daily": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Daily"
+          },
+          "keep_monthly": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Monthly"
+          },
+          "keep_weekly": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Weekly"
+          },
+          "schedule_hour": {
+            "anyOf": [
+              {
+                "maximum": 23.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Hour"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "verify_every_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verify Every Days"
+          }
+        },
+        "title": "BackupTargetPatch",
         "type": "object"
       },
       "BakeoffComparison": {
@@ -28705,6 +29650,72 @@
           "updated_at"
         ],
         "title": "JobView",
+        "type": "object"
+      },
+      "KeptDatabase": {
+        "additionalProperties": false,
+        "description": "The library as it was before a restore, still on disk until the person undoes the restore or frees it.",
+        "examples": [
+          {
+            "created_at": "2026-11-30T04:10:00Z",
+            "discard_message": "This frees 21 GB for good; you cannot undo the restore afterwards.",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "sentence": "Your library from before the restore is kept, using 21 GB.",
+            "size_bytes": 21000000000,
+            "undo_message": "This puts your library back as it was before the restore."
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "discard_message": {
+            "default": "",
+            "description": "Served confirm sentence of \"Free the space\".",
+            "title": "Discard Message",
+            "type": "string"
+          },
+          "run_id": {
+            "default": "",
+            "description": "The restore that made it.",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sentence": {
+            "default": "",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "size_bytes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "undo_message": {
+            "default": "",
+            "description": "Served confirm sentence of \"Undo the restore\".",
+            "title": "Undo Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "created_at",
+          "size_bytes",
+          "sentence",
+          "undo_message",
+          "discard_message"
+        ],
+        "title": "KeptDatabase",
         "type": "object"
       },
       "KeptForModels": {
@@ -53614,6 +54625,234 @@
         "title": "ResourceLink",
         "type": "object"
       },
+      "RestorePoint": {
+        "additionalProperties": false,
+        "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
+        "examples": [
+          {
+            "changes_since": "About 120 photos and 40 decisions more than then.",
+            "confirm_phrase": "Monday 30 November 2026, 03:09",
+            "estimate_minutes": 25,
+            "label": "Monday 30 November 2026, 03:09",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "size_bytes": 48000000000,
+            "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
+            "taken_at": "2026-11-30T03:09:00Z",
+            "verified": true,
+            "verified_at": "2026-11-30T03:41:00Z"
+          }
+        ],
+        "properties": {
+          "changes_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: \"about N photos and M decisions more than then\", from the manifest and the catalog estimate; null when it cannot be said.",
+            "title": "Changes Since"
+          },
+          "confirm_phrase": {
+            "default": "",
+            "description": "The text a person types to confirm; the restore compares it as served.",
+            "title": "Confirm Phrase",
+            "type": "string"
+          },
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the last measured restore, scaled by size; null before one.",
+            "title": "Estimate Minutes"
+          },
+          "label": {
+            "default": "",
+            "description": "Served: the point named for a person.",
+            "title": "Label",
+            "type": "string"
+          },
+          "run_id": {
+            "default": "",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "summary": {
+            "default": "",
+            "description": "Served: what the copy holds, from its manifest.",
+            "title": "Summary",
+            "type": "string"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "run_id",
+          "taken_at",
+          "label",
+          "size_bytes",
+          "verified",
+          "verified_at",
+          "confirm_phrase",
+          "estimate_minutes",
+          "changes_since",
+          "summary"
+        ],
+        "title": "RestorePoint",
+        "type": "object"
+      },
+      "RestorePoints": {
+        "additionalProperties": false,
+        "description": "``GET /curation/backup/targets/{target_id}/restore_points``: newest first, by cursor.",
+        "examples": [
+          {
+            "points": [
+              {
+                "changes_since": "About 120 photos and 40 decisions more than then.",
+                "confirm_phrase": "Monday 30 November 2026, 03:09",
+                "estimate_minutes": 25,
+                "label": "Monday 30 November 2026, 03:09",
+                "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+                "size_bytes": 48000000000,
+                "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
+                "taken_at": "2026-11-30T03:09:00Z",
+                "verified": true,
+                "verified_at": "2026-11-30T03:41:00Z"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/RestorePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "points"
+        ],
+        "title": "RestorePoints",
+        "type": "object"
+      },
+      "RetentionPolicy": {
+        "additionalProperties": false,
+        "description": "How many restore points a target keeps (restic forget); 0 keeps none of that kind.",
+        "examples": [
+          {
+            "keep_daily": 14,
+            "keep_monthly": 12,
+            "keep_weekly": 8
+          }
+        ],
+        "properties": {
+          "keep_daily": {
+            "default": 14,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Keep Daily",
+            "type": "integer"
+          },
+          "keep_monthly": {
+            "default": 12,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Keep Monthly",
+            "type": "integer"
+          },
+          "keep_weekly": {
+            "default": 8,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Keep Weekly",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keep_daily",
+          "keep_weekly",
+          "keep_monthly"
+        ],
+        "title": "RetentionPolicy",
+        "type": "object"
+      },
       "RetryDeadResult": {
         "properties": {
           "retried": {
@@ -65035,34 +66274,6 @@
         "title": "VectorRefresh",
         "type": "object"
       },
-      "VerifyResult": {
-        "properties": {
-          "accepted": {
-            "default": 0,
-            "title": "Accepted",
-            "type": "integer"
-          },
-          "boxes": {
-            "default": 0,
-            "description": "Boxes the VLM gave a verdict on.",
-            "title": "Boxes",
-            "type": "integer"
-          },
-          "locked_skipped": {
-            "default": 0,
-            "description": "Boxes a human or an import owns: never sent.",
-            "title": "Locked Skipped",
-            "type": "integer"
-          },
-          "rejected": {
-            "default": 0,
-            "title": "Rejected",
-            "type": "integer"
-          }
-        },
-        "title": "VerifyResult",
-        "type": "object"
-      },
       "VideoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -68803,6 +70014,141 @@
         ],
         "title": "_PublishEvent",
         "type": "object"
+      },
+      "src__schemas__curation__backup__VerifyResult": {
+        "additionalProperties": false,
+        "description": "What a verify found, in numbers and words; the reason of a failure is served.",
+        "examples": [
+          {
+            "finished_at": "2026-11-30T03:41:00Z",
+            "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+            "originals_matched": 200,
+            "originals_sampled": 200,
+            "passed": true,
+            "read_subset": "3/28",
+            "tables_checked": 84
+          }
+        ],
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "target_missing",
+                  "target_full",
+                  "wrong_password",
+                  "repository_locked",
+                  "dump_failed",
+                  "source_unreadable",
+                  "verify_mismatch",
+                  "not_enough_space",
+                  "pooler_in_path",
+                  "schema_too_new",
+                  "backup_queue_paused",
+                  "restore_running",
+                  "kept_database_exists",
+                  "jobs_still_running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "originals_matched": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Originals Matched",
+            "type": "integer"
+          },
+          "originals_sampled": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Originals Sampled",
+            "type": "integer"
+          },
+          "passed": {
+            "default": false,
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "read_subset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rotating share of the repository read, \"n/t\".",
+            "title": "Read Subset"
+          },
+          "tables_checked": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Tables Checked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passed",
+          "error_code",
+          "message",
+          "finished_at",
+          "read_subset",
+          "tables_checked",
+          "originals_sampled",
+          "originals_matched"
+        ],
+        "title": "VerifyResult",
+        "type": "object"
+      },
+      "src__services__curation__assist__models__VerifyResult": {
+        "properties": {
+          "accepted": {
+            "default": 0,
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "boxes": {
+            "default": 0,
+            "description": "Boxes the VLM gave a verdict on.",
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "locked_skipped": {
+            "default": 0,
+            "description": "Boxes a human or an import owns: never sent.",
+            "title": "Locked Skipped",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          }
+        },
+        "title": "VerifyResult",
+        "type": "object"
       }
     }
   },
@@ -68813,6 +70159,375 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/backup": {
+      "get": {
+        "description": "Every backup target with its served state and colour, what it copies and leaves out, its last run,\nlast good backup and size; the library kept from before a restore, and whether the server is in\nmaintenance.",
+        "operationId": "get_backup_curation_backup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Get Backup",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}": {
+      "patch": {
+        "description": "Change a target's schedule, retention, includes, check interval or `enabled`: only the fields sent.\n422 for a time zone this build does not know or a source that does not exist; 409 for originals on a\nbucket store.",
+        "operationId": "patch_backup_target_curation_backup_targets__target_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupTargetPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTarget"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Backup Target",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/restore_points": {
+      "get": {
+        "description": "The copies of a target a restore can go back to, newest first, each with the phrase a person types to\nconfirm, an estimate of the minutes it takes, and what changed in the library since. Paged by `cursor`.",
+        "operationId": "list_restore_points_curation_backup_targets__target_id__restore_points_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestorePoints"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Restore Points",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/run": {
+      "post": {
+        "description": "Back up this target now, as a job. While a backup job already runs, the answer is that job.",
+        "operationId": "run_backup_now_curation_backup_targets__target_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Backup Now",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/targets/{target_id}/runs": {
+      "get": {
+        "description": "What a target did, newest first: backups, checks, clean-ups and restore steps, each with its served\nsentence and colour. Paged by `cursor`; 404 for an unknown target.",
+        "operationId": "list_backup_runs_curation_backup_targets__target_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRuns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Backup Runs",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
     "/curation/embedding/models": {
       "get": {
         "description": "The deployment's embedding catalog with whether each version can back a space now.",

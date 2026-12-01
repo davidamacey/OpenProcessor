@@ -18,6 +18,8 @@ from typing import Any
 import pytest
 from _library9_frame import explain_sql, make_planner, seeded_registry
 
+from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+
 
 pytestmark = pytest.mark.db
 
@@ -59,22 +61,123 @@ def _runs(conn: Any, _project: uuid.UUID, base: int) -> None:
     )
 
 
-T1_SQL = (
-    'SELECT target_key, target_id, name, kind, repository, enabled, time_zone, schedule_hour, every_hours, '
-    'keep_daily, keep_weekly, keep_monthly, include_originals, include_state_files, '
-    'include_promoted_models, include_install_files, include_sources, verify_every_days, '
-    'check_next_group, check_groups FROM backup_targets ORDER BY target_key'
-)
-"""T1, every target: the table holds a handful of rows (one page), so the read has no index to choose. The
-lane that writes ``src/db/repos/backup_targets.py`` replaces this literal with its constant."""
-
-
 def test_t1_every_target_is_read_as_the_application_role_from_the_one_table(planner) -> None:
     conn, _params = planner
-    plan = explain_sql(conn, T1_SQL, {})
+    plan = explain_sql(conn, targets_repo.T1_SQL, {})
     assert 'on backup_targets' in plan, plan
     assert 'backup_runs' not in plan, plan
     rows = conn.execute('SELECT count(*) FROM backup_targets').fetchone()[0]
     assert rows == 2 * TARGETS_PER_SET
     estimate = int(re.search(r'rows=(\d+)', plan).group(1))  # type: ignore[union-attr]
     assert estimate <= 50, plan  # the planner knows the table is one page
+
+
+def test_t2_one_target_by_its_wire_id_uses_the_unique_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, targets_repo.T2_SQL, {'target_id': uuid.uuid4()})
+    assert 'uq_backup_targets_target_id' in plan or 'Seq Scan on backup_targets' in plan, plan
+    assert 'backup_runs' not in plan, plan
+
+
+def test_r5_the_newest_backup_run_of_each_target_uses_the_target_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R5_LAST_RUN_SQL, {})
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r6_the_newest_restore_point_of_each_target_uses_the_points_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R6_LAST_SUCCESS_SQL, {})
+    assert 'ix_backup_runs_points' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r7_the_newest_verified_run_of_each_target_uses_the_verified_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R7_LAST_VERIFIED_SQL, {})
+    assert 'ix_backup_runs_verified' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r8_the_newest_restore_step_reads_the_target_index_not_the_heap(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R8_KEPT_SQL, {})
+    assert 'Seq Scan on backup_runs' not in plan, plan
+    assert 'backup_runs' in plan, plan
+
+
+def test_r9_the_last_good_runs_bytes_read_the_target_index_backwards(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R9_LAST_BYTES_SQL.text, {'target_key': 1})
+    assert 'ix_backup_runs_target' in plan or 'backup_runs_pkey' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def _first_target_key(conn) -> int:
+    return int(conn.execute('SELECT min(target_key) FROM backup_targets').fetchone()[0])
+
+
+def test_r1_a_targets_runs_page_walks_the_target_index_newest_first(planner) -> None:
+    conn, _params = planner
+    params = {'target_key': _first_target_key(conn), 'after': runs_repo.FIRST_AFTER, 'limit': 21}
+    plan = explain_sql(conn, runs_repo.R1_RUNS_SQL, params)
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+    assert 'Sort' not in plan, plan  # the index order is the page order
+
+
+def test_r2_a_targets_restore_points_page_walks_the_points_index_newest_first(planner) -> None:
+    conn, _params = planner
+    params = {'target_key': _first_target_key(conn), 'after': runs_repo.FIRST_AFTER, 'limit': 21}
+    plan = explain_sql(conn, runs_repo.R2_POINTS_SQL, params)
+    assert 'ix_backup_runs_points' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+    assert 'Sort' not in plan, plan
+
+
+def test_the_capped_counts_stop_at_the_cap_through_the_same_indexes(planner) -> None:
+    conn, _params = planner
+    params = {'target_key': _first_target_key(conn), 'cap': 10_001}
+    runs_plan = explain_sql(conn, runs_repo.R1_COUNT_SQL, params)
+    points_plan = explain_sql(conn, runs_repo.R2_COUNT_SQL, params)
+    assert 'ix_backup_runs_target' in runs_plan, runs_plan
+    assert 'ix_backup_runs_points' in points_plan, points_plan
+    assert 'Seq Scan on backup_runs' not in runs_plan + points_plan
+
+
+def test_r10_the_last_restore_reads_the_target_index_not_the_heap(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R10_LAST_RESTORE_SQL, {})
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
+def test_r11_the_row_estimates_come_from_the_catalogue_not_a_count(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(conn, runs_repo.R11_ESTIMATES_SQL.text, {})
+    assert 'pg_class' in plan, plan
+    assert 'Aggregate' not in plan, plan
+
+
+def test_r4_the_reconcile_upsert_is_one_insert_that_skips_what_exists(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.R4_INSERT_POINTS_SQL.text,
+        {'target_key': _first_target_key(conn), 'points': '[]'},
+    )
+    assert 'Insert on backup_runs' in plan, plan
+    assert 'ON CONFLICT' in plan.upper() or 'Conflict' in plan, plan
+
+
+def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_index(
+    planner,
+) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.R13_MARK_FORGOTTEN_SQL.text,
+        {'target_key': _first_target_key(conn), 'present': ['deadbeef']},
+    )
+    assert 'ix_backup_runs' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan

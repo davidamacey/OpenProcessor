@@ -1,0 +1,130 @@
+"""The reconcile: the repository is the truth of which restore points exist; ``backup_runs`` is its served index.
+
+``restic snapshots --json --tag op`` is read after every prune and after every restore (a restored database does
+not know the runs made after its dump). The snapshots are grouped by their ``run:<id>`` tag. A run is a restore
+point when it holds a dump (``db``) and a file pass made after it (the last pass, which carries the manifest); a
+run that stopped between the two is not. A point the index lacks is added by the unique ``(target_key,
+db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
+``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
+recorded on its failed row, so they never become a point.
+
+Called by the prune after ``forget`` and by the restore after the swap. The listing is a restic call and holds no
+session; the database work opens its own deployment transaction.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Protocol
+
+from src.db.repos import backup_runs as runs_repo
+from src.db.session import async_session_factory, deployment_tx
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    from collections.abc import Sequence
+
+    from src.clients.restic import Snapshot
+
+SNAPSHOTS_TIMEOUT_S: Final = 600.0
+RUN_TAG: Final = 'run:'
+_REASON = 'backup reconcile: the repository decides which restore points exist'
+
+
+class Lister(Protocol):
+    """The part of :class:`src.clients.restic.ResticClient` the reconcile calls."""
+
+    def snapshots(self, *, timeout_s: float, tags: Sequence[str] = ()) -> list[Snapshot]: ...
+
+
+@dataclass(frozen=True)
+class RepositoryPoint:
+    """A run the repository holds completely."""
+
+    run_id: uuid.UUID
+    db_snapshot: str
+    files_snapshots: tuple[str, ...]
+    started_at: dt.datetime
+    finished_at: dt.datetime
+
+
+@dataclass(frozen=True)
+class Reconciled:
+    added: int
+    forgotten: int
+
+
+def _run_id(snapshot: Snapshot) -> uuid.UUID | None:
+    for tag in snapshot.tags:
+        if tag.startswith(RUN_TAG):
+            try:
+                return uuid.UUID(tag.removeprefix(RUN_TAG))
+            except ValueError:
+                return None
+    return None
+
+
+def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set[str]]:
+    """The complete runs among ``snapshots`` (oldest first), and the id of every dump the repository holds."""
+    runs: dict[uuid.UUID, list[Snapshot]] = {}
+    for snapshot in snapshots:
+        run = _run_id(snapshot)
+        if run is not None:
+            runs.setdefault(run, []).append(snapshot)
+    present = {s.id for group in runs.values() for s in group if 'db' in s.tags}
+    points = []
+    for run, group in runs.items():
+        dumps = [s for s in group if 'db' in s.tags]
+        if not dumps:
+            continue
+        dump = dumps[0]
+        files = sorted((s for s in group if 'files' in s.tags), key=lambda s: s.time)
+        if not files or files[-1].time < dump.time:
+            continue
+        times = [s.time for s in group]
+        points.append(
+            RepositoryPoint(
+                run_id=run,
+                db_snapshot=dump.id,
+                files_snapshots=tuple(s.id for s in files),
+                started_at=min(times),
+                finished_at=max(times),
+            )
+        )
+    return sorted(points, key=lambda p: p.started_at), present
+
+
+def _document(point: RepositoryPoint) -> dict[str, Any]:
+    return {
+        'run_id': str(point.run_id),
+        'started_at': point.started_at.isoformat(),
+        'finished_at': point.finished_at.isoformat(),
+        'db_snapshot': point.db_snapshot,
+        'files_snapshots': list(point.files_snapshots),
+    }
+
+
+async def read_points(client: Lister) -> tuple[list[RepositoryPoint], set[str]]:
+    """List the repository's snapshots (a failure is raised, never read as an empty repository)."""
+    snapshots = await asyncio.to_thread(
+        client.snapshots, timeout_s=SNAPSHOTS_TIMEOUT_S, tags=['op']
+    )
+    return points_of(snapshots)
+
+
+async def reconcile(client: Lister, target_key: int) -> Reconciled:
+    """Bring ``backup_runs`` of the target in line with the repository.
+
+    Raises:
+        ResticError: the repository cannot be listed; nothing is changed.
+    """
+    points, present = await read_points(client)
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        added = await runs_repo.insert_missing_points(
+            session, target_key, [_document(p) for p in points]
+        )
+        forgotten = await runs_repo.mark_forgotten(session, target_key, sorted(present))
+    return Reconciled(added=added, forgotten=forgotten)

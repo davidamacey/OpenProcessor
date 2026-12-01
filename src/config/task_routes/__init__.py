@@ -10,6 +10,7 @@ from src.config.task_routes import (
     b2_embedding,
     b4_fanout,
     b4_project,
+    backup,
     clustering,
     families_a,
     families_b,
@@ -56,6 +57,7 @@ from src.config.task_routes import (
 
 _MODULES = (
     infra,
+    backup,
     periodic,
     families_a,
     families_b,
