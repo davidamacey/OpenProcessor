@@ -1,25 +1,30 @@
 # =============================================================================
 # OpenProcessor images built from the repository root
 # =============================================================================
-# One build graph, four published targets that share the same runtime layers:
+# One build graph, five published Python targets that share their heavy layers:
 #
-#   api        FastAPI service and the curation workers (the LAST stage, so an untargeted
-#              `docker build .` still produces the API)
-#   export     the engine-build toolchain: TensorRT, ModelOpt and the
-#              model-repo seed. `openprocessor models install` and `export` run in it.
-#   evaluator  the on-demand bake-off runner
-#   media      the two media workers (video remux and GPU transcode): the API's Python runtime
-#              plus a pinned jellyfin-ffmpeg build, run as a child process
+#   api        FastAPI service and the Celery workers on the runtime set (the LAST stage, so an
+#              untargeted `docker build .` still produces the API)
+#   media      the two media workers (video remux and GPU transcode): the runtime set plus a
+#              pinned jellyfin-ffmpeg build, run as a child process
+#   ml         the CUDA machine-learning workers: the bake-off runner (queue gpu_eval) and the
+#              probe worker (queue gpu_probe); the command comes from compose
+#   export     the engine-build toolchain: TensorRT, ModelOpt and the model-repo seed.
+#              `openprocessor models install` and `export` run in it.
 #
-#   base ----------------------------> runtime-base --+--> export    (+ builder-export delta)
-#   builder -> builder-export (delta)                  +--> evaluator (+ builder-eval delta)
-#           \-> builder-eval  (delta)                  +--> media     (+ ffmpeg-fetch binary)
-#           \-> ffmpeg-fetch (never an image)          +--> api
+#   base ------------------------------> runtime-base --+--> api
+#   builder (runtime set, freeze)                        +--> media (+ ffmpeg-fetch binary)
+#     \-> builder-ml (requirements-ml.txt) -> /delta/ml   \--> ml-base (+ /delta/ml, one layer)
+#            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
+#            \-> builder-eval   -> /delta/eval                   \--> export (+ builder-export delta)
 #
-# export and evaluator add only their own packages as a file-level delta over the runtime
-# site-packages (docker/buildlib/site_delta.sh), so a host that pulls every target downloads the
-# runtime set once. OP_BUILD_SHA is declared at the very end of each target: a commit changes
-# only the last metadata layer, never a multi-GB layer's cache key.
+# Each extra set installs under its parent's pip freeze (`-c`: a constraint fixes a version and
+# never adds a package, https://pip.pypa.io/en/stable/user_guide/#constraints-files) and ships as
+# a file-level delta (docker/buildlib/site_delta.sh), so a host that pulls every target downloads
+# the runtime set once and the ML set once. A stage copies a delta in ONE COPY, so the layer is the
+# same for every target that shares the stage
+# (https://docs.docker.com/build/building/multi-stage/). OP_BUILD_SHA is declared at the very end
+# of each target: a commit changes only the last metadata layer, never a multi-GB layer's cache key.
 #
 # VOLUME MOUNTS (for development):
 #   - ./src:/app/src              (hot reload)
@@ -134,10 +139,7 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
 COPY requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-script-location \
-        --extra-index-url https://pypi.nvidia.com \
-        -r requirements.txt \
-    && pip install --user --no-warn-script-location --no-deps \
-        "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66"
+        -r requirements.txt
 
 # The CLIP text tokenizer, fetched here once so the API never reaches huggingface.co at run time
 # (src/utils/cache.py loads it with local_files_only). huggingface_hub: snapshot_download with
@@ -145,9 +147,8 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-scri
 RUN python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', revision='3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268', local_dir='/build/clip-tokenizer', allow_patterns=['vocab.json', 'merges.txt', 'tokenizer_config.json', 'special_tokens_map.json'])" \
     && rm -rf /build/clip-tokenizer/.cache
 
-# The exact runtime versions, as pip constraints for the extra dependency sets below. The
-# direct-URL line cannot be a constraint; it is already installed.
-RUN pip freeze --user | grep -v '^perception' | LC_ALL=C sort > /tmp/runtime.freeze \
+# The exact runtime versions, as pip constraints for the extra dependency sets below.
+RUN pip freeze --user | LC_ALL=C sort > /tmp/runtime.freeze \
     && rm -rf /root/.local/lib/python3.13/site-packages/pip \
         /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
         /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13
@@ -155,33 +156,61 @@ RUN pip freeze --user | grep -v '^perception' | LC_ALL=C sort > /tmp/runtime.fre
 COPY docker/buildlib/ /usr/local/share/op-build/
 
 # -----------------------------------------------------------------------------
-# builder-export: TensorRT + ModelOpt on top of the runtime set
+# builder-ml: the CUDA machine-learning set on top of the runtime set
 # -----------------------------------------------------------------------------
-FROM builder AS builder-export
+FROM builder AS builder-ml
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+COPY requirements-ml.txt ./
+
+# Under the runtime freeze nothing in the runtime set can move; the superset check and the
+# delta script fail the build if it did anyway. /tmp/ml.freeze is the constraint file of the
+# stages that build on this one.
+RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
+    && pip install --user --no-warn-script-location \
+        -c /tmp/runtime.freeze \
+        --extra-index-url https://pypi.nvidia.com \
+        -r requirements-ml.txt \
+    && pip freeze --user | LC_ALL=C sort > /tmp/ml.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/runtime.freeze /tmp/ml.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime packages changed:" "$missing" >&2; exit 1; }; } \
+    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
+        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
+        /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
+    && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/ml
+
+# -----------------------------------------------------------------------------
+# builder-export: TensorRT + ModelOpt (and the PE package) on top of the ML set
+# -----------------------------------------------------------------------------
+FROM builder-ml AS builder-export
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 COPY requirements-export.txt ./
 
-# Under the runtime freeze nothing in the runtime set can move; the superset check and the
-# delta script fail the build if it did anyway.
+# perception_models (top-level `core`) is installed with --no-deps: its own requirements exact-pin
+# ~30 research packages (timm==1.0.15, numpy==2.1.2, ...) that conflict with open-clip-torch. Only
+# the export scripts import it; the API tokenizes the PE text tower without it.
 RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
     && pip install --user --no-warn-script-location \
-        -c /tmp/runtime.freeze \
+        -c /tmp/ml.freeze \
         --extra-index-url https://pypi.nvidia.com \
         -r requirements-export.txt \
-    && pip freeze --user | grep -v '^perception' | LC_ALL=C sort > /tmp/export.freeze \
-    && missing="$(LC_ALL=C comm -23 /tmp/runtime.freeze /tmp/export.freeze)" \
-    && { [ -z "$missing" ] || { echo "runtime packages changed:" "$missing" >&2; exit 1; }; } \
+    && pip install --user --no-warn-script-location --no-deps \
+        "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66" \
+    && pip freeze --user | LC_ALL=C sort > /tmp/export.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/export.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
     && rm -rf /root/.local/lib/python3.13/site-packages/pip \
         /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
         /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
     && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/export
 
 # -----------------------------------------------------------------------------
-# builder-eval: the bake-off harness extras on top of the runtime set
+# builder-eval: the bake-off harness extras on top of the ML set
 # -----------------------------------------------------------------------------
-FROM builder AS builder-eval
+FROM builder-ml AS builder-eval
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -189,27 +218,35 @@ COPY scripts/curation/bakeoff/requirements.txt bakeoff-requirements.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
     && pip install --user --no-warn-script-location \
-        -c /tmp/runtime.freeze \
+        -c /tmp/ml.freeze \
         -r bakeoff-requirements.txt \
-    && pip freeze --user | grep -v '^perception' | LC_ALL=C sort > /tmp/eval.freeze \
-    && missing="$(LC_ALL=C comm -23 /tmp/runtime.freeze /tmp/eval.freeze)" \
-    && { [ -z "$missing" ] || { echo "runtime packages changed:" "$missing" >&2; exit 1; }; } \
+    && pip freeze --user | LC_ALL=C sort > /tmp/eval.freeze \
+    && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/eval.freeze)" \
+    && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
     && rm -rf /root/.local/lib/python3.13/site-packages/pip \
         /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
         /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
     && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/eval
 
 # -----------------------------------------------------------------------------
-# runtime-base: base + the runtime site-packages (the layers all three targets share)
+# runtime-base: base + the runtime site-packages (the layers every target shares)
 # -----------------------------------------------------------------------------
 FROM base AS runtime-base
 
 COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
 
 # -----------------------------------------------------------------------------
+# ml-base: runtime-base + the CUDA machine-learning set, in ONE layer for ml, export and the images
+# that build on them
+# -----------------------------------------------------------------------------
+FROM runtime-base AS ml-base
+
+COPY --from=builder-ml --chown=appuser:appuser /delta/ml/ /home/appuser/.local/
+
+# -----------------------------------------------------------------------------
 # export: the engine-build toolchain (compose service model-export, profile setup)
 # -----------------------------------------------------------------------------
-FROM runtime-base AS export
+FROM ml-base AS export
 
 COPY --from=builder-export --chown=appuser:appuser /delta/export/ /home/appuser/.local/
 
@@ -256,16 +293,22 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
-# evaluator: on-demand detector comparison (scripts/curation/bakeoff/bakeoff_runner.py)
+# ml: the CUDA machine-learning workers (compose services curation-evaluator and curation-probe-worker)
 # -----------------------------------------------------------------------------
-# The consumer of queue gpu_eval: it scores each candidate detector of a bake-off job against a
-# frozen test split and writes matrix.json/comparison.json for the review UI.
-FROM runtime-base AS evaluator
+# One image, two Celery workers, each started by its compose `command`: the bake-off runner (queue
+# gpu_eval; it scores each candidate detector of a bake-off job against a frozen test split and writes
+# matrix.json/comparison.json for the review UI) and the probe worker (queue gpu_probe; the probe job's
+# PyTorch and ONNX Runtime models). src/ is the whole application package because both workers load the
+# Celery app and the job code; VERSION is read by src/config/settings.py.
+FROM ml-base AS ml
 
 COPY --from=builder-eval --chown=appuser:appuser /delta/eval/ /home/appuser/.local/
 
 COPY --chown=appuser:appuser src/ ./src/
 COPY --chown=appuser:appuser scripts/curation/ ./scripts/curation/
+# The Celery pool health check the compose services of this image run.
+COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
+COPY --chown=appuser:appuser VERSION ./VERSION
 # scripts/curation/bakeoff/profile.py reads opt-in baseline profiles under the repo's examples/
 # tree (path given explicitly via a job's baselines_path) -- bake it in so a non-checkout
 # deploy doesn't need a bind mount just to use that opt-in feature.
@@ -274,13 +317,9 @@ COPY --chown=appuser:appuser examples/ ./examples/
 USER appuser
 
 ENV PYTHONPATH=/app
-HEALTHCHECK --interval=60s --timeout=15s --start-period=60s --retries=3 \
-    CMD ["sh", "-c", "celery -A scripts.curation.bakeoff.bakeoff_tasks inspect ping --timeout 10 -d \"celery@$(hostname)\" > /dev/null || exit 1"]
 
-ENTRYPOINT ["celery", "-A", "scripts.curation.bakeoff.bakeoff_tasks", "worker", "-Q", "gpu_eval", "--pool=prefork", "--concurrency=1", "--max-tasks-per-child=5"]
-
-LABEL org.opencontainers.image.title="OpenProcessor Curation Evaluator" \
-      org.opencontainers.image.description="On-demand detector bake-off harness runner" \
+LABEL org.opencontainers.image.title="OpenProcessor ML Workers" \
+      org.opencontainers.image.description="Detector bake-off runner and probe-model worker (PyTorch, Ultralytics, ONNX Runtime)" \
       org.opencontainers.image.vendor="OpenProcessor" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"

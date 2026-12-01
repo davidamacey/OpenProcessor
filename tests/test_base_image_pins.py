@@ -64,14 +64,3 @@ def test_every_stage_of_an_image_uses_one_python_base_and_its_paths(rel: str) ->
     minor = bases[0][0]
     stated = set(re.findall(r'python(\d+\.\d+)(?=/|\s|$)', re.sub(r'\bpython:\S+', '', text)))
     assert stated <= {minor}, (rel, minor, stated)
-
-
-def test_the_api_image_stays_below_the_python_that_faiss_gpu_supports() -> None:
-    """faiss-gpu-cu12 declares ``Requires-Python <3.14`` and ships no CUDA 13 build
-    (docs/design/v070_rebuild/01_package_pins.md section 2), and the API image installs it."""
-    runtime = _read('requirements.txt')
-    assert re.search(r'^faiss-gpu-cu12==', runtime, re.M), (
-        'faiss left the API image: drop this test'
-    )
-    major, minor = (int(p) for p in _PYTHON_FROM.findall(_read('Dockerfile'))[0][0].split('.'))
-    assert (major, minor) < (3, 14)

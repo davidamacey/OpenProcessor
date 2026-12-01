@@ -152,21 +152,25 @@ def test_segmenter_image_ships_the_sam_license_text() -> None:
     ), 'the final stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
 
 
-# --- the root Dockerfile: one build graph, four published targets --------------------------
-_STAGE_ORDER = [
-    'base',
-    'builder',
-    'builder-export',
-    'builder-eval',
-    'runtime-base',
-    'export',
-    'evaluator',
-    'ffmpeg-fetch',
-    'media',
-    'api',
-]
-_TARGETS = ['api', 'export', 'evaluator', 'media']
-_RUNTIME_STAGES = ['base', 'runtime-base', 'export', 'evaluator', 'media', 'api']
+# --- the root Dockerfile: one build graph, published targets -------------------------------
+# Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python image).
+_STAGE_PARENTS = {
+    'base': 'python',
+    'builder': 'python',
+    'builder-ml': 'builder',
+    'builder-export': 'builder-ml',
+    'builder-eval': 'builder-ml',
+    'runtime-base': 'base',
+    'ml-base': 'runtime-base',
+    'export': 'ml-base',
+    'ml': 'ml-base',
+    'ffmpeg-fetch': 'builder',
+    'media': 'runtime-base',
+    'api': 'runtime-base',
+}
+_STAGE_ORDER = list(_STAGE_PARENTS)
+_TARGETS = ['api', 'export', 'ml', 'media']
+_RUNTIME_STAGES = ['base', 'runtime-base', 'ml-base', 'export', 'ml', 'media', 'api']
 
 
 def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
@@ -184,6 +188,31 @@ def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
 
 def test_root_dockerfile_stage_graph() -> None:
     assert list(_named_stages()) == _STAGE_ORDER, 'api must stay the last stage (untargeted builds)'
+    parents = {
+        name: next(w for w in stage[0][1].split() if not w.startswith('--'))
+        for name, stage in _named_stages().items()
+    }
+    parents = {n: ('python' if p.startswith('python:') else p) for n, p in parents.items()}
+    assert parents == _STAGE_PARENTS
+
+
+def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
+    for target in ('ml', 'export'):
+        assert 'ml-base' in _stage_chain(target)
+    for target in ('api', 'media'):
+        assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
+
+
+def test_ml_set_is_one_copy_into_ml_base_and_nothing_else_copies_it() -> None:
+    stages = _named_stages()
+    copies = [
+        (name, rest)
+        for name, stage in stages.items()
+        for kind, rest in stage
+        if kind == 'COPY' and '--from=builder-ml' in rest
+    ]
+    assert [name for name, _ in copies] == ['ml-base'], copies
+    assert copies[0][1].split()[-2:] == ['/delta/ml/', '/home/appuser/.local/']
 
 
 @pytest.mark.parametrize('target', _TARGETS)
@@ -213,7 +242,7 @@ def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     assert not [1 for k, r in runtime_base if k == 'ARG' and r.startswith('OP_BUILD_SHA')]
 
 
-@pytest.mark.parametrize('stage', ['api', 'export', 'evaluator', 'media'])
+@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'media'])
 def test_stage_puts_the_app_dir_on_the_import_path(stage: str) -> None:
     # Celery imports the app with the working directory on sys.path only for that import; a job
     # importing `scripts.` later needs /app on PYTHONPATH.
@@ -227,6 +256,7 @@ def test_api_target_carries_no_export_toolchain_models_or_venv() -> None:
             continue
         assert '--from=builder-export' not in rest, rest
         assert '--from=builder-eval' not in rest, rest
+        assert '--from=builder-ml' not in rest, rest
         sources = [w for w in rest.split() if not w.startswith('--')][:-1]
         assert not [s for s in sources if s.startswith(('export/', 'models/'))], rest
     assert not [1 for k, r in _named_stages()['api'] if '/opt/venv' in r]
@@ -262,17 +292,45 @@ def test_the_second_environment_requirements_file_is_gone() -> None:
     assert not (REPO_ROOT / 'requirements-export-y11.txt').exists()
 
 
-def test_evaluator_target_takes_only_the_evaluator_delta() -> None:
-    stage = ' '.join(r for _, r in _named_stages()['evaluator'])
-    assert '--from=builder-eval' in stage
-    assert '--from=builder-export' not in stage
+def test_ml_target_takes_only_the_bakeoff_delta_and_starts_nothing_itself() -> None:
+    """The ml image runs two workers (bake-off, probe): each compose service gives its command, so
+    the image has no ENTRYPOINT, CMD or health check of its own."""
+    stage = _named_stages()['ml']
+    text = ' '.join(r for _, r in stage)
+    assert '--from=builder-eval' in text
+    assert '--from=builder-export' not in text
+    assert '--from=builder-ml' not in text
+    assert not [k for k, _ in stage if k in {'ENTRYPOINT', 'CMD', 'HEALTHCHECK'}]
+    assert 'openprocessor-evaluator' not in text
 
 
-def test_extra_dependency_stages_install_under_the_runtime_freeze() -> None:
-    for name in ('builder-export', 'builder-eval'):
-        installs = [r for k, r in _named_stages()[name] if k == 'RUN' and 'pip install --user' in r]
-        assert installs, name
-        assert all('-c /tmp/runtime.freeze' in r for r in installs), name
+# Each extra set installs under the freeze of its parent stage (pip constraints: they fix a
+# version, they never add a package).
+_FREEZE_OF_PARENT = {
+    'builder-ml': 'runtime.freeze',
+    'builder-export': 'ml.freeze',
+    'builder-eval': 'ml.freeze',
+}
+
+
+@pytest.mark.parametrize('name', list(_FREEZE_OF_PARENT))
+def test_extra_dependency_stages_install_under_their_parents_freeze(name: str) -> None:
+    installs = [r for k, r in _named_stages()[name] if k == 'RUN' and 'pip install --user' in r]
+    assert installs, name
+    assert all(f'-c /tmp/{_FREEZE_OF_PARENT[name]}' in r for r in installs), name
+    run = ' '.join(installs)
+    assert f'comm -23 /tmp/{_FREEZE_OF_PARENT[name]}' in run, 'no superset check'
+    assert 'site_delta.sh delta' in run
+
+
+def test_perception_models_installs_in_the_export_builder_only() -> None:
+    """Only the export scripts import `core`; the API tokenizes the PE text tower without it."""
+    holders = [
+        name
+        for name, stage in _named_stages().items()
+        if any('perception_models' in r for k, r in stage if k == 'RUN')
+    ]
+    assert holders == ['builder-export']
 
 
 def test_evaluator_dockerfile_is_gone() -> None:
@@ -394,8 +452,8 @@ def _flat_strings(value: Any) -> list[str]:
     return [s for item in value for s in _flat_strings(item)]
 
 
-def _api_services_runtime_paths() -> dict[str, set[str]]:
-    """``path under /app -> services`` for what each api-image service runs in compose.
+def _services_runtime_paths(image_prefix: str) -> dict[str, set[str]]:
+    """``path under /app -> services`` for what each service of one image runs in compose.
 
     docker-compose.yml bind-mounts no source, so a path its command, entrypoint or healthcheck
     names under /app, or the file of a ``python -m`` module, must be baked into the image. A
@@ -404,7 +462,7 @@ def _api_services_runtime_paths() -> dict[str, set[str]]:
     compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
     found: dict[str, set[str]] = {}
     for name, svc in compose.items():
-        if not str(svc.get('image', '')).startswith('${OP_API_IMAGE'):
+        if not str(svc.get('image', '')).startswith(image_prefix):
             continue
         text = ' '.join(
             _flat_strings(svc.get('command'))
@@ -424,17 +482,23 @@ def _api_services_runtime_paths() -> dict[str, set[str]]:
     return found
 
 
-def test_api_image_copies_every_path_its_compose_services_run() -> None:
-    needed = _api_services_runtime_paths()
-    assert 'scripts/flower/flowerconfig.py' in needed, 'the scan found nothing: not vacuous'
+def _copied_sources(target: str) -> tuple[set[str], set[str]]:
+    """(directories, files) a target COPYs from the build context (not from another stage)."""
     copied = [
         w
-        for kind, rest in _named_stages()['api']
+        for kind, rest in _named_stages()[target]
         if kind == 'COPY' and '--from=' not in rest
         for w in [x for x in rest.split() if not x.startswith('--')][:-1]
     ]
-    dirs = {c.rstrip('/') for c in copied if c.endswith('/')}
-    files = {c for c in copied if not c.endswith('/')}
+    return {c.rstrip('/') for c in copied if c.endswith('/')}, {
+        c for c in copied if not c.endswith('/')
+    }
+
+
+def test_api_image_copies_every_path_its_compose_services_run() -> None:
+    needed = _services_runtime_paths('${OP_API_IMAGE')
+    assert 'scripts/flower/flowerconfig.py' in needed, 'the scan found nothing: not vacuous'
+    dirs, files = _copied_sources('api')
     missing = {
         p: sorted(users) for p, users in sorted(needed.items()) if not _covered(p, dirs, files)
     }
@@ -526,12 +590,27 @@ def test_export_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     assert missing == [], f'export target does not COPY: {missing}'
 
 
-def test_evaluator_image_copies_every_scripts_file_it_imports() -> None:
-    dirs, files = _copied_scripts('Dockerfile', 'evaluator')
+def test_ml_image_copies_every_scripts_file_it_imports() -> None:
+    dirs, files = _copied_scripts('Dockerfile', 'ml')
     assert 'scripts' not in dirs
     needed = _scripts_modules_imported(['src', 'scripts/curation/bakeoff'])
     missing = sorted(n for n in needed if not _covered(n, dirs, files))
-    assert missing == [], f'evaluator target does not COPY: {missing}'
+    assert missing == [], f'ml target does not COPY: {missing}'
+
+
+def test_ml_image_copies_every_path_its_compose_services_run() -> None:
+    needed = _services_runtime_paths('${OP_ML_IMAGE')
+    assert 'scripts/healthcheck/celery_pool_healthcheck.py' in needed, 'not vacuous'
+    dirs, files = _copied_sources('ml')
+    missing = {
+        p: sorted(users) for p, users in sorted(needed.items()) if not _covered(p, dirs, files)
+    }
+    assert missing == {}, f'ml target does not COPY paths its services run: {missing}'
+
+
+def test_ml_image_carries_the_version_file_settings_reads() -> None:
+    _, files = _copied_sources('ml')
+    assert 'VERSION' in files
 
 
 def _src_closure(roots: list[str]) -> tuple[set[str], set[str]]:
@@ -711,7 +790,7 @@ def _apt_packages(stage: str) -> set[str]:
     return set(re.findall(r'[a-z][a-z0-9+.-]+', text))
 
 
-@pytest.mark.parametrize('target', ['export', 'evaluator'])
+@pytest.mark.parametrize('target', ['export', 'ml'])
 def test_psycopg_c_has_a_compiler_and_libpq_in_the_image_chain(target: str) -> None:
     """psycopg[c] compiles in the builder and links libpq5 at run time (R-27)."""
     text = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8')
