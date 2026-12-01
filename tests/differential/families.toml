@@ -205,9 +205,13 @@ paths = [
 name = "accounts"
 contract = "curation"
 slice = "C13"
-# chapter 13: sign-in, sessions and setup links; Python keeps them and the front forwards them
+# chapter 13: sign-in, sessions, setup links, the person's own account and the admin's people pages;
+# Python keeps them and the front forwards them
 paths = [
   "/curation/auth/*",
+  "/curation/account",
+  "/curation/account/*",
+  "/curation/admin/*",
 ]
 
 [[family]]
