@@ -1,0 +1,96 @@
+# Sharing: the outside facts chapter 15 relies on (RN15)
+
+Research note for chapter 15 (sharing: albums with family, links, partners). One section per question, each with the
+pages read (URL, version, date) and a decision line. The cards read the decisions; the coordinator copies them into
+`INTERFACE.md` section 17 before stage 1.
+
+| | |
+|---|---|
+| Date | 2026-12-01 |
+| Tree | `int/ch15` = `int/ch10` at `fba76202c` (worktree `c15-rn15`, branch `lane/c15-rn15`) |
+| Pinned versions probed | uvicorn 0.55.0, Starlette 1.10.0, FastAPI 0.165.0, Python 3.12 (shared `.venv`); nginx image `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` (`frontend/Dockerfile:24`); Caddy 2.11.9; Mailpit v1.34.1 (the three tags exist on Docker Hub) |
+| Not run here | no Docker, database or network service (lane rules): the two spikes (sections 5 and 7) are written as commands and owed to the stage 1 wave; the in-process probes (cookie header, proxy-header middleware, email header guard) were run and their output is quoted |
+| Companion | chapter 13's note, merged on `int/ch13` at `edeec89a2`: `git show int/ch13:docs/research/accounts_libraries.md` (sections 5, 7, 10, 16 are reused below, not repeated) |
+
+## What changes a card (read this first)
+
+Each line is a fact found by reading or probing that a card does not yet say. The section that proves it is named.
+
+| # | Finding | Section | Who acts |
+|---|---|---|---|
+| 1 | Chapter 13 is not merged (its lanes are in stage 0), so C13-1 to C13-16 could be compared only with its plan, its first merged lane branch (`lane/c13-w13`: the closed lists of `src/domain/access.py`) and its merged research note. All sixteen hold in those sources; no name differs. The comparison against merged code is a table to fill at stage 1 | 1 | coordinator at stage 1 |
+| 2 | Chapter 13's foreign keys to `users` never fire (a deleted person is a tombstone row, never deleted), so B15's `ON DELETE CASCADE` and `SET NULL` on `grantee_user_key`, `author_user_key`, `contributor_user_key`, `owner_user_key` and the group tables are dead text: grants, group memberships, partner shares and outbox rows of a deleted person stay unless chapter 13's deletion service (`src.services.accounts.deletion`) removes them or every read checks `state = 'active'` | 1 | B15, L-UG, L-AL (a deletion hook or an `active` join in every statement) |
+| 3 | `INTERFACE.md` section 5 names the link cookie `__Host-op_link_<link_id>` (one per link); the RN15 card and the chapter plan say `__Host-op_link`. The per-link name is the right one (two links open in one browser); Starlette writes the cookie exactly as the section says and `delete_cookie` must be given `secure=True` or the browser refuses the deletion | 2 | L-SG, L-SL |
+| 4 | `SameSite=Strict` is safe for the link cookie: the first navigation from an email needs no cookie, and every request the page then makes is same-site and carries it | 2 | none (confirms section 5) |
+| 5 | The app-wide policy of chapter 13's `kit.csp` covers the `/s` page (the same SPA fallback) and `'self'` is enough for it, but that policy also lists the map tile origin; a second `Content-Security-Policy` header on `/s/` restricts `img-src` and `connect-src` to `'self'` (policies combine: a resource must pass every one) and needs no script hash | 3 | L-EX |
+| 6 | nginx drops inherited `add_header` lines in any location that sets its own. The pinned image supports `add_header_inherit merge;` (nginx 1.29.3 and later), so the share location keeps the shared security headers without repeating them. An internal redirect to `/index.html` (the SPA fallback) loses the location's headers: the `/s/` location must serve the file itself with `try_files /index.html =404;` | 4 | L-EX |
+| 7 | **OP\_TRUSTED\_PROXIES has two readers with different meanings.** Chapter 13 plans it as the front's trusted peers (default `cropwright`, compose `${OP\_TRUSTED\_PROXIES:-cropwright}`); chapter 15 section 13 uses it as nginx's `set_real_ip_from` (the proxy in front of Cropwright). An operator who sets it to Caddy's address makes the front stop trusting nginx, and every limit keys on nginx's address again. Proposal: the variable means the proxies in front of Cropwright, nginx reads it alone, compose passes the front `cropwright,${OP\_TRUSTED\_PROXIES:-}` | 7 | coordinator (section 17), L-FR (chapter 13), L-EX |
+| 8 | `frontend/nginx.conf` sends `X-Forwarded-Proto $scheme`; the `$forwarded_proto` map at its top is declared and never used, so behind a TLS-terminating proxy the API sees `http`. No chapter 15 code may decide "is this https" from the request: links and cookies follow OP\_PUBLIC\_URL | 7 | L-SL, L-EM, L-EX |
+| 9 | Chapter 15's own `anyio.CapacityLimiter(4)` for link-password hashing (INTERFACE section 7 step 4) doubles the memory bound chapter 13 sets for the same 64 MiB hash (`CapacityLimiter(2)` per process, RN13 finding 7: 30 workers x 2 x 64 MiB = 3.75 GiB; with 4 more, 11.25 GiB). One hasher means one limiter: link passwords should call chapter 13's `hash_limiter` and answer its 503 | 1 | L-SL (card change) |
+| 10 | RFC 8058 needs an `https` unsubscribe address and a DKIM signature covering both headers: the two headers are written only when OP\_PUBLIC\_URL is `https`, and the signature is the mail provider's (the sender address must be the account's own address) | 6 | L-EM |
+| 11 | Immich's 2026 advisories give 14 shared-link and partner mistakes; eight are answered only if a named test exists (section 8 lists the test each needs) | 8 | every route lane, EK15 |
+
+---
+
+# 1. Chapter 13 as merged (C13-1 to C13-16)
+
+Sources read this session, in order of weight: **[M]** merged code (none yet: `int/ch13` holds only the research note);
+**[W]** the first chapter 13 lane branch, `lane/c13-w13` at `2884197d3` (not merged; closed lists in `src/domain/access.py`,
+wire models in `src/schemas/curation/accounts.py`); **[P]** the plan, `chapters/13_lanes/INTERFACE.md` and the lane
+cards; **[R]** the merged research note RN13; **[C]** the base code at `int/ch10` today.
+
+The columns "merged code" and "result" are left empty on purpose: the coordinator fills them at stage 1 with the command
+in the fourth column, in the tree `int/ch15` is cut from. A fact that does not hold in a way that changes a lane's design
+(not only a name) stops the lanes named in the last column until `INTERFACE.md` section 17 records the real form.
+
+| Fact | What the plan says, and what the sources show now | Stage 1 command (run in the `int/ch15` tree) | Merged code: file and line, or the real name | Result |
+|---|---|---|---|---|
+| C13-1 | [P] §4: `users(user_key identity, id uuid unique, email null, display_name, role in (admin,user), is_owner, state in (pending,active,disabled,deleting,deleted))`, tombstone, never deleted. [W] the role and user-state lists match. Gap: the plan clears credentials on a tombstone (check) but not `display_name`; comments of a deleted person resolve a name at read time, so B15 must not copy a name into a share table | `rg -n "class User\b" -A30 src/db/models/accounts.py`; `rg -n "state <> 'deleted'" src/db/migrations/schema_0036/` | | |
+| C13-2 | [P] §6: `Principal` fields `kind` (user, job, service), `user_key`, `user_id`, `role`, `is_owner`, `session_key`, `api_key_key`, `scopes`, `project_id`, `reauth_fresh`, `elevated`; read through `PrincipalDep`; one async global `authenticate` in `create_app`; seven route classes. [W] `RouteClass` is a `Literal` of the seven in `src/domain/access.py:102` and `CLASS_SCOPES` maps each class to scopes: L-SG must widen both (and `ROUTE_ACCESS`), not only the table. The row format of `ROUTE_ACCESS` is not fixed by the plan (the card says a table plus `route_class(path_template)`); W13's `PUBLIC_ROUTES` is `(method, path)` pairs | `rg -n "class Principal" -A25 src/core/auth.py`; `rg -n "ROUTE_ACCESS" -B2 -A12 src/routers/_access.py`; `rg -n "RouteClass\|CLASS_SCOPES" src/domain/access.py` | | |
+| C13-3 | [P] §4: `project_members.role IN ('owner')`, unique owner per project. Chapter 15 keeps it (owner question 6). [P] §7: `op_bind_scope` reads membership joined to `users` | `rg -n "uq_project_members_owner\|role IN" src/db/migrations/schema_0036/` | | |
+| C13-4 | [P] §4 changes `photo_state` only by `locked`, `locked_at` and a check; no per-person column | `rg -n "locked" src/db/models/gallery.py`; no `user_key` in `photo_state` | | |
+| C13-5 | [W] `SESSION_COOKIE = '__Host-op_session'`, docstring `Secure; HttpOnly; SameSite=Lax; Path=/`. [P] §6 CSRF rule in `src/core/csrf.py` with cases in `contracts/json/csrf_cases.json`: applies to every non-GET request that carries this app's cookie or is a public auth POST. Check at stage 1 that "carries this app's cookie" reads the **name list** (it must also match `__Host-op_link_*`, which section 2 of this note relies on) | `rg -n "SESSION_COOKIE\|_COOKIE" src/core/ src/domain/access.py`; `rg -n "def .*csrf" src/core/csrf.py`; read `contracts/json/csrf_cases.json` for a request with only a link cookie | | |
+| C13-6 | [P] §6: `PasswordHasher()` defaults, `anyio.to_thread.run_sync`, `CapacityLimiter(2)` per process, a wait over 2 s answers 503 `sign_in_busy`. [W] `HASH_CONCURRENCY = 2`, `HASH_WAIT_SECONDS = 2.0`. [R] §1: 93 ms wall, 62 MiB resident per hash. **Conflict with chapter 15**: INTERFACE §7 step 4 plans its own `CapacityLimiter(4)` (finding 9) | `rg -n "CapacityLimiter\|PasswordHasher" src/services/accounts/`; the module path of the limiter (`hash_limiter.py`) and what it raises on a long wait | | |
+| C13-7 | [P] §6: `limits` 5.8.0 on Valkey, key prefix `op:rl:`, strings in `src/domain/access.py`; 429 `too_many_attempts` with `Retry-After`; 503 `rate_limiter_unavailable`. [W] `RATE_LIMIT_KEY_PREFIX = 'op:rl:'` and the rate-limit mapping (eight named strings). [R] §5: `async+redis://` with `implementation="redispy"`, `MovingWindowRateLimiter`, `test` does not consume, `hit` per item, `get_window_stats` gives the reset time for `Retry-After`, `StorageError` on a down store: the shape INTERFACE-15 §7 step 4 needs. The call a route makes (the public function of `rate_limits.py`) is not written yet | `rg -n "def " src/services/accounts/rate_limits.py`; `rg -n "MovingWindow\|storage_from_string" src/services/accounts/` | | |
+| C13-8 | [P] chapter 13 INTERFACE §8 and `L-FR_front.md`: `POST internal/ingest/v1/projects/{project}/upload_check (no leading slash: proposed, not a route yet)` answers `project_key` and `bytes_left`; the front forwards `Cookie`, `Authorization`, `Origin`, `Sec-Fetch-Site`, `User-Agent`, `X-Forwarded-For`. Today (base code) the lookup is `GET /internal/ingest/v1/projects/{project}` (`native/op_api/src/upload/mod.rs:118-140`). The link upload route (L-GU) reads `__Host-op_link_<id>` from `Cookie`, so `Cookie` must be forwarded whole | `rg -n "upload_check" src/routers/internal/ingest.py native/op_api/src/upload/`; `rg -n "FORWARDED_CREDENTIAL\|cookie" native/op_api/src/upload/python.rs` | | |
+| C13-9 | [P] L-TLS: HTTPS at Cropwright's nginx, HSTS only with a supplied certificate, `kit.csp` in `frontend/sveltekit.options.js`, OP\_PUBLIC\_URL in `src/config/accounts.py`, plain HTTP refused beyond loopback. [R] §10 and finding 11: the CSP is a `<meta>` tag on the fallback page, hashes only SvelteKit's own bootstrap script, and the two inline `window.__...__` scripts of `frontend/src/app.html` must move to an external file. Sections 3 and 4 below depend on these | `rg -n "csp" frontend/sveltekit.options.js frontend/vite.config.ts`; `rg -n "OP\_PUBLIC\_URL" src/config/accounts.py`; `rg -n "add_header\|listen" frontend/nginx.conf frontend/nginx-security-headers.conf` | | |
+| C13-10 | [P] revision `0036_accounts`; chapter 14's `0037_library_video`; chapter 15 takes `0038_sharing`. [C] head today: `.venv/bin/python -c "from src.db.schema_check import code_head; print(code_head())"` | the same command at the cut; B15 records the real head | | |
+| C13-11 | [P] §4 and §7: `op_bind_scope(scope text, pid uuid, actor_kind text, actor_user bigint)` `SECURITY DEFINER`, the only setter of `op.scope`, `op.project_id`, `op.actor_kind`, `op.user_key`; rules by (scope, actor) as the table of §7; errors `actor_not_set`, `user_not_active`, `not_a_member` with `ERRCODE = 'insufficient_privilege'`; `op_scope_user()`, `op_actor_is_system()` invoker functions. [C] today's body to be replaced: `_APPLY_SCOPE = text("SELECT set_config('op.scope', :scope, true), set_config('op.project_id', :pid, true)")` (`src/db/session.py:50-52`), re-run on every `after_begin` by `_reapply_scope` (`:72-77`). B15's fifth argument therefore changes exactly that one statement and the one function | `rg -n "op_bind_scope" -r '$0' src/db/migrations/schema_0036/`; print the function body from the migration module and copy it into B15's brief; `rg -n "_APPLY_SCOPE" -A4 src/db/session.py` | | |
+| C13-12 | [P] §4: check `NOT locked OR hidden` on `photo_state`; chapter 15 adds a test only | `rg -n "locked" src/db/migrations/schema_0036/` | | |
+| C13-13 | [P] §5 and [W] `AuditKind` (28 kinds, `AUDIT_KINDS`): B15 appends 13 kinds to the same `Literal` and widens the table check. `detail` is at most 2,048 bytes and holds codes, counts and public ids only | `rg -n "AuditKind" src/domain/access.py`; the check name on `audit_events.kind` in the migration | | |
+| C13-14 | [P] chapter 13 §16: no people directory for non-admins; chapter 15's `GET {U}/people?q=` is the first. Nothing in [W] or [P] lists people to a non-admin | `rg -n "people" src/routers/curation/` (expect only the admin list and chapter 15's) | | |
+| C13-15 | [P] `src/services/accounts/setup_links.py` answers the link to the admin; "takes a channel argument later". The name of the function and its argument are not in the sources read | `rg -n "def " src/services/accounts/setup_links.py` | | |
+| C13-16 | [P] §8: every person route is under `/curation/account/` and the admin routes under `/curation/admin/`; [W] `src/schemas/curation/accounts.py` has `SessionInfo`, `AuthStatus`, `PasskeyPage` and so on under that prefix | `rg -n "/account/" src/routers/curation/` | | |
+
+**The exact body `op_bind_scope` B15 extends.** It cannot be quoted: it is not written (chapter 13's lane B13 has not
+started). The text B15 will extend is fixed by the plan as: raise `actor_not_set` when `actor_kind` is null or empty;
+`system` binds any scope; `user` in scope `deployment` needs an `active` user; `user` in scope `project` needs an `active`
+user and a `project_members` row; then four transaction-local `set_config` calls. B15 adds `share_ref` and the fifth
+actor kind as its section 4 says; the stage 1 command above prints the real body.
+
+## Findings from this table that touch cards
+
+1. **Deleted people (finding 2).** Chapter 13's tombstone keeps every row that points at it. `op_share_role` and the
+   `share` binding already require an `active` user, so a deleted person never gains access, but the rows stay (a
+   group membership, a grant, a partner share, an outbox row, a comment's `author_user_key`). B15/L-UG/L-AL must either
+   register a cleanup with chapter 13's deletion service (its module is on `SYSTEM_ACTOR_MODULES`) or state that the
+   rows stay and every read joins `users.state = 'active'`. Ask at stage 1 what the deletion service already calls.
+2. **One hasher (finding 9).** Replace "one process-wide `anyio.CapacityLimiter(4)`" in INTERFACE §7 step 4 by a call to
+   chapter 13's limiter (C13-6) and its 503; the user-visible answer for a visitor is a served "try again in a moment".
+   anyio's `to_thread.run_sync(..., limiter=)` is the documented way to bound threads
+   ([anyio threads](https://anyio.readthedocs.io/en/stable/threads.html), read through RN13 section 1); the point is one
+   bound for one resource, not a different number.
+3. **Route classes (C13-2).** `link` and `shared` are added in three places: `RouteClass`, `CLASS_SCOPES` and
+   `ROUTE_ACCESS`. A test that walks `ROUTE_ACCESS` alone would not notice a missing `Literal` member.
+4. **The CSRF cookie test (C13-5).** The rule applies when "the request carries this app's cookie". For an unsafe `{V}`
+   request carrying only the link cookie to be covered, the check must match the link cookie's name pattern, not only
+   `__Host-op_session`; section 2 states the test.
+
+## Pages read for section 1
+
+The chapter 13 plan (`chapters/13_lanes/INTERFACE.md` and its lane cards, private plan files kept outside the tracked tree). Public pages: none beyond those of the sections below. Code read: `src/db/session.py:45-80` (`_APPLY_SCOPE`), `src/core/` (no `auth.py` yet), `lane/c13-w13`
+`src/domain/access.py` and `src/schemas/curation/accounts.py` at `2884197d3`, `int/ch13` `docs/research/accounts_libraries.md`
+at `edeec89a2`.
+
+**Decision.** All sixteen facts hold in every source that exists today. B15 may be written against the plan; its first
+commit records the head and the real `op_bind_scope` body. Findings 1 to 4 above go to the cards before stage 1.
