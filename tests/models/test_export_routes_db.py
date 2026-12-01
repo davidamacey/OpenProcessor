@@ -1,11 +1,15 @@
 """POST /models/upload and POST /models/{name}/export start a ``model_export`` job.
 
-The routes run against the database; only the checkpoint validator, the worker probe and the
-weights directory are replaced. A refused start (409) leaves the stored weights untouched.
+The routes run against the database; only the worker probe and the weights directory are
+replaced. The routes check the structure of the file only (the restricted load is the job's, see
+``tests/export/test_export_job_validates_pt.py``). An upload stays staged until the job places it,
+and a refused start (409) leaves the stored weights untouched.
 """
 
 from __future__ import annotations
 
+import io
+import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,8 +29,6 @@ pytestmark = [
     pytest.mark.usefixtures('bound_async_engine', 'api_async_engine', 'job_env', 'wakes'),
 ]
 
-INFO = {'num_classes': 2, 'class_names': ['car', 'bus'], 'head_kind': 'nms'}
-
 
 @pytest.fixture
 def weights(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -35,12 +37,6 @@ def weights(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', directory)
     monkeypatch.setattr(models_export, 'PYTORCH_MODELS_DIR', directory)
     monkeypatch.setattr(model_export_jobs, '_consumer_listens', lambda: True)
-
-    def valid(_path: object) -> tuple[bool, str, dict[str, object]]:
-        return (True, '', dict(INFO))
-
-    monkeypatch.setattr(model_export, 'validate_pytorch_model', valid)
-    monkeypatch.setattr(models_export, 'validate_pytorch_model', valid)
     return directory
 
 
@@ -51,22 +47,63 @@ def client() -> TestClient:
     return TestClient(create_app(), raise_server_exceptions=False)
 
 
+def _checkpoint(marker: bytes) -> bytes:
+    """A file with the structure of a ``torch.save`` archive: one ``<archive>/data.pkl`` member."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr('archive/data.pkl', marker * 1200)
+    return buffer.getvalue()
+
+
 def _pt(content: bytes) -> dict[str, tuple[str, bytes, str]]:
     return {'file': ('car.pt', content, 'application/octet-stream')}
 
 
-def test_upload_saves_the_weights_and_starts_the_job(client, weights, pg, producer) -> None:
-    resp = client.post('/models/upload', files=_pt(b'a' * 2000), data={'triton_name': 'uproute'})
+def _staged(directory: Path) -> list[Path]:
+    return sorted(directory.glob('.upload-*.pt'))
+
+
+def test_upload_stages_the_weights_and_starts_the_job(client, weights, pg, producer) -> None:
+    content = _checkpoint(b'a')
+    resp = client.post('/models/upload', files=_pt(content), data={'triton_name': 'uproute'})
     assert resp.status_code == 200, resp.text
     task_id = resp.json()['task_id']
-    assert (weights / 'uproute.pt').read_bytes() == b'a' * 2000
+    [staged] = _staged(weights)
+    assert staged.read_bytes() == content
+    assert not (weights / 'uproute.pt').exists(), 'the job places it after the restricted load'
     assert producer.sent() == [task_id]
-    [(kind, queue, scope)] = sql(pg, 'SELECT kind, queue, scope FROM jobs WHERE id = %s', task_id)
+    [(kind, queue, scope, params)] = sql(
+        pg, 'SELECT kind, queue, scope, params FROM jobs WHERE id = %s', task_id
+    )
     assert (kind, queue, scope) == ('model_export', 'gpu_export', 'uproute')
+    assert params['staged_file'] == str(staged)
+    assert sql(pg, "SELECT labels FROM models WHERE name = 'uproute'") == [([],)]
+
+
+def test_a_text_file_renamed_to_pt_is_a_400_and_leaves_nothing(
+    client, weights, pg, producer
+) -> None:
+    resp = client.post('/models/upload', files=_pt(b'hello ' * 400), data={'triton_name': 'text'})
+    assert resp.status_code == 400
+    assert 'zip archive' in resp.json()['detail']
+    assert list(weights.iterdir()) == []
+    assert producer.sent() == []
+    assert sql(pg, "SELECT count(*) FROM models WHERE name = 'text'") == [(0,)]
+
+
+def test_the_export_route_refuses_stored_weights_without_the_structure(
+    client, weights, producer
+) -> None:
+    (weights / 'broken.pt').write_bytes(b'w' * 2000)
+    resp = client.post('/models/broken/export', json={})
+    assert resp.status_code == 400
+    assert 'zip archive' in resp.json()['detail']
+    assert (weights / 'broken.pt').is_file()
+    assert producer.sent() == []
 
 
 def test_export_route_starts_the_job_for_stored_weights(client, weights, pg, producer) -> None:
-    (weights / 'exproute.pt').write_bytes(b'w' * 2000)
+    (weights / 'exproute.pt').write_bytes(_checkpoint(b'w'))
     resp = client.post('/models/exproute/export', json={'formats': ['onnx']})
     assert resp.status_code == 200, resp.text
     task_id = resp.json()['task_id']
@@ -79,16 +116,22 @@ def test_export_route_starts_the_job_for_stored_weights(client, weights, pg, pro
 def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
     client, weights, pg, producer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = client.post('/models/upload', files=_pt(b'a' * 2000), data={'triton_name': 'racename'})
+    (weights / 'racename.pt').write_bytes(_checkpoint(b'o'))
+    first = client.post(
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'racename'}
+    )
     assert first.status_code == 200, first.text
+    [first_staged] = _staged(weights)
 
     async def passes(_session, _name) -> None:
         """The pre-check ran before the first start committed: only the start can refuse."""
 
     monkeypatch.setattr(models_export, 'ensure_not_building', passes)
-    second = client.post('/models/upload', files=_pt(b'b' * 2000), data={'triton_name': 'racename'})
+    second = client.post(
+        '/models/upload', files=_pt(_checkpoint(b'b')), data={'triton_name': 'racename'}
+    )
     assert second.status_code == 409
     assert second.json()['detail']['error'] == 'job_busy'
-    assert (weights / 'racename.pt').read_bytes() == b'a' * 2000
-    assert sorted(p.name for p in weights.iterdir()) == ['racename.pt'], 'no staged file is left'
+    assert (weights / 'racename.pt').read_bytes() == _checkpoint(b'o')
+    assert _staged(weights) == [first_staged], 'only the running job keeps its staged file'
     assert producer.sent() == [first.json()['task_id']]

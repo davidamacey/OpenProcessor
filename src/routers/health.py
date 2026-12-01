@@ -18,7 +18,6 @@ from dataclasses import asdict
 from typing import Any
 
 import psutil
-import torch
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
@@ -41,6 +40,7 @@ from src.services.models.model_readiness import (
     required_model_names,
 )
 from src.services.models.triton_control import TritonControlService
+from src.tasks.runtime.gpu_app import visible_devices
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -327,7 +327,7 @@ def root() -> dict[str, Any]:
         },
         'backend': {
             'triton_url': f'grpc://{settings.triton_url}',
-            'gpu_available': torch.cuda.is_available(),
+            'gpu_available': len(visible_devices()) > 0,
         },
     }
 
@@ -366,16 +366,6 @@ async def ready() -> JSONResponse:
         'memory_mb': round(memory_info.rss / 1024 / 1024, 2),
         'cpu_percent': process.cpu_percent(),
     }
-    if torch.cuda.is_available():
-        # What THIS API process holds in its own CUDA context (0 for an API
-        # that runs inference on Triton), not the GPU's memory use: for the
-        # GPU, read Triton or DCGM metrics.
-        payload['resources']['process_cuda_allocated_mb'] = round(
-            torch.cuda.memory_allocated() / 1024 / 1024, 2
-        )
-        payload['resources']['process_cuda_reserved_mb'] = round(
-            torch.cuda.memory_reserved() / 1024 / 1024, 2
-        )
     payload.setdefault('version', settings.api_version)
     return JSONResponse(status_code=status_code, content=payload)
 

@@ -11,12 +11,51 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.domain.job_failure import JobFailedError
 from src.domain.model_families import HEAD_KINDS, engine_name
+from src.services.models.model_export import StagedUpload, validate_pytorch_model
 
 
 EXPORT_DIR = Path(__file__).resolve().parent
 APP_DIR = EXPORT_DIR.parent
 EXPORT_SCRIPT = EXPORT_DIR / 'ultralytics_export.py'
+
+
+def validated_job(job: dict[str, Any]) -> dict[str, Any]:
+    """The job's params with the model facts of the restricted load, and an upload placed.
+
+    The ``validating`` stage of the job. It loads the staged upload (``staged_file``) or, for a
+    re-export, the stored ``pt_file`` with ``validate_pytorch_model``; the head kind, class count
+    and class names come from that load. An upload replaces the stored weights only after the
+    load accepted it, so a refused upload leaves the earlier file in place. A refused or unreadable
+    staged file is removed, a stored file never.
+
+    Raises:
+        FileNotFoundError: the weights are not there.
+        JobFailedError: the load refused the file (code ``model_refused``).
+    """
+    stored = Path(job['pt_file'])
+    staged = job.get('staged_file')
+    upload = StagedUpload(Path(staged), stored) if staged else None
+    source = upload.path if upload else stored
+    if not source.is_file():
+        raise FileNotFoundError(f'weights not found: {source}')
+    try:
+        is_valid, message, info = validate_pytorch_model(source)
+        if not is_valid:
+            raise JobFailedError('model_refused', message)
+    except BaseException:
+        if upload:
+            upload.discard()
+        raise
+    if upload:
+        upload.place()
+    return {
+        **{key: value for key, value in job.items() if key != 'staged_file'},
+        'head_kind': info['head_kind'],
+        'num_classes': info['num_classes'],
+        'class_names': list(info['class_names']),
+    }
 
 
 def _head_kind(job: dict[str, Any]) -> str:

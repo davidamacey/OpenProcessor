@@ -156,14 +156,36 @@ def test_a_failing_build_fails_the_job_with_the_output_tail_and_the_engine_row(
     assert export_env.statuses(pg, job) == ['failed']
 
 
-def test_a_job_without_a_head_kind_fails_before_any_build(pg, export_env) -> None:
+def test_the_load_sets_the_labels_the_head_kind_and_the_result(pg, export_env) -> None:
     job = export_env.start_job()
-    with deployment_session(get_sync_engine()) as session:
-        session.connection().exec_driver_sql(
-            "UPDATE jobs SET params = params - 'head_kind' WHERE id = %s", (job.id,)
-        )
+    assert sql(pg, 'SELECT labels FROM models WHERE name = %s', job.params['triton_name']) == [
+        ([],)
+    ]
     export_env.run(job)
-    status, _code, message, _ = export_env.job_row(pg, job)
-    assert status == 'failed'
-    assert 're-upload the model' in message
+    status, _code, _msg, result = export_env.job_row(pg, job)
+    assert status == 'completed'
+    assert sql(pg, 'SELECT labels FROM models WHERE name = %s', job.params['triton_name']) == [
+        (['car', 'bus'],)
+    ]
+    assert (result['num_classes'], result['class_names']) == (2, ['car', 'bus'])
+    assert result['engines'] == [export_env.engine_of(job)]
+
+
+def test_a_refused_load_fails_the_job_before_any_build_and_keeps_the_stored_weights(
+    pg, export_env, monkeypatch
+) -> None:
+    import export_worker
+
+    monkeypatch.setattr(
+        export_worker,
+        'validate_pytorch_model',
+        lambda _path: (False, 'Validation error: types outside the supported format', {}),
+    )
+    job = export_env.start_job()
+    export_env.run(job)
+    status, code, message, _ = export_env.job_row(pg, job)
+    assert (status, code) == ('failed', 'model_refused')
+    assert 'types outside the supported format' in message
     assert export_env.statuses(pg, job) == []
+    assert export_env.loads == []
+    assert (export_env.models_dir / f'{job.params["triton_name"]}.pt').is_file()
