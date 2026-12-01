@@ -1,0 +1,378 @@
+"""Revision 0036_accounts rendered to SQL with no database, against the plan of chapter 13 INTERFACE section 4.
+
+The expectations are written here from the interface file, never read from the migration: a model and a
+migration that drift together still fail. What needs a server (the checks and policies at work, the binding
+as the application role, the upgrade of an install with projects) is ``tests/db/test_accounts_schema.py`` and
+``tests/db/test_bind_scope.py`` (pending the wave).
+"""
+
+from __future__ import annotations
+
+import importlib
+import io
+import re
+from pathlib import Path
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+
+from scripts.db import migrate
+from src.db.base import Base
+from src.db.models import accounts as models
+from src.db.schema_check import code_head
+from src.db.table_use import TABLE_USE
+
+
+MODULE = 'src.db.migrations.versions.0036_accounts'
+VERSIONS = Path('src/db/migrations/versions')
+TABLES = (
+    'users', 'user_sessions', 'api_keys', 'passkeys', 'auth_flows', 'project_members',
+    'user_source_roots', 'audit_events',
+)  # fmt: skip
+
+COLUMNS = {
+    'users': (
+        'user_key', 'id', 'email', 'display_name', 'role', 'is_owner', 'state', 'password_hash',
+        'password_changed_at', 'pin_hash', 'oidc_issuer', 'oidc_subject', 'quota_bytes',
+        'require_passkey', 'created_at', 'updated_at', 'last_sign_in_at', 'disabled_at',
+        'delete_after', 'deleted_at', 'created_by_user_key',
+    ),
+    'user_sessions': (
+        'session_key', 'id', 'user_key', 'token_sha256', 'auth_method', 'created_at',
+        'last_seen_at', 'idle_expires_at', 'expires_at', 'reauth_at', 'elevated_at',
+        'elevated_until', 'revoked_at', 'revoked_reason', 'ip', 'user_agent', 'oidc_issuer',
+    ),
+    'api_keys': (
+        'key_key', 'id', 'kind', 'user_key', 'service_name', 'job_id', 'project_id', 'name',
+        'prefix', 'secret_sha256', 'scopes', 'created_at', 'last_used_at', 'expires_at',
+        'revoked_at',
+    ),
+    'passkeys': (
+        'passkey_key', 'id', 'user_key', 'credential_id', 'public_key', 'sign_count',
+        'transports', 'aaguid', 'backup_eligible', 'backed_up', 'name', 'created_at',
+        'last_used_at',
+    ),
+    'auth_flows': (
+        'flow_key', 'id', 'kind', 'token_sha256', 'user_key', 'session_key', 'challenge', 'nonce',
+        'code_verifier', 'browser_sha256', 'return_to', 'created_at', 'expires_at', 'used_at',
+    ),
+    'project_members': ('project_id', 'user_key', 'role', 'created_at'),
+    'user_source_roots': ('user_key', 'root_name', 'granted_by_user_key', 'created_at'),
+    'audit_events': (
+        'event_key', 'id', 'at', 'kind', 'outcome', 'actor_user_key', 'subject_user_key',
+        'session_id', 'api_key_id', 'project_id', 'ip', 'user_agent', 'detail',
+    ),
+}  # fmt: skip
+
+CHECKS = {
+    'users': {'role', 'state', 'quota', 'owner_admin', 'oidc_pair', 'deleted_clean'},
+    'user_sessions': {'auth_method', 'token_len', 'user_agent_len', 'revoked_reason'},
+    'api_keys': {
+        'kind',
+        'service_no_user',
+        'service_name',
+        'job_id',
+        'job_expires',
+        'prefix_len',
+        'scopes',
+        'secret_len',
+    },
+    'passkeys': {'sign_count', 'name_len'},
+    'auth_flows': {'kind', 'setup_link', 'oidc_bound', 'return_to'},
+    'project_members': {'role'},
+    'user_source_roots': {'root_name'},
+    'audit_events': {'kind', 'outcome', 'detail_len', 'user_agent_len'},
+}
+
+# index name -> the statement id of INTERFACE section 4 that needs it
+INDEXES = {
+    'uq_users_email': 'A11', 'uq_users_oidc': 'A11', 'uq_users_owner': 'owner',
+    'uq_project_members_owner': 'owner', 'ix_project_members_user': 'A4',
+    'ix_user_sessions_user_seen': 'A5', 'ix_api_keys_user_created': 'A6', 'ix_api_keys_job': 'A7',
+    'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_audit_events_at': 'A12',
+    'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
+    'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',
+    'ix_users_delete_after': 'A15',
+}  # fmt: skip
+
+POLICIES = {
+    ('users', 'p_users_user'), ('user_sessions', 'p_user_sessions_user'),
+    ('api_keys', 'p_api_keys_user'), ('passkeys', 'p_passkeys_user'),
+    ('auth_flows', 'p_auth_flows_user'), ('user_source_roots', 'p_user_source_roots_user'),
+    ('project_members', 'p_project_members_scope'), ('audit_events', 'p_audit_events_read'),
+    ('audit_events', 'p_audit_events_insert'),
+}  # fmt: skip
+
+
+def _render(name: str) -> str:
+    buffer = io.StringIO()
+    context = MigrationContext.configure(
+        dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+    )
+    with Operations.context(context):
+        getattr(importlib.import_module(MODULE), name)()
+    # Alembic's offline mode renders a plain string through text(), which doubles a percent sign for the
+    # driver; the server sees one
+    return buffer.getvalue().replace('%%', '%')
+
+
+@pytest.fixture(scope='module')
+def up() -> str:
+    return _render('upgrade')
+
+
+def _statement(sql: str, start: str) -> str:
+    end = r'\$\$;\n' if start.startswith('CREATE FUNCTION') else r';\n'
+    match = re.search(rf'{re.escape(start)}.*?{end}', sql, flags=re.S)
+    assert match, f'no statement starting {start!r}'
+    return match.group(0)
+
+
+def test_the_revision_chains_on_the_single_head_before_it() -> None:
+    module = importlib.import_module(MODULE)
+    assert module.revision == '0036_accounts'
+    assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
+    named = {
+        m.group(1)
+        for f in VERSIONS.glob('*.py')
+        if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
+    }
+    assert module.down_revision == '0032_understanding_indexes'
+    assert module.down_revision in named
+    assert code_head() == module.revision
+    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
+
+
+def test_the_eight_tables_are_created_in_dependency_order(up: str) -> None:
+    assert re.findall(r'CREATE TABLE (\w+) \(', up) == list(TABLES)
+
+
+@pytest.mark.parametrize('table', TABLES)
+def test_each_table_has_its_planned_columns_and_checks(up: str, table: str) -> None:
+    body = _statement(up, f'CREATE TABLE {table} (')
+    names = re.findall(r'^  (?!CONSTRAINT)(\w+) ', body, flags=re.M)
+    assert tuple(names) == COLUMNS[table]
+    assert set(re.findall(rf'CONSTRAINT ck_{table}_(\w+) CHECK', body)) == CHECKS[table]
+    assert f'CONSTRAINT pk_{table} PRIMARY KEY' in body
+
+
+def test_keys_are_integers_inside_and_uuids_outside(up: str) -> None:
+    for table, key in (
+        ('users', 'user_key'), ('user_sessions', 'session_key'), ('api_keys', 'key_key'),
+        ('passkeys', 'passkey_key'), ('auth_flows', 'flow_key'), ('audit_events', 'event_key'),
+    ):  # fmt: skip
+        body = _statement(up, f'CREATE TABLE {table} (')
+        assert f'{key} bigint GENERATED ALWAYS AS IDENTITY' in body
+        assert 'id uuid NOT NULL DEFAULT uuidv7()' in body
+        assert f'CONSTRAINT uq_{table}_id UNIQUE (id)' in body
+
+
+def test_the_named_rules_of_the_users_table(up: str) -> None:
+    body = _statement(up, 'CREATE TABLE users (')
+    assert "CHECK (NOT is_owner OR (role = 'admin' AND state IN ('pending', 'active')))" in body
+    assert 'CHECK ((oidc_issuer IS NULL) = (oidc_subject IS NULL))' in body
+    assert "state <> 'deleted' OR (email IS NULL AND password_hash IS NULL" in body
+    assert 'CHECK (quota_bytes >= 0)' in body
+    assert (
+        'CONSTRAINT fk_users_created_by_user_key_users FOREIGN KEY (created_by_user_key) '
+        'REFERENCES users(user_key)' in body
+    )
+
+
+def test_the_foreign_keys_and_their_delete_rules(up: str) -> None:
+    expected = {
+        ('user_sessions', 'user_key', 'users', 'CASCADE'),
+        ('api_keys', 'user_key', 'users', 'CASCADE'),
+        ('api_keys', 'project_id', 'projects', 'CASCADE'),
+        ('passkeys', 'user_key', 'users', 'CASCADE'),
+        ('auth_flows', 'user_key', 'users', 'CASCADE'),
+        ('auth_flows', 'session_key', 'user_sessions', 'CASCADE'),
+        ('project_members', 'project_id', 'projects', 'CASCADE'),
+        ('project_members', 'user_key', 'users', ''),
+        ('user_source_roots', 'user_key', 'users', 'CASCADE'),
+        ('user_source_roots', 'granted_by_user_key', 'users', ''),
+        ('audit_events', 'actor_user_key', 'users', ''),
+        ('audit_events', 'subject_user_key', 'users', ''),
+        ('users', 'created_by_user_key', 'users', ''),
+    }
+    for table, column, ref, action in expected:
+        pattern = (
+            rf'CONSTRAINT fk_{table}_{column}_{ref} FOREIGN KEY \({column}\) '
+            rf'REFERENCES {ref}\(\w+\)( ON DELETE (\w+))?[,\n]'
+        )
+        match = re.search(pattern, up)
+        assert match, f'no foreign key {table}.{column} -> {ref}'
+        assert (match.group(2) or '') == action
+    assert up.count('FOREIGN KEY') == len(expected)
+    assert 'REFERENCES projects(id)' in up
+    audit = _statement(up, 'CREATE TABLE audit_events (')
+    assert 'project_id uuid NULL,' in audit
+    assert 'projects' not in audit, 'no foreign key on project_id'
+
+
+def test_the_api_key_rules(up: str) -> None:
+    body = _statement(up, 'CREATE TABLE api_keys (')
+    assert "CHECK (kind IN ('person', 'job', 'service'))" in body
+    assert "CHECK ((kind = 'service') = (user_key IS NULL))" in body
+    assert "CHECK ((kind = 'service') = (service_name IS NOT NULL))" in body
+    assert "CHECK ((kind = 'job') = (job_id IS NOT NULL))" in body
+    assert "CHECK (kind <> 'job' OR expires_at IS NOT NULL)" in body
+    assert 'CHECK (length(prefix) = 8)' in body
+    assert 'cardinality(scopes) >= 1' in body
+    for scope in (
+        'library.read', 'library.write', 'upload', 'curation.read', 'curation.write', 'inference',
+        'admin', 'events.publish',
+    ):  # fmt: skip
+        assert f"'{scope}'" in body
+
+
+def test_the_flow_checks_bind_a_provider_flow_to_the_browser(up: str) -> None:
+    body = _statement(up, 'CREATE TABLE auth_flows (')
+    assert (
+        "kind NOT LIKE 'oidc%' OR (token_sha256 IS NOT NULL AND browser_sha256 IS NOT NULL)" in body
+    )
+    assert "kind <> 'setup' OR (token_sha256 IS NOT NULL AND user_key IS NOT NULL)" in body
+    assert 'browser_sha256 bytea NULL' in body
+
+
+def _return_to_regexes(up: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    body = _statement(up, 'CREATE TABLE auth_flows (')
+    allowed = re.search(r"return_to ~ '(.*?)' AND return_to !~ '(.*?)'", body)
+    assert allowed
+    # the doubled quote is SQL's escape; the pattern the server sees has one
+    return re.compile(allowed.group(1).replace("''", "'")), re.compile(allowed.group(2))
+
+
+@pytest.mark.parametrize(
+    ('value', 'accepted'),
+    [
+        ('/library?x=1', True),
+        ('/', True),
+        ('/p/trip/library#frag', False),
+        ('/\\evil.test', False),
+        ('//evil.test', False),
+        ('https://evil.test', False),
+        ('/a\\b', False),
+        ('evil.test', False),
+        ('/a b', False),
+    ],
+)
+def test_return_to_is_a_relative_path_from_a_whitelist(up: str, value: str, accepted: bool) -> None:
+    allow, deny = _return_to_regexes(up)
+    assert bool(allow.search(value) and not deny.search(value)) is accepted
+
+
+def test_the_policies_force_row_security_and_name_the_system_actor(up: str) -> None:
+    for table in TABLES:
+        assert f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;' in up
+        assert f'ALTER TABLE {table} FORCE ROW LEVEL SECURITY;' in up
+    assert {(m[1], m[2]) for m in re.finditer(r'CREATE POLICY (p_\w+?) ON (\w+)', up)} == {
+        (policy, table) for table, policy in POLICIES
+    }
+    own = '(SELECT op_scope_is_deployment() AND op_actor_is_system()) OR user_key = (SELECT op_scope_user())'
+    for table in (
+        'users',
+        'user_sessions',
+        'api_keys',
+        'passkeys',
+        'auth_flows',
+        'user_source_roots',
+    ):
+        policy = _statement(up, f'CREATE POLICY p_{table}_user ON {table}')
+        assert f'FOR ALL USING ({own}) WITH CHECK ({own})' in policy
+    members = _statement(up, 'CREATE POLICY p_project_members_scope')
+    assert (
+        '(SELECT op_scope_is_deployment()) OR user_key = (SELECT op_scope_user()) '
+        'OR project_id = (SELECT op_scope_project())' in members
+    )
+    read = _statement(up, 'CREATE POLICY p_audit_events_read')
+    assert (
+        'FOR SELECT USING ((SELECT op_scope_is_deployment() AND op_actor_is_system()) '
+        'OR subject_user_key = (SELECT op_scope_user()))' in read
+    )
+    insert = _statement(up, 'CREATE POLICY p_audit_events_insert')
+    assert 'FOR INSERT WITH CHECK' in insert
+    assert 'USING' not in insert
+
+
+def test_the_functions_pin_the_search_path_and_the_definer_one_is_closed_to_public(up: str) -> None:
+    for name in ('op_scope_user()', 'op_actor_is_system()'):
+        body = _statement(up, f'CREATE FUNCTION {name}')
+        assert 'STABLE' in body
+        assert 'SECURITY DEFINER' not in body
+        assert 'SET search_path = public, pg_temp' in body
+    bind = _statement(
+        up,
+        'CREATE FUNCTION op_bind_scope(scope text, pid uuid, actor_kind text, actor_user bigint)',
+    )
+    assert 'SECURITY DEFINER' in bind
+    assert 'VOLATILE' in bind
+    assert 'SET search_path = public, pg_temp' in bind
+    for code in ('actor_not_set', 'user_not_active', 'not_a_member', 'scope_not_set'):
+        assert f"RAISE EXCEPTION '{code}' USING ERRCODE = 'insufficient_privilege'" in bind
+    for setting in ('op.scope', 'op.project_id', 'op.actor_kind', 'op.user_key'):
+        assert f"set_config('{setting}'," in bind
+    assert bind.count(', true)') == 4, 'every setting is transaction-local'
+    assert 'REVOKE EXECUTE ON FUNCTION op_bind_scope(text, uuid, text, bigint) FROM PUBLIC;' in up
+    assert 'p.reserved' in bind, 'the built-in library belongs to the install owner'
+    assert 'project_members' in bind
+    # one revoke per definer function
+    assert up.count('REVOKE EXECUTE ON FUNCTION') == up.count('SECURITY DEFINER')
+
+
+def test_every_planned_index_is_built_once(up: str) -> None:
+    built = re.findall(r'CREATE (?:UNIQUE )?INDEX (\w+) ON', up)
+    assert sorted(built) == sorted(INDEXES)
+    assert 'CONCURRENTLY' not in up, 'the tables are new: the revision stays one transaction'
+    assert (
+        'CREATE UNIQUE INDEX uq_users_email ON users (lower(email)) WHERE email IS NOT NULL;' in up
+    )
+    assert 'CREATE UNIQUE INDEX uq_users_owner ON users (is_owner) WHERE is_owner;' in up
+
+
+def test_the_owner_row_and_a_membership_of_every_project(up: str) -> None:
+    assert "INSERT INTO users (role, is_owner, state) VALUES ('admin', true, 'pending')" in up
+    member = _statement(up, 'INSERT INTO project_members')
+    assert (
+        "SELECT p.id, u.user_key, 'owner' FROM projects p CROSS JOIN users u WHERE u.is_owner"
+        in member
+    )
+    assert 'status' not in member, 'any status, the built-in library included'
+    assert 'password' not in up.split('INSERT INTO users', 1)[1], 'no default credential'
+
+
+def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
+    down = _render('downgrade')
+    assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
+    assert re.findall(r'DROP FUNCTION ([\w()]+(?:, \w+)*)', down)[0].startswith('op_bind_scope')
+    assert 'DROP FUNCTION op_actor_is_system();' in down
+    assert 'DROP FUNCTION op_scope_user();' in down
+
+
+@pytest.mark.parametrize('table', TABLES)
+def test_the_model_carries_the_same_columns_constraints_and_indexes(up: str, table: str) -> None:
+    model = Base.metadata.tables[table]
+    assert tuple(c.name for c in model.columns) == COLUMNS[table]
+    checks = {c.name for c in model.constraints if c.__class__.__name__ == 'CheckConstraint'}
+    assert checks == {f'ck_{table}_{name}' for name in CHECKS[table]}
+    assert {i.name for i in model.indexes} == {
+        name for name in INDEXES if re.search(rf'INDEX {name} ON {table} ', up)
+    }
+    names = set(re.findall(r'CONSTRAINT (\w+) ', _statement(up, f'CREATE TABLE {table} (')))
+    assert {c.name for c in model.constraints if c.name} <= names
+
+
+def test_the_closed_lists_the_models_share_are_the_domain_catalogue() -> None:
+    assert models.MEMBER_ROLES == ('owner',)
+    assert models.FLOW_KINDS == (
+        'setup', 'passkey_register', 'passkey_sign_in', 'passkey_reauth', 'oidc_sign_in',
+        'oidc_reauth',
+    )  # fmt: skip
+    assert models.API_KEY_KINDS == ('person', 'job', 'service')
+
+
+def test_every_new_table_states_its_writer_and_reader() -> None:
+    assert set(TABLES) <= set(TABLE_USE)
+    assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in TABLES)

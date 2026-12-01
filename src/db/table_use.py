@@ -505,4 +505,44 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the calendar album list statement (lane L-K1)',
         'chapter 8',
     ),
+    'users': (
+        'the setup, sign-in and admin routes (lanes L-AU, L-ADM); the upgrade makes the owner row',
+        'every sign-in, the admin list and the binding of a transaction (lanes L-AU, L-ADM, B13)',
+        'chapter 13',
+    ),
+    'user_sessions': (
+        'sign-in, setup and step-up (lane L-AU)',
+        'the authentication dependency and the account sessions list (lanes L-AU, L-ADM)',
+        'chapter 13',
+    ),
+    'api_keys': (
+        'the key routes, the job runtime and the service-key script (lane L-KEY)',
+        'the authentication dependency and the key list (lanes L-AU, L-KEY)',
+        'chapter 13',
+    ),
+    'passkeys': (
+        'passkey registration and sign-in (lane L-PK)',
+        'passkey sign-in and the account passkey list (lane L-PK)',
+        'chapter 13',
+    ),
+    'auth_flows': (
+        'setup links, passkey ceremonies and provider round trips (lanes L-AU, L-PK, L-OIDC)',
+        'the same routes, then the periodic prune (lanes L-AU, L-PK, L-OIDC)',
+        'chapter 13',
+    ),
+    'project_members': (
+        'project create and the upgrade (lane L-MEM, B13)',
+        'the binding of a transaction and the project list (lanes B13, L-MEM)',
+        'chapter 13',
+    ),
+    'user_source_roots': (
+        'the admin source-root routes (lane L-MEM)',
+        'the source-folder checks of an import (lane L-MEM)',
+        'chapter 13',
+    ),
+    'audit_events': (
+        'every sign-in, credential, lock and admin act (lane L-AU and the lane of each act)',
+        "the admin audit log and a person's own activity list (lane L-ADM)",
+        'chapter 13',
+    ),
 }

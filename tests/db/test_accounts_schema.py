@@ -1,0 +1,496 @@
+"""Revision 0036_accounts on a real PostgreSQL (pending the wave run): checks, keys, row security, the upgrade.
+
+The checks and policies are those of chapter 13 INTERFACE section 4. Row security is proved as the application
+role (``op_bind_scope`` binds the actor), because the owner and the superuser bypass it. PostgreSQL 18:
+https://www.postgresql.org/docs/18/ddl-rowsecurity.html, https://www.postgresql.org/docs/18/sql-createpolicy.html.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+from _accounts_rows import api_key, member, owner_key, passkey, person, session
+from _research_seed import make_project
+from alembic import command
+from psycopg import errors
+
+from scripts.db import migrate
+
+
+if TYPE_CHECKING:
+    from fixtures.postgres import PgDatabase
+
+pytestmark = pytest.mark.db
+
+TABLES = (
+    'users', 'user_sessions', 'api_keys', 'passkeys', 'auth_flows', 'project_members',
+    'user_source_roots', 'audit_events',
+)  # fmt: skip
+PREVIOUS_HEAD = '0032_understanding_indexes'
+_FLOW = (
+    "INSERT INTO auth_flows (kind, expires_at, return_to) VALUES ('passkey_sign_in', "
+    "now() + interval '5 minutes', %s)"
+)
+_BIND = 'SELECT op_bind_scope(%s, %s, %s, %s)'
+
+
+@pytest.fixture(scope='module')
+def super_conn(pg: PgDatabase):
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        yield conn
+
+
+@pytest.fixture(scope='module')
+def world(pg: PgDatabase, super_conn) -> dict[str, Any]:
+    project = make_project(super_conn, f'acct-{uuid.uuid4().hex[:8]}')
+    alice, bob = person(super_conn), person(super_conn)
+    member(super_conn, project, alice)
+    rows = {
+        who: {'session': session(super_conn, key), 'passkey': passkey(super_conn, key),
+              'key': api_key(super_conn, key)}
+        for who, key in (('alice', alice), ('bob', bob))
+    }  # fmt: skip
+    return {'project': project, 'alice': alice, 'bob': bob, 'rows': rows}
+
+
+def _bound(pg: PgDatabase, scope: str, pid, kind: str, user):
+    conn = psycopg.connect(pg.conninfo('app'))
+    conn.execute(_BIND, (scope, pid, kind, user))
+    return conn
+
+
+def test_every_table_forces_row_level_security(super_conn) -> None:
+    rows = super_conn.execute(
+        'SELECT relname FROM pg_class WHERE relname = ANY(%s) AND relkind = %s '
+        'AND relrowsecurity AND relforcerowsecurity',
+        (list(TABLES), 'r'),
+    ).fetchall()
+    assert sorted(r[0] for r in rows) == sorted(TABLES)
+
+
+def test_the_application_role_has_data_rights_on_every_table_and_no_ddl(pg, super_conn) -> None:
+    app = pg.settings.app_user
+    for table in TABLES:
+        for right in ('SELECT', 'INSERT', 'UPDATE', 'DELETE'):
+            assert super_conn.execute(
+                'SELECT has_table_privilege(%s, %s, %s)', (app, table, right)
+            ).fetchone() == (True,), (table, right)
+        assert super_conn.execute(
+            'SELECT has_table_privilege(%s, %s, %s)', (app, table, 'TRUNCATE')
+        ).fetchone() == (False,)
+
+
+# --- the rules of the users table --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('statement', 'name'),
+    [
+        ("INSERT INTO users (role, state) VALUES ('root', 'active')", 'ck_users_role'),
+        ("INSERT INTO users (role, state) VALUES ('user', 'gone')", 'ck_users_state'),
+        (
+            "INSERT INTO users (role, state, quota_bytes) VALUES ('user', 'active', -1)",
+            'ck_users_quota',
+        ),
+        (
+            "INSERT INTO users (role, state, is_owner) VALUES ('user', 'active', true)",
+            'ck_users_owner_admin',
+        ),
+        (
+            "INSERT INTO users (role, state, is_owner) VALUES ('admin', 'disabled', true)",
+            'ck_users_owner_admin',
+        ),
+        (
+            "INSERT INTO users (role, state, oidc_issuer) VALUES ('user', 'active', 'https://idp.test')",
+            'ck_users_oidc_pair',
+        ),
+        (
+            "INSERT INTO users (role, state, email) VALUES ('user', 'deleted', 'x@example.test')",
+            'ck_users_deleted_clean',
+        ),
+        (
+            "INSERT INTO users (role, state, password_hash) VALUES ('user', 'deleted', 'h')",
+            'ck_users_deleted_clean',
+        ),
+    ],
+)
+def test_a_users_row_that_breaks_a_rule_is_refused(super_conn, statement: str, name: str) -> None:
+    with pytest.raises(errors.CheckViolation, match=name):
+        super_conn.execute(statement)
+
+
+def test_a_deleted_person_is_a_tombstone_that_one_update_makes(super_conn) -> None:
+    key = person(super_conn, email=f'{uuid.uuid4().hex}@example.test')
+    super_conn.execute(
+        "UPDATE users SET password_hash = 'h', pin_hash = 'p' WHERE user_key = %s", (key,)
+    )
+    with pytest.raises(errors.CheckViolation, match='ck_users_deleted_clean'):
+        super_conn.execute("UPDATE users SET state = 'deleted' WHERE user_key = %s", (key,))
+    super_conn.execute(
+        "UPDATE users SET state = 'deleted', deleted_at = now(), email = NULL, password_hash = NULL, "
+        'pin_hash = NULL WHERE user_key = %s',
+        (key,),
+    )
+    assert super_conn.execute('SELECT state FROM users WHERE user_key = %s', (key,)).fetchone() == (
+        'deleted',
+    )
+
+
+def test_an_email_is_unique_whatever_its_case(super_conn) -> None:
+    person(super_conn, email='Case.Test@Example.test')
+    with pytest.raises(errors.UniqueViolation, match='uq_users_email'):
+        person(super_conn, email='case.test@example.TEST')
+
+
+def test_two_people_may_have_no_email_but_the_provider_identity_is_the_pair(super_conn) -> None:
+    for _ in range(2):
+        super_conn.execute("INSERT INTO users (role, state) VALUES ('user', 'pending')")
+    statement = "INSERT INTO users (role, state, oidc_issuer, oidc_subject) VALUES ('user', 'active', %s, %s)"
+    super_conn.execute(statement, ('https://idp-a.test', 'sub-1'))
+    super_conn.execute(statement, ('https://idp-b.test', 'sub-1'))
+    with pytest.raises(errors.UniqueViolation, match='uq_users_oidc'):
+        super_conn.execute(statement, ('https://idp-a.test', 'sub-1'))
+
+
+def test_there_is_exactly_one_install_owner(super_conn) -> None:
+    with pytest.raises(errors.UniqueViolation, match='uq_users_owner'):
+        super_conn.execute(
+            "INSERT INTO users (role, state, is_owner) VALUES ('admin', 'active', true)"
+        )
+
+
+def test_a_project_has_one_owner_member(super_conn, world) -> None:
+    with pytest.raises(errors.UniqueViolation, match='uq_project_members_owner'):
+        member(super_conn, world['project'], person(super_conn))
+    with pytest.raises(errors.CheckViolation, match='ck_project_members_role'):
+        super_conn.execute(
+            "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'editor')",
+            (world['project'], person(super_conn)),
+        )
+
+
+# --- sessions, keys, passkeys, flows, audit -----------------------------------------------------
+
+
+def test_a_session_hash_is_32_bytes_and_unique(super_conn, world) -> None:
+    statement = (
+        'INSERT INTO user_sessions (user_key, token_sha256, auth_method, idle_expires_at, expires_at) '
+        'VALUES (%s, %s, %s, now(), now())'
+    )
+    with pytest.raises(errors.CheckViolation, match='ck_user_sessions_token_len'):
+        super_conn.execute(statement, (world['alice'], b'short', 'password'))
+    with pytest.raises(errors.CheckViolation, match='ck_user_sessions_auth_method'):
+        super_conn.execute(statement, (world['alice'], b'x' * 32, 'magic'))
+    super_conn.execute(statement, (world['alice'], b'u' * 32, 'setup'))
+    with pytest.raises(errors.UniqueViolation, match='uq_user_sessions_token_sha256'):
+        super_conn.execute(statement, (world['alice'], b'u' * 32, 'setup'))
+
+
+@pytest.mark.parametrize(
+    ('kind', 'user', 'service', 'job', 'expires', 'prefix', 'scopes', 'name'),
+    [
+        (
+            'person',
+            None,
+            None,
+            None,
+            False,
+            'abcd1234',
+            ['library.read'],
+            'ck_api_keys_service_no_user',
+        ),
+        (
+            'service',
+            1,
+            'jobs-worker',
+            None,
+            False,
+            'abcd1234',
+            ['events.publish'],
+            'ck_api_keys_service_no_user',
+        ),
+        (
+            'service',
+            None,
+            None,
+            None,
+            False,
+            'abcd1234',
+            ['events.publish'],
+            'ck_api_keys_service_name',
+        ),
+        (
+            'person',
+            1,
+            None,
+            uuid.uuid4(),
+            False,
+            'abcd1234',
+            ['library.read'],
+            'ck_api_keys_job_id',
+        ),
+        (
+            'job',
+            1,
+            None,
+            uuid.uuid4(),
+            False,
+            'abcd1234',
+            ['library.read'],
+            'ck_api_keys_job_expires',
+        ),
+        ('person', 1, None, None, False, 'short', ['library.read'], 'ck_api_keys_prefix_len'),
+        ('person', 1, None, None, False, 'abcd1234', [], 'ck_api_keys_scopes'),
+        ('person', 1, None, None, False, 'abcd1234', ['root'], 'ck_api_keys_scopes'),
+        ('robot', 1, None, None, False, 'abcd1234', ['library.read'], 'ck_api_keys_kind'),
+    ],
+)
+def test_an_api_key_that_breaks_a_rule_is_refused(
+    super_conn, world, kind, user, service, job, expires, prefix, scopes, name
+) -> None:
+    user_key = world['alice'] if user else None
+    with pytest.raises(errors.CheckViolation, match=name):
+        super_conn.execute(
+            'INSERT INTO api_keys (kind, user_key, service_name, job_id, name, prefix, secret_sha256, '
+            'scopes, expires_at) '
+            "VALUES (%s, %s, %s, %s, 'k', %s, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), "
+            '%s, CASE WHEN %s THEN now() END)',
+            (kind, user_key, service, job, prefix, scopes, expires),
+        )
+
+
+def test_a_service_key_and_a_job_key_are_valid_shapes(super_conn) -> None:
+    secret = "sha256(convert_to(gen_random_uuid()::text, 'UTF8'))"
+    super_conn.execute(
+        'INSERT INTO api_keys (kind, service_name, name, prefix, secret_sha256, scopes) '
+        f"VALUES ('service', 'jobs-worker', 'svc', 'svc12345', {secret}, ARRAY['events.publish'])"
+    )
+    super_conn.execute(
+        'INSERT INTO api_keys (kind, job_id, name, prefix, secret_sha256, scopes, expires_at) '
+        f"VALUES ('job', gen_random_uuid(), 'job', 'job12345', {secret}, ARRAY['library.write'], "
+        "now() + interval '1 hour')"
+    )
+
+
+@pytest.mark.parametrize(
+    'value', ['/\\evil.test', '//evil.test', 'https://evil.test', '/a\\b', 'evil.test', '/a b']
+)
+def test_a_return_to_that_leaves_the_site_is_refused(super_conn, value: str) -> None:
+    with pytest.raises(errors.CheckViolation, match='ck_auth_flows_return_to'):
+        super_conn.execute(_FLOW, (value,))
+
+
+@pytest.mark.parametrize('value', [None, '/', '/library?x=1', '/p/trip/library'])
+def test_a_relative_return_to_is_accepted(super_conn, value) -> None:
+    super_conn.execute(_FLOW, (value,))
+
+
+def test_a_setup_flow_names_a_person_and_a_provider_flow_is_bound_to_a_browser(
+    super_conn, world
+) -> None:
+    hashed = "sha256(convert_to(gen_random_uuid()::text, 'UTF8'))"
+    soon = "now() + interval '5 minutes'"
+    with pytest.raises(errors.CheckViolation, match='ck_auth_flows_setup_link'):
+        super_conn.execute(
+            f"INSERT INTO auth_flows (kind, token_sha256, expires_at) VALUES ('setup', {hashed}, {soon})"
+        )
+    with pytest.raises(errors.CheckViolation, match='ck_auth_flows_oidc_bound'):
+        super_conn.execute(
+            f"INSERT INTO auth_flows (kind, token_sha256, expires_at) VALUES ('oidc_sign_in', {hashed}, {soon})"
+        )
+    with pytest.raises(errors.CheckViolation, match='ck_auth_flows_oidc_bound'):
+        super_conn.execute(
+            f"INSERT INTO auth_flows (kind, browser_sha256, expires_at) VALUES ('oidc_reauth', {hashed}, {soon})"
+        )
+    super_conn.execute(
+        'INSERT INTO auth_flows (kind, token_sha256, browser_sha256, expires_at) '
+        f"VALUES ('oidc_sign_in', {hashed}, {hashed}, {soon})"
+    )
+    super_conn.execute(
+        'INSERT INTO auth_flows (kind, token_sha256, user_key, expires_at) '
+        f"VALUES ('setup', {hashed}, %s, {soon})",
+        (world['alice'],),
+    )
+
+
+def test_a_passkey_credential_is_unique_and_its_name_is_bounded(super_conn, world) -> None:
+    statement = (
+        'INSERT INTO passkeys (user_key, credential_id, public_key, sign_count, backup_eligible, '
+        'backed_up, name) VALUES (%s, %s, %s, %s, false, false, %s)'
+    )
+    with pytest.raises(errors.CheckViolation, match='ck_passkeys_sign_count'):
+        super_conn.execute(statement, (world['alice'], b'c1', b'k', -1, 'a'))
+    with pytest.raises(errors.CheckViolation, match='ck_passkeys_name_len'):
+        super_conn.execute(statement, (world['alice'], b'c2', b'k', 0, ''))
+    with pytest.raises(errors.CheckViolation, match='ck_passkeys_name_len'):
+        super_conn.execute(statement, (world['alice'], b'c3', b'k', 0, 'x' * 101))
+    super_conn.execute(statement, (world['alice'], b'c4', b'k', 0, 'phone'))
+    with pytest.raises(errors.UniqueViolation, match='uq_passkeys_credential_id'):
+        super_conn.execute(statement, (world['bob'], b'c4', b'k', 0, 'phone'))
+
+
+def test_a_source_root_name_is_a_short_slug(super_conn, world) -> None:
+    statement = 'INSERT INTO user_source_roots (user_key, root_name) VALUES (%s, %s)'
+    for bad in ('', 'Upper', 'a/b', 'x' * 65):
+        with pytest.raises(errors.CheckViolation, match='ck_user_source_roots_root_name'):
+            super_conn.execute(statement, (world['alice'], bad))
+    super_conn.execute(statement, (world['alice'], 'family-photos_1'))
+
+
+def test_an_audit_event_has_a_closed_kind_and_outcome_and_a_bounded_detail(super_conn) -> None:
+    statement = 'INSERT INTO audit_events (kind, outcome, detail) VALUES (%s, %s, %s::jsonb)'
+    with pytest.raises(errors.CheckViolation, match='ck_audit_events_kind'):
+        super_conn.execute(statement, ('coffee', 'ok', '{}'))
+    with pytest.raises(errors.CheckViolation, match='ck_audit_events_outcome'):
+        super_conn.execute(statement, ('sign_in', 'maybe', '{}'))
+    with pytest.raises(errors.CheckViolation, match='ck_audit_events_detail_len'):
+        super_conn.execute(statement, ('sign_in', 'ok', '{"x": "' + 'y' * 2100 + '"}'))
+    super_conn.execute(statement, ('sign_in', 'ok', '{"method": "password"}'))
+
+
+def test_an_audit_event_names_a_project_with_no_foreign_key(super_conn) -> None:
+    """A deleted project's events stay, so ``project_id`` references nothing."""
+    assert super_conn.execute(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'audit_events'::regclass "
+        "AND contype = 'f' AND confrelid = 'projects'::regclass"
+    ).fetchone() == (0,)
+
+
+# --- row security as the application role -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('table', 'key'),
+    [('user_sessions', 'session'), ('passkeys', 'passkey'), ('api_keys', 'key')],
+)
+def test_a_person_sees_only_their_own_credential_rows(pg, world, table: str, key: str) -> None:
+    own = {'user_sessions': 'session_key', 'passkeys': 'passkey_key', 'api_keys': 'key_key'}[table]
+    for scope, pid in (('deployment', None), ('project', world['project'])):
+        with _bound(pg, scope, pid, 'user', world['alice']) as conn:
+            found = {r[0] for r in conn.execute(f'SELECT {own} FROM {table}').fetchall()}
+        assert world['rows']['alice'][key] in found
+        assert world['rows']['bob'][key] not in found
+
+
+def test_a_person_sees_their_own_users_row_and_no_other_in_a_deployment_transaction(
+    pg, world
+) -> None:
+    with _bound(pg, 'deployment', None, 'user', world['alice']) as conn:
+        keys = {r[0] for r in conn.execute('SELECT user_key FROM users').fetchall()}
+    assert keys == {world['alice']}
+
+
+def test_the_system_actor_reads_every_persons_rows_in_a_deployment_transaction(pg, world) -> None:
+    with _bound(pg, 'deployment', None, 'system', None) as conn:
+        keys = {r[0] for r in conn.execute('SELECT user_key FROM users').fetchall()}
+        sessions = {r[0] for r in conn.execute('SELECT session_key FROM user_sessions').fetchall()}
+    assert {world['alice'], world['bob']} <= keys
+    assert {world['rows']['alice']['session'], world['rows']['bob']['session']} <= sessions
+
+
+def test_a_system_actor_inside_one_project_does_not_see_other_peoples_credentials(
+    pg, world
+) -> None:
+    with _bound(pg, 'project', world['project'], 'system', None) as conn:
+        assert conn.execute('SELECT count(*) FROM user_sessions').fetchone() == (0,)
+
+
+def test_a_person_cannot_write_another_persons_row(pg, world) -> None:
+    with _bound(pg, 'deployment', None, 'user', world['alice']) as conn:
+        done = conn.execute(
+            "UPDATE users SET display_name = 'taken' WHERE user_key = %s", (world['bob'],)
+        ).rowcount
+        assert done == 0
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute(
+                'INSERT INTO passkeys (user_key, credential_id, public_key, sign_count, '
+                "backup_eligible, backed_up, name) VALUES (%s, 'cx', 'k', 0, false, false, 'n')",
+                (world['bob'],),
+            )
+
+
+def test_membership_rows_are_visible_to_their_person_and_to_their_project(pg, world) -> None:
+    with _bound(pg, 'project', world['project'], 'user', world['alice']) as conn:
+        assert conn.execute('SELECT user_key FROM project_members').fetchall() == [
+            (world['alice'],)
+        ]
+    with _bound(pg, 'deployment', None, 'user', world['bob']) as conn:
+        assert world['alice'] in {
+            r[0] for r in conn.execute('SELECT user_key FROM project_members')
+        }
+
+
+def test_an_audit_row_is_written_in_any_bound_scope_and_read_by_its_subject_only(pg, world) -> None:
+    insert = (
+        "INSERT INTO audit_events (kind, outcome, subject_user_key) VALUES ('sign_in', 'ok', %s)"
+    )
+    with _bound(pg, 'project', world['project'], 'user', world['alice']) as conn:
+        conn.execute(insert, (world['alice'],))
+        conn.execute(insert, (world['bob'],))
+        seen = {r[0] for r in conn.execute('SELECT subject_user_key FROM audit_events').fetchall()}
+        conn.commit()
+    assert seen == {world['alice']}
+    with _bound(pg, 'deployment', None, 'system', None) as conn:
+        everyone = {r[0] for r in conn.execute('SELECT subject_user_key FROM audit_events')}
+    assert {world['alice'], world['bob']} <= everyone
+
+
+def test_an_audit_row_cannot_be_written_with_no_scope_bound(pg) -> None:
+    with psycopg.connect(pg.conninfo('app')) as conn, pytest.raises(errors.InsufficientPrivilege):
+        conn.execute("INSERT INTO audit_events (kind, outcome) VALUES ('sign_in', 'ok')")
+
+
+# --- the upgrade of an install -------------------------------------------------------------------
+
+
+def _downgrade(pg: PgDatabase, revision: str) -> None:
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, revision)
+        conn.commit()
+    engine.dispose()
+
+
+def _upgrade(pg: PgDatabase) -> None:
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+
+
+def test_the_upgrade_makes_the_owner_and_a_membership_of_every_project_and_the_downgrade_removes_them(
+    pg, super_conn
+) -> None:
+    probe = "SELECT to_regclass('users') IS NULL, to_regproc('op_bind_scope') IS NULL"
+    _downgrade(pg, PREVIOUS_HEAD)
+    assert super_conn.execute(probe).fetchone() == (True, True)
+    assert migrate.current(pg.settings) == PREVIOUS_HEAD
+    _upgrade(pg)
+    assert migrate.current(pg.settings) == '0036_accounts'
+    assert super_conn.execute(
+        'SELECT role, is_owner, state, email, password_hash, pin_hash, oidc_subject FROM users '
+        'WHERE is_owner'
+    ).fetchall() == [('admin', True, 'pending', None, None, None, None)]
+    assert super_conn.execute('SELECT count(*) FROM users').fetchone() == (1,)
+    _downgrade(pg, PREVIOUS_HEAD)
+    first, second = (make_project(super_conn, f'up-{uuid.uuid4().hex[:8]}') for _ in range(2))
+    super_conn.execute("UPDATE projects SET status = 'archived' WHERE id = %s", (second,))
+    everything = {r[0] for r in super_conn.execute('SELECT id FROM projects').fetchall()}
+    assert {first, second} <= everything
+    _upgrade(pg)
+    owner = owner_key(super_conn)
+    members = super_conn.execute(
+        'SELECT project_id, user_key, role FROM project_members'
+    ).fetchall()
+    assert {(p, u, r) for p, u, r in members} == {(p, owner, 'owner') for p in everything}
+    assert len(members) == len(everything)
+    assert super_conn.execute('SELECT count(*) FROM users').fetchone() == (1,)
+
+
+def test_a_second_upgrade_changes_nothing(pg, super_conn) -> None:
+    before = super_conn.execute('SELECT count(*) FROM project_members').fetchone()
+    _upgrade(pg)
+    assert super_conn.execute('SELECT count(*) FROM project_members').fetchone() == before
+    assert super_conn.execute('SELECT count(*) FROM users WHERE is_owner').fetchone() == (1,)
