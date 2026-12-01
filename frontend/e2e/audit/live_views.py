@@ -101,6 +101,20 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     patterns = guard_patterns()
     app_origin = _origin(app_url)
     login = credentials()
+    token = live_auth.session_cookie(app_url)
+    if token is not None:
+        page.context.add_cookies(
+            [
+                {
+                    'name': live_auth.SESSION_COOKIE,
+                    'value': token,
+                    'url': app_url,
+                    'secure': True,
+                    'httpOnly': True,
+                    'sameSite': 'Lax',
+                }
+            ]
+        )
     cdp = page.context.new_cdp_session(page)
     answered: set[str] = set()
 

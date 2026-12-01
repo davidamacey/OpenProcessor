@@ -278,6 +278,7 @@ ErrorCode = Literal[
     'password_too_short',
     'password_too_long',
     'password_common',
+    'password_list_unavailable',
     'setup_link_invalid',
     'email_taken',
     'owner_protected',

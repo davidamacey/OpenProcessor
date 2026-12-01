@@ -270,6 +270,12 @@ class AuthFlow(Base):
         ),
         # A14: expired flows to prune
         Index('ix_auth_flows_expires', 'expires_at'),
+        # A9: a new setup link supersedes the person's earlier unused ones (chapter 13 finding F6)
+        Index(
+            'ix_auth_flows_setup_user',
+            'user_key',
+            postgresql_where=text("kind = 'setup' AND used_at IS NULL"),
+        ),
     )
 
     flow_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

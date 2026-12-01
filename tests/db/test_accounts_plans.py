@@ -7,6 +7,10 @@ statement. A lane that writes a statement of INTERFACE section 4 appends one fun
 
 A3 (lane B13): the membership of a (project, person) pair, read by ``op_bind_scope`` and by ``bind_path_project``,
 on the primary key of ``project_members``.
+
+A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accounts.py``, planned as the
+application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
+through ``op_bind_scope`` by default.
 """
 
 from __future__ import annotations
@@ -87,3 +91,144 @@ def test_a3_the_membership_of_a_project_and_a_person_reads_the_primary_key(plann
     )
     assert 'pk_project_members' in found, found
     assert 'Seq Scan' not in found, found
+
+
+USERS = 100_000
+SESSIONS = 200_000
+KEYS = 100_000
+FLOWS = 200_000
+_HASH = "sha256(convert_to(n::text || '-%s', 'UTF8'))"
+
+
+@seeded('users')
+def _users(conn: Any, _project: uuid.UUID, base: int) -> None:
+    if base:
+        return
+    conn.execute(
+        "INSERT INTO users (email, role, state) SELECT 'seed' || n || '@example.test', 'user', 'active' "
+        'FROM generate_series(1, %s) AS n',
+        (USERS,),
+    )
+
+
+@seeded('user_sessions')
+def _sessions(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Most sessions live a long time; about one in a hundred has expired (the prune's target)."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO user_sessions (user_key, token_sha256, auth_method, idle_expires_at, expires_at) '
+        f"SELECT 1000000 + (n %% {USERS}), {_HASH % 's'}, 'password', now() + interval '1 day', "
+        "now() + (CASE WHEN n %% 100 = 0 THEN interval '-2 days' ELSE interval '60 days' END) "
+        'FROM generate_series(1, %s) AS n',
+        (SESSIONS,),
+    )
+
+
+@seeded('api_keys')
+def _keys(conn: Any, _project: uuid.UUID, base: int) -> None:
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes) '
+        f"SELECT 'person', 1000000 + (n %% {USERS}), 'k', 'abcd1234', {_HASH % 'k'}, "
+        "ARRAY['library.read'] FROM generate_series(1, %s) AS n",
+        (KEYS,),
+    )
+
+
+@seeded('auth_flows')
+def _flows(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """Setup links: most used or past, a few thousand open (``ix_auth_flows_setup_user`` is partial)."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO auth_flows (kind, token_sha256, user_key, expires_at, used_at) '
+        f"SELECT 'setup', {_HASH % 'f'}, 1000000 + (n %% {USERS}), "
+        "now() + (CASE WHEN n %% 100 = 0 THEN interval '-2 days' ELSE interval '2 days' END), "
+        'CASE WHEN n %% 20 = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
+        (FLOWS,),
+    )
+
+
+def _digest(conn: Any, text: str) -> bytes:
+    return conn.execute("SELECT sha256(convert_to(%s, 'UTF8'))", (text,)).fetchone()[0]
+
+
+def test_a1_a_session_by_the_hash_of_its_token_reads_the_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT s.session_key, u.role, u.state FROM user_sessions s '
+        'JOIN users u ON u.user_key = s.user_key WHERE s.token_sha256 = %(h)s',
+        {'h': _digest(conn, '1-s')},
+    )
+    assert 'uq_user_sessions_token_sha256' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a2_a_key_by_the_hash_of_its_secret_reads_the_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT k.key_key, u.state FROM api_keys k LEFT JOIN users u ON u.user_key = k.user_key '
+        'WHERE k.secret_sha256 = %(h)s',
+        {'h': _digest(conn, '1-k')},
+    )
+    assert 'uq_api_keys_secret_sha256' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a9_a_setup_link_by_the_hash_of_its_token_reads_the_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        "SELECT id, expires_at, user_key FROM auth_flows WHERE token_sha256 = %(h)s AND kind = 'setup' "
+        'AND used_at IS NULL AND expires_at > now()',
+        {'h': _digest(conn, '1-f')},
+    )
+    assert 'uq_auth_flows_token_sha256' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a9_a_new_setup_link_finds_the_persons_earlier_unused_ones_by_the_partial_index(
+    planner,
+) -> None:
+    conn, params = planner
+    found = _plan(
+        conn,
+        "UPDATE auth_flows SET used_at = now() WHERE kind = 'setup' AND user_key = %(u)s "
+        'AND used_at IS NULL',
+        params,
+    )
+    assert 'ix_auth_flows_setup_user' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) -> None:
+    conn, _ = planner
+    found = _plan(
+        conn,
+        'SELECT user_key, state, password_hash FROM users WHERE lower(email) = %(e)s',
+        {'e': 'seed77@example.test'},
+    )
+    assert 'uq_users_email' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner) -> None:
+    conn, _ = planner
+    sessions = _plan(
+        conn,
+        'DELETE FROM user_sessions WHERE session_key IN '
+        '(SELECT session_key FROM user_sessions WHERE expires_at < now() LIMIT 5000)',
+        {},
+    )
+    assert 'ix_user_sessions_expires' in sessions, sessions
+    flows = _plan(
+        conn,
+        'DELETE FROM auth_flows WHERE flow_key IN '
+        '(SELECT flow_key FROM auth_flows WHERE expires_at < now() LIMIT 5000)',
+        {},
+    )
+    assert 'ix_auth_flows_expires' in flows, flows

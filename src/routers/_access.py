@@ -1,0 +1,203 @@
+"""Who may call each route: every route of the app is in exactly one class (chapter 13, INTERFACE section 6).
+
+``ROUTE_ACCESS`` names routes one by one (method and path template); ``PREFIX_ACCESS`` names the
+families that are one decision (every route under ``/curation/projects/{project}/`` is ``member``).
+An exact entry beats a prefix, the longest prefix beats a shorter one. A route in neither is
+unclassified: ``tests/auth/test_route_access.py`` walks ``app.routes`` (``Route`` and ``Mount``
+entries too) and fails on it, and ``authenticate`` treats it as ``admin`` so a route nobody decided
+on is closed, never open. A later lane adds its routes' lines here (append only) next to the route.
+
+The classes and the scopes a key needs come from ``src.domain.access`` (``CLASS_SCOPES``,
+``PUBLIC_ROUTES``): one copy of the words.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from src.domain.access import ADMIN_CHECK_ROUTE, PUBLIC_ROUTES, RouteClass
+
+
+SAFE_METHODS: Final = frozenset({'GET', 'HEAD', 'OPTIONS'})
+PROJECT_PREFIX: Final = '/curation/projects/{project}'
+LIBRARY_SEGMENT: Final = f'{PROJECT_PREFIX}/library'
+EVENT_PUBLISH_ROUTE: Final = ('POST', f'{PROJECT_PREFIX}/events/publish')
+"""The one member route a service key with ``events.publish`` (and no ``curation.write``) may call:
+the detection worker's event publish."""
+
+
+def _v1(*paths: str) -> tuple[str, ...]:
+    """Each path and its ``/v1`` twin (the inference API is served under both)."""
+    return tuple(p for path in paths for p in (path, f'/v1{path}'))
+
+
+def _routes(klass: RouteClass, method: str, *paths: str) -> dict[tuple[str, str], RouteClass]:
+    return {(method, path): klass for path in paths}
+
+
+_PUBLIC_MOUNTS: Final[tuple[str, ...]] = ('/docs-assets',)
+"""Static files of the API docs: the vendored swagger and redoc bundles, no data."""
+
+_USER = {
+    **_routes(
+        'user',
+        'GET',
+        '/curation/auth/session',
+        '/curation/embedding/models',
+        '/curation/events',
+        '/curation/health',
+        '/curation/jobs/{job_id}',
+        '/curation/projects',
+        '/curation/projects/combine/{job_id}',
+        '/curation/serving_profiles',
+        '/curation/serving_profiles/active',
+        '/curation/serving_profiles/schema',
+        '/curation/serving_profiles/{name}',
+        '/curation/system/status',
+        '/curation/vlm/catalog',
+        '/curation/vlm/endpoints',
+        '/curation/vlm/endpoints/schema',
+        '/curation/vlm/endpoints/{name}',
+        '/curation/vlm/endpoints/{name}/revisions',
+        '/curation/vlm/endpoints/{name}/revisions/{revision}',
+        '/curation/vlm/local',
+        f'{PROJECT_PREFIX}',
+        f'{PROJECT_PREFIX}/stats',
+        '/docs',
+        '/docs/oauth2-redirect',
+        '/openapi.json',
+        '/redoc',
+        *_v1('/models/', '/models/{model_name}/status'),
+    ),
+    **_routes(
+        'user',
+        'POST',
+        '/curation/projects',
+        '/curation/projects/combine',
+        '/curation/projects/combine/preview',
+        '/curation/projects/combine/{job_id}/cancel',
+        '/curation/projects/combine/{job_id}/resume',
+        '/curation/vlm/endpoints/validate',
+        f'{PROJECT_PREFIX}/archive',
+        f'{PROJECT_PREFIX}/unarchive',
+        f'{PROJECT_PREFIX}/clone_settings',
+    ),
+    **_routes('user', 'PATCH', PROJECT_PREFIX),
+    **_routes('user', 'DELETE', PROJECT_PREFIX),
+}
+
+_ADMIN = {
+    **_routes(
+        'admin',
+        'GET',
+        '/jobs',
+        '/health/pe_text',
+        '/connection_pool_info',
+        ADMIN_CHECK_ROUTE,
+        *_v1('/models/exports', '/models/export/{task_id}'),
+    ),
+    **_routes(
+        'admin',
+        'POST',
+        '/curation/serving_profiles/{name}/activate',
+        '/curation/vlm/endpoints',
+        '/curation/vlm/endpoints/{name}/clone',
+        '/curation/vlm/endpoints/{name}/probe',
+        '/curation/vlm/local/select',
+        *_v1(
+            '/models/upload',
+            '/models/{model_name}/export',
+            '/models/{model_name}/load',
+            '/models/{model_name}/unload',
+        ),
+    ),
+    **_routes(
+        'admin',
+        'PUT',
+        '/curation/serving_profiles/{name}',
+        '/curation/vlm/endpoints/{name}',
+    ),
+    **_routes(
+        'admin',
+        'DELETE',
+        '/curation/serving_profiles/{name}',
+        '/curation/vlm/endpoints/{name}',
+        '/curation/vlm/local/select',
+        *_v1('/models/{model_name}'),
+    ),
+}
+
+_SESSION = _routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth')
+
+_INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
+
+ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
+    **dict.fromkeys(PUBLIC_ROUTES, 'public'),
+    **_USER,
+    **_ADMIN,
+    **_SESSION,
+    **_INFERENCE,
+}
+"""(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""
+
+PREFIX_ACCESS: Final[tuple[tuple[str, RouteClass], ...]] = (
+    (f'{PROJECT_PREFIX}/', 'member'),
+    ('/internal', 'internal'),
+    *((p, 'inference') for p in _v1('/detect', '/embed', '/ocr', '/analyze')),
+    *((p, 'inference') for p in _v1('/faces/detect', '/faces/recognize', '/faces/verify')),
+    # Routes that store: they bind the built-in library, so they are member routes of it.
+    *((p, 'member') for p in _v1('/search', '/query', '/persons', '/clusters', '/ingest')),
+    *((p, 'member') for p in _v1('/faces/search', '/faces/identify')),
+)
+"""Families that are one decision, as (path prefix, class): a prefix matches itself and every path
+below it (a slash after it), except the project prefix, which already ends in one."""
+
+
+def _covers(prefix: str, path: str) -> bool:
+    return (
+        path.startswith(prefix)
+        if prefix.endswith('/')
+        else path == prefix or path.startswith(prefix + '/')
+    )
+
+
+def route_class(method: str, path_template: str) -> RouteClass | None:
+    """The class of a route, or ``None`` when nobody classified it."""
+    method = 'GET' if method == 'HEAD' else method
+    exact = ROUTE_ACCESS.get((method, path_template))
+    if exact is not None:
+        return exact
+    if path_template in _PUBLIC_MOUNTS or any(
+        path_template.startswith(m + '/') for m in _PUBLIC_MOUNTS
+    ):
+        return 'public'
+    best: tuple[int, RouteClass] | None = None
+    for prefix, klass in PREFIX_ACCESS:
+        if _covers(prefix, path_template) and (best is None or len(prefix) > best[0]):
+            best = (len(prefix), klass)
+    return None if best is None else best[1]
+
+
+def required_scope(klass: RouteClass, method: str, path_template: str) -> str | None:
+    """The scope a key needs for a route of this class (a cookie session holds every scope its role
+    allows, so it never fails this). ``None`` when the class asks for none.
+
+    Library routes ask ``library.read`` for GET and HEAD and ``library.write`` otherwise;
+    other member and user routes ``curation.read`` and ``curation.write``; the front's upload pair
+    ``upload``; the detection worker's event publish ``events.publish``.
+    """
+    if klass in ('public', 'session'):
+        return None
+    if klass == 'admin':
+        return 'admin'
+    if klass == 'inference':
+        return 'inference'
+    if klass == 'internal':
+        return 'upload'
+    read = method in SAFE_METHODS
+    if klass == 'member':
+        if (method, path_template) == EVENT_PUBLISH_ROUTE:
+            return 'events.publish'
+        if path_template.startswith(LIBRARY_SEGMENT + '/') or path_template == LIBRARY_SEGMENT:
+            return 'library.read' if read else 'library.write'
+    return 'curation.read' if read else 'curation.write'

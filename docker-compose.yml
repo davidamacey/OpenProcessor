@@ -518,9 +518,10 @@ services:
       - src.main:app
       - --host=0.0.0.0
       - --port=4613
-      # Only the front reaches this port (it is not published): trust the client address and scheme
-      # it forwards, so the access log shows the person's address, not the front's.
-      - --forwarded-allow-ips=*
+      # uvicorn would believe the forwarded address of every peer with `*` (any container on the
+      # network could choose its own), and it cannot resolve a service name. src/core/client_ip.py
+      # reads the address and scheme itself, only from the product's own front.
+      - --no-proxy-headers
       # Worker count: WEB_CONCURRENCY above (API_WORKERS), not a flag.
       - --limit-max-requests=10000       # Recycle workers every 10k requests (prevents memory leaks)
       - --limit-max-requests-jitter=1000 # Stagger recycles so the workers do not all restart together

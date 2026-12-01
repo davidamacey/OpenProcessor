@@ -459,10 +459,56 @@ def stack_healthy_around_stack_acting_tests(request: pytest.FixtureRequest) -> I
     require_healthy_stack(where=f'after {request.node.nodeid}')
 
 
+SESSION_COOKIE = '__Host-op_session'
+SIGN_IN_PATH = '/curation/auth/login'
+
+
+def _secret_from_file(name: str) -> str:
+    path = os.environ.get(name)
+    if not path:
+        pytest.exit(
+            f'{name} is not set: the live harness signs in as the owner (OP_API_KEY, or the '
+            'owner login), see docker/test/README.md',
+            returncode=3,
+        )
+    return Path(path).read_text(encoding='utf-8').strip()
+
+
+def live_sign_in_headers() -> dict[str, str]:
+    """The credential every live client sends: the owner's key (``OP_API_KEY``), else the session the
+    gate's bootstrap row made (``OP_LIVE_SESSION_FILE``, a file holding the cookie value), else a sign-in
+    once with ``OP_LIVE_OWNER_EMAIL`` and the password in ``OP_LIVE_OWNER_PASSWORD_FILE``. A cookie
+    travels as a ``Cookie`` header (a ``Secure`` cookie is not re-sent over http by a cookie jar) with an
+    ``Origin`` the server allows (``OP_LIVE_ORIGIN``, else the API's own origin)."""
+    key = os.environ.get('OP_API_KEY')
+    if key:
+        return {'Authorization': f'Bearer {key}'}
+    origin = os.environ.get('OP_LIVE_ORIGIN') or API_URL
+    if os.environ.get('OP_LIVE_SESSION_FILE'):
+        token = _secret_from_file('OP_LIVE_SESSION_FILE')
+    else:
+        reply = httpx.post(
+            f'{API_URL}{SIGN_IN_PATH}',
+            json={
+                'email': os.environ.get('OP_LIVE_OWNER_EMAIL', ''),
+                'password': _secret_from_file('OP_LIVE_OWNER_PASSWORD_FILE'),
+            },
+            headers={'Origin': origin},
+            timeout=60.0,
+        )
+        if reply.status_code != 200:
+            pytest.exit(
+                f'the live harness could not sign in as the owner ({reply.status_code})',
+                returncode=3,
+            )
+        token = reply.headers['set-cookie'].split(';', 1)[0].split('=', 1)[1]
+    return {'Cookie': f'{SESSION_COOKIE}={token}', 'Origin': origin}
+
+
 @pytest.fixture(scope='session')
 def api(harness_safety_guard: None) -> Any:
-    """HTTP client bound to the harness API (synchronous by design)."""
-    with httpx.Client(base_url=API_URL, timeout=180.0) as client:
+    """HTTP client bound to the harness API (synchronous by design), signed in as the owner."""
+    with httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers()) as client:
         try:
             client.get('/live').raise_for_status()
         except Exception as exc:

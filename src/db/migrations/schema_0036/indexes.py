@@ -58,6 +58,11 @@ INDEXES: tuple[str, ...] = (
     # A14: expired sessions and flows to prune
     'CREATE INDEX ix_user_sessions_expires ON user_sessions (expires_at)',
     'CREATE INDEX ix_auth_flows_expires ON auth_flows (expires_at)',
+    # A9: a new setup link supersedes the person's earlier unused ones
+    (
+        'CREATE INDEX ix_auth_flows_setup_user ON auth_flows (user_key) '
+        "WHERE kind = 'setup' AND used_at IS NULL"
+    ),
     # A15: people due for deletion
     "CREATE INDEX ix_users_delete_after ON users (delete_after) WHERE state = 'deleting'",
 )

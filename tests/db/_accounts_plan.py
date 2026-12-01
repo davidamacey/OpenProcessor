@@ -28,6 +28,7 @@ PARTIAL_INDEXES = {
     'uq_users_email', 'uq_users_oidc', 'uq_users_owner', 'uq_project_members_owner',
     'ix_user_sessions_user_seen', 'ix_api_keys_user_created', 'ix_api_keys_job',
     'ix_users_delete_after',
+    'ix_auth_flows_setup_user',  # A9: supersede a person's open setup links
     'ix_photo_state_locked',  # A13: the locked list of a library, on the timeline order
 }  # fmt: skip
 PLAIN_INDEXES = {

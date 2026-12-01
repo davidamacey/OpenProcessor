@@ -273,6 +273,28 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Argon2 password hashing and the rate limiter (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `argon2-cffi` 25.1.0 (https://github.com/hynek/argon2-cffi, with `argon2-cffi-bindings`, the reference Argon2 C code) and `limits` 5.8.0 (https://github.com/alisaifee/limits)
+- **Licenses:** both MIT. The Argon2 reference code is CC0 1.0 or Apache 2.0.
+
+### Usage in This Project
+- `src/services/accounts/passwords.py` hashes and verifies passwords with `argon2.PasswordHasher` (Argon2id, its default RFC 9106 low-memory profile); `src/services/accounts/rate_limits.py` counts sign-in attempts with `limits` on the Valkey server. Neither is vendored or modified.
+
+---
+
+## Common-password list (accounts)
+
+### Repository Information
+- **Data:** the passwords of 15 to 256 characters of the SecLists common-password files, release 2026.2 (https://github.com/danielmiessler/SecLists, `Passwords/Common-Credentials`)
+- **License:** MIT (SecLists)
+
+### Usage in This Project
+- `src/domain/common_passwords.txt` is read by `src/services/accounts/passwords.py`: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
+
+---
+
 ## Calendar files and holidays (Python packages of the photo library)
 
 ### Repository Information

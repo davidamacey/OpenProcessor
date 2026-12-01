@@ -44,6 +44,10 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'password_common': (  # nosec B105
         'That password is on the list of the most common ones. Choose a longer, less usual phrase.'
     ),
+    'password_list_unavailable': (  # nosec B105
+        'A new password cannot be checked right now because the server has no list of common passwords. '
+        'Ask an administrator to restore it.'
+    ),
     'setup_link_invalid': 'This link has expired or was already used. Ask an administrator for a new one.',
     'email_taken': 'Another account already uses that email address.',
     'owner_protected': 'The server owner cannot be changed this way.',

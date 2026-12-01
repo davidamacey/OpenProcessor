@@ -97,7 +97,7 @@ INDEXES = {
     'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_audit_events_at': 'A12',
     'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
     'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',
-    'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13',
+    'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13', 'ix_auth_flows_setup_user': 'A9',
 }  # fmt: skip
 
 POLICIES = {

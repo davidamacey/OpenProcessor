@@ -127,6 +127,11 @@ redis==8.2.0  # inside kombu 5.7.0's redis<9,>=6.4.0; the client for the Valkey 
 asgi-correlation-id==5.0.1
 flower==2.2.0  # the monitoring-profile Flower service runs from the api image
 
+# Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
+# Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
+argon2-cffi==25.1.0  # src/services/accounts/passwords.py
+limits==5.8.0  # src/services/accounts/rate_limits.py
+
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
 # Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.

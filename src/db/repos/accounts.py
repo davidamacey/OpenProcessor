@@ -1,0 +1,397 @@
+"""The statements of sign-in: people, sessions, keys and setup links (chapter 13, statements A1, A2, A9, A11, A14).
+
+Every function takes a session already inside a transaction and never commits. They run under the
+system actor (``src.services.accounts.credentials``): a lookup happens before anyone is known. A
+session is found by the SHA-256 of its token and a key by the SHA-256 of its secret, through the
+unique index of that column; a person by ``lower(email)`` through ``uq_users_email``. The two
+throttled writes (``last_seen_at``, ``last_used_at``) are conditional updates: the database decides
+whether the interval has passed, so two processes never both write.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import delete, func, insert, select, text, update
+
+from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
+from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PRUNE_BATCH = 5000
+"""Rows one pruning statement removes; the task repeats until none is left."""
+
+
+def _changed(result: Any) -> int:
+    """Rows a write changed (``CursorResult.rowcount``; the session's ``Result`` type does not name it)."""
+    return int(result.rowcount)
+
+
+_USER_COLUMNS = (
+    User.user_key,
+    User.id,
+    User.email,
+    User.display_name,
+    User.role,
+    User.is_owner,
+    User.state,
+    User.password_hash,
+    User.password_changed_at,
+    User.pin_hash,
+    User.require_passkey,
+    User.created_at,
+    User.last_sign_in_at,
+)
+
+
+async def _user(session: AsyncSession, where: object) -> UserRecord | None:
+    row = (await session.execute(select(*_USER_COLUMNS).where(where))).one_or_none()  # type: ignore[arg-type]
+    return None if row is None else UserRecord(**row._mapping)
+
+
+async def user_by_email(session: AsyncSession, email: str) -> UserRecord | None:
+    """A person by email, case-insensitively (A11, ``uq_users_email`` on ``lower(email)``)."""
+    return await _user(session, func.lower(User.email) == email.lower())
+
+
+async def user_by_key(session: AsyncSession, user_key: int) -> UserRecord | None:
+    return await _user(session, User.user_key == user_key)
+
+
+async def owner_state(session: AsyncSession) -> str | None:
+    """The install owner's state (``uq_users_owner``); ``None`` when there is no owner row."""
+    result = await session.execute(select(User.state).where(User.is_owner))
+    return result.scalar_one_or_none()
+
+
+async def count_passkeys(session: AsyncSession, user_key: int) -> int:
+    """How many passkeys a person has (A8, ``ix_passkeys_user``)."""
+    result = await session.execute(
+        select(func.count()).select_from(Passkey).where(Passkey.user_key == user_key)
+    )
+    return int(result.scalar_one())
+
+
+async def mark_signed_in(session: AsyncSession, user_key: int, now: dt.datetime) -> None:
+    await session.execute(
+        update(User).where(User.user_key == user_key).values(last_sign_in_at=now, updated_at=now)
+    )
+
+
+async def set_password(
+    session: AsyncSession, user_key: int, password_hash: str, now: dt.datetime
+) -> None:
+    """Store a hash (a new password, or a rehash after a sign-in with old parameters)."""
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(password_hash=password_hash, password_changed_at=now, updated_at=now)
+    )
+
+
+async def store_rehash(session: AsyncSession, user_key: int, password_hash: str) -> None:
+    """Replace a hash made with old parameters; the password itself did not change."""
+    await session.execute(
+        update(User).where(User.user_key == user_key).values(password_hash=password_hash)
+    )
+
+
+async def activate(session: AsyncSession, user_key: int, now: dt.datetime) -> bool:
+    """``pending`` to ``active``; whether a row changed."""
+    result = await session.execute(
+        update(User)
+        .where(User.user_key == user_key, User.state == 'pending')
+        .values(state='active', updated_at=now)
+    )
+    return _changed(result) == 1
+
+
+async def set_profile(
+    session: AsyncSession, user_key: int, display_name: str | None, email: str | None
+) -> None:
+    """Name and email chosen at setup (only the values given)."""
+    values: dict[str, object] = {}
+    if display_name is not None:
+        values['display_name'] = display_name
+    if email is not None:
+        values['email'] = email
+    if values:
+        await session.execute(update(User).where(User.user_key == user_key).values(**values))
+
+
+# --- sessions ------------------------------------------------------------------------------
+
+_SESSION_COLUMNS = (
+    UserSession.session_key,
+    UserSession.id,
+    UserSession.user_key,
+    UserSession.auth_method,
+    UserSession.created_at,
+    UserSession.last_seen_at,
+    UserSession.idle_expires_at,
+    UserSession.expires_at,
+    UserSession.reauth_at,
+    UserSession.elevated_at,
+    UserSession.elevated_until,
+    UserSession.revoked_at,
+    User.id.label('user_id'),
+    User.role,
+    User.is_owner,
+    User.state,
+)
+
+
+async def session_by_token(session: AsyncSession, token_sha256: bytes) -> SessionRecord | None:
+    """A session and its person by the token's hash (A1, ``user_sessions.token_sha256``)."""
+    row = (
+        await session.execute(
+            select(*_SESSION_COLUMNS)
+            .join(User, User.user_key == UserSession.user_key)
+            .where(UserSession.token_sha256 == token_sha256)
+        )
+    ).one_or_none()
+    return None if row is None else SessionRecord(**row._mapping)
+
+
+async def insert_session(
+    session: AsyncSession,
+    *,
+    user_key: int,
+    token_sha256: bytes,
+    auth_method: str,
+    now: dt.datetime,
+    idle_expires_at: dt.datetime,
+    expires_at: dt.datetime,
+    ip: str | None,
+    user_agent: str,
+    reauth_at: dt.datetime | None = None,
+    elevated_at: dt.datetime | None = None,
+    elevated_until: dt.datetime | None = None,
+) -> tuple[int, uuid.UUID]:
+    """Make a session. ``reauth_at`` is ``now`` unless given: a sign-in is itself a confirmation of who
+    they are. A rotation passes the old session's elevation on."""
+    result = await session.execute(
+        insert(UserSession)
+        .values(
+            user_key=user_key,
+            token_sha256=token_sha256,
+            auth_method=auth_method,
+            created_at=now,
+            last_seen_at=now,
+            idle_expires_at=idle_expires_at,
+            expires_at=expires_at,
+            reauth_at=now if reauth_at is None else reauth_at,
+            elevated_at=elevated_at,
+            elevated_until=elevated_until,
+            ip=ip,
+            user_agent=user_agent,
+        )
+        .returning(UserSession.session_key, UserSession.id)
+    )
+    row = result.one()
+    return int(row[0]), row[1]
+
+
+async def touch_session(
+    session: AsyncSession,
+    session_key: int,
+    *,
+    now: dt.datetime,
+    older_than: dt.datetime,
+    idle_expires_at: dt.datetime,
+) -> bool:
+    """Write ``last_seen_at`` and the new idle expiry when the last write is older than the interval.
+    The condition is the throttle: two workers never both write."""
+    result = await session.execute(
+        update(UserSession)
+        .where(
+            UserSession.session_key == session_key,
+            UserSession.revoked_at.is_(None),
+            UserSession.last_seen_at < older_than,
+        )
+        .values(last_seen_at=now, idle_expires_at=idle_expires_at)
+    )
+    return _changed(result) == 1
+
+
+async def revoke_session(
+    session: AsyncSession, session_key: int, reason: str, now: dt.datetime
+) -> bool:
+    """End one session; whether it was still live."""
+    result = await session.execute(
+        update(UserSession)
+        .where(UserSession.session_key == session_key, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now, revoked_reason=reason)
+    )
+    return _changed(result) == 1
+
+
+async def revoke_user_sessions(
+    session: AsyncSession,
+    user_key: int,
+    reason: str,
+    now: dt.datetime,
+    *,
+    except_session_key: int | None = None,
+) -> int:
+    """End every live session of a person (``ix_user_sessions_user_seen``: user, live), except one."""
+    stmt = (
+        update(UserSession)
+        .where(UserSession.user_key == user_key, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now, revoked_reason=reason)
+    )
+    if except_session_key is not None:
+        stmt = stmt.where(UserSession.session_key != except_session_key)
+    result = await session.execute(stmt)
+    return _changed(result)
+
+
+# --- API keys ------------------------------------------------------------------------------
+
+
+async def key_by_secret(session: AsyncSession, secret_sha256: bytes) -> KeyRecord | None:
+    """A key and its person by the secret's hash (A2, ``api_keys.secret_sha256``)."""
+    row = (
+        await session.execute(
+            select(
+                ApiKey.key_key,
+                ApiKey.id,
+                ApiKey.kind,
+                ApiKey.service_name,
+                ApiKey.project_id,
+                ApiKey.scopes,
+                ApiKey.last_used_at,
+                ApiKey.expires_at,
+                ApiKey.revoked_at,
+                User.user_key,
+                User.id.label('user_id'),
+                User.role,
+                User.is_owner,
+                User.state,
+            )
+            .outerjoin(User, User.user_key == ApiKey.user_key)
+            .where(ApiKey.secret_sha256 == secret_sha256)
+        )
+    ).one_or_none()
+    return None if row is None else KeyRecord(**row._mapping)
+
+
+async def touch_key(
+    session: AsyncSession, key_key: int, *, now: dt.datetime, older_than: dt.datetime
+) -> bool:
+    """Write ``last_used_at`` when the last write is older than the interval (conditional update)."""
+    result = await session.execute(
+        update(ApiKey)
+        .where(
+            ApiKey.key_key == key_key,
+            (ApiKey.last_used_at.is_(None)) | (ApiKey.last_used_at < older_than),
+        )
+        .values(last_used_at=now)
+    )
+    return _changed(result) == 1
+
+
+# --- setup links ---------------------------------------------------------------------------
+
+
+async def insert_setup_flow(
+    session: AsyncSession,
+    *,
+    user_key: int,
+    token_sha256: bytes,
+    now: dt.datetime,
+    expires_at: dt.datetime,
+) -> uuid.UUID:
+    result = await session.execute(
+        insert(AuthFlow)
+        .values(
+            kind='setup',
+            token_sha256=token_sha256,
+            user_key=user_key,
+            created_at=now,
+            expires_at=expires_at,
+        )
+        .returning(AuthFlow.id)
+    )
+    return result.scalar_one()
+
+
+async def supersede_setup_flows(session: AsyncSession, user_key: int, now: dt.datetime) -> int:
+    """Mark a person's earlier unused setup links used: a new link replaces them."""
+    result = await session.execute(
+        update(AuthFlow)
+        .where(AuthFlow.kind == 'setup', AuthFlow.user_key == user_key, AuthFlow.used_at.is_(None))
+        .values(used_at=now)
+    )
+    return _changed(result)
+
+
+async def setup_link_by_token(
+    session: AsyncSession, token_sha256: bytes, now: dt.datetime
+) -> SetupLink | None:
+    """The live setup link of a token hash (A9, ``auth_flows.token_sha256``) and its person."""
+    row = (
+        await session.execute(
+            select(AuthFlow.id, AuthFlow.expires_at, AuthFlow.user_key).where(
+                AuthFlow.token_sha256 == token_sha256,
+                AuthFlow.kind == 'setup',
+                AuthFlow.used_at.is_(None),
+                AuthFlow.expires_at > now,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    user = await user_by_key(session, row.user_key)
+    return None if user is None else SetupLink(row.id, row.expires_at, user)
+
+
+async def redeem_setup_flow(
+    session: AsyncSession, token_sha256: bytes, now: dt.datetime
+) -> int | None:
+    """Use a setup link once: one ``UPDATE ... RETURNING``, so of two concurrent redemptions one
+    wins. Answers the person's key, or ``None`` when the link is used, expired or unknown."""
+    result = await session.execute(
+        update(AuthFlow)
+        .where(
+            AuthFlow.token_sha256 == token_sha256,
+            AuthFlow.kind == 'setup',
+            AuthFlow.used_at.is_(None),
+            AuthFlow.expires_at > now,
+        )
+        .values(used_at=now)
+        .returning(AuthFlow.user_key)
+    )
+    return result.scalar_one_or_none()
+
+
+# --- pruning -------------------------------------------------------------------------------
+
+
+async def delete_expired_sessions(session: AsyncSession, before: dt.datetime) -> int:
+    """Delete up to ``PRUNE_BATCH`` sessions past their absolute expiry (A14, ``ix_user_sessions_expires``)."""
+    doomed = (
+        select(UserSession.session_key).where(UserSession.expires_at < before).limit(PRUNE_BATCH)
+    )
+    result = await session.execute(delete(UserSession).where(UserSession.session_key.in_(doomed)))
+    return _changed(result)
+
+
+async def delete_expired_flows(session: AsyncSession, before: dt.datetime) -> int:
+    """Delete up to ``PRUNE_BATCH`` sign-in flows past their expiry (A14, ``ix_auth_flows_expires``)."""
+    keys = select(AuthFlow.flow_key).where(AuthFlow.expires_at < before).limit(PRUNE_BATCH)
+    result = await session.execute(delete(AuthFlow).where(AuthFlow.flow_key.in_(keys)))
+    return _changed(result)
+
+
+async def prune_audit(session: AsyncSession, before: dt.datetime) -> int:
+    """Delete the audit rows older than ``before`` through ``op_audit_prune``, the one delete path;
+    the function refuses a cut-off closer than 400 days."""
+    result = await session.execute(text('SELECT op_audit_prune(:before)'), {'before': before})
+    return int(result.scalar_one())

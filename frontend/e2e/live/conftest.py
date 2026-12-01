@@ -129,9 +129,25 @@ def basic_auth() -> tuple[str, str] | None:
         raise pytest.UsageError(str(exc)) from exc
 
 
-def _auth_headers() -> dict[str, str]:
+def _origin_of(url: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    return f'{parts.scheme}://{parts.netloc}'
+
+
+def _session_token(base_url: str) -> str | None:
+    """The owner's session cookie value (signed in once per run), or None with a key or no login."""
     try:
-        return live_auth.auth_headers()
+        return live_auth.session_cookie(base_url)
+    except live_auth.LiveAuthError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+
+
+def _auth_headers(base_url: str | None = None) -> dict[str, str]:
+    """What a plain HTTP read of the deployment sends: the owner's key or session (accounts), and the
+    installer's basic login while it still exists. No address means the deployment under test."""
+    target = base_url or _env_live_url() or ''
+    try:
+        return {**live_auth.auth_headers(), **live_auth.account_headers(target)}
     except live_auth.LiveAuthError as exc:
         raise pytest.UsageError(str(exc)) from exc
 
@@ -170,7 +186,7 @@ def live_url(_require_live_url: None) -> str:
     assert url is not None  # guaranteed by _require_live_url not skipping
     health_url = f'{url}{API_PREFIX}/health'
     try:
-        health_req = urllib.request.Request(health_url, headers=_auth_headers())
+        health_req = urllib.request.Request(health_url, headers=_auth_headers(url))
         with urllib.request.urlopen(health_req, timeout=10) as resp:
             status = resp.status
     except (urllib.error.URLError, OSError) as exc:
@@ -224,11 +240,29 @@ def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[s
 
 
 @pytest.fixture(scope='session')
-def browser_context_args(browser_context_args: dict[str, Any]) -> dict[str, Any]:
+def browser_context_args(browser_context_args: dict[str, Any], live_url: str) -> dict[str, Any]:
     creds = basic_auth()
     extra: dict[str, Any] = {}
     if creds is not None:
         extra['http_credentials'] = {'username': creds[0], 'password': creds[1]}
+    token = _session_token(live_url)
+    if token is not None:
+        host = urllib.parse.urlsplit(live_url).hostname or 'localhost'
+        extra['storage_state'] = {
+            'cookies': [
+                {
+                    'name': live_auth.SESSION_COOKIE,
+                    'value': token,
+                    'domain': host,
+                    'path': '/',
+                    'secure': True,
+                    'httpOnly': True,
+                    'sameSite': 'Lax',
+                    'expires': -1,
+                }
+            ],
+            'origins': [],
+        }
     return {
         **browser_context_args,
         'viewport': {'width': 1280, 'height': 720},
@@ -284,7 +318,7 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
 
 
 def _http_get(url: str) -> Any:
-    req = urllib.request.Request(url, method='GET', headers=_auth_headers())
+    req = urllib.request.Request(url, method='GET', headers=_auth_headers(_origin_of(url)))
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read())
 
@@ -512,6 +546,8 @@ def live_workspace(live_url: str) -> dict[str, Any]:
 def api(playwright: Any, live_url: str) -> Iterator[Any]:
     """Playwright's `APIRequestContext` (https://playwright.dev/python/docs/api-testing) against the
     deployment, with its login: the writes tier's way to call the API, multipart uploads included."""
-    ctx = playwright.request.new_context(base_url=live_url, extra_http_headers=_auth_headers())
+    ctx = playwright.request.new_context(
+        base_url=live_url, extra_http_headers=_auth_headers(live_url)
+    )
     yield ctx
     ctx.dispose()

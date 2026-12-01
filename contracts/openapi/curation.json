@@ -2622,6 +2622,183 @@
         "title": "AugmentationSpec",
         "type": "object"
       },
+      "AuthMethodOffer": {
+        "additionalProperties": false,
+        "description": "One way to sign in and whether this server offers it now.",
+        "examples": [
+          {
+            "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
+            "label": "Passkey",
+            "method": "passkey",
+            "offered": false,
+            "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
+            "reason_code": "passkey_unavailable"
+          }
+        ],
+        "properties": {
+          "button_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider button text of single sign-on; else null.",
+            "title": "Button Text"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words to show when the browser step of this method ends without an answer (a passkey prompt dismissed, a provider page closed); null for a password.",
+            "title": "Failure Message"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "password",
+              "passkey",
+              "oidc"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "offered": {
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served words for a method that is not offered; null when it is.",
+            "title": "Reason"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The refusal code behind `reason`.",
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "method",
+          "label",
+          "offered",
+          "reason_code",
+          "reason",
+          "button_text",
+          "failure_message"
+        ],
+        "title": "AuthMethodOffer",
+        "type": "object"
+      },
+      "AuthStatus": {
+        "additionalProperties": false,
+        "description": "``GET /auth/status``: what the sign-in page needs before anyone is known.",
+        "examples": [
+          {
+            "messages": {
+              "oidc_failed": "Single sign-on did not complete. Try again, or use another way to sign in."
+            },
+            "methods": [
+              {
+                "label": "Email and password",
+                "method": "password",
+                "offered": true
+              },
+              {
+                "label": "Passkey",
+                "method": "passkey",
+                "offered": true
+              }
+            ],
+            "password_max_length": 256,
+            "password_min_length": 15,
+            "secure_context": true,
+            "setup_required": false
+          }
+        ],
+        "properties": {
+          "messages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The sentence of each code that `/login?error=<code>` can carry back from a provider round trip, keyed by the code.",
+            "title": "Messages",
+            "type": "object"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "password_max_length": {
+            "title": "Password Max Length",
+            "type": "integer"
+          },
+          "password_min_length": {
+            "title": "Password Min Length",
+            "type": "integer"
+          },
+          "secure_context": {
+            "description": "False when this request did not arrive over HTTPS or on localhost.",
+            "title": "Secure Context",
+            "type": "boolean"
+          },
+          "setup_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `setup_required`: the sentence naming the command to run on the server.",
+            "title": "Setup Message"
+          },
+          "setup_required": {
+            "description": "The install owner has not been set up yet.",
+            "title": "Setup Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "setup_required",
+          "setup_message",
+          "methods",
+          "password_min_length",
+          "password_max_length",
+          "secure_context",
+          "messages"
+        ],
+        "title": "AuthStatus",
+        "type": "object"
+      },
       "AutoLabelActionResponse": {
         "properties": {
           "args": {
@@ -11787,6 +11964,7 @@
               "password_too_short",
               "password_too_long",
               "password_common",
+              "password_list_unavailable",
               "setup_link_invalid",
               "email_taken",
               "owner_protected",
@@ -32074,6 +32252,62 @@
         "title": "LogTailResponse",
         "type": "object"
       },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/login``.",
+        "examples": [
+          {
+            "email": "anna@example.test",
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "LogoutAnswer": {
+        "additionalProperties": false,
+        "description": "``POST /auth/logout``: the cookie is cleared; a provider session may need its own end.",
+        "examples": [
+          {}
+        ],
+        "properties": {
+          "end_session_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider's end-session address to send the browser to; null when none.",
+            "title": "End Session Url"
+          }
+        },
+        "required": [
+          "end_session_url"
+        ],
+        "title": "LogoutAnswer",
+        "type": "object"
+      },
       "LookUpAnswer": {
         "additionalProperties": false,
         "description": "``GET {L}/photos/{image_id}/lookup/{job_id}``: model text shown once, never stored.",
@@ -47013,6 +47247,28 @@
         "title": "ReasonItem",
         "type": "object"
       },
+      "ReauthRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/reauth`` (a password step-up).",
+        "examples": [
+          {
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "ReauthRequest",
+        "type": "object"
+      },
       "RegionBatchWriteResponse": {
         "description": "``POST /regions/batch_status``, ``PUT /crops/batch_regions`` and\n``POST /regions/batch_box_state``: ``items`` are rows (the post-write wire\nitem, with ``region_box_id`` null for a whole-set write).",
         "properties": {
@@ -58634,6 +58890,277 @@
         "title": "ServingActiveState",
         "type": "object"
       },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.",
+        "examples": [
+          {
+            "auth_method": "password",
+            "auth_method_label": "Password",
+            "expires_at": "2027-03-01T09:30:00Z",
+            "idle_expires_at": "2026-12-15T09:30:00Z",
+            "reauth_methods": [
+              {
+                "label": "Password",
+                "method": "password",
+                "offered": true
+              }
+            ],
+            "scopes": [
+              "library.read",
+              "library.write",
+              "upload",
+              "curation.read",
+              "admin"
+            ],
+            "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+            "user": {
+              "display_name": "Anna",
+              "email": "anna@example.test",
+              "has_password": true,
+              "has_pin": false,
+              "is_owner": true,
+              "passkey_count": 1,
+              "require_passkey": false,
+              "role": "admin",
+              "role_label": "Administrator",
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            }
+          }
+        ],
+        "properties": {
+          "auth_method": {
+            "enum": [
+              "password",
+              "passkey",
+              "oidc",
+              "setup"
+            ],
+            "title": "Auth Method",
+            "type": "string"
+          },
+          "auth_method_label": {
+            "title": "Auth Method Label",
+            "type": "string"
+          },
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The locked folder is open until then; null when it is not.",
+            "title": "Elevated Until"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "idle_expires_at": {
+            "title": "Idle Expires At",
+            "type": "string"
+          },
+          "reauth_methods": {
+            "description": "The ways this person can confirm who they are again, for the step-up dialog.",
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Reauth Methods",
+            "type": "array"
+          },
+          "reauth_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Step-up is fresh until then; null when it is not.",
+            "title": "Reauth Until"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSelf"
+          }
+        },
+        "required": [
+          "user",
+          "session_id",
+          "auth_method",
+          "auth_method_label",
+          "scopes",
+          "expires_at",
+          "idle_expires_at",
+          "reauth_until",
+          "elevated_until",
+          "reauth_methods"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "SetupInfo": {
+        "additionalProperties": false,
+        "description": "``GET /auth/setup/{token}``: what a person sees before choosing a way to sign in.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "email_editable": false,
+            "expires_at": "2026-12-04T09:30:00Z",
+            "methods": [
+              {
+                "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
+                "label": "Passkey",
+                "method": "passkey",
+                "offered": false,
+                "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
+                "reason_code": "passkey_unavailable"
+              }
+            ],
+            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "password_max_length": 256,
+            "password_min_length": 15,
+            "require_passkey": false
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "email_editable": {
+            "description": "False when the admin who made the account set it.",
+            "title": "Email Editable",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "password_hint": {
+            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "description": "One line of help under the new-password field.",
+            "title": "Password Hint",
+            "type": "string"
+          },
+          "password_max_length": {
+            "title": "Password Max Length",
+            "type": "integer"
+          },
+          "password_min_length": {
+            "title": "Password Min Length",
+            "type": "integer"
+          },
+          "require_passkey": {
+            "description": "This person must set up a passkey, not a password.",
+            "title": "Require Passkey",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "display_name",
+          "email",
+          "email_editable",
+          "methods",
+          "expires_at",
+          "password_min_length",
+          "password_max_length",
+          "require_passkey",
+          "password_hint"
+        ],
+        "title": "SetupInfo",
+        "type": "object"
+      },
+      "SetupPasswordRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/setup/{token}/password``.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when `SetupInfo.email_editable`.",
+            "title": "Email"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "SetupPasswordRequest",
+        "type": "object"
+      },
       "SidecarExportRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/sidecars/export``: answers a ``JobRefWire``.",
@@ -64669,6 +65196,91 @@
         "title": "UnmappedModelClass",
         "type": "object"
       },
+      "UserSelf": {
+        "additionalProperties": false,
+        "description": "The signed-in person, as the screens need them.",
+        "examples": [
+          {
+            "display_name": "Anna",
+            "email": "anna@example.test",
+            "has_password": true,
+            "has_pin": false,
+            "is_owner": true,
+            "passkey_count": 1,
+            "require_passkey": false,
+            "role": "admin",
+            "role_label": "Administrator",
+            "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "passkey_count": {
+            "title": "Passkey Count",
+            "type": "integer"
+          },
+          "require_passkey": {
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "role",
+          "role_label",
+          "is_owner",
+          "has_password",
+          "has_pin",
+          "passkey_count",
+          "require_passkey"
+        ],
+        "title": "UserSelf",
+        "type": "object"
+      },
       "ValidationCounts": {
         "properties": {
           "unvalidated": {
@@ -68742,6 +69354,428 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/curation/auth/admin_check": {
+      "get": {
+        "description": "204 for an administrator: the target of nginx's ``auth_request`` for the gateway sub-paths.",
+        "operationId": "admin_check_curation_auth_admin_check_get",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Admin Check",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/login": {
+      "post": {
+        "description": "Sign in with an email and password: a new session in the cookie.",
+        "operationId": "login_curation_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/logout": {
+      "post": {
+        "description": "End the session in the cookie and clear the cookie.",
+        "operationId": "logout_curation_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/reauth": {
+      "post": {
+        "description": "Confirm the password: a new token and a fresh ten-minute step-up window.",
+        "operationId": "reauth_curation_auth_reauth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reauth",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/session": {
+      "get": {
+        "description": "The signed-in person and this session.",
+        "operationId": "session_info_curation_auth_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Session Info",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/setup/{token}": {
+      "get": {
+        "description": "What a person sees before choosing a way to sign in.",
+        "operationId": "setup_info_curation_auth_setup__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup Info",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/setup/{token}/password": {
+      "post": {
+        "description": "Redeem a setup link by choosing a password: signed in with a new session.",
+        "operationId": "setup_password_curation_auth_setup__token__password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup Password",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/status": {
+      "get": {
+        "description": "What the sign-in page needs before anyone is known.",
+        "operationId": "auth_status_curation_auth_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Auth Status",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
     "/curation/embedding/models": {
       "get": {
         "description": "The deployment's embedding catalog with whether each version can back a space now.",
