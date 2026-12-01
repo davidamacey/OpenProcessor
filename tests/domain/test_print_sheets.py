@@ -139,3 +139,111 @@ def test_the_prints_template_is_data() -> None:
     ids = {t.template_id: t for t in load_templates() if t.kind == 'prints'}
     assert set(ids) == {'prints_one'}
     assert ids['prints_one'].n_photos == 1
+
+
+# --- collage --------------------------------------------------------------------------------
+
+_MAX_CROP = 0.08
+
+
+def _camera_mix(n: int, seed: int) -> list[BookPhoto]:
+    """What a camera roll holds: mostly 3:2 and 4:3 landscape, some portrait, a few square."""
+    rng = random.Random(seed)
+    shapes = (
+        [(6000, 4000)] * 6 + [(4000, 3000)] * 2 + [(4000, 6000)] * 2 + [(3000, 4000), (4000, 4000)]
+    )
+    return [_photo(i + 1, *rng.choice(shapes)) for i in range(n)]
+
+
+def _live(page: Page) -> Box:
+    return page.frame.safe_box
+
+
+def _area(box: Box) -> float:
+    return (box[2] - box[0]) * (box[3] - box[1])
+
+
+@pytest.mark.parametrize('page_size', [A4, A4_WIDE])
+@pytest.mark.parametrize('n', [5, 6, 9, 13, 16, 17, 20, 33, 47, 60])
+def test_a_collage_covers_at_least_nine_tenths_of_the_live_area(n: int, page_size) -> None:
+    for seed in range(4):
+        out = ps.layout_collage(_camera_mix(n, seed * 100 + n), OFFICE, page_size)
+        [page] = out.pages
+        covered = sum(_area(s.box_mm) for s in page.slots) / _area(_live(page))
+        assert covered == pytest.approx(out.coverage, abs=1e-3)
+        assert out.coverage >= 0.9, (n, seed, out.coverage)
+
+
+def test_every_collage_photo_keeps_its_order_and_lies_inside_the_live_area_without_overlap() -> (
+    None
+):
+    photos = _mixed(30, 4)
+    [page] = ps.layout_collage(photos, OFFICE, A4).pages
+    assert [s.photo_key for s in page.slots] == [p.photo_key for p in photos]
+    live = _live(page)
+    boxes = [s.box_mm for s in page.slots]
+    assert all(_contains(live, b, 0.02) for b in boxes)
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            overlap_w = min(a[2], b[2]) - max(a[0], b[0])
+            overlap_h = min(a[3], b[3]) - max(a[1], b[1])
+            assert overlap_w <= 0.02 or overlap_h <= 0.02
+
+
+def test_no_collage_image_is_cropped_more_than_eight_percent_and_none_is_stretched() -> None:
+    for n, seed in ((5, 1), (12, 2), (25, 3), (60, 4)):
+        photos = _mixed(n, seed)
+        [page] = ps.layout_collage(photos, OFFICE, A4).pages
+        for slot, photo in zip(page.slots, photos, strict=True):
+            w, h = slot.box_mm[2] - slot.box_mm[0], slot.box_mm[3] - slot.box_mm[1]
+            box_aspect, photo_aspect = w / h, photo.subject.aspect
+            thrown = 1.0 - min(box_aspect / photo_aspect, photo_aspect / box_aspect)
+            assert thrown <= _MAX_CROP + 0.005, (n, slot.slot_id, thrown)
+            c = slot.crop
+            crop_aspect = (
+                (c[2] - c[0]) * photo.subject.width / ((c[3] - c[1]) * photo.subject.height)
+            )
+            if slot.fit == 'fill':
+                assert crop_aspect == pytest.approx(box_aspect, rel=_ASPECT_TOL)
+            else:
+                assert crop_aspect == pytest.approx(photo_aspect, rel=1e-6)
+
+
+def test_a_collage_row_fills_the_live_width() -> None:
+    [page] = ps.layout_collage(_mixed(24, 8), OFFICE, A4).pages
+    live = _live(page)
+    rows: dict[float, list[Box]] = {}
+    for s in page.slots:
+        rows.setdefault(round(s.box_mm[1], 1), []).append(s.box_mm)
+    assert len(rows) >= 2
+    for boxes in rows.values():
+        assert min(b[0] for b in boxes) == pytest.approx(live[0], abs=0.02)
+        assert max(b[2] for b in boxes) == pytest.approx(live[2], abs=0.02)
+
+
+def test_a_collage_is_one_page_of_the_template_and_needs_a_collage_profile() -> None:
+    out = ps.layout_collage(_mixed(8, 2), OFFICE, A4)
+    assert [p.template_id for p in out.pages] == ['collage_page']
+    assert out.pages[0].role == 'photos'
+    with pytest.raises(ValueError, match='collage'):
+        ps.layout_collage(_mixed(8, 2), _CATALOGUE.profile('prodigi_book'), A4)
+    with pytest.raises(ValueError, match='photo'):
+        ps.layout_collage([], OFFICE, A4)
+
+
+def test_a_collage_on_a_shop_profile_stays_inside_the_safe_area() -> None:
+    [page] = ps.layout_collage(_mixed(18, 3), SHOP, A4).pages
+    assert page.frame.bleed_mm == SHOP.bleed_mm
+    assert all(_contains(page.frame.safe_box, s.box_mm, 0.02) for s in page.slots)
+
+
+def test_photos_no_page_can_tile_are_laid_out_whole_with_the_truthful_coverage() -> None:
+    portraits = [_photo(i, 4000, 6000) for i in range(1, 6)]
+    out = ps.layout_collage(portraits, OFFICE, A4_WIDE)
+    [page] = out.pages
+    assert out.coverage < 0.9
+    live = _live(page)
+    assert all(_contains(live, s.box_mm, 0.02) for s in page.slots)
+    for s in page.slots:
+        w, h = s.box_mm[2] - s.box_mm[0], s.box_mm[3] - s.box_mm[1]
+        assert 1.0 - min((w / h) / (4 / 6), (4 / 6) / (w / h)) <= _MAX_CROP + 0.005

@@ -11,11 +11,21 @@ kinds alike.
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.domain.print_calendar import PagesLayout, template_by_id
-from src.domain.print_geometry import PPI_OK, Box, Page, PageFrame, inches
+from src.domain.print_geometry import (
+    PPI_OK,
+    Box,
+    Page,
+    PageFrame,
+    PageSize,
+    Profile,
+    inches,
+    page_frame,
+)
 from src.domain.print_layout import (
     LayoutWarning,
     Template,
@@ -94,3 +104,192 @@ def layout_prints(
             warnings.extend(builder.warnings)
             targets.append(_print_pixels(page.slots[0].box_mm))
     return PrintsLayout(tuple(pages), tuple(warnings), tuple(targets))
+
+
+# === collage ===
+
+COLLAGE_GAP_MM: Final = 1.0
+MAX_CROP: Final = 0.08
+"""The most of a photo a collage may crop to close the last gap (section 6, rule 7)."""
+_ROW_CANDIDATES: Final = 2
+EXACT_MAX: Final = 16
+"""Up to this many photos every way to break the rows is tried; above it the dynamic programme decides."""
+TARGET_SHARES: Final = (0.8, 0.88, 0.94, 1.0, 1.06, 1.14, 1.24, 1.36)
+"""Row heights the dynamic programme aims at, as shares of the height an even split of the page gives."""
+
+
+@dataclass(frozen=True)
+class CollageLayout(PagesLayout):
+    """The collage page and the share of the live area its photos cover."""
+
+    coverage: float
+
+
+def _row_split(
+    aspects: Sequence[float], rows: int, width: float, target: float
+) -> tuple[float, list[int]] | None:
+    """The cheapest way to break ``aspects`` into ``rows`` rows (the dynamic programme of the line breaking
+    of Knuth and Plass, 1981, with photos as words): the cost of a row is the squared distance between
+    the height it needs to fill ``width`` and ``target``. Returns the cost and the row ends."""
+    n = len(aspects)
+    prefix = [0.0]
+    for a in aspects:
+        prefix.append(prefix[-1] + a)
+    inf = float('inf')
+    best = [[inf] * (n + 1) for _ in range(rows + 1)]
+    back = [[0] * (n + 1) for _ in range(rows + 1)]
+    best[0][0] = 0.0
+    for r in range(1, rows + 1):
+        for k in range(r, n - (rows - r) + 1):
+            for j in range(r - 1, k):
+                if best[r - 1][j] == inf:
+                    continue
+                height = (width - COLLAGE_GAP_MM * (k - j - 1)) / (prefix[k] - prefix[j])
+                cost = best[r - 1][j] + (height - target) ** 2
+                if cost < best[r][k]:
+                    best[r][k], back[r][k] = cost, j
+    if best[rows][n] == inf:
+        return None
+    ends, k = [], n
+    for r in range(rows, 0, -1):
+        ends.append(k)
+        k = back[r][k]
+    return best[rows][n], ends[::-1]
+
+
+@dataclass(frozen=True)
+class _Rows:
+    ends: list[int]
+    heights: list[float]
+    stretch: float
+    cost: float
+
+    @property
+    def crop(self) -> float:
+        """The share of a photo the vertical stretch crops away."""
+        return 1.0 - min(self.stretch, 1.0 / self.stretch)
+
+    @property
+    def rank(self) -> tuple[float, float, float]:
+        """Fillable within ``MAX_CROP`` first, then the least crop, then the programme's cost."""
+        return (round(max(self.crop, MAX_CROP), 6), round(self.crop, 6), self.cost)
+
+
+def _rows_for(
+    aspects: Sequence[float], rows: int, width: float, height: float, share: float
+) -> _Rows | None:
+    avail = height - COLLAGE_GAP_MM * (rows - 1)
+    split = _row_split(aspects, rows, width, avail / rows * share)
+    if split is None:
+        return None
+    cost, ends = split
+    heights, start = [], 0
+    for end in ends:
+        count = end - start
+        heights.append((width - COLLAGE_GAP_MM * (count - 1)) / sum(aspects[start:end]))
+        start = end
+    return _Rows(ends, heights, avail / sum(heights), cost)
+
+
+def _every_breaking(aspects: Sequence[float], width: float, height: float) -> list[_Rows]:
+    n = len(aspects)
+    prefix = [0.0]
+    for a in aspects:
+        prefix.append(prefix[-1] + a)
+    found = []
+    for mask in range(1 << (n - 1)):
+        ends = [k for k in range(1, n) if mask >> (k - 1) & 1] + [n]
+        heights, start = [], 0
+        for end in ends:
+            heights.append(
+                (width - COLLAGE_GAP_MM * (end - start - 1)) / (prefix[end] - prefix[start])
+            )
+            start = end
+        avail = height - COLLAGE_GAP_MM * (len(ends) - 1)
+        found.append(_Rows(ends, heights, avail / sum(heights), float(len(ends))))
+    return found
+
+
+def _best_rows(aspects: Sequence[float], width: float, height: float) -> _Rows:
+    """The row breaking that needs the least vertical stretch to fill ``height``: the stretch is what the
+    crop of every photo pays. A small set is searched whole; a large one by the dynamic programme, at row
+    counts around the one a square-ish tiling would use, each at several target row heights."""
+    n = len(aspects)
+    if n <= EXACT_MAX:
+        return min(_every_breaking(aspects, width, height), key=lambda r: r.rank)
+    estimate = height / ((width * height / sum(aspects)) ** 0.5)
+    low = min(max(1, math.floor(estimate) - _ROW_CANDIDATES), n)
+    high = max(min(n, math.ceil(estimate) + _ROW_CANDIDATES), low)
+    found = [
+        r
+        for count in range(low, high + 1)
+        for share in TARGET_SHARES
+        if (r := _rows_for(aspects, count, width, height, share))
+    ]
+    return min(found, key=lambda r: r.rank)
+
+
+def _place_rows(rows: _Rows, aspects: Sequence[float], frame_box: Box) -> list[Box]:
+    """The photo boxes of ``rows`` in the live box: rows stretched by at most ``MAX_CROP`` to the height;
+    when that is not enough the block is scaled down (too tall) or left short (too low) and centred."""
+    x0, y0, x1, y1 = frame_box
+    width, height = x1 - x0, y1 - y0
+    stretch = min(max(rows.stretch, 1.0 - MAX_CROP), 1.0 / (1.0 - MAX_CROP))
+    shrink = min(1.0, rows.stretch / stretch)
+    gaps = COLLAGE_GAP_MM * (len(rows.heights) - 1)
+    used = sum(h * stretch * shrink for h in rows.heights) + gaps
+    boxes: list[Box] = []
+    top, start = y0 + (height - used) / 2, 0
+    for end, natural in zip(rows.ends, rows.heights, strict=True):
+        widths = [a * natural * shrink for a in aspects[start:end]]
+        row_w = sum(widths) + COLLAGE_GAP_MM * (end - start - 1)
+        left = x0 + (width - row_w) / 2
+        for w in widths:
+            boxes.append((left, top, left + w, top + natural * stretch * shrink))
+            left += w + COLLAGE_GAP_MM
+        top += natural * stretch * shrink + COLLAGE_GAP_MM
+        start = end
+    return boxes
+
+
+def layout_collage(
+    photos: Sequence[BookPhoto],
+    profile: Profile,
+    page_size: PageSize,
+    *,
+    templates: Sequence[Template] | None = None,
+) -> CollageLayout:
+    """One page of justified rows (the layout of Flickr's justified view and of Google Photos' web
+    gallery, a line-breaking problem solved by dynamic programming): the photos in order, each row scaled
+    to the live width, the rows scaled together to the live height. A photo is never stretched; a crop of
+    at most ``MAX_CROP`` of it closes the last gap, and when the rows cannot be made to fit within it the
+    block is scaled and centred instead, so coverage is lower but no photo is distorted or cut more."""
+    if 'collage' not in profile.kinds:
+        msg = f'the profile {profile.profile_id!r} does not print a collage'
+        raise ValueError(msg)
+    if not photos:
+        msg = 'a collage needs at least one photo'
+        raise ValueError(msg)
+    base = template_by_id(templates if templates is not None else load_templates(), 'collage_page')
+    frame = page_frame(profile, page_size, 'single')
+    x0, y0, x1, y1 = frame.safe_box
+    width, height = x1 - x0, y1 - y0
+    aspects = [p.subject.aspect for p in photos]
+    boxes = _place_rows(_best_rows(aspects, width, height), aspects, frame.safe_box)
+    slots = tuple(
+        TemplateSlot(
+            (
+                max((b[0] - x0) / width, 0.0),
+                max((b[1] - y0) / height, 0.0),
+                min((b[2] - x0) / width, 1.0),
+                min((b[3] - y0) / height, 1.0),
+            )
+        )
+        for b in boxes
+    )
+    builder = _PageBuilder('page-0001', dataclasses.replace(base, slots=slots), frame)
+    for index, photo in enumerate(photos):
+        builder.add_photo(index, photo)
+    page = builder.page()
+    covered = sum((s.box_mm[2] - s.box_mm[0]) * (s.box_mm[3] - s.box_mm[1]) for s in page.slots)
+    return CollageLayout((page,), tuple(builder.warnings), covered / (width * height))
