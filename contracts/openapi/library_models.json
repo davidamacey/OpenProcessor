@@ -20912,7 +20912,8 @@
                   "queued",
                   "running",
                   "done",
-                  "failed"
+                  "failed",
+                  "stale"
                 ],
                 "type": "string"
               },
@@ -20920,7 +20921,7 @@
                 "type": "null"
               }
             ],
-            "description": "The newest output; null before the first export.",
+            "description": "The newest output; null before the first export. `stale` (read now, not stored) as for the document's own `output`: a photo of the document can no longer be printed, so export again.",
             "title": "Output Status"
           },
           "page_count": {

@@ -67,7 +67,6 @@ CoverPages = Literal['none', 'first_last']
 FirstPageSide = Literal['right', 'any']
 WeekStart = Literal['monday', 'sunday', 'saturday']
 OutputMedia = Literal['pdf', 'zip']
-OutputStatus = Literal['queued', 'running', 'done', 'failed']
 PrintOutputStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
 
 MAX_PRINT_SIZES = 12
@@ -807,8 +806,9 @@ class PrintCard(LibraryResponse):
     state: PrintState
     page_count: int = Field(ge=0)
     cover_url: str | None
-    output_status: OutputStatus | None = Field(
-        description='The newest output; null before the first export.'
+    output_status: PrintOutputStatus | None = Field(
+        description='The newest output; null before the first export. `stale` (read now, not stored) as for '
+        "the document's own `output`: a photo of the document can no longer be printed, so export again."
     )
     created_at: str
     updated_at: str

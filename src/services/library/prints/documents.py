@@ -390,10 +390,16 @@ async def list_prints(
         covers = sorted({r.cover_photo_key for r in page if r.cover_photo_key is not None})
         eligible = await eligible_now(session, project, covers, e)
         ids = await pin_image_ids(session, sorted(eligible))
+        gone = await output_state.stale_cards(session, project, e, page)
     base = project_api_base()
     last = page[-1] if len(rows) > limit and page else None
     return Prints(
-        prints=[served.served_card(r, ids.get(r.cover_photo_key or 0), base) for r in page],
+        prints=[
+            served.served_card(
+                r, ids.get(r.cover_photo_key or 0), base, output_stale=r.print_key in gone
+            )
+            for r in page
+        ],
         next_cursor=None if last is None else encode_cursor(LIST_SORT_ID, [last.print_key]),
     )
 

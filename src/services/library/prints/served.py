@@ -223,8 +223,11 @@ def served_document(
     )
 
 
-def served_card(card: repo.CardRow, cover_image_id: str | None, base: str) -> PrintCard:
-    """One document of the list."""
+def served_card(
+    card: repo.CardRow, cover_image_id: str | None, base: str, *, output_stale: bool = False
+) -> PrintCard:
+    """One document of the list; its newest output reads ``stale`` by the rule of the document's own
+    ``output`` when ``output_stale``."""
     return PrintCard.model_validate(
         {
             'print_id': card.print_id,
@@ -233,7 +236,7 @@ def served_card(card: repo.CardRow, cover_image_id: str | None, base: str) -> Pr
             'state': card.state,
             'page_count': card.page_count,
             'cover_url': None if cover_image_id is None else thumbnail_url(base, cover_image_id),
-            'output_status': card.output_status,
+            'output_status': 'stale' if output_stale else card.output_status,
             'created_at': stamp(card.created_at),
             'updated_at': stamp(card.updated_at),
         }
