@@ -87,7 +87,7 @@ READERS: dict[str, set[str]] = {
         'src/db/roles.py',
         'src/services/backup/runs.py',
     },
-    'super': {'scripts/db/migrate.py'},
+    'super': {'scripts/db/migrate.py', 'src/services/backup/dump_restore.py'},
 }
 
 
