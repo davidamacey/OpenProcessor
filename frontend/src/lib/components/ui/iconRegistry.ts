@@ -117,6 +117,7 @@ import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Printer from '@lucide/svelte/icons/printer';
 import Crop from '@lucide/svelte/icons/crop';
+import LayoutTemplate from '@lucide/svelte/icons/layout-template';
 import Replace from '@lucide/svelte/icons/replace';
 
 export const ICONS = {
@@ -249,6 +250,7 @@ export const ICONS = {
   collage: LayoutDashboard,
   'contact-sheet': Grid3x3,
   crop: Crop,
+  layout: LayoutTemplate,
   swap: Replace,
 } satisfies Record<string, LucideIcon>;
 

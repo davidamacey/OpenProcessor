@@ -246,3 +246,102 @@ describe('editing the document', () => {
     expect(api.putPrint).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('editing pages', () => {
+  const taken = (pages: PrintPage[], revision = 4) =>
+    ({ ...doc('draft', pages), revision }) as PrintDocument;
+  async function opened() {
+    api.getPrint.mockResolvedValue(doc('draft', book));
+    const s = new PrintDocumentState();
+    await s.open('p1');
+    return s;
+  }
+  const sent = () => api.putPrint.mock.calls.at(-1)![1];
+
+  it('changes the template of a page', async () => {
+    const s = await opened();
+    api.putPrint.mockResolvedValue(taken(book));
+    await s.setTemplate('a', 'book_2_stacked');
+    expect(sent().pages).toEqual([
+      {
+        page_id: 'a',
+        template_id: 'book_2_stacked',
+        after_page_id: null,
+        remove: false,
+        slots: [],
+        texts: [],
+      },
+    ]);
+  });
+
+  it('adds a page after the one on screen and lands on the new page', async () => {
+    const s = await opened();
+    api.putPrint.mockResolvedValue(
+      taken([book[0]!, book[1]!, page('new', 'right'), book[2]!]),
+    );
+    await s.addPage('book_1_full', 'a');
+    expect(sent().pages).toEqual([
+      {
+        page_id: null,
+        template_id: 'book_1_full',
+        after_page_id: 'a',
+        remove: false,
+        slots: [],
+        texts: [],
+      },
+    ]);
+    expect(s.page?.page_id).toBe('new');
+  });
+
+  it('removes a page and lands on the page that took its place', async () => {
+    const s = await opened();
+    s.selectPage('a');
+    api.putPrint.mockResolvedValue(taken([book[0]!, book[2]!]));
+    await s.removePage('a');
+    expect(sent().pages).toEqual([
+      {
+        page_id: 'a',
+        template_id: null,
+        after_page_id: null,
+        remove: true,
+        slots: [],
+        texts: [],
+      },
+    ]);
+    expect(s.page?.page_id).toBe('b');
+  });
+
+  it('moves a page one place by sending the whole new order, and does nothing at either end', async () => {
+    const s = await opened();
+    api.putPrint.mockResolvedValue(taken([book[0]!, book[2]!, book[1]!]));
+    await s.movePage('a', 1);
+    expect(sent().page_order).toEqual(['cover', 'b', 'a']);
+    expect(sent().pages).toEqual([]);
+    api.putPrint.mockClear();
+    expect(await s.movePage('cover', -1)).toEqual({
+      kind: 'refused',
+      message: 'That page cannot move further.',
+    });
+    expect(api.putPrint).not.toHaveBeenCalled();
+  });
+
+  it('sends a new order from a drag as it is', async () => {
+    const s = await opened();
+    api.putPrint.mockResolvedValue(taken(book));
+    await s.reorder(['b', 'cover', 'a']);
+    expect(sent().page_order).toEqual(['b', 'cover', 'a']);
+  });
+
+  it("sends an edited text, kept out of the page's own message when a dialog or form shows it", async () => {
+    const s = await opened();
+    api.putPrint.mockRejectedValue(
+      new ApiError(422, '/prints/p1', {
+        detail: { error: 'print_text_too_long', message: 'That caption is too long.' },
+      }),
+    );
+    const result = await s.setText('a', 't1', 'Alfama at dusk', { inline: true });
+    expect(result).toEqual({ kind: 'refused', message: 'That caption is too long.' });
+    expect(sent().pages[0].texts).toEqual([{ text_id: 't1', text: 'Alfama at dusk' }]);
+    expect(s.editError).toBeNull();
+  });
+});

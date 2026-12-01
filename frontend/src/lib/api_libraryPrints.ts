@@ -12,6 +12,7 @@ import type {
   PrintEdit,
   PrintProfiles,
   PrintStarted,
+  PrintTemplates,
   Prints,
 } from '$contracts/ts/libraryWire';
 
@@ -75,6 +76,19 @@ export function getPrintCandidates(
 ): Promise<PrintCandidates> {
   return apiFetch<PrintCandidates>(
     `${scoped()}/library/prints/${id(printId)}/candidates${qs({ page_id: pageId, slot_id: slotId, after: cursor })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/prints/templates?kind=`: the page templates of one kind, with their slots and text
+ *  boxes as fractions of the live area. */
+export function getPrintTemplates(
+  kind: string,
+  signal?: AbortSignal,
+): Promise<PrintTemplates> {
+  return apiFetch<PrintTemplates>(
+    `${scoped()}/library/prints/templates${qs({ kind })}`,
     {},
     signal,
   );

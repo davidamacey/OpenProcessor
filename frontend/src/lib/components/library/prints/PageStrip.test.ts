@@ -57,4 +57,45 @@ describe('PageStrip', () => {
     expect(items(root)[2]!.querySelector('[data-testid="strip-warning"]')).not.toBeNull();
     expect(items(root)[0]!.querySelector('[data-testid="strip-warning"]')).toBeNull();
   });
+
+  it('hands back the new order when a page is dropped somewhere else', () => {
+    const onreorder = vi.fn();
+    const root = mountUi(PageStrip, {
+      pages,
+      currentId: 'a',
+      warned: new Set<string>(),
+      onreorder,
+    });
+    const zone = root.querySelector('[data-testid="page-strip"]')!;
+    zone.dispatchEvent(
+      new CustomEvent('finalize', {
+        detail: {
+          items: [{ id: 'b' }, { id: 'c' }, { id: 'a' }],
+          info: { id: 'a', source: 'pointer', trigger: 'droppedIntoZone' },
+        },
+      }),
+    );
+    flushSync();
+    expect(onreorder).toHaveBeenCalledExactlyOnceWith(['b', 'c', 'a']);
+  });
+
+  it('says nothing when a page is dropped where it was', () => {
+    const onreorder = vi.fn();
+    const root = mountUi(PageStrip, {
+      pages,
+      currentId: 'a',
+      warned: new Set<string>(),
+      onreorder,
+    });
+    root.querySelector('[data-testid="page-strip"]')!.dispatchEvent(
+      new CustomEvent('finalize', {
+        detail: {
+          items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+          info: { id: 'a', source: 'pointer', trigger: 'droppedIntoZone' },
+        },
+      }),
+    );
+    flushSync();
+    expect(onreorder).not.toHaveBeenCalled();
+  });
 });

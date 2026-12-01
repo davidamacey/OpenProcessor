@@ -166,6 +166,75 @@ export class PrintDocumentState {
     return this.edit({ pages: [pageEdit(pageId, { slots: [slot] })] }, opts);
   }
 
+  setTemplate(
+    pageId: string,
+    templateId: string,
+    opts: { inline?: boolean } = {},
+  ): Promise<EditResult> {
+    return this.edit({ pages: [pageEdit(pageId, { template_id: templateId })] }, opts);
+  }
+
+  /** Adds a page of `templateId` after `afterPageId` and goes to it. */
+  async addPage(
+    templateId: string,
+    afterPageId: string | null,
+    opts: { inline?: boolean } = {},
+  ): Promise<EditResult> {
+    const before = this.pages.map((p) => p.page_id);
+    const result = await this.edit(
+      {
+        pages: [pageEdit(null, { template_id: templateId, after_page_id: afterPageId })],
+      },
+      opts,
+    );
+    const added = this.pages.find((p) => !before.includes(p.page_id));
+    if (result.kind === 'ok' && added) this.selectPage(added.page_id);
+    return result;
+  }
+
+  /** Removes a page and goes to the page that took its place. */
+  async removePage(pageId: string): Promise<EditResult> {
+    const at = this.pages.findIndex((p) => p.page_id === pageId);
+    const result = await this.edit({ pages: [pageEdit(pageId, { remove: true })] });
+    if (result.kind === 'ok') {
+      const next = this.pages[Math.min(at, this.pages.length - 1)];
+      if (next) this.selectPage(next.page_id);
+    }
+    return result;
+  }
+
+  /** Moves a page `delta` places by sending the whole new order. */
+  movePage(pageId: string, delta: number): Promise<EditResult> {
+    const order = this.pages.map((p) => p.page_id);
+    const from = order.indexOf(pageId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= order.length) {
+      return Promise.resolve({
+        kind: 'refused',
+        message: 'That page cannot move further.',
+      });
+    }
+    order.splice(to, 0, order.splice(from, 1)[0]!);
+    return this.reorder(order);
+  }
+
+  /** Sends the pages in a new order, every page id once. */
+  reorder(order: string[]): Promise<EditResult> {
+    return this.edit({ pages: [], page_order: order });
+  }
+
+  setText(
+    pageId: string,
+    textId: string,
+    text: string,
+    opts: { inline?: boolean } = {},
+  ): Promise<EditResult> {
+    return this.edit(
+      { pages: [pageEdit(pageId, { texts: [{ text_id: textId, text }] })] },
+      opts,
+    );
+  }
+
   dismissError(): void {
     this.editError = null;
   }

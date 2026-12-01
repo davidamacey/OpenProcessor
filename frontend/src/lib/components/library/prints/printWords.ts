@@ -68,3 +68,20 @@ export const RESOLUTION_TONES: Record<string, 'success' | 'warn' | 'danger'> = {
 };
 
 export const EDIT_BUSY = 'The last change is still being saved. Try again in a moment.';
+
+/** What each kind of text on a page is called; a role the screen has no word for shows as served. */
+export const TEXT_LABELS: Record<string, string> = {
+  title: 'Title',
+  subtitle: 'Subtitle',
+  chapter: 'Chapter title',
+  caption: 'Caption',
+  date: 'Date',
+  place: 'Place',
+  month: 'Month',
+  weekday: 'Weekday',
+  day: 'Day',
+  holiday: 'Holiday',
+  birthday: 'Birthday',
+  file_name: 'File name',
+  page_number: 'Page number',
+};

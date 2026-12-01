@@ -7,6 +7,7 @@ import {
   getPrint,
   getPrintCandidates,
   getPrintProfiles,
+  getPrintTemplates,
   listPrints,
   putPrint,
 } from '$lib/api_libraryPrints';
@@ -87,5 +88,13 @@ describe('print routes: editing', () => {
     expect(call(0).url.searchParams.get('slot_id')).toBe('s1');
     expect(call(0).url.searchParams.has('after')).toBe(false);
     expect(call(1).url.searchParams.get('after')).toBe('c2');
+  });
+});
+
+describe('print routes: templates', () => {
+  it('reads the templates of one kind', async () => {
+    await getPrintTemplates('book');
+    expect(call(0).url.pathname).toBe(`${L}/prints/templates`);
+    expect(call(0).url.searchParams.get('kind')).toBe('book');
   });
 });

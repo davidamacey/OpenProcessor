@@ -18,11 +18,14 @@
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import type { Crop } from './cropMath';
+  import PageActs from './PageActs.svelte';
   import PageStrip from './PageStrip.svelte';
   import PageView from './PageView.svelte';
   import { PrintDocumentState } from './printDocument.svelte';
   import SlotCropEditor from './SlotCropEditor.svelte';
   import SlotPanel from './SlotPanel.svelte';
+  import TemplatePicker from './TemplatePicker.svelte';
+  import TextEditor from './TextEditor.svelte';
   import { EDIT_BUSY, LAYOUT_BUSY, RESOLUTION_TONES } from './printWords';
 
   interface Props {
@@ -75,7 +78,7 @@
         w.slot_id === current.slot?.slot_id,
     ),
   );
-  let dialog = $state<'swap' | 'crop' | null>(null);
+  let dialog = $state<'swap' | 'crop' | 'layout' | 'add' | null>(null);
 
   async function swapIn(imageIds: string[]): Promise<void> {
     const page = current.page;
@@ -108,6 +111,26 @@
     );
     if (result.kind === 'busy') return EDIT_BUSY;
     return result.kind === 'refused' ? result.message : null;
+  }
+
+  async function chooseTemplate(templateId: string): Promise<string | null> {
+    const page = current.page;
+    if (!page) return null;
+    const result =
+      dialog === 'add'
+        ? await current.addPage(templateId, page.page_id, { inline: true })
+        : await current.setTemplate(page.page_id, templateId, { inline: true });
+    if (result.kind === 'busy') return EDIT_BUSY;
+    return result.kind === 'refused' ? result.message : null;
+  }
+
+  async function saveText(textId: string, text: string): Promise<string | null> {
+    const page = current.page;
+    if (!page) return null;
+    const result = await current.setText(page.page_id, textId, text, { inline: true });
+    if (result.kind === 'busy') return EDIT_BUSY;
+    // What the person typed stays in its box on a conflict, so it is not lost to the reload.
+    return result.kind === 'ok' ? null : result.message;
   }
 
   function resetSlot(): void {
@@ -272,11 +295,29 @@
         />
       {/if}
 
+      {#if current.page}
+        <PageActs
+          number={current.index + 1}
+          photos={current.page.slots.length}
+          first={!current.canStep(-1)}
+          last={!current.canStep(1)}
+          busy={current.busy}
+          onlayout={() => (dialog = 'layout')}
+          onadd={() => (dialog = 'add')}
+          onmove={(delta) => void current.movePage(current.pageId!, delta)}
+          onremove={() => void current.removePage(current.pageId!)}
+        />
+        {#key current.pageId}
+          <TextEditor texts={current.page.texts} save={saveText} />
+        {/key}
+      {/if}
+
       <PageStrip
         pages={current.pages}
         currentId={current.pageId}
         {warned}
         onselect={(id) => current.selectPage(id)}
+        onreorder={(order) => void current.reorder(order)}
       />
     </div>
   {/if}
@@ -292,6 +333,14 @@
     empty="There is no other photo to put here."
     read={readCandidates}
     add={swapIn}
+    onclose={() => (dialog = null)}
+  />
+{:else if (dialog === 'layout' || dialog === 'add') && current.page && current.doc}
+  <TemplatePicker
+    kind={current.doc.kind}
+    page={current.page}
+    mode={dialog === 'add' ? 'add' : 'change'}
+    choose={chooseTemplate}
     onclose={() => (dialog = null)}
   />
 {:else if dialog === 'crop' && current.slot}

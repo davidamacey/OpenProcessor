@@ -6,11 +6,17 @@ import type { PrintCandidate } from '$contracts/ts/libraryWire';
 import type { PrintDocument, PrintPage, PrintSlot } from '$contracts/ts/libraryWire';
 import PrintEditor from './PrintEditor.svelte';
 
-const api = { getPrint: vi.fn(), putPrint: vi.fn(), getPrintCandidates: vi.fn() };
+const api = {
+  getPrint: vi.fn(),
+  putPrint: vi.fn(),
+  getPrintCandidates: vi.fn(),
+  getPrintTemplates: vi.fn(),
+};
 vi.mock('$lib/api_libraryPrints', () => ({
   getPrint: (...a: unknown[]) => api.getPrint(...a),
   putPrint: (...a: unknown[]) => api.putPrint(...a),
   getPrintCandidates: (...a: unknown[]) => api.getPrintCandidates(...a),
+  getPrintTemplates: (...a: unknown[]) => api.getPrintTemplates(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/jobs/followJob', () => ({
@@ -85,6 +91,7 @@ beforeEach(() => {
   api.getPrint.mockReset();
   api.putPrint.mockReset();
   api.getPrintCandidates.mockReset();
+  api.getPrintTemplates.mockReset();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -426,5 +433,249 @@ describe('PrintEditor: the acts on a photo', () => {
     press('print-edit-dismiss');
     flushSync();
     expect(q('print-edit-error')).toBeNull();
+  });
+});
+
+describe('PrintEditor: the acts on a page', () => {
+  const press = (testid: string) => q<HTMLButtonElement>(testid)!.click();
+  const sent = () => api.putPrint.mock.calls.at(-1)![1];
+  const three = () => doc();
+  const templates = {
+    templates: [1, 2].map((n) => ({
+      template_id: `book_${n}`,
+      kind: 'book',
+      role: 'photos',
+      title: `Layout ${n}`,
+      n_photos: 1,
+      slots: [{ box: [0, 0, 1, 1] }],
+      texts: [],
+    })),
+  };
+
+  it('moves a page earlier or later by sending the whole order, and says why it cannot at the ends', async () => {
+    api.getPrint.mockResolvedValue(three());
+    api.putPrint.mockResolvedValue({ ...three(), revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    expect(q('page-earlier')!.getAttribute('aria-disabled')).toBe('true');
+    expect(q('page-earlier')!.title).toBe('This is the first page');
+    press('editor-next');
+    flushSync();
+    press('page-later');
+    await settle();
+    expect(sent().page_order).toEqual(['cover', 'b', 'a']);
+    expect(sent().expected_revision).toBe(4);
+  });
+
+  it('sends the new order when a page of the strip is dragged', async () => {
+    api.getPrint.mockResolvedValue(three());
+    api.putPrint.mockResolvedValue({ ...three(), revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    q('page-strip')!.dispatchEvent(
+      new CustomEvent('finalize', {
+        detail: {
+          items: [{ id: 'a' }, { id: 'b' }, { id: 'cover' }],
+          info: { id: 'cover', source: 'pointer', trigger: 'droppedIntoZone' },
+        },
+      }),
+    );
+    await settle();
+    expect(sent().page_order).toEqual(['a', 'b', 'cover']);
+  });
+
+  it('changes the layout of the page from the served templates', async () => {
+    api.getPrint.mockResolvedValue(three());
+    api.getPrintTemplates.mockResolvedValue(templates);
+    api.putPrint.mockResolvedValue({ ...three(), revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('page-layout');
+    await settle();
+    expect(api.getPrintTemplates.mock.calls[0]![0]).toBe('book');
+    all('template-choice')[1]!.click();
+    flushSync();
+    press('template-use');
+    await settle();
+    expect(sent().pages).toEqual([
+      {
+        page_id: 'cover',
+        template_id: 'book_2',
+        after_page_id: null,
+        remove: false,
+        slots: [],
+        texts: [],
+      },
+    ]);
+    expect(q('template-dialog')).toBeNull();
+  });
+
+  it('adds a page after the one on screen', async () => {
+    api.getPrint.mockResolvedValue(three());
+    api.getPrintTemplates.mockResolvedValue(templates);
+    api.putPrint.mockResolvedValue({ ...three(), revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('editor-next');
+    flushSync();
+    press('page-add');
+    await settle();
+    all('template-choice')[0]!.click();
+    flushSync();
+    press('template-use');
+    await settle();
+    expect(sent().pages).toEqual([
+      {
+        page_id: null,
+        template_id: 'book_1',
+        after_page_id: 'a',
+        remove: false,
+        slots: [],
+        texts: [],
+      },
+    ]);
+  });
+
+  it('asks once before removing a page, naming how many photos go with it', async () => {
+    api.getPrint.mockResolvedValue(three());
+    api.putPrint.mockResolvedValue({ ...three(), revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('page-remove');
+    flushSync();
+    expect(q('remove-dialog')!.textContent).toContain('Remove page 1?');
+    expect(q('remove-dialog')!.textContent).toContain('1 photo');
+    expect(api.putPrint).not.toHaveBeenCalled();
+    press('remove-confirm');
+    await settle();
+    expect(sent().pages).toEqual([
+      {
+        page_id: 'cover',
+        template_id: null,
+        after_page_id: null,
+        remove: true,
+        slots: [],
+        texts: [],
+      },
+    ]);
+    expect(q('remove-dialog')).toBeNull();
+  });
+
+  it('keeps the page when the removal is cancelled', async () => {
+    api.getPrint.mockResolvedValue(three());
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('page-remove');
+    flushSync();
+    press('remove-cancel');
+    flushSync();
+    expect(q('remove-dialog')).toBeNull();
+    expect(api.putPrint).not.toHaveBeenCalled();
+  });
+
+  it('edits a caption within its served length and sends it with the revision', async () => {
+    const withText = doc({
+      pages: [
+        {
+          ...page('a', 'single'),
+          texts: [
+            {
+              text_id: 't1',
+              role: 'caption',
+              text: 'Alfama',
+              box_mm: [0, 0, 10, 10],
+              size_pt: 10,
+              min_size_pt: 8,
+              font: 'sans',
+              align: 'left',
+              colour: '#000000',
+              editable: true,
+              max_chars: 20,
+            },
+          ],
+        },
+      ],
+    });
+    api.getPrint.mockResolvedValue(withText);
+    api.putPrint.mockResolvedValue({ ...withText, revision: 5 });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    const field = q<HTMLTextAreaElement>('text-field')!;
+    expect(field.maxLength).toBe(20);
+    field.value = 'Alfama at dusk';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    press('text-save');
+    await settle();
+    expect(sent().pages[0].texts).toEqual([{ text_id: 't1', text: 'Alfama at dusk' }]);
+    expect(sent().expected_revision).toBe(4);
+  });
+
+  it('keeps what was typed in a text when the document changed elsewhere, and offers the reload', async () => {
+    const withText = doc({
+      pages: [
+        {
+          ...page('a', 'single'),
+          texts: [
+            {
+              text_id: 't1',
+              role: 'caption',
+              text: 'Alfama',
+              box_mm: [0, 0, 10, 10],
+              size_pt: 10,
+              min_size_pt: 8,
+              font: 'sans',
+              align: 'left',
+              colour: '#000000',
+              editable: true,
+              max_chars: 20,
+            },
+          ],
+        },
+      ],
+    });
+    api.getPrint.mockResolvedValue(withText);
+    api.putPrint.mockRejectedValue(new ApiError(409, '/prints/p1', null));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    const field = q<HTMLTextAreaElement>('text-field')!;
+    field.value = 'Alfama at dusk';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    press('text-save');
+    await settle();
+    expect(q<HTMLTextAreaElement>('text-field')!.value).toBe('Alfama at dusk');
+    expect(q('print-reload')).not.toBeNull();
+  });
+
+  it("keeps the words typed for one page out of another page's boxes", async () => {
+    const withText = (id: string) => ({
+      ...page(id, 'single'),
+      texts: [
+        {
+          text_id: 't1',
+          role: 'caption',
+          text: `Caption of ${id}`,
+          box_mm: [0, 0, 10, 10],
+          size_pt: 10,
+          min_size_pt: 8,
+          font: 'sans',
+          align: 'left',
+          colour: '#000000',
+          editable: true,
+          max_chars: 40,
+        },
+      ],
+    });
+    api.getPrint.mockResolvedValue(doc({ pages: [withText('a'), withText('b')] }));
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    const field = q<HTMLTextAreaElement>('text-field')!;
+    field.value = 'Unsaved words';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    press('editor-next');
+    flushSync();
+    expect(q<HTMLTextAreaElement>('text-field')!.value).toBe('Caption of b');
   });
 });
