@@ -155,15 +155,20 @@ def _crop_size(photo_aspect: float, target: float) -> tuple[float, float]:
 
 
 def _origins(
-    lo_edge: float, hi_edge: float, size: float, must: tuple[float, float] | None
+    lo_edge: float,
+    hi_edge: float,
+    size: float,
+    must: tuple[float, float] | None,
+    keep: tuple[float, float] = (0.0, 1.0),
 ) -> tuple[float, float] | None:
     """The origins of a ``size`` interval in ``[lo_edge, hi_edge]`` that hold ``must`` with the margin
-    (the margin is dropped where the photo ends first); ``None`` when none does."""
+    (the margin is dropped where the photo ends first) inside the ``keep`` part of the interval (a pair of
+    fractions of ``size``); ``None`` when none does."""
     if must is None:
         return lo_edge, hi_edge - size
     room = FACE_MARGIN * size
-    lo = max(lo_edge, min(hi_edge, must[1] + room) - size)
-    hi = min(hi_edge - size, max(lo_edge, must[0] - room))
+    lo = max(lo_edge, min(hi_edge, must[1] + room) - keep[1] * size)
+    hi = min(hi_edge - size, max(lo_edge, must[0] - room) - keep[0] * size)
     return (lo, hi) if lo <= hi + _EPS else None
 
 
@@ -207,22 +212,34 @@ def _rect_in(crop: Rect, zoom: float, face: Rect | None, subject: Rect) -> Rect:
     return _tidy((x0, y0, x0 + w, y0 + h))
 
 
+def frame_to_aspect(
+    subject: PhotoSubject, aspect: float, *, keep: Rect = FULL_FRAME
+) -> Rect | None:
+    """The largest crop of ``aspect`` (width over height, in pixels) that holds every grown face with its
+    margin inside the ``keep`` part of the crop (a rectangle of fractions of the crop: the visible, safe
+    part of a slot that runs into the bleed), placed as ``_place`` aims it at the subject; ``None`` when no
+    crop of that aspect holds the faces."""
+    face = face_union(subject)
+    cw, ch = _crop_size(subject.aspect, aspect)
+    xs = _origins(0.0, 1.0, cw, None if face is None else (face[0], face[2]), (keep[0], keep[2]))
+    ys = _origins(0.0, 1.0, ch, None if face is None else (face[1], face[3]), (keep[1], keep[3]))
+    if xs is None or ys is None:
+        return None
+    aim = subject_box(subject)
+    x0, y0 = _place(*xs, cw, (aim[0], aim[2])), _place(*ys, ch, (aim[1], aim[3]))
+    return _tidy((x0, y0, x0 + cw, y0 + ch))
+
+
 def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:
     """Crop of the preset's aspect that holds every grown face with its margin and as much of the subject
     as it can; a pan and zoom of at most ``MAX_ZOOM`` inside it, toward the subject (``zoom_in``) or out
     from it. When no crop can hold the faces: the whole photo on a blurred fill."""
     face = face_union(subject)
-    whole = Framed(None, face, Motion(FULL_FRAME, FULL_FRAME))
-    cw, ch = _crop_size(subject.aspect, PRESET_ASPECT[preset])
-    xs = _origins(0.0, 1.0, cw, None if face is None else (face[0], face[2]))
-    ys = _origins(0.0, 1.0, ch, None if face is None else (face[1], face[3]))
-    if xs is None or ys is None:
-        return whole
-    aim = subject_box(subject)
-    x0, y0 = _place(*xs, cw, (aim[0], aim[2])), _place(*ys, ch, (aim[1], aim[3]))
-    crop = _tidy((x0, y0, x0 + cw, y0 + ch))
+    crop = frame_to_aspect(subject, PRESET_ASPECT[preset])
+    if crop is None:
+        return Framed(None, face, Motion(FULL_FRAME, FULL_FRAME))
     zoom = _zoom_limit(face, crop)
-    inner = _rect_in(crop, zoom, face, aim) if zoom > 1.0 else crop
+    inner = _rect_in(crop, zoom, face, subject_box(subject)) if zoom > 1.0 else crop
     motion = Motion(crop, inner) if zoom_in else Motion(inner, crop)
     return Framed(crop, face, motion, zoom)
 
