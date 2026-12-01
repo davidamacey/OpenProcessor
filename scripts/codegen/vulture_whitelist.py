@@ -239,7 +239,6 @@ _.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chap
 _.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
 _.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
 _.PrintSourceKind  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
-_.PrintEdit  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintRelayout  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintCandidates  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
 _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
@@ -259,4 +258,3 @@ _.mark_output_failed  # src/db/repos/print_documents.py: an output that failed: 
 _.mark_outputs_swept  # src/db/repos/print_documents.py: outputs whose file was deleted: first caller lane L-PX (chapter 12); entry removed by that lane
 _.output_files_page  # src/db/repos/print_documents.py: the sweep's walk over outputs with a file (P6): first caller lane L-PX (chapter 12); entry removed by that lane
 _.start_relayout  # src/db/repos/print_documents.py: draft becomes laying_out for a relayout job: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit
-_.edit_document  # src/db/repos/print_documents.py: an edit against its revision: first caller a later commit of lane L-PD (chapter 12); entry removed by that commit

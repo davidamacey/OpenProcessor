@@ -14,12 +14,14 @@ from typing import TYPE_CHECKING, Final
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import project_api_base
 from src.config.storage import storage_root_paths
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     library_memory_reads as reads,
     library_memory_views as memory_views,
     print_documents as repo,
 )
 from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.print_defaults import paper_size_of
@@ -43,9 +45,9 @@ from src.schemas.curation.library_prints import (
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.library import albums, settings as library_settings
-from src.services.library.memories.detail import not_found
+from src.services.library.memories.detail import get_memory, not_found
 from src.services.library.memories.eligibility import Eligibility, eligibility
-from src.services.library.prints import picks, served
+from src.services.library.prints import layout_job, picks, served
 from src.services.rejections import rejection
 
 
@@ -407,3 +409,24 @@ async def delete(session: AsyncSession, project: uuid.UUID, print_id: str) -> No
             await asyncio.to_thread(store.delete_prefix, key)
     async with project_tx(session, project):
         await repo.delete_document(session, project, wanted)
+
+
+async def source_pool(
+    session: AsyncSession, project: uuid.UUID, row: repo.DocumentRow
+) -> list[int]:
+    """The photos of the document's source in the order a print reads them, before any rule: what a new page
+    and the candidates of a slot draw from. A memory that is gone has none. The session is not inside a
+    transaction (``get_memory`` opens its own)."""
+    source = layout_job.source_of(row.source_body)
+    if source.memory_id is not None:
+        try:
+            memory = await get_memory(session, project, source.memory_id)
+        except RequestRejectedError:
+            return []
+        ids = [p.image_id for c in memory.chapters for p in c.photos]
+        async with project_tx(session, project):
+            keys = await photo_keys_by_image_id(session, project, ids)
+        return [keys[i] for i in ids if i in keys]
+    async with project_tx(session, project):
+        found, _own_order = await picks.source_keys(session, project, source)
+    return found

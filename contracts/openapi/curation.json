@@ -40451,6 +40451,98 @@
         "title": "PackTestVlmRef",
         "type": "object"
       },
+      "PageEdit": {
+        "additionalProperties": false,
+        "description": "A change to one page; a null `page_id` adds a page of `template_id`.",
+        "examples": [
+          {
+            "page_id": "p1",
+            "remove": false,
+            "slots": [
+              {
+                "crop": [
+                  0.0,
+                  0.1,
+                  1.0,
+                  0.9
+                ],
+                "locked": true,
+                "reset": false,
+                "slot_id": "s1"
+              }
+            ],
+            "texts": [
+              {
+                "text": "Alfama at dusk",
+                "text_id": "t1"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "after_page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a new page: it follows this page (null: first).",
+            "title": "After Page Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "remove": {
+            "default": false,
+            "title": "Remove",
+            "type": "boolean"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotEdit"
+            },
+            "maxItems": 200,
+            "title": "Slots",
+            "type": "array"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Another template for this page.",
+            "title": "Template Id"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/TextEdit"
+            },
+            "maxItems": 300,
+            "title": "Texts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id"
+        ],
+        "title": "PageEdit",
+        "type": "object"
+      },
       "PageSize": {
         "additionalProperties": false,
         "description": "A finished page size of a book, calendar, collage or sheet.",
@@ -44106,6 +44198,90 @@
           "output"
         ],
         "title": "PrintDocument",
+        "type": "object"
+      },
+      "PrintEdit": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/prints/{print_id}``: answers the new ``PrintDocument``; 409 on an old revision.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "pages": [
+              {
+                "page_id": "p1",
+                "remove": false,
+                "slots": [
+                  {
+                    "crop": [
+                      0.0,
+                      0.1,
+                      1.0,
+                      0.9
+                    ],
+                    "locked": true,
+                    "reset": false,
+                    "slot_id": "s1"
+                  }
+                ],
+                "texts": [
+                  {
+                    "text": "Alfama at dusk",
+                    "text_id": "t1"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "page_order": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every page id, in the new order.",
+            "title": "Page Order"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageEdit"
+            },
+            "maxItems": 1000,
+            "title": "Pages",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "pages"
+        ],
+        "title": "PrintEdit",
         "type": "object"
       },
       "PrintKindInfo": {
@@ -60975,6 +61151,80 @@
         "title": "SkippedCounts",
         "type": "object"
       },
+      "SlotEdit": {
+        "additionalProperties": false,
+        "description": "A change to one slot: swap its photo, set its crop, lock it, or hand it back to the layout.",
+        "examples": [
+          {
+            "crop": [
+              0.0,
+              0.1,
+              1.0,
+              0.9
+            ],
+            "locked": true,
+            "reset": false,
+            "slot_id": "s1"
+          }
+        ],
+        "properties": {
+          "crop": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A new crop; its aspect must be the slot's.",
+            "title": "Crop"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Swap in this photo.",
+            "title": "Image Id"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
+          "reset": {
+            "default": false,
+            "description": "Lay this slot out again, as if the person had not touched it.",
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id"
+        ],
+        "title": "SlotEdit",
+        "type": "object"
+      },
       "SmartAlbum": {
         "additionalProperties": false,
         "examples": [
@@ -63635,6 +63885,33 @@
           "min_per_class"
         ],
         "title": "TestHoldoutFreezeResponse",
+        "type": "object"
+      },
+      "TextEdit": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "text": "Alfama at dusk",
+            "text_id": "t1"
+          }
+        ],
+        "properties": {
+          "text": {
+            "description": "Checked against the box's `max_chars` on save.",
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          },
+          "text_id": {
+            "title": "Text Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text_id",
+          "text"
+        ],
+        "title": "TextEdit",
         "type": "object"
       },
       "TextReaderModeEntry": {
@@ -101839,6 +102116,67 @@
           }
         },
         "summary": "Get Print",
+        "tags": [
+          "Curation",
+          "Library prints"
+        ]
+      },
+      "put": {
+        "description": "Edit a draft against the revision on screen (`expected_revision`): swap a slot's photo (any photo the\nlibrary lets be printed, a blurry one included), set its crop, lock it or hand it back to the layout;\nchange a text within its `max_chars`; in a book change a page's template (the same number of photos), add,\nremove and move pages, and rename the document. Answers the document at its new revision. 409\n`print_revision_conflict` when the revision is behind (nothing changed) and `print_laying_out` while a\nlayout runs; 422 `print_cut_face`, `print_crop_aspect`, `print_text_too_long`, `print_page_range` and\n`print_photo_not_allowed`, each with its sentence.",
+        "operationId": "put_print_curation_projects__project__library_prints__print_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "title": "Print Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Print",
         "tags": [
           "Curation",
           "Library prints"

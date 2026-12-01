@@ -3515,3 +3515,10 @@ the primary key of `print_members` and the eligibility of the photos in its slot
 (2,000 keys a statement); a slot is stale when its photo has no member row or fails the rule, and its photo-derived texts (the stored
 `slot_id` of a text names the slot it came from) are served empty. `DELETE` reads the output files by `ix_print_outputs_document`,
 deletes them from the store, then the document row (its members and outputs cascade).
+
+`PUT {L}/prints/{print_id}` reads the document (`uq_print_documents_print_id`), refuses a revision that is behind or a state that is not
+`draft`, reads what the edit needs in one transaction by set (the subjects of the photos it touches, `eligible_among` under
+`Eligibility.where_added`, the words of a swapped-in photo), applies the edit as a pure function over the stored layout (every framing is
+`place_photo`, so `frame_to_aspect` stays the one rule) and writes `UPDATE ... WHERE revision = :expected AND state = 'draft'
+RETURNING` with `revision + 1`; the member rows are replaced by set in the same transaction. A statement that matched nothing is
+read again to say 404, `print_laying_out`, `invalid_transition` or `print_revision_conflict` with `current_revision`.

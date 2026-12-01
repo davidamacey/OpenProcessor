@@ -19,6 +19,7 @@ from src.routers.curation._common import router
 from src.schemas.curation.library_prints import (
     PrintCreate,
     PrintDocument,
+    PrintEdit,
     PrintKind,
     PrintProfiles,
     Prints,
@@ -26,7 +27,7 @@ from src.schemas.curation.library_prints import (
     PrintTemplates,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library.prints import documents
+from src.services.library.prints import documents, edits
 from src.services.library.scope import require_library
 
 
@@ -97,6 +98,20 @@ async def get_print(session: DbSessionDep, print_id: str) -> PrintDocument:
     printed is served `stale` (no `image_id`, no `thumb_url`, and the texts that came from it empty).
     404 for a document the library does not hold."""
     return await documents.get(session, current_project_id(), print_id)
+
+
+@router.put(
+    '/library/prints/{print_id}', response_model=PrintDocument, tags=[TAG], dependencies=LIBRARY
+)
+async def put_print(session: DbSessionDep, print_id: str, body: PrintEdit) -> PrintDocument:
+    """Edit a draft against the revision on screen (`expected_revision`): swap a slot's photo (any photo the
+    library lets be printed, a blurry one included), set its crop, lock it or hand it back to the layout;
+    change a text within its `max_chars`; in a book change a page's template (the same number of photos), add,
+    remove and move pages, and rename the document. Answers the document at its new revision. 409
+    `print_revision_conflict` when the revision is behind (nothing changed) and `print_laying_out` while a
+    layout runs; 422 `print_cut_face`, `print_crop_aspect`, `print_text_too_long`, `print_page_range` and
+    `print_photo_not_allowed`, each with its sentence."""
+    return await edits.edit(session, current_project_id(), print_id, body)
 
 
 @router.delete(

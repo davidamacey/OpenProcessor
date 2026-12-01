@@ -174,6 +174,19 @@ def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> 
     assert 'Seq Scan on print_outputs' not in found, found
 
 
+def test_the_revisioned_edit_finds_its_document_by_the_unique_key(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents._EDIT_SQL,
+        {
+            'project': params['p'], 'print_id': params['print_id'], 'expected': 0, 'layout': '{}',
+            'n': 3, 'title': None,
+        },
+    )  # fmt: skip
+    assert 'uq_print_documents_print_id' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+
+
 def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
     """The plan of a repository statement as the application role bound to ``project``."""
     text = statement.text

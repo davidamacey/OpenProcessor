@@ -189,3 +189,52 @@ def size_not_in_profile(profile: str, size: str) -> str:
 
 
 SLOT_STALE: Final = 'A photo of this page can no longer be printed.'
+LAYING_OUT: Final = 'The pages are being laid out. Try again when they are ready.'
+NOT_A_DRAFT: Final = 'This document has no pages to change: lay it out again first.'
+REVISION_CONFLICT: Final = 'This document changed since you opened it. Reload it and try again.'
+PHOTO_NOT_ALLOWED: Final = 'That photo cannot be printed: it is hidden, in the trash or left out.'
+NO_PHOTOS_LEFT: Final = 'There are no more photos of this source to put on a new page.'
+PAGES_KEPT: Final = 'The pages of this kind of document are as they were made and cannot be added, removed or moved.'
+COVER_KEPT: Final = 'The cover and the back page of a book cannot be removed.'
+CAPTION_DROPPED: Final = 'A caption was left out: both places for it would cover a face.'
+NOT_EDITABLE: Final = 'That text cannot be changed.'
+PAGE_ORDER: Final = 'Give every page of the document once, in the order you want.'
+
+
+def no_such(what: str, name: str) -> str:
+    """The 404-style refusal of an edit that names a page, a photo place, a text or a layout that is not there."""
+    return f'This document has no {what} {name!r}.'
+
+
+def template_photos(wants: int, has: int) -> str:
+    """A page layout that holds another number of photos than the page has."""
+    return f'That page layout holds {wants} photos and this page holds {has}.'
+
+
+def crop_aspect(want: float, got: float) -> str:
+    """The refusal ``print_crop_aspect``: a crop whose shape is not its place's."""
+    return (
+        f'That crop is not the shape of its place on the page: it should be {want:.2f} times as wide '
+        f'as it is high, and it is {got:.2f}.'
+    )
+
+
+def cut_face(where: str) -> str:
+    """The refusal ``print_cut_face``; ``where`` says what would cut it."""
+    return f'That would cut a face at {where}. Choose a different crop or leave the photo as it is.'
+
+
+CUT_BY_EDGE: Final = 'the edge of its place on the page'
+CUT_BY_MARGIN: Final = 'the margin or the part of the page that is trimmed'
+CUT_BY_TEXT: Final = 'a text'
+
+
+def text_too_long(max_chars: int) -> str:
+    """The refusal ``print_text_too_long``."""
+    return f'That text is too long for its place: it holds at most {max_chars} characters.'
+
+
+def page_range(pages: int, low: int, high: int, step: int) -> str:
+    """The refusal ``print_page_range``: the edit would leave a count of pages the print shop does not take."""
+    steps = f' in steps of {step}' if step > 1 else ''
+    return f'The book would have {pages} pages; this print shop takes {low} to {high}{steps}.'

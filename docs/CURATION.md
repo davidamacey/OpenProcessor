@@ -2186,6 +2186,17 @@ warning `print_slot_stale`, and the texts that came from it (caption, file name,
 {L}/prints/{print_id}` removes the document, its members, its outputs and the files of the outputs (404 for one the library does
 not hold); a delete that stopped half way can be repeated.
 
+`PUT {L}/prints/{print_id}` edits a draft against the `revision` on screen (`expected_revision`; a revision that is behind answers 409
+`print_revision_conflict` and changes nothing, a document still being laid out 409 `print_laying_out`). It can swap the photo of a
+slot (`image_id`: any photo of the library that the shorter rule lets be printed, a blurry photo or a screenshot included; the texts
+that came from the old photo take the new one's words), set its `crop` (the shape of its place to 0.5 percent; no grown face may be
+cut by the edge of the place, the margin or the trimmed part of the page, or by a text: 422 `print_cut_face`, `print_crop_aspect`),
+lock it or hand it back to the layout (`reset`), change a text within its `max_chars` (422 `print_text_too_long`), and, in a book,
+change a page's template (the same number of photos), add a page (it takes the next photos of the source that are not in the book),
+remove a page (not a cover), move pages (`page_order`) and rename it. A page moved to the other side of a book with a binding
+margin is laid out again; the page count must stay inside the profile's range (422 `print_page_range`). The answer is the document
+at its new revision; the member rows are rewritten by set in the same transaction.
+
 ## Rules
 
 A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",
