@@ -322,6 +322,9 @@ services:
       # Only the API sets this: it sizes the API pool (src/config/api_pools.py). The workers and
       # the Celery children do not, so a service that reaches the API pool there fails here too.
       WEB_CONCURRENCY: '1'
+      # The live clients sign in from http://localhost:${VERIFY_API_PORT}; only the ports named here
+      # pass the CSRF and CORS origin rule, so the product's two ports stay and the harness's is added.
+      OP_LOOPBACK_PORTS: 4603,5184,${VERIFY_API_PORT:-14701}
     command:
       - uvicorn
       - src.main:app
