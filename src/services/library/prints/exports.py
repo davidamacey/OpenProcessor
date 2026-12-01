@@ -13,9 +13,8 @@ sweep is queued and the answer is ``410 print_output_stale``; a file the sweep t
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
 from src.core.store_response import content_disposition
@@ -23,10 +22,10 @@ from src.db.repos import jobs as jobs_repo, print_documents, print_outputs
 from src.db.session import async_session_factory, project_tx
 from src.domain import print_words as words
 from src.domain.stored_file import StoredFile
-from src.schemas.curation.library_prints import PrintOutput, PrintOutputStarted, PrintWarning
+from src.schemas.curation.library_prints import PrintOutput, PrintOutputStarted
 from src.services.jobs.service import start_job
 from src.services.library.memories.eligibility import eligibility
-from src.services.library.prints import render_document, stale, sweep
+from src.services.library.prints import output_state, render_document, served, stale, sweep
 from src.services.library.zip_writer import entry_name
 from src.services.rejections import rejection
 
@@ -107,41 +106,19 @@ async def start(session: AsyncSession, project: uuid.UUID, print_id: str) -> Pri
     return PrintOutputStarted(output_id=made['output_id'], job_id=str(started.job.id))
 
 
-def _iso(moment: dt.datetime) -> str:
-    return moment.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
-
-
-def _warnings(report: dict[str, Any] | None) -> list[PrintWarning]:
-    found = (report or {}).get('warnings', [])
-    return [
-        PrintWarning(
-            code=w['code'],
-            sentence=words.EXPORT_WARNING_WORDS[w['code']],
-            page_id=w.get('page_id'),
-            slot_id=w.get('slot_id'),
-        )
-        for w in found
-        if w.get('code') in words.EXPORT_WARNING_WORDS
-    ]
-
-
 async def _is_stale(
     session: AsyncSession,
     project: uuid.UUID,
     head: print_documents.DocumentHead,
     output: print_outputs.OutputRow,
 ) -> bool:
-    """Whether a done output that still has its file belongs to a document that lost a photo or holds one the
-    rules no longer allow."""
-    if output.status != 'done' or output.file_deleted_at is not None:
+    if not output_state.holds_file(output):
         return False
     async with async_session_factory()() as plain:
         rules = await eligibility(plain, project)
     async with project_tx(session, project):
-        return bool(
-            await stale.stale_print_keys(
-                session, project, rules, [stale.Held(head.print_key, head.n_photos)]
-            )
+        return await output_state.output_is_stale(
+            session, project, rules, head.print_key, head.n_photos, output
         )
 
 
@@ -156,18 +133,6 @@ async def _newest(
     return wanted, head, output
 
 
-async def _progress(session: AsyncSession, project: uuid.UUID, output: Any) -> float:
-    if output.status == 'done':
-        return 1.0
-    if output.status != 'running' or output.job_id is None:
-        return 0.0
-    async with project_tx(session, project):
-        row = await session.run_sync(lambda sync: jobs_repo.get(sync, output.job_id, project))
-    seen = (row.progress or {}) if row is not None else {}
-    total = seen.get('total')
-    return min(1.0, seen.get('done', 0) / total) if total else 0.0
-
-
 async def read(session: AsyncSession, project: uuid.UUID, print_id: str) -> PrintOutput:
     """``GET {L}/prints/{print_id}/output``: the newest output as the rules stand now.
 
@@ -175,20 +140,11 @@ async def read(session: AsyncSession, project: uuid.UUID, print_id: str) -> Prin
         RequestRejectedError: 404 for a document the library does not hold or one never exported.
     """
     wanted, head, output = await _newest(session, project, print_id)
-    gone = output.file_deleted_at is not None or await _is_stale(session, project, head, output)
-    status = 'stale' if gone and output.status == 'done' else output.status
-    url = f'{project_api_base()}/library/prints/{wanted}/output/file' if status == 'done' else None
-    return PrintOutput(
-        output_id=output.output_id,
-        status=status,
-        progress=await _progress(session, project, output),
-        layout_revision=output.layout_revision,
-        media=output.media,
-        size_bytes=output.size_bytes,
-        page_count=output.page_count,
-        warnings=_warnings(output.report),
-        file_url=url,
-        created_at=_iso(output.created_at),
+    gone = await _is_stale(session, project, head, output)
+    async with project_tx(session, project):
+        progress = await output_state.output_progress(session, project, output)
+    return served.served_output(
+        str(wanted), output, project_api_base(), stale=gone, progress=progress
     )
 
 

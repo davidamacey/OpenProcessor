@@ -145,28 +145,55 @@ def served_warnings(layout: Mapping[str, Any], pages: list[PrintPage]) -> list[P
     return out
 
 
-def served_output(print_id: str, row: print_outputs.OutputRow, base: str) -> PrintOutput:
-    """The newest output as ``PrintDocument.output`` carries it: the link is there only while the file is."""
-    has_file = row.status == 'done' and row.file_deleted_at is None
+def output_warnings(report: Mapping[str, Any] | None) -> list[PrintWarning]:
+    """What the export reported, each code with its served sentence; a code the words do not know is left out."""
+    return [
+        PrintWarning(
+            code=w['code'],
+            sentence=print_words.EXPORT_WARNING_WORDS[w['code']],
+            page_id=w.get('page_id'),
+            slot_id=w.get('slot_id'),
+        )
+        for w in (report or {}).get('warnings', [])
+        if w.get('code') in print_words.EXPORT_WARNING_WORDS
+    ]
+
+
+def served_output(
+    print_id: str, row: print_outputs.OutputRow, base: str, *, stale: bool, progress: float
+) -> PrintOutput:
+    """The newest output as the routes and ``PrintDocument.output`` carry it. A done output whose file the sweep
+    took, or whose document lost a photo (``stale``), reads ``stale``; the link is there only while it is done."""
+    gone = row.file_deleted_at is not None or stale
+    status = 'stale' if gone and row.status == 'done' else row.status
     return PrintOutput.model_validate(
         {
             'output_id': row.output_id,
-            'status': row.status,
-            'progress': 1.0 if row.status in ('done', 'failed') else 0.0,
+            'status': status,
+            'progress': progress,
+            'layout_revision': row.layout_revision,
             'media': row.media,
             'size_bytes': row.size_bytes,
             'page_count': row.page_count,
-            'warnings': (row.report or {}).get('warnings', []),
-            'file_url': f'{base}/library/prints/{print_id}/output/file' if has_file else None,
+            'warnings': [w.model_dump() for w in output_warnings(row.report)],
+            'file_url': f'{base}/library/prints/{print_id}/output/file'
+            if status == 'done'
+            else None,
             'created_at': stamp(row.created_at),
         }
     )
 
 
 def served_document(
-    row: repo.DocumentRow, standing: Standing, output: print_outputs.OutputRow | None
+    row: repo.DocumentRow,
+    standing: Standing,
+    output: print_outputs.OutputRow | None,
+    *,
+    output_stale: bool = False,
+    output_progress: float = 0.0,
 ) -> PrintDocument:
-    """The document: its pages with eligibility applied, its warnings and its newest output."""
+    """The document: its pages with eligibility applied, its warnings and its newest output (see
+    :func:`served_output` for ``output_stale`` and ``output_progress``)."""
     pages = [served_page(p, standing) for p in row.layout.get('pages', [])]
     return PrintDocument.model_validate(
         {
@@ -184,7 +211,13 @@ def served_document(
             'output': (
                 None
                 if output is None
-                else served_output(row.print_id, output, standing.base).model_dump()
+                else served_output(
+                    row.print_id,
+                    output,
+                    standing.base,
+                    stale=output_stale,
+                    progress=output_progress,
+                ).model_dump()
             ),
         }
     )

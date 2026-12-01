@@ -946,6 +946,8 @@ def test_the_newest_output_is_served_with_a_link_only_while_its_file_is_there(sh
         output_id='01934f30-2a44-7c10-9b6e-5d1e8f3a7c21',
         media='pdf',
         status='done',
+        layout_revision=3,
+        job_id=None,
         size_bytes=48,
         page_count=3,
         report={'warnings': []},
@@ -955,8 +957,33 @@ def test_the_newest_output_is_served_with_a_link_only_while_its_file_is_there(sh
     doc = _get()
     assert doc.output is not None
     assert doc.output.file_url == f'/api/projects/holiday/library/prints/{PRINT_ID}/output/file'
+    assert doc.output.layout_revision == 3
+    assert doc.output.progress == 1.0
     shelf.output.file_deleted_at = TAKEN
     assert _get().output.file_url is None
+
+
+def test_an_output_of_a_document_that_lost_a_photo_reads_stale_as_the_output_route_does(
+    shelf: Shelf,
+) -> None:
+    shelf.output = SimpleNamespace(
+        output_id='01934f30-2a44-7c10-9b6e-5d1e8f3a7c21',
+        media='pdf',
+        status='done',
+        layout_revision=3,
+        job_id=None,
+        size_bytes=48,
+        page_count=3,
+        report={'warnings': []},
+        created_at=TAKEN,
+        file_deleted_at=None,
+    )
+    shelf.eligible = set(shelf.eligible) - {next(iter(shelf.held))}
+    doc = _get()
+    assert doc.output is not None
+    assert doc.output.status == 'stale'
+    assert doc.output.file_url is None
+    assert doc.output.layout_revision == 3
 
 
 @pytest.mark.parametrize('wanted', ['not-a-uuid', str(uuid.UUID(int=5))])

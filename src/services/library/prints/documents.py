@@ -48,7 +48,7 @@ from src.services.jobs.service import start_job
 from src.services.library import albums, settings as library_settings
 from src.services.library.memories.detail import get_memory, not_found
 from src.services.library.memories.eligibility import Eligibility, eligibility
-from src.services.library.prints import layout_job, picks, served
+from src.services.library.prints import layout_job, output_state, picks, served
 from src.services.rejections import rejection
 
 
@@ -352,7 +352,15 @@ async def get(session: AsyncSession, project: uuid.UUID, print_id: str) -> Print
             raise not_found_print(print_id)
         standing = await standing_of(session, project, row, e)
         output = await outputs.newest_output(session, project, row.print_key)
-    return served.served_document(row, standing, output)
+        if output is None:
+            return served.served_document(row, standing, None)
+        gone = await output_state.output_is_stale(
+            session, project, e, row.print_key, row.n_photos, output
+        )
+        progress = await output_state.output_progress(session, project, output)
+    return served.served_document(
+        row, standing, output, output_stale=gone, output_progress=progress
+    )
 
 
 def _after(cursor: str | None) -> int | None:
