@@ -36,13 +36,13 @@ TRASH_EMPTY: Final = '/library/trash/empty'
 # --- field names of the wire models ------------------------------------------------------------------------------
 JOB_ID: Final = 'id'  # JobRefWire.id, as the chapter 9 kit reads it
 TARGETS: Final = 'targets'  # BackupOverview.targets (wire model)
-TARGET_ID: Final = 'id'  # BackupTarget.id, the wire id (wire model)
+TARGET_ID: Final = 'target_id'  # BackupTarget.target_id (wire model)
 TARGET_NAME: Final = 'name'  # BackupTarget.name (wire model)
 RUNS_LIST: Final = 'runs'  # BackupRuns.runs (wire model)
 LEVEL: Final = 'level'  # MaintenanceState.level (wire model)
 LEVEL_OFF: Final = 'off'
 KEPT_DATABASE: Final = 'kept_database'  # BackupOverview.kept_database (wire model)
-POINTS_LIST: Final = 'restore_points'  # RestorePoints.restore_points (wire model)
+POINTS_LIST: Final = 'points'  # RestorePoints.points (wire model)
 RUN_ID: Final = 'run_id'  # BackupRun.run_id and RestorePoint.run_id (wire model)
 CONFIRM_PHRASE: Final = 'confirm_phrase'  # RestorePoint.confirm_phrase (wire model)
 LEVEL_READ_ONLY: Final = 'read_only'
@@ -52,8 +52,6 @@ TARGET_STATE: Final = 'state'  # BackupTarget.state (wire model)
 BUCKET_VERSIONING: Final = 'bucket_versioning'  # BackupTarget.bucket_versioning (wire model)
 RUN_ERROR_CODE: Final = 'error_code'  # BackupRun.error_code
 RUN_VERIFIED_AT: Final = 'verified_at'  # BackupRun.verified_at
-RUN_FILES_SNAPSHOTS: Final = 'files_snapshots'  # BackupRun.files_snapshots
-RUN_DB_SNAPSHOT: Final = 'db_snapshot'  # BackupRun.db_snapshot
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
 STATE_FILE: Final = '/var/lib/openprocessor/maintenance/state.json'
