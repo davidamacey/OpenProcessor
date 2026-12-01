@@ -25504,7 +25504,7 @@
       },
       "SessionInfo": {
         "additionalProperties": false,
-        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.",
+        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.\n\nA key calls ``GET /auth/session`` too (``kind`` is ``key``): it has no session, so the session part\n(``session_id``, ``auth_method``, the expiries) is null and ``scopes`` are the key's own. ``user`` is\nthe person the key acts for; a service key acts for no person and is refused (403).",
         "examples": [
           {
             "auth_method": "password",
@@ -25512,6 +25512,8 @@
             "elevated_until": null,
             "expires_at": "2027-03-01T09:30:00Z",
             "idle_expires_at": "2026-12-15T09:30:00Z",
+            "kind": "session",
+            "kind_label": "Signed in on this device",
             "reauth_methods": [
               {
                 "button_text": null,
@@ -25548,18 +25550,33 @@
         ],
         "properties": {
           "auth_method": {
-            "enum": [
-              "password",
-              "passkey",
-              "oidc",
-              "setup"
+            "anyOf": [
+              {
+                "enum": [
+                  "password",
+                  "passkey",
+                  "oidc",
+                  "setup"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Auth Method",
-            "type": "string"
+            "description": "How the session was made; null for a key.",
+            "title": "Auth Method"
           },
           "auth_method_label": {
-            "title": "Auth Method Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method Label"
           },
           "elevated_until": {
             "anyOf": [
@@ -25574,11 +25591,43 @@
             "title": "Elevated Until"
           },
           "expires_at": {
-            "title": "Expires At",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session ends then regardless; null for a key.",
+            "title": "Expires At"
           },
           "idle_expires_at": {
-            "title": "Idle Expires At",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a key.",
+            "title": "Idle Expires At"
+          },
+          "kind": {
+            "default": "session",
+            "description": "`session` for a cookie session, `key` for an API key.",
+            "enum": [
+              "session",
+              "key"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "default": "Signed in on this device",
+            "description": "`kind` in words, for a screen or a script.",
+            "title": "Kind Label",
             "type": "string"
           },
           "reauth_methods": {
@@ -25598,7 +25647,7 @@
                 "type": "null"
               }
             ],
-            "description": "Step-up is fresh until then; null when it is not.",
+            "description": "Step-up is fresh until then; null when it is not, and for a key.",
             "title": "Reauth Until"
           },
           "scopes": {
@@ -25619,14 +25668,24 @@
             "type": "array"
           },
           "session_id": {
-            "title": "Session Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session; null for a key.",
+            "title": "Session Id"
           },
           "user": {
             "$ref": "#/components/schemas/UserSelf"
           }
         },
         "required": [
+          "kind",
+          "kind_label",
           "user",
           "session_id",
           "auth_method",

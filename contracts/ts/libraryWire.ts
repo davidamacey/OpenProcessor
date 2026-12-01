@@ -2819,13 +2819,15 @@ export interface SendToProjectResponse {
 }
 
 export interface SessionInfo {
+  kind: string;
+  kind_label: string;
   user: UserSelf;
-  session_id: string;
-  auth_method: string;
-  auth_method_label: string;
+  session_id: string | null;
+  auth_method: string | null;
+  auth_method_label: string | null;
   scopes: string[];
-  expires_at: string;
-  idle_expires_at: string;
+  expires_at: string | null;
+  idle_expires_at: string | null;
   reauth_until: string | null;
   elevated_until: string | null;
   reauth_methods: AuthMethodOffer[];

@@ -140,6 +140,12 @@ AUTH_METHOD_LABELS: Final[dict[str, str]] = {
     'setup': 'Setup link',
 }
 
+SESSION_KIND_LABELS: Final[dict[str, str]] = {
+    'session': 'Signed in on this device',
+    'key': 'Signed in with a key',
+}
+"""What ``GET /auth/session`` says the caller signed in with."""
+
 SESSION_STATE_LABELS: Final[dict[str, str]] = {
     'current': 'This device',
     'active': 'Signed in',
