@@ -16,6 +16,7 @@ from PIL import Image
 
 from scripts.datasets import _common, commons_faces as cf, proxy_commons as pc
 from scripts.datasets.proxy_manifest import read_labels, verify_dataset_dir
+from src.utils import http_download as _dl
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -139,10 +140,12 @@ class TestDownloadRetryAfter:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         sleeps: list[float] = []
-        monkeypatch.setattr(_common.time, 'sleep', sleeps.append)
+        monkeypatch.setattr(_dl.time, 'sleep', sleeps.append)
         state = {'n': 0}
 
         class Resp(io.BytesIO):
+            headers: dict[str, str] = {}
+
             def __enter__(self) -> Resp:
                 return self
 
@@ -155,7 +158,7 @@ class TestDownloadRetryAfter:
                 raise urllib.error.HTTPError('u', 429, 'slow', {'Retry-After': '7'}, None)  # type: ignore[arg-type]
             return Resp(b'data')
 
-        monkeypatch.setattr(_common.urllib.request, 'urlopen', fake_open)
+        monkeypatch.setattr(_dl.urllib.request, 'urlopen', fake_open)
         _common.download('https://x.test/a.jpg', tmp_path / 'a.jpg', retries=3)
         assert (tmp_path / 'a.jpg').read_bytes() == b'data'
         assert 7.0 in sleeps

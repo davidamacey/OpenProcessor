@@ -258,7 +258,7 @@ Foundation, the theme and release and the three licences. L-PL reads Foursquare'
 
 **Loader's source.** A maintainer script, run once per release outside the app (it needs DuckDB, which does not enter the app
 image), writes the filtered rows as `points-<release>.csv.zst` (columns: name, kind, lat, lon, country where the place
-has one) with a checksum; `scripts/library/fetch_points.py` (standard library only, like the GeoNames fetch) downloads it and
+has one) with a checksum; `src/services/library/points_fetch.py` (standard library only, like the GeoNames fetch) downloads it and
 `src/services/library/points_load.py` loads it with `COPY` into `geo_points`, then builds the GiST index. Source of
 the file: the Overture bucket (`s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/`, public, no
 account). The compressed size of the file was **not measured** (the uncompressed CSV is about 85 bytes per row,

@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from library.test_points_of_interest import HEADER, ROWS, manifest
 
-from scripts.datasets import _common as common
-from scripts.datasets._common import DownloadTooLargeError, FetchError
-from scripts.library import fetch_points
 from src.domain import points_of_interest as poi
+from src.services.library import points_fetch
+from src.utils import http_download as common
+from src.utils.http_download import DownloadTooLargeError, FetchError
 
 
 if TYPE_CHECKING:
@@ -119,9 +119,9 @@ class _Asked:
 
 
 def _fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, asked: _Asked) -> None:
-    monkeypatch.setattr(fetch_points, 'download', asked)
-    monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
-    fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+    monkeypatch.setattr(points_fetch, 'download', asked)
+    monkeypatch.setattr(points_fetch, 'MIN_DATA_BYTES', 10)
+    points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
 
 
 def _with_sizes(data: bytes, data_bytes: int, notice_bytes: int = 6) -> dict[str, Any]:
@@ -140,7 +140,7 @@ def test_the_manifest_is_capped_at_a_mebibyte_and_each_file_at_its_declared_size
     _fetch(monkeypatch, tmp_path, asked)
     assert (
         asked.caps['points-2026-11-18.0.manifest.json']
-        == fetch_points.MANIFEST_MAX_BYTES
+        == points_fetch.MANIFEST_MAX_BYTES
         == 1 << 20
     )
     declared = len(data)
@@ -155,7 +155,7 @@ def test_a_file_whose_size_the_manifest_does_not_declare_gets_the_fixed_bound(
     asked = _Asked(data)
     _fetch(monkeypatch, tmp_path, asked)
     assert asked.caps['points-2026-11-18.0.csv.gz'] == poi.MAX_DOWNLOAD_BYTES
-    assert asked.caps['NOTICE.txt'] == fetch_points.NOTICE_MAX_BYTES
+    assert asked.caps['NOTICE.txt'] == points_fetch.NOTICE_MAX_BYTES
 
 
 def test_a_download_that_outgrows_its_cap_is_a_served_refusal_not_a_checksum_failure(
@@ -169,9 +169,9 @@ def test_a_download_that_outgrows_its_cap_is_a_served_refusal_not_a_checksum_fai
             raise DownloadTooLargeError(f'{url}: more than {kw["max_bytes"]} bytes')
         return asked(url, dest, **kw)
 
-    monkeypatch.setattr(fetch_points, 'download', too_big)
+    monkeypatch.setattr(points_fetch, 'download', too_big)
     with pytest.raises(FetchError) as raised:
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
     assert str(raised.value) == poi.DOWNLOAD_TOO_LARGE.format(name='points-2026-11-18.0.csv.gz')
 
 

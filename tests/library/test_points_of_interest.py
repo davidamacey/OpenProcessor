@@ -20,9 +20,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from library import test_places_job as places_world
 
-from scripts.datasets import _common as common
-from scripts.datasets._common import FetchError, MissingUpstreamError
-from scripts.library import fetch_points
 from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, place as place_family
@@ -37,7 +34,16 @@ from src.domain.job_failure import JobFailedError
 from src.domain.place_keys import parse_place_key, parse_point_key, point_key
 from src.schemas.curation.library_organise import PlacesQuery
 from src.schemas.curation.library_points import PointsInstallRequest
-from src.services.library import photo_detail, place_list, places, points_job, points_load
+from src.services.library import (
+    photo_detail,
+    place_list,
+    places,
+    points_fetch,
+    points_job,
+    points_load,
+)
+from src.utils import http_download as common
+from src.utils.http_download import FetchError, MissingUpstreamError
 
 
 if TYPE_CHECKING:
@@ -259,8 +265,8 @@ class Downloads:
 def served(monkeypatch: pytest.MonkeyPatch) -> Downloads:
     data = gzip.compress((HEADER + ROWS).encode() * 40)
     served = Downloads(data)
-    monkeypatch.setattr(fetch_points, 'download', served)
-    monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
+    monkeypatch.setattr(points_fetch, 'download', served)
+    monkeypatch.setattr(points_fetch, 'MIN_DATA_BYTES', 10)
     return served
 
 
@@ -268,7 +274,7 @@ def test_the_fetch_writes_the_files_and_a_manifest_the_loader_accepts(
     served: Downloads, tmp_path: Path
 ) -> None:
     out = tmp_path / 'points'
-    assert fetch_points.main(['--out', str(out), '--base-url', 'https://example.org/p/']) == 0
+    assert points_fetch.main(['--out', str(out), '--base-url', 'https://example.org/p/']) == 0
     found = points_load.read_manifest(out)
     assert found.dataset_version == 'overture-2026-11-18.0'
     assert found.licences == ('Apache-2.0', 'CC0-1.0', 'CDLA-Permissive-2.0')
@@ -281,7 +287,7 @@ def test_the_fetch_records_a_country_subset_in_the_version(
     served: Downloads, tmp_path: Path
 ) -> None:
     out = tmp_path / 'points'
-    fetch_points.main(
+    points_fetch.main(
         ['--out', str(out), '--countries', 'fr, at', '--base-url', 'https://example.org/p']
     )
     assert points_load.read_manifest(out).dataset_version == 'overture-2026-11-18.0:AT,FR'
@@ -289,16 +295,16 @@ def test_the_fetch_records_a_country_subset_in_the_version(
 
 def test_the_fetch_refuses_a_bad_country_code(served: Downloads, tmp_path: Path) -> None:
     with pytest.raises(FetchError, match='ISO'):
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--countries', 'FRA'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--countries', 'FRA'])
 
 
 def test_the_fetch_refuses_a_published_manifest_with_a_share_alike_licence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     served = Downloads(b'x' * 50, licences=['ODbL-1.0'])
-    monkeypatch.setattr(fetch_points, 'download', served)
+    monkeypatch.setattr(points_fetch, 'download', served)
     with pytest.raises(FetchError, match='refused'):
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
     assert not any(u.endswith('.csv.gz') for u in served.asked)
 
 
@@ -307,10 +313,10 @@ def test_the_fetch_refuses_a_data_file_that_is_not_the_manifests(
 ) -> None:
     served = Downloads(gzip.compress(b'x' * 50))
     served.files['points-2026-11-18.0.csv.gz'] = b'y' * 5000
-    monkeypatch.setattr(fetch_points, 'download', served)
-    monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
+    monkeypatch.setattr(points_fetch, 'download', served)
+    monkeypatch.setattr(points_fetch, 'MIN_DATA_BYTES', 10)
     with pytest.raises(FetchError, match='SHA-256'):
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
 
 
 def _gone(url: str, dest: Path, **_kw: object) -> Path:
@@ -320,10 +326,10 @@ def _gone(url: str, dest: Path, **_kw: object) -> Path:
 def test_an_unpublished_release_fails_closed_with_a_served_sentence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(fetch_points, 'download', _gone)
+    monkeypatch.setattr(points_fetch, 'download', _gone)
     out = tmp_path / 'p'
     with pytest.raises(FetchError) as raised:
-        fetch_points.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
     assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
     assert not any(out.glob('*.gz'))
     assert not (out / 'manifest.json').exists()
@@ -337,10 +343,10 @@ def test_a_data_file_that_is_gone_after_its_manifest_fails_closed_too(
             return _gone(url, dest)
         return served(url, dest, **kw)
 
-    monkeypatch.setattr(fetch_points, 'download', gone_data)
+    monkeypatch.setattr(points_fetch, 'download', gone_data)
     out = tmp_path / 'p'
     with pytest.raises(FetchError, match='not published'):
-        fetch_points.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(out), '--base-url', 'https://example.org/p/'])
     assert not (out / 'manifest.json').exists()
 
 
@@ -349,7 +355,7 @@ def test_a_notice_that_does_not_match_its_checksum_is_refused_with_a_served_sent
 ) -> None:
     served.files['NOTICE.txt'] = b'tampered notice'
     with pytest.raises(FetchError) as raised:
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
     assert str(raised.value) == poi.CHECKSUM_REFUSED
 
 
@@ -358,10 +364,10 @@ def test_a_data_file_that_does_not_match_its_checksum_says_the_served_sentence(
 ) -> None:
     served = Downloads(gzip.compress(b'x' * 50))
     served.files['points-2026-11-18.0.csv.gz'] = b'y' * 5000
-    monkeypatch.setattr(fetch_points, 'download', served)
-    monkeypatch.setattr(fetch_points, 'MIN_DATA_BYTES', 10)
+    monkeypatch.setattr(points_fetch, 'download', served)
+    monkeypatch.setattr(points_fetch, 'MIN_DATA_BYTES', 10)
     with pytest.raises(FetchError) as raised:
-        fetch_points.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
+        points_fetch.main(['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'])
     assert str(raised.value) == poi.CHECKSUM_REFUSED
 
 
@@ -377,9 +383,9 @@ def test_the_fetch_reports_the_size_of_the_data_file_only(
             sizes.append((url.rsplit('/', 1)[1], len(got.read_bytes())))
         return got
 
-    monkeypatch.setattr(fetch_points, 'download', sized)
+    monkeypatch.setattr(points_fetch, 'download', sized)
     told: list[int | None] = []
-    fetch_points.main(
+    points_fetch.main(
         ['--out', str(tmp_path / 'p'), '--base-url', 'https://example.org/p/'],
         on_length=told.append,
     )
@@ -964,7 +970,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     async def nothing_loaded() -> None:
         return None
 
-    monkeypatch.setattr(points_job.fetch_points, 'main', fetch)
+    monkeypatch.setattr(points_job.points_fetch, 'main', fetch)
     monkeypatch.setattr(points_job.points_load, 'load', load)
     monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     return asked
@@ -1006,7 +1012,7 @@ def test_a_refused_download_fails_the_job_with_the_sentence_and_loads_nothing(
     async def nothing_loaded() -> None:
         return None
 
-    monkeypatch.setattr(points_job.fetch_points, 'main', refused)
+    monkeypatch.setattr(points_job.points_fetch, 'main', refused)
     monkeypatch.setattr(points_job.points_load, 'load', load)
     monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     with pytest.raises(JobFailedError) as raised:
