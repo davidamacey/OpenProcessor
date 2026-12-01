@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Chapter 16 evaluation kit: a scripted phone against a live install (lane EK16).
+
+    # the rows of the gate (chapter file section 5), one library per run
+    .venv/bin/python scripts/bench/phone_eval.py --project <slug> --work <dir> \\
+        --row feed|exclusion|upload|trigger_cost|compare|restore|connect|all [--timing] [--key-file <file>]
+
+    # every registered bar, then stop
+    .venv/bin/python scripts/bench/phone_eval.py --bars
+
+The scripted phone registers a device, reads the feed into its own SQLite store (acks after each stored page), uploads
+files over tus 1.0 (``tuspy``) and over the IETF resumable-upload draft's interop versions 3 to 6 (``httpx``), cuts
+streams and uploads at random points, and compares what it holds with the server's own list routes. Every bar is in
+``ROW_BARS`` below, written before anything is scored; a row with none raises. Public data only (the chapter 9 kit's
+COCO photos, ``--data-root``). Every write is inside ``--work``.
+
+Rows that need something the run cannot make are ``not_measured`` with the one thing they wait for (exit code 8):
+``feed`` the floor case needs ``--prune-cmd``; ``upload`` needs ``--data-root`` and the served upload URL (or
+``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
+``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
+``gate_backup.sh`` exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
+``--restore-target``); ``connect`` needs ``--email``, ``--origin`` and the password in the environment variable named
+by ``--password-env`` (never on the command line).
+
+Exit codes: 0 all pass, 1 a bar missed, 3 too few to judge, 8 a precondition that waits for something.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench import _eval_sets_ch9 as sets, _phone_rows_sync as sync_rows
+from scripts.bench._eval_api import EXIT_PRECONDITION, Bar, exit_code, refuse
+from scripts.bench._phone_api import PhoneHttp
+from scripts.bench._phone_kit import BarTable, Kit, SetupError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+ROWS = ('feed', 'exclusion')
+# Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
+# "1 of 1" bars are single events (a refusal, a reset) that must happen.
+ROW_BARS: dict[str, tuple[Bar, ...]] = {
+    # the store equals the server's phone view; 25 random cuts lose and repeat nothing; a double ack changes
+    # nothing; an ahead and a pruned checkpoint reset once; an unknown type version is refused
+    'feed': (
+        Bar('feed_store_differences', 0.0, 1.0, 'upper', 2_000),
+        Bar('feed_cut_runs_losing_rows', 0.0, 1.0, 'upper', 25),
+        Bar('feed_cut_runs_repeating_after_ack', 0.0, 1.0, 'upper', 25),
+        Bar('feed_double_ack_changes', 0.0, 1.0, 'upper', 3),
+        Bar('feed_ahead_checkpoint_reset_once', 1.0, 0.0, 'lower', 1),
+        Bar('feed_pruned_checkpoint_reset_once', 1.0, 0.0, 'lower', 1),
+        Bar('feed_unknown_type_refused', 1.0, 0.0, 'lower', 1),
+    ),
+    # after a person hide rule, 5 more photos of the person, 10 hidden and 10 trashed: every one arrives as a
+    # delete line, the phone holds none, every media route answers 410 photo_withheld; deleting the rule brings
+    # back what only the rule held and changes no other photo
+    'exclusion': (
+        Bar('exclusion_held_after_rule', 0.0, 1.0, 'upper', 25),
+        Bar('exclusion_delete_lines_missing', 0.0, 1.0, 'upper', 25),
+        Bar('exclusion_view_differences', 0.0, 1.0, 'upper', 1),
+        Bar('exclusion_media_not_withheld', 0.0, 1.0, 'upper', 75),
+        Bar('exclusion_not_returned', 0.0, 1.0, 'upper', 5),
+        Bar('exclusion_others_changed', 0.0, 1.0, 'upper', 100),
+        Bar('exclusion_stayed_out', 0.0, 1.0, 'upper', 20),
+    ),
+}
+ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
+    'feed': sync_rows.row_feed,
+    'exclusion': sync_rows.row_exclusion,
+}
+DEFAULT_API = 'http://localhost:4603'
+DEFAULT_TIMEOUT = 600.0
+DEFAULT_REPORT = Path('artifacts_local/reports/ch16_gate')
+ROW_ERRORS = (httpx.HTTPError, SetupError, KeyError, ValueError, RuntimeError)
+
+
+BARS = BarTable(ROW_BARS)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='The bars, written before anything is scored:\n' + '\n'.join(BARS.lines()),
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument('--bars', action='store_true', help='print every registered bar and stop')
+    parser.add_argument('--project', help='the library slug')
+    parser.add_argument(
+        '--work', type=Path, help='the run folder: the plan files, never anything outside'
+    )
+    parser.add_argument('--row', action='append', choices=[*ROWS, 'all'], default=None)
+    parser.add_argument('--api', default=DEFAULT_API)
+    parser.add_argument(
+        '--key-file', type=Path, help='a file holding the device key (an install with sign-in)'
+    )
+    parser.add_argument('--seed', type=int, default=sets.DEFAULT_SEED)
+    parser.add_argument(
+        '--timing', action='store_true', help='also record the throughput measurements'
+    )
+    parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument('--report-dir', type=Path, help=f'default {DEFAULT_REPORT}/<date>')
+    feed = parser.add_argument_group('feed')
+    feed.add_argument(
+        '--page-lines', type=int, help='lines the phone stores before it posts an ack (default 500)'
+    )
+    feed.add_argument(
+        '--prune-cmd', help='runs the daily prune (op.periodic.phone_sync_prune) for the floor case'
+    )
+    return parser
+
+
+def read_key(path: Path | None) -> str | None:
+    return path.read_text().strip() if path else None
+
+
+def run_rows(kit: Kit, chosen: Sequence[str]) -> list[dict[str, Any]]:
+    """Each row in order; a row that raises a run error is one failed ``<row>_ran`` verdict, not a crash."""
+    verdicts: list[dict[str, Any]] = []
+    for name in chosen:
+        try:
+            verdicts += [{**v, 'row': name} for v in ROW_FUNCS[name](kit, BARS.named(name))]
+        except ROW_ERRORS as exc:
+            verdicts.append(
+                {
+                    'row': name,
+                    'bar': f'{name}_ran',
+                    'verdict': 'fail',
+                    'reason': f'{type(exc).__name__}: {exc}',
+                }
+            )
+    return verdicts
+
+
+def table_line(v: dict[str, Any]) -> str:
+    if v['verdict'] in ('recorded', 'not_measured') or 'rate' not in v:
+        detail = v.get('reason') or json.dumps(
+            v.get('measured') or {k: v[k] for k in ('value', 'limit', 'n') if k in v},
+            sort_keys=True,
+        )
+        return f'{v["row"]:<12} {v["bar"]}: {v["verdict"]} {detail}'
+    rate = 'n/a' if v['rate'] is None else f'{v["rate"]:.4f}'
+    return f'{v["row"]:<12} {v["bar"]}: {v["verdict"]} (k {v["k"]}, n {v["n"]}, rate {rate})'
+
+
+def write_report(directory: Path, verdicts: list[dict[str, Any]]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'rows.jsonl').write_text(
+        ''.join(json.dumps(v, sort_keys=True, default=str) + '\n' for v in verdicts)
+    )
+    (directory / 'table.txt').write_text('\n'.join(table_line(v) for v in verdicts) + '\n')
+
+
+def verdict_code(verdicts: list[dict[str, Any]]) -> int:
+    code = exit_code(verdicts)
+    if code == 0 and any(v['verdict'] == 'not_measured' for v in verdicts):
+        return EXIT_PRECONDITION
+    return code
+
+
+def main(argv: Sequence[str] | None = None, http: PhoneHttp | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.bars:
+        print(json.dumps(BARS.as_json()))
+        return 0
+    if not (args.project and args.work and args.row):
+        parser.error('scoring needs --project, --work and --row')
+    chosen = [r for r in ROWS if 'all' in args.row or r in args.row]
+    key = read_key(args.key_file)
+    options = {**vars(args), 'key': key}
+    phone = http or PhoneHttp(args.api, args.project, key)
+    if args.work.exists() and not args.work.is_dir():
+        refuse(f'--work {args.work} is not a folder')
+    args.work.mkdir(parents=True, exist_ok=True)
+    kit = Kit(
+        phone, args.project, sets.WorkTree(args.work), args.seed, options, args.timeout, args.timing
+    )
+    print(json.dumps(BARS.as_json()))
+    verdicts = run_rows(kit, chosen)
+    stamp = datetime.now(UTC).strftime('%Y-%m-%d')
+    write_report(args.report_dir or DEFAULT_REPORT / stamp, verdicts)
+    for v in verdicts:
+        print(table_line(v))
+    return verdict_code(verdicts)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
