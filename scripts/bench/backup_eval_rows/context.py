@@ -1,0 +1,104 @@
+"""What every row receives, and the few product calls most rows share (lane EK11)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from scripts.bench._eval_api import API_PREFIX, HttpApi, wait_job
+from scripts.bench.backup_eval_rows import wire
+from scripts.bench.backup_eval_rows.stack import StackError
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from scripts.bench.backup_eval_rows.stack import Stack, TargetSpec
+
+JOB_SECONDS = 1800.0
+RESTORE_SECONDS = 3600.0
+DONE = 'completed'
+
+
+class GlobalApi(HttpApi):
+    """The deployment-wide routes (``/curation/...``, no project), with the kit's timeout and 503 retry."""
+
+    def __init__(self, base_url: str, timeout: float = 60.0) -> None:
+        super().__init__(base_url, '', timeout)
+        self._prefix = API_PREFIX
+
+
+@dataclass
+class Options:
+    """The operator's flags a row reads; a flag a row needs and lacks makes the row refuse, never guess."""
+
+    walk_cmd: str = ''
+    train_gpu: str = '0'
+    bucket_rm_cmd: str = ''
+    apple_data_root: Path | None = None
+    job_seconds: float = JOB_SECONDS
+    restore_seconds: float = RESTORE_SECONDS
+    xid_tick_seconds: float = 360.0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Ctx:
+    stack: Stack
+    api: Any  # the global routes (GlobalApi or a stand-in with get/post)
+    papi: Any  # the project's routes
+    base_url: str
+    op_project: str
+    work: Path
+    targets: dict[str, TargetSpec]
+    bad_targets: dict[str, str]
+    selected: list[str]
+    options: Options
+    shared: dict[str, Any] = field(default_factory=dict)
+
+    def target(self, name: str) -> TargetSpec:
+        if name not in self.targets:
+            raise StackError(
+                f'--target {name!r} is not in the targets file ({sorted(self.targets)})'
+            )
+        return self.targets[name]
+
+
+def path(template: str, **parts: str) -> str:
+    return template.format(**parts)
+
+
+def finish_job(ctx: Ctx, ref: dict[str, Any], seconds: float | None = None) -> str:
+    """Wait for the job a route answered with; a job past ``seconds`` is a ``StackError``."""
+    try:
+        status = wait_job(ctx.api, str(ref[wire.JOB_ID]), seconds or ctx.options.job_seconds)
+    except SystemExit as exc:
+        raise StackError(str(exc)) from exc
+    return status
+
+
+def overview(ctx: Ctx) -> dict[str, Any]:
+    return dict(ctx.api.get(wire.BACKUP))
+
+
+def target_id(ctx: Ctx, name: str) -> str:
+    for t in overview(ctx)[wire.TARGETS]:
+        if t[wire.TARGET_NAME] == name:
+            return str(t[wire.TARGET_ID])
+    raise StackError(f'the product serves no backup target named {name!r}')
+
+
+def back_up(ctx: Ctx, name: str) -> dict[str, Any]:
+    """Run a backup of target ``name`` now and wait for it; the job must complete. Returns the newest run."""
+    tid = target_id(ctx, name)
+    status = finish_job(ctx, ctx.api.post(path(wire.TARGET_RUN, target_id=tid), {}))
+    if status != DONE:
+        raise StackError(f'the backup of target {name!r} ended {status}')
+    return newest_run(ctx, tid)
+
+
+def newest_run(ctx: Ctx, tid: str) -> dict[str, Any]:
+    runs = ctx.api.get(path(wire.TARGET_RUNS, target_id=tid), limit=1)[wire.RUNS_LIST]
+    if not runs:
+        raise StackError('the target has no run')
+    return dict(runs[0])

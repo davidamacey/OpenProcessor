@@ -1,0 +1,44 @@
+"""Every route, wire field and fixed name the chapter 11 kit reads, in one place (lane EK11).
+
+The routes and the maintenance file are those of ``chapters/11_lanes/INTERFACE.md`` sections 5 to 8 and the
+library, jobs and training routes that exist at the merge base. The backup wire models' field names are fixed by
+the wire-model lane after this was written: the coordinator re-checks every name marked "wire model" against
+``contracts/ts/libraryWire.ts`` at the stage 0 merge, and a name that moved is changed here only.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+
+# --- global routes (prefix /curation, no project): INTERFACE section 7 ----------------------------------------
+BACKUP: Final = '/backup'
+TARGET_RUN: Final = '/backup/targets/{target_id}/run'
+TARGET_RUNS: Final = '/backup/targets/{target_id}/runs'
+MAINTENANCE: Final = '/maintenance'
+
+# --- project routes (prefix /curation/projects/<slug>) -------------------------------------------------------
+
+# --- field names of the wire models ------------------------------------------------------------------------------
+JOB_ID: Final = 'id'  # JobRefWire.id, as the chapter 9 kit reads it
+TARGETS: Final = 'targets'  # BackupOverview.targets (wire model)
+TARGET_ID: Final = 'id'  # BackupTarget.id, the wire id (wire model)
+TARGET_NAME: Final = 'name'  # BackupTarget.name (wire model)
+RUNS_LIST: Final = 'runs'  # BackupRuns.runs (wire model)
+LEVEL: Final = 'level'  # MaintenanceState.level (wire model)
+LEVEL_OFF: Final = 'off'
+
+# --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
+
+# --- the backup run row and its manifest (INTERFACE section 3; the manifest's key names are the run lane's) ---
+MANIFEST_ROW_COUNTS: Final = 'row_counts'  # manifest.row_counts: {table: exact count}
+
+# --- paths and services inside the stack -------------------------------------------------------------------------
+STORE_ROOT_IN_STACK: Final = '/var/lib/openprocessor/store'  # STORE_ROOT of src/domain/storage_keys.py under the state volume
+SCRATCH_IN_STACK: Final = '/var/lib/openprocessor/scratch/backup'  # INTERFACE section 9
+READABLE_IN_SNAPSHOT: Final = '/data/store/readable'
+DB_SERVICE: Final = 'postgres'
+DB_SUPERUSER: Final = 'op_super'  # docker-compose.yml, postgres POSTGRES_USER
+DB_NAME: Final = 'openprocessor'
+WORKER_SERVICE: Final = 'backup-worker'
+API_SERVICE: Final = 'api'
