@@ -79,6 +79,12 @@ export const VLM_TITLES_LABELS: Record<string, string> = {
   hosted_text_only: 'A hosted writing service, sent text only',
 };
 
+export const SEARCH_TRANSLATION_LABELS: Record<string, string> = {
+  off: 'Do not translate',
+  local: 'On this computer only',
+  hosted_text_only: 'Also a model elsewhere, sent text only',
+};
+
 /** A code the table does not know reads as its own words, spaced. */
 export function wordsOf(table: Record<string, string>, code: string): string {
   return table[code] ?? code.replaceAll('_', ' ');
