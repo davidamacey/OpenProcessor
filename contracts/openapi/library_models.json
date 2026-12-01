@@ -1387,6 +1387,33 @@
         "title": "BirthdayLinkRequest",
         "type": "object"
       },
+      "BookOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "captions": true,
+            "kind": "book"
+          }
+        ],
+        "properties": {
+          "captions": {
+            "default": true,
+            "description": "Place and day under a photo where the template has room.",
+            "title": "Captions",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "book",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "BookOptions",
+        "type": "object"
+      },
       "ByContentResponse": {
         "additionalProperties": false,
         "description": "``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library.",
@@ -2394,6 +2421,73 @@
           }
         },
         "title": "CalendarMatchesQuery",
+        "type": "object"
+      },
+      "CalendarOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "birthdays": true,
+            "holidays": true,
+            "kind": "calendar",
+            "start_month": 1,
+            "week_starts": null,
+            "year": 2027
+          }
+        ],
+        "properties": {
+          "birthdays": {
+            "default": true,
+            "title": "Birthdays",
+            "type": "boolean"
+          },
+          "holidays": {
+            "default": true,
+            "title": "Holidays",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "calendar",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_month": {
+            "default": 1,
+            "maximum": 12,
+            "minimum": 1,
+            "title": "Start Month",
+            "type": "integer"
+          },
+          "week_starts": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "sunday",
+                  "saturday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null: the library's own default, from its holiday country.",
+            "title": "Week Starts"
+          },
+          "year": {
+            "maximum": 2200,
+            "minimum": 1900,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "year"
+        ],
+        "title": "CalendarOptions",
         "type": "object"
       },
       "CalendarSource": {
@@ -3749,6 +3843,26 @@
         "title": "ClearFailedRequest",
         "type": "object"
       },
+      "CollageOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "kind": "collage"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "const": "collage",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "CollageOptions",
+        "type": "object"
+      },
       "CollectionHit": {
         "additionalProperties": false,
         "description": "A collection (event, trip, album or memory) found by the words of its title or note.",
@@ -3909,6 +4023,46 @@
           "sentence"
         ],
         "title": "ColourChoices",
+        "type": "object"
+      },
+      "ContactSheetOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "columns": 5,
+            "dates": true,
+            "file_names": true,
+            "kind": "contact_sheet"
+          }
+        ],
+        "properties": {
+          "columns": {
+            "default": 5,
+            "maximum": 8,
+            "minimum": 3,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "dates": {
+            "default": true,
+            "title": "Dates",
+            "type": "boolean"
+          },
+          "file_names": {
+            "default": true,
+            "title": "File Names",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "contact_sheet",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ContactSheetOptions",
         "type": "object"
       },
       "CoverageCount": {
@@ -16687,6 +16841,48 @@
         "title": "PageQuery",
         "type": "object"
       },
+      "PageSize": {
+        "additionalProperties": false,
+        "description": "A finished page size of a book, calendar, collage or sheet.",
+        "examples": [
+          {
+            "height_mm": 210.0,
+            "page_size_id": "prodigi_210x210",
+            "title": "Square 210 x 210 mm",
+            "width_mm": 210.0
+          }
+        ],
+        "properties": {
+          "height_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "page_size_id": {
+            "title": "Page Size Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Width Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "page_size_id",
+          "title",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "PageSize",
+        "type": "object"
+      },
       "People": {
         "additionalProperties": false,
         "examples": [
@@ -20239,6 +20435,782 @@
           "attribution_sentence"
         ],
         "title": "PointsStatus",
+        "type": "object"
+      },
+      "PrintCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/prints``: answers 202 ``PrintStarted``.",
+        "examples": [
+          {
+            "kind": "book",
+            "options": {
+              "captions": true,
+              "kind": "book"
+            },
+            "page_size_id": "prodigi_210x210",
+            "profile_id": "prodigi_book",
+            "source": {
+              "memory_id": "2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72"
+            },
+            "title": "Summer in Lisbon"
+          },
+          {
+            "kind": "calendar",
+            "options": {
+              "birthdays": true,
+              "holidays": true,
+              "kind": "calendar",
+              "start_month": 1,
+              "week_starts": null,
+              "year": 2027
+            },
+            "page_size_id": "a4_landscape",
+            "profile_id": "office",
+            "source": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+            },
+            "title": null
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "discriminator": {
+              "mapping": {
+                "book": "#/components/schemas/BookOptions",
+                "calendar": "#/components/schemas/CalendarOptions",
+                "collage": "#/components/schemas/CollageOptions",
+                "contact_sheet": "#/components/schemas/ContactSheetOptions",
+                "prints": "#/components/schemas/PrintsOptions"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BookOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CalendarOptions"
+              },
+              {
+                "$ref": "#/components/schemas/PrintsOptions"
+              },
+              {
+                "$ref": "#/components/schemas/CollageOptions"
+              },
+              {
+                "$ref": "#/components/schemas/ContactSheetOptions"
+              }
+            ],
+            "title": "Options"
+          },
+          "page_size_id": {
+            "title": "Page Size Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PrintSource"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null: the source's own title.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "profile_id",
+          "page_size_id",
+          "options"
+        ],
+        "title": "PrintCreate",
+        "type": "object"
+      },
+      "PrintKindInfo": {
+        "additionalProperties": false,
+        "description": "A kind with its served label and sentence.",
+        "examples": [
+          {
+            "description": "Twelve months, each with a photo.",
+            "kind": "calendar",
+            "label": "Printed calendar"
+          }
+        ],
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "description"
+        ],
+        "title": "PrintKindInfo",
+        "type": "object"
+      },
+      "PrintProfile": {
+        "additionalProperties": false,
+        "description": "What a print shop (or an office printer) asks of the file; the figures are read from the shop's page.",
+        "examples": [
+          {
+            "bleed_mm": 0.0,
+            "checked_on": "2026-11-30",
+            "cover_pages": "first_last",
+            "description": "One PDF of single pages, no bleed, 10 mm safety margin, PDF/X-4.",
+            "first_page_side": "any",
+            "gutter_mm": 0.0,
+            "kinds": [
+              "book"
+            ],
+            "max_pages": 100,
+            "min_pages": 20,
+            "page_size_ids": [
+              "prodigi_210x210",
+              "prodigi_280x280"
+            ],
+            "page_step": 2,
+            "profile_id": "prodigi_book",
+            "safe_mm": 10.0,
+            "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
+            "standard": "pdf_x4",
+            "title": "Prodigi photo book"
+          }
+        ],
+        "properties": {
+          "bleed_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Bleed Mm",
+            "type": "number"
+          },
+          "checked_on": {
+            "anyOf": [
+              {
+                "description": "A date, no time.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day that page was read; null for an office printer.",
+            "title": "Checked On"
+          },
+          "cover_pages": {
+            "enum": [
+              "none",
+              "first_last"
+            ],
+            "title": "Cover Pages",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "first_page_side": {
+            "enum": [
+              "right",
+              "any"
+            ],
+            "title": "First Page Side",
+            "type": "string"
+          },
+          "gutter_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Gutter Mm",
+            "type": "number"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "book",
+                "calendar",
+                "prints",
+                "collage",
+                "contact_sheet"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "max_pages": {
+            "minimum": 1,
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "min_pages": {
+            "minimum": 1,
+            "title": "Min Pages",
+            "type": "integer"
+          },
+          "page_size_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Page Size Ids",
+            "type": "array"
+          },
+          "page_step": {
+            "minimum": 1,
+            "title": "Page Step",
+            "type": "integer"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "safe_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Safe Mm",
+            "type": "number"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shop page the figures were read from; null for an office printer.",
+            "title": "Source Url"
+          },
+          "standard": {
+            "enum": [
+              "pdf_x4",
+              "pdf_plain"
+            ],
+            "title": "Standard",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id",
+          "title",
+          "description",
+          "kinds",
+          "standard",
+          "bleed_mm",
+          "safe_mm",
+          "gutter_mm",
+          "page_size_ids",
+          "min_pages",
+          "max_pages",
+          "page_step",
+          "cover_pages",
+          "first_page_side",
+          "source_url",
+          "checked_on"
+        ],
+        "title": "PrintProfile",
+        "type": "object"
+      },
+      "PrintProfiles": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/profiles``.",
+        "examples": [
+          {
+            "default_page_size_id": "prodigi_210x210",
+            "default_profile_id": "prodigi_book",
+            "kinds": [
+              {
+                "description": "Twelve months, each with a photo.",
+                "kind": "calendar",
+                "label": "Printed calendar"
+              }
+            ],
+            "page_sizes": [
+              {
+                "height_mm": 210.0,
+                "page_size_id": "prodigi_210x210",
+                "title": "Square 210 x 210 mm",
+                "width_mm": 210.0
+              }
+            ],
+            "print_sizes": [
+              {
+                "height_mm": 152.4,
+                "print_size_id": "4x6_in",
+                "title": "4 x 6 in",
+                "width_mm": 101.6
+              }
+            ],
+            "profiles": [
+              {
+                "bleed_mm": 0.0,
+                "checked_on": "2026-11-30",
+                "cover_pages": "first_last",
+                "description": "One PDF of single pages, no bleed, 10 mm safety margin, PDF/X-4.",
+                "first_page_side": "any",
+                "gutter_mm": 0.0,
+                "kinds": [
+                  "book"
+                ],
+                "max_pages": 100,
+                "min_pages": 20,
+                "page_size_ids": [
+                  "prodigi_210x210",
+                  "prodigi_280x280"
+                ],
+                "page_step": 2,
+                "profile_id": "prodigi_book",
+                "safe_mm": 10.0,
+                "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
+                "standard": "pdf_x4",
+                "title": "Prodigi photo book"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "default_page_size_id": {
+            "title": "Default Page Size Id",
+            "type": "string"
+          },
+          "default_profile_id": {
+            "description": "This library's default, from its holiday country.",
+            "title": "Default Profile Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/PrintKindInfo"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "page_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/PageSize"
+            },
+            "title": "Page Sizes",
+            "type": "array"
+          },
+          "print_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/PrintSize"
+            },
+            "title": "Print Sizes",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProfile"
+            },
+            "title": "Profiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "profiles",
+          "page_sizes",
+          "print_sizes",
+          "default_profile_id",
+          "default_page_size_id"
+        ],
+        "title": "PrintProfiles",
+        "type": "object"
+      },
+      "PrintRange": {
+        "additionalProperties": false,
+        "description": "A stretch of dates: both days are included.",
+        "examples": [
+          {
+            "end": "2019-06-24",
+            "start": "2019-06-10"
+          }
+        ],
+        "properties": {
+          "end": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "PrintRange",
+        "type": "object"
+      },
+      "PrintSize": {
+        "additionalProperties": false,
+        "description": "A print size of the `prints` kind.",
+        "examples": [
+          {
+            "height_mm": 152.4,
+            "print_size_id": "4x6_in",
+            "title": "4 x 6 in",
+            "width_mm": 101.6
+          }
+        ],
+        "properties": {
+          "height_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "print_size_id": {
+            "title": "Print Size Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width_mm": {
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Width Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "print_size_id",
+          "title",
+          "width_mm",
+          "height_mm"
+        ],
+        "title": "PrintSize",
+        "type": "object"
+      },
+      "PrintSource": {
+        "additionalProperties": false,
+        "description": "Where the photos come from: exactly one of a memory, an album, a range of dates or a selection.",
+        "examples": [
+          {
+            "memory_id": "2c7e9a40-8f1b-4d63-a0b5-3e6d1c9f8a72"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album Id"
+          },
+          "memory_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memory Id"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibrarySelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "PrintSource",
+        "type": "object"
+      },
+      "PrintStarted": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "print_id": {
+            "title": "Print Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "print_id",
+          "job_id"
+        ],
+        "title": "PrintStarted",
+        "type": "object"
+      },
+      "PrintTemplate": {
+        "additionalProperties": false,
+        "description": "One page template: its slots and text boxes.",
+        "examples": [
+          {
+            "kind": "book",
+            "n_photos": 1,
+            "role": "photos",
+            "slots": [
+              {
+                "box": [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.8
+                ]
+              }
+            ],
+            "template_id": "book_1_caption",
+            "texts": [
+              {
+                "box": [
+                  0.0,
+                  0.84,
+                  1.0,
+                  1.0
+                ],
+                "max_chars": 80,
+                "role": "caption"
+              }
+            ],
+            "title": "One photo with a caption"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "book",
+              "calendar",
+              "prints",
+              "collage",
+              "contact_sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "cover",
+              "title",
+              "chapter",
+              "photos",
+              "month",
+              "sheet",
+              "back"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateText"
+            },
+            "title": "Texts",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "kind",
+          "role",
+          "title",
+          "n_photos",
+          "slots",
+          "texts"
+        ],
+        "title": "PrintTemplate",
+        "type": "object"
+      },
+      "PrintTemplates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/prints/templates?kind=``.",
+        "examples": [
+          {
+            "templates": [
+              {
+                "kind": "book",
+                "n_photos": 1,
+                "role": "photos",
+                "slots": [
+                  {
+                    "box": [
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.8
+                    ]
+                  }
+                ],
+                "template_id": "book_1_caption",
+                "texts": [
+                  {
+                    "box": [
+                      0.0,
+                      0.84,
+                      1.0,
+                      1.0
+                    ],
+                    "max_chars": 80,
+                    "role": "caption"
+                  }
+                ],
+                "title": "One photo with a caption"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates"
+        ],
+        "title": "PrintTemplates",
+        "type": "object"
+      },
+      "PrintsOptions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "border_mm": 0.0,
+            "kind": "prints",
+            "size_ids": [
+              "4x6_in",
+              "10x15_cm"
+            ]
+          }
+        ],
+        "properties": {
+          "border_mm": {
+            "default": 0.0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Border Mm",
+            "type": "number"
+          },
+          "kind": {
+            "const": "prints",
+            "title": "Kind",
+            "type": "string"
+          },
+          "size_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Size Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "size_ids"
+        ],
+        "title": "PrintsOptions",
         "type": "object"
       },
       "ProbeAudio": {
@@ -25042,6 +26014,94 @@
           "label"
         ],
         "title": "SweepStateWord",
+        "type": "object"
+      },
+      "TemplateSlot": {
+        "additionalProperties": false,
+        "description": "A photo box of a template, as fractions of the live area (the trim inside the margins).",
+        "examples": [
+          {
+            "box": [
+              0.0,
+              0.0,
+              1.0,
+              0.8
+            ]
+          }
+        ],
+        "properties": {
+          "box": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          }
+        },
+        "required": [
+          "box"
+        ],
+        "title": "TemplateSlot",
+        "type": "object"
+      },
+      "TemplateText": {
+        "additionalProperties": false,
+        "description": "A text box of a template, as fractions of the live area.",
+        "examples": [
+          {
+            "box": [
+              0.0,
+              0.84,
+              1.0,
+              1.0
+            ],
+            "max_chars": 80,
+            "role": "caption"
+          }
+        ],
+        "properties": {
+          "box": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "max_chars": {
+            "minimum": 1,
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "title",
+              "subtitle",
+              "chapter",
+              "caption",
+              "date",
+              "place",
+              "month",
+              "weekday",
+              "day",
+              "holiday",
+              "birthday",
+              "file_name",
+              "page_number"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "box",
+          "max_chars"
+        ],
+        "title": "TemplateText",
         "type": "object"
       },
       "TextRequest": {

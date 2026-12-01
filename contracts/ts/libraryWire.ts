@@ -172,6 +172,11 @@ export interface BirthdayLinkRequest {
   person_id: string | null;
 }
 
+export interface BookOptions {
+  kind: string;
+  captions: boolean;
+}
+
 export interface ByContentResponse {
   image_id: string;
   present: boolean;
@@ -298,6 +303,15 @@ export interface CalendarMatchesQuery {
   cursor: string | null;
   limit: number;
   state: string;
+}
+
+export interface CalendarOptions {
+  kind: string;
+  year: number;
+  start_month: number;
+  week_starts: string | null;
+  holidays: boolean;
+  birthdays: boolean;
 }
 
 export interface CalendarSource {
@@ -448,6 +462,10 @@ export interface ClearFailedRequest {
   confirm_count: number;
 }
 
+export interface CollageOptions {
+  kind: string;
+}
+
 export interface CollectionHit {
   kind: string;
   kind_label: string;
@@ -469,6 +487,13 @@ export interface ColourChoices {
   without_colours: number;
   without_colours_capped: boolean;
   sentence: string;
+}
+
+export interface ContactSheetOptions {
+  kind: string;
+  columns: number;
+  file_names: boolean;
+  dates: boolean;
 }
 
 export interface CoverageCount {
@@ -1840,6 +1865,13 @@ export interface PageQuery {
   limit: number;
 }
 
+export interface PageSize {
+  page_size_id: string;
+  title: string;
+  width_mm: number;
+  height_mm: number;
+}
+
 export interface People {
   next_cursor: string | null;
   total: number;
@@ -2217,6 +2249,93 @@ export interface PointsStatus {
   install: PointsInstall | null;
   licence_sentence: string;
   attribution_sentence: string;
+}
+
+export interface PrintCreate {
+  kind: string;
+  source: PrintSource;
+  profile_id: string;
+  page_size_id: string;
+  title: string | null;
+  options: BookOptions | CalendarOptions | PrintsOptions | CollageOptions | ContactSheetOptions;
+}
+
+export interface PrintKindInfo {
+  kind: string;
+  label: string;
+  description: string;
+}
+
+export interface PrintProfile {
+  profile_id: string;
+  title: string;
+  description: string;
+  kinds: string[];
+  standard: string;
+  bleed_mm: number;
+  safe_mm: number;
+  gutter_mm: number;
+  page_size_ids: string[];
+  min_pages: number;
+  max_pages: number;
+  page_step: number;
+  cover_pages: string;
+  first_page_side: string;
+  source_url: string | null;
+  checked_on: string | null;
+}
+
+export interface PrintProfiles {
+  kinds: PrintKindInfo[];
+  profiles: PrintProfile[];
+  page_sizes: PageSize[];
+  print_sizes: PrintSize[];
+  default_profile_id: string;
+  default_page_size_id: string;
+}
+
+export interface PrintRange {
+  start: string;
+  end: string;
+}
+
+export interface PrintSize {
+  print_size_id: string;
+  title: string;
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface PrintSource {
+  memory_id: string | null;
+  album_id: string | null;
+  range: PrintRange | null;
+  selection: LibrarySelection | null;
+}
+
+export interface PrintStarted {
+  print_id: string;
+  job_id: string;
+}
+
+export interface PrintTemplate {
+  template_id: string;
+  kind: string;
+  role: string;
+  title: string;
+  n_photos: number;
+  slots: TemplateSlot[];
+  texts: TemplateText[];
+}
+
+export interface PrintTemplates {
+  templates: PrintTemplate[];
+}
+
+export interface PrintsOptions {
+  kind: string;
+  size_ids: string[];
+  border_mm: number;
 }
 
 export interface ProbeAudio {
@@ -2747,6 +2866,16 @@ export interface SuggestQuery {
 export interface SweepStateWord {
   value: string;
   label: string;
+}
+
+export interface TemplateSlot {
+  box: number[];
+}
+
+export interface TemplateText {
+  role: string;
+  box: number[];
+  max_chars: number;
 }
 
 export interface TextRequest {
