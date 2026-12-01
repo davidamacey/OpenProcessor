@@ -37,7 +37,6 @@ from src.services.jobs.bound import bound_job_project
 from src.services.labeling import vlm_catalog, vlm_endpoints
 from src.services.labeling.vlm_labeler_lookup import LOOKUP_QUESTION, LOOKUP_SYSTEM, answer_of
 from src.services.library import exclusion_filters, settings
-from src.services.library.memories.labeler import active_labeler
 from src.services.rejections import rejection
 
 
@@ -46,7 +45,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.services.labeling.vlm_labeler import VlmLabeler
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -87,15 +85,6 @@ async def _require_visible(session: AsyncSession, project: uuid.UUID, image_id: 
     return found.photo_key
 
 
-async def _local_labeler() -> tuple[VlmLabeler | None, bool]:
-    """The project's active labeler, and whether it runs on this host (never for ``None``). The
-    locality is computed fresh, not from the listing cache."""
-    labeler = await active_labeler()
-    if labeler is None:
-        return None, False
-    return labeler, await settings.labeler_on_this_host(labeler)
-
-
 def _model_label() -> str | None:
     """The catalogue name of the model the active endpoint runs, else the model's own id."""
     endpoint = vlm_endpoints.active_vlm_endpoint()
@@ -117,7 +106,7 @@ async def start_lookup(session: AsyncSession, project: uuid.UUID, image_id: str)
     """
     await _require_visible(session, project, image_id)
     words = await _served_words(session, project)
-    labeler, on_host = await _local_labeler()
+    labeler, on_host = await settings.active_labeler_here()
     if labeler is None:
         raise rejection(409, 'vlm_not_configured', words['unavailable'])
     if not on_host:
@@ -195,7 +184,7 @@ async def run_lookup_job(ctx: JobContext) -> dict[str, Any]:
     log line or error message holds it."""
     image_id = str(ctx.params['image_id'])
     async with bound_job_project(ctx) as project:
-        labeler, on_host = await _local_labeler()
+        labeler, on_host = await settings.active_labeler_here()
         label = _model_label()
         if labeler is None or not on_host or label is None:
             _log(ctx, 'unavailable')
