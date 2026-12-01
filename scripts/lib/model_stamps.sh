@@ -62,10 +62,10 @@ _ms_pe_size() {
     esac
 }
 
-# _ms_is_pe_engine MODEL: the PE engines are built by trtexec inside a triton-server container.
+# _ms_is_pe_engine MODEL: the PE engines are built for the card Triton serves from.
 _ms_is_pe_engine() { [[ "${1:-}" == pe_image_encoder || "${1:-}" == pe_crop_encoder ]]; }
 
-# The trtexec profile of a PE engine (_ms_pe_trtexec), recorded in its stamp.
+# The build profile of a PE engine (_ms_pe_build_plan), recorded in its stamp.
 _ms_pe_flags() {
     local build size
     build="$(_ms_build_flags "$1")" || return 1
@@ -74,9 +74,9 @@ _ms_pe_flags() {
         "$(trt_max_batch "$1")" "$size" "$size" "$build"
 }
 
-# _ms_build_gpu_id MODEL: the card MODEL's engine is built on. The PE trtexec runs in a
-# triton-server container (TRITON_GPU_ID); every other engine is built by the model-export
-# container (API_GPU_ID). Two cards of different architectures must not share one stamp value.
+# _ms_build_gpu_id MODEL: the card MODEL's engine is built on. A PE plan is built on the card
+# Triton serves from (TRITON_GPU_ID; _ms_pe_build_plan reserves it for the model-export
+# one-shot); every other engine is built on API_GPU_ID. Two cards of different architectures must not share one stamp value.
 _ms_build_gpu_id() {
     local id
     if _ms_is_pe_engine "${1:-}"; then

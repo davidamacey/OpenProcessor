@@ -367,11 +367,11 @@ def _put_onnx(tmp_path: Path, data: bytes = ONNX_BYTES) -> None:
     (tmp_path / 'pytorch_models' / 'pe_image_encoder.onnx').write_bytes(data)
 
 
-def _pe_group_script(tmp_path: Path, *, fp16_trtexec_fails: bool) -> str:
+def _pe_group_script(tmp_path: Path, *, fp16_build_fails: bool) -> str:
     """Runs the real `pe` group with dc() standing in for docker compose:
-    trtexec fails on the FP16-baked ONNX (first call) when asked to, and
+    the plan build fails on the FP16-baked ONNX (first call) when asked to, and
     succeeds once the FP32 ONNX has been copied into place."""
-    fail = 'true' if fp16_trtexec_fails else 'false'
+    fail = 'true' if fp16_build_fails else 'false'
     _put_onnx(tmp_path)
     return (
         f'source {LIB}; OP_DIR="{tmp_path}"; mkdir -p "{tmp_path}/.install"; sleep() {{ :; }}; '
@@ -380,7 +380,7 @@ def _pe_group_script(tmp_path: Path, *, fp16_trtexec_fails: bool) -> str:
         'fp32_staged=0; '
         'dc() { '
         '  if [[ "$*" == *"cp /app/pytorch_models/pe_image_encoder.onnx"* ]]; then touch "$OP_DIR/fp32_staged"; fi; '
-        f'  if [[ "$*" == *trtexec* && {fail} == true && ! -e "$OP_DIR/fp32_staged" ]]; then '
+        f'  if [[ "$*" == *build_pe_engine* && {fail} == true && ! -e "$OP_DIR/fp32_staged" ]]; then '
         f"    echo '{FP16_TRT_ERROR}'; return 1; "
         '  fi; return 0; }; '
         'model_setup_run_group pe; echo "rc=$?"'
@@ -388,7 +388,7 @@ def _pe_group_script(tmp_path: Path, *, fp16_trtexec_fails: bool) -> str:
 
 
 def test_pe_fp32_fallback_warns_loudly_and_is_recorded_as_degraded(tmp_path: Path, bash) -> None:
-    result = bash(_pe_group_script(tmp_path, fp16_trtexec_fails=True))
+    result = bash(_pe_group_script(tmp_path, fp16_build_fails=True))
     out = result.stdout + result.stderr
     assert 'rc=0' in out  # the FP32 engine is kept: better than none
     assert '[WARN]' in out
@@ -409,7 +409,7 @@ def test_pe_fp32_fallback_warns_loudly_and_is_recorded_as_degraded(tmp_path: Pat
 
 
 def test_pe_fp16_build_is_a_clean_ok_with_no_warning(tmp_path: Path, bash) -> None:
-    result = bash(_pe_group_script(tmp_path, fp16_trtexec_fails=False))
+    result = bash(_pe_group_script(tmp_path, fp16_build_fails=False))
     out = result.stdout + result.stderr
     assert 'rc=0' in out
     assert '[WARN]' not in out
@@ -463,7 +463,7 @@ def test_precision_report_lists_only_non_fp16_models(tmp_path: Path, bash) -> No
 
 
 def test_pe_build_records_a_full_stamp(tmp_path: Path, bash) -> None:
-    bash(_pe_group_script(tmp_path, fp16_trtexec_fails=False))
+    bash(_pe_group_script(tmp_path, fp16_build_fails=False))
     row = (tmp_path / '.install' / 'precision.tsv').read_text().rstrip().split('\t')
     assert row[:2] == ['pe_image_encoder', 'fp16']
     assert row[3:6] == ['v110100', '8.6', ONNX_SHA]

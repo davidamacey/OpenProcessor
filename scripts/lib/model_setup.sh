@@ -323,18 +323,23 @@ _ms_config_input_dtype() {
     awk '/^input[[:space:]]*[\[{]/ {in_in=1} in_in && /data_type:/ {sub(/.*TYPE_/, ""); print $1; exit}' "$cfg"
 }
 
-# _ms_pe_trtexec MODEL ONNX: ONNX is a file name under /models in the triton-server container.
-_ms_pe_trtexec() {
-    local model="$1" onnx="$2" size
+# _ms_pe_build_plan MODEL ONNX: builds MODEL's plan from ONNX (a file name under /app/models) in the export
+# image, with the profile and workspace _ms_pe_flags stamps. A PE plan is built on the card Triton serves
+# from, so the one-shot runs with API_GPU_ID set to that card (_ms_build_gpu_id): the model-export service
+# reserves ${API_GPU_ID}, and a shell variable overrides .env in Compose interpolation.
+_ms_pe_build_plan() {
+    local model="$1" onnx="$2" size gpu max shape
     size="$(_ms_pe_size "$model")" || return 1
-    _ms_triton trtexec \
-        --onnx="/models/${onnx}" \
-        --saveEngine="/models/${model}/1/model.plan" \
-        --minShapes=images:1x3x"${size}"x"${size}" \
-        --optShapes=images:8x3x"${size}"x"${size}" \
-        --maxShapes=images:"$(trt_max_batch "$model")"x3x"${size}"x"${size}" \
-        --memPoolSize=workspace:"$(trt_workspace_gb "$model")"G \
-        --skipInference
+    max="$(trt_max_batch "$model")" || return 1
+    gpu="$(_ms_build_gpu_id "$model")"
+    shape="x3x${size}x${size}"
+    API_GPU_ID="$gpu" _ms_export python /app/export/build_pe_engine.py \
+        --onnx "/app/models/${onnx}" \
+        --plan "/app/models/${model}/1/model.plan" \
+        --min-shapes "images:1${shape}" \
+        --opt-shapes "images:8${shape}" \
+        --max-shapes "images:${max}${shape}" \
+        --workspace-gb "$(trt_workspace_gb "$model")"
 }
 
 # _ms_warn_if_degraded GROUP: prints a warning per fallback-precision model of
@@ -365,7 +370,7 @@ _ms_pe_build_engine() {
     if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
         _ms_export python /app/export/trt_utils.py "/app/${onnx_rel}" "/app/models/${build}.onnx"
         _ms_pe_uint8_prepare "$model"
-        _ms_pe_trtexec "$model" "${build}.u8.onnx"
+        _ms_pe_build_plan "$model" "${build}.u8.onnx"
         return 0
     fi
     attempt_log="$(_model_setup_logdir)/${model%_encoder}_trt.fp16_attempt.log"
@@ -373,7 +378,7 @@ _ms_pe_build_engine() {
     _ms_export mkdir -p "/app/models/${model}/1"
     if { _ms_export python /app/export/trt_utils.py "/app/${onnx_rel}" "/app/models/${build}.onnx" \
         && _ms_pe_uint8_prepare "$model" \
-        && _ms_pe_trtexec "$model" "${build}.u8.onnx"; } >"$raw" 2>&1; then
+        && _ms_pe_build_plan "$model" "${build}.u8.onnx"; } >"$raw" 2>&1; then
         ( umask 077; model_setup_redact < "$raw" > "$attempt_log" )
         rm -f "$raw"
         cat "$attempt_log"
@@ -388,7 +393,7 @@ _ms_pe_build_engine() {
     reason="${reason:-FP16 build failed, see ${attempt_log}}"
     echo "FP16 engine build failed (${reason}); retrying from the FP32 ONNX"
     _ms_export cp "/app/${onnx_rel}" "/app/models/${build}.onnx"
-    if _ms_pe_uint8_prepare "$model" && _ms_pe_trtexec "$model" "${build}.u8.onnx"; then
+    if _ms_pe_uint8_prepare "$model" && _ms_pe_build_plan "$model" "${build}.u8.onnx"; then
         _ms_export rm -f "/app/models/${build}.onnx" "/app/models/${build}.u8.onnx"
         _ms_record_precision "$model" fp32_fallback "FP16 build failed: ${reason}" "$onnx_rel" "$(_ms_pe_flags "$model")"
         return 0

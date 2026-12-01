@@ -43,7 +43,7 @@ def _build_script(tmp_path: Path, *, fp16_fails: bool, check_fails: bool = False
         'dc() { '
         '  echo "$*" >> "$OP_DIR/calls.log"; '
         '  if [[ "$*" == *"cp /app/pytorch_models/pe_image_encoder.onnx"* ]]; then touch "$OP_DIR/fp32_staged"; fi; '
-        f'  if [[ "$*" == *trtexec* && {"true" if fp16_fails else "false"} == true && ! -e "$OP_DIR/fp32_staged" ]]; then return 1; fi; '
+        f'  if [[ "$*" == *build_pe_engine* && {"true" if fp16_fails else "false"} == true && ! -e "$OP_DIR/fp32_staged" ]]; then return 1; fi; '
         f'  if [[ "$*" == *check_input_dtype* && {"true" if check_fails else "false"} == true ]]; then '
         '    echo "input datatype mismatch" >&2; return 1; fi; '
         '  return 0; }; '
@@ -64,12 +64,16 @@ def _frame_row(tmp_path: Path) -> list[str]:
     return next(r for r in rows if r.startswith('pe_image_encoder\t')).split('\t')
 
 
-def _trtexec_inputs(calls: list[str]) -> list[str]:
-    return [m.group(1) for c in calls if (m := re.search(r'trtexec --onnx=/models/(\S+)', c))]
+def _built_inputs(calls: list[str]) -> list[str]:
+    return [
+        m.group(1)
+        for c in calls
+        if (m := re.search(r'build_pe_engine\.py --onnx /app/models/(\S+)', c))
+    ]
 
 
-def _assert_prefix_before_every_trtexec(calls: list[str], expected_builds: int) -> None:
-    builds = [i for i, c in enumerate(calls) if 'trtexec' in c and '--onnx=' in c]
+def _assert_prefix_before_every_build(calls: list[str], expected_builds: int) -> None:
+    builds = [i for i, c in enumerate(calls) if 'build_pe_engine' in c]
     assert len(builds) == expected_builds
     for build in builds:
         before = calls[:build]
@@ -78,7 +82,7 @@ def _assert_prefix_before_every_trtexec(calls: list[str], expected_builds: int) 
             for c in before
         ), calls
         assert any('check_input_dtype.py' in c for c in before), calls
-    assert set(_trtexec_inputs(calls)) == {'pe_image_encoder.build.u8.onnx'}
+    assert set(_built_inputs(calls)) == {'pe_image_encoder.build.u8.onnx'}
 
 
 def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bash) -> None:
@@ -86,7 +90,7 @@ def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bas
     assert 'rc=0' in result.stdout
     calls = _calls(tmp_path)
     assert any('trt_utils.py' in c for c in calls)  # the bake runs first
-    _assert_prefix_before_every_trtexec(calls, 1)
+    _assert_prefix_before_every_build(calls, 1)
     bake = next(i for i, c in enumerate(calls) if 'trt_utils.py' in c)
     assert bake < next(i for i, c in enumerate(calls) if 'uint8_input.py' in c)
 
@@ -94,7 +98,7 @@ def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bas
 def test_fp32_fallback_branch_applies_the_uint8_prefix_too(tmp_path: Path, bash) -> None:
     result = bash(_build_script(tmp_path, fp16_fails=True))
     assert 'rc=0' in result.stdout
-    _assert_prefix_before_every_trtexec(_calls(tmp_path), 2)
+    _assert_prefix_before_every_build(_calls(tmp_path), 2)
     row = _frame_row(tmp_path)
     assert row[1] == 'fp32_fallback'
     assert row[6] == FLAGS_OK
@@ -116,7 +120,7 @@ def test_a_datatype_mismatch_fails_the_install_and_records_no_stamp(tmp_path: Pa
     assert 'input datatype mismatch' in out + logs
     assert 'would not match config.pbtxt' in out + logs
     assert not (tmp_path / '.install' / 'precision.tsv').exists()
-    assert not any('trtexec' in c and '--onnx=' in c for c in _calls(tmp_path))
+    assert not any('build_pe_engine' in c for c in _calls(tmp_path))
 
 
 def _with_config(tmp_path: Path) -> None:
