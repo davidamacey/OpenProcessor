@@ -129,3 +129,9 @@ def test_a_bucket_on_this_network_is_not_outbound() -> None:
 
 def test_the_sentence_counts_what_is_on() -> None:
     assert outbound.entries_of(QUIET).sentence == '1 of these send data away from this host now.'
+
+
+def test_single_sign_on_is_opt_in_and_on_only_for_a_provider_off_this_network() -> None:
+    assert states(QUIET)['sso_provider'] == 'not_configured'
+    assert states(replace(QUIET, sso=FAR))['sso_provider'] == 'on'
+    assert states(replace(QUIET, sso=LOCAL))['sso_provider'] == 'off'
