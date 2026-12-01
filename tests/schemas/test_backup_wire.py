@@ -307,3 +307,18 @@ def test_a_patch_cannot_carry_a_credential_or_a_repository() -> None:
 def test_a_target_answer_has_no_credential_field() -> None:
     names = set(wire.BackupTarget.model_fields)
     assert not {n for n in names if any(w in n for w in ('password', 'secret', 'credential'))}
+
+
+# --- the exporter and the generated contracts ---------------------------------------------
+
+
+def test_the_backup_module_is_in_the_exporter_list() -> None:
+    from scripts.codegen.export_api_contracts import LIBRARY_MODEL_MODULES
+
+    assert 'src.schemas.curation.backup' in LIBRARY_MODEL_MODULES
+
+
+def test_the_typescript_contract_holds_the_overview_and_the_maintenance_state() -> None:
+    text = (REPO / 'contracts' / 'ts' / 'libraryWire.ts').read_text()
+    assert 'export interface BackupOverview' in text
+    assert 'export interface MaintenanceState' in text
