@@ -134,7 +134,7 @@ rm -rf docker/test/verify-data          # an empty stack starts from empty direc
 $COMPOSE up -d --build --wait
 
 cd frontend && e2e/.venv/bin/python scripts/capture_docs_screenshots.py \
-  --base-url http://localhost:14715 --seeded --container shots-api \
+  --base-url http://localhost:14715 --seeded --container shots-api --ml-container <ml-container> \
   --out ../artifacts_local/screens_seeded   # omit --out to write the committed directory
 
 $COMPOSE down -v --remove-orphans

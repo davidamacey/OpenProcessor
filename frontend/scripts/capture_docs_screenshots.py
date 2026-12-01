@@ -122,6 +122,11 @@ def main() -> int:
         help="--seeded: name of the stack's API container (the detection worker runs in it)",
     )
     parser.add_argument(
+        '--ml-container',
+        help='--seeded: name of a container of the stack that runs the ML image (the results '
+        'seeder draws its charts there)',
+    )
+    parser.add_argument(
         '--widths',
         nargs='*',
         type=int,
@@ -136,6 +141,8 @@ def main() -> int:
     if args.seeded:
         if not args.container:
             sys.exit("--seeded needs --container <the stack's API container>")
+        if not args.ml_container:
+            sys.exit('--seeded needs --ml-container <a container of the ML image>')
         if args.skip_routes:
             sys.exit('--seeded captures only states; drop --skip-routes')
         args.project = MAIN_PROJECT
@@ -143,7 +150,7 @@ def main() -> int:
         args.skip_routes = True
         print('Seeding the isolated stack...')
         try:
-            seed.seed(args.base_url, args.container)
+            seed.seed(args.base_url, args.container, args.ml_container)
         except seed.SeedError as e:
             sys.exit(str(e))
     try:

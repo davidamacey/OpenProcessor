@@ -283,7 +283,7 @@ def seed_vehicles(call: Call, container: str, source: str) -> None:
     run_worker(container, slug)
 
 
-def seed_import(call: Call, container: str, source: str) -> None:
+def seed_import(call: Call, ml_container: str, source: str) -> None:
     slug = IMPORT_PROJECT
     create_project(call, slug, 'COCO import')
     ids = create_classes(call, slug, list(VEHICLE_CLASSES), 'vehicle')
@@ -291,7 +291,7 @@ def seed_import(call: Call, container: str, source: str) -> None:
     run_import(
         call, slug, {'path': source}, import_mapping(preview, ids, YOLO_TO_CLASS), 'coco_import_88'
     )
-    seed_training_run(call, container, slug)
+    seed_training_run(call, ml_container, slug)
 
 
 def seed_editors(call: Call) -> None:
@@ -323,7 +323,23 @@ def seed_main(call: Call, container: str, coco_source: dict[str, Any]) -> None:
     activate_vlm(call, slug)
 
 
-def seed_training_run(call: Call, container: str, slug: str) -> None:
+def run_results_argv(ml_container: str, slug: str, job_id: str, args: list[str]) -> list[str]:
+    """The results seeder draws charts with matplotlib, which only the ML image carries."""
+    return [
+        'docker',
+        'exec',
+        ml_container,
+        'python',
+        'scripts/curation/seed_docs_run_results.py',
+        '--project',
+        slug,
+        '--job-id',
+        job_id,
+        *args,
+    ]
+
+
+def seed_training_run(call: Call, ml_container: str, slug: str) -> None:
     """Export, start a run on the stand-in trainer, wait for it to finish, then fill in its
     illustrative results (see ``scripts/curation/seed_docs_run_results.py``)."""
     export = _ok(
@@ -350,18 +366,7 @@ def seed_training_run(call: Call, container: str, slug: str) -> None:
     support = {c['class_name']: c['sample_count'] for c in listed if c['kind'] == 'item'}
     args = [f'--class={name}={count}' for name, count in support.items() if count]
     subprocess.run(  # argv list, container name from the operator
-        [
-            'docker',
-            'exec',
-            container,
-            'python',
-            'scripts/curation/seed_docs_run_results.py',
-            '--project',
-            slug,
-            '--job-id',
-            job_id,
-            *args,
-        ],
+        run_results_argv(ml_container, slug, job_id, args),
         check=True,
         capture_output=True,
         text=True,
@@ -375,7 +380,11 @@ def seed_vlm_off(call: Call) -> None:
 
 
 def seed(
-    base: str, container: str, samples: Path = DEFAULT_SAMPLES, source: Path = DEFAULT_SOURCE
+    base: str,
+    container: str,
+    ml_container: str,
+    samples: Path = DEFAULT_SAMPLES,
+    source: Path = DEFAULT_SOURCE,
 ) -> bool:
     """Seed the stack at ``base`` (the Cropwright or API origin). Returns False when it was
     already seeded."""
@@ -399,7 +408,7 @@ def seed(
     for step, run in (
         ('coco-vlm-off', lambda: seed_vlm_off(call)),
         ('coco-editors', lambda: seed_editors(call)),
-        ('coco-import', lambda: seed_import(call, container, yolo)),
+        ('coco-import', lambda: seed_import(call, ml_container, yolo)),
         ('coco-vehicles', lambda: seed_vehicles(call, container, yolo)),
         ('coco-sample', lambda: seed_main(call, container, coco)),
     ):
