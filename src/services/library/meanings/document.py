@@ -8,6 +8,7 @@ in the library's ``language``, else English; nothing here is a word of the scree
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -17,6 +18,7 @@ from src.domain.meanings import Limits, resolve_limits
 from src.domain.search_floor import phrase_floor
 from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
 from src.services.config_store import research_kinds
+from src.services.library.meanings import shipped_labels
 
 
 if TYPE_CHECKING:
@@ -88,20 +90,25 @@ def heading_of(body: MeaningSetBody, kind: MeaningKind, language: str) -> str:
 
 
 def _fold(text: str) -> str:
-    return re.sub(r'[\s_]+', ' ', text.casefold()).strip()
+    """Case, accents and punctuation folded, the way the sentence parser folds what is typed."""
+    plain = unicodedata.normalize('NFKD', text.casefold())
+    unmarked = ''.join(c for c in plain if not unicodedata.combining(c))
+    return re.sub(r'[\W_]+', ' ', unmarked).strip()
 
 
 def named_by(body: MeaningSetBody, words: str, language: str) -> str | None:
-    """The meaning a typed query names: its name, its label in the language (or English) or one of its
-    phrases, compared folded; the first such meaning in the document's order."""
+    """The meaning a typed query names: its name, its label in the language (the library's own, else the
+    shipped one of :mod:`shipped_labels`) or in English, or one of its phrases, compared folded; the
+    first such meaning in the document's order. A label the person edited wins over the shipped one."""
     wanted = _fold(words)
     if not wanted:
         return None
     for m in body.meanings:
+        own = m.labels.get(language) or shipped_labels.meaning_label(m.name, language)
         spoken = {
             _fold(m.name),
             *(_fold(t) for t in m.phrases),
-            *(_fold(t) for t in (m.labels.get(language), m.labels.get(FALLBACK_LANGUAGE)) if t),
+            *(_fold(t) for t in (own, m.labels.get(FALLBACK_LANGUAGE)) if t),
         }
         if wanted in spoken:
             return m.name
