@@ -12,6 +12,7 @@ import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _prints_plan as prints
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -366,6 +367,7 @@ COLUMNS_NOW = {
     },
     **{t: (*c, *ADDED_COLUMNS_0031.get(t, ())) for t, c in memories8.COLUMNS.items()},
     **library9.COLUMNS,
+    **prints.COLUMNS,
 }
 TABLES_NOW = (
     TABLES
@@ -377,6 +379,7 @@ TABLES_NOW = (
     | advanced.TABLES
     | memories8.TABLES
     | library9.TABLES
+    | prints.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

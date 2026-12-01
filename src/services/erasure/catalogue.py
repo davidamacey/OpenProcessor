@@ -139,6 +139,10 @@ CATALOGUE: tuple[Entry, ...] = (
         'storage_tree_links',
     ),
     Entry('library_import_items', 'entity_key', 'cascade', 'entities'),
+    # chapter 12: a photo's rows in the print documents that hold it (a document with fewer rows than its
+    # n_photos is stale); the documents and their outputs hold no photo key, and the outputs' files are
+    # removed by lane L-PX's sweep
+    Entry('print_members', 'photo_key', 'cascade', 'photos'),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes
