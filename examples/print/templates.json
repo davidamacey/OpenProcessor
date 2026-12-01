@@ -147,6 +147,14 @@
       "texts": [
         {"role": "month", "box": [0.0, 0.48, 1.0, 0.57], "max_chars": 40, "size_pt": 22, "min_size_pt": 12, "font": "serif", "align": "centre"}
       ]
+    },
+    {
+      "template_id": "prints_one",
+      "kind": "prints",
+      "role": "photos",
+      "title": "One print",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0]}],
+      "texts": []
     }
   ]
 }
