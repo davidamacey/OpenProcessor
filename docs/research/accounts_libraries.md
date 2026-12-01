@@ -11,7 +11,7 @@ call each library as this note says.
 | Host | 48 cores, 503 GiB RAM, Linux 6.8, Python 3.12 from the shared `.venv`, load average 12 to 18 during the probes (shared host) |
 | Pinned versions probed | argon2-cffi 25.1.0, webauthn (py_webauthn) 3.0.1, `@simplewebauthn/browser` 14.0.0, Authlib 1.9.10, joserfc 1.8.0, limits 5.8.0, FastAPI 0.165.0, Starlette 1.10.0, uvicorn 0.55.0, redis (client) 8.2.0, Playwright 1.65.2 with Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2 |
 | Probes | run from a scratch folder that is deleted after the note is written; every probe worth repeating is shown below as code or as an exact command |
-| Companion | the requirement-by-requirement table is `accounts_asvs_l2.md` (same folder, added by the next commit) |
+| Companion | the requirement-by-requirement table is [accounts_asvs_l2.md](accounts_asvs_l2.md) |
 
 Questions 1 to 6 and 9 (libraries and FastAPI) are in part A; 7, 8, 10 to 16 (browsers, CSP, Dex, the password list,
 nginx, ZAP, WebAuthn changes, the proxy address) in part B.
