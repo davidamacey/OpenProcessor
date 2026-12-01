@@ -129,12 +129,19 @@ def state_sentence(
     progress_photos: int,
     left_out: int,
     size_bytes: int | None = None,
+    share: bool = False,
 ) -> str:
-    """The sentence that goes with a zip's state; a finished zip names its size."""
+    """The sentence that goes with a zip's state; a finished zip names its size. A share's zip has a
+    manifest of counts, so its left-out photos are not listed there (``share``)."""
     if state == 'expired':
         return f'The zip was kept for {ZIP_KEEP_HOURS} hours and is gone. Make it again to download it.'
     if state in {'completed', 'completed_with_errors'}:
         kept = f' It is kept for {ZIP_KEEP_HOURS} hours.'
+        if left_out and share:
+            return (
+                f'{photos_words(left_out)} could not be prepared with fewer details and '
+                f'{"is" if left_out == 1 else "are"} not in the zip.{kept}'
+            )
         if left_out:
             return (
                 f'{photos_words(left_out)} could not be put in the zip and '

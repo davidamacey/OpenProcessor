@@ -2,8 +2,8 @@
 
 The photos go in capture order, in slices of :data:`~src.domain.export_words.ZIP_PROGRESS_EVERY`, each
 slice one pass: the file facts and (for sidecars) the served values are read in one short session, the
-copies the choice needs are made by the Rust front (:meth:`PhotoPathClient.location_copy` for ``coarse``
-and ``drop``, :meth:`PhotoPathClient.sidecar` for the sidecars: ExifTool, never a hand-written file) into
+copies the choice needs are made by the Rust front (:meth:`PhotoPathClient.location_copy` for ``coarse``,
+``drop`` and ``strip``, :meth:`PhotoPathClient.sidecar` for the sidecars: ExifTool, never a hand-written file) into
 the project's exports folder, a worker thread streams each file into the zip and the copies are removed.
 With ``keep`` the entry is the original's own bytes. With ``coarse`` or ``drop`` it is the rewritten copy
 and the original's bytes are never written to the zip; a photo whose copy could not be made is left out and
@@ -12,6 +12,11 @@ named in the manifest, never packed unchanged.
 The zip is written to a ``.part`` file and committed whole (a rename on a folder store, one managed upload
 on a bucket). A repeated run starts the zip again from the first photo, so a resumed or re-delivered job
 makes the same file. The job is not pausable; a cancel stops between slices and removes the part.
+
+``strip`` asks the front for a copy with every tag removed (colour profile and orientation kept). A share's
+zip (``share=True`` of :func:`_write_zip`, chapter 15) never downloads more than the share shows: no sidecar,
+entry names ``photo-<n>.<ext>`` unless the choice is ``keep``, a manifest of counts, and its ``coarse`` and
+``drop`` copies are allow-list copies (only the served tags and the colour profile and orientation survive).
 """
 
 from __future__ import annotations
@@ -19,6 +24,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
+import itertools
+import posixpath
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -40,17 +48,22 @@ from src.domain import export_words as words
 from src.domain.sidecar_tags import sidecar_tags, tags_wire
 from src.domain.storage_keys import rust_key
 from src.schemas.curation.library_organise import LibrarySelection
-from src.services.curation.image_facts import stored_file_name
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.library import zip_export
-from src.services.library.zip_writer import MANIFEST_NAME, UniqueNames, ZipWriter, manifest_bytes
+from src.services.library.zip_writer import (
+    MANIFEST_NAME,
+    UniqueNames,
+    ZipWriter,
+    entry_name,
+    manifest_bytes,
+)
 from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
@@ -63,6 +76,7 @@ POLICY_OF_CHOICE: Final = {
 }
 """The location policy a sidecar is written under for each choice (``src/domain/sidecar_tags.py``)."""
 _READ_ERRORS: Final = (OSError, ValueError)
+_EXTENSION: Final = re.compile(r'\.[a-z0-9]{1,8}')
 
 
 class ZipRefusedError(RuntimeError):
@@ -83,16 +97,34 @@ class _Plan:
     name: str
 
 
+def _numbered_name(number: int, raw: str) -> str:
+    """``photo-<number>`` and the extension of ``raw`` when it is a plain one: a share's entry never
+    carries the owner's file name."""
+    extension = posixpath.splitext(entry_name(raw))[1].lower()
+    return f'photo-{number}{extension if _EXTENSION.fullmatch(extension) else ""}'
+
+
 def _plan_slice(
-    slice_keys: Sequence[int], files: dict[int, repo.PhotoFile], names: UniqueNames
+    slice_keys: Sequence[int],
+    files: dict[int, repo.PhotoFile],
+    names: UniqueNames,
+    numbers: Iterator[int] | None = None,
 ) -> list[_Plan]:
+    """The entry of each photo of the slice: the owner's file name made safe by ``entry_name`` (the one
+    base-name rule), or with ``numbers`` a share's ``photo-<n>.<ext>``."""
     plans: list[_Plan] = []
     for key in slice_keys:
         found = files.get(key)
         if found is None:
             continue
-        name = names.take(stored_file_name(found.source_identifier, found.storage_key))
-        plans.append(_Plan(key, found, name))
+        raw = found.source_identifier or found.storage_key
+        plans.append(
+            _Plan(
+                key,
+                found,
+                names.take(raw if numbers is None else _numbered_name(next(numbers), raw)),
+            )
+        )
     return plans
 
 
@@ -103,13 +135,16 @@ async def _copies(
     plans: Sequence[_Plan],
     choice: str,
     tally: _Tally,
+    *,
+    share: bool,
 ) -> dict[int, str]:
     """The rewritten copy of each photo of the slice by photo key (none for ``keep``); a photo whose copy
-    was not made is left out and not in the answer."""
+    was not made is left out and not in the answer. A share's copies are allow-list copies."""
     if choice == words.KEEP:
         return {}
     items = [
-        LocationCopyItem(p.file.storage_key, f'{work}/{p.photo_key}.copy', choice) for p in plans
+        LocationCopyItem(p.file.storage_key, f'{work}/{p.photo_key}.copy', choice, allow_list=share)
+        for p in plans
     ]
     results = await client.location_copy(project_key, items)
     made: dict[int, str] = {}
@@ -235,17 +270,17 @@ async def _ordered(ctx: JobContext, project: uuid.UUID) -> list[repo.OrderedPhot
         return await repo.capture_order(session, measured.keys)
 
 
-def _manifest(params: Any, tally: _Tally, now: dt.datetime) -> bytes:
-    return manifest_bytes(
-        {
-            'made_at': now.isoformat().replace('+00:00', 'Z'),
-            'location': params['location'],
-            'sidecars': bool(params['sidecars']),
-            'n_files': len(tally.packed),
-            'files': tally.packed,
-            'left_out': tally.left_out,
-        }
-    )
+def _manifest(params: Any, tally: _Tally, now: dt.datetime, *, share: bool) -> bytes:
+    body: dict[str, Any] = {
+        'made_at': now.isoformat().replace('+00:00', 'Z'),
+        'location': params['location'],
+        'n_files': len(tally.packed),
+    }
+    if share:
+        body['n_left_out'] = len(tally.left_out)
+    else:
+        body.update(sidecars=bool(params['sidecars']), files=tally.packed, left_out=tally.left_out)
+    return manifest_bytes(body)
 
 
 async def _discard(store: RootedStore, *keys: str) -> None:
@@ -275,7 +310,12 @@ async def _write_zip(
     project_key: int,
     order: Sequence[repo.OrderedPhoto],
     choice: str,
+    *,
+    share: bool = False,
 ) -> JobResult:
+    """Write the zip of ``order`` under ``choice``. ``share`` is the zip of a shared link (chapter 15): it
+    never downloads more than the share shows, so it has no sidecar, numbers its entries unless the choice
+    is ``keep``, asks for allow-list copies and writes a manifest of counts only."""
     store = build_rooted_store(storage_root_paths())
     client = get_photo_path_client()
     part, final = (
@@ -287,7 +327,8 @@ async def _write_zip(
     names, tally = UniqueNames([MANIFEST_NAME]), _Tally()
     path = await asyncio.to_thread(store.reserve_path, part)
     writer = await asyncio.to_thread(ZipWriter, path)
-    sidecars = bool(ctx.params['sidecars'])
+    sidecars = bool(ctx.params.get('sidecars', False)) and not share
+    numbers = itertools.count(1) if share and choice != words.KEEP else None
     done = 0
     try:
         for start in range(0, len(order), words.ZIP_PROGRESS_EVERY):
@@ -298,8 +339,8 @@ async def _write_zip(
             keys = [o.photo_key for o in order[start : start + words.ZIP_PROGRESS_EVERY]]
             async with ctx.session() as session:
                 files = await repo.photo_files(session, keys)
-            plans = _plan_slice(keys, files, names)
-            copies = await _copies(client, project_key, work, plans, choice, tally)
+            plans = _plan_slice(keys, files, names, numbers)
+            copies = await _copies(client, project_key, work, plans, choice, tally, share=share)
             kept = [p for p in plans if choice == words.KEEP or p.photo_key in copies]
             side = (
                 await _sidecars(ctx, client, project, str(project), project_key, work, kept, choice)
@@ -315,7 +356,9 @@ async def _write_zip(
                 done, len(order), 'writing', {'left_out': len(tally.left_out)}, force=True
             )
         now = dt.datetime.now(dt.UTC)
-        await asyncio.to_thread(writer.add_bytes, MANIFEST_NAME, _manifest(ctx.params, tally, now))
+        await asyncio.to_thread(
+            writer.add_bytes, MANIFEST_NAME, _manifest(ctx.params, tally, now, share=share)
+        )
         await asyncio.to_thread(writer.close)
         size = path.stat().st_size
         await asyncio.to_thread(store.commit, part, final)
