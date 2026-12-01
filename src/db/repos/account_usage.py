@@ -1,0 +1,65 @@
+"""What each person owns, for the administrator's list: libraries, the bytes they uploaded and the folders
+they may ingest from (chapter 13 statements A4, A16, A17).
+
+Page-wise: one statement each for a whole page of people, never one per person. They read the owner
+members on ``ix_project_members_user``, the counter slots of ``project_data_sizes`` on its primary key and
+``user_source_roots`` on its primary key. Photo counts come from the kept project summaries
+(:func:`src.db.repos.project_counts.project_totals`), never from a scan of ``photos``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+from sqlalchemy import func, select
+
+from src.db.models.accounts import ProjectMember, UserSourceRoot
+from src.db.size_counters import UPLOADED_ORIGINALS
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+async def owned_projects(session: AsyncSession, user_keys: list[int]) -> dict[int, list[uuid.UUID]]:
+    """The libraries and workspaces each person owns (A4)."""
+    result = await session.execute(
+        select(ProjectMember.user_key, ProjectMember.project_id).where(
+            ProjectMember.user_key.in_(user_keys), ProjectMember.role == 'owner'
+        )
+    )
+    owned: dict[int, list[uuid.UUID]] = {}
+    for user_key, project_id in result.all():
+        owned.setdefault(int(user_key), []).append(project_id)
+    return owned
+
+
+async def uploaded_bytes(
+    session: AsyncSession, project_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """The bytes of the stored originals of each project (A16): the sum of the counter's slots."""
+    from src.db.models.summaries import ProjectDataSize
+
+    result = await session.execute(
+        select(ProjectDataSize.project_id, func.sum(ProjectDataSize.bytes))
+        .where(
+            ProjectDataSize.project_id.in_(project_ids),
+            ProjectDataSize.kind == UPLOADED_ORIGINALS,
+        )
+        .group_by(ProjectDataSize.project_id)
+    )
+    return {project_id: int(total) for project_id, total in result.all()}
+
+
+async def source_roots_of(session: AsyncSession, user_keys: list[int]) -> dict[int, list[str]]:
+    """The source folders each person may ingest from (A17)."""
+    result = await session.execute(
+        select(UserSourceRoot.user_key, UserSourceRoot.root_name)
+        .where(UserSourceRoot.user_key.in_(user_keys))
+        .order_by(UserSourceRoot.root_name)
+    )
+    roots: dict[int, list[str]] = {}
+    for user_key, root_name in result.all():
+        roots.setdefault(int(user_key), []).append(root_name)
+    return roots

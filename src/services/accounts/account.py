@@ -25,6 +25,8 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from src.domain.account_records import AuditRow, SessionRecord, SessionRow, UserRecord
 
 SESSIONS_SORT = 'account_sessions'
@@ -67,12 +69,14 @@ def cursor_after(sort_id: str, at: dt.datetime, key: int) -> str:
     return encode_cursor(sort_id, [at.isoformat(timespec='microseconds'), key])
 
 
-def cut[Row](rows: list[Row], limit: int, sort_id: str, mark: tuple[dt.datetime, int]) -> Page[Row]:
+def cut[Row](
+    rows: list[Row], limit: int, sort_id: str, mark: Callable[[Row], tuple[dt.datetime, int]]
+) -> Page[Row]:
     """``rows`` was read with one row past ``limit``: drop it and, when it was there, mint the cursor after
-    the last row kept. ``mark`` is that last kept row's (time, key)."""
+    the last row kept. ``mark`` gives a row's (time, key)."""
     if len(rows) <= limit:
         return Page(rows, None)
-    return Page(rows[:limit], cursor_after(sort_id, *mark))
+    return Page(rows[:limit], cursor_after(sort_id, *mark(rows[limit - 1])))
 
 
 async def snapshot(user_key: int) -> Snapshot:
@@ -193,12 +197,7 @@ async def list_sessions(user_key: int, *, cursor: str | None, limit: int) -> Pag
         rows = await accounts.sessions_page(
             session, user_key, now=sessions.utc_now(), after=after, limit=limit
         )
-    last = rows[min(limit, len(rows)) - 1] if rows else None
-    return (
-        cut(rows, limit, SESSIONS_SORT, (last.last_seen_at, last.session_key))
-        if last
-        else Page([], None)
-    )
+    return cut(rows, limit, SESSIONS_SORT, lambda r: (r.last_seen_at, r.session_key))
 
 
 async def revoke_one(
@@ -247,8 +246,7 @@ async def activity(user_key: int, *, cursor: str | None, limit: int) -> Page[Aud
     after = after_of(cursor, ACTIVITY_SORT)
     async with credential_tx('own activity') as session:
         rows = await audit_events.page(session, subject_user_key=user_key, after=after, limit=limit)
-    last = rows[min(limit, len(rows)) - 1] if rows else None
-    return cut(rows, limit, ACTIVITY_SORT, (last.at, last.event_key)) if last else Page([], None)
+    return cut(rows, limit, ACTIVITY_SORT, lambda r: (r.at, r.event_key))
 
 
 def _acted(context: audit.AuditContext, record: SessionRecord) -> audit.AuditContext:

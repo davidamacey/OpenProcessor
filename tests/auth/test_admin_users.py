@@ -1,17 +1,22 @@
-"""The admin acts on a person: create, role, quota, state (``src.services.accounts.admin``)."""
+"""The admin acts on a person: the service acts (create, role, quota, state) and the ``/admin/users`` routes."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+import datetime as dt
+import uuid
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _admin_fakes import NOW, AdminWorld, install_admin
-from _world import World
+from _client import HEADERS, cookie_header, set_cookies
+from _world import PASSWORD, World
 
 from src.services.accounts import AccountRefusalError, admin, audit
 
 
 if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
     from sqlalchemy.ext.asyncio import AsyncSession
 
 SESSION = cast('AsyncSession', None)  # the fake repositories ignore the session
@@ -200,3 +205,373 @@ async def test_a_person_who_has_not_set_up_cannot_be_made_active_by_hand(extra: 
         await admin.set_state(SESSION, waiting.user_key, 'active', context=CONTEXT, now=NOW)
     assert refused.value.code == 'user_not_active'
     assert extra.base.audit == []
+
+
+# --- the routes ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def rworld(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
+    return install_admin(world, monkeypatch)
+
+
+def _sign_in(client: TestClient, email: str | None) -> dict[str, str]:
+    answer = client.post(
+        '/curation/auth/login', json={'email': email, 'password': PASSWORD}, headers=HEADERS
+    )
+    assert answer.status_code == 200, answer.text
+    return {**HEADERS, **cookie_header(set_cookies(answer)[0].split(';')[0].split('=', 1)[1])}
+
+
+def _admin(client: TestClient, world: World, **changes: Any) -> dict[str, str]:
+    person = world.add_user(role='admin', **changes)
+    return _sign_in(client, person.email)
+
+
+def _stale(world: World) -> None:
+    for row in world.sessions.values():
+        row['reauth_at'] = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
+
+
+def _error(answer: Any) -> str:
+    return str(answer.json()['detail']['error'])
+
+
+@pytest.mark.real_auth
+def test_every_admin_route_refuses_a_member_and_a_stranger(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    member = world.add_user()
+    headers = _sign_in(client, member.email)
+    some = str(member.id)
+    calls = [
+        ('get', '/curation/admin/users', None),
+        ('post', '/curation/admin/users', {}),
+        ('get', f'/curation/admin/users/{some}', None),
+        ('patch', f'/curation/admin/users/{some}', {'role': 'admin'}),
+        ('post', f'/curation/admin/users/{some}/setup_link', None),
+        ('get', f'/curation/admin/users/{some}/sessions', None),
+        ('post', f'/curation/admin/users/{some}/sessions/revoke', None),
+        ('get', '/curation/admin/audit', None),
+    ]
+    for method, path, body in calls:
+        kwargs: dict[str, Any] = {} if body is None else {'json': body}
+        assert getattr(client, method)(path, headers=headers, **kwargs).status_code == 403, path
+        assert getattr(client, method)(path, headers=HEADERS, **kwargs).status_code == 401, path
+    assert world.users[member.user_key].role == 'user'
+
+
+@pytest.mark.real_auth
+def test_the_list_pages_newest_first_filters_and_hides_tombstones(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    now = dt.datetime.now(dt.UTC)
+    for n in range(4):
+        world.add_user(display_name=f'Member {n}', created_at=now - dt.timedelta(hours=n + 1))
+    world.add_user(display_name='Gone', state='deleted', email=None, password_hash=None)
+    world.add_user(display_name='Off', state='disabled')
+    first = client.get('/curation/admin/users?limit=3', headers=headers).json()
+    assert len(first['users']) == 3
+    assert first['next_cursor']
+    assert 'Gone' not in {u['display_name'] for u in first['users']}
+    second = client.get(
+        f'/curation/admin/users?limit=3&cursor={first["next_cursor"]}', headers=headers
+    ).json()
+    names = [u['display_name'] for u in first['users'] + second['users']]
+    assert 'Gone' not in names
+    assert len(names) == len(set(names)) == 6
+    assert [o['value'] for o in first['role_options']] == ['admin', 'user']
+    assert [o['value'] for o in first['state_options']] == ['active', 'disabled']
+    only = client.get('/curation/admin/users?state=disabled', headers=headers).json()
+    assert [u['display_name'] for u in only['users']] == ['Off']
+    gone = client.get('/curation/admin/users?state=deleted', headers=headers).json()
+    assert [u['display_name'] for u in gone['users']] == ['Gone']
+    found = client.get('/curation/admin/users?q=member%203', headers=headers).json()
+    assert [u['display_name'] for u in found['users']] == ['Member 3']
+    bad = client.get('/curation/admin/users?cursor=nonsense', headers=headers)
+    assert (bad.status_code, _error(bad)) == (400, 'cursor_invalid')
+
+
+@pytest.mark.real_auth
+def test_a_person_shows_what_they_own_and_the_owner_is_marked_protected(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    owner = world.add_user(is_owner=True, role='admin', display_name='Owner')
+    ben = world.add_user(display_name='Ben')
+    one, two = uuid.uuid4(), uuid.uuid4()
+    rworld.owned[ben.user_key] = [one, two]
+    rworld.bytes_of[one] = 700
+    rworld.bytes_of[two] = 300
+    rworld.photos_of[one] = 12
+    rworld.photos_of[two] = 30
+    rworld.roots[ben.user_key] = ['family']
+    rworld.quotas[ben.user_key] = 5000
+    world.passkeys[ben.user_key] = 2
+    shown = client.get(f'/curation/admin/users/{ben.id}', headers=headers).json()
+    assert (shown['used_bytes'], shown['library_count'], shown['photo_count']) == (1000, 2, 42)
+    assert (shown['passkey_count'], shown['source_roots'], shown['quota_bytes']) == (
+        2,
+        ['family'],
+        5000,
+    )
+    assert shown['has_password'] is True
+    assert shown['owner_protected'] is False
+    assert shown['setup_link_allowed'] is True
+    protected = client.get(f'/curation/admin/users/{owner.id}', headers=headers).json()
+    assert (protected['owner_protected'], protected['setup_link_allowed']) == (True, False)
+    assert 'password' not in str(protected).replace('has_password', '')
+    unknown = client.get(f'/curation/admin/users/{uuid.uuid4()}', headers=headers)
+    assert (unknown.status_code, _error(unknown)) == (404, 'not_found')
+
+
+@pytest.mark.real_auth
+def test_creating_a_person_answers_the_setup_link_once_and_the_link_works(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    answer = client.post(
+        '/curation/admin/users',
+        json={'email': 'ben@example.test', 'display_name': 'Ben', 'quota_bytes': 9},
+        headers={**headers, 'origin': 'http://localhost:5184'},
+    )
+    assert answer.status_code == 201, answer.text
+    body = answer.json()
+    assert body['user']['state'] == 'pending'
+    assert body['user']['quota_bytes'] == 9
+    assert body['setup_link'].startswith('http://localhost:5184/setup/')
+    assert body['warning']
+    assert world.kinds()[-2:] == ['user_created', 'setup_link_issued']
+    assert all('setup/' not in str(row['detail']) for row in world.audit)
+    token = body['setup_link'].rsplit('/', 1)[1]
+    assert client.get(f'/curation/auth/setup/{token}').status_code == 200
+    shown = client.get(f'/curation/admin/users/{body["user"]["user_id"]}', headers=headers)
+    assert 'setup_link' not in shown.json()
+
+
+@pytest.mark.real_auth
+def test_creating_a_person_needs_step_up_and_refuses_an_email_that_is_taken(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    world.add_user(email='taken@example.test')
+    body = {'email': 'Taken@Example.test', 'display_name': 'Other'}
+    taken = client.post('/curation/admin/users', json=body, headers=headers)
+    assert (taken.status_code, _error(taken)) == (409, 'email_taken')
+    bad = client.post(
+        '/curation/admin/users', json={'email': 'nope', 'display_name': 'X'}, headers=headers
+    )
+    assert bad.status_code == 422
+    _stale(world)
+    fresh_body = {'email': 'new@example.test', 'display_name': 'New'}
+    needs = client.post('/curation/admin/users', json=fresh_body, headers=headers)
+    assert (needs.status_code, _error(needs)) == (403, 'reauth_required')
+    assert not any(u.email == 'new@example.test' for u in world.users.values())
+
+
+@pytest.mark.real_auth
+def test_a_patch_changes_role_name_and_quota_and_each_writes_its_row(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    ben = world.add_user(display_name='Ben')
+    answer = client.patch(
+        f'/curation/admin/users/{ben.id}',
+        json={'role': 'admin', 'display_name': 'Benjamin', 'quota_bytes': 77},
+        headers=headers,
+    )
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()['role'], answer.json()['display_name']) == ('admin', 'Benjamin')
+    assert answer.json()['quota_bytes'] == 77
+    rows = [r['detail'] for r in world.audit if r['kind'] == 'user_changed']
+    assert {r['field'] for r in rows} == {'role', 'display_name', 'quota_bytes'}
+    cleared = client.patch(
+        f'/curation/admin/users/{ben.id}', json={'quota_bytes': None}, headers=headers
+    )
+    assert cleared.json()['quota_bytes'] is None
+    empty = client.patch(f'/curation/admin/users/{ben.id}', json={}, headers=headers)
+    assert empty.status_code == 422
+
+
+@pytest.mark.real_auth
+def test_a_patch_needs_step_up_and_an_unknown_person_is_404(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    ben = world.add_user()
+    missing = client.patch(
+        f'/curation/admin/users/{uuid.uuid4()}', json={'role': 'admin'}, headers=headers
+    )
+    assert (missing.status_code, _error(missing)) == (404, 'not_found')
+    _stale(world)
+    needs = client.patch(f'/curation/admin/users/{ben.id}', json={'role': 'admin'}, headers=headers)
+    assert (needs.status_code, _error(needs)) == (403, 'reauth_required')
+    assert world.users[ben.user_key].role == 'user'
+
+
+@pytest.mark.real_auth
+def test_the_owner_is_protected_from_role_state_link_and_session_acts_by_every_administrator(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    owner = world.add_user(is_owner=True, role='admin', display_name='Owner')
+    own_headers = _sign_in(client, owner.email)
+    other_headers = _admin(client, world)
+    for headers in (other_headers, own_headers):
+        for body in ({'role': 'user'}, {'state': 'disabled'}):
+            denied = client.patch(f'/curation/admin/users/{owner.id}', json=body, headers=headers)
+            assert (denied.status_code, _error(denied)) == (409, 'owner_protected')
+        link = client.post(f'/curation/admin/users/{owner.id}/setup_link', headers=headers)
+        assert (link.status_code, _error(link)) == (409, 'owner_protected')
+        ended = client.post(f'/curation/admin/users/{owner.id}/sessions/revoke', headers=headers)
+        assert (ended.status_code, _error(ended)) == (409, 'owner_protected')
+    assert (world.users[owner.user_key].role, world.users[owner.user_key].state) == (
+        'admin',
+        'active',
+    )
+    assert all(
+        r['revoked_at'] is None for r in world.sessions.values() if r['user_key'] == owner.user_key
+    )
+    assert world.flows == []
+    ok = client.patch(
+        f'/curation/admin/users/{owner.id}', json={'quota_bytes': 100}, headers=other_headers
+    )
+    assert ok.status_code == 200
+
+
+@pytest.mark.real_auth
+def test_disabling_a_person_ends_their_session_at_once_and_enabling_lets_them_back(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    ben = world.add_user()
+    ben_headers = _sign_in(client, ben.email)
+    assert client.get('/curation/account', headers=ben_headers).status_code == 200
+    off = client.patch(
+        f'/curation/admin/users/{ben.id}', json={'state': 'disabled'}, headers=headers
+    )
+    assert off.json()['state'] == 'disabled'
+    assert off.json()['disabled_at'] is not None
+    gone = client.get('/curation/account', headers=ben_headers)
+    assert (gone.status_code, _error(gone)) == (401, 'session_expired')
+    assert rworld.keys_revoked == [ben.user_key]
+    assert any(r.get('revoked_reason') == 'user_disabled' for r in world.sessions.values())
+    refused = client.post(
+        '/curation/auth/login', json={'email': ben.email, 'password': PASSWORD}, headers=HEADERS
+    )
+    assert refused.status_code == 401
+    on = client.patch(f'/curation/admin/users/{ben.id}', json={'state': 'active'}, headers=headers)
+    assert on.json()['state'] == 'active'
+    assert on.json()['disabled_at'] is None
+    assert (
+        client.post(
+            '/curation/auth/login', json={'email': ben.email, 'password': PASSWORD}, headers=HEADERS
+        ).status_code
+        == 200
+    )
+    assert 'user_disabled' in world.kinds()
+    assert 'user_enabled' in world.kinds()
+
+
+@pytest.mark.real_auth
+def test_require_passkey_is_refused_for_a_person_with_no_passkey_and_audited_when_set(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    ben = world.add_user()
+    refused = client.patch(
+        f'/curation/admin/users/{ben.id}', json={'require_passkey': True}, headers=headers
+    )
+    assert (refused.status_code, _error(refused)) == (409, 'passkey_required')
+    assert world.users[ben.user_key].require_passkey is False
+    world.passkeys[ben.user_key] = 1
+    done = client.patch(
+        f'/curation/admin/users/{ben.id}', json={'require_passkey': True}, headers=headers
+    )
+    assert done.json()['require_passkey'] is True
+    assert world.audit[-1]['detail'] == {'field': 'require_passkey', 'to': True}
+
+
+@pytest.mark.real_auth
+def test_a_new_setup_link_replaces_the_old_one_and_is_audited_for_another_administrator_too(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    colleague = world.add_user(role='admin', state='pending', password_hash=None)
+    first = client.post(f'/curation/admin/users/{colleague.id}/setup_link', headers=headers)
+    second = client.post(f'/curation/admin/users/{colleague.id}/setup_link', headers=headers)
+    assert first.status_code == second.status_code == 200
+    assert first.json()['setup_link'] != second.json()['setup_link']
+    first_token = first.json()['setup_link'].rsplit('/', 1)[1]
+    assert client.get(f'/curation/auth/setup/{first_token}').status_code == 404
+    assert world.kinds().count('setup_link_issued') == 2
+    assert world.audit[-1]['subject_user_key'] == colleague.user_key
+    off = world.add_user(state='disabled')
+    denied = client.post(f'/curation/admin/users/{off.id}/setup_link', headers=headers)
+    assert (denied.status_code, _error(denied)) == (403, 'user_not_active')
+    _stale(world)
+    needs = client.post(f'/curation/admin/users/{colleague.id}/setup_link', headers=headers)
+    assert (needs.status_code, _error(needs)) == (403, 'reauth_required')
+
+
+@pytest.mark.real_auth
+def test_an_administrator_lists_and_ends_a_persons_sessions(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    ben = world.add_user()
+    ben_headers = _sign_in(client, ben.email)
+    _sign_in(client, ben.email)
+    page = client.get(f'/curation/admin/users/{ben.id}/sessions', headers=headers).json()
+    assert len(page['sessions']) == 2
+    assert not any(s['current'] for s in page['sessions'])
+    ended = client.post(f'/curation/admin/users/{ben.id}/sessions/revoke', headers=headers)
+    assert ended.status_code == 204
+    assert client.get('/curation/account', headers=ben_headers).status_code == 401
+    assert world.kinds()[-1] == 'session_revoked'
+    assert world.audit[-1]['detail'] == {'count': 2}
+    assert (
+        client.get(f'/curation/admin/users/{ben.id}/sessions', headers=headers).json()['sessions']
+        == []
+    )
+    missing = client.get(f'/curation/admin/users/{uuid.uuid4()}/sessions', headers=headers)
+    assert missing.status_code == 404
+
+
+@pytest.mark.real_auth
+def test_the_audit_log_filters_by_kind_person_and_time_and_names_people_as_they_are_now(
+    client: TestClient, world: World, rworld: AdminWorld
+) -> None:
+    headers = _admin(client, world, display_name='Anna')
+    ben = world.add_user(display_name='Ben')
+    cy = world.add_user(display_name='Cy')
+    client.patch(f'/curation/admin/users/{ben.id}', json={'role': 'admin'}, headers=headers)
+    client.patch(f'/curation/admin/users/{cy.id}', json={'quota_bytes': 5}, headers=headers)
+    everything = client.get('/curation/admin/audit?limit=200', headers=headers).json()
+    assert [e['kind'] for e in everything['events']].count('user_changed') == 2
+    kind = client.get('/curation/admin/audit?kind=user_changed', headers=headers).json()
+    assert {e['kind'] for e in kind['events']} == {'user_changed'}
+    about = client.get(f'/curation/admin/audit?user_id={ben.id}', headers=headers).json()
+    assert {e['subject_user_id'] for e in about['events']} == {str(ben.id)}
+    assert about['events'][0]['summary'] == 'Person changed: Ben, by Anna.'
+    world.users[ben.user_key] = replace(world.users[ben.user_key], display_name='Benjamin')
+    renamed = client.get(f'/curation/admin/audit?user_id={ben.id}', headers=headers).json()
+    assert renamed['events'][0]['subject_name'] == 'Benjamin'
+    assert 'Ben' not in str(world.audit[-1]['detail'])
+    future = '2999-01-01T00:00:00Z'
+    assert (
+        client.get(f'/curation/admin/audit?from={future}', headers=headers).json()['events'] == []
+    )
+    past = '2000-01-01T00:00:00Z'
+    assert (
+        len(client.get(f'/curation/admin/audit?from={past}', headers=headers).json()['events']) > 0
+    )
+    assert client.get(f'/curation/admin/audit?to={past}', headers=headers).json()['events'] == []
+    assert client.get('/curation/admin/audit?from=yesterday', headers=headers).status_code == 422
+    assert (
+        client.get(f'/curation/admin/audit?user_id={uuid.uuid4()}', headers=headers).status_code
+        == 404
+    )
+    paged = client.get('/curation/admin/audit?limit=1', headers=headers).json()
+    assert len(paged['events']) == 1
+    assert paged['next_cursor']

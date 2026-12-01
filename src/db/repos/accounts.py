@@ -16,7 +16,14 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, func, insert, select, text, tuple_, update
 
 from src.db.models.accounts import ApiKey, AuthFlow, Passkey, User, UserSession
-from src.domain.account_records import KeyRecord, SessionRecord, SessionRow, SetupLink, UserRecord
+from src.domain.account_records import (
+    KeyRecord,
+    PersonRow,
+    SessionRecord,
+    SessionRow,
+    SetupLink,
+    UserRecord,
+)
 
 
 if TYPE_CHECKING:
@@ -530,6 +537,95 @@ async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetim
         .values(revoked_at=now)
     )
     return _changed(result)
+
+
+# --- the administrator's list of people ------------------------------------------------------
+
+_PERSON_COLUMNS = (
+    User.user_key,
+    User.id,
+    User.email,
+    User.display_name,
+    User.role,
+    User.is_owner,
+    User.state,
+    User.password_hash.is_not(None).label('has_password'),
+    User.require_passkey,
+    User.oidc_subject.is_not(None).label('oidc_linked'),
+    User.quota_bytes,
+    User.created_at,
+    User.last_sign_in_at,
+    User.disabled_at,
+    User.delete_after,
+)
+
+
+async def people_page(
+    session: AsyncSession,
+    *,
+    state: str | None,
+    q: str | None,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[PersonRow]:
+    """People, newest first (A10, ``ix_users_created``); a tombstone shows only when asked for with
+    ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
+    stmt = (
+        select(*_PERSON_COLUMNS)
+        .order_by(User.created_at.desc(), User.user_key.desc())
+        .limit(limit + 1)
+    )
+    stmt = (
+        stmt.where(User.state == state)
+        if state is not None
+        else stmt.where(User.state != 'deleted')
+    )
+    if q:
+        stmt = stmt.where(
+            User.display_name.icontains(q, autoescape=True)
+            | User.email.icontains(q, autoescape=True)
+        )
+    if after is not None:
+        stmt = stmt.where(tuple_(User.created_at, User.user_key) < tuple_(*after))
+    return [PersonRow(**row._mapping) for row in (await session.execute(stmt)).all()]
+
+
+async def person_by_id(session: AsyncSession, public_id: uuid.UUID) -> PersonRow | None:
+    """One person by their public id (``users.id`` unique)."""
+    row = (
+        await session.execute(select(*_PERSON_COLUMNS).where(User.id == public_id))
+    ).one_or_none()
+    return None if row is None else PersonRow(**row._mapping)
+
+
+async def passkey_counts(session: AsyncSession, user_keys: list[int]) -> dict[int, int]:
+    """Passkeys per person for a page of people (A8, ``ix_passkeys_user``)."""
+    result = await session.execute(
+        select(Passkey.user_key, func.count())
+        .where(Passkey.user_key.in_(user_keys))
+        .group_by(Passkey.user_key)
+    )
+    return {int(key): int(count) for key, count in result.all()}
+
+
+async def set_display_name(
+    session: AsyncSession, user_key: int, display_name: str, now: dt.datetime
+) -> None:
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(display_name=display_name, updated_at=now)
+    )
+
+
+async def set_require_passkey(
+    session: AsyncSession, user_key: int, required: bool, now: dt.datetime
+) -> None:
+    await session.execute(
+        update(User)
+        .where(User.user_key == user_key)
+        .values(require_passkey=required, updated_at=now)
+    )
 
 
 # --- pruning -------------------------------------------------------------------------------

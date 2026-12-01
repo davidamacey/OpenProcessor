@@ -114,3 +114,24 @@ class AuditRow:
     ip: str | None
     user_agent: str
     detail: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class PersonRow:
+    """A person as an administrator's list shows them (statement A10); no credential is in it."""
+
+    user_key: int
+    id: uuid.UUID
+    email: str | None
+    display_name: str
+    role: str
+    is_owner: bool
+    state: str
+    has_password: bool
+    require_passkey: bool
+    oidc_linked: bool
+    quota_bytes: int | None
+    created_at: dt.datetime
+    last_sign_in_at: dt.datetime | None
+    disabled_at: dt.datetime | None
+    delete_after: dt.datetime | None

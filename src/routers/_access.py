@@ -127,6 +127,25 @@ _ADMIN = {
     ),
 }
 
+_ADMIN_USERS = {
+    **_routes(
+        'admin',
+        'GET',
+        '/curation/admin/users',
+        '/curation/admin/users/{user_id}',
+        '/curation/admin/users/{user_id}/sessions',
+        '/curation/admin/audit',
+    ),
+    **_routes(
+        'admin',
+        'POST',
+        '/curation/admin/users',
+        '/curation/admin/users/{user_id}/setup_link',
+        '/curation/admin/users/{user_id}/sessions/revoke',
+    ),
+    **_routes('admin', 'PATCH', '/curation/admin/users/{user_id}'),
+}
+
 _SESSION = {
     **_routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth'),
     **_routes(
@@ -149,6 +168,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **dict.fromkeys(PUBLIC_ROUTES, 'public'),
     **_USER,
     **_ADMIN,
+    **_ADMIN_USERS,
     **_SESSION,
     **_INFERENCE,
 }

@@ -11,14 +11,15 @@ import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from _world import NOW, World, install
 from sqlalchemy.exc import IntegrityError
 
-from src.db.repos import accounts, audit_events
-from src.domain.account_records import AuditRow, SessionRow, UserRecord
-from src.services.accounts import account
+from src.db.repos import account_usage, accounts, audit_events, project_counts
+from src.domain.account_records import AuditRow, PersonRow, SessionRow, UserRecord
+from src.services.accounts import account, admin
 
 
 if TYPE_CHECKING:
@@ -46,6 +47,11 @@ class AdminWorld:
     created_by: dict[int, int | None] = field(default_factory=dict)
     keys_revoked: list[int] = field(default_factory=list)
     elevation_ended: list[int] = field(default_factory=list)
+    owned: dict[int, list[uuid.UUID]] = field(default_factory=dict)
+    bytes_of: dict[uuid.UUID, int] = field(default_factory=dict)
+    photos_of: dict[uuid.UUID, int] = field(default_factory=dict)
+    roots: dict[int, list[str]] = field(default_factory=dict)
+    delete_after: dict[int, dt.datetime | None] = field(default_factory=dict)
 
 
 def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
@@ -191,13 +197,88 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
         rows.sort(key=lambda r: (r.at, r.event_key), reverse=True)
         return rows[: limit + 1]
 
+    def person_row(user: UserRecord) -> PersonRow:
+        return PersonRow(
+            user_key=user.user_key,
+            id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            role=user.role,
+            is_owner=user.is_owner,
+            state=user.state,
+            has_password=user.password_hash is not None,
+            require_passkey=user.require_passkey,
+            oidc_linked=user.user_key in extra.oidc,
+            quota_bytes=extra.quotas.get(user.user_key),
+            created_at=user.created_at,
+            last_sign_in_at=user.last_sign_in_at,
+            disabled_at=extra.disabled_at.get(user.user_key),
+            delete_after=extra.delete_after.get(user.user_key),
+        )
+
+    async def people_page(
+        _s: Any,
+        *,
+        state: str | None,
+        q: str | None,
+        after: tuple[dt.datetime, int] | None,
+        limit: int,
+    ) -> list[PersonRow]:
+        people = [
+            u
+            for u in world.users.values()
+            if (u.state == state if state is not None else u.state != 'deleted')
+            and (
+                not q or q.lower() in u.display_name.lower() or q.lower() in (u.email or '').lower()
+            )
+        ]
+        people.sort(key=lambda u: (u.created_at, u.user_key), reverse=True)
+        if after is not None:
+            people = [u for u in people if (u.created_at, u.user_key) < after]
+        return [person_row(u) for u in people[: limit + 1]]
+
+    async def person_by_id(_s: Any, public_id: uuid.UUID) -> PersonRow | None:
+        found = next((u for u in world.users.values() if u.id == public_id), None)
+        return None if found is None else person_row(found)
+
+    async def passkey_counts(_s: Any, keys: list[int]) -> dict[int, int]:
+        return {k: world.passkeys[k] for k in keys if world.passkeys.get(k)}
+
+    async def set_display_name(_s: Any, key: int, name: str, _now: dt.datetime) -> None:
+        world.users[key] = replace(world.users[key], display_name=name)
+
+    async def set_require_passkey(_s: Any, key: int, required: bool, _now: dt.datetime) -> None:
+        world.users[key] = replace(world.users[key], require_passkey=required)
+
+    async def owned_projects(_s: Any, keys: list[int]) -> dict[int, list[uuid.UUID]]:
+        return {k: extra.owned[k] for k in keys if k in extra.owned}
+
+    async def uploaded_bytes(_s: Any, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+        return {p: extra.bytes_of[p] for p in ids if p in extra.bytes_of}
+
+    async def source_roots_of(_s: Any, keys: list[int]) -> dict[int, list[str]]:
+        return {k: extra.roots[k] for k in keys if k in extra.roots}
+
+    async def project_totals(_s: Any, ids: list[uuid.UUID]) -> dict[uuid.UUID, Any]:
+        return {p: SimpleNamespace(images=extra.photos_of.get(p, 0)) for p in ids}
+
     @asynccontextmanager
     async def tx(_reason: str) -> AsyncIterator[FakeSession]:
         yield FakeSession()
 
     monkeypatch.setattr(account, 'credential_tx', tx)
+    monkeypatch.setattr(admin, 'credential_tx', tx)
+    monkeypatch.setattr(account_usage, 'owned_projects', owned_projects)
+    monkeypatch.setattr(account_usage, 'uploaded_bytes', uploaded_bytes)
+    monkeypatch.setattr(account_usage, 'source_roots_of', source_roots_of)
+    monkeypatch.setattr(project_counts, 'project_totals', project_totals)
     monkeypatch.setattr(audit_events, 'page', audit_page)
     for name, function in (
+        ('people_page', people_page),
+        ('person_by_id', person_by_id),
+        ('passkey_counts', passkey_counts),
+        ('set_display_name', set_display_name),
+        ('set_require_passkey', set_require_passkey),
         ('sessions_page', sessions_page),
         ('live_session_key', live_session_key),
         ('end_elevation', end_elevation),

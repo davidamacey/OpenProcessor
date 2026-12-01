@@ -734,6 +734,512 @@
         "title": "ActiveRegionProfileSummary",
         "type": "object"
       },
+      "AdminUserCreate": {
+        "additionalProperties": false,
+        "description": "``POST /admin/users`` (step-up): the person is `pending` until they use the setup link.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "quota_bytes": 200000000000,
+            "require_passkey": false,
+            "role": "user"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "default": false,
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "default": "user",
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name"
+        ],
+        "title": "AdminUserCreate",
+        "type": "object"
+      },
+      "AdminUserCreated": {
+        "additionalProperties": false,
+        "description": "The one answer that carries a setup link; it is never served again.",
+        "examples": [
+          {
+            "setup_expires_at": "2026-12-04T09:30:00Z",
+            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "user": {
+              "created_at": "2026-11-20T10:00:00Z",
+              "display_name": "Ben",
+              "email": "ben@example.test",
+              "has_password": true,
+              "is_owner": false,
+              "last_sign_in_at": "2026-12-01T08:00:00Z",
+              "library_count": 2,
+              "oidc_linked": false,
+              "owner_protected": false,
+              "passkey_count": 0,
+              "photo_count": 12400,
+              "quota_bytes": 200000000000,
+              "require_passkey": false,
+              "role": "user",
+              "role_label": "Member",
+              "setup_link_allowed": true,
+              "source_roots": [
+                "family"
+              ],
+              "state": "active",
+              "state_label": "Active",
+              "used_bytes": 48000000000,
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            },
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
+          }
+        ],
+        "properties": {
+          "setup_expires_at": {
+            "title": "Setup Expires At",
+            "type": "string"
+          },
+          "setup_link": {
+            "title": "Setup Link",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUserView"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "setup_link",
+          "setup_expires_at",
+          "warning"
+        ],
+        "title": "AdminUserCreated",
+        "type": "object"
+      },
+      "AdminUserPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "role_options": [
+              {
+                "label": "Member",
+                "value": "user"
+              },
+              {
+                "label": "Administrator",
+                "value": "admin"
+              }
+            ],
+            "state_options": [
+              {
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Disabled",
+                "value": "disabled"
+              }
+            ],
+            "users": [
+              {
+                "created_at": "2026-11-20T10:00:00Z",
+                "display_name": "Ben",
+                "email": "ben@example.test",
+                "has_password": true,
+                "is_owner": false,
+                "last_sign_in_at": "2026-12-01T08:00:00Z",
+                "library_count": 2,
+                "oidc_linked": false,
+                "owner_protected": false,
+                "passkey_count": 0,
+                "photo_count": 12400,
+                "quota_bytes": 200000000000,
+                "require_passkey": false,
+                "role": "user",
+                "role_label": "Member",
+                "setup_link_allowed": true,
+                "source_roots": [
+                  "family"
+                ],
+                "state": "active",
+                "state_label": "Active",
+                "used_bytes": 48000000000,
+                "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "role_options": {
+            "description": "The roles a person can be given, with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Role Options",
+            "type": "array"
+          },
+          "state_options": {
+            "description": "The states an administrator can set (`active`, `disabled`), with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "State Options",
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserView"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "role_options",
+          "state_options",
+          "next_cursor"
+        ],
+        "title": "AdminUserPage",
+        "type": "object"
+      },
+      "AdminUserPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /admin/users/{user_id}`` (step-up). A field left out is unchanged; `quota_bytes`\nset to null removes the limit. The owner's role and state are refused (409 `owner_protected`).",
+        "examples": [
+          {
+            "quota_bytes": 500000000000,
+            "require_passkey": true
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Passkey"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "user"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "title": "AdminUserPatch",
+        "type": "object"
+      },
+      "AdminUserView": {
+        "additionalProperties": false,
+        "description": "One person as an admin sees them. `owner_protected` tells the screen which acts to leave out.",
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "has_password": true,
+            "is_owner": false,
+            "last_sign_in_at": "2026-12-01T08:00:00Z",
+            "library_count": 2,
+            "oidc_linked": false,
+            "owner_protected": false,
+            "passkey_count": 0,
+            "photo_count": 12400,
+            "quota_bytes": 200000000000,
+            "require_passkey": false,
+            "role": "user",
+            "role_label": "Member",
+            "setup_link_allowed": true,
+            "source_roots": [
+              "family"
+            ],
+            "state": "active",
+            "state_label": "Active",
+            "used_bytes": 48000000000,
+            "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "delete_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When state is `deleting`: the day it is carried out.",
+            "title": "Delete After"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled At"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "library_count": {
+            "description": "Libraries and workspaces the person owns.",
+            "title": "Library Count",
+            "type": "integer"
+          },
+          "oidc_linked": {
+            "title": "Oidc Linked",
+            "type": "boolean"
+          },
+          "owner_protected": {
+            "description": "The install owner: no role, state, deletion or setup-link change is offered.",
+            "title": "Owner Protected",
+            "type": "boolean"
+          },
+          "passkey_count": {
+            "title": "Passkey Count",
+            "type": "integer"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
+          "setup_link_allowed": {
+            "title": "Setup Link Allowed",
+            "type": "boolean"
+          },
+          "source_roots": {
+            "description": "Source folders this person may ingest from.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Roots",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "active",
+              "disabled",
+              "deleting",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          },
+          "used_bytes": {
+            "title": "Used Bytes",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "role",
+          "role_label",
+          "state",
+          "state_label",
+          "is_owner",
+          "owner_protected",
+          "setup_link_allowed",
+          "require_passkey",
+          "has_password",
+          "passkey_count",
+          "oidc_linked",
+          "quota_bytes",
+          "used_bytes",
+          "library_count",
+          "photo_count",
+          "source_roots",
+          "created_at",
+          "last_sign_in_at",
+          "disabled_at",
+          "delete_after"
+        ],
+        "title": "AdminUserView",
+        "type": "object"
+      },
       "AdoptDetectorRequest": {
         "additionalProperties": false,
         "properties": {
@@ -59718,6 +60224,40 @@
         "title": "SetupInfo",
         "type": "object"
       },
+      "SetupLinkAnswer": {
+        "additionalProperties": false,
+        "description": "``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working.",
+        "examples": [
+          {
+            "setup_expires_at": "2026-12-04T09:30:00Z",
+            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
+          }
+        ],
+        "properties": {
+          "setup_expires_at": {
+            "title": "Setup Expires At",
+            "type": "string"
+          },
+          "setup_link": {
+            "title": "Setup Link",
+            "type": "string"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_link",
+          "setup_expires_at",
+          "warning"
+        ],
+        "title": "SetupLinkAnswer",
+        "type": "object"
+      },
       "SetupPasswordRequest": {
         "additionalProperties": false,
         "description": "``POST /auth/setup/{token}/password``.",
@@ -70379,6 +70919,734 @@
         "tags": [
           "Projects",
           "account"
+        ]
+      }
+    },
+    "/curation/admin/audit": {
+      "get": {
+        "description": "The audit log, newest first, filtered by kind, person and time.",
+        "operationId": "audit_log_curation_admin_audit_get",
+        "parameters": [
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "sign_in",
+                    "sign_in_failed",
+                    "sign_out",
+                    "session_revoked",
+                    "reauth",
+                    "setup_link_issued",
+                    "setup_completed",
+                    "password_changed",
+                    "passkey_added",
+                    "passkey_removed",
+                    "api_key_created",
+                    "api_key_revoked",
+                    "pin_set",
+                    "pin_failed",
+                    "locked_unlocked",
+                    "locked_moved_in",
+                    "locked_moved_out",
+                    "user_created",
+                    "user_changed",
+                    "user_disabled",
+                    "user_enabled",
+                    "user_delete_scheduled",
+                    "user_delete_cancelled",
+                    "user_deleted",
+                    "source_roots_changed",
+                    "oidc_claims_applied",
+                    "owner_setup",
+                    "rate_limited"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Rows about or by this person.",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows about or by this person.",
+              "title": "User Id"
+            }
+          },
+          {
+            "description": "ISO date-time, UTC: rows at or after it.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date-time, UTC: rows at or after it.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "ISO date-time, UTC: rows before it.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date-time, UTC: rows before it.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audit Log",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users": {
+      "get": {
+        "description": "People, newest first; a deleted person's tombstone shows only when `state=deleted` is asked for.",
+        "operationId": "list_users_curation_admin_users_get",
+        "parameters": [
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "active",
+                    "disabled",
+                    "deleting",
+                    "deleted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "description": "Part of a name or an email.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of a name or an email.",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Users",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Add a person, waiting to set up. The answer carries their setup link once.",
+        "operationId": "create_user_curation_admin_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}": {
+      "get": {
+        "operationId": "get_user_curation_admin_users__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get User",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Change role, name, state, quota or `require_passkey`; the owner's role and state are protected.",
+        "operationId": "patch_user_curation_admin_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch User",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}/sessions": {
+      "get": {
+        "description": "A person's live sessions (none is marked current: this is not their device).",
+        "operationId": "user_sessions_curation_admin_users__user_id__sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Sessions",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}/sessions/revoke": {
+      "post": {
+        "description": "End every session of a person. Never the install owner's.",
+        "operationId": "revoke_user_sessions_curation_admin_users__user_id__sessions_revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User Sessions",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/users/{user_id}/setup_link": {
+      "post": {
+        "description": "A new setup link; an earlier unused one stops working. Never for the install owner.",
+        "operationId": "new_setup_link_curation_admin_users__user_id__setup_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupLinkAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Setup Link",
+        "tags": [
+          "Projects",
+          "admin"
         ]
       }
     },

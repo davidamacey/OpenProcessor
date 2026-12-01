@@ -211,3 +211,5 @@ AUDIT_PLAIN: Final[str] = '{what}.'
 """How the log's one-line summary reads: what happened, about whom (an administrator's view only), by whom."""
 
 SESSION_NOT_FOUND: Final[str] = 'That session has already ended, or it is not yours.'
+
+PERSON_NOT_FOUND: Final[str] = 'There is no such person.'
