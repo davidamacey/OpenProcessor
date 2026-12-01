@@ -586,3 +586,9 @@ def test_nine_hundred_photos_lay_out_in_one_call_inside_the_page_limit() -> None
     book = _book(900, 'prodigi_book', seed=77)
     assert len(book.pages) <= 300
     assert _body_keys(book) == [p.photo_key for p in _photos(900, seed=77)]
+
+
+def test_fitted_is_the_largest_size_of_the_photos_shape_inside_a_box() -> None:
+    assert pl.fitted(2.0, (0.0, 0.0, 100.0, 100.0)) == (100.0, 50.0)
+    assert pl.fitted(0.5, (10.0, 10.0, 110.0, 60.0)) == (25.0, 50.0)
+    assert pl.fitted(1.0, (0.0, 0.0, 40.0, 40.0)) == (40.0, 40.0)

@@ -357,7 +357,8 @@ class Placed:
     waste: float
 
 
-def _fitted(photo_aspect: float, box: Box) -> tuple[float, float]:
+def fitted(photo_aspect: float, box: Box) -> tuple[float, float]:
+    """The width and height of the largest rectangle of ``photo_aspect`` (width over height) inside ``box``."""
     w, h = box[2] - box[0], box[3] - box[1]
     return (w, w / photo_aspect) if photo_aspect >= w / h else (h * photo_aspect, h)
 
@@ -374,7 +375,7 @@ def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Place
         return Placed(box, crop, 'fill', 1.0 - _area(crop))
     sx0, sy0, sx1, sy1 = frame.safe_box
     inner = round_box((max(box[0], sx0), max(box[1], sy0), min(box[2], sx1), min(box[3], sy1)))
-    fw, fh = _fitted(photo.subject.aspect, inner)
+    fw, fh = fitted(photo.subject.aspect, inner)
     empty = 1.0 - fw * fh / ((inner[2] - inner[0]) * (inner[3] - inner[1]))
     return Placed(inner, FULL_FRAME, 'whole', empty + WHOLE_PENALTY)
 
@@ -389,7 +390,7 @@ def resolution_of(photo: BookPhoto, placed: Placed) -> tuple[float, Level, int]:
         shown_mm = max(placed.box[2] - placed.box[0], placed.box[3] - placed.box[1])
     else:
         crop_long = float(max(s.width, s.height))
-        shown_mm = max(_fitted(s.aspect, placed.box))
+        shown_mm = max(fitted(s.aspect, placed.box))
     needed = math.ceil(inches(shown_mm) * PPI_OK - _EDGE)
     asked = ladder_side(needed, round(crop_long))
     ppi = ppi_of(min(crop_long, asked), inches(shown_mm))
@@ -558,7 +559,7 @@ def faces_in_mm(photo: BookPhoto, placed: Placed) -> list[Box]:
         ox, oy, sx, sy = x0, y0, (x1 - x0) / (c[2] - c[0]), (y1 - y0) / (c[3] - c[1])
         cx, cy = c[0], c[1]
     else:
-        fw, fh = _fitted(photo.subject.aspect, placed.box)
+        fw, fh = fitted(photo.subject.aspect, placed.box)
         ox, oy = x0 + ((x1 - x0) - fw) / 2, y0 + ((y1 - y0) - fh) / 2
         sx, sy, cx, cy = fw, fh, 0.0, 0.0
     out = []

@@ -31,6 +31,7 @@ from src.domain.print_geometry import (
     round_box,
     round_mm,
 )
+from src.domain.print_layout import fitted
 
 
 if TYPE_CHECKING:
@@ -127,20 +128,16 @@ def _crop_pixels(need: SlotNeed, size: tuple[int, int]) -> tuple[float, float]:
     return ((need.crop[2] - need.crop[0]) * width, (need.crop[3] - need.crop[1]) * height)
 
 
-def inscribed(aspect: float, box: Box) -> Box:
-    """The largest box of ``aspect`` (width over height) inside ``box``, centred."""
-    w, h = box[2] - box[0], box[3] - box[1]
-    fw, fh = (w, w / aspect) if aspect >= w / h else (h * aspect, h)
-    x, y = box[0] + (w - fw) / 2, box[1] + (h - fh) / 2
-    return round_box((x, y, x + fw, y + fh))
-
-
 def _picture_box(need: SlotNeed, size: tuple[int, int]) -> Box:
     """Where the slot's picture lies on the page: the box, or for ``whole`` the photo's shape inside it."""
     if need.fit != 'whole':
         return need.box_mm
     crop_w, crop_h = _crop_pixels(need, size)
-    return inscribed(crop_w / crop_h, need.box_mm)
+    box = need.box_mm
+    fw, fh = fitted(crop_w / crop_h, box)
+    x = box[0] + ((box[2] - box[0]) - fw) / 2
+    y = box[1] + ((box[3] - box[1]) - fh) / 2
+    return round_box((x, y, x + fw, y + fh))
 
 
 def _shown_mm(need: SlotNeed, size: tuple[int, int]) -> float:
