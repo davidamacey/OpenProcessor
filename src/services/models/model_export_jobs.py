@@ -89,7 +89,6 @@ async def start_export(
     max_batch: int,
     formats: Sequence[str],
     auto_load: bool,
-    model_info: Mapping[str, Any],
     new_version: bool,
     requested_by: str = 'api',
     staged: StagedUpload | None = None,
@@ -98,25 +97,22 @@ async def start_export(
 
     ``new_version`` is an upload (a new version of ``triton_name``); a re-export reuses the
     latest version. 409 ``job_busy`` while another export of the same name is active.
-    ``staged`` (an upload) is placed as the stored weights in the job's transaction, after the
-    insert accepted the job and before anything is sent: a refused start replaces nothing.
+    ``staged`` (an upload) stays under its ``.upload-*.pt`` name: the job places it as the stored
+    weights after its restricted load accepted it, so a refused upload replaces nothing. The job
+    also supplies the head kind and the class names, which the ``models`` row starts without.
     """
-    params = {
+    params: dict[str, Any] = {
         'pt_file': str(pt_file),
         'triton_name': triton_name,
         'model_name': pt_file.stem,
         'max_batch': max_batch,
         'formats': list(formats),
         'auto_load': auto_load,
-        'head_kind': model_info.get('head_kind'),
-        'num_classes': model_info.get('num_classes'),
-        'class_names': list(model_info.get('class_names') or []),
     }
+    if staged is not None:
+        params['staged_file'] = str(staged.path)
 
     async def model_row(session: AsyncSession, _job: jobs_repo.JobRow) -> None:
-        if staged is not None:
-            await asyncio.to_thread(staged.place)
-
         def write(sync: Any) -> None:
             existing = (
                 None if new_version else engine_builds.latest_model_version(sync, triton_name)
@@ -125,7 +121,7 @@ async def start_export(
                 engine_builds.add_model_version(
                     sync,
                     name=triton_name,
-                    labels=model_info.get('class_names') or [],
+                    labels=[],
                     family=_FAMILY,
                     artifact_storage_key=make_key('models', 'pytorch_models', pt_file.name),
                     created_by=requested_by,
@@ -194,8 +190,8 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
         error=row.error_message,
         formats_completed=formats if done else [],
         formats_pending=[] if done else formats,
-        num_classes=params.get('num_classes'),
-        class_names=params.get('class_names') or None,
+        num_classes=result.get('num_classes'),
+        class_names=result.get('class_names') or None,
         triton_loaded=bool(result.get('triton_loaded', False)),
         export_duration_seconds=result.get('export_duration_seconds'),
         step_times=result.get('step_times') or counters.get('step_times'),

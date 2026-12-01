@@ -87,6 +87,19 @@ def test_staging_a_non_structural_upload_raises_and_leaves_nothing(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_staging_a_structural_upload_keeps_it_beside_the_final_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', tmp_path)
+    content = _checkpoint(tmp_path / 'src.pt').read_bytes()
+
+    staged = asyncio.run(stage_uploaded_file(content, 'car'))
+
+    assert staged.final_path == tmp_path / 'car.pt'
+    assert staged.path.name.startswith('.upload-')
+    assert not staged.final_path.exists()
+
+
 def test_the_structural_check_imports_no_torch_or_ultralytics() -> None:
     code = (
         "import sys; sys.modules['torch'] = None; sys.modules['ultralytics'] = None; "

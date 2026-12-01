@@ -31,7 +31,6 @@ from src.services.models.model_export import (
     check_triton_name,
     generate_triton_name,
     stage_uploaded_file,
-    validate_pytorch_model,
 )
 from src.services.models.model_export_jobs import (
     ensure_not_building,
@@ -99,10 +98,12 @@ async def upload_model(
     - Must be a YOLO detection model (not segmentation, pose, etc.)
 
     **Export Process:**
-    1. File is validated as a valid YOLO detection model
-    2. Saved to pytorch_models/ directory
+    1. The file's structure is checked (a zip archive with one data.pkl)
+    2. It is kept beside its final path in pytorch_models/
     3. A model_export job is started for the model-export worker
-    4. The worker loads the model into Triton (if auto_load=True)
+    4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO
+       detection model fails the job (the earlier weights of that name stay)
+    5. The worker loads the model into Triton (if auto_load=True)
 
     Returns task_id for status polling.
     """
@@ -145,7 +146,6 @@ async def upload_model(
             max_batch=max_batch,
             formats=format_strs,
             auto_load=auto_load,
-            model_info=staged.model_info,
             new_version=True,
             staged=staged,
         )
@@ -205,9 +205,6 @@ async def export_model(
     structure_error = check_pt_structure(pt_file)
     if structure_error is not None:
         raise HTTPException(status_code=400, detail=structure_error)
-    is_valid, error_msg, model_info = validate_pytorch_model(pt_file)
-    if not is_valid:
-        raise HTTPException(status_code=400, detail=error_msg)
 
     format_strs = [f.value for f in request.formats]
 
@@ -217,7 +214,6 @@ async def export_model(
         max_batch=request.max_batch,
         formats=format_strs,
         auto_load=request.auto_load,
-        model_info=model_info,
         new_version=False,
     )
     return _started(started.job.id, started.job.params, started.job.created_at)

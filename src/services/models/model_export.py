@@ -1,11 +1,13 @@
 """
-Model Export Service (API side): the validation and naming rules of an uploaded model.
+Model Export Service: the validation and naming rules of an uploaded model.
 
-The API image carries no TensorRT, so ``POST /models/upload`` and
-``POST /models/{name}/export`` do not run the export themselves. They validate the model here and
-start a ``model_export`` job (``src/services/models/model_export_jobs.py``) that the ``gpu_export``
-consumer, the export image's ``export/export_tasks.py``, runs. The job row is the task and its
-status; nothing is kept in a process or in a file.
+The API image carries no TensorRT, torch or Ultralytics, so ``POST /models/upload`` and
+``POST /models/{name}/export`` do not run the export themselves. They check the file's structure
+here (``check_pt_structure``, standard library) and start a ``model_export`` job
+(``src/services/models/model_export_jobs.py``) that the ``gpu_export`` consumer, the export
+image's ``export/export_tasks.py``, runs; its first step is the restricted load
+(``validate_pytorch_model``). The job row is the task and its status; nothing is kept in a
+process or in a file.
 """
 
 import logging
@@ -180,7 +182,6 @@ class StagedUpload:
 
     path: Path
     final_path: Path
-    model_info: dict[str, Any]
 
     def place(self) -> None:
         """Atomic: the weights a running build reads are never half-written."""
@@ -192,13 +193,13 @@ class StagedUpload:
 
 async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
     """
-    Validate an uploaded file and keep it next to its final path without replacing anything.
+    Check an uploaded file's structure and keep it next to its final path without replacing anything.
 
-    The caller places it only once the export job exists (the job start is what answers 409
-    for a running build of the same name).
+    The export job places it once the restricted load accepted it (the job start is what answers
+    409 for a running build of the same name), so a refused upload replaces nothing.
 
     Raises:
-        ValueError: If validation fails
+        ValueError: If the structural check fails
     """
     PYTORCH_MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -214,13 +215,10 @@ async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
         error_msg = check_pt_structure(tmp_path)
         if error_msg is not None:
             raise ValueError(error_msg)
-        is_valid, error_msg, model_info = validate_pytorch_model(tmp_path)
-        if not is_valid:
-            raise ValueError(error_msg)
     except ValueError:
         tmp_path.unlink(missing_ok=True)
         raise
     except Exception as e:
         tmp_path.unlink(missing_ok=True)
         raise ValueError(f'Failed to save file: {e}') from e
-    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}.pt', model_info)
+    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}.pt')

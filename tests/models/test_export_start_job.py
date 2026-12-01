@@ -15,9 +15,7 @@ from fixtures.job_rows import sql
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
 from src.services.models import model_export_jobs as jobs
-
-
-INFO = {'num_classes': 2, 'class_names': ['car', 'bus'], 'head_kind': 'nms'}
+from src.services.models.model_export import StagedUpload
 
 
 async def start(name: str, *, new_version: bool = True):
@@ -27,7 +25,6 @@ async def start(name: str, *, new_version: bool = True):
         max_batch=16,
         formats=['trt'],
         auto_load=False,
-        model_info=INFO,
         new_version=new_version,
     )
 
@@ -53,8 +50,43 @@ class TestStartInTheDatabase:
             'model_export',
         )
         rows = sql(pg, "SELECT version, origin, labels FROM models WHERE name = 'onejobonemessage'")
-        assert rows == [(1, 'uploaded', ['car', 'bus'])]
+        assert rows == [(1, 'uploaded', [])], 'the labels come from the job'
         assert result.job.params['formats'] == ['trt']
+        assert not {'head_kind', 'num_classes', 'class_names'} & set(result.job.params)
+
+    @pytest.mark.asyncio
+    async def test_an_upload_keeps_its_staged_path_for_the_job_and_places_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        staged_path = tmp_path / '.upload-x.pt'
+        staged_path.write_bytes(b'x')
+        final = tmp_path / 'anuploadstaged.pt'
+        started = await jobs.start_export(
+            triton_name='anuploadstaged',
+            pt_file=final,
+            max_batch=16,
+            formats=['trt'],
+            auto_load=False,
+            new_version=True,
+            staged=StagedUpload(staged_path, final),
+        )
+        assert started.job.params['staged_file'] == str(staged_path)
+        assert staged_path.is_file()
+        assert not final.exists(), 'the job places it after the restricted load'
+
+    @pytest.mark.asyncio
+    async def test_a_status_after_the_run_carries_the_labels_the_job_read(self, pg) -> None:
+        started = await start('thelabelsfromjob')
+        sql(
+            pg,
+            "UPDATE jobs SET status = 'completed', finished_at = now(), "
+            'result = \'{"num_classes": 2, "class_names": ["car", "bus"]}\' '
+            'WHERE id = %s',
+            started.job.id,
+        )
+        task = await jobs.get_export_task(str(started.job.id))
+        assert task is not None
+        assert (task.num_classes, task.class_names) == (2, ['car', 'bus'])
 
     @pytest.mark.asyncio
     async def test_a_second_export_of_the_same_name_while_active_is_409(self, pg, producer) -> None:
@@ -107,7 +139,7 @@ class TestStartInTheDatabase:
         assert (task.status.value, task.triton_name, task.num_classes) == (
             'pending',
             'thestatusreadsthe',
-            2,
+            None,
         )
         assert task.formats_pending == ['trt']
         assert str(started.job.id) in [t.task_id for t in await jobs.list_export_tasks()]

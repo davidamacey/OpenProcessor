@@ -87,6 +87,11 @@ def add_model_version(
     return ModelVersion(row.id, row.name, row.version)
 
 
+def set_model_labels(session: Session, model_id: uuid.UUID, labels: Sequence[str]) -> None:
+    """The class names the export job read from the weights, on the version it builds."""
+    session.execute(update(Model).where(Model.id == model_id).values(labels=list(labels)))
+
+
 def latest_model_version(session: Session, name: str) -> ModelVersion | None:
     row = session.execute(
         select(Model.id, Model.name, Model.version)

@@ -6,9 +6,9 @@
 (``src/services/models/model_export_jobs.py``). This handler runs the export script as a subprocess,
 records each engine it builds in ``model_engines`` with its contracts and measured cost
 (``export/engine_facts.py``), and loads the engines into Triton when asked. The phases are the
-job's ``progress.stage`` (``validating``, ``exporting``, ``loading``); a cancel is honoured between
-phases and while the build prints. The kind's time limit (4 h) replaces the old watchdog: when the
-wrapper cancels the handler at the soft limit, the subprocess is killed here.
+job's ``progress.stage`` (``validating``, which runs the restricted load of the weights,
+``exporting``, ``loading``); a cancel is honoured between phases and while the build prints.
+The kind's time limit (4 h) replaces the old watchdog: when the wrapper cancels the handler at the soft limit, the subprocess is killed here.
 
 Celery: https://docs.celeryq.dev/en/stable/userguide/workers.html (``-c 1`` with
 ``--max-tasks-per-child=1`` gives every build a fresh process that releases its GPU memory).
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine_facts
 import trt_build_settings
-from export_worker import APP_DIR, build_command, engines_to_load
+from export_worker import APP_DIR, build_command, engines_to_load, validated_job
 
 
 logger = logging.getLogger('export_tasks')
@@ -203,6 +203,20 @@ async def _begin_engines(ctx: JobContext, names: list[str], max_batch: int) -> d
         return await session.run_sync(write)
 
 
+async def _set_labels(ctx: JobContext, labels: list[str]) -> None:
+    """The class names read from the weights, on the version this job builds."""
+    base = str(ctx.params['triton_name'])
+
+    def write(sync: Any) -> None:
+        model = engine_builds.latest_model_version(sync, base)
+        if model is None:
+            raise LookupError(f'no models row for {base}: start the export through the API')
+        engine_builds.set_model_labels(sync, model.id, labels)
+
+    async with ctx.session() as session:
+        await session.run_sync(write)
+
+
 async def _fail_building(ctx: JobContext) -> None:
     async with ctx.session() as session:
         await session.run_sync(lambda sync: engine_builds.fail_building(sync, ctx.job_id))
@@ -282,14 +296,15 @@ def _finisher(row: Any, fact: engine_builds.EngineFacts) -> Callable[[Any], None
 
 async def export_model(ctx: JobContext) -> dict[str, Any]:
     """Run one export to ``completed``, ``failed`` (an exception) or ``cancelled``."""
-    job = dict(ctx.params)
     started = perf_counter()
     step_times: dict[str, float] = {}
     await _stage(ctx, 'validating', 'Validating the export request')
+    # The restricted load of the weights: the head kind and the class names come from it, and an
+    # upload replaces the stored weights only after it accepted them.
+    job = await asyncio.to_thread(validated_job, dict(ctx.params))
+    await _set_labels(ctx, job['class_names'])
     names = engines_to_load(job)  # raises when the job has no head kind: fail closed
     cmd = build_command(job)
-    if not Path(job['pt_file']).is_file():
-        raise FileNotFoundError(f'weights not found: {job["pt_file"]}')
     max_batch = int(job['max_batch'])
     had_ready = await _had_ready(ctx, names)
     ids = await _begin_engines(ctx, names, max_batch)
@@ -317,6 +332,8 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
         'export_duration_seconds': total,
         'step_times': step_times,
         'engines': names,
+        'num_classes': job['num_classes'],
+        'class_names': job['class_names'],
     }
 
 
