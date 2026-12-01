@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -16,7 +17,7 @@ from scripts.bench._eval_api import refuse
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
 LIVE_PROJECT = 'openprocessor'
@@ -50,6 +51,13 @@ def subprocess_runner(argv: Sequence[str], timeout: float) -> Result:
     except subprocess.TimeoutExpired as exc:
         raise StackError(f'{shlex.join(argv)} ran past {timeout:.0f} s') from exc
     return Result(done.returncode, done.stdout, done.stderr)
+
+
+def lit(value: str | int) -> str:
+    """A SQL literal: an integer as it is, text in single quotes with the quotes doubled."""
+    if isinstance(value, int):
+        return str(value)
+    return "'" + value.replace("'", "''") + "'"
 
 
 class Stack:
@@ -86,6 +94,25 @@ class Stack:
             '-v', 'ON_ERROR_STOP=1', '-c', sql,
         )  # fmt: skip
         return [line.split('\t') for line in out.stdout.splitlines() if line]
+
+    def service_healthy(self, service: str) -> bool:
+        out = self.compose('ps', '--format', '{{.Health}}', service, check=False)
+        return out.stdout.strip() == 'healthy'
+
+    def start_and_wait(
+        self, service: str, seconds: float = 120.0, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
+        """Start ``service`` and wait, bounded, for its health check."""
+        self.compose('start', service)
+        deadline = time.monotonic() + seconds
+        while not self.service_healthy(service):
+            if time.monotonic() >= deadline:
+                raise StackError(f'{service} not healthy within {seconds:.0f} s')
+            sleep(1.0)
+
+    def query(self, template: str, **params: str | int) -> list[list[str]]:
+        """``psql`` rows of a template whose ``{name}`` slots take quoted literals (never a raw value)."""
+        return self.psql(template.format(**{k: lit(v) for k, v in params.items()}))
 
     def cli(self, *args: str) -> Result:
         argv = [

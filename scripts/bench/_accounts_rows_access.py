@@ -108,6 +108,17 @@ def _first_key(text: str) -> str:
     return found.group(0)
 
 
+def _first_id(body: Any) -> str:
+    """The ``id`` of an answer (at its top or one level down)."""
+    if isinstance(body, dict):
+        if isinstance(body.get('id'), str):
+            return str(body['id'])
+        for value in body.values():
+            if isinstance(value, dict) and isinstance(value.get('id'), str):
+                return str(value['id'])
+    raise RuntimeError('the answer holds no id')
+
+
 def reauth(client: Client, person: Person) -> None:
     reply = client.send('POST', wire.REAUTH, json={'password': person.password})
     if reply.status not in (200, 204):
@@ -139,8 +150,10 @@ def _create_person(ctx: Ctx, admin: Client, person: Person, quota: int | None = 
     person.user_id = str((session.json() or {}).get('user', {}).get('id', ''))
 
 
-def make_key(ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **extra: Any) -> str:
-    """A key for person ``name`` (one step-up, then the create route); the secret is read from the answer."""
+def make_key_with_id(
+    ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **extra: Any
+) -> tuple[str, str]:
+    """A key for person ``name`` (one step-up, then the create route): its secret and its public id."""
     client = ctx.session(name)
     reauth(client, ctx.people[name])
     reply = client.send(
@@ -148,7 +161,12 @@ def make_key(ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **
     )
     if reply.status not in (200, 201):
         raise RuntimeError(f'key creation of {name} answered {reply.status} {reply.error}')
-    return _first_key(reply.text)
+    found = _first_id(reply.json())
+    return _first_key(reply.text), found
+
+
+def make_key(ctx: Ctx, name: str, scopes: Sequence[str] = wire.PERSON_SCOPES, **extra: Any) -> str:
+    return make_key_with_id(ctx, name, scopes, **extra)[0]
 
 
 def add_person(ctx: Ctx, name: str, quota: int | None = None) -> Person:

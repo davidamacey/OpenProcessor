@@ -15,6 +15,8 @@ import pytest
 from scripts.bench import (
     _accounts_contract as contract,
     _accounts_judge as judge,
+    _accounts_judge_creds as jc,
+    _accounts_judge_data as jd,
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
@@ -84,6 +86,11 @@ def test_a_path_is_filled_from_real_values_and_the_rest_is_counted_as_placeholde
     )
     assert path == '/curation/projects/lib-a/jobs/fresh-id'
     assert placeholders == ['job_id']
+
+
+def test_photo_list_operations_follow_the_schema_to_a_photo_tile_and_survive_a_cycle() -> None:
+    found = contract.photo_list_ops(SPEC)
+    assert found == [('GET', '/curation/projects/{project}/library/timeline/photos')]
 
 
 def test_a_request_field_the_contract_lacks_is_named() -> None:
@@ -318,3 +325,241 @@ def test_a_setup_link_is_found_in_any_text_and_never_echoed_whole() -> None:
 def test_a_setup_link_is_found_in_a_nested_answer() -> None:
     body = {'user': {'id': 'u'}, 'created': {'link': 'https://x.test/setup/TOKEN_1'}}
     assert access.find_setup_token(json.dumps(body)) == 'TOKEN_1'
+
+
+# --- credential rows: sessions, limits, passwords, timing, keys --------------------------------------------
+
+GOOD_COOKIE = '__Host-op_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=100'
+
+
+@pytest.mark.parametrize(
+    ('header', 'problem'),
+    [
+        (GOOD_COOKIE.replace('; Secure', ''), 'not Secure'),
+        (GOOD_COOKIE.replace('; HttpOnly', ''), 'not HttpOnly'),
+        (GOOD_COOKIE.replace('Lax', 'None'), 'SameSite is not Lax'),
+        (GOOD_COOKIE.replace('Path=/', 'Path=/curation'), 'Path is not /'),
+        (GOOD_COOKIE + '; Domain=example.test', 'has a Domain'),
+        (GOOD_COOKIE.replace('__Host-', ''), f'not named {wire.COOKIE}'),
+    ],
+)
+def test_cookie_problems_names_each_missing_attribute(header: str, problem: str) -> None:
+    assert problem in jc.cookie_problems(header)
+
+
+def test_a_good_cookie_has_no_problem_and_no_cookie_is_one() -> None:
+    assert jc.cookie_problems(GOOD_COOKIE) == []
+    assert jc.cookie_problems(None) == ['no Set-Cookie']
+
+
+SESSIONS_OK: dict[str, Any] = {
+    'cookie_https': [], 'cookie_localhost': [], 'new_token_after_sign_in': True,
+    'new_token_after_step_up': True, 'revoke_latency_s': 0.2, 'sign_out_in_database': True,
+    'disabled_ended': True,
+}  # fmt: skip
+
+
+def test_sessions_pass_and_each_break_fails() -> None:
+    assert jc.judge_sessions(SESSIONS_OK)['verdict'] == 'pass'
+    for key, bad in (('revoke_latency_s', 1.4), ('revoke_latency_s', None), ('disabled_ended', False),
+                     ('cookie_localhost', ['not Secure']), ('new_token_after_step_up', False)):  # fmt: skip
+        assert jc.judge_sessions({**SESSIONS_OK, key: bad})['verdict'] == 'fail', key
+
+
+def limit_run(ok: bool = True) -> list[tuple[int, str | None, str | None]]:
+    first = [(401, wire.LOGIN_FAILED, None)] * 5
+    return [*first, (429, wire.TOO_MANY, '60') if ok else (401, wire.LOGIN_FAILED, None)]
+
+
+LIMITS_OK: dict[str, Any] = {
+    'known': limit_run(), 'unknown': limit_run(), 'pin_locked_after': 5,
+    'valkey_down': {'status': 503, 'error': wire.LIMITER_DOWN, 'cookie': False}, 'valkey_back': True,
+}  # fmt: skip
+
+
+def test_limits_pass_on_the_documented_answers() -> None:
+    assert jc.judge_limits(LIMITS_OK)['verdict'] == 'pass'
+
+
+@pytest.mark.parametrize(
+    'broken',
+    [
+        {'known': limit_run(ok=False)},
+        {'unknown': limit_run(ok=False)},
+        {'known': [(429, wire.TOO_MANY, '1'), *limit_run()[1:]]},
+        {'known': [(401, None, None)] * 5 + [(429, wire.TOO_MANY, None)]},
+        {'pin_locked_after': None},
+        {'valkey_down': {'status': 200, 'error': None, 'cookie': True}},
+        {'valkey_back': False},
+    ],
+)
+def test_limits_fail_on_each_wrong_answer(broken: dict[str, Any]) -> None:
+    assert jc.judge_limits({**LIMITS_OK, **broken})['verdict'] == 'fail'
+
+
+def test_argon_params_read_the_encoded_hash_and_keep_nothing_else() -> None:
+    hashed = '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaGhhc2g'
+    assert jc.argon_params(hashed) == {'variant': 'argon2id', 'm': 65536, 't': 3, 'p': 4}
+    assert jc.argon_params('$2b$12$bcrypt') is None
+
+
+def test_the_expected_parameters_of_the_installed_library_are_argon2id() -> None:
+    from argon2 import PasswordHasher
+
+    got = jc.argon_params(PasswordHasher().hash('correct horse battery staple'))
+    assert got is not None
+    assert got['variant'] == 'argon2id'
+
+
+EXPECT = {'variant': 'argon2id', 'm': 65536, 't': 3, 'p': 4}
+PASSWORDS_OK: dict[str, Any] = {
+    'short': (400, wire.PASSWORD_SHORT), 'common': (400, wire.PASSWORD_COMMON),
+    'stored': EXPECT, 'after_rehash': EXPECT,
+}  # fmt: skip
+
+
+def test_passwords_pass_and_fail_on_each_break() -> None:
+    assert jc.judge_passwords(PASSWORDS_OK, EXPECT)['verdict'] == 'pass'
+    old = {'variant': 'argon2id', 'm': 1024, 't': 1, 'p': 1}
+    for broken in (
+        {'short': (200, None)},
+        {'common': (200, None)},
+        {'stored': old},
+        {'after_rehash': old},
+    ):
+        assert jc.judge_passwords({**PASSWORDS_OK, **broken}, EXPECT)['verdict'] == 'fail'
+
+
+def test_percentile_is_nearest_rank() -> None:
+    assert jc.percentile(list(range(1, 101)), 95) == 95
+    assert jc.percentile([5.0], 95) == 5.0
+
+
+def test_timing_bars_are_500_ms_and_ten_percent() -> None:
+    fast, base = [100.0] * 100, [10.0] * 60
+    assert jc.judge_timing(fast, base, [10.9] * 60)['verdict'] == 'pass'
+    assert jc.judge_timing(fast, base, [11.5] * 60)['verdict'] == 'fail'
+    assert jc.judge_timing([700.0] * 100, base, base)['verdict'] == 'fail'
+    assert jc.judge_timing(fast, base, base, sign_in_refused=1)['verdict'] == 'fail'
+    assert jc.judge_timing([], base, base)['verdict'] == 'not_measured'
+
+
+KEYS_OK: dict[str, Any] = {
+    'read': 200, 'writes': [(403, wire.SCOPE_MISSING)] * 2, 'other_library': 404, 'revoked': 401,
+    'expired': 401, 'account': [403, 403, 403], 'dump_hits': 0,
+}  # fmt: skip
+
+
+def test_keys_pass_and_fail_on_each_break() -> None:
+    assert jc.judge_keys(KEYS_OK)['verdict'] == 'pass'
+    breaks: list[dict[str, Any]] = [
+        {'read': 403}, {'writes': [(200, None)]}, {'other_library': 200}, {'revoked': 200},
+        {'expired': 200}, {'account': [403, 200]}, {'dump_hits': 1}, {'writes': []},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jc.judge_keys({**KEYS_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_a_direct_call_runs_the_snippet_in_the_chosen_container_and_reads_its_answer() -> None:
+    from scripts.bench._accounts_direct import direct
+    from scripts.bench._accounts_stack import Result
+
+    seen: list[list[str]] = []
+
+    def runner(argv: Any, timeout: float) -> Result:
+        seen.append(list(argv))
+        answer = {
+            'status': 401,
+            'body': '{"detail": {"error": "session_expired"}}',
+            'headers': {},
+            't': 12.5,
+        }
+        return Result(0, 'noise\n' + json.dumps(answer) + '\n')
+
+    stack = Stack('op-ch13-gate', None, None, runner)  # type: ignore[arg-type]
+    reply, ended = direct(
+        stack,
+        'api',
+        2,
+        8000,
+        'GET',
+        '/curation/auth/session',
+        {'Cookie': 'x=y'},
+        poll_until=401,
+        poll_seconds=3,
+    )
+    assert (reply.status, reply.error, ended) == (401, 'session_expired', 12.5)
+    assert seen[0][:7] == ['docker', 'compose', '-p', 'op-ch13-gate', 'exec', '-T', '--index']
+    assert seen[0][7] == '2'
+
+
+# --- data rows: jobs, quota, locked --------------------------------------------------------------------------
+
+JOB = {
+    'requested_by_is_a': True,
+    'actor_is_a': True,
+    'library_is_a': True,
+    'key_revoked_within_tick': True,
+}
+JOBS_OK: dict[str, Any] = {
+    'jobs': dict.fromkeys(jd.JOB_KINDS, JOB), 'removed': wire.NOT_A_MEMBER, 'disabled': wire.USER_NOT_ACTIVE,
+}  # fmt: skip
+
+
+def test_jobs_pass_and_fail_when_a_kind_is_missing_or_attributed_to_another() -> None:
+    assert jd.judge_jobs(JOBS_OK)['verdict'] == 'pass'
+    other = {**JOB, 'requested_by_is_a': False}
+    assert (
+        jd.judge_jobs({**JOBS_OK, 'jobs': {**JOBS_OK['jobs'], 'vlm': other}})['verdict'] == 'fail'
+    )
+    assert jd.judge_jobs({**JOBS_OK, 'jobs': {'bulk_ingest': JOB}})['verdict'] == 'fail'
+    assert jd.judge_jobs({**JOBS_OK, 'removed': None})['verdict'] == 'fail'
+    assert jd.judge_jobs({**JOBS_OK, 'disabled': 'x'})['verdict'] == 'fail'
+    assert jd.judge_jobs({'jobs': {}})['verdict'] == 'not_measured'
+
+
+QUOTA_OK: dict[str, Any] = {
+    'quota_bytes': 100, 'over_status': 413, 'over_error': wire.QUOTA, 'kept_after_413': 0,
+    'parallel_usage': 90, 'usage': 90, 'uploaded_sum': 90, 'folder_counted': False, 'erase_lowered': True,
+}  # fmt: skip
+
+
+def test_quota_pass_and_fail_on_each_break() -> None:
+    assert jd.judge_quota(QUOTA_OK)['verdict'] == 'pass'
+    for broken in ({'over_status': 200}, {'kept_after_413': 5}, {'parallel_usage': 101}, {'usage': 80},
+                   {'folder_counted': True}, {'erase_lowered': False}):  # fmt: skip
+        assert jd.judge_quota({**QUOTA_OK, **broken})['verdict'] == 'fail', broken
+    assert jd.judge_quota({**QUOTA_OK, 'folder_counted': None})['verdict'] == 'not_measured'
+
+
+LOCKED_OK: dict[str, Any] = {
+    'leaks': {s: [] for s in jd.LOCKED_SURFACES}, 'locked_count': 30, 'unlocked_count': 30,
+    'after_expiry': (403, wire.LOCKED), 'after_lock': (403, wire.LOCKED), 'file_status': 404,
+    'moved_out_intact': True,
+}  # fmt: skip
+
+
+def test_locked_pass_and_fail_on_a_leak_a_missed_surface_or_a_wrong_answer() -> None:
+    assert jd.judge_locked(LOCKED_OK)['verdict'] == 'pass'
+    leaky = {**LOCKED_OK['leaks'], 'search': ['p-1']}
+    assert jd.judge_locked({**LOCKED_OK, 'leaks': leaky})['verdict'] == 'fail'
+    walked = {k: v for k, v in LOCKED_OK['leaks'].items() if k != 'prints'}
+    assert jd.judge_locked({**LOCKED_OK, 'leaks': walked})['verdict'] == 'fail'
+    for broken in ({'unlocked_count': 29}, {'after_expiry': (200, None)}, {'after_lock': (200, None)},
+                   {'file_status': 200}, {'moved_out_intact': False}):  # fmt: skip
+        assert jd.judge_locked({**LOCKED_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_locked_ids_are_found_per_surface() -> None:
+    found = jd.locked_ids_in({'search': 'x p-1 y', 'map': 'none'}, ['p-1', 'p-2'])
+    assert found == {'search': ['p-1'], 'map': []}
+
+
+def test_every_row_has_a_bar_and_a_function() -> None:
+    from scripts.bench import accounts_eval
+    from scripts.bench._accounts_bars import BARS, ROWS
+    from scripts.bench._accounts_rows import ROW_FUNCS
+
+    assert set(ROW_FUNCS) <= set(ROWS) == set(BARS)
+    assert ROWS[-1] == 'limits'  # it stops Valkey: it runs last
+    assert 'sessions' in accounts_eval.bars_text()

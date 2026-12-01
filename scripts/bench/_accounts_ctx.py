@@ -45,7 +45,7 @@ class Options:
     setup_link: str = ''
     a_libraries: list[tuple[str, Path]] = field(default_factory=list)
     b_upload_folder: Path | None = None
-    sign_in_wait_s: float = 960.0
+    expiry_wait_s: float = 960.0
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -69,6 +69,9 @@ class Ctx:
         if name not in self._sessions:
             self._sessions[name] = sign_in(self.new_client(), self.people[name])
         return self._sessions[name]
+
+    def fresh_session(self, name: str) -> Client:
+        return sign_in(self.new_client(), self.people[name])
 
     @property
     def state_path(self) -> Path:

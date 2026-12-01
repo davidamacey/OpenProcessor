@@ -101,6 +101,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--b-upload-folder', type=Path, help='the COCO 2017 validation images B uploads'
     )
+    parser.add_argument(
+        '--walk-cmd',
+        default='',
+        help='jobs row: the label-and-train walk, run with OP_API_KEY set to A',
+    )
+    parser.add_argument(
+        '--quota-folder', type=Path, help='quota row: a folder under a source root the API reads'
+    )
+    parser.add_argument(
+        '--argon-params',
+        default='',
+        help='passwords row: m=...,t=...,p=... as the library note records (default: the library profile)',
+    )
+    parser.add_argument(
+        '--expiry-wait-s',
+        type=float,
+        default=960.0,
+        help='locked row: the real wait for the 15-minute elevation to lapse',
+    )
     parser.add_argument('--bars', action='store_true', help='print every bar and stop')
     return parser
 
@@ -137,6 +156,8 @@ def make_ctx(args: argparse.Namespace, stack: Stack, specs: list[dict[str, Any]]
         install_dir=args.install_dir, app_url=args.app_url, origin=args.origin or args.app_url, verify=verify,
         py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link,
         a_libraries=parse_libraries(args.a_library), b_upload_folder=args.b_upload_folder,
+        expiry_wait_s=args.expiry_wait_s,
+        extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params},
     )  # fmt: skip
     ctx = Ctx(stack, args.work, options, contract.all_operations(specs), specs)
     ctx.load()

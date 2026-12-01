@@ -13,7 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
-- **The accounts gate has a kit of its own.** `scripts/bench/accounts_eval.py` runs each live row of the chapter 13 gate (bootstrap, anonymous, isolation, csrf and the rows after them) against a stack under its own compose project and writes `<work>/<row>.json` with the bar, what was measured and a verdict; `--help` prints every bar. Developer tooling only: nothing in the product changes.
+- **The accounts gate has a kit of its own.** `scripts/bench/accounts_eval.py` runs each live row of the chapter 13 gate (bootstrap, anonymous, isolation, csrf, sessions, limits, passwords, timing, keys, jobs, quota and locked, and the rows after them) against a stack under its own compose project and writes `<work>/<row>.json` with the bar, what was measured and a verdict; `--help` prints every bar. Developer tooling only: nothing in the product changes.
 
 - **Fireworks is measured for both image models.** The shipped set gives Fireworks the cut fitted on public Commons event groups, 0.1740 on PE and 0.2045 on MobileCLIP2-S2 (held out, 28 of 28 matched events right); the single-photo listing under Fireworks now uses the same number, which was not measured. The `event_meanings` row of the understand kit replays it on the product's own events.
 

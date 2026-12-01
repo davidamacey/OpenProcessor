@@ -100,6 +100,9 @@ class Client:
             pass
         return ''.join(chunks)
 
+    def cookie(self, name: str) -> str | None:
+        return self._http.cookies.get(name)
+
     def anonymous(self) -> Client:
         """A second caller of the same app with an empty cookie jar (a script, a page on another site)."""
         return Client(

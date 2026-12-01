@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 HTTP_METHODS = ('get', 'put', 'post', 'delete', 'patch')
 UNSAFE = ('POST', 'PUT', 'PATCH', 'DELETE')
+_PHOTO_TILE = 'PhotoTile'
+_LIBRARY = '/library/'
 _PARAM = re.compile(r'\{([^}]+)\}')
 
 Op = tuple[str, str]
@@ -54,6 +56,40 @@ def fill_path(
         return fresh()
 
     return _PARAM.sub(sub, path), placeholders
+
+
+def _refs(node: Any) -> Iterator[str]:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == '$ref' and isinstance(value, str):
+                yield value.rsplit('/', 1)[-1]
+            else:
+                yield from _refs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _refs(value)
+
+
+def _reaches(schemas: Mapping[str, Any], name: str, target: str, seen: set[str]) -> bool:
+    if name == target:
+        return True
+    if name in seen or name not in schemas:
+        return False
+    seen.add(name)
+    return any(_reaches(schemas, ref, target, seen) for ref in _refs(schemas[name]))
+
+
+def photo_list_ops(spec: Mapping[str, Any]) -> list[Op]:
+    """The GET operations under a library whose 200 answer reaches a ``PhotoTile`` (the route walk of ``tests/library/_route_walk.py``, read from the contract)."""
+    schemas = spec.get('components', {}).get('schemas', {})
+    found: list[Op] = []
+    for path, item in spec['paths'].items():
+        if _LIBRARY not in path or 'get' not in item:
+            continue
+        answer = item['get'].get('responses', {}).get('200', {})
+        if any(_reaches(schemas, ref, _PHOTO_TILE, set()) for ref in _refs(answer)):
+            found.append(('GET', path))
+    return found
 
 
 def missing_fields(spec: Mapping[str, Any], wanted: Mapping[str, Sequence[str]]) -> list[str]:
