@@ -1,0 +1,40 @@
+# =============================================================================
+# A throwaway mail server (Mailpit) for the email row of the sharing evaluation (scripts/bench/share_eval.py). An OVERLAY:
+# add it to the compose files of a stack you may write to, never to a live deployment's default project name.
+#
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.mailpit.yml up -d --wait
+#   ... .venv/bin/python scripts/bench/share_eval.py --row email --compose-project <name> ...
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.mailpit.yml down -v --remove-orphans
+#
+# * No port is published: SMTP (1025) and the web API (8025) are on the harness network (verify_net) only. The kit
+#   reads the messages through `docker compose exec api curl http://mailpit:8025/api/v1/...`.
+# * Chaos mode is on (MP_ENABLE_CHAOS, Mailpit v1.34.1 internal/smtpd/chaos): the kit sets a `Sender` trigger at 451,
+#   probability 100, through `PUT /api/v1/chaos` to make the server refuse mail, then sets `{}` to turn it off. Mailpit's
+#   API has no switch for its SMTP listener, so a refusing server is made this way.
+# * SMTP accepts any login without TLS (MP_SMTP_AUTH_ACCEPT_ANY, MP_SMTP_AUTH_ALLOW_INSECURE) because the mail
+#   settings below use `none` security to a host on the private network, which the locality rule allows.
+# * The stack's own OP_PUBLIC_URL (chapter 13) must be an `https` address: no email is written otherwise.
+# * Messages live in memory; `DELETE /api/v1/messages` empties the box between cases.
+# =============================================================================
+x-smtp-client: &smtp-client
+  environment:
+    OP_SMTP_HOST: mailpit
+    OP_SMTP_PORT: '1025'
+    OP_SMTP_SECURITY: none
+    OP_SMTP_FROM: share-eval@example.test
+
+services:
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.34.1
+    environment:
+      MP_ENABLE_CHAOS: 'true'
+      MP_SMTP_AUTH_ACCEPT_ANY: '1'
+      MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+    networks:
+      - verify_net
+
+  # The API writes the outbox rows and the periodic worker sends them (INTERFACE section 9: the share_notify tick).
+  api:
+    <<: *smtp-client
+  periodic-worker:
+    <<: *smtp-client
