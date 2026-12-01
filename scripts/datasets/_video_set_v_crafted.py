@@ -274,8 +274,11 @@ def live_ids(n: int) -> list[str]:
 
 
 def exiftool_still_args(exiftool: str, still: str, note: str) -> list[str]:
+    # -m (ignoreMinorErrors, exiftool.org/exiftool_pod.html): some Commons stills carry an InteropIFD pointer that
+    # ExifTool reports as a minor error and would otherwise refuse to rewrite (IMG_0020, 1 Dec 2026).
     return [
         exiftool,
+        '-m',
         '-overwrite_original',
         '-Make=Apple',
         f'-Model={APPLE_MODEL}',

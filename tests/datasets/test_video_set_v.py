@@ -890,6 +890,9 @@ def test_the_exiftool_commands_write_the_documented_tags() -> None:
     still = vs_crafted.exiftool_still_args('exiftool', '/r/a.JPG', '/r/n.bin')
     assert '-MakerNotes<=/r/n.bin' in still
     assert '-Make=Apple' in still
+    assert '-m' in still, (
+        'a Commons still with a minor IFD fault must not stop the derive (IMG_0020, 1 Dec 2026)'
+    )
 
 
 def test_the_derive_plan_adds_the_motion_and_live_clips() -> None:
