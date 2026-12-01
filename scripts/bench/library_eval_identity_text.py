@@ -13,9 +13,12 @@ API runs in a container, the import reads the COCO file and the photos by their 
 Run R7 (``docs/research/identity_text_eval.md``) measured two readers on the public OpenALPR end-to-end set
 (444 photos, one text file each). This script measures the same set again through the product: it sets the
 library's text mode to ``raw``, saves and activates the given region profile with ``identity_text`` on and
-the recogniser of one reader (a profile revision per reader), imports the set's rectangles as region boxes,
+the recogniser of one reader (a profile revision per reader), imports the set's rectangles as suggestions
+(``label_trust`` ``suggestion``: stored ``proposed`` boxes), accepts them through ``POST regions/batch_box_state``
+as the stand-in for the person who checked the truth boxes (the set becomes person-validated and locked),
 re-reads them (``POST region_text/reread``, whose answer is a job reference) and scores each reader with the
-metrics of R7's ``score.py``. The bars are not moved: the script reports what R7's rules give and whether each reader's exact
+metrics of R7's ``score.py``. Only the boxes the import brought are scored, and a re-read whose own run
+(``GET region_text/runs``, found by the job's id) read fewer boxes than matched the truth is refused. The bars are not moved: the script reports what R7's rules give and whether each reader's exact
 match falls inside the 95 % Wilson interval of R7's row for that reader.
 
 Registered before any score (the constants below; never moved, a missed expectation is recorded with its cause):
@@ -31,7 +34,8 @@ and the matching are offline code with unit tests (``tests/scripts/test_identity
 
 Exit codes: 0 every reader passes, 1 a reader falls outside R7's interval or a registered status differs,
 2 the registered constants are inconsistent, 3 the policy was refused, 4 boxes do not match the truth,
-5 a job failed or timed out, 6 another route refused (its answer body is printed), 7 the project is missing or is a
+5 a job failed or timed out or the re-read read too few boxes, 6 another route refused (its answer body is
+printed; a batch accept that answers a conflict or an invalid target is one), 7 the project is missing or is a
 library, 8 the profile names no detector and the stack has no ready one (``_eval_api.EXIT_PRECONDITION``).
 """
 
@@ -72,6 +76,8 @@ EVAL_NAME_SUFFIX = '_text_eval'
 DETECTOR_FRIENDLY_NAME = 'Primary Item Proposer'
 DETECTOR_MODEL_TYPE = 'TensorRT detection'
 ERROR_BODY_CHARS = 500
+# The ``detector`` of a box an import wrote (``region_labels.py``); a region-stage box has a model's name.
+IMPORT_DETECTOR = 'import'
 
 REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
@@ -221,7 +227,8 @@ def match_crops(
 ) -> dict[str, tuple[str, str]]:
     """``truth id -> (crop id, box id)``. A box is compared only with the truth rows of its own
     picture (``names``: image id -> the stored file name, which is the photo's base name); a box that
-    matches no row or several rows is left out. Two frames of one plate share a box, not a picture."""
+    matches no row or several rows is left out, and so is a box the import did not bring (a region-stage
+    box on the same photo can never stand in for a truth box). Two frames of one plate share a box, not a picture."""
     by_name: dict[str, list[Truth]] = {}
     for t in truth:
         by_name.setdefault(posixpath.basename(t.file_name), []).append(t)
@@ -229,6 +236,8 @@ def match_crops(
     for crop in crops:
         own = by_name.get(names.get(crop.get('image_id') or '', ''), [])
         for box in crop.get('region_boxes') or []:
+            if box.get('detector') != IMPORT_DETECTOR:
+                continue
             hits = box_matches(box.get('bbox_norm') or [], own)
             if len(hits) == 1 and hits[0].id not in found:
                 found[hits[0].id] = (crop['crop_id'], box['box_id'])
@@ -473,7 +482,7 @@ def import_rectangles(
             ],
         },
         'mapping': [{'dataset_class': class_name, 'action': 'region'}],
-        'options': {'source_tag': 'identity_text_eval'},
+        'options': {'source_tag': 'identity_text_eval', 'label_trust': 'suggestion'},
     }
     job = api.post('/datasets/imports', request)
     if not job.get('reused') and job.get('job_id'):
@@ -492,11 +501,50 @@ def image_names(api: HttpApi) -> dict[str, str]:
     }
 
 
-def reread(api: HttpApi) -> None:
-    """``POST region_text/reread`` over every item with the profile's own recogniser;
-    it answers a ``JobRefWire``, whose ``id`` is the job to wait on."""
+def box_write_limit(api: HttpApi) -> int:
+    """The most boxes one ``batch_box_state`` call may name, as ``GET regions/vocabulary`` serves it."""
+    return int(api.get('/regions/vocabulary')['limits']['max_boxes_per_write'])
+
+
+def accept_boxes(api: HttpApi, matched: dict[str, tuple[str, str]]) -> None:
+    """Accept the matched import boxes as the person who checked the truth (human route, so each box
+    gets a ``box_state_set`` claim and its set becomes locked). Any ``conflicts`` or ``invalid`` answer
+    is a refusal."""
+    targets = [{'crop_id': crop, 'box_id': box} for crop, box in matched.values()]
+    size = box_write_limit(api)
+    for start in range(0, len(targets), size):
+        answer = api.post(
+            '/regions/batch_box_state',
+            {'targets': targets[start : start + size], 'state': 'accepted'},
+        )
+        if answer.get('conflicts') or answer.get('invalid'):
+            raise RouteRefusedError(
+                f'batch_box_state refused: {len(answer.get("conflicts") or [])} conflicts, '
+                f'{len(answer.get("invalid") or [])} invalid'
+            )
+
+
+def run_of_job(api: HttpApi, job_id: str) -> dict[str, Any]:
+    """The ``reread`` run that belongs to ``job_id`` (the newest run may be a vote or a region pass)."""
+    for run_row in paged(api, '/region_text/runs', 'runs', limit=PAGE_LIMIT):
+        if run_row.get('job_id') == job_id and run_row.get('trigger') == 'reread':
+            return run_row
+    raise ReadRefusedError(f'job {job_id} left no re-read run')
+
+
+def reread(api: HttpApi, expected: int) -> None:
+    """``POST region_text/reread`` over every item with the profile's own recogniser; it answers a
+    ``JobRefWire``, whose ``id`` is the job to wait on. The job's own run must have read at least
+    ``expected`` boxes: a run that read none is a refusal, never a score of empty texts."""
     job = api.post('/region_text/reread', {'filter': None})
     wait_for(api, job['id'])
+    counts = run_of_job(api, job['id']).get('counts') or {}
+    read = int(counts.get('boxes_read') or 0)
+    if read < expected:
+        raise ReadRefusedError(
+            f'the re-read read {read} of {expected} boxes (counts: '
+            f'{json.dumps(counts, sort_keys=True)})'
+        )
 
 
 def reader_recognisers(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -525,22 +573,29 @@ def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
         if _status(exc) == 422:
             raise PolicyRefusedError(_status(exc)) from exc
         raise
-    imported = False
     reads: dict[str, dict[str, tuple[str, str | None]]] = {}
     matched: dict[str, tuple[str, str]] | None = None
     for reader, recogniser in reader_recognisers(profile).items():
         save_profile(api, profile, recogniser)
-        if not imported:
+        if matched is None:
             import_rectangles(api, args, build_coco(truth, class_name), class_name)
-            imported = True
-        reread(api)
+            matched = match_crops(list_crops(api), truth, image_names(api))
+            if len(matched) != len(truth):
+                raise MatchRefusedError(len(matched), len(truth))
+            accept_boxes(api, matched)
+        reread(api, len(matched))
         crops = list_crops(api)
-        matched = matched or match_crops(crops, truth, image_names(api))
-        if len(matched) != len(truth):
-            raise MatchRefusedError(len(matched), len(truth))
         reads[reader] = read_texts(crops, matched)
     rows = {TODAYS: TODAYS, LINE_READER: args.reader_row}
     return score_run(truth, reads, {r: rows[r] for r in reads})
+
+
+class RouteRefusedError(Exception):
+    """A route answered 200 but refused part of the write (exit 6)."""
+
+
+class ReadRefusedError(RuntimeError):
+    """The re-read read fewer boxes than the truth names, or left no run (exit 5)."""
 
 
 class PolicyRefusedError(Exception):
@@ -617,6 +672,9 @@ def main(argv: list[str] | None = None) -> int:
     except PolicyRefusedError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_POLICY
+    except RouteRefusedError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ROUTE
     except MatchRefusedError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_MATCH
