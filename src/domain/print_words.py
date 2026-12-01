@@ -33,12 +33,6 @@ WARNING_WORDS: Final[dict[str, str]] = {
     'month_without_photo': 'This month has no photo: choose one for it.',
 }
 
-# A library with no holiday country (section 3, fact 8); the sidebar's "Calendars" are event calendars,
-# so a document says "printed calendar".
-NO_HOLIDAYS_WORDS: Final = (
-    'No holidays: this library has no country set, so the printed calendar shows none.'
-)
-
 
 def _photos(n_photos: int) -> str:
     return f'{n_photos} photo' + ('' if n_photos == 1 else 's')

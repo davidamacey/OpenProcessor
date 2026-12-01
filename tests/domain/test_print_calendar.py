@@ -14,7 +14,7 @@ from src.domain.framing import PhotoSubject, frame_to_aspect
 from src.domain.holidays import holidays_in
 from src.domain.print_geometry import Box, Page, PageSize, Profile, load_catalogue
 from src.domain.print_layout import BookPhoto, keep_of, load_templates
-from src.domain.print_words import NO_HOLIDAYS_WORDS, WARNING_WORDS
+from src.domain.print_words import WARNING_WORDS
 
 
 _CATALOGUE = load_catalogue()
@@ -343,8 +343,3 @@ def test_the_calendar_templates_are_data() -> None:
     assert {p.template_id for p in layout.pages[1:]} == {'calendar_month_portrait'}
     wide = _calendar(page_size=A4_WIDE)
     assert {p.template_id for p in wide.pages[1:]} == {'calendar_month_landscape'}
-
-
-def test_the_sentence_for_a_library_without_a_country_says_why() -> None:
-    assert 'no country' in NO_HOLIDAYS_WORDS
-    assert 'printed calendar' in NO_HOLIDAYS_WORDS

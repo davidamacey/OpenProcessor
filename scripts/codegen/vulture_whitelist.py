@@ -243,7 +243,6 @@ _.PrintOutputStarted  # src/schemas/curation/library_prints.py: wire model of a 
 _.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
 _.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
 _.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
-_.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a library with no holiday country: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane
