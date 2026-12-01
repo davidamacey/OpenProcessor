@@ -4,7 +4,7 @@ Targets are made and deleted, and their credentials set, only by the server's co
 an API with no login takes no secret. This module reads every target with its newest run, newest restore point
 and newest verified run (one statement each over all targets), and changes the columns of ``PATCHABLE`` after
 checking them. The state of a target and its colour are computed here and served, never in the frontend.
-``overdue`` and ``not_verified`` need the schedule rules of the schedule lane and are not computed here.
+The state itself is :mod:`state` and the next due moment :mod:`schedule`.
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ from src.schemas.curation.backup import (
     BackupSchedule,
     BackupTarget,
     BackupTargetPatch,
-    BackupTargetState,
     KeptDatabase,
     MaintenanceState,
     RestorePoint,
@@ -41,6 +40,8 @@ from src.schemas.curation.backup import (
     VerifyResult,
 )
 from src.schemas.curation.config_common import JobRefWire
+from src.services.backup import schedule
+from src.services.backup.state import TargetFacts, target_state
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
@@ -61,15 +62,6 @@ BACKUP_SECRETS_DIR = Path('/run/secrets/op_backup')
 server, one file per credential variable named like the variable (``AWS_ACCESS_KEY_ID``)."""
 REPOSITORY_KEY_FILE = 'repository_password'
 _REASON = 'backup targets: one deployment-wide table, read and changed whole'
-
-
-@dataclass(frozen=True)
-class TargetFacts:
-    """What a target did lately: its newest backup run, newest restore point and newest verified run."""
-
-    last_run: RunRow | None = None
-    last_success: RunRow | None = None
-    last_verified: RunRow | None = None
 
 
 def _iso(moment: dt.datetime | None) -> str | None:
@@ -111,28 +103,11 @@ def run_wire(run: RunRow) -> BackupRun:
     )
 
 
-def target_state(facts: TargetFacts) -> BackupTargetState:
-    """The state the newest backup run settles: a refusal names itself, any other failure is ``failing``.
-
-    A run still running leaves the state the last finished run gave.
-    """
-    last = facts.last_run
-    if last is None:
-        return 'never_run'
-    if last.status == 'failed':
-        if last.error_code in ('target_missing', 'target_full', 'wrong_password'):
-            return cast('BackupTargetState', last.error_code)
-        return 'failing'
-    if last.status == 'running' and facts.last_success is None:
-        return 'never_run'
-    return 'ok'
-
-
 def target_wire(
     row: TargetRow, facts: TargetFacts, *, bucket: bool, now: dt.datetime
 ) -> BackupTarget:
     """A target row and what it did, as the wire."""
-    state = target_state(facts)
+    state = target_state(row, facts, now)
     success = facts.last_success
     verified = facts.last_verified
     last = facts.last_run
@@ -182,6 +157,7 @@ def target_wire(
         last_run=None if last is None else run_wire(last),
         last_success_at=None if success is None else _iso(success.finished_at),
         last_verified_at=None if verified is None else _iso(verified.verified_at),
+        next_due_at=_iso(schedule.next_due_at(row, success, now)),
         bytes_total=total if isinstance(total, int) else None,
     )
 

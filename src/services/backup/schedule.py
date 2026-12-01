@@ -23,6 +23,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.core.metrics import BACKUP_LAST_SUCCESS
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo, queue_controls
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.library_day import zone
@@ -175,12 +176,18 @@ def _check_is_due(target: TargetRow, verified: RunRow | None, now: dt.datetime) 
     return now - verified.verified_at >= dt.timedelta(days=target.verify_every_days)
 
 
+def publish_last_success(targets: list[TargetRow], last_success: Mapping[int, RunRow]) -> None:
+    """Set ``op_backup_last_success_timestamp`` of every target that has a restore point."""
+    for target in targets:
+        success = last_success.get(target.target_key)
+        if success is not None and success.finished_at is not None:
+            BACKUP_LAST_SUCCESS.labels(target=target.name).set(success.finished_at.timestamp())
+
+
 async def read_plan(now: dt.datetime) -> list[Start]:
     """The jobs the tick starts at ``now``; none while the ``backup`` queue is paused (the target becomes
-    ``overdue`` in time, as the person asked)."""
+    ``overdue`` in time, as the person asked). The gauge is set either way."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        if await session.run_sync(queue_controls.is_paused, QUEUE):
-            return []
         targets = await targets_repo.list_all(session)
         facts = Facts(
             last_success=await runs_repo.last_successes(session),
@@ -188,4 +195,6 @@ async def read_plan(now: dt.datetime) -> list[Start]:
             pending_verify=await runs_repo.pending_verifies(session),
             last_prune=await runs_repo.last_prunes(session),
         )
-    return plan_starts(targets, facts, now)
+        paused = await session.run_sync(queue_controls.is_paused, QUEUE)
+    publish_last_success(targets, facts.last_success)
+    return [] if paused else plan_starts(targets, facts, now)

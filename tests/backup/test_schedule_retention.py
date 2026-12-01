@@ -16,7 +16,8 @@ from typing import Any
 import pytest
 
 from src.clients import restic
-from src.services.backup import retention, schedule
+from src.core import metrics
+from src.services.backup import retention, schedule, state
 from src.services.periodic import backup as tick_mod
 
 
@@ -323,3 +324,78 @@ def test_the_prune_job_is_a_registered_kind_of_the_backup_group() -> None:
         'deployment',
     )
     assert kind.soft_limit_s > retention.PRUNE_TIMEOUT_S
+
+
+# --- the state of a target -----------------------------------------------------------------------------
+
+NOW = at(10, 12)
+
+
+def state_row(**over: Any) -> Any:
+    return target(**{'enabled': True, 'every_hours': 24, 'verify_every_days': 7, **over})
+
+
+def finished(started: dt.datetime, *, verified: dt.datetime | None = None, **over: Any) -> Any:
+    base = run(started, verified=verified)
+    base.__dict__.update({'status': 'succeeded', 'error_code': None, **over})
+    return base
+
+
+def state_of(row: Any, **facts: Any) -> str:
+    return state.target_state(row, state.TargetFacts(**facts), NOW)
+
+
+def test_a_fresh_checked_backup_is_ok() -> None:
+    good = finished(at(10, 3), verified=at(9, 12))
+    assert state_of(state_row(), last_run=good, last_success=good, last_verified=good) == 'ok'
+
+
+def test_no_restore_point_for_twice_the_period_is_overdue() -> None:
+    old = finished(at(8, 3), verified=at(8, 4))
+    assert state_of(state_row(), last_run=old, last_success=old, last_verified=old) == 'overdue'
+    near = finished(at(8, 13), verified=at(9, 4))
+    assert state_of(state_row(), last_run=near, last_success=near, last_verified=near) == 'ok'
+
+
+def test_a_refusal_or_failure_beats_overdue() -> None:
+    old = finished(at(1, 3), verified=at(1, 4))
+    failed = finished(at(10, 3), status='failed', error_code='target_missing')
+    assert state_of(state_row(), last_run=failed, last_success=old) == 'target_missing'
+    other = finished(at(10, 3), status='failed', error_code='dump_failed')
+    assert state_of(state_row(), last_run=other, last_success=old) == 'failing'
+
+
+def test_no_verified_run_for_twice_the_check_period_is_not_verified() -> None:
+    good = finished(at(10, 3))
+    assert state_of(state_row(), last_run=good, last_success=good) == 'not_verified'
+    stale = finished(at(10, 3), verified=NOW - dt.timedelta(days=15))
+    assert (
+        state_of(state_row(), last_run=good, last_success=good, last_verified=stale)
+        == 'not_verified'
+    )
+    inside = finished(at(10, 3), verified=at(10, 12) - dt.timedelta(days=13))
+    assert state_of(state_row(), last_run=good, last_success=good, last_verified=inside) == 'ok'
+
+
+def test_overdue_comes_before_not_verified() -> None:
+    old = finished(at(1, 3))
+    assert state_of(state_row(), last_run=old, last_success=old) == 'overdue'
+
+
+def test_a_disabled_target_is_never_overdue_or_unverified() -> None:
+    old = finished(at(1, 3))
+    row = state_row(enabled=False)
+    assert state_of(row, last_run=old, last_success=old) == 'ok'
+
+
+def test_a_target_that_never_ran_says_so() -> None:
+    assert state_of(state_row()) == 'never_run'
+
+
+def test_the_gauge_carries_the_newest_restore_points_finish_time() -> None:
+    good = finished(at(10, 3))
+    schedule.publish_last_success([target()], {1: good})
+    assert (
+        metrics.BACKUP_LAST_SUCCESS.labels(target='local')._value.get()
+        == good.finished_at.timestamp()
+    )

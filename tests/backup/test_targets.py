@@ -270,8 +270,12 @@ def test_a_target_that_never_ran_says_so() -> None:
 
 def test_a_good_last_run_is_ok_and_shows_when_it_ran() -> None:
     done = _run()
+    checked = _run(verified_at=NOW - dt.timedelta(hours=2))
     served = targets.target_wire(
-        _target(), _facts(last_run=done, last_success=done), bucket=False, now=NOW
+        _target(),
+        _facts(last_run=done, last_success=done, last_verified=checked),
+        bucket=False,
+        now=NOW,
     )
     assert served.state == 'ok'
     assert served.tone == 'ok'
@@ -317,8 +321,12 @@ def test_a_failed_last_run_after_a_good_one_is_failing_not_ok() -> None:
 def test_a_running_last_run_does_not_hide_the_last_good_backup() -> None:
     good = _run(run_key=9)
     running = _run(run_key=10, status='running', finished_at=None, manifest=None, bytes_added=None)
+    checked = _run(verified_at=NOW - dt.timedelta(hours=2))
     served = targets.target_wire(
-        _target(), _facts(last_run=running, last_success=good), bucket=False, now=NOW
+        _target(),
+        _facts(last_run=running, last_success=good, last_verified=checked),
+        bucket=False,
+        now=NOW,
     )
     assert served.state == 'ok'
     assert served.last_run is not None
