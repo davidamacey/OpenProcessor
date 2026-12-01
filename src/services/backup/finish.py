@@ -132,7 +132,7 @@ class _LiveDeps:
     def __init__(self, settings: DatabaseSettings) -> None:
         self.settings = settings
         self.cluster = swap.PgCluster(
-            swap.super_engine(settings, MAINTENANCE_DATABASE, autocommit=True)
+            swap.super_engine(settings, MAINTENANCE_DATABASE, autocommit=True), settings.name
         )
 
     def open_kept(self, name: str) -> None:

@@ -175,8 +175,9 @@ class PgCluster:
     """:class:`Cluster` on the server: each statement on a fresh connection to the ``postgres`` database, so a
     connection lost in a restart never stalls the next step."""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, live: str) -> None:
         self._engine = engine
+        self._live = live
 
     @contextmanager
     def _connection(self) -> Iterator[Connection]:
@@ -210,12 +211,12 @@ class PgCluster:
     @contextmanager
     def singleton(self) -> Iterator[bool]:
         with self._connection() as conn:
-            held = runs_repo.try_session_lock(conn, RESTORE_SWAP)
+            held = runs_repo.try_session_lock(conn, RESTORE_SWAP, self._live)
             try:
                 yield held
             finally:
                 if held:
-                    runs_repo.session_unlock(conn, RESTORE_SWAP)
+                    runs_repo.session_unlock(conn, RESTORE_SWAP, self._live)
 
 
 @dataclass(frozen=True)
@@ -552,7 +553,9 @@ def swap_deps(settings: DatabaseSettings) -> SwapDeps:
     """The executor's real collaborators: the cluster through the ``postgres`` database as the superuser."""
     return SwapDeps(
         live=settings.name,
-        cluster=PgCluster(super_engine(settings, MAINTENANCE_DATABASE, autocommit=True)),
+        cluster=PgCluster(
+            super_engine(settings, MAINTENANCE_DATABASE, autocommit=True), settings.name
+        ),
         stop_work=stop_work,
         settle=settler(settings),
         reconcile=reconcile_target,
