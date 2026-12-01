@@ -586,7 +586,7 @@ async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_sta
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('raw', ['not-a-uuid', str(uuid.uuid4())])
+@pytest.mark.parametrize('raw', ['not-a-uuid', '5b1f1d2e-7c0a-4c55-9a43-2f6f1f0a8c11'])
 async def test_the_one_target_lookup_refuses_an_unknown_place_with_a_404(
     route: dict[str, Any], raw: str
 ) -> None:
