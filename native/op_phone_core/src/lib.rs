@@ -9,6 +9,7 @@
 pub mod ack;
 pub mod content_key;
 pub mod feed;
+pub mod planner;
 pub mod store;
 pub mod wire;
 

@@ -12,6 +12,7 @@ pub mod checkpoints;
 pub mod migrate;
 pub mod photos;
 pub mod schema;
+pub mod uploads;
 
 /// Why a store call failed.
 #[derive(Debug, thiserror::Error)]
