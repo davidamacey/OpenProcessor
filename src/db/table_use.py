@@ -505,4 +505,19 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the calendar album list statement (lane L-K1)',
         'chapter 8',
     ),
+    'print_documents': (
+        'the document create, edit and layout routes and the layout job (lane L-PD)',
+        'the document list, read and candidate routes and the export job (lanes L-PD, L-PX); a project delete cascades it',
+        'chapter 12',
+    ),
+    'print_members': (
+        "the layout job writes a document's photos (lane L-PD)",
+        'the staleness check at every read and at export, and the erasure of a photo (lanes L-PD, L-PX); a project delete cascades it',
+        'chapter 12',
+    ),
+    'print_outputs': (
+        'the print export job (lane L-PX)',
+        'the output routes and the file route; the sweep of superseded and stale files removes the stored file and sets file_deleted_at (lane L-PX); a project delete cascades the row',
+        'chapter 12',
+    ),
 }
