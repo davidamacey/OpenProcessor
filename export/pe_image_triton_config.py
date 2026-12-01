@@ -16,7 +16,6 @@ from pe_image_constants import (
     PE_CROP_GPU_MIB_PER_INSTANCE,
     PE_GPU_MIB_PER_INSTANCE,
     PE_VARIANT,
-    PLATFORMS,
     TRITON_MODEL_NAME,
     TRT_PLATFORM,
 )
@@ -39,7 +38,6 @@ class PETritonConfig:
     """
 
     model_name: str = TRITON_MODEL_NAME
-    platform: str = TRT_PLATFORM
     max_batch_size: int = DEFAULT_MAX_BATCH
     image_size: int = IMAGE_SIZE
     embedding_dim: int = EMBEDDING_DIM
@@ -54,8 +52,6 @@ class PETritonConfig:
     def __post_init__(self) -> None:
         if not self.model_name:
             raise ValueError('model_name must be a non-empty string')
-        if self.platform not in PLATFORMS:
-            raise ValueError(f'platform must be one of {PLATFORMS}, got {self.platform!r}')
         for attr in ('max_batch_size', 'image_size', 'embedding_dim', 'instance_count'):
             value = getattr(self, attr)
             if not isinstance(value, int) or value < 1:
@@ -90,21 +86,12 @@ def render_config(cfg: PETritonConfig) -> str:
         if cfg.model_name == CROP_TRITON_MODEL_NAME
         else PE_GPU_MIB_PER_INSTANCE
     )
-    if cfg.platform == TRT_PLATFORM:
-        provenance = (
-            '# TensorRT plan built by export/build_pe_trt.sh from the ONNX\n'
-            '# produced by export/export_pe_image_encoder.py.\n'
-            f'# Engine profile: min=1 / opt=8 / max={cfg.max_batch_size} '
-            f'at {cfg.image_size}x{cfg.image_size}.'
-        )
-    else:
-        provenance = (
-            '# ONNX served directly by Triton (Path 2 fallback, installed by\n'
-            '# export/build_pe_ort_fallback.sh). Use this when the TensorRT\n'
-            "# build fails on PE's attention-pool ops. Same numerics, lower\n"
-            '# throughput. The ONNX MUST have a dynamic leading dimension or\n'
-            '# dynamic_batching below is invalid.'
-        )
+    provenance = (
+        '# TensorRT plan built by export/build_pe_trt.sh from the ONNX\n'
+        '# produced by export/export_pe_image_encoder.py.\n'
+        f'# Engine profile: min=1 / opt=8 / max={cfg.max_batch_size} '
+        f'at {cfg.image_size}x{cfg.image_size}.'
+    )
 
     if cfg.model_name == CROP_TRITON_MODEL_NAME:
         purpose = (
@@ -142,7 +129,7 @@ def render_config(cfg: PETritonConfig) -> str:
 {provenance}
 
 name: "{cfg.model_name}"
-platform: "{cfg.platform}"
+platform: "{TRT_PLATFORM}"
 max_batch_size: {cfg.max_batch_size}
 
 input [

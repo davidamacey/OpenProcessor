@@ -360,11 +360,71 @@ def test_every_engine_of_a_group_is_stamped_when_docker_reads_stdin(
     (tmp_path / '.install').mkdir()
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; _ms_compute_cap() {{ echo 8.6; }}; '
-        'dc() { cat > /dev/null; echo "TensorRT v110100"; }; '
+        'dc() { cat > /dev/null; echo 11.1.0.6; }; '
         f'_ms_record_group_stamps {group}; echo "rc=$?"'
     )
     assert 'rc=0' in out.stdout
     assert set(_rows(tmp_path)) == set(ENGINES[group])
+    assert {row[3] for row in _rows(tmp_path).values()} == {'v110100'}
+
+
+# ---- the TensorRT version of the stamp is read in the export image ----
+
+
+def _trt_version(bash, tmp_path: Path, dc_body: str) -> tuple[str, str]:
+    """(the arguments `dc` was called with, the stamp text) for a `dc` that runs ``dc_body``."""
+    log = tmp_path / 'dc.log'
+    out = bash(
+        f'source {LIB}; dc() {{ echo "$*" >> "{log}"; {dc_body}; }}; '
+        'echo "version:$(_ms_trt_version)"'
+    ).stdout
+    return (log.read_text() if log.exists() else ''), out.split('version:', 1)[1].strip()
+
+
+def test_the_stamp_reads_tensorrt_from_the_export_image_not_triton(bash, tmp_path: Path) -> None:
+    called, _ = _trt_version(bash, tmp_path, 'echo 11.5.0.63')
+    assert 'model-export' in called
+    assert 'tensorrt.__version__' in called
+    assert 'triton-server' not in called
+    assert 'trtexec' not in called
+
+
+@pytest.mark.parametrize(
+    ('wheel', 'stamp'),
+    [
+        ('11.5.0.63', 'v110500'),  # the pinned export image
+        ('11.1.0.6', 'v110100'),  # the form the old trtexec banner gave: stamps stay equal
+        ('10.13.3.9', 'v101303'),
+        ('11.10.2', 'v111002'),
+    ],
+)
+def test_the_stamp_is_v_and_six_digits_of_the_wheel_version(
+    bash, tmp_path: Path, wheel: str, stamp: str
+) -> None:
+    assert _trt_version(bash, tmp_path, f'echo {wheel}')[1] == stamp
+
+
+@pytest.mark.parametrize('body', ['echo; true', 'echo not-a-version', 'return 1'])
+def test_an_unreadable_version_is_empty_so_the_stamp_is_refused(
+    bash, tmp_path: Path, body: str
+) -> None:
+    assert _trt_version(bash, tmp_path, body)[1] == ''
+
+
+@pytest.mark.parametrize(('wheel', 'adopted'), [('11.1.0.6', True), ('11.2.0.1', False)])
+def test_a_pe_stamp_written_by_the_trtexec_banner_is_compared_with_the_wheel_version(
+    bash, tmp_path: Path, wheel: str, adopted: bool
+) -> None:
+    """An unstamped engine is adopted only beside a PE stamp of the same TensorRT: the PE stamp
+    of an install made before the builds moved (``v110100``) must equal the export image's."""
+    prelude = _unstamped(tmp_path, 'faces')  # holds PE_ROW, a v110100 PE stamp
+    model, (rel, precision) = next(iter(ENGINES['faces'].items()))
+    out = bash(
+        prelude.replace('_ms_trt_version() { echo v110100; }; ', '')
+        + f'dc() {{ cat >/dev/null; echo {wheel}; }}; '
+        f'_ms_adopt_unstamped {model} {rel} {precision} && echo ADOPTED || echo REFUSED'
+    ).stdout
+    assert ('ADOPTED' in out) is adopted, out
 
 
 # ---- upgrade: stamps written before the build-target fields (#42) must not rebuild ----

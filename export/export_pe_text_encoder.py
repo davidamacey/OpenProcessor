@@ -3,10 +3,9 @@
 PE-Core-L14-336 Text Encoder Export Script
 ==========================================
 
-Export the Perception Encoder (PE-Core-L14-336) **text tower** to ONNX so the
-API can encode semantic-search queries with ONNX Runtime instead of PyTorch
-eager, and (optionally) render + install a Triton ``onnxruntime_onnx`` model
-entry for it. Companion to ``export/export_pe_image_encoder.py``; both load
+Export the Perception Encoder (PE-Core-L14-336) **text tower** to ONNX and
+(optionally) build, gate and install the Triton TensorRT plan the API encodes
+semantic-search queries with. Companion to ``export/export_pe_image_encoder.py``; both load
 the checkpoint fetched by ``export/download_pe_weights.py``.
 
 Why this model matters
@@ -49,14 +48,10 @@ prompt set at batch 1 and batch 8, and fails the export below cosine 0.9999.
 Serving
 -------
 The API encodes every query through the Triton model ``pe_text_encoder``. ``--install-triton``
-builds and installs it:
-
-1. **TensorRT FP16 plan (default, ``--platform tensorrt_plan``).** FP16 is baked into the ONNX, the plan is
-   built with an optimization profile of batch 1..``--max-batch`` and 2..32 tokens, and it is compared
-   with the FP32 ONNX Runtime graph over distinct prompts of many lengths. The export REFUSES to install an
-   engine below median cosine 0.999 or p01 0.995 (``pe_text_engine.py``). Config: ``KIND_GPU``.
-2. **ONNX Runtime fallback (``--platform onnxruntime_onnx``).** Copies the graph to
-   ``<models-dir>/pe_text_encoder/1/model.onnx`` with a ``onnxruntime_onnx`` config (CPU unless ``--kind gpu``).
+builds and installs the **TensorRT FP16 plan**: FP16 is baked into the ONNX, the plan is built with an
+optimization profile of batch 1..``--max-batch`` and 2..32 tokens, and it is compared with the FP32 ONNX
+Runtime graph (the reference, run on the CPU) over distinct prompts of many lengths. The export REFUSES to
+install an engine below median cosine 0.999 or p01 0.995 (``pe_text_engine.py``). Config: ``KIND_GPU``.
 
 Remember ``--load-model=pe_text_encoder`` under ``--model-control-mode=explicit``.
 
@@ -89,26 +84,19 @@ from pe_text_constants import (
     EMBEDDING_DIM,
     EXPORT_DIR,
     INPUT_TENSOR,
+    MODEL_FILE_NAME,
     MODELS_DIR,
     ONNX_OPSET_VERSION,
-    ORT_PLATFORM,
     OUTPUT_TENSOR,
     PARITY_MIN_COSINE,
     PARITY_PROMPTS,
     PE_VARIANT,
-    PLATFORMS,
     TRACE_BATCH,
     TRITON_MODEL_NAME,
-    TRT_PLATFORM,
 )
 from pe_text_engine import EngineGateError, build_and_gate, build_plan_bytes, gate_prompts, run_plan
 from pe_text_parity import ParityReport, benchmark, check_parity
-from pe_text_triton_config import (
-    PETextTritonConfig,
-    install_triton_model,
-    model_file_name,
-    write_triton_config,
-)
+from pe_text_triton_config import PETextTritonConfig, write_triton_config
 from pe_text_validate import check_client_contract, validate_onnx
 from trt_build_settings import workspace_bytes
 
@@ -253,19 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--embedding-dim', type=int, default=EMBEDDING_DIM)
     parser.add_argument('--opset', type=int, default=ONNX_OPSET_VERSION)
     parser.add_argument('--instance-count', type=int, default=1)
-    parser.add_argument(
-        '--platform',
-        choices=PLATFORMS,
-        default=TRT_PLATFORM,
-        help='Served form: TensorRT FP16 plan (default) or the ONNX Runtime fallback',
-    )
-    parser.add_argument(
-        '--kind',
-        choices=['cpu', 'gpu'],
-        default=None,
-        help='Triton instance kind (default: gpu for the plan, cpu for the ONNX Runtime fallback)',
-    )
-    parser.add_argument('--gpus', type=int, nargs='+', default=[0], help='GPU ids for --kind gpu')
+    parser.add_argument('--gpus', type=int, nargs='+', default=[0], help='GPU ids of the instances')
     parser.add_argument(
         '--config-only',
         action='store_true',
@@ -274,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--install-triton',
         action='store_true',
-        help='Also copy the ONNX into <models-dir>/<name>/1/model.onnx and write config.pbtxt',
+        help='Also build, gate and install the TensorRT plan into <models-dir>/<name>/1/ and write config.pbtxt',
     )
     parser.add_argument('--skip-validate', action='store_true', help='Skip the ORT contract probe')
     parser.add_argument('--skip-parity', action='store_true', help='Skip the PyTorch parity gate')
@@ -300,10 +276,6 @@ def config_from_args(args: argparse.Namespace) -> PETextTritonConfig:
         context_length=args.context_length,
         embedding_dim=args.embedding_dim,
         instance_count=args.instance_count,
-        platform=args.platform,
-        kind='KIND_GPU'
-        if (args.kind or ('gpu' if args.platform == TRT_PLATFORM else 'cpu')) == 'gpu'
-        else 'KIND_CPU',
         gpu_ids=tuple(args.gpus),
     )
 
@@ -319,12 +291,11 @@ def install_engine(
     session = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
     tokens = np.asarray(tokenizer(gate_prompts()), dtype=np.int64)
     rows = [np.ascontiguousarray(row[None, : int(row.argmax()) + 1]) for row in tokens]
-    plan_path = models_dir / cfg.model_name / '1' / model_file_name(cfg.platform)
+    plan_path = models_dir / cfg.model_name / '1' / MODEL_FILE_NAME
 
     def install(plan: bytes) -> Path:
         path = atomic_write_plan(plan, plan_path)
         write_triton_config(models_dir, cfg)
-        (plan_path.parent / model_file_name(ORT_PLATFORM)).unlink(missing_ok=True)
         return path
 
     build_and_gate(
@@ -341,10 +312,7 @@ def install_engine(
 def install_model(
     onnx_path: Path, tokenizer: Any, models_dir: Path, cfg: PETextTritonConfig
 ) -> bool:
-    """Install the served form for ``cfg.platform``; False (nothing installed) when the engine is refused."""
-    if cfg.platform != TRT_PLATFORM:
-        install_triton_model(onnx_path, models_dir, cfg)
-        return True
+    """Install the plan; False (nothing installed) when the engine is refused."""
     try:
         install_engine(onnx_path, tokenizer, models_dir, cfg)
     except (EngineGateError, RuntimeError, ValueError) as exc:

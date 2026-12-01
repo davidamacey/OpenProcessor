@@ -20,44 +20,30 @@ def test_default_platform_is_a_tensorrt_plan_on_gpu() -> None:
     out = cfgmod.render_config(cfgmod.PETextTritonConfig())
     assert 'platform: "tensorrt_plan"' in out
     assert 'kind: KIND_GPU' in out
-    assert 'onnxruntime' not in out.replace('onnxruntime_onnx fallback', '')
+    assert 'onnxruntime' not in out
+    assert 'kind: KIND_CPU' not in out
 
 
 def test_tensor_contract_is_unchanged_by_the_platform() -> None:
-    for platform in ('tensorrt_plan', 'onnxruntime_onnx'):
-        out = cfgmod.render_config(
-            cfgmod.PETextTritonConfig(platform=platform, kind='KIND_CPU')
-            if platform == 'onnxruntime_onnx'
-            else cfgmod.PETextTritonConfig(platform=platform)
-        )
-        assert f'name: "{pe_text_constants.INPUT_TENSOR}"' in out
-        assert 'data_type: TYPE_INT64' in out
-        assert 'dims: [ -1 ]' in out
-        assert f'name: "{pe_text_constants.OUTPUT_TENSOR}"' in out
-        assert 'data_type: TYPE_FP32' in out
+    out = cfgmod.render_config(cfgmod.PETextTritonConfig())
+    assert f'name: "{pe_text_constants.INPUT_TENSOR}"' in out
+    assert 'data_type: TYPE_INT64' in out
+    assert 'dims: [ -1 ]' in out
+    assert f'name: "{pe_text_constants.OUTPUT_TENSOR}"' in out
+    assert 'data_type: TYPE_FP32' in out
 
 
-def test_ort_fallback_may_run_on_cpu() -> None:
-    out = cfgmod.render_config(
-        cfgmod.PETextTritonConfig(platform='onnxruntime_onnx', kind='KIND_CPU')
+def test_the_served_file_is_the_plan() -> None:
+    assert pe_text_constants.MODEL_FILE_NAME == 'model.plan'
+    assert f'1/{pe_text_constants.MODEL_FILE_NAME}' in cfgmod.render_config(
+        cfgmod.PETextTritonConfig()
     )
-    assert 'platform: "onnxruntime_onnx"' in out
-    assert 'kind: KIND_CPU' in out
 
 
-def test_tensorrt_plan_refuses_a_cpu_instance() -> None:
-    with pytest.raises(ValueError, match='KIND_GPU'):
-        cfgmod.PETextTritonConfig(platform='tensorrt_plan', kind='KIND_CPU')
-
-
-def test_unknown_platform_is_refused() -> None:
-    with pytest.raises(ValueError, match='platform'):
-        cfgmod.PETextTritonConfig(platform='pytorch_libtorch')
-
-
-def test_model_file_name_follows_the_platform() -> None:
-    assert cfgmod.model_file_name('tensorrt_plan') == 'model.plan'
-    assert cfgmod.model_file_name('onnxruntime_onnx') == 'model.onnx'
+@pytest.mark.parametrize('field', ['platform', 'kind'])
+def test_the_serving_form_is_not_configurable(field: str) -> None:
+    with pytest.raises(TypeError, match=field):
+        cfgmod.PETextTritonConfig(**{field: 'onnxruntime_onnx'})  # type: ignore[arg-type]
 
 
 # --- engine profile and parity gate -----------------------------------------

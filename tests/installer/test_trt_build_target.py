@@ -198,20 +198,22 @@ def test_the_recorded_stamp_carries_target_and_workspace(bash, tmp_path: Path) -
 def test_the_pe_stamp_and_the_trtexec_call_come_from_one_source(bash, tmp_path: Path) -> None:
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; GPU_PROFILE=small; '
-        '_ms_triton() { echo "TRTEXEC $*"; }; _ms_pe_trtexec pe_image_encoder x.onnx; _ms_pe_flags pe_image_encoder'
+        '_ms_export() { echo "BUILD $*"; }; _ms_pe_build_plan pe_image_encoder x.onnx; _ms_pe_flags pe_image_encoder'
     ).stdout
-    assert '--memPoolSize=workspace:2G' in out
-    assert '--maxShapes=images:16x3x336x336' in out
+    assert '--workspace-gb 2' in out
+    assert '--max-shapes images:16x3x336x336' in out
     assert 'min1/opt8/max16 336x336 target=small workspace=2G' in out
 
 
 def test_the_default_pe_build_is_unchanged(bash, tmp_path: Path) -> None:
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; '
-        '_ms_triton() { echo "TRTEXEC $*"; }; _ms_pe_trtexec pe_image_encoder x.onnx'
+        '_ms_export() { echo "BUILD $*"; }; _ms_pe_build_plan pe_image_encoder x.onnx'
     ).stdout
-    assert '--memPoolSize=workspace:8G' in out
-    assert '--maxShapes=images:32x3x336x336' in out
+    assert '--workspace-gb 8' in out
+    assert '--min-shapes images:1x3x336x336 --opt-shapes images:8x3x336x336' in out
+    assert '--max-shapes images:32x3x336x336' in out
+    assert '--onnx /app/models/x.onnx --plan /app/models/pe_image_encoder/1/model.plan' in out
 
 
 def test_export_containers_receive_the_target_and_workspace(bash, tmp_path: Path) -> None:
@@ -230,7 +232,7 @@ def test_the_oom_hint_names_the_small_target(bash) -> None:
 
 
 def test_the_stamp_reads_the_card_that_built_the_engine(bash, tmp_path: Path) -> None:
-    """Python engines build on API_GPU_ID, the PE trtexec on TRITON_GPU_ID (J6)."""
+    """Python engines build on API_GPU_ID, the PE plans on TRITON_GPU_ID (J6)."""
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; TRITON_GPU_ID=1,2; API_GPU_ID=0; '
         'nvidia-smi() { echo "$*" >> "$OP_DIR/smi"; echo 8.6; }; '
@@ -298,3 +300,36 @@ def test_models_install_accepts_yes_like_the_other_subcommands(bash) -> None:
     assert 'only=faces' in out
     assert 'rc=2' not in out
     assert out.count('rc=0') == 2
+
+
+def _plan_build_calls(bash, tmp_path: Path, env: str, model: str) -> str:
+    """What the export one-shot of a PE build sees: the docker shim of this test records the
+    GPU variable Compose interpolates into the model-export device reservation."""
+    return bash(
+        f'source {LIB}; OP_DIR="{tmp_path}"; {env}; '
+        'dc() { echo "API_GPU_ID=${API_GPU_ID-unset} $*"; }; '
+        f'_ms_pe_build_plan {model} x.onnx'
+    ).stdout
+
+
+def test_a_pe_plan_is_built_on_the_card_triton_serves_from(bash, tmp_path: Path) -> None:
+    for model in ('pe_image_encoder', 'pe_crop_encoder'):
+        out = _plan_build_calls(bash, tmp_path, 'TRITON_GPU_ID=1,2; API_GPU_ID=0', model)
+        assert out.startswith('API_GPU_ID=1 run --rm --no-deps -T -w /app'), out
+        assert ' model-export python /app/export/build_pe_engine.py ' in out
+
+
+def test_the_pe_card_variable_does_not_leak_into_the_next_export_step(bash, tmp_path: Path) -> None:
+    out = bash(
+        f'source {LIB}; OP_DIR="{tmp_path}"; TRITON_GPU_ID=1; API_GPU_ID=0; '
+        'dc() { echo "API_GPU_ID=${API_GPU_ID-unset} $*"; }; '
+        '_ms_pe_build_plan pe_image_encoder x.onnx >/dev/null; _ms_export python y.py'
+    ).stdout
+    assert out.startswith('API_GPU_ID=0 run')
+
+
+def test_a_pe_build_on_a_host_without_a_triton_card_setting_uses_card_zero(
+    bash, tmp_path: Path
+) -> None:
+    out = _plan_build_calls(bash, tmp_path, 'unset TRITON_GPU_ID; API_GPU_ID=3', 'pe_image_encoder')
+    assert out.startswith('API_GPU_ID=0 ')
