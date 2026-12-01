@@ -278,3 +278,12 @@ _.PersonLinks  # src/schemas/curation/sharing.py: wire model of a chapter 15 rou
 _.ShareOptout  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
 _.RemoteAccess  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EX (chapter 15); entry removed by that lane
 _.SharedCopy  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-CP (chapter 15); entry removed by that lane
+_.DETAILS_WORDS  # src/domain/share_words.py: the details choices' words: first caller lane L-AL (chapter 15); entry removed by that lane
+_.ROLE_WORDS  # src/domain/share_words.py: the roles' words: first caller lane L-AL (chapter 15); entry removed by that lane
+_.EXPIRY_DAYS  # src/domain/share_words.py: the expiry choices: first caller lane L-SL (chapter 15); entry removed by that lane
+_.expiry_label  # src/domain/share_words.py: the expiry choices' words: first caller lane L-SL (chapter 15); entry removed by that lane
+_.DEFAULT_EXPIRY_DAYS  # src/domain/share_words.py: the link form's default expiry: first caller lane L-SL (chapter 15); entry removed by that lane
+_.UPLOAD_FILES_DEFAULT  # src/domain/share_words.py: the link's upload default: first caller lane L-GU (chapter 15); entry removed by that lane
+_.UPLOAD_BYTES_DEFAULT  # src/domain/share_words.py: the link's upload default: first caller lane L-GU (chapter 15); entry removed by that lane
+_.SHARE_ZIP_KEEP_HOURS  # src/domain/share_words.py: how long a share zip is kept: first caller lane L-SL (chapter 15); entry removed by that lane
+_.SESSION_DAYS  # src/domain/share_words.py: the longest a link session lasts: first caller lane L-SG (chapter 15); entry removed by that lane

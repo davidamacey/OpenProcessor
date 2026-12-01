@@ -314,3 +314,60 @@ def json_models() -> dict[str, Any]:
     import json
 
     return json.loads(export.render_library_models_json())['components']['schemas']
+
+
+# --- the words and the empty routers ----------------------------------------------------
+
+
+def test_the_words_cover_every_details_choice_and_role_once() -> None:
+    from src.domain import share_words as words
+
+    assert [w.value for w in words.DETAILS_WORDS] == list(get_args(wire.ShareDetails))
+    assert [w.value for w in words.ROLE_WORDS] == list(get_args(wire.ShareRole))
+    for w in (*words.DETAILS_WORDS, *words.ROLE_WORDS):
+        assert w.label
+        assert w.help
+    assert words.DEFAULT_EXPIRY_DAYS in words.EXPIRY_DAYS
+    assert [words.expiry_label(d) for d in (1, 30, 365)] == ['1 day', '30 days', '1 year']
+
+
+def test_every_example_details_word_is_a_served_choice_example() -> None:
+    from src.domain import share_words as words
+
+    coarse = next(w for w in words.DETAILS_WORDS if w.value == 'coarse')
+    assert sample(wire.DetailsChoice)['label'] == coarse.label
+    assert sample(wire.RoleChoice)['label'] == next(
+        w.label for w in words.ROLE_WORDS if w.value == 'contributor'
+    )
+
+
+def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> None:
+    from fastapi import FastAPI
+
+    from src.routers.curation._mounting import curation_scoped_routers, mount_sharing
+    from src.routers.curation.sharing import account, link, owner, recipient
+
+    for router in (
+        owner.router,
+        recipient.router,
+        link.router,
+        account.router,
+        account.notifications_router,
+        account.server_router,
+    ):
+        assert not router.routes
+    assert owner.router in curation_scoped_routers()
+    assert owner.router.prefix == '/library'
+    assert [
+        r.prefix
+        for r in (
+            recipient.router,
+            link.router,
+            account.router,
+            account.notifications_router,
+            account.server_router,
+        )
+    ] == ['/shared', '/s', '/account', '/notifications', '/server']
+    app = FastAPI()
+    mount_sharing(app, '/curation')
+    assert not [r for r in app.routes if getattr(r, 'path', '').startswith('/curation')]
