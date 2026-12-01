@@ -35,6 +35,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.embedding_state import DEFERRED, EmbeddingState
 from src.domain.item_geometry import crop_revision
 from src.domain.wire_ids import to_uuid
+from src.services.curation.image_serving import may_read
 from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute, app_embed_route, embed_on_gpu
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.near_duplicates.pending import enqueue_pending
@@ -83,8 +84,11 @@ def _photo_file(source: CropSource) -> PhotoFile | None:
 
 
 async def _source_of(crop_id: str) -> CropSource | None:
+    """The item with its photo; ``None`` for none and for a photo in the locked folder that this request's
+    session has not opened (the engine would read its file): the folder's gate, as ``find_crop`` applies it."""
     async with async_session_factory()() as session, project_tx(session, current_project_id()):
-        return await crop_source(session, current_project_id(), to_uuid(crop_id))
+        found = await crop_source(session, current_project_id(), to_uuid(crop_id))
+    return found if found is not None and await may_read(found.photo) else None
 
 
 async def _has_vector(crop: CropSource) -> bool:

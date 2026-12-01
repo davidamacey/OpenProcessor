@@ -44,6 +44,7 @@ from src.schemas.curation.library_organise import (
     PlaceRef,
     PlaceWire,
 )
+from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
@@ -330,9 +331,12 @@ async def read_photo_detail(
 
 async def library_holds(session: AsyncSession, project: uuid.UUID, image_id: str) -> bool:
     """Whether the library holds the photo with this content-derived id (the session is inside its
-    ``project_tx``); an id that is not a wire id names no photo."""
+    ``project_tx``); an id that is not a wire id names no photo, and a photo in the locked folder is held only
+    for a session that has the folder open (the absent shape otherwise)."""
     try:
         wanted = to_uuid(image_id)
     except WireIdError:
         return False
-    return await reads.image_present(session, project, wanted)
+    return await reads.image_present(
+        session, project, wanted, include_locked=locked_access.is_open()
+    )

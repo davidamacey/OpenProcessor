@@ -46,6 +46,7 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('FILES_SQL', None, ('photo_files',)),
     ('ROLE_FILES_SQL', None, ('photo_files',)),
     ('IMAGE_PRESENT_SQL', 'uq_photos_image_id', ('photos',)),
+    ('IMAGE_PRESENT_UNLOCKED_SQL', 'uq_photos_image_id', ('photos', 'photo_state')),
 )
 
 
