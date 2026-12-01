@@ -21,6 +21,7 @@ from src.domain import query_sentence as qs
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
+from src.domain.query_language import ENGLISH, query_language
 from src.domain.understand_words import WORDS
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibraryFilter
@@ -155,9 +156,10 @@ async def _vocabulary(
 
 
 def _meaning_reader(
-    loaded: document.LoadedSet | None, language: str
+    loaded: document.LoadedSet | None, language: str, label_language: str
 ) -> Callable[[str], qs.Reading | None]:
-    """The meaning a folded text names (name, label in the library's language, or a phrase)."""
+    """The meaning a folded text names (name, label or phrase) in the language of the sentence; its chip
+    is labelled in the library's language."""
 
     def named(text: str) -> qs.Reading | None:
         if loaded is None:
@@ -165,7 +167,9 @@ def _meaning_reader(
         name = document.named_by(loaded.body, text, language)
         if name is None:
             return None
-        return qs.Reading('meaning', name, document.label_of(loaded.entry(name), name, language))
+        return qs.Reading(
+            'meaning', name, document.label_of(loaded.entry(name), name, label_language)
+        )
 
     return named
 
@@ -235,7 +239,7 @@ def _answer(
 ) -> Understood:
     chips = [_wire_chip(c, served) for c in parsed.chips]
     unsure = not chips and not dropped
-    words = sentence.strip() if unsure else ' '.join(parsed.words)
+    words = sentence.strip() if unsure else qs.join_words(parsed.words)
     return Understood(
         sentence=sentence,
         chips=chips,
@@ -250,11 +254,31 @@ async def understand(
     session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery
 ) -> Understood:
     """The sentence ``q.q`` as chips, leftover words and the merged filter. ``q.drop`` takes chips
-    away (their words return), ``q.pick`` chooses alternatives."""
+    away (their words return), ``q.pick`` chooses alternatives. The sentence is read in its own language
+    when it is one of the library's ``search_languages``, else in English."""
+    return await _understand(session, project_id, q, None)
+
+
+async def understand_in(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str
+) -> Understood:
+    """:func:`understand` for a sentence already known to be in ``language`` (a words-file code)."""
+    return await _understand(session, project_id, q, language)
+
+
+def _sentence_language(values: settings.LibraryValues, sentence: str) -> str:
+    found = query_language(sentence, values.search_languages)
+    return found.code if found.chosen else ENGLISH
+
+
+async def _understand(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str | None
+) -> Understood:
     loaded = await document.load_set()
     async with project_tx(session, project_id):
         values = await settings.read_values(session, project_id)
-        words = qs.load_words(values.language)
+        language = language or _sentence_language(values, q.q)
+        words = qs.load_words(language)
         served = _served(values.language)
         by_key = await _by_key(session, qs.candidate_names(q.q, words))
         view_rows = await view_filter(session, project_id)
@@ -271,7 +295,9 @@ async def understand(
             southern=await _hemisphere(session, values.home_place),
             first_year=FIRST_YEAR,
         )
-        vocab = qs.Vocabulary(names_by_kind, pairs, _meaning_reader(loaded, values.language))
+        vocab = qs.Vocabulary(
+            names_by_kind, pairs, _meaning_reader(loaded, language, values.language)
+        )
         named = qs.matched_cameras(q.q, vocab, ctx)
         seen = await reads.cameras_in_view(
             session, project_id, named[: reads.CAMERA_CHECK_LIMIT], view

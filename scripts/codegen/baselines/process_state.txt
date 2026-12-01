@@ -31,6 +31,7 @@ src/services/labeling/vlm_factory.py (create_task)	1	per-process labeler cache a
 src/services/labeling/vlm_factory.py (module container)	3	per-process labeler cache and close tasks; labelers hold local HTTP clients, the precheck memo has a TTL
 src/services/labeling/vlm_prompt_resolution.py (module container)	1	per-process prompt-pack file cache validated by file mtime
 src/services/labeling/vlm_url_policy.py (module container)	1	per-process DNS locality memo with a TTL
+src/services/library/search_language.py (module container)	1	per-process translation cache of at most 1,024 entries, kept 10 minutes (30 seconds for a failed endpoint) and only a speed hint: the setting and the model gate run before it on every search, so a cached translation is never served after either changes; touched on the event-loop thread only
 src/services/projects/bootstrap.py (create_task)	2	per-process registry poll and retry loops; each process refreshes its own registry cache
 src/services/projects/stats.py (module container)	1	per-process disk-usage cache with a TTL; advisory numbers
 src/services/training/preflight_scan.py (module container)	1	per-process scan cache keyed by the export revision

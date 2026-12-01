@@ -72,6 +72,7 @@ from src.services.library.exclusion_filters import view_filter
 from src.services.library.meanings import document
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
+from src.services.library.search_language import search_text
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
@@ -218,13 +219,26 @@ async def named_thing(
     project_id: uuid.UUID,
     loaded: document.LoadedSet | None,
     words: str | None,
+    *,
+    language: str | None = None,
+    english: str | None = None,
 ) -> str | None:
-    """The name of the thing the typed ``words`` equal (name, label in the library's language or
-    English, or a phrase), ``None`` when none does."""
+    """The name of the thing the typed ``words`` equal (name, label in ``language``, the library's own
+    when none is given, or English, or a phrase), ``None`` when none does. For a translated search the
+    ``english`` text counts too."""
     if loaded is None or words is None:
         return None
-    language = (await settings.read_values(session, project_id)).language
-    return document.named_by(loaded.body, words, language or document.FALLBACK_LANGUAGE)
+    if language is None:
+        language = (await settings.read_values(session, project_id)).language
+    named = document.named_by(loaded.body, words, language or document.FALLBACK_LANGUAGE)
+    if named is None and english is not None and english != words:
+        named = document.named_by(loaded.body, english, document.FALLBACK_LANGUAGE)
+    return named
+
+
+def _echo(words: str | None, note: str | None) -> str:
+    """The words as the page shows them, with the sentence about their translation after them."""
+    return (words or '') if note is None else f'{words or ""} ({note})'
 
 
 async def rank(
@@ -381,8 +395,8 @@ async def search_library(
     value (a person id included) or cursor.
     """
     opened, note = await open_saved(session, project_id, q)
-    found = await _search(session, project_id, opened, encoder)
-    return found if note is None else found.model_copy(update={'query_echo': note})
+    found, said = await _search(session, project_id, opened, encoder)
+    return _echoed(found, note, said)
 
 
 async def preview_saved(
@@ -396,23 +410,33 @@ async def preview_saved(
         rule=None if terms['rule'] is None else json.dumps(terms['rule']),
         limit=DEFAULT_PAGE,
     )
-    found = await _search(session, project_id, asked, encoder)
-    return found if note is None else found.model_copy(update={'query_echo': note})
+    found, said = await _search(session, project_id, asked, encoder)
+    return _echoed(found, note, said)
+
+
+def _echoed(found: LibrarySearch, saved_note: str | None, said: str | None) -> LibrarySearch:
+    """``found`` with the echo a saved search sets: its own note first, then the sentence that says the
+    words were (or were not) translated; the query's own echo when it is not a saved search."""
+    if saved_note is None:
+        return found
+    echo = saved_note if said is None else f'{saved_note} {said}'
+    return found.model_copy(update={'query_echo': echo})
 
 
 async def _search(
     session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
-) -> LibrarySearch:
+) -> tuple[LibrarySearch, str | None]:
+    """The page of ``q`` and the sentence about the translation of its words, when there is one."""
     f = timeline.filter_of(q)
-    prepared = await _prepare(q, encoder)
+    prepared = await _prepare(session, project_id, q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():
-        return await _listed(session, project_id, f, q)
+        return await _listed(session, project_id, f, q), None
     start = _start(q.cursor)
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
         found = await _ranked_in(session, scope, project_id, f, q, prepared)
         if found is None:
-            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, '')
+            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, ''), None
         ranked, echo = found
         tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
     named = (
@@ -420,7 +444,7 @@ async def _search(
         if start == 0 and prepared.words is not None and len(prepared.words) >= COLLECTION_MIN_CHARS
         else []
     )
-    return _answer(ranked, tiles, start, q.limit, echo, named)
+    return _answer(ranked, tiles, start, q.limit, echo, named), prepared.note
 
 
 async def _listed(
@@ -464,7 +488,7 @@ async def search_neighbours(
     """
     q, _note = await open_saved(session, project_id, q)
     f = timeline.filter_of(q)
-    prepared = await _prepare(q, encoder)
+    prepared = await _prepare(session, project_id, q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():
         return await timeline.neighbours(
             session, project_id, image_id, q.model_copy(update={'context': 'timeline'})
@@ -495,21 +519,37 @@ class _Prepared(NamedTuple):
     space: ResolvedSpace | None
     vector: QueryVector | None
     loaded: document.LoadedSet | None
+    language: str | None = None
+    """The language of words that are not English (a meaning is named by its label in it); ``None``
+    for English, which is read in the library's own language."""
+    meaning_text: str | None = None
+    """What the text tower encoded: the English of a translated search, else the words."""
+    note: str | None = None
+    """The served sentence about the translation, when there is one."""
 
 
-async def _prepare(terms: SearchTerms, encoder: TextEncoder) -> _Prepared:
+async def _prepare(
+    session: AsyncSession, project_id: uuid.UUID, terms: SearchTerms, encoder: TextEncoder
+) -> _Prepared:
     """The words, the frame space and the encoded words a search of ``terms`` needs; nothing when it
-    has neither words nor an example. Runs before the database session opens."""
+    has neither words nor an example. Runs before the database transaction of the search opens (the
+    words of another language are translated here, with no transaction open)."""
     words = _words_of(terms.q)
     if words is not None and terms.example_image_id is not None:
         msg = 'give q or example_image_id, not both'
         raise ValueError(msg)
     loaded = None if words is None else await document.load_set()
     space = None if words is None and terms.example_image_id is None else await frame_space()
+    if words is None:
+        return _Prepared(None, space, None, loaded)
+    text = await search_text(session, project_id, words)
     vector = None
-    if words is not None and space is not None:
-        vector = await encode_query_text(encoder.get(space), encoder.executor, words, space)
-    return _Prepared(words, space, vector, loaded)
+    if space is not None:
+        vector = await encode_query_text(
+            encoder.get(space), encoder.executor, text.meaning_text, space
+        )
+    language = None if text.language == 'en' else text.language
+    return _Prepared(words, space, vector, loaded, language, text.meaning_text, text.note)
 
 
 async def _ranked_in(
@@ -522,7 +562,7 @@ async def _ranked_in(
 ) -> tuple[Ranked, str] | None:
     """The ranked list of the search and the query as it was understood, or ``None`` when the search
     has neither words nor an example (the filter is still checked by building it)."""
-    words, space, vector, loaded = prepared
+    words, space = prepared.words, prepared.space
     if space is None:
         query.build(scope, query.ListSpec(f))
         return None
@@ -548,10 +588,17 @@ async def _ranked_in(
         f,
         words=words,
         space=space,
-        vector=None if vector is None else vector.literal,
-        stored_name=await named_thing(session, project_id, loaded, words),
+        vector=None if prepared.vector is None else prepared.vector.literal,
+        stored_name=await named_thing(
+            session,
+            project_id,
+            prepared.loaded,
+            words,
+            language=prepared.language,
+            english=prepared.meaning_text,
+        ),
     )
-    return ranked, words or ''
+    return ranked, _echo(words, prepared.note)
 
 
 def _total(ranked: Ranked) -> Total:

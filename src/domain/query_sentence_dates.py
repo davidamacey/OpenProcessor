@@ -8,7 +8,7 @@ import datetime as dt
 import re
 from typing import TYPE_CHECKING, Final
 
-from src.domain.query_sentence_text import Context, Reading, load_words
+from src.domain.query_sentence_text import IDEOGRAPH, Context, Reading, load_words
 
 
 if TYPE_CHECKING:
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from src.domain.query_sentence_text import Words
 
+_IDEOGRAPHS: Final = re.compile(f'[{IDEOGRAPH}]')
 SEASON_MONTHS: Final = {
     'north': {'winter': (12, 2), 'spring': (3, 5), 'summer': (6, 8), 'autumn': (9, 11)},
     'south': {'summer': (12, 2), 'autumn': (3, 5), 'winter': (6, 8), 'spring': (9, 11)},
@@ -142,20 +143,26 @@ def _season(w: Sequence[str], i: int, ctx: Context) -> Hit | None:
     a, nxt = w[i], word_at(w, i + 1)
     if a in ctx.words.seasons and _is_year(nxt, ctx):
         return i + 2, *_season_span(table[ctx.words.seasons[a]], int(nxt))
-    if a in (d['last'], d['this']) and nxt in ctx.words.seasons:
+    if a in d['last'] + d['this'] and nxt in ctx.words.seasons:
         months = table[ctx.words.seasons[nxt]]
-        return i + 2, *_latest_season(months, ctx.today, ended=(a == d['last']))
+        return i + 2, *_latest_season(months, ctx.today, ended=(a in d['last']))
+    if d['last_after'] and a in ctx.words.seasons and nxt in d['last'] + d['this']:
+        months = table[ctx.words.seasons[a]]
+        return i + 2, *_latest_season(months, ctx.today, ended=(nxt in d['last']))
     return None
 
 
 def _last_period(w: Sequence[str], i: int, ctx: Context) -> Hit | None:
     """``last week``, ``last weekend``, ``last month``, ``last year`` and ``yesterday``."""
     today, d = ctx.today, ctx.words.dates
-    if w[i] == d['yesterday']:
+    if w[i] in d['yesterday']:
         return i + 1, today - dt.timedelta(days=1), today - dt.timedelta(days=1)
-    if w[i] != d['last']:
+    if w[i] in d['last']:
+        unit = d['units'].get(word_at(w, i + 1))
+    elif d['last_after'] and word_at(w, i + 1) in d['last']:
+        unit = d['units'].get(w[i])
+    else:
         return None
-    unit = d['units'].get(word_at(w, i + 1))
     if unit in ('week', 'month', 'year'):
         return i + 2, *_back(unit, 1, today)
     if unit == 'weekend':
@@ -178,7 +185,7 @@ def _ago(w: Sequence[str], i: int, ctx: Context) -> Hit | None:
     if (
         count is None
         or unit not in ('day', 'week', 'month', 'year')
-        or word_at(w, i + 2) != d['ago']
+        or word_at(w, i + 2) not in d['ago']
     ):
         return None
     return i + 3, *_back(unit, count, ctx.today)
@@ -212,20 +219,34 @@ def dates_in(words: Sequence[str], ctx: Context) -> list[tuple[int, int, Reading
 
 def accept_phrase(phrase: str, words: Words) -> bool:
     """The confidence rule for a phrase ``dateparser`` finds beyond our own rules: at least four
-    letters or digits, a digit, a month name or a relative word in it (a bare weekday, ``now`` or
-    ``may`` is not enough), and no time of day."""
+    letters or digits (two when it holds an ideograph), a digit, a month name or a relative word in it
+    (a bare weekday, ``now`` or ``may`` is not enough), and no time of day."""
     p = phrase.casefold()
     d = words.dates
-    clock = '|'.join(map(re.escape, d['time_of_day']))
+    floor = 2 if _IDEOGRAPHS.search(p) else 4
     suffix = '|'.join(map(re.escape, d['time_suffixes']))
-    if len(re.sub(r'\W', '', p)) < 4 or re.search(rf'\d\s*({suffix})\b|\d:\d|\b({clock})\b', p):
+    if (
+        len(re.sub(r'\W', '', p)) < floor
+        or re.search(rf'\d\s*({suffix})\b|\d:\d', p)
+        or _has_any(p, d['time_of_day'])
+    ):
         return False
-    cues = '|'.join(map(re.escape, d['relative_cues']))
     return bool(
         re.search(r'\d', p)
         or any(m in p.split() for m in words.months)
-        or re.search(rf'\b({cues})\b', p)
+        or _has_any(p, d['relative_cues'])
     )
+
+
+def _has_any(text: str, terms: Sequence[str]) -> bool:
+    """Whether ``text`` holds one of ``terms``: a word of its own, or an ideograph term anywhere
+    (ideographs have no word boundary)."""
+    if not terms:
+        return False
+    pattern = '|'.join(
+        re.escape(t) if _IDEOGRAPHS.search(t) else rf'\b{re.escape(t)}\b' for t in terms
+    )
+    return re.search(pattern, text) is not None
 
 
 def _period_span(day: dt.date, period: str) -> tuple[dt.date, dt.date]:

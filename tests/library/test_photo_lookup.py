@@ -25,7 +25,7 @@ from src.core.exceptions import RequestRejectedError
 from src.domain import job_states
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_labeler_lookup import LOOKUP_QUESTION, LOOKUP_SYSTEM
-from src.services.library import lookup
+from src.services.library import lookup, settings
 
 
 JPEG = b'\xff\xd8\xff\xe0 the preview \xff\xd9'
@@ -89,7 +89,7 @@ def _use(monkeypatch: pytest.MonkeyPatch, endpoint: Endpoint | None) -> None:
     async def active() -> VlmLabeler | None:
         return None if endpoint is None else endpoint.labeler
 
-    monkeypatch.setattr(lookup, 'active_labeler', active)
+    monkeypatch.setattr(settings, 'active_labeler', active)
     monkeypatch.setattr(lookup, '_model_label', lambda: None if endpoint is None else 'Qwen/Test')
 
 
@@ -625,3 +625,25 @@ def test_rule_f_clears_the_short_lived_results(monkeypatch: pytest.MonkeyPatch) 
 
     assert asked == [(retention.SHORT_RESULT_KINDS, retention.SHORT_RESULT_MAX_AGE)]
     assert report.deleted['results_cleared'] == 2
+
+
+@pytest.mark.asyncio
+async def test_active_labeler_here_pairs_the_labeler_with_its_locality(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labeler = Endpoint('http://vlm.invalid/v1').labeler
+
+    async def none() -> None:
+        return None
+
+    async def active() -> VlmLabeler:
+        return labeler
+
+    async def on_host(_labeler: VlmLabeler) -> bool:
+        return True
+
+    monkeypatch.setattr(settings, 'active_labeler', none)
+    assert await settings.active_labeler_here() == (None, False)
+    monkeypatch.setattr(settings, 'active_labeler', active)
+    monkeypatch.setattr(settings, 'labeler_on_this_host', on_host)
+    assert await settings.active_labeler_here() == (labeler, True)

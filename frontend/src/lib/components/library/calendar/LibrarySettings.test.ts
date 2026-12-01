@@ -78,4 +78,62 @@ describe('the settings page and its sections', () => {
       expected_revision: 8,
     });
   });
+
+  it('lists the served search languages and writes a changed choice', async () => {
+    vi.mocked(getLibrarySettings).mockResolvedValue(
+      librarySettings({
+        revision: 3,
+        search_languages: ['es', 'fr'],
+        search_language_options: ['de', 'es', 'fr'],
+        search_translation: 'local',
+      }),
+    );
+    vi.mocked(patchLibrarySettings).mockResolvedValue(librarySettings({ revision: 4 }));
+    const host = mountUi(LibrarySettings);
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector('[data-testid=setting-search-language-de]'),
+      ).not.toBeNull(),
+    );
+    const box = (code: string): HTMLInputElement =>
+      host.querySelector<HTMLInputElement>(
+        `[data-testid=setting-search-language-${code}]`,
+      )!;
+    expect(['de', 'es', 'fr'].map((c) => box(c).checked)).toEqual([false, true, true]);
+    expect(host.querySelector('[data-testid=setting-search-language-zh]')).toBeNull();
+
+    box('de').click();
+    await vi.waitFor(() => expect(patchLibrarySettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(patchLibrarySettings).mock.calls[0]![0]).toMatchObject({
+      search_languages: ['de', 'es', 'fr'],
+      expected_revision: 3,
+    });
+  });
+
+  it('writes the translation choice from the three labelled options', async () => {
+    vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings({ revision: 5 }));
+    vi.mocked(patchLibrarySettings).mockResolvedValue(librarySettings({ revision: 6 }));
+    const host = mountUi(LibrarySettings);
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector('[data-testid=setting-search-translation]'),
+      ).not.toBeNull(),
+    );
+    const select = host.querySelector<HTMLSelectElement>(
+      '[data-testid=setting-search-translation]',
+    )!;
+    expect([...select.options].map((o) => o.value)).toEqual([
+      'off',
+      'local',
+      'hosted_text_only',
+    ]);
+    expect(select.value).toBe('local');
+    select.value = 'hosted_text_only';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(patchLibrarySettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(patchLibrarySettings).mock.calls[0]![0]).toMatchObject({
+      search_translation: 'hosted_text_only',
+      expected_revision: 5,
+    });
+  });
 });

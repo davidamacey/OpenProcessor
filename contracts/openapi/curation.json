@@ -31083,6 +31083,21 @@
             "quarantine_days": 30,
             "questions": "off",
             "revision": 3,
+            "search_language_options": [
+              "de",
+              "es",
+              "fr",
+              "pt",
+              "zh"
+            ],
+            "search_languages": [
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "zh"
+            ],
+            "search_translation": "local",
             "storage_tree": false,
             "storage_tree_template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
             "time_zone": "Europe/Lisbon",
@@ -31240,6 +31255,33 @@
             "title": "Revision",
             "type": "integer"
           },
+          "search_language_options": {
+            "description": "The language codes with a words file other than English; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Search Language Options",
+            "type": "array"
+          },
+          "search_languages": {
+            "description": "The languages search understands besides English: codes of `search_language_options`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Search Languages",
+            "type": "array"
+          },
+          "search_translation": {
+            "default": "local",
+            "description": "What may translate the words a search leaves after its chips: `off`; `local`: the words are translated by the model on this computer; a name, place or date the search recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as text; a name, place or date the search recognised is not sent; words it did not recognise are sent as typed.",
+            "enum": [
+              "off",
+              "local",
+              "hosted_text_only"
+            ],
+            "title": "Search Translation",
+            "type": "string"
+          },
           "storage_tree": {
             "default": false,
             "description": "Keep a readable tree of hard links to uploaded originals.",
@@ -31292,6 +31334,9 @@
           "memories_enabled",
           "vlm_titles",
           "questions",
+          "search_languages",
+          "search_language_options",
+          "search_translation",
           "lookup_available",
           "calendar_store_descriptions",
           "hide_low_quality",
@@ -31518,6 +31563,38 @@
               }
             ],
             "title": "Questions"
+          },
+          "search_languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Codes of `search_language_options`; an empty list turns every other language off.",
+            "title": "Search Languages"
+          },
+          "search_translation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "local",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Translation"
           },
           "storage_tree": {
             "anyOf": [
