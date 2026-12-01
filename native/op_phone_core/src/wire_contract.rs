@@ -9,6 +9,9 @@
 //! property the contract requires but the phone does not know is a failure; a property the phone
 //! requires but the contract leaves optional is a failure; a nullable field the phone reads as
 //! optional while the contract requires it is allowed (the phone is the more lenient reader).
+//! A word the contract limits to a closed list may be a free string in the phone when the phone
+//! only stores and shows it (a badge, a sort, a state): a value a newer server adds then cannot
+//! stop the feed. Where the phone does name a closed list, it must equal the contract's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -17,8 +20,10 @@ use schemars::JsonSchema;
 use serde_json::{Map, Value};
 
 use crate::wire::{
-    AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, PhotoRow, SyncAckRequest,
-    SyncLine, SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
+    AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, DeviceConnectAnswer,
+    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, PhoneConfig, PhoneConnect, PhoneDevice,
+    PhoneDevices, PhotoRow, SyncAckRequest, SyncLine, SyncResetRequest, SyncStreamRequest,
+    VerifyAnswer, VerifyRequest,
 };
 
 /// One side of the comparison: a schema document and the table its `$ref`s name.
@@ -88,11 +93,17 @@ fn kind_of(schema: &Value) -> String {
     if enum_values(schema).is_some() {
         return "string".into();
     }
-    schema
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("any")
-        .to_owned()
+    match schema.get("type") {
+        Some(Value::String(kind)) => kind.clone(),
+        // `Option<T>` derives `{"type": ["string", "null"]}`: the kind is the non-null one.
+        Some(Value::Array(kinds)) => kinds
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|kind| *kind != "null")
+            .unwrap_or("any")
+            .to_owned(),
+        _ => "any".to_owned(),
+    }
 }
 
 fn union_variants<'a>(side: &'a Side, schema: &'a Value) -> Option<BTreeMap<String, &'a Value>> {
@@ -200,7 +211,7 @@ fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut
         }
         _ => {
             let (re, ce) = (enum_values(rschema), enum_values(cschema));
-            if re != ce {
+            if re.is_some() && re != ce {
                 out.push(format!(
                     "{at}: enum values differ: phone {re:?}, contract {ce:?}"
                 ));
@@ -233,6 +244,17 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("BackupCheckAnswer", rust_schema::<BackupCheckAnswer>()),
         ("VerifyRequest", rust_schema::<VerifyRequest>()),
         ("VerifyAnswer", rust_schema::<VerifyAnswer>()),
+        ("PhoneConfig", rust_schema::<PhoneConfig>()),
+        ("PhoneConnect", rust_schema::<PhoneConnect>()),
+        (
+            "DeviceConnectRequest",
+            rust_schema::<DeviceConnectRequest>(),
+        ),
+        ("DeviceConnectAnswer", rust_schema::<DeviceConnectAnswer>()),
+        ("DeviceTokenRequest", rust_schema::<DeviceTokenRequest>()),
+        ("DeviceReport", rust_schema::<DeviceReport>()),
+        ("PhoneDevice", rust_schema::<PhoneDevice>()),
+        ("PhoneDevices", rust_schema::<PhoneDevices>()),
     ]
 }
 
@@ -252,27 +274,30 @@ fn differences(components: &Map<String, Value>) -> Vec<String> {
     out
 }
 
+fn read_json(relative: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(relative);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} is committed: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{relative} is JSON: {e}"))
+}
+
+/// The phone models of the generated contract: the request and answer models are in
+/// `contracts/openapi/library_models.json` (the library wire models), the feed's lines in
+/// `contracts/json/phone_lines.json` (no route's response schema records a streamed union,
+/// INTERFACE fact 9), whose `$defs` hold every line's row.
 fn contract_components() -> Map<String, Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/openapi/curation.json");
-    let text = std::fs::read_to_string(path).expect("contracts/openapi/curation.json is committed");
-    let doc: Value = serde_json::from_str(&text).expect("the contract is JSON");
-    let mut schemas = doc["components"]["schemas"]
+    let models = read_json("contracts/openapi/library_models.json");
+    let mut schemas = models["components"]["schemas"]
         .as_object()
         .cloned()
         .expect("components.schemas");
-    // A route that streams JSON lines may leave the line union out of the OpenAPI document
-    // (INTERFACE fact 9); lane W16 then writes it to `contracts/json/phone_lines.json`.
-    if !schemas.contains_key("SyncLine") {
-        let lines =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/json/phone_lines.json");
-        if let Ok(text) = std::fs::read_to_string(lines) {
-            let doc: Value = serde_json::from_str(&text).expect("phone_lines.json is JSON");
-            if let Some(defs) = doc.get("$defs").and_then(Value::as_object) {
-                schemas.extend(defs.clone());
-            }
-            schemas.insert("SyncLine".into(), doc);
-        }
+    let lines = read_json("contracts/json/phone_lines.json");
+    if let Some(defs) = lines.get("$defs").and_then(Value::as_object) {
+        schemas.extend(defs.clone());
     }
+    schemas.insert("SyncLine".into(), lines);
     schemas
 }
 
@@ -358,10 +383,31 @@ fn a_type_change_of_a_field_fails() {
     assert!(problems.contains("PhotoRow.aspect"), "{problems}");
 }
 
-/// Waits for lane W16's models to be in `contracts/openapi/curation.json` (the repository's
-/// contract has no phone model at this lane's base); run with `--ignored` once they are merged.
 #[test]
-#[ignore = "pending W16 merge: the generated contract has no phone models yet"]
 fn every_wire_type_matches_the_generated_contract() {
     assert_eq!(differences(&contract_components()), Vec::<String>::new());
+}
+
+#[test]
+fn a_free_string_may_stand_for_a_closed_list_but_a_wrong_closed_list_may_not() {
+    let mut planted = self_contract();
+    let album = planted
+        .get_mut("AlbumRow")
+        .and_then(Value::as_object_mut)
+        .expect("AlbumRow");
+    album["properties"]["sort"] =
+        serde_json::json!({"type": "string", "enum": ["position", "taken_asc"]});
+    assert_eq!(
+        differences(&planted),
+        Vec::<String>::new(),
+        "the phone's free string is the more lenient reader"
+    );
+    let media = planted
+        .get_mut("Media")
+        .and_then(Value::as_object_mut)
+        .expect("Media");
+    media.insert("enum".into(), serde_json::json!(["photo", "video"]));
+    media.remove("oneOf");
+    let problems = differences(&planted).join("\n");
+    assert!(problems.contains("enum values differ"), "{problems}");
 }

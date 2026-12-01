@@ -7,6 +7,8 @@
 //! change is seen by the contract test and not silently dropped. The contract test
 //! (`src/wire_contract.rs`) compares every type here with the generated contract.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// The line type and feed kind of a photo row.
@@ -25,7 +27,8 @@ pub struct SyncStreamRequest {
     pub device_id: String,
     /// The kinds wanted, in the order the feed sends them.
     pub kinds: Vec<String>,
-    /// True to ask for a full resync.
+    /// True to ask for a full resync (the contract's default is false).
+    #[serde(default)]
     pub reset: bool,
 }
 
@@ -143,7 +146,7 @@ pub struct AlbumMemberRow {
 /// The data of `photo.delete.v1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct PhotoDeleteData {
+pub struct PhotoGone {
     /// The photo that left the phone's view.
     pub image_id: String,
 }
@@ -151,7 +154,7 @@ pub struct PhotoDeleteData {
 /// The data of `album.delete.v1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct AlbumDeleteData {
+pub struct AlbumGone {
     /// The album that left the phone's view.
     pub album_id: String,
 }
@@ -159,17 +162,21 @@ pub struct AlbumDeleteData {
 /// The data of `album_member.delete.v1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct AlbumMemberDeleteData {
+pub struct AlbumMemberGone {
     /// The album.
     pub album_id: String,
     /// The photo removed from it.
     pub image_id: String,
 }
 
-/// The data of `sync.reset.v1`: nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// The data of `sync.reset.v1`. The reason is a word the app stores and shows, never branches on
+/// (`requested`, `ahead`, `pruned`, `kind_changed` today), so a new reason cannot stop the feed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct ResetData {}
+pub struct ResetData {
+    /// Why the store must be cleared.
+    pub reason: String,
+}
 
 /// The data of `sync.complete.v1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +184,8 @@ pub struct ResetData {}
 pub struct CompleteData {
     /// The horizon every kind reached.
     pub horizon: String,
+    /// One checkpoint per requested kind, at the horizon, in the order requested.
+    pub acks: Vec<String>,
 }
 
 /// One line of the feed, tagged by `type`.
@@ -196,7 +205,7 @@ pub enum SyncLine {
     #[serde(rename = "photo.delete.v1")]
     PhotoDelete {
         /// What to remove.
-        data: PhotoDeleteData,
+        data: PhotoGone,
         /// Where this line sits in the feed.
         ack: String,
     },
@@ -212,7 +221,7 @@ pub enum SyncLine {
     #[serde(rename = "album.delete.v1")]
     AlbumDelete {
         /// What to remove.
-        data: AlbumDeleteData,
+        data: AlbumGone,
         /// Where this line sits in the feed.
         ack: String,
     },
@@ -228,7 +237,7 @@ pub enum SyncLine {
     #[serde(rename = "album_member.delete.v1")]
     AlbumMemberDelete {
         /// What to remove.
-        data: AlbumMemberDeleteData,
+        data: AlbumMemberGone,
         /// Where this line sits in the feed.
         ack: String,
     },
@@ -243,11 +252,8 @@ pub enum SyncLine {
     Complete {
         /// The horizon.
         data: CompleteData,
-        /// The checkpoint of the first kind at the horizon.
+        /// The checkpoint of the first requested kind at the horizon.
         ack: String,
-        /// One checkpoint per kind at the horizon.
-        #[serde(default)]
-        acks: Vec<String>,
     },
 }
 
@@ -255,7 +261,7 @@ pub enum SyncLine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct BackupCheckItem {
+pub struct CheckItem {
     /// The app's reference for the resource.
     #[serde(rename = "ref")]
     pub item_ref: String,
@@ -271,14 +277,14 @@ pub struct BackupCheckRequest {
     /// The device's id.
     pub device_id: String,
     /// The resources.
-    pub items: Vec<BackupCheckItem>,
+    pub items: Vec<CheckItem>,
 }
 
 /// Whether the library holds an image id (a plan, never a proof).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum Presence {
+pub enum BackupPresence {
     /// The library holds it.
     Present,
     /// The library does not hold it.
@@ -289,12 +295,12 @@ pub enum Presence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct BackupCheckResult {
+pub struct CheckResult {
     /// The reference the phone sent.
     #[serde(rename = "ref")]
     pub item_ref: String,
     /// Present or absent.
-    pub state: Presence,
+    pub state: BackupPresence,
 }
 
 /// The answer of `POST .../phone/backup/check`.
@@ -303,7 +309,7 @@ pub struct BackupCheckResult {
 #[serde(deny_unknown_fields)]
 pub struct BackupCheckAnswer {
     /// One result per item sent.
-    pub items: Vec<BackupCheckResult>,
+    pub items: Vec<CheckResult>,
 }
 
 /// One resource to verify byte for byte.
@@ -335,7 +341,7 @@ pub struct VerifyRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum VerifyState {
+pub enum VerifyResult {
     /// The photo exists, its SHA-256 equals and the stored file is there.
     Kept,
     /// The library has no such photo.
@@ -350,12 +356,12 @@ pub enum VerifyState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct VerifyResult {
+pub struct VerifyOutcome {
     /// The reference the phone sent.
     #[serde(rename = "ref")]
     pub item_ref: String,
     /// What was found.
-    pub state: VerifyState,
+    pub result: VerifyResult,
 }
 
 /// The answer of `POST .../phone/backup/verify`.
@@ -364,5 +370,219 @@ pub struct VerifyResult {
 #[serde(deny_unknown_fields)]
 pub struct VerifyAnswer {
     /// One result per item sent.
-    pub items: Vec<VerifyResult>,
+    pub items: Vec<VerifyOutcome>,
+}
+
+/// The platform a device runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    /// An iPhone.
+    Ios,
+    /// An Android phone.
+    Android,
+}
+
+/// One switch the app reports about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum SettingValue {
+    /// An on/off switch.
+    Flag(bool),
+    /// A number.
+    Number(i64),
+    /// A short word.
+    Word(String),
+}
+
+/// What `GET .../phone/config` serves once the phone is connected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PhoneConfig {
+    /// Where uploads go; never the request's own host.
+    pub upload_base_url: String,
+    /// The largest file the server takes, in bytes.
+    pub upload_max_bytes: u64,
+    /// The most items one check call may carry.
+    pub check_max_items: u32,
+    /// The most items one verify call may carry.
+    pub verify_max_items: u32,
+    /// The feed kinds served (a free word list: the app asks for the kinds it knows).
+    pub feed_kinds: Vec<String>,
+    /// Marks of one kind in a feed page.
+    pub page_size: u32,
+    /// The default size cap of the picture cache, in bytes.
+    pub cache_cap_default_bytes: u64,
+    /// The served sentence of each refusal code the app shows.
+    pub refusals: BTreeMap<String, String>,
+}
+
+/// What `GET .../phone/connect` serves for the QR code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PhoneConnect {
+    /// The server's public address.
+    pub server_url: String,
+    /// The library slug.
+    pub library: String,
+}
+
+/// The answer of the web page's device-connect call: where the page sends the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeviceConnectAnswer {
+    /// The app's URL with the one-time code.
+    pub redirect: String,
+}
+
+/// What the web page posts to `POST /curation/account/devices/connect` (the app builds the query
+/// of the connect page from the same fields, so it holds the type).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeviceConnectRequest {
+    /// The device's name.
+    pub device_name: String,
+    /// The platform.
+    pub platform: Platform,
+    /// Base64url of the SHA-256 of the code verifier (RFC 7636, S256).
+    pub challenge: String,
+    /// The app's own value, returned as it was.
+    pub state: String,
+    /// The library slug.
+    pub project: String,
+}
+
+/// What the app posts to `POST /curation/auth/device/token`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeviceTokenRequest {
+    /// The one-time code from the redirect.
+    pub code: String,
+    /// The verifier whose SHA-256 is the challenge (RFC 7636 section 4.1).
+    pub code_verifier: String,
+}
+
+/// What the app reports with `PUT .../phone/devices/{device_id}` after a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeviceReport {
+    /// The device's name.
+    pub name: String,
+    /// The platform.
+    pub platform: Platform,
+    /// The operating system's version.
+    pub os_version: String,
+    /// The app's version.
+    pub app_version: String,
+    /// Resources the server holds, verified.
+    pub backed_up: u32,
+    /// Resources still to upload.
+    pub waiting: u32,
+    /// Resources whose upload keeps failing.
+    pub failed: u32,
+    /// When the last run finished (UTC).
+    #[serde(default)]
+    pub last_backup_at: Option<String>,
+    /// The last error, at most 500 characters.
+    #[serde(default)]
+    pub last_error: Option<String>,
+    /// The switches the app reports.
+    #[serde(default)]
+    pub settings: BTreeMap<String, SettingValue>,
+}
+
+/// One phone of the library, as the server lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PhoneDevice {
+    /// The device's id.
+    pub device_id: String,
+    /// The device's name.
+    pub name: String,
+    /// The platform.
+    pub platform: Platform,
+    /// The operating system's version.
+    pub os_version: String,
+    /// The app's version.
+    pub app_version: String,
+    /// When the device was first seen (UTC).
+    pub created_at: String,
+    /// When the device last called (UTC).
+    pub last_seen_at: String,
+    /// When the last run finished (UTC).
+    pub last_backup_at: Option<String>,
+    /// Resources the server holds, verified.
+    pub backed_up: u32,
+    /// Resources still to upload.
+    pub waiting: u32,
+    /// Resources whose upload keeps failing.
+    pub failed: u32,
+    /// The last error.
+    pub last_error: Option<String>,
+    /// The switches the app reported.
+    pub settings: BTreeMap<String, SettingValue>,
+    /// The state word (`backed_up`, `waiting`, `failing`, `not_seen`); shown, never branched on.
+    pub state: String,
+    /// The served words of the state.
+    pub state_label: String,
+}
+
+/// What `GET .../phone/devices` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PhoneDevices {
+    /// The page's devices, most recently seen first.
+    pub devices: Vec<PhoneDevice>,
+    /// Seconds the feed is held back by a transaction left open on the server; 0 when none.
+    pub feed_lag_s: u32,
+    /// Served when the feed is held back.
+    pub feed_sentence: Option<String>,
+    /// Pass as `cursor` for the next page.
+    pub next_cursor: Option<String>,
+    /// The count of devices.
+    pub total: i64,
+    /// The count stopped at its cap.
+    #[serde(default)]
+    pub total_capped: bool,
+    /// The count was not computed.
+    #[serde(default)]
+    pub total_unknown: bool,
+}
+
+/// What the front's `adopt_upload` takes: the server's internal hand-off, never sent by a phone.
+/// Named as `AdoptRequest` of `src/schemas/curation/phone.py`, which is not in a generated
+/// contract (it is outside `WIRE_MODELS`), so the contract test does not compare it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptRequest {
+    /// The library's key.
+    pub project_key: i64,
+    /// The finished upload's path.
+    pub path: String,
+    /// The SHA-256 the sender declared.
+    pub expect_sha256: String,
+}
+
+/// What the front's `adopt_upload` answers (see [`AdoptRequest`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptAnswer {
+    /// Where the file now is in the landing folder.
+    pub landing_key: String,
+    /// The SHA-256 the front computed.
+    pub sha256: String,
+    /// The imohash the front computed.
+    pub imohash: String,
+    /// The size in bytes.
+    pub size: u64,
 }

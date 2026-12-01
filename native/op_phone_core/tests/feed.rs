@@ -27,7 +27,7 @@ fn delete_photo(id: &str, ack: &str) -> String {
     format!(r#"{{"type":"photo.delete.v1","data":{{"image_id":"{id}"}},"ack":"{ack}"}}"#)
 }
 
-const RESET: &str = r#"{"type":"sync.reset.v1","data":{}}"#;
+const RESET: &str = r#"{"type":"sync.reset.v1","data":{"reason":"pruned"}}"#;
 
 fn ack(text: &str) -> Ack {
     Ack::parse(text).expect("test store")
@@ -285,7 +285,7 @@ fn a_delete_line_marks_the_local_asset_server_deleted() {
 fn sync_complete_moves_every_kind_to_the_horizon() {
     let mut store = Store::open_in_memory().unwrap();
     apply_page(&mut store, &[photo("p1", "photo.v1:10:1:0")]).unwrap();
-    let complete = r#"{"type":"sync.complete.v1","data":{"horizon":"300"},"ack":"photo.v1:300:0:0","acks":["photo.v1:300:0:0","album.v1:300:0:0","album_member.v1:300:0:0"]}"#;
+    let complete = r#"{"type":"sync.complete.v1","data":{"horizon":"300","acks":["photo.v1:300:0:0","album.v1:300:0:0","album_member.v1:300:0:0"]},"ack":"photo.v1:300:0:0"}"#;
     let outcome = apply_page(&mut store, &[complete.to_owned()]).unwrap();
     assert_eq!(outcome.horizon.as_deref(), Some("300"));
     assert_eq!(

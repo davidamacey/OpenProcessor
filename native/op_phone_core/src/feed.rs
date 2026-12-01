@@ -154,14 +154,10 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
                     };
                     touched.clear();
                 }
-                SyncLine::Complete {
-                    data,
-                    ack,
-                    acks: per_kind,
-                } => {
+                SyncLine::Complete { data, ack } => {
                     outcome.horizon = Some(data.horizon.clone());
                     acks.push(ack);
-                    acks.extend(per_kind.iter().map(String::as_str));
+                    acks.extend(data.acks.iter().map(String::as_str));
                 }
             }
             for text in acks {
