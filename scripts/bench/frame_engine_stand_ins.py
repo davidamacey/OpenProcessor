@@ -21,8 +21,9 @@ Two kinds, loaded in the model server beside the real models from a second repos
   plan measures the engine's face and text work, not the models (plan 17 N2).
 
 ``generate`` writes the configs, the capture models' code and, with ``--onnx``, the graphs. The
-TensorRT plans are built from those graphs by ``trtexec`` in the model server's image (the way
-``export/build_pe_trt.sh`` builds a plan: ``docker compose run ... triton-server trtexec``);
+TensorRT plans are built from those graphs by ``export/build_pe_engine.py`` in the export image
+(the way ``export/build_pe_trt.sh`` builds a plan: ``docker compose run ... model-export python
+/app/export/build_pe_engine.py``; the model server only serves plans);
 ``plan-commands`` prints the commands and runs them only with ``--run``. A lane runs no containers.
 
     python scripts/bench/frame_engine_stand_ins.py generate --out artifacts_local/native_engine/n0/stand_in --onnx
@@ -62,11 +63,11 @@ BOX_CLASSES = (0, 2, 5, 7, 16)
 BOX_SCORE = 0.9
 CANVAS = 640
 
-#: The trtexec build profile of a model: the real model's own batch range (its config's maximum;
+#: The build profile of a model: the real model's own batch range (its config's maximum;
 #: the PE builds use opt 8, ``export/build_pe_trt.sh``).
 DETECTOR_PROFILE = (1, 16, 64)
 ENCODER_PROFILE = (1, 8, 32)
-TRTEXEC_WORKSPACE = '1G'
+BUILD_WORKSPACE_GB = 1
 
 
 def detector_rows() -> list[list[float]]:
@@ -144,7 +145,7 @@ class ProductNull:
     #: the real model whose config (tensors, batching, instances) the null model repeats
     real: str
     input_name: str
-    #: trtexec ``--minShapes`` / ``--optShapes`` / ``--maxShapes`` of the input, ``BxCxHxW``: the
+    #: the plan builder's ``--min-shapes`` / ``--opt-shapes`` / ``--max-shapes`` of the input, ``BxCxHxW``: the
     #: real model's build range (``export/export_scrfd.py``, ``export_face_recognition.py``,
     #: ``export_paddleocr_det.py`` uint8 build, ``export_paddleocr_rec.py``)
     shapes: tuple[str, str, str]
@@ -511,54 +512,65 @@ def product_null_onnx(p: ProductNull) -> ModelProto:
     return _text_lines_onnx(p)
 
 
-def product_trtexec_args(p: ProductNull, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
-    """``trtexec`` arguments that build a product null's plan over the real model's input range."""
-    lo, opt, hi = p.shapes
+def _build_args(onnx: str, plan: str, input_name: str, shapes: tuple[str, str, str]) -> list[str]:
+    """The ``export/build_pe_engine.py`` flags: min, opt and max shapes of one input (the
+    ``trtexec`` shape syntax, ``name:BxCxHxW``) and the workspace. TensorRT 11 builds are strongly
+    typed, so there is no precision flag."""
+    lo, opt, hi = shapes
     return [
-        f'--onnx={repo}/_onnx/{p.null_name}.onnx',
-        f'--saveEngine={repo}/{p.null_name}/1/model.plan',
-        f'--minShapes={p.input_name}:{lo}',
-        f'--optShapes={p.input_name}:{opt}',
-        f'--maxShapes={p.input_name}:{hi}',
-        f'--memPoolSize=workspace:{TRTEXEC_WORKSPACE}',
-        '--skipInference',
-    ]
+        '--onnx', onnx,
+        '--plan', plan,
+        '--min-shapes', f'{input_name}:{lo}',
+        '--opt-shapes', f'{input_name}:{opt}',
+        '--max-shapes', f'{input_name}:{hi}',
+        '--workspace-gb', str(BUILD_WORKSPACE_GB),
+    ]  # fmt: skip
 
 
-def trtexec_args(s: Spec, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
-    """The ``trtexec`` arguments that build ``<repo>/<null>/1/model.plan`` from the ONNX graph at
-    the real model's batch profile (no precision flag: TensorRT 11 builds are strongly typed;
-    ``--skipInference``: build only)."""
+def product_build_args(p: ProductNull, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
+    """The plan builder's flags for a product null's plan over the real model's input range."""
+    return _build_args(
+        f'{repo}/_onnx/{p.null_name}.onnx',
+        f'{repo}/{p.null_name}/1/model.plan',
+        p.input_name,
+        p.shapes,
+    )
+
+
+def build_args(s: Spec, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
+    """The plan builder's flags for ``<repo>/<null>/1/model.plan``, from the ONNX graph at the
+    real model's batch profile."""
     lo, opt, hi = s.profile
     shape = f'x3x{s.side}x{s.side}'
-    return [
-        f'--onnx={repo}/_onnx/{s.null_name}.onnx',
-        f'--saveEngine={repo}/{s.null_name}/1/model.plan',
-        f'--minShapes=images:{lo}{shape}',
-        f'--optShapes=images:{opt}{shape}',
-        f'--maxShapes=images:{hi}{shape}',
-        f'--memPoolSize=workspace:{TRTEXEC_WORKSPACE}',
-        '--skipInference',
-    ]
+    return _build_args(
+        f'{repo}/_onnx/{s.null_name}.onnx',
+        f'{repo}/{s.null_name}/1/model.plan',
+        'images',
+        (f'{lo}{shape}', f'{opt}{shape}', f'{hi}{shape}'),
+    )
 
 
-#: How ``export/build_pe_trt.sh`` reaches trtexec: the model server's image carries it. The test
-#: bed's compose file mounts the stand-in repository at ``/stand_in`` read-only (serving only
-#: reads it). A ``compose run -v`` on that same target stays read-only (measured 2026-11-15: the
-#: file's mount wins), so the build run mounts the host directory a second time, writable, at
-#: ``BUILD_STAND_IN_DIR`` and reads and writes through that. ``{stand_in}`` is the host directory.
+#: How ``export/build_pe_trt.sh`` reaches the builder: the export image carries TensorRT and
+#: Polygraphy, the model server does not build. The runner uses the main compose file's
+#: ``model-export`` service (a one-shot, no dependencies). A plan is built for the card that runs
+#: it: set ``API_GPU_ID`` in the environment of the command to the card the test bed's model
+#: server uses. The test bed's compose file mounts the stand-in repository at ``/stand_in``
+#: read-only (serving only reads it), so the build run mounts the host directory a second time,
+#: writable, at ``BUILD_STAND_IN_DIR`` and reads and writes through that. ``{stand_in}`` is the
+#: host directory.
 BUILD_STAND_IN_DIR = '/stand_in_build'
 DEFAULT_RUNNER = (
-    'docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml '
-    'run --rm --no-deps -T -v {stand_in}:' + BUILD_STAND_IN_DIR + ' triton-server trtexec'
-)
+    'docker compose -p op-n0 -f docker-compose.yml '
+    'run --rm --no-deps -T -v {stand_in}:' + BUILD_STAND_IN_DIR
+    + ' model-export python /app/export/build_pe_engine.py'
+)  # fmt: skip
 DEFAULT_OUT = Path('artifacts_local/native_engine/n0/stand_in')
 
 
 def plan_commands(out: Path = DEFAULT_OUT, runner: str = DEFAULT_RUNNER) -> list[list[str]]:
     prefix = shlex.split(runner.replace('{stand_in}', shlex.quote(str(out.resolve()))))
-    return [[*prefix, *trtexec_args(s, BUILD_STAND_IN_DIR)] for s in SPECS] + [
-        [*prefix, *product_trtexec_args(p, BUILD_STAND_IN_DIR)] for p in PRODUCT_NULLS
+    return [[*prefix, *build_args(s, BUILD_STAND_IN_DIR)] for s in SPECS] + [
+        [*prefix, *product_build_args(p, BUILD_STAND_IN_DIR)] for p in PRODUCT_NULLS
     ]
 
 
@@ -608,9 +620,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     gen.add_argument('--onnx', action='store_true', help="also write the null models' ONNX graphs")
     gen.add_argument('--detector-instances', type=int, default=2)
     gen.add_argument('--encoder-instances', type=int, default=1)
-    cmds = sub.add_parser('plan-commands', help='the trtexec commands that build the null plans')
+    cmds = sub.add_parser('plan-commands', help='the commands that build the null plans')
     cmds.add_argument('--out', type=Path, default=DEFAULT_OUT, help='the stand-in repository')
-    cmds.add_argument('--runner', default=DEFAULT_RUNNER, help='what runs trtexec')
+    cmds.add_argument('--runner', default=DEFAULT_RUNNER, help='what runs the plan builder')
     cmds.add_argument('--run', action='store_true', help="run them (the coordinator's step)")
     sub.add_parser(
         'detections', help='how many detections (crops) a stand-in detector gives a photo'
