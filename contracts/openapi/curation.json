@@ -54821,6 +54821,39 @@
         "title": "RestorePoints",
         "type": "object"
       },
+      "RestoreRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/backup/restore``: the point to go back to, and the person's typed confirmation.",
+        "examples": [
+          {
+            "confirm": "Monday 30 November 2026, 03:09",
+            "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
+            "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64"
+          }
+        ],
+        "properties": {
+          "confirm": {
+            "description": "Must equal the point's served `confirm_phrase`; the service compares.",
+            "title": "Confirm",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "run_id",
+          "confirm"
+        ],
+        "title": "RestoreRequest",
+        "type": "object"
+      },
       "RetentionPolicy": {
         "additionalProperties": false,
         "description": "How many restore points a target keeps (restic forget); 0 keeps none of that kind.",
@@ -70228,6 +70261,155 @@
           }
         },
         "summary": "Get Backup",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/restore": {
+      "post": {
+        "description": "Restore the library to a restore point, as a job: it prepares a copy beside the live library while the\napp is read-only, then switches to it. 422 when `confirm` is not the point's served phrase; 404 for an\nunknown target or point; 409 while another backup job runs. A refusal found by the job (a restore under way,\na library still kept from the last restore, a paused backup queue) fails the job with its served sentence.",
+        "operationId": "start_restore_curation_backup_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Restore",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/restore/discard_previous": {
+      "post": {
+        "description": "Free the space of the library kept from before the last restore, as a job; the restore can no longer be\nundone. 404 when no library is kept; 409 while another backup job runs.",
+        "operationId": "discard_previous_library_curation_backup_restore_discard_previous_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Discard Previous Library",
+        "tags": [
+          "Projects",
+          "Backup"
+        ]
+      }
+    },
+    "/curation/backup/restore/undo": {
+      "post": {
+        "description": "Put the library back as it was before the last restore, as a job: the app turns read-only and the kept\nlibrary is switched back in; the restored one is removed. 404 when no library is kept; 409 while another\nbackup job runs. A restore under way fails the job with its served sentence.",
+        "operationId": "undo_restore_curation_backup_restore_undo_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Undo Restore",
         "tags": [
           "Projects",
           "Backup"

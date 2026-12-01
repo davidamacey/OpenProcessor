@@ -16,6 +16,7 @@ from src.tasks.beat_schedule import HOURLY_EXPIRES_S, build_schedule
 
 EXPECTED = {
     'reaper',
+    'backup_maintenance',
     'ingest_dispatch',
     'open_vocab_sweep',
     'job_stats',
@@ -90,6 +91,10 @@ def test_the_app_applies_the_built_schedule(worker_app) -> None:
 
 def test_the_library_backup_tick_runs_every_ten_minutes() -> None:
     assert build_schedule()['backup']['schedule'] == 600.0
+
+
+def test_the_restore_stall_tick_runs_every_minute() -> None:
+    assert build_schedule()['backup_maintenance']['schedule'] == 60.0
 
 
 def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:

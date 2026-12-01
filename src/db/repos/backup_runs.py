@@ -8,12 +8,17 @@ per row). Functions take the caller's session and never commit.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+import psycopg
+from psycopg import sql
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
+
+from src.db.repos.queue_controls import RunningJob
 
 
 if TYPE_CHECKING:
@@ -22,6 +27,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 RUN_COLUMNS: Final = (
     'r.run_key, r.run_id, r.target_key, r.job_id, r.kind, r.status, r.started_at, r.finished_at, '
@@ -543,3 +549,390 @@ def ping(conn: Connection) -> None:
 def keys_held_in(conn: Connection, keys: Sequence[str]) -> set[str]:
     """The storage keys among ``keys`` a photo holds in the connection's snapshot."""
     return {r[0] for r in conn.execute(KEYS_HELD_SQL, {'keys': list(keys)})}
+
+
+# --- the restore: the database swap, on the cluster's maintenance database as the superuser ------------------
+# PostgreSQL 18: ALTER DATABASE (``RENAME TO`` is refused for the current database, so these run connected to
+# ``postgres``; ``ALLOW_CONNECTIONS false``: "no one can connect"), DROP DATABASE (not in a transaction block;
+# ``WITH (FORCE)`` terminates the sessions left), ``pg_terminate_backend(pid, timeout)`` (waits up to ``timeout`` ms
+# for the process and answers false when it is still there). Identifiers cannot be bound, so a database name is
+# checked against the identifier pattern and quoted by the dialect before it is written into a statement.
+
+_DATABASE_NAME = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
+DATABASES_SQL: Final = text(
+    'SELECT datname, datallowconn FROM pg_database WHERE datname = ANY(:names)'
+).bindparams(bindparam('names', type_=ARRAY(Text())))
+"""Which of the names exist and whether each accepts connections (the catalogue, a handful of rows)."""
+TERMINATE_SQL: Final = text(
+    'SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(a.pid, :timeout_ms)) AS left_over '
+    'FROM pg_stat_activity a WHERE a.datname = :name AND a.pid <> pg_backend_pid()'
+)
+"""End every other session on one database, waiting for each; how many did not end in time."""
+OTHER_SESSIONS_SQL: Final = text(
+    'SELECT count(*) FROM pg_stat_activity a WHERE a.datname = :name AND a.pid <> pg_backend_pid()'
+)
+DATABASE_SIZE_SQL: Final = text('SELECT pg_database_size(:name)')
+TRY_SESSION_LOCK_SQL: Final = text('SELECT pg_try_advisory_lock(:class, 0)')
+SESSION_UNLOCK_SQL: Final = text('SELECT pg_advisory_unlock(:class, 0)')
+"""A session-level advisory lock (PostgreSQL 18, 9.28.10 "Advisory Lock Functions"): held until unlocked or until
+the session ends, whatever happens to the transaction."""
+
+
+def quoted_database(conn: Connection, name: str) -> str:
+    """``name`` quoted for a statement, after the identifier check.
+
+    Raises:
+        ValueError: ``name`` is not a plain lower-case PostgreSQL identifier.
+    """
+    if not _DATABASE_NAME.fullmatch(name):
+        raise ValueError(f'not a database name this install makes: {name!r}')
+    return str(conn.dialect.identifier_preparer.quote_identifier(name))
+
+
+def databases(conn: Connection, names: Sequence[str]) -> dict[str, bool]:
+    """``{name: accepts connections}`` for those of ``names`` that exist."""
+    rows = conn.execute(DATABASES_SQL, {'names': list(names)})
+    return {str(r.datname): bool(r.datallowconn) for r in rows}
+
+
+def set_allow_connections(conn: Connection, name: str, *, allow: bool) -> None:
+    flag = 'true' if allow else 'false'
+    conn.execute(
+        text(f'ALTER DATABASE {quoted_database(conn, name)} WITH ALLOW_CONNECTIONS {flag}')
+    )
+
+
+def terminate_sessions(conn: Connection, name: str, timeout_ms: int) -> int:
+    """End the other sessions on ``name``; how many are still there afterwards."""
+    conn.execute(TERMINATE_SQL, {'name': name, 'timeout_ms': timeout_ms})
+    return int(conn.execute(OTHER_SESSIONS_SQL, {'name': name}).scalar_one())
+
+
+def rename_database(conn: Connection, old: str, new: str) -> None:
+    conn.execute(
+        text(f'ALTER DATABASE {quoted_database(conn, old)} RENAME TO {quoted_database(conn, new)}')
+    )
+
+
+def drop_database(conn: Connection, name: str) -> None:
+    conn.execute(text(f'DROP DATABASE IF EXISTS {quoted_database(conn, name)} WITH (FORCE)'))
+
+
+def database_size(conn: Connection, name: str) -> int:
+    return int(conn.execute(DATABASE_SIZE_SQL, {'name': name}).scalar_one())
+
+
+def try_session_lock(conn: Connection, lock_class: int) -> bool:
+    """Take ``(lock_class, 0)`` for the connection's session; false when another session holds it."""
+    return bool(conn.execute(TRY_SESSION_LOCK_SQL, {'class': lock_class}).scalar_one())
+
+
+def session_unlock(conn: Connection, lock_class: int) -> None:
+    conn.execute(SESSION_UNLOCK_SQL, {'class': lock_class})
+
+
+# --- the restore: the work that must stop before the swap (the live database, deployment scope) -------------
+
+LIVE_WORK_CAP: Final = 1000
+"""Most running jobs one look reads; a server runs as many jobs as it has workers, far fewer."""
+RS1_LIVE_WORK_SQL: Final = text(
+    'SELECT id, project_id, kind, status FROM jobs '
+    "WHERE status IN ('running', 'cancelling') AND exclusive_group IS DISTINCT FROM 'backup' "
+    'ORDER BY id LIMIT :cap'
+)
+"""RS1, the running jobs outside the group ``backup`` in every project (``ix_jobs_live``)."""
+
+
+async def live_work(session: AsyncSession) -> list[RunningJob]:
+    """RS1: what still runs outside the backup group (at most :data:`LIVE_WORK_CAP`)."""
+    rows = await session.execute(RS1_LIVE_WORK_SQL, {'cap': LIVE_WORK_CAP})
+    return [RunningJob(r.id, r.project_id, r.kind, r.status) for r in rows]
+
+
+INSERT_RESTORE_DONE_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, finished_at, error_code) '
+    'SELECT :run_id, t.target_key, :kind, :status, :started_at, now(), :error_code FROM backup_targets t '
+    'WHERE t.target_id = :target_id ON CONFLICT (run_id) DO NOTHING RETURNING run_key'
+)
+"""A restore step that ends in the live database: a restore taken back before the swap (``failed``) or a discard
+of the kept database (``uq_backup_runs_run_id``)."""
+
+
+async def insert_restore_done(
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID,
+    target_id: uuid.UUID,
+    kind: str,
+    status: str,
+    started_at: dt.datetime,
+    error_code: str | None,
+) -> bool:
+    """Record a finished restore step; false when the row exists or the target is gone."""
+    rows = await session.execute(
+        INSERT_RESTORE_DONE_SQL,
+        {
+            'run_id': run_id,
+            'target_id': target_id,
+            'kind': kind,
+            'status': status,
+            'started_at': started_at,
+            'error_code': error_code,
+        },
+    )
+    return rows.first() is not None
+
+
+# --- the restore: the post-restore transaction, in the restored database as the superuser --------------------
+# A logical restore keeps ``xid8`` values of the cluster that wrote them; in a new cluster they can lie above its
+# counter (PostgreSQL 18, 9.27.5: xid8 "does not wrap around during the life of an installation"). Rows at or above
+# ``pg_snapshot_xmin(pg_current_snapshot())`` are settled to it. ``claims`` is append only, so its trigger is off
+# for the settle and on again inside the same transaction (the pattern of revision ``0010b``).
+
+SETTLED_XID_SQL: Final = text('SELECT pg_snapshot_xmin(pg_current_snapshot())::text')
+TRUNCATE_EVENTS_SQL: Final = text('TRUNCATE events')
+CLAIMS_TRIGGER_OFF_SQL: Final = text('ALTER TABLE claims DISABLE TRIGGER claims_append_only')
+CLAIMS_TRIGGER_ON_SQL: Final = text('ALTER TABLE claims ENABLE TRIGGER claims_append_only')
+SETTLE_PHOTOS_SQL: Final = text(
+    'UPDATE photos SET added_xid = CAST(:settled AS xid8) WHERE added_xid >= CAST(:settled AS xid8)'
+)
+SETTLE_CLAIMS_SQL: Final = text(
+    'UPDATE claims SET added_xid = CAST(:settled AS xid8) WHERE added_xid >= CAST(:settled AS xid8)'
+)
+"""The two settles: job statements over whole tables, timed at 500,000 photos by the gate."""
+EXPIRE_LEASES_SQL: Final = text(
+    "UPDATE jobs SET lease_expires_at = now() - interval '1 second' "
+    "WHERE status IN ('running', 'cancelling')"
+)
+"""The restored jobs that say they run belong to workers of another time: their leases end now, so the reaper's
+rule a (``jobs_reaper.lose_expired``) moves them (``ix_jobs_live``)."""
+FINISH_RESTORE_SQL: Final = text(
+    "UPDATE backup_runs SET status = 'succeeded', finished_at = now(), error_code = NULL, "
+    "detail = coalesce(detail, '{}'::jsonb) || :detail WHERE run_id = :run_id "
+    "AND kind IN ('restore', 'restore_undo') RETURNING run_key"
+).bindparams(bindparam('detail', type_=JSONB))
+"""The restore's own row, written into the restore database by the prepare, closed (``uq_backup_runs_run_id``)."""
+
+
+def settled_xid(session: Session) -> str:
+    return str(session.execute(SETTLED_XID_SQL).scalar_one())
+
+
+def truncate_events(session: Session) -> None:
+    session.execute(TRUNCATE_EVENTS_SQL)
+
+
+def settle_added_xids(session: Session, settled: str) -> tuple[int, int]:
+    """Bring ``photos.added_xid`` and ``claims.added_xid`` at or above ``settled`` down to it; how many of each."""
+    photos = _rowcount(session.execute(SETTLE_PHOTOS_SQL, {'settled': settled}))
+    session.execute(CLAIMS_TRIGGER_OFF_SQL)
+    claims = _rowcount(session.execute(SETTLE_CLAIMS_SQL, {'settled': settled}))
+    session.execute(CLAIMS_TRIGGER_ON_SQL)
+    return photos, claims
+
+
+def expire_live_leases(session: Session) -> int:
+    return _rowcount(session.execute(EXPIRE_LEASES_SQL))
+
+
+def _rowcount(result: Any) -> int:
+    return int(result.rowcount)
+
+
+def finish_restore(session: Session, run_id: uuid.UUID, detail: Mapping[str, Any]) -> bool:
+    """Close the restore's row; false when the restored database holds no such row."""
+    rows = session.execute(FINISH_RESTORE_SQL, {'run_id': run_id, 'detail': dict(detail)})
+    return rows.first() is not None
+
+
+ADD_RESTORE_DETAIL_SQL: Final = text(
+    "UPDATE backup_runs SET detail = coalesce(detail, '{}'::jsonb) || :detail WHERE run_id = :run_id "
+    "AND kind IN ('restore', 'restore_undo') RETURNING run_key"
+).bindparams(bindparam('detail', type_=JSONB))
+"""RS2: what a restore's later steps add to its row (the files put back), ``uq_backup_runs_run_id``."""
+
+
+async def add_restore_detail(
+    session: AsyncSession, run_id: uuid.UUID, detail: Mapping[str, Any]
+) -> bool:
+    """Merge ``detail`` into the restore's row; false when the database holds no such row."""
+    rows = await session.execute(ADD_RESTORE_DETAIL_SQL, {'run_id': run_id, 'detail': dict(detail)})
+    return rows.first() is not None
+
+
+# --- the restore's prepare: the point, and what the restore database takes over from the live one ---------------
+
+POINT_SQL: Final = text(
+    f'SELECT {RUN_COLUMNS}, t.target_id FROM backup_runs r JOIN backup_targets t ON t.target_key = r.target_key '  # nosec B608  constants only
+    "WHERE r.run_id = :run_id AND r.target_key = :target_key AND r.kind = 'backup' "
+    "AND r.status IN ('succeeded', 'partial') AND r.forgotten_at IS NULL AND r.db_snapshot IS NOT NULL"
+)
+"""One restore point of a target by its wire id (``uq_backup_runs_run_id``)."""
+
+
+async def point(session: AsyncSession, target_key: int, run_id: uuid.UUID) -> RunRow | None:
+    """The target's restore point ``run_id``, or ``None`` when it is not one (failed, forgotten, another target)."""
+    row = (await session.execute(POINT_SQL, {'run_id': run_id, 'target_key': target_key})).first()
+    return None if row is None else _run(row)
+
+
+# The database-level grants and the role settings of a database are not in a dump without ``--create`` (PostgreSQL
+# 18 pg_restore, ``--create``), and ``ALTER ROLE ... IN DATABASE`` settings are keyed by the database's oid, so
+# they stay with the old database across a rename: the prepare reads them from the live database and writes them
+# onto the restore database. Statements on an autocommit psycopg connection as the superuser.
+
+DATABASE_GRANTS_SQL: Final = (
+    'SELECT d.datacl IS NULL AS default_acl, pg_get_userbyid(d.datdba) AS owner, a.privilege_type, '
+    'a.is_grantable, r.rolname AS grantee FROM pg_database d '
+    'LEFT JOIN LATERAL aclexplode(d.datacl) a ON true LEFT JOIN pg_roles r ON r.oid = a.grantee '
+    'WHERE d.datname = %s ORDER BY r.rolname NULLS FIRST, a.privilege_type'
+)
+DATABASE_ROLE_SETTINGS_SQL: Final = (
+    'SELECT r.rolname AS role, s.setconfig FROM pg_db_role_setting s '
+    'JOIN pg_database d ON d.oid = s.setdatabase LEFT JOIN pg_roles r ON r.oid = s.setrole '
+    'WHERE d.datname = %s ORDER BY r.rolname NULLS FIRST'
+)
+DATABASE_PRIVILEGES: Final = frozenset({'CREATE', 'TEMPORARY', 'CONNECT'})
+LIST_SETTINGS: Final = frozenset(
+    {'search_path', 'temp_tablespaces', 'local_preload_libraries', 'session_preload_libraries'}
+)
+"""Settings whose value is a list: ``setconfig`` keeps them as one comma-separated string, each element written back
+as its own literal (the way ``pg_dump`` writes them), never as one quoted string."""
+_SETTING_NAME = re.compile(r'^[a-z_][a-z0-9_.]*$')
+
+
+@dataclass(frozen=True)
+class DatabaseGrant:
+    grantee: str | None
+    """``None`` is ``PUBLIC``."""
+    privilege: str
+    grantable: bool
+
+
+@dataclass(frozen=True)
+class DatabaseGrants:
+    owner: str
+    grants: tuple[DatabaseGrant, ...] | None
+    """``None`` is the default access list (the owner and ``PUBLIC``'s connect and temporary)."""
+
+
+def database_grants(conn: psycopg.Connection[Any], name: str) -> DatabaseGrants | None:
+    """The access list of database ``name``, or ``None`` when there is no such database."""
+    rows = conn.execute(DATABASE_GRANTS_SQL, (name,)).fetchall()
+    if not rows:
+        return None
+    default_acl, owner = rows[0][0], str(rows[0][1])
+    if default_acl:
+        return DatabaseGrants(owner, None)
+    grants = tuple(
+        DatabaseGrant(None if grantee is None else str(grantee), str(privilege), bool(grantable))
+        for _d, _o, privilege, grantable, grantee in rows
+    )
+    return DatabaseGrants(owner, grants)
+
+
+def apply_grants(conn: psycopg.Connection[Any], database: str, found: DatabaseGrants) -> None:
+    """Make the access list of ``database`` the one ``found`` describes."""
+    if found.grants is None:
+        return
+    target = sql.Identifier(database)
+    conn.execute(sql.SQL('REVOKE ALL ON DATABASE {} FROM PUBLIC').format(target))
+    conn.execute(
+        sql.SQL('REVOKE ALL ON DATABASE {} FROM {}').format(target, sql.Identifier(found.owner))
+    )
+    for grant in found.grants:
+        if grant.privilege not in DATABASE_PRIVILEGES:
+            raise ValueError(f'not a database privilege: {grant.privilege!r}')
+        who = sql.SQL('PUBLIC') if grant.grantee is None else sql.Identifier(grant.grantee)
+        option = sql.SQL(' WITH GRANT OPTION') if grant.grantable else sql.SQL('')
+        conn.execute(
+            sql.SQL('GRANT {} ON DATABASE {} TO {}{}').format(
+                sql.SQL(grant.privilege), target, who, option
+            )
+        )
+
+
+def database_role_settings(
+    conn: psycopg.Connection[Any], name: str
+) -> list[tuple[str | None, list[str]]]:
+    """``(role or None for every role, ["name=value", ...])`` of database ``name``."""
+    rows = conn.execute(DATABASE_ROLE_SETTINGS_SQL, (name,)).fetchall()
+    return [(None if r[0] is None else str(r[0]), [str(c) for c in r[1] or ()]) for r in rows]
+
+
+def setting_statement(database: str, role: str | None, item: str) -> sql.Composed:
+    """``ALTER ROLE ... IN DATABASE ... SET`` (or ``ALTER DATABASE ... SET``) for one ``name=value`` item."""
+    name, _sep, value = item.partition('=')
+    if not _SETTING_NAME.fullmatch(name):
+        raise ValueError(f'not a setting name: {name!r}')
+    parts = [v.strip().strip('"') for v in value.split(',')] if name in LIST_SETTINGS else [value]
+    values = sql.SQL(', ').join(sql.Literal(v) for v in parts)
+    if role is None:
+        return sql.SQL('ALTER DATABASE {} SET {} TO {}').format(
+            sql.Identifier(database), sql.Identifier(*name.split('.')), values
+        )
+    return sql.SQL('ALTER ROLE {} IN DATABASE {} SET {} TO {}').format(
+        sql.Identifier(role), sql.Identifier(database), sql.Identifier(*name.split('.')), values
+    )
+
+
+def apply_role_settings(
+    conn: psycopg.Connection[Any], database: str, settings: list[tuple[str | None, list[str]]]
+) -> None:
+    for role, items in settings:
+        for item in items:
+            conn.execute(setting_statement(database, role, item))
+
+
+# Inside the restore database, as the superuser in one transaction: the live targets by name (the live row wins; a
+# target added after the dump is inserted), and the restore's own row the swap closes.
+
+TARGET_RECORD: Final = (
+    'target_id uuid, name text, kind text, repository text, enabled boolean, time_zone text, '
+    'schedule_hour smallint, every_hours smallint, keep_daily smallint, keep_weekly smallint, '
+    'keep_monthly smallint, include_originals boolean, include_state_files boolean, '
+    'include_promoted_models boolean, include_install_files boolean, include_sources text[], '
+    'verify_every_days smallint, check_next_group smallint, check_groups smallint'
+)
+TARGET_FIELDS: Final = tuple(part.split()[0] for part in TARGET_RECORD.split(', '))
+COPY_TARGETS_SQL: Final = text(
+    f'INSERT INTO backup_targets ({", ".join(TARGET_FIELDS)}) '  # nosec B608  constants only
+    f'SELECT {", ".join(TARGET_FIELDS)} FROM jsonb_to_recordset(:rows) AS t({TARGET_RECORD}) '
+    'ON CONFLICT (name) DO UPDATE SET '
+    + ', '.join(f'{f} = EXCLUDED.{f}' for f in TARGET_FIELDS if f != 'name')
+    + ', updated_at = now()'
+).bindparams(bindparam('rows', type_=JSONB))
+INSERT_RESTORE_RUNNING_SQL: Final = text(
+    'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, detail) '
+    "SELECT :run_id, t.target_key, :kind, 'running', :started_at, :detail FROM backup_targets t "
+    'WHERE t.target_id = :target_id ON CONFLICT (run_id) DO NOTHING RETURNING run_key'
+).bindparams(bindparam('detail', type_=JSONB))
+
+
+def copy_targets(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Write the live targets into the restore database (each a mapping of :data:`TARGET_FIELDS` as JSON)."""
+    if rows:
+        session.execute(COPY_TARGETS_SQL, {'rows': [dict(r) for r in rows]})
+
+
+def insert_restore_running(
+    session: Session,
+    *,
+    run_id: uuid.UUID,
+    target_id: uuid.UUID,
+    started_at: dt.datetime,
+    detail: Mapping[str, Any],
+    kind: str,
+) -> bool:
+    """The restore's (or undo's) own row in the database the swap brings in; false when the target is not there."""
+    rows = session.execute(
+        INSERT_RESTORE_RUNNING_SQL,
+        {
+            'kind': kind,
+            'run_id': run_id,
+            'target_id': target_id,
+            'started_at': started_at,
+            'detail': dict(detail),
+        },
+    )
+    return rows.first() is not None

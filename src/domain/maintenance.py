@@ -35,6 +35,9 @@ ERROR_CODE: Final = 'maintenance'
 """The ``error`` of the 503 body: the frontend branches on it."""
 
 REASON_RESTORE: Final = 'restore'
+REASON_RESTORE_STOPPED: Final = 'restore_stopped'
+"""A step of the swap from the renames on failed every try: the install stays ``offline`` until the executor is
+sent again (``./openprocessor backup maintenance resume``)."""
 REASON_UNREADABLE: Final = 'maintenance_unreadable'
 """The reason of the ``offline`` state a process invents when it cannot read the file (fail closed)."""
 
@@ -107,6 +110,8 @@ class RestoreJournal(BaseModel):
     restore_db: str
     before_db: str
     updated_at: str
+    error: str | None = None
+    """Why the executor stopped, when a step failed every try; cleared when the next step is done."""
 
 
 class MaintenanceFile(BaseModel):
@@ -142,6 +147,14 @@ _WORDS: Final[dict[tuple[str | None, str], tuple[str, str]]] = {
         (
             'The library is being switched to the restored copy and cannot be used for a few minutes. '
             'This page comes back by itself.'
+        ),
+    ),
+    (REASON_RESTORE_STOPPED, 'offline'): (
+        'The restore has stopped',
+        (
+            'Switching to the restored library stopped before it finished, so the library stays closed. '
+            'On the server, `./openprocessor backup maintenance status` says why and '
+            '`./openprocessor backup maintenance resume` carries on from the same step.'
         ),
     ),
     (REASON_UNREADABLE, 'offline'): (

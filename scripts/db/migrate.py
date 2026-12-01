@@ -33,7 +33,12 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from src.config.advisory_locks import MIGRATE
-from src.config.database import CONNECT_TIMEOUT_S, SUPER_USER, DatabaseSettings
+from src.config.database import (
+    CONNECT_TIMEOUT_S,
+    MAINTENANCE_DATABASE,
+    SUPER_USER,
+    DatabaseSettings,
+)
 from src.db import roles
 from src.db.engine import one_off_connection, run_with_engine
 from src.db.session import sync_deployment_tx
@@ -50,7 +55,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATE_LOCK = (MIGRATE, 0)
 # Roles are cluster-wide, so two runners must not write them at the same moment.
 ROLES_LOCK = (MIGRATE, 1)
-MAINTENANCE_DATABASE = 'postgres'
 LOCK_POLL_S = 0.5
 LOCK_WAIT_S = 3600
 

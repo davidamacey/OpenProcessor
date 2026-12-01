@@ -2,7 +2,11 @@
 
 Celery requires that "only a single scheduler is running for a schedule at a time"
 (https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html). A ``beat_init`` receiver takes
-``pg_try_advisory_lock(BEAT, 0)``; when it is held beat exits with code 3. The connection stays open
+``pg_try_advisory_lock(BEAT, hashtext(<live name>))`` on the cluster's ``postgres`` database; when it
+is held beat exits with code 3. The lock is not on the live database: a restore closes that one to
+connections, ends its sessions and renames it (chapter 11), and beat must outlive that, because its
+tick ``backup_maintenance`` is what sends a stalled restore on. The live database's name is the lock's
+object, so two installs on one server each keep their own beat. The connection stays open
 for beat's life and a watcher thread probes it, so a lost connection ends beat (compose restarts it)
 and the server frees the lock when the session dies. The connection sets libpq TCP keepalives and a
 user timeout, so a half-open connection fails within about 30 s instead of holding the lock for the
@@ -21,7 +25,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from src.config.advisory_locks import BEAT
-from src.config.database import CONNECT_TIMEOUT_S
+from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE
 
 
 if TYPE_CHECKING:
@@ -54,7 +58,7 @@ def conninfo(settings: DatabaseSettings) -> str:
     return psycopg.conninfo.make_conninfo(
         host=settings.direct_host,
         port=settings.port,
-        dbname=settings.name,
+        dbname=MAINTENANCE_DATABASE,
         user=settings.user('app'),
         password=settings.password('app'),
         sslmode=settings.sslmode,
@@ -70,7 +74,9 @@ def acquire(settings: DatabaseSettings) -> psycopg.Connection[Any]:
 
     conn = psycopg.connect(conninfo(settings), autocommit=True)
     try:
-        row = conn.execute('SELECT pg_try_advisory_lock(%s, 0)', (BEAT,)).fetchone()
+        row = conn.execute(
+            'SELECT pg_try_advisory_lock(%s, hashtext(%s))', (BEAT, settings.name)
+        ).fetchone()
     except BaseException:
         conn.close()
         raise

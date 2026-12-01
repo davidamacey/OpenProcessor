@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.domain.backup_policy import QUIESCE_S
 from src.domain.export_words import photos_words, size_words
 from src.domain.library_day import zone
 
@@ -51,11 +52,51 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
         'There is too little free space on this server to restore the copy for checking. '
         'Nothing was changed; free some space and check again.'
     ),
+    'jobs_still_running': (
+        f'Some work on the server did not stop within {QUIESCE_S // 60} minutes, so the restore was not '
+        'done. Your library is as it was. Try again when that work has finished, or pause it first.'
+    ),
+    'schema_too_new': (
+        'This backup was made by a newer version of OpenProcessor, so this version cannot restore it. '
+        'Update OpenProcessor first. Nothing was changed.'
+    ),
+    'restore_running': (
+        'A restore is already under way. Wait until it has finished. Nothing was changed.'
+    ),
+    'kept_database_exists': (
+        'Your library from before the last restore is still kept. Undo that restore or free the space it '
+        'uses first, then restore again. Nothing was changed.'
+    ),
+    'backup_queue_paused': (
+        'Backups are paused on this server, so a restore cannot start. Resume the backup queue first. '
+        'Nothing was changed.'
+    ),
+    'pooler_in_path': (
+        'This server reaches its database through a connection pooler, which would keep using the old '
+        'library during the switch. Restore from the command line with the stack stopped. Nothing was changed.'
+    ),
 }
 PRUNE_FAILED: Final = (
     'Old copies could not be cleaned up this time. Your newest backups are untouched; it tries again '
     'after the next backup.'
 )
+RESTORE_FAILED: Final = 'The restore could not be prepared, so your library was not changed. The copy being made beside it was removed.'
+RESTORE_NO_ROOM: Final = (
+    'The database disk has too little free space to hold the restored copy beside your library. Free some '
+    'space and try again. Nothing was changed.'
+)
+RESTORE_CONFIRM_MISMATCH: Final = (
+    'The words typed do not match the restore point. Type them exactly as shown to confirm.'
+)
+RESTORE_NO_MANIFEST: Final = (
+    'This backup has no record of what it holds, so it cannot be restored safely. Choose another restore '
+    'point. Nothing was changed.'
+)
+RESTORE_FRESH_NOT_EMPTY: Final = (
+    'This server already holds a library with photos, so it is not a new install. Restore without --fresh, '
+    'which keeps the library of today so the restore can be undone. Nothing was changed.'
+)
+NOTHING_KEPT: Final = 'No library is kept from before a restore, so there is nothing to undo or free. Nothing was changed.'
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
 """A run row left ``running`` by a worker that stopped: marked failed with no code."""
 

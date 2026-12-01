@@ -94,8 +94,11 @@ def enter(
     return content
 
 
-def advance(step: int, level: str, journal: RestoreJournal | None = None) -> MaintenanceFile:
-    """Move the running maintenance to ``step`` and ``level``, replacing the journal.
+def advance(
+    step: int, level: str, journal: RestoreJournal | None = None, *, reason: str | None = None
+) -> MaintenanceFile:
+    """Move the running maintenance to ``step`` and ``level``, replacing the journal; ``reason`` replaces the
+    held reason when given (a restore that stopped is served its own words).
 
     The journal's ``updated_at`` is set here, so the stall tick measures from the last write.
 
@@ -111,7 +114,7 @@ def advance(step: int, level: str, journal: RestoreJournal | None = None) -> Mai
         raise MaintenanceWriteError(f'step {step} is outside 0 to {state.steps_total}')
     content = _build(
         level,
-        state.reason or '',
+        reason or state.reason or '',
         state.run_id,
         step,
         state.steps_total,

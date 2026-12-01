@@ -34,10 +34,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import URL
 
-from scripts.db.migrate import MAINTENANCE_DATABASE, ROLES_LOCK, upgrade
+from scripts.db.migrate import ROLES_LOCK, upgrade
 from src.clients.restic import ResticError
 from src.clients.storage.scratch import ScratchSpaceError, require_free_space
-from src.config.database import CONNECT_TIMEOUT_S, DatabaseSettings
+from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE, DatabaseSettings
 from src.config.env import env_str
 from src.core.logging import get_logger
 from src.db import roles

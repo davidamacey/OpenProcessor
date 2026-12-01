@@ -2297,4 +2297,24 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
   (`restic check --read-data-subset=n/t`, the target's `check_groups` shares in turn, so all of it is read in turn), and
   restores the copy only when no restore test has passed in the target's `verify_every_days`. Reading a share finds damaged
   data but does not make a backup good, and a damaged share stops the job before the restore.
+- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
+  exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
+  is made while a restore is under way (`restore_running`), while a library is kept from the last restore
+  (`kept_database_exists`), while the backup queue is paused (`backup_queue_paused`) or when a pooler sits in front of the
+  database (`pooler_in_path`). Otherwise the app turns read-only, the point's database is restored beside the live one as
+  `<name>_restore_<stamp>` (with the live database's collation, access list and role settings, migrated, its row counts
+  checked against the point's manifest), the backup places of today are copied into it, and the switch of databases is
+  handed to the restore executor. A dump made by a newer build is `schema_too_new`; too little room on the database
+  disk is `not_enough_space`; any failure removes the copy and leaves the app as it was.
+  After the switch the executor, still read-only, puts back the files the restored library names and this server
+  lacks: every uploaded original it names is asked of the store, and the missing ones, the state folders and the
+  folders of the live promoted models come back from the restore point's file copies, newest first, never overwriting
+  a file that is there. An original in no copy (a bucket store, a place that does not copy photos) is counted and
+  named in the restore's row. Then the app opens again and every library gets a health report.
+- `POST /curation/backup/restore/undo` puts the library back as it was before the last restore, and
+  `POST /curation/backup/restore/discard_previous` frees the library kept from before it; each starts the job
+  `backup_restore_finish` and answers it (404 when no library is kept, `409 job_busy` while a backup job runs; a
+  restore under way fails the job with `restore_running`). An undo is the same switch with the names the other way:
+  the kept library comes back under the live name and the restored one is removed. A discard closes the kept library
+  and drops it; the restore can no longer be undone. The app never removes the kept library on its own.
 

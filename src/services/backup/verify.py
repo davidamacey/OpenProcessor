@@ -219,6 +219,36 @@ def hash_sample(
     return SampleResult(sampled, matched, tuple(changed), tuple(missing))
 
 
+def restore_paths(
+    client: ResticClient,
+    snapshots: Sequence[str],
+    paths: Sequence[str],
+    *,
+    target: Path,
+    list_file: Path,
+    timeout_s: float,
+) -> None:
+    """Restore the listed absolute ``paths`` (files or folders) from ``snapshots`` into ``target``, never overwriting.
+
+    Every snapshot is read in order with ``--overwrite never``, so a path held by several comes from the first that
+    holds it and a file already in ``target`` is never written (restic, "Restoring from a snapshot").
+
+    Raises:
+        ValueError: a path holds a character restic reads as a pattern.
+    """
+    if not all(_PLAIN_PATH.fullmatch(path) for path in paths):
+        raise ValueError('a path to restore holds a character restic would read as a pattern')
+    list_file.write_text('\n'.join(paths) + '\n', encoding='utf-8')
+    for snapshot in snapshots:
+        client.restore(
+            snapshot,
+            target=target,
+            overwrite='never',
+            include_file=list_file,
+            timeout_s=timeout_s,
+        )
+
+
 def restore_files(
     client: ResticClient,
     run: RunRow,
@@ -234,19 +264,14 @@ def restore_files(
     Raises:
         ValueError: a path holds a character restic reads as a pattern.
     """
-    lines = [str(store_path(store_dir, key)) for key, _ in sample]
-    if not all(_PLAIN_PATH.fullmatch(line) for line in lines):
-        raise ValueError('a stored original has a path restic would read as a pattern')
-    listed = destination.parent / 'sample.list'
-    listed.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    for snapshot in run.files_snapshots:
-        client.restore(
-            snapshot,
-            target=destination,
-            overwrite='never',
-            include_file=listed,
-            timeout_s=FILES_TIMEOUT_S,
-        )
+    restore_paths(
+        client,
+        run.files_snapshots,
+        [str(store_path(store_dir, key)) for key, _ in sample],
+        target=destination,
+        list_file=destination.parent / 'sample.list',
+        timeout_s=FILES_TIMEOUT_S,
+    )
 
 
 # --- the restore test -----------------------------------------------------------------------------
@@ -310,8 +335,9 @@ def _sample_and_hash(
     return hash_sample(destination, store_dir, sample, unreadable)
 
 
-async def _bucket_presence(server: dump_restore.Server, database: str) -> SampleResult:
-    """Ask the store whether every original the copy names is there (a bucket store copies no photos)."""
+async def originals_presence(server: dump_restore.Server, database: str) -> SampleResult:
+    """Ask the store whether every original ``database`` names is there (local folder or bucket alike): a bucket
+    store's verify, and the restore's look for the originals it must put back."""
     client = get_photo_path_client()
     stack = contextlib.ExitStack()
     conn = await asyncio.to_thread(
@@ -396,7 +422,7 @@ async def restore_test(subject: Subject, now: dt.datetime) -> VerifyResult:
                 'verify_mismatch', words.counts_differ(differing), now, tables_checked=checked
             )
         if subject.bucket:
-            sample = await _bucket_presence(server, database)
+            sample = await originals_presence(server, database)
         elif subject.target.include_originals and subject.store_dir is not None:
             sample = await asyncio.to_thread(
                 _sample_and_hash, subject, subject.store_dir, server, database

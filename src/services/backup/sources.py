@@ -35,7 +35,8 @@ INSTALL_DIR: Final = Path('/install')
 """Where the backup worker mounts the settings file and the compose file (read-only)."""
 MAX_LISTED_FILES: Final = 50_000
 """The most files listed for the models and install files of one run: a bound, not a limit anyone meets."""
-_STATE_FOLDERS: Final = ('projects', 'training_runs')
+STATE_FOLDERS: Final = ('projects', 'training_runs')
+"""The state volume's folders a run copies whole (the restore puts them back the same way)."""
 _INSTALL_NAMES: Final = ('.env',)
 
 
@@ -151,7 +152,7 @@ def plan_sources(target: TargetRow, env: SourceEnv) -> SourcePlan:
     if target.include_originals and not env.bucket:
         folders += _originals(env)
     if target.include_state_files:
-        folders += _existing(*(env.state_dir / name for name in _STATE_FOLDERS))
+        folders += _existing(*(env.state_dir / name for name in STATE_FOLDERS))
     folders += _named_folders(target, env)
     if target.include_promoted_models:
         files += _model_files(env)

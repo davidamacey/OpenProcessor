@@ -21,6 +21,9 @@ POOLERS = ('none', 'pgbouncer')
 # stalled connect (a host that drops packets) fails with a connection timeout instead of holding a
 # request or a worker. libpq ``connect_timeout``, which psycopg applies to sync and async connects.
 CONNECT_TIMEOUT_S = 10
+# The cluster's own database: never renamed or dropped, so the statements that make, rename and drop the
+# library's databases and the session locks that must outlive a restore's swap connect to it.
+MAINTENANCE_DATABASE = 'postgres'
 SSLMODES = ('disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full')
 ROLES = ('app', 'owner', 'super', 'vector')
 

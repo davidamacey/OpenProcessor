@@ -33,6 +33,7 @@
     "PROJECT_SIZE_RECONCILE": 21,
     "REAPER": 16,
     "REGION_TEXT_VOTE_SWEEP": 67,
+    "RESTORE_SWAP": 110,
     "UPLOAD_SWEEP": 18
   },
   "attempt_outcomes": [
@@ -236,6 +237,42 @@
       "slice_s": null,
       "soft_limit_s": 18000,
       "task_name": "op.backup.prune"
+    },
+    {
+      "auto_resume": false,
+      "exclusive_group": "backup",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 33300,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "backup_restore",
+      "pausable": false,
+      "project_scope": "deployment",
+      "queue": "backup",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 32400,
+      "task_name": "op.backup.restore"
+    },
+    {
+      "auto_resume": false,
+      "exclusive_group": "backup",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 4500,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "backup_restore_finish",
+      "pausable": false,
+      "project_scope": "deployment",
+      "queue": "backup",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 3600,
+      "task_name": "op.backup.restore_finish"
     },
     {
       "auto_resume": false,
