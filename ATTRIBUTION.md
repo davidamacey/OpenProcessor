@@ -527,6 +527,14 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 
 ---
 
+## Unicode CLDR (first weekday and paper size by territory)
+
+- **Source:** Unicode Common Locale Data Repository, release 49, `supplementalData.xml` (`weekData/firstDay` and
+  `measurementData/paperSize`), https://cldr.unicode.org/
+- **License:** Unicode License v3 (https://www.unicode.org/license.txt)
+- **Used in:** `src/domain/print_defaults.py` (two territory lists copied from CLDR 49 for the printed calendar's first
+  weekday and the default paper size; see `docs/research/print_pdf_stack.md`).
+
 ## Reference Architectures
 
 The following repositories were used as **reference only** (no code directly copied):
