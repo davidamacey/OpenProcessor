@@ -7,18 +7,21 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.bench._eval_api import refuse
+from scripts.bench._eval_api import paged, refuse
 from scripts.bench._eval_run_ch9 import score
-from scripts.bench.backup_eval_rows import context as cx, snapshot, wire
-from scripts.bench.backup_eval_rows.bars import bars_for
-from scripts.bench.backup_eval_rows.stack import poll
+from scripts.bench._eval_wire_ch9 import first_filtered
+from scripts.bench.backup_eval_rows import context as cx, probe as probing, snapshot, wire
+from scripts.bench.backup_eval_rows.bars import RESTORE_TRASHED, bars_for
+from scripts.bench.backup_eval_rows.stack import StackError, poll
 
 
 if TYPE_CHECKING:
     from scripts.bench.backup_eval_rows.context import Ctx
 
+ALBUM_TITLE = 'ek11-gate-album'
 READY_SECONDS = 600.0
 SWAP_POLL_SECONDS = 2.0
+KEPT_DATABASES_SQL = "SELECT datname FROM pg_database WHERE datname LIKE 'openprocessor_before_%'"
 
 
 def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
@@ -100,3 +103,128 @@ def wait_maintenance_off(ctx: Ctx) -> None:
         'the API to answer with maintenance off',
         SWAP_POLL_SECONDS,
     )
+
+
+def restore_and_wait(ctx: Ctx, tid: str, point: dict[str, Any]) -> None:
+    """Ask for the restore with the point's served phrase; wait for the prepare job, then the swap to settle."""
+    ref = ctx.api.post(
+        wire.RESTORE,
+        {'target_id': tid, 'run_id': point[wire.RUN_ID], 'confirm': point[wire.CONFIRM_PHRASE]},
+    )
+    status = cx.finish_job(ctx, ref, ctx.options.restore_seconds)
+    if status != cx.DONE:
+        raise StackError(f'the restore job ended {status}')
+    settle(ctx)
+
+
+def settle(ctx: Ctx) -> None:
+    """Wait until maintenance is off again and the overview serves the kept database."""
+
+    def settled() -> bool | None:
+        kept = cx.overview(ctx).get(wire.KEPT_DATABASE)
+        return True if kept and maintenance_level(ctx) == wire.LEVEL_OFF else None
+
+    poll(
+        ctx.stack.clock,
+        settled,
+        ctx.options.restore_seconds,
+        'the swap to settle',
+        SWAP_POLL_SECONDS,
+    )
+
+
+def trashed_ids(ctx: Ctx) -> set[str]:
+    return {r['image_id'] for r in paged(ctx.papi, wire.TRASH_LIST, 'photos')}
+
+
+def album_titles(ctx: Ctx) -> set[str]:
+    return {a['title'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
+
+
+def start_training(ctx: Ctx) -> str:
+    """The acceptance walk's smallest training request; a library that cannot train is a precondition."""
+    spec = {
+        'profile': 'probe', 'model_size': 'n', 'cuda_visible_devices': ctx.options.train_gpu,
+        'hyperparameters': {'epochs': 2}, 'submitted_by': 'backup-eval',
+    }  # fmt: skip
+    body = ctx.papi.post(wire.TRAIN_START, spec)
+    return str(body['job_id'])
+
+
+def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
+    """After a backup: trash 20 photos, add an album, start a training run; restore from the point under a probe."""
+    if not ctx.selected:
+        refuse('the rollback row needs --target')
+    bars = bars_for('rollback')
+    name = ctx.selected[0]
+    cx.back_up(ctx, name)
+    manifest = snapshot.manifest_counts(ctx.stack)
+    tid = cx.target_id(ctx, name)
+    point = cx.newest_point(ctx, tid)
+    photos = first_filtered(ctx.papi, {}, RESTORE_TRASHED)
+    if len(photos) < RESTORE_TRASHED:
+        refuse(
+            f'the rollback row needs {RESTORE_TRASHED} photos to trash, the library lists {len(photos)}'
+        )
+    ctx.papi.post(wire.TRASH, {'selection': {'image_ids': photos}})
+    ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})
+    train_job = start_training(ctx)
+    ctx.shared['rollback'] = {
+        'name': name,
+        'tid': tid,
+        'point': point,
+        'counts': snapshot.take_counts(ctx.stack),
+    }
+    probe = probing.Probe(ctx.base_url, ctx.op_project, photos[0])
+    probe.start()
+    try:
+        restore_and_wait(ctx, tid, point)
+    finally:
+        probe.stop()
+    verdict = probing.judge(probe.ticks)
+    after = snapshot.take_counts(ctx.stack)
+    diffs = snapshot.differences(manifest, after, snapshot.RESTORE_WRITES)
+    still_trashed = len(set(photos) & trashed_ids(ctx))
+    album_left = int(ALBUM_TITLE in album_titles(ctx))
+    interrupted = ctx.api.get(cx.path(wire.JOB, job_id=train_job))['status'] == 'interrupted'
+    return [
+        score(bars, 'rollback_read_only_writes_accepted', verdict['writes_accepted'], verdict['checked_write']),
+        score(bars, 'rollback_offline_requests_served', verdict['served'], verdict['checked_offline']),
+        score(bars, 'rollback_levels_seen', verdict['levels_seen'], 2),
+        score(bars, 'rollback_count_differences', len(diffs), len(manifest), listed=diffs),
+        score(bars, 'rollback_photos_still_trashed', still_trashed, len(photos)),
+        score(bars, 'rollback_album_still_present', album_left, 1),
+        score(bars, 'rollback_training_runs_not_interrupted', int(not interrupted), 1),
+    ]  # fmt: skip
+
+
+def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
+    """Undo the rollback row's restore (counts equal the ones before it), then restore again and discard."""
+    state = ctx.shared.get('rollback')
+    if not state:
+        refuse(
+            'the undo row follows the rollback row of the same run: pass --row rollback --row undo'
+        )
+    bars = bars_for('undo')
+    status = cx.finish_job(ctx, ctx.api.post(wire.RESTORE_UNDO, {}), ctx.options.restore_seconds)
+    if status != cx.DONE:
+        raise StackError(f'the undo job ended {status}')
+    wait_maintenance_off(ctx)
+    diffs = snapshot.differences(
+        state['counts'], snapshot.take_counts(ctx.stack), snapshot.RESTORE_WRITES
+    )
+    restore_and_wait(ctx, state['tid'], cx.newest_point(ctx, state['tid']))
+    status = cx.finish_job(ctx, ctx.api.post(wire.RESTORE_DISCARD, {}), ctx.options.restore_seconds)
+    if status != cx.DONE:
+        raise StackError(f'the discard job ended {status}')
+    left = ctx.stack.psql(KEPT_DATABASES_SQL, database='postgres')
+    return [
+        score(
+            bars_for('undo'),
+            'undo_count_differences',
+            len(diffs),
+            len(state['counts']),
+            listed=diffs,
+        ),
+        score(bars, 'undo_kept_databases_left_after_discard', len(left), 1),
+    ]

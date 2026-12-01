@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
-from scripts.bench import backup_eval as kit
+from scripts.bench import _eval_wire_ch9 as wire_ch9, backup_eval as kit
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
 from scripts.bench._eval_run_ch9 import UnregisteredBarError, score
 from scripts.bench.backup_eval_rows import (
     bars,
     context as cx,
+    probe,
     rows_restore,
     snapshot,
     stack as stk,
@@ -381,16 +384,21 @@ class World:
 
     def api(self) -> FakeApi:
         api = FakeApi()
-        api.on(
-            'GET',
-            wire.BACKUP,
-            lambda _p: {'targets': [{'id': 't-local', 'name': 'local', 'state': 'ok'}]},
-        )
+        api.on('GET', wire.BACKUP, lambda _p: self.overview())
         api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
-        api.on('GET', JOB, lambda _p, job_id: {'status': 'completed'})
-        api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [{'run_id': 'r1'}]})
+        api.on('GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)})
+        api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [self.run_row(target_id)]})
         api.on('POST', wire.TARGET_RUN, self.run_target)
         return api
+
+    def overview(self) -> dict[str, Any]:
+        return {'targets': [{'id': 't-local', 'name': 'local', 'state': 'ok'}]}
+
+    def job_status(self, job_id: str) -> str:
+        return 'completed'
+
+    def run_row(self, target_id: str) -> dict[str, Any]:
+        return {'run_id': 'r1'}
 
     def run_target(self, _body: Any, target_id: str) -> dict[str, Any]:
         self.backup()
@@ -531,3 +539,314 @@ def test_roundtrip_refuses_without_the_walk_command_or_a_target(tmp_path: Path) 
     ctx.selected = []
     with pytest.raises(SystemExit):
         rows_restore.row_roundtrip(ctx)
+
+
+# --- the maintenance probe, the rollback row and the undo row -------------------------------------------------------
+
+
+def tick(
+    before: str, write: int, error: str | None, read: int, after: str | None = None
+) -> probe.Tick:
+    return probe.Tick(before, write, error, read, after or before)
+
+
+MAINT = 'maintenance'
+
+
+def good_ticks() -> list[probe.Tick]:
+    return [
+        *[tick('read_only', 503, MAINT, 200) for _ in range(12)],
+        *[tick('offline', 503, MAINT, 503) for _ in range(3)],
+        tick('off', 200, None, 200),  # before the restore began: not judged
+    ]
+
+
+def test_the_probe_counts_a_write_let_through_inside_a_maintenance() -> None:
+    ticks = [*good_ticks(), tick('read_only', 200, None, 200)]
+    got = probe.judge(ticks)
+    assert (got['checked_write'], got['writes_accepted']) == (16, 1)
+    assert got['levels_seen'] == 2
+
+
+def test_the_probe_does_not_judge_the_instant_a_level_changes() -> None:
+    got = probe.judge(
+        [tick('off', 200, None, 200, 'read_only'), tick('read_only', 200, None, 200, 'off')]
+    )
+    assert (got['checked_write'], got['writes_accepted']) == (0, 0)
+
+
+def test_a_503_that_is_not_the_maintenance_one_is_a_write_let_through() -> None:
+    assert (
+        probe.judge([tick('read_only', 503, None, 200)])['writes_accepted'] == 1
+    )  # some other 503
+    assert probe.judge([tick('read_only', 503, 'busy', 200)])['writes_accepted'] == 1
+
+
+def test_a_request_that_got_no_answer_is_not_counted_either_way() -> None:
+    got = probe.judge([tick('offline', 0, None, 0)])
+    assert (got['checked_write'], got['checked_offline'], got['served']) == (0, 0, 0)
+
+
+def test_offline_serves_nothing_but_the_allowed_routes() -> None:
+    got = probe.judge([tick('offline', 503, MAINT, 503), tick('offline', 503, MAINT, 200)])
+    assert (got['checked_offline'], got['served']) == (2, 1)
+    assert (
+        probe.judge([tick('read_only', 503, MAINT, 200)])['served'] == 0
+    )  # a read is allowed at read_only
+
+
+def test_the_probe_thread_asks_the_level_a_write_and_a_read_every_tick() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/curation/maintenance':
+            return httpx.Response(200, json={'level': 'read_only'})
+        if request.method == 'POST':
+            assert (
+                json.loads(request.content)['dry_run'] is True
+            )  # a write that is harmless if let through
+            return httpx.Response(503, json={'error': 'maintenance'})
+        return httpx.Response(503, json={'error': 'maintenance'})
+
+    thread = probe.Probe('http://front', 'gate', 'img-1', httpx.MockTransport(handler))
+    thread.start()
+    for _ in range(100):  # bounded: two seconds at most
+        if len(thread.ticks) >= 3:
+            break
+        time.sleep(0.02)
+    thread.stop()
+    assert len(thread.ticks) >= 3
+    assert thread.ticks[0] == probe.Tick('read_only', 503, 'maintenance', 503, 'read_only')
+
+
+class StubProbe:
+    """The probe thread replaced by recorded ticks (its own tests are above)."""
+
+    ticks: list[probe.Tick] = []
+
+    def __init__(self, base_url: str, project: str, image_id: str) -> None:
+        self.ticks = list(StubProbe.ticks)
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+
+class Rollback(World):
+    """The world of the rollback row: a library with 25 photos, a restore that swaps in the saved one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.kept = False
+        self.before: dict[str, Any] = {}
+        self.trash_after: list[str] = []
+        self.albums_after: list[str] = []
+        self.train_status = 'interrupted'
+        self.kept_dbs: list[str] = []
+        self.restores = 0
+        self.restore_points = 1
+        self.photo_count = 25
+
+    def api(self) -> FakeApi:
+        api = super().api()
+        api.on('GET', wire.TARGET_POINTS, lambda _p, target_id: {'restore_points': self.points()})
+        api.on('POST', wire.RESTORE, self.swap_in)
+        api.on('POST', wire.RESTORE_UNDO, self.undo)
+        api.on('POST', wire.RESTORE_DISCARD, self.discard)
+        return api
+
+    def overview(self) -> dict[str, Any]:
+        return {**super().overview(), 'kept_database': {'name': 'x'} if self.kept else None}
+
+    def job_status(self, job_id: str) -> str:
+        return self.train_status if job_id == 'train1' else 'completed'
+
+    def points(self) -> list[dict[str, Any]]:
+        first = {'run_id': 'r1', 'confirm_phrase': 'RESTORE 2026-11-30'}
+        return [first, *({'run_id': f'x{i}'} for i in range(1, self.restore_points))]
+
+    def swap_in(self, body: dict[str, Any]) -> dict[str, Any]:
+        assert body == {'target_id': 't-local', 'run_id': 'r1', 'confirm': 'RESTORE 2026-11-30'}
+        self.restores += 1
+        self.before = json.loads(json.dumps(self.live))
+        self.restore()
+        self.kept = True
+        return {wire.JOB_ID: 'job1'}
+
+    def undo(self, _body: Any) -> dict[str, Any]:
+        self.live, self.kept = self.before, False
+        self.tamper_undo(self.live)
+        return {wire.JOB_ID: 'job1'}
+
+    def tamper_undo(self, lib: dict[str, Any]) -> None:
+        pass
+
+    def discard(self, _body: Any) -> dict[str, Any]:
+        self.kept = False
+        return {wire.JOB_ID: 'job1'}
+
+    def papi(self) -> FakeApi:
+        api = FakeApi()
+        api.on(
+            'GET',
+            wire_ch9.BUCKETS,
+            lambda _p: {'buckets': [{'key': '2020-01'}], 'undated_count': 0},
+        )
+        api.on(
+            'GET',
+            wire_ch9.TIMELINE_PHOTOS,
+            lambda _p: {
+                'photos': [{'image_id': f'img-{i:02d}'} for i in range(self.photo_count)],
+                'next_cursor': None,
+            },
+        )
+        api.on('POST', wire.TRASH, lambda _b: {})
+        api.on('POST', wire.ALBUMS, lambda _b: {})
+        api.on('POST', wire.TRAIN_START, lambda _b: {'job_id': 'train1'})
+        api.on(
+            'GET',
+            wire.TRASH_LIST,
+            lambda _p: {'photos': [{'image_id': i} for i in self.trash_after], 'next_cursor': None},
+        )
+        api.on(
+            'GET',
+            wire.ALBUMS,
+            lambda _p: {'albums': [{'title': t} for t in self.albums_after], 'next_cursor': None},
+        )
+        return api
+
+    def sql(self, sql: str) -> str:
+        if 'FROM pg_database' in sql:
+            return '\n'.join(self.kept_dbs)
+        return super().sql(sql)
+
+    def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
+        ctx = super().ctx(tmp_path, **options)
+        ctx.papi = self.papi()
+        return ctx
+
+
+@pytest.fixture
+def stub_probe(monkeypatch: pytest.MonkeyPatch) -> type[StubProbe]:
+    monkeypatch.setattr(rows_restore.probing, 'Probe', StubProbe)
+    StubProbe.ticks = good_ticks()
+    return StubProbe
+
+
+def rollback_verdicts(world: Rollback, tmp_path: Path) -> dict[str, str]:
+    return {
+        v['bar']: v['verdict']
+        for v in rows_restore.row_rollback(world.ctx(tmp_path, train_gpu='1'))
+    }
+
+
+def test_a_clean_rollback_passes_every_bar(stub_probe: type[StubProbe], tmp_path: Path) -> None:
+    world = Rollback()
+    world.live['counts']['photos'] += (
+        7  # what the person did after the backup: the restore takes it away
+    )
+    got = rollback_verdicts(world, tmp_path)
+    assert set(got.values()) == {'pass'}
+    assert len(got) == 7
+    assert world.restores == 1
+
+
+def test_the_rollback_row_writes_what_the_chapter_file_says(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    ctx = world.ctx(tmp_path, train_gpu='1')
+    rows_restore.row_rollback(ctx)
+    posts = [(p, b) for m, p, b in ctx.papi.calls if m == 'POST']
+    trash = next(b for p, b in posts if p == wire.TRASH)
+    assert trash['selection']['image_ids'] == [
+        f'img-{i:02d}' for i in range(20)
+    ]  # twenty photos, no dry run
+    assert next(b for p, b in posts if p == wire.ALBUMS) == {'title': rows_restore.ALBUM_TITLE}
+    train = next(b for p, b in posts if p == wire.TRAIN_START)
+    assert train['cuda_visible_devices'] == '1'
+
+
+@pytest.mark.parametrize(
+    ('bar', 'plant'),
+    [
+        (
+            'rollback_read_only_writes_accepted',
+            lambda w: StubProbe.ticks.extend(tick('read_only', 200, None, 200) for _ in range(6)),
+        ),
+        (
+            'rollback_offline_requests_served',
+            lambda w: StubProbe.ticks.extend(tick('offline', 503, MAINT, 200) for _ in range(2)),
+        ),
+        (
+            'rollback_levels_seen',
+            lambda w: StubProbe.ticks.__setitem__(
+                slice(12, 15), [tick('read_only', 503, MAINT, 200)] * 3
+            ),
+        ),
+        (
+            'rollback_count_differences',
+            lambda w: setattr(w, 'tamper', lambda lib: lib['counts'].update(claims=99)),
+        ),
+        (
+            'rollback_photos_still_trashed',
+            lambda w: setattr(w, 'trash_after', ['img-03', 'img-04']),
+        ),
+        (
+            'rollback_album_still_present',
+            lambda w: setattr(w, 'albums_after', [rows_restore.ALBUM_TITLE]),
+        ),
+        ('rollback_training_runs_not_interrupted', lambda w: setattr(w, 'train_status', 'running')),
+    ],
+)
+def test_each_planted_fault_fails_only_its_own_rollback_bar(
+    bar: str, plant: Callable[[Rollback], Any], stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    plant(world)
+    got = rollback_verdicts(world, tmp_path)
+    assert [b for b, v in got.items() if v == 'fail'] == [bar]
+
+
+def test_a_library_too_small_to_trash_twenty_is_a_precondition(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.photo_count = 1
+    with pytest.raises(SystemExit) as exc:
+        rows_restore.row_rollback(world.ctx(tmp_path))
+    assert exc.value.code == EXIT_PRECONDITION
+
+
+def test_undo_returns_to_the_counts_before_the_restore_and_discard_leaves_nothing(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    ctx = world.ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    got = rows_restore.row_undo(ctx)
+    assert [(v['bar'], v['verdict']) for v in got] == [
+        ('undo_count_differences', 'pass'),
+        ('undo_kept_databases_left_after_discard', 'pass'),
+    ]
+    assert world.restores == 2
+
+
+def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.tamper_undo = lambda lib: lib['counts'].update(photos=1)  # type: ignore[method-assign]
+    world.kept_dbs = ['openprocessor_before_20261130']
+    ctx = world.ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    assert {v['bar']: v['verdict'] for v in rows_restore.row_undo(ctx)} == {
+        'undo_count_differences': 'fail',
+        'undo_kept_databases_left_after_discard': 'fail',
+    }
+
+
+def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        rows_restore.row_undo(Rollback().ctx(tmp_path))
+    assert exc.value.code == EXIT_PRECONDITION

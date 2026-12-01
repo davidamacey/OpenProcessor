@@ -44,6 +44,8 @@ DEFAULT_API = 'http://localhost:4603'
 DEFAULT_REPORT = Path('artifacts_local/reports/ch11_gate')
 ROW_FUNCS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
     'roundtrip': rows_restore.row_roundtrip,
+    'rollback': rows_restore.row_rollback,
+    'undo': rows_restore.row_undo,
 }
 NEEDS_STACK_UP = tuple(r for r in ROWS if r != 'roundtrip')
 ROW_ERRORS = (StackError, httpx.HTTPError, RuntimeError, KeyError, ValueError)

@@ -102,3 +102,10 @@ def newest_run(ctx: Ctx, tid: str) -> dict[str, Any]:
     if not runs:
         raise StackError('the target has no run')
     return dict(runs[0])
+
+
+def newest_point(ctx: Ctx, tid: str) -> dict[str, Any]:
+    points = ctx.api.get(path(wire.TARGET_POINTS, target_id=tid), limit=1)[wire.POINTS_LIST]
+    if not points:
+        raise StackError('the target has no restore point')
+    return dict(points[0])

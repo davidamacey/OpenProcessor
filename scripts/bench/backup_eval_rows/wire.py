@@ -16,8 +16,17 @@ BACKUP: Final = '/backup'
 TARGET_RUN: Final = '/backup/targets/{target_id}/run'
 TARGET_RUNS: Final = '/backup/targets/{target_id}/runs'
 MAINTENANCE: Final = '/maintenance'
+TARGET_POINTS: Final = '/backup/targets/{target_id}/restore_points'
+RESTORE: Final = '/backup/restore'
+RESTORE_UNDO: Final = '/backup/restore/undo'
+RESTORE_DISCARD: Final = '/backup/restore/discard_previous'
+JOB: Final = '/jobs/{job_id}'
 
 # --- project routes (prefix /curation/projects/<slug>) -------------------------------------------------------
+TRASH: Final = '/library/photos/trash'
+TRASH_LIST: Final = '/library/trash'
+ALBUMS: Final = '/library/albums'
+TRAIN_START: Final = '/train/start'
 
 # --- field names of the wire models ------------------------------------------------------------------------------
 JOB_ID: Final = 'id'  # JobRefWire.id, as the chapter 9 kit reads it
@@ -27,6 +36,13 @@ TARGET_NAME: Final = 'name'  # BackupTarget.name (wire model)
 RUNS_LIST: Final = 'runs'  # BackupRuns.runs (wire model)
 LEVEL: Final = 'level'  # MaintenanceState.level (wire model)
 LEVEL_OFF: Final = 'off'
+KEPT_DATABASE: Final = 'kept_database'  # BackupOverview.kept_database (wire model)
+POINTS_LIST: Final = 'restore_points'  # RestorePoints.restore_points (wire model)
+RUN_ID: Final = 'run_id'  # BackupRun.run_id and RestorePoint.run_id (wire model)
+CONFIRM_PHRASE: Final = 'confirm_phrase'  # RestorePoint.confirm_phrase (wire model)
+LEVEL_READ_ONLY: Final = 'read_only'
+LEVEL_OFFLINE: Final = 'offline'
+MAINTENANCE_ERROR: Final = 'maintenance'  # the 503 body's "error", INTERFACE section 5
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
 
