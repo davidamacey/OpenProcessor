@@ -48,7 +48,9 @@ def _band(text: str) -> int:
 def _detector(band: int) -> LanguageDetector:
     from lingua import IsoCode639_1, LanguageDetectorBuilder
 
-    codes = [IsoCode639_1[c.upper()] for c in (ENGLISH, *shipped_languages())]
+    # PyO3 enums are not subscriptable; the README reads a member as an attribute (``IsoCode639_1.EN``).
+
+    codes = [getattr(IsoCode639_1, c.upper()) for c in (ENGLISH, *shipped_languages())]
     return (
         LanguageDetectorBuilder.from_iso_codes_639_1(*codes)
         .with_minimum_relative_distance(MIN_DISTANCE[band])
