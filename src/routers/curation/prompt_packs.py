@@ -125,7 +125,7 @@ _FIELD_KIND: dict[str, Literal['map', 'list', 'int', 'attributes']] = {
 
 _FIELD_HELP: dict[str, str] = {
     'detector_hint_min_confidence_pct': (
-        'Optional hint for open-vocabulary labeling: 0 = off; 1 to '
+        'Optional hint for open-vocabulary labelling: 0 = off; 1 to '
         f"{MAX_DETECTOR_HINT_PCT} tells the VLM each item's stored detector class name when "
         'the detector confidence is at least that many percent. A hint, not a constraint.'
     ),
@@ -143,16 +143,21 @@ _CALL_LABELS: dict[str, str] = {
     'attributes': 'Attributes only',
 }
 
+_AUTO_LABELLING = 'Auto-labelling'
+_VLM_LABELLING = 'Labelling runs'
+_ASSIST_RUNS = 'Assisted labelling runs'
+
+#: The jobs a call group serves, in words (what the field editor lists under "Used by").
 _FIELD_USED_BY: dict[str, list[str]] = {
-    'classify': ['auto_label_vlm_stage', 'vlm_label_batch'],
-    'open_classify': ['auto_label_vlm_stage', 'vlm_label_batch'],
-    'combined': ['detection_worker_combined_verify'],
-    'combined_batch': ['detection_worker_combined_verify'],
-    'region_verify': ['assist_run'],
-    'region_verify_batch': ['vlm_verify_region_batch'],
-    'region_visible': ['vlm_region_visible_batch'],
-    'assist': ['assist_run'],
-    'attributes': ['assist_run'],
+    'classify': [_AUTO_LABELLING, _VLM_LABELLING],
+    'open_classify': [_AUTO_LABELLING, _VLM_LABELLING],
+    'combined': ['Region detection (checking boxes as they are found)'],
+    'combined_batch': ['Region detection (checking boxes as they are found)'],
+    'region_verify': [_ASSIST_RUNS],
+    'region_verify_batch': ['Region checking runs'],
+    'region_visible': ['Region visibility pre-filter'],
+    'assist': [_ASSIST_RUNS],
+    'attributes': [_ASSIST_RUNS],
 }
 
 

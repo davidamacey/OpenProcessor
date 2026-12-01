@@ -43,7 +43,29 @@ MAX_CONTROLS = 80
 # the whole 90 minutes it was given and left nothing behind.
 STATE_BUDGET_S = 240.0
 BUDGET_SKIPPED = 'the time budget of this view state ran out'
+# Repeats of one kind (the cards of a list, each a link to its own page) are pressed for the first
+# SAMPLE_HEAD and the last; the others are recorded as sampled, never dropped.
+SAMPLE_HEAD = 3
+SAMPLED_PREFIX = 'sampled: same kind as '
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
+# A landmark or grouping role names a part of the page, not an act: MapLibre's canvas is
+# role=region (maplibre-gl 6.20 `Map` constructor: aria-label "Map", tabindex 0) and is panned
+# and zoomed, which a press does not do. WAI-ARIA 1.2, landmark roles
+# (w3.org/TR/wai-aria-1.2/#landmark_roles) and `group`/`toolbar`.
+LANDMARK_ROLES = frozenset(
+    {
+        'region',
+        'main',
+        'navigation',
+        'banner',
+        'complementary',
+        'contentinfo',
+        'form',
+        'search',
+        'group',
+        'toolbar',
+    }
+)
 
 WATCH_JS = """
 () => {
@@ -196,6 +218,34 @@ def press_failures(record: dict[str, Any], *, expects_failures: bool = False) ->
     return found
 
 
+def _skip_reason(page: Any, target: Any, control: dict[str, Any]) -> str:
+    """Why `control` is not pressed now, or '' when it is pressed."""
+    if not control['enabled'] or control['role'] in NOT_PRESSED:
+        return 'disabled' if not control['enabled'] else 'a field, not pressed'
+    # The page now, not the reading from before the first press: an earlier press can disable a
+    # control (a save button once the form is incomplete), and a disabled control cannot be clicked.
+    if target.evaluate(DISABLED_NOW_JS):
+        return 'disabled'
+    href = target.get_attribute('href') or ''
+    if (
+        href.startswith(('http://', 'https://'))
+        and urlparse(href).netloc != urlparse(page.url).netloc
+    ):
+        return 'leaves the app'
+    if control['role'] in LANDMARK_ROLES:
+        return 'a landmark or group: a surface to pan or read, not a control to press'
+    if control.get('scroll_region'):
+        return 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
+    # Pressed now, not when the controls were collected: an earlier press (a box on the photo)
+    # can have chosen this row since.
+    pressed_now = target.get_attribute('aria-pressed') == 'true'
+    if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
+        return 'already chosen'
+    if target.evaluate(COVERED_JS):
+        return 'covered by another element (an open dialog or overlay)'
+    return ''
+
+
 def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record: dict[str, Any] = {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
         'skipped': '',
@@ -218,30 +268,11 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if target.count() != 1:
         record['skipped'] = 'the control is gone from the page'
         return record
-    if not control['enabled'] or control['role'] in NOT_PRESSED:
-        record['skipped'] = 'disabled' if not control['enabled'] else 'a field, not pressed'
-        return record
-    # The page now, not the reading from before the first press: an earlier press can disable a
-    # control (a save button once the form is incomplete), and a disabled control cannot be clicked.
-    if target.evaluate(DISABLED_NOW_JS):
-        record['skipped'] = 'disabled'
+    skip = _skip_reason(page, target, control)
+    if skip:
+        record['skipped'] = skip
         return record
     href = target.get_attribute('href') or ''
-    if (
-        href.startswith(('http://', 'https://'))
-        and urlparse(href).netloc != urlparse(page.url).netloc
-    ):
-        record['skipped'] = 'leaves the app'
-        return record
-    if control.get('scroll_region'):
-        record['skipped'] = 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
-        return record
-    if (control['role'] in CHOSEN_ROLES or control.get('pressed')) and target.evaluate(CHOSEN_JS):
-        record['skipped'] = 'already chosen'
-        return record
-    if target.evaluate(COVERED_JS):
-        record['skipped'] = 'covered by another element (an open dialog or overlay)'
-        return record
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
@@ -412,6 +443,31 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
             fresh.remove(twin)
 
 
+def sampled_repeats(controls: list[dict[str, Any]]) -> dict[int, int]:
+    """The controls left unpressed as repeats of one kind: position in `controls` -> audit id of
+    the first of their kind.
+
+    A kind is the same role with the same test id (`element` is `tag[testid]`; a descriptor made
+    of a class name stands for no kind, since a sidebar's links share one). It needs more than
+    SAMPLE_HEAD + 1 members to be sampled: the first SAMPLE_HEAD and the last are always pressed.
+    """
+    kinds: dict[tuple[str, str], list[int]] = {}
+    for position, control in enumerate(controls):
+        if '[' in control['element']:
+            kinds.setdefault((control['element'], control['role']), []).append(position)
+    sampled: dict[int, int] = {}
+    for members in kinds.values():
+        if len(members) > SAMPLE_HEAD + 1:
+            first = controls[members[0]]['audit_id']
+            sampled |= dict.fromkeys(members[SAMPLE_HEAD:-1], first)
+    return sampled
+
+
+def _sampled(control: dict[str, Any], same_as: int) -> dict[str, Any]:
+    """The record of a repeat that was not pressed because others of its kind were."""
+    return _not_pressed(control) | {'skipped': f'{SAMPLED_PREFIX}{same_as}'}
+
+
 def _not_pressed(control: dict[str, Any]) -> dict[str, Any]:
     """The record of a control the view state's time budget ran out before."""
     return {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
@@ -452,11 +508,21 @@ def press_all(
     deadline = clock() + budget_s
     page.evaluate(WATCH_JS)
     start_url = page.url
-    controls = collect_controls.inspect_page(page, lean=True)['controls'][:max_controls]
+    controls = collect_controls.inspect_page(page, lean=True)['controls']
+    sampled = sampled_repeats(controls)
+    # The cap counts presses: a sampled repeat costs nothing and is still recorded.
+    to_press = [p for p in range(len(controls)) if p not in sampled][:max_controls]
+    controls = controls[: (to_press[-1] + 1) if to_press else 0]
     records = []
     for position, control in enumerate(controls):
+        if position in sampled:
+            records.append(_sampled(control, sampled[position]))
+            continue
         if clock() >= deadline:
-            records += [_not_pressed(c) for c in controls[position:]]
+            records += [
+                _sampled(c, sampled[i]) if i in sampled else _not_pressed(c)
+                for i, c in enumerate(controls[position:], start=position)
+            ]
             break
         if page.locator(f'[data-audit-id="{control["audit_id"]}"]').count() != 1:
             _retag(page, controls[position:])
@@ -489,6 +555,7 @@ def analyse_presses(session: Any) -> dict[str, Any]:
     records = press_all(session.page, session.log, reopen)
     return {
         'presses': records,
+        'sampled': sum(r['skipped'].startswith(SAMPLED_PREFIX) for r in records),
         'failures': [
             f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
         ]

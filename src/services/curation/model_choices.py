@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from src.config.detection_profile import DetectionProfile
 
 
-def _choice(value: str) -> dict[str, str]:
-    return {'id': value, 'label': model_display_name(value)}
+def _choice(value: str, labels: dict[str, str] | None = None) -> dict[str, str]:
+    return {'id': value, 'label': (labels or {}).get(value) or model_display_name(value)}
 
 
 def _row(
@@ -38,6 +38,7 @@ def _row(
     settable_via: str | None = None,
     reason: str | None = None,
     choices: list[str] | None = None,
+    choice_labels: dict[str, str] | None = None,
     dims: int | None = None,
     current_label: str | None = None,
 ) -> dict[str, Any]:
@@ -48,7 +49,7 @@ def _row(
         'current': current,
         'current_label': current_label or (model_display_name(current) if current else None),
         'dims': dims,
-        'choices': [_choice(c) for c in (choices or [])],
+        'choices': [_choice(c, choice_labels) for c in (choices or [])],
         'settable': settable,
         'settable_via': settable_via,
         'reason': reason,
@@ -125,7 +126,8 @@ def _vlm_rows() -> list[dict[str, Any]]:
         active = active_vlm_endpoint()
     except VlmEndpointUnavailableError:
         active = None
-    endpoints = [e.name for e in available_vlm_endpoints()]
+    endpoints = available_vlm_endpoints()
+    catalog = load_catalog()
     local_name = env_str('OP_LOCAL_VLM_ENDPOINT')
     local_endpoint = get_vlm_endpoint(local_name) if local_name else None
     probe = local_endpoint.last_probe if local_endpoint else None
@@ -147,19 +149,24 @@ def _vlm_rows() -> list[dict[str, Any]]:
             settable=True,
             settable_via='Activate an endpoint on Settings, Models and VLM, or pick one for a single run',
             current_label=active.display_name if active else None,
-            choices=endpoints,
+            choices=[e.name for e in endpoints],
+            choice_labels={e.name: e.display_name for e in endpoints},
         ),
         _row(
             'local_vlm_model',
             'Local VLM model',
             'deployment',
             served.get('catalog_id'),
+            current_label=next(
+                (e.display_name for e in catalog if e.id == served.get('catalog_id')), None
+            ),
             settable=bool(status['configured']),
             settable_via='Pick a model on Settings, Models and VLM; the model service then needs a restart on the host',
             reason=(
                 None if status['configured'] else 'This deployment has no in-compose VLM to switch.'
             ),
-            choices=[e.id for e in load_catalog()],
+            choices=[e.id for e in catalog],
+            choice_labels={e.id: e.display_name for e in catalog},
         ),
     ]
 

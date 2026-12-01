@@ -68,11 +68,12 @@ async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
 
 @global_router.get('/system/status', response_model=SystemStatus)
 async def global_system_status() -> SystemStatus:
-    """The services readiness judges, one row each: database, task queue, inference server, library
-    store, models, faces and disk space, with what each probe said. Always 200: a service that is
-    down is a row with `ok` false (`GET /ready` answers 503 for the same state)."""
+    """The API, the services readiness judges (database, task queue, inference server, library
+    store, models, faces and disk space) and the labelling model, one row each with one word for a
+    healthy state and what each probe said. Always 200: a service that is down is a row with `ok`
+    false (`GET /ready` answers 503 for the same state)."""
     _code, payload = await readiness_payload()
-    return system_status(payload)
+    return system_status(payload, await vlm_status(scoped=False))
 
 
 @global_router.get('/events', response_class=EventSourceResponse)

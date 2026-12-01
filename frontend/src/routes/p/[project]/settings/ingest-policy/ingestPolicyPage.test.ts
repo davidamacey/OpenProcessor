@@ -29,7 +29,14 @@ const PREVIEW = {
   would_not_embed: 60,
   embedded_because_labeled: 7,
   estimated_vector_mb: 1.5,
-  by_class: [{ name: 'blue widget', would_embed: 40, would_not_embed: 60 }],
+  by_class: [
+    {
+      name: 'blue widget',
+      display_name: 'Blue widget',
+      would_embed: 40,
+      would_not_embed: 60,
+    },
+  ],
 };
 
 let requests: { method: string; url: string; body: unknown }[];
@@ -138,7 +145,7 @@ describe('ingest policy page', () => {
     expect(q('policy-preview-labeled')?.textContent).toContain(
       '7 embed only because a human or validated label always embeds',
     );
-    expect(q('policy-preview')?.textContent).toContain('blue widget');
+    expect(q('policy-preview')?.textContent).toContain('Blue widget');
     expect(target.textContent).toContain('already stored');
     expect(requests.filter((r) => r.url.endsWith('/ingest/policy/preview'))).toHaveLength(
       1,

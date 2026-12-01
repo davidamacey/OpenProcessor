@@ -245,7 +245,7 @@ async def explain_empty_vlm_selection(selection: VlmSelection) -> str:
         )
     return (
         f'all {embedded} embedded unvalidated item(s) were excluded from the sweep '
-        '(classifier-labeled at/above classifier_confidence_skip_vlm, vlm_unmatched, '
+        '(classifier-labelled at/above classifier_confidence_skip_vlm, vlm_unmatched, '
         'verified by the region worker in the last 24 h, or an empty VLM answer in the '
         'retry window); use cluster_uid scope to force a cluster'
     )

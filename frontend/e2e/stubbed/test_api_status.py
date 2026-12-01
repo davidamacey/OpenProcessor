@@ -21,13 +21,13 @@ UP = {
 }
 
 
-def _service(key, label, detail='ok', ok=True):
+def _service(key, label, detail='ok', ok=True, level=None, level_label=None):
     return {
         'key': key,
         'label': label,
         'ok': ok,
-        'level': 'ok' if ok else 'error',
-        'level_label': 'OK' if ok else 'Problem',
+        'level': level or ('ok' if ok else 'error'),
+        'level_label': level_label or ('OK' if ok else 'Problem'),
         'detail': detail,
     }
 
@@ -36,13 +36,21 @@ SERVICES = {
     'status': 'ready',
     'version': '0.7.0',
     'services': [
+        _service('api', 'API', 'Version 0.7.0'),
         _service('database', 'Database'),
         _service('queue', 'Task queue'),
         _service('inference', 'Inference server', 'is_server_live OK'),
         _service('library', 'Library store'),
         _service('models', 'Models', '6 required models READY'),
         _service('faces', 'Faces', 'Face recognition is on.'),
-        _service('disk', 'Disk space', 'ok: data volume 62.0% free'),
+        _service('disk', 'Disk space', '62.0% of the data volume is free'),
+        _service(
+            'vlm',
+            'Labelling model (VLM)',
+            'Needed only for labelling in projects; turn on the vlm tier to use it.',
+            level='off',
+            level_label='Not set up',
+        ),
     ],
 }
 
@@ -58,15 +66,12 @@ def _serve(stub, health, services) -> None:
 def test_a_healthy_api_shows_no_indicator_and_the_status_is_in_settings(stub, page, app_url):
     _serve(stub, UP, SERVICES)
     page.goto(f'{app_url}{SYSTEM}')
-    api = page.locator('[data-service="api"]')
-    expect(api).to_contain_text('Online', timeout=ACTION_TIMEOUT_MS)
-    expect(api).to_contain_text('Version 0.7.0')
     for service in SERVICES['services']:
         row = page.locator(f'[data-service="{service["key"]}"]')
         expect(row).to_contain_text(service['label'], timeout=ACTION_TIMEOUT_MS)
         expect(row).to_contain_text(service['detail'])
-        expect(row).to_contain_text('OK')
-    expect(page.locator('[data-service="vlm"]')).to_contain_text('Not set up')
+        expect(row).to_contain_text(service['level_label'])
+    expect(page.get_by_text('Online')).to_have_count(0)
     expect(page.get_by_test_id('health-notice')).to_have_count(0)
     expect(page.get_by_role('banner')).not_to_contain_text('API OK')
 
@@ -77,8 +82,9 @@ def test_a_service_that_is_down_is_a_row_but_not_a_top_bar_notice(stub, page, ap
         **SERVICES,
         'status': 'not_ready',
         'services': [
+            *SERVICES['services'][:1],
             _service('database', 'Database', 'timeout after 2.0s', ok=False),
-            *SERVICES['services'][1:],
+            *SERVICES['services'][2:],
         ],
     }
     _serve(stub, UP, down)
@@ -90,7 +96,7 @@ def test_a_service_that_is_down_is_a_row_but_not_a_top_bar_notice(stub, page, ap
     expect(page.get_by_test_id('health-notice')).to_have_count(0)
 
 
-def test_a_failed_service_list_keeps_the_api_rows_and_can_be_read_again(stub, page, app_url):
+def test_a_failed_service_list_says_so_and_can_be_read_again(stub, page, app_url):
     state = {'up': False}
 
     def services(_request, _match):
@@ -101,7 +107,7 @@ def test_a_failed_service_list_keeps_the_api_rows_and_can_be_read_again(stub, pa
     expect(page.get_by_test_id('system-services-failed')).to_contain_text(
         'stub: services unavailable', timeout=ACTION_TIMEOUT_MS
     )
-    expect(page.locator('[data-service="api"]')).to_contain_text('Online')
+    expect(page.locator('[data-service]')).to_have_count(0)
     state['up'] = True
     page.get_by_test_id('system-services-failed').get_by_role('button', name='Retry').click()
     expect(page.locator('[data-service="disk"]')).to_contain_text('OK', timeout=ACTION_TIMEOUT_MS)
@@ -114,7 +120,7 @@ def test_a_down_api_shows_a_named_link_to_the_system_status(stub, page, app_url)
     notice = page.get_by_role('link', name='API down. Open system status')
     expect(notice).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(notice).to_have_attribute('href', SYSTEM)
-    expect(page.locator('[data-service="api"]')).to_contain_text('Not reachable')
+    expect(page.locator('[data-service="database"]')).to_contain_text('OK')
 
 
 def test_an_unreachable_api_says_why_and_clears_when_it_returns(stub, page, app_url):
@@ -132,5 +138,5 @@ def test_an_unreachable_api_says_why_and_clears_when_it_returns(stub, page, app_
     state['up'] = True
     page.get_by_role('button', name='Refresh').click()
     expect(page.get_by_test_id('health-notice')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
-    expect(page.locator('[data-service="api"]')).to_contain_text('Online')
+    expect(page.locator('[data-service="api"]')).to_contain_text('OK')
     expect(page.locator('[data-service="database"]')).to_contain_text('OK')

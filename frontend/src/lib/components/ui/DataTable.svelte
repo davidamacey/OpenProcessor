@@ -63,6 +63,9 @@
     rowTestId?: (row: T) => string;
     /** Stack in a narrow container even with no `acts` column. */
     stack?: boolean;
+    /** The container width from which a stacked table is a table again: `4xl` (56rem, the
+     *  default) or `7xl` (80rem) for a table whose columns need that much room. */
+    stackUntil?: '4xl' | '7xl';
   }
   let {
     columns,
@@ -75,6 +78,7 @@
     serverSort,
     rowTestId,
     stack = false,
+    stackUntil = '4xl',
   }: Props = $props();
 
   // The starting sort only; the user's clicks own it afterwards.
@@ -106,9 +110,20 @@
   // The fade at the right edge, while the frame has more to the right (narrow screens).
   let frame = $state<HTMLDivElement | null>(null);
   let moreRight = $state(false);
+  // Rows in view down to the last whole one, while the frame scrolls up and down: the total that
+  // says how much of the table is on screen.
+  let rowsInView = $state<number | null>(null);
   function measure(): void {
     if (!frame) return;
     moreRight = frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 1;
+    if (frame.scrollHeight - frame.clientHeight <= 1) {
+      rowsInView = null;
+      return;
+    }
+    const bottom = frame.getBoundingClientRect().bottom + 1;
+    rowsInView = [...frame.querySelectorAll('tbody tr')].filter(
+      (tr) => tr.getBoundingClientRect().bottom <= bottom,
+    ).length;
   }
   onMount(() => {
     measure();
@@ -128,11 +143,26 @@
     '@max-4xl:sticky @max-4xl:left-0 @max-4xl:z-[1] @max-4xl:bg-surface-1 @max-4xl:group-hover:bg-surface-2';
   // Stacked in a narrow container: every table part is a block, the header is read out but not
   // drawn (the sort buttons are a wide-screen act), and a cell prints its column label before
-  // its value.
-  const STACK_HEAD = '@max-4xl:sr-only';
-  const STACK_ROW = '@max-4xl:block @max-4xl:py-1.5';
-  const STACK_CELL =
-    '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]';
+  // its value. Whole class names, so Tailwind sees them.
+  const STACKS = {
+    '4xl': {
+      head: '@max-4xl:sr-only',
+      row: '@max-4xl:block @max-4xl:py-1.5',
+      cell: '@max-4xl:flex @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-3 @max-4xl:before:text-meta @max-4xl:before:text-fg-2 @max-4xl:before:content-[attr(data-label)]',
+      block: '@max-4xl:block',
+      free: '@max-4xl:max-h-none',
+      full: '@4xl:max-w-64 @4xl:truncate',
+    },
+    '7xl': {
+      head: '@max-7xl:sr-only',
+      row: '@max-7xl:block @max-7xl:py-1.5',
+      cell: '@max-7xl:flex @max-7xl:items-center @max-7xl:justify-between @max-7xl:gap-3 @max-7xl:before:text-meta @max-7xl:before:text-fg-2 @max-7xl:before:content-[attr(data-label)]',
+      block: '@max-7xl:block',
+      free: '@max-7xl:max-h-none',
+      full: '@7xl:max-w-64 @7xl:truncate',
+    },
+  } as const;
+  const st = $derived(STACKS[stackUntil]);
 
   function toggle(col: Column<T>): void {
     if (serverSort) {
@@ -155,90 +185,103 @@
         : undefined;
 </script>
 
-<div class="@container relative min-w-0">
-  <div
-    bind:this={frame}
-    class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
-      ? '@max-4xl:max-h-none'
-      : ''}"
-    data-testid="data-table"
-    onscroll={measure}
-  >
-    <table
-      class="w-full border-collapse text-body {stacked ? '@max-4xl:block' : ''}"
-      aria-label={label}
+<div class="min-w-0">
+  <div class="@container relative min-w-0">
+    <div
+      bind:this={frame}
+      class="scroll-cue-y min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
+        ? st.free
+        : ''}"
+      data-testid="data-table"
+      onscroll={measure}
     >
-      <thead
-        class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2 {stacked
-          ? STACK_HEAD
-          : ''}"
+      <table
+        class="w-full border-collapse text-body {stacked ? st.block : ''}"
+        aria-label={label}
       >
-        <tr>
-          {#each columns as col, i (col.id)}
-            <th
-              scope="col"
-              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.numeric
-                ? 'text-right tabular-nums'
-                : 'text-left'} {i === 0 && !stacked ? PINNED_HEAD : ''}"
-              aria-sort={ariaSort(col)}
-              title={col.title}
-            >
-              {#if sortable(col)}
-                <button
-                  type="button"
-                  class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1 touch:min-h-11"
-                  onclick={() => toggle(col)}
-                >
-                  {col.label}
-                  {#if active?.column === col.id}
-                    <Icon
-                      name={active.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
-                      size={12}
-                    />
-                  {:else}
-                    <Icon name="chevrons-up-down" size={12} class="text-fg-3" />
-                  {/if}
-                </button>
-              {:else}
-                {col.label}
-              {/if}
-            </th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody class={stacked ? '@max-4xl:block' : ''}>
-        {#each sorted as row (rowKey(row))}
-          <tr
-            class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
-              ? STACK_ROW
-              : ''}"
-            data-testid={rowTestId?.(row)}
-          >
+        <thead
+          class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2 {stacked
+            ? st.head
+            : ''}"
+        >
+          <tr>
             {#each columns as col, i (col.id)}
-              <td
-                class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {col.full
-                  ? 'max-w-64 truncate'
-                  : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
-                  ? STACK_CELL
-                  : ''}"
-                data-label={stacked && !col.acts ? col.label : undefined}
-                title={col.full?.(row)}
+              <th
+                scope="col"
+                class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.numeric
+                  ? 'text-right tabular-nums'
+                  : 'text-left'} {i === 0 && !stacked ? PINNED_HEAD : ''}"
+                aria-sort={ariaSort(col)}
+                title={col.title}
               >
-                {@render cell(row, col)}
-              </td>
+                {#if sortable(col)}
+                  <button
+                    type="button"
+                    class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1 touch:min-h-11"
+                    onclick={() => toggle(col)}
+                  >
+                    {col.label}
+                    {#if active?.column === col.id}
+                      <Icon
+                        name={active.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
+                        size={12}
+                      />
+                    {:else}
+                      <Icon name="chevrons-up-down" size={12} class="text-fg-3" />
+                    {/if}
+                  </button>
+                {:else}
+                  {col.label}
+                {/if}
+              </th>
             {/each}
           </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-  {#if moreRight}
-    <div
-      class="pointer-events-none absolute inset-y-px right-px flex w-12 items-center justify-end rounded-r-card bg-gradient-to-l from-surface-1 from-25% to-transparent pr-1 text-fg-2"
-      aria-hidden="true"
-      data-testid="data-table-fade"
-    >
-      <Icon name="chevron-right" size={16} />
+        </thead>
+        <tbody class={stacked ? st.block : ''}>
+          {#each sorted as row (rowKey(row))}
+            <tr
+              class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
+                ? st.row
+                : ''}"
+              data-testid={rowTestId?.(row)}
+            >
+              {#each columns as col, i (col.id)}
+                <td
+                  class="px-3 py-1 {col.numeric
+                    ? 'text-right tabular-nums'
+                    : ''} {col.full
+                    ? stacked
+                      ? st.full
+                      : 'max-w-64 truncate'
+                    : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
+                    ? st.cell
+                    : ''}"
+                  data-label={stacked && !col.acts ? col.label : undefined}
+                  title={col.full?.(row)}
+                >
+                  {@render cell(row, col)}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
+    {#if moreRight}
+      <div
+        class="pointer-events-none absolute inset-y-px right-px flex w-12 items-center justify-end rounded-r-card bg-gradient-to-l from-surface-1 from-25% to-transparent pr-1 text-fg-2"
+        aria-hidden="true"
+        data-testid="data-table-fade"
+      >
+        <Icon name="chevron-right" size={16} />
+      </div>
+    {/if}
+  </div>
+  {#if rowsInView !== null}
+    <p class="mt-1 text-meta text-fg-2" data-testid="data-table-total">
+      {rowsInView < rows.length
+        ? `${rowsInView.toLocaleString()} of ${rows.length.toLocaleString()} rows in view, scroll for the rest`
+        : `All ${rows.length.toLocaleString()} rows`}
+    </p>
   {/if}
 </div>

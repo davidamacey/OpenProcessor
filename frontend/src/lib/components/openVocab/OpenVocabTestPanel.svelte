@@ -93,7 +93,7 @@
         Target
         <select class="select select-sm" bind:value={index} data-testid="ov-test-target">
           {#each targets as tg, i (i)}
-            <option value={i}>#{i} {tg.prompt || 'untitled target'}</option>
+            <option value={i}>Target {i + 1}: {tg.prompt || 'untitled target'}</option>
           {/each}
         </select>
       </label>
@@ -223,7 +223,7 @@
                   data-testid="ov-test-hit"
                   data-selected={h.selected}
                 >
-                  <td class="py-1 pr-3 tabular-nums">#{i}</td>
+                  <td class="py-1 pr-3 tabular-nums">{i + 1}</td>
                   <td class="py-1 pr-3 tabular-nums">{h.score.toFixed(2)}</td>
                   <td class="py-1 pr-3">{h.selected ? 'yes' : 'no'}</td>
                   <td class="py-1" title={h.drop_reason ?? ''}>

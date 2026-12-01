@@ -234,7 +234,11 @@ def test_active_config_response_serves_source_activated_at_and_applied() -> None
     assert payload['source'] == 'stored'
     assert payload['activated_at'] == '2026-09-26T12:00:00Z'
     assert payload['applied'][0]['process'] == 'detection_worker'
-    assert payload['applied'][0]['profile'] == {'name': 'vehicle_wheel', 'revision': 3}
+    assert payload['applied'][0]['profile'] == {
+        'name': 'vehicle_wheel',
+        'revision': 3,
+        'display_name': 'Vehicle wheel',
+    }
     assert payload['applied'][0]['lagging'] is False
 
     # Defaults: an axis never activated through the store, no worker

@@ -57,17 +57,19 @@
   // create dialog on that kind.
   const askedKind = createKindOf(page.url.searchParams);
   let createOpen = $state(askedKind !== null);
-  // That dialog has no opener on this screen (the link that asked for it is on the screen the
-  // person came from), so closing it puts focus on this screen's own "New project" button.
-  let createdByAddress = askedKind !== null;
+
   let createButton = $state<HTMLButtonElement | null>(null);
 
-  async function closeCreate(): Promise<void> {
+  /** A link-opened dialog has no opener on this screen (the switch that was pressed is on the screen
+   *  left behind, and this page has no top bar), so focus would fall to the body. APG modal dialog:
+   *  when the invoker is gone, focus goes to the element that continues the work: "New project". */
+  function closeCreate(): void {
     createOpen = false;
-    if (!createdByAddress) return;
-    createdByAddress = false;
-    await tick();
-    createButton?.focus();
+    if (askedKind === null) return;
+    void tick().then(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      createButton?.focus();
+    });
   }
   let editing = $state<ProjectSummary | null>(null);
   let cloning = $state<ProjectSummary | null>(null);
@@ -177,7 +179,7 @@
       <a
         data-sveltekit-preload-data="tap"
         href={resolve(projectHref('/dashboard', home.slug))}
-        class="inline-flex min-h-6 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
+        class="inline-flex min-h-6 touch:min-h-11 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
         title="Open {home.display_name}"
         data-testid="projects-back"
       >
@@ -205,7 +207,7 @@
     </PageHeader>
 
     <div class="mb-3 flex flex-wrap items-center gap-3">
-      <label class="flex min-h-6 items-center gap-2 text-body text-fg-2">
+      <label class="flex min-h-6 touch:min-h-11 items-center gap-2 text-body text-fg-2">
         <input
           type="checkbox"
           checked={admin.includeArchived}
@@ -434,7 +436,7 @@
   open={createOpen}
   {admin}
   initialKind={askedKind ?? 'workspace'}
-  onclose={() => void closeCreate()}
+  onclose={closeCreate}
 />
 <EditProjectDialog project={editing} {admin} onclose={() => (editing = null)} />
 <CloneSettingsDialog project={cloning} {admin} onclose={() => (cloning = null)} />

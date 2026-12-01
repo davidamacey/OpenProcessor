@@ -117,7 +117,7 @@ export const CORE_COHORTS: CohortSpec[] = [
   },
   {
     id: 'needs_labeling',
-    label: 'Needs labeling',
+    label: 'Needs labelling',
     description: 'Assigned to this class but never human-validated',
     query: {
       kind: 'endpoint',
@@ -142,7 +142,7 @@ export const CORE_COHORTS: CohortSpec[] = [
   {
     id: 'model_disagreements',
     label: 'Model disagreements',
-    description: 'Validated crops where the promoted model disagrees with the human',
+    description: 'Validated objects where the promoted model disagrees with the human',
     query: {
       kind: 'endpoint',
       path: '/crops',
@@ -182,7 +182,7 @@ export function derivedCohorts(spec: SlotSpec): CohortSpec[] {
     out.push({
       id: 'blind_spots',
       label: `${spec.label.title} blind spots`,
-      description: `Crops of this class with no ${spec.label.singular} box detected`,
+      description: `Objects of this class with no ${spec.label.singular} box detected`,
       query: {
         kind: 'predicate',
         filters: [{ field: subBox.bboxField, op: 'exists', value: false }],

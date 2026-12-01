@@ -14,6 +14,8 @@ export interface ReadinessLink {
 
 export interface ReadinessClassRow {
   class_name: string;
+  /** The name to show; `class_name` is the id. */
+  display_name: string;
   count: number;
   precision?: number | null;
   ci_low?: number | null;
@@ -34,6 +36,8 @@ export interface ReadinessCheck {
 
 export interface ClassCoverage {
   class_name: string;
+  /** The name to show; `class_name` is the id. */
+  display_name: string;
   validated: number;
   machine_only: number;
   detector_only: number;

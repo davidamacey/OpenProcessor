@@ -90,13 +90,38 @@ async def selection_where(
     if sel.crop_ids is not None:
         return ids_where(parse_crop_ids(sel.crop_ids))
     assert sel.filter is not None
-    refuse_pending(sel.filter)
-    extra = visibility_clauses(
+    return await filter_where(
+        session,
+        project_id,
+        sel.filter,
         include_test=sel.include_test,
-        include_excluded=sel.include_excluded or 'excluded' in sel.filter.review_status,
+        include_excluded=sel.include_excluded,
     )
-    scope = await resolve_scope(session, project_id, sel.filter)
-    return item_filter_sql(sel.filter, scope, extra=extra)
+
+
+async def filter_where(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    item_filter: ItemFilter,
+    *,
+    include_test: bool = False,
+    include_excluded: bool = False,
+) -> FilterSql:
+    """A filter as SQL over ``item_state s``, with no size guard: for a pass that pages the whole
+    result by keyset (an empty filter is every item). Hold-out and human-ignored items stay out
+    unless asked, as for a selection.
+
+    Raises:
+        ValueError: a malformed band or id.
+        FilterNotMovedError: the filter reads a family that has not moved.
+    """
+    refuse_pending(item_filter)
+    extra = visibility_clauses(
+        include_test=include_test,
+        include_excluded=include_excluded or 'excluded' in item_filter.review_status,
+    )
+    scope = await resolve_scope(session, project_id, item_filter)
+    return item_filter_sql(item_filter, scope, extra=extra)
 
 
 async def resolve_selection(

@@ -43,6 +43,8 @@ export interface ValidationReport {
 export interface ActiveRef {
   name: string | null;
   revision: number | null;
+  /** The name to show; `name` is the id. Null when `name` is null. */
+  display_name?: string | null;
 }
 
 /** Where a config doc comes from. No served labels. */

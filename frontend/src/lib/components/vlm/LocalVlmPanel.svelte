@@ -96,10 +96,7 @@
   {:else}
     <p class="text-meta text-fg-2" data-testid="local-vlm-served">
       Serving:
-      <code class="text-fg-1">{local.served?.model ?? '—'}</code>
-      {#if local.served?.catalog_id}
-        (catalog <code>{local.served.catalog_id}</code>)
-      {/if}
+      <span class="text-fg-1">{local.served?.model_label ?? '—'}</span>
       {#if local.gpu_total_gb != null}
         · GPU memory {local.gpu_total_gb} GB
       {/if}
@@ -156,6 +153,8 @@
         rows={catalog.entries}
         rowKey={(e) => e.id}
         label="Local models"
+        stack
+        stackUntil="7xl"
         maxHeightClass="max-h-none"
       >
         {#snippet cell(e, col)}
@@ -182,7 +181,7 @@
               {#if externalHref(e.license_url)}
                 <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
                 <a
-                  class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
                   href={externalHref(e.license_url)}
                   target="_blank"
                   rel="noreferrer noopener"

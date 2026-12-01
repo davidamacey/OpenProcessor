@@ -471,7 +471,8 @@ export interface CullingCounts {
   pick: number;
   reject: number;
   none: number;
-  capped: boolean;
+  pick_capped: boolean;
+  reject_capped: boolean;
 }
 
 export interface CullingProfile {

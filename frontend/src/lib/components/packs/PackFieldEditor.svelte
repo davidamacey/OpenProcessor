@@ -266,8 +266,8 @@
   {:else}
     <div data-testid="pack-unknown" class="space-y-1">
       <p class="text-meta text-warn-text">
-        This field is a kind this version cannot edit (“{field.kind}”). It is shown as it
-        is and saved unchanged.
+        This field cannot be edited on this page. It is shown as stored and saved
+        unchanged.
       </p>
       <ScrollRegion
         tag="pre"

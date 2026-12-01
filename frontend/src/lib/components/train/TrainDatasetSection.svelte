@@ -30,7 +30,8 @@
         type="button"
         role="radio"
         aria-checked={dataset.datasetKind === MULTI_CLASS}
-        class="min-h-6 rounded border px-2 py-0.5 {dataset.datasetKind === MULTI_CLASS
+        class="min-h-6 touch:min-h-11 rounded border px-2 py-0.5 {dataset.datasetKind ===
+        MULTI_CLASS
           ? 'border-accent bg-accent-soft text-accent-text'
           : 'border-line-strong bg-surface-0 text-fg-2 hover:bg-surface-2'}"
         onclick={() => dataset.selectDatasetKind(MULTI_CLASS)}
@@ -42,7 +43,7 @@
           type="button"
           role="radio"
           aria-checked={dataset.datasetKind === dataset.datasetExportSpec?.datasetKind}
-          class="min-h-6 rounded border px-2 py-0.5 {dataset.datasetKind ===
+          class="min-h-6 touch:min-h-11 rounded border px-2 py-0.5 {dataset.datasetKind ===
           dataset.datasetExportSpec?.datasetKind
             ? 'border-accent bg-accent-soft text-accent-text'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:bg-surface-2'}"

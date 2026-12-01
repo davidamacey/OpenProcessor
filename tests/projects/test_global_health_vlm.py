@@ -40,7 +40,12 @@ async def test_global_vlm_status_needs_no_bound_project(monkeypatch: pytest.Monk
 
     status = await health.vlm_status(scoped=False)
 
-    assert status == {'reachable': True, 'configured': True, 'model': 'served-model'}
+    assert status == {
+        'reachable': True,
+        'configured': True,
+        'model': 'served-model',
+        'summary': 'The VLM of this deployment answers (model served-model).',
+    }
 
 
 @pytest.mark.asyncio
@@ -55,3 +60,44 @@ async def test_no_endpoint_is_not_configured_rather_than_unreachable(
 
     assert status['configured'] is False
     assert status['reachable'] is False
+    assert status['summary'] == 'No VLM is set up for this deployment.'
+
+
+@pytest.mark.parametrize(
+    ('status', 'scoped', 'summary'),
+    [
+        (
+            {'reachable': False, 'configured': False, 'detail': 'no VLM endpoint is configured'},
+            True,
+            (
+                'No VLM is turned on for this project. Add an endpoint, test it, then activate '
+                'it for this project.'
+            ),
+        ),
+        (
+            {'reachable': True, 'configured': True, 'model': 'big'},
+            True,
+            'The VLM for this project answers (model big).',
+        ),
+        (
+            {'reachable': False, 'configured': True, 'model': 'big', 'last_error': 'timed out'},
+            True,
+            (
+                'The VLM for this project does not answer: timed out. Test its endpoint, or '
+                'choose another.'
+            ),
+        ),
+        (
+            {'reachable': False, 'detail': 'boom'},
+            False,
+            (
+                'The VLM of this deployment does not answer: boom. Test its endpoint, or choose '
+                'another.'
+            ),
+        ),
+    ],
+)
+def test_the_summary_is_one_sentence_that_never_contradicts_itself(
+    status: dict[str, Any], scoped: bool, summary: str
+) -> None:
+    assert health._vlm_summary(status, scoped=scoped) == summary

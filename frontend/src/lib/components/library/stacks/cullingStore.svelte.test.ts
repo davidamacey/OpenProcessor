@@ -31,7 +31,7 @@ const page = {
   total_capped: false,
   total_unknown: false,
   photos: [],
-  counts: { pick: 1, reject: 1, none: 0, capped: false },
+  counts: { pick: 1, reject: 1, none: 0, pick_capped: false, reject_capped: false },
 };
 
 beforeEach(() => {
@@ -45,7 +45,13 @@ describe('CullingStore', () => {
     const store = new CullingStore();
     await store.load();
     expect(store.status).toBe('ready');
-    expect(store.counts).toEqual({ pick: 1, reject: 1, none: 0, capped: false });
+    expect(store.counts).toEqual({
+      pick: 1,
+      reject: 1,
+      none: 0,
+      pick_capped: false,
+      reject_capped: false,
+    });
     expect(store.profile?.revision).toBe(2);
   });
 
