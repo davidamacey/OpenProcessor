@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from src.config.database import DatabaseSettings
 from src.core.logging import get_logger
+from src.domain.maintenance import BACKUP_MAINTENANCE_TICK
 from src.services.backup import finish, restore, retention, runs, swap, verify
+from src.services.periodic import backup_maintenance
+from src.services.periodic.runner import run_periodic
 from src.tasks.app import app
 from src.tasks.runtime.register import register_job
 
@@ -35,3 +38,15 @@ def swap_databases(run_id: str) -> None:
     the logs; the journal is the truth, so a second delivery answers ``busy`` or finds nothing to do."""
     outcome = swap.run(swap.swap_deps(DatabaseSettings.from_env()))
     logger.info('restore_executor_ended', run_id=run_id, outcome=outcome)
+
+
+@app.task(
+    name=backup_maintenance.TASK,
+    shared=False,
+    soft_time_limit=120,
+    time_limit=150,
+    ignore_result=True,
+)
+def backup_maintenance_tick() -> None:
+    """Send the restore's executor again when its journal has stalled (runs during maintenance)."""
+    run_periodic(BACKUP_MAINTENANCE_TICK, backup_maintenance.tick())

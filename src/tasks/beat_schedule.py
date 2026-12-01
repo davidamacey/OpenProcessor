@@ -52,6 +52,8 @@ local hour has been reached (meanings 1, exclusion check 2, memories build 3), s
 exclusion check come before the memories build, which reads their results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
 BACKUP_TICK_S = 10 * 60
+BACKUP_MAINTENANCE_TICK_S = 60
+"""The restore's stall tick: a stalled executor is sent again within a minute of ``EXECUTOR_STALL_S``."""
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -96,6 +98,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     if refresh > 0:
         schedule['cluster_refresh'] = _every('op.periodic.cluster_refresh', refresh)
     schedule['backup'] = _every('op.periodic.backup', BACKUP_TICK_S)
+    schedule['backup_maintenance'] = _every(
+        'op.periodic.backup_maintenance', BACKUP_MAINTENANCE_TICK_S
+    )
     if env_str('OP_GPU_ARBITER_CONTAINERS').strip():
         # Only with the overlay: ``expires`` is checked by the worker that receives the message,
         # so a queue with no consumer (``arbiter`` without gpu-arbiter-worker) would pile up.

@@ -12,6 +12,8 @@ ROUTES: dict[str, str] = {
     'op.backup.restore': TaskQueues.BACKUP,
     'op.backup.restore_finish': TaskQueues.BACKUP,
     'op.backup.swap': TaskQueues.BACKUP,
+    # The stall tick of the restore: the one beat tick that runs during maintenance.
+    'op.periodic.backup_maintenance': TaskQueues.PERIODIC,
 }
 
 NON_JOB_TASKS: frozenset[str] = frozenset({'op.backup.swap'})
