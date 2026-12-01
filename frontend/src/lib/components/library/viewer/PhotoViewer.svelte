@@ -44,7 +44,7 @@
     /** Opens the photo with this id (the neighbours, a filmstrip tile). */
     onstep: (imageId: string) => void;
     /** An act of the photo: its id is the library act's (`favourite`, `trash`, ...). */
-    onact: (id: 'favourite' | 'pick' | 'reject' | 'unflag' | 'trash') => void;
+    onact: (id: 'favourite' | 'pick' | 'reject' | 'unflag' | 'lock' | 'trash') => void;
     /** An act is running: the buttons wait. */
     busy: string | null;
     onretry: () => void;
@@ -240,6 +240,14 @@
           },
         ]
       : []),
+    {
+      id: 'lock',
+      label: ACT_LABELS.lock,
+      icon: 'lock',
+      disabled: busy !== null,
+      testid: 'viewer-lock',
+      onselect: () => onact('lock'),
+    },
     {
       id: 'trash',
       label: ACT_LABELS.trash,

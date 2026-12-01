@@ -75,6 +75,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'library',
   },
   {
+    id: 'locked',
+    label: 'Locked folder',
+    path: '/library/locked',
+    icon: 'lock',
+    group: 'library',
+  },
+  {
     id: 'albums',
     label: 'Albums',
     path: '/library/albums',

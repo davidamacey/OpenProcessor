@@ -1,10 +1,14 @@
-"""The administrator's users and audit log, in a real
+"""The administrator's users and audit log, the locked folder and the usage meter, in a real
 browser against the stub: what the screens show is what the stub serves, and what they send is what
 the wire models take. Every view is taken at 1440 and 430 px for the UX hand-over."""
 
 from __future__ import annotations
 
 import json
+import re
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -14,6 +18,7 @@ from fixtures.wire import (
     admin_users_page,
     audit_event,
     audit_page,
+    elevation,
     library_model,
     session_info,
     user_self,
@@ -21,6 +26,12 @@ from fixtures.wire import (
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled, wait_for_paint
 from playwright.sync_api import expect
+
+
+# The library stubs are imported by plain name, as the tests of that folder do.
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'library'))
+from stub_data import LIBRARY_URL, photo_id, tile
+from viewer_stub import serve_viewer
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -441,3 +452,225 @@ def test_the_account_menu_offers_users_and_the_audit_log_to_an_administrator_onl
     expect(page.get_by_test_id('account-menu-account')).to_be_visible()
     expect(page.get_by_test_id('account-menu-users')).to_have_count(0)
     expect(page.get_by_test_id('account-menu-audit')).to_have_count(0)
+
+
+# -- the locked folder --------------------------------------------------------------------------
+
+
+def _until(seconds: int) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat().replace('+00:00', 'Z')
+
+
+class Locked:
+    """The folder: shut until the right PIN, then open for `seconds`; photos, search, moves."""
+
+    PIN = '123456'
+
+    def __init__(self, stub, n: int = 6, seconds: int = 900, has_pin: bool = True) -> None:
+        self.seconds = seconds
+        self.photos = [tile('2026-06', i, 'June') for i in range(n)]
+        self.pins: list[str] = []
+        self.reads: list[dict[str, list[str]]] = []
+        self.moved_out: list[dict] = []
+        self.moved_in: list[dict] = []
+        self.locks = 0
+        self.until: str | None = None
+        stub.on(
+            'GET',
+            r'/auth/session$',
+            lambda r, m: session_info(user=user_self(has_pin=has_pin), elevated_until=self.until),
+        )
+        stub.on('POST', r'/account/locked/unlock$', self._unlock)
+        stub.on('POST', r'/account/locked/lock$', self._lock)
+        stub.on('GET', r'/library/locked/photos(\?|$)', self._photos)
+        stub.on('POST', r'/library/locked/move_out$', self._move_out)
+        stub.on('POST', r'/library/locked/move_in$', self._move_in)
+        stub.on(
+            'POST',
+            r'/library/operations/([^/]+)/undo$',
+            lambda r, m: library_model('MetadataOpResponse'),
+        )
+
+    def _unlock(self, request, match):
+        pin = json.loads(request.post_data)['pin']
+        self.pins.append(pin)
+        if pin != self.PIN:
+            return (
+                403,
+                {'detail': {'error': 'pin_wrong', 'message': 'That PIN is not right.'}},
+            )
+        self.until = _until(self.seconds)
+        return elevation(elevated_until=self.until, seconds_left=self.seconds)
+
+    def _lock(self, request, match):
+        self.locks += 1
+        self.until = None
+        return elevation(
+            elevated=False,
+            elevated_until=None,
+            seconds_left=0,
+            sentence='The locked folder is shut. Enter your PIN to open it.',
+        )
+
+    def _photos(self, request, match):
+        if self.until is None:
+            return (
+                423,
+                {
+                    'detail': {
+                        'error': 'locked_folder_locked',
+                        'message': 'The locked folder is shut. Enter your PIN to open it.',
+                    }
+                },
+            )
+        query = parse_qs(urlparse(request.url).query)
+        self.reads.append(query)
+        words = (query.get('q') or [''])[0].lower()
+        shown = [p for p in self.photos if words in p['alt'].lower()]
+        self.until = _until(self.seconds)
+        return library_model(
+            'LockedPage', photos=shown, total=len(shown), elevated_until=self.until
+        )
+
+    def _move_out(self, request, match):
+        body = json.loads(request.post_data)
+        self.moved_out.append(body)
+        gone = set(body['selection']['image_ids'] or [])
+        self.photos = [p for p in self.photos if p['image_id'] not in gone]
+        return library_model(
+            'LockedMoveAnswer',
+            count=len(gone),
+            op_id='op-out',
+            sentence=f'{len(gone)} photo moved out of the locked folder.',
+        )
+
+    def _move_in(self, request, match):
+        body = json.loads(request.post_data)
+        self.moved_in.append(body)
+        n = len(body['selection']['image_ids'] or [])
+        return library_model(
+            'LockedMoveAnswer',
+            count=n,
+            op_id='op-in',
+            sentence=f'{n} photo moved to the locked folder.',
+        )
+
+
+def _locked_page(stub, page, app_url, viewport, **kw):
+    page.set_viewport_size(viewport)
+    serve_viewer(stub)
+    locked = Locked(stub, **kw)
+    page.goto(f'{app_url}{LIBRARY_URL}/locked')
+    return locked
+
+
+def _unlock(page, pin=Locked.PIN):
+    page.get_by_test_id('locked-pin').fill(pin)
+    page.get_by_test_id('locked-unlock').click()
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_without_a_pin_the_folder_points_to_the_account(stub, page, app_url, viewport, shot):
+    stub.on('GET', r'/account$', library_model('AccountView', user=user_self(has_pin=False)))
+    _locked_page(stub, page, app_url, viewport, has_pin=False)
+    page.get_by_test_id('locked-no-pin').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('locked-pin')).to_have_count(0)
+    shot('locked_no_pin')
+    page.get_by_test_id('locked-no-pin').get_by_role('link', name='Set a PIN').click()
+    expect(page).to_have_url(re.compile(r'/account\?tab=locked-folder$'), timeout=ACTION_TIMEOUT_MS)
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_unlock_search_move_out_and_lock(stub, page, app_url, viewport, shot):
+    locked = _locked_page(stub, page, app_url, viewport)
+    page.get_by_test_id('locked-shut').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('photo-tile')).to_have_count(0)
+    shot('locked_shut')
+    _unlock(page, '000000')
+    expect(page.get_by_test_id('locked-error')).to_have_text(
+        'That PIN is not right.', timeout=ACTION_TIMEOUT_MS
+    )
+    shot('locked_wrong_pin')
+    _unlock(page)
+    expect(page.get_by_test_id('photo-tile')).to_have_count(6, timeout=ACTION_TIMEOUT_MS)
+    assert locked.pins == ['000000', locked.PIN]
+    expect(page.get_by_test_id('locked-time-left')).to_contain_text('Open for 1')
+    _no_sideways_scroll(page)
+    shot('locked_open')
+    # Search looks inside the folder only and the served list answers it.
+    page.get_by_test_id('locked-search').fill('28 June')
+    page.get_by_test_id('locked-search-go').click()
+    expect(page.get_by_test_id('locked-total')).to_be_visible()
+    assert locked.reads[-1].get('q') == ['28 June']
+    page.get_by_test_id('locked-search').fill('')
+    page.get_by_test_id('locked-search-go').click()
+    expect(page.get_by_test_id('photo-tile')).to_have_count(6, timeout=ACTION_TIMEOUT_MS)
+    # Select two and move them out.
+    page.get_by_test_id('photo-check').nth(0).click()
+    page.get_by_test_id('photo-check').nth(1).click()
+    expect(page.get_by_test_id('locked-count')).to_have_text('2 photos selected')
+    shot('locked_selected')
+    page.get_by_test_id('locked-move-out').click()
+    expect(page.get_by_test_id('photo-tile')).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
+    assert len(locked.moved_out[0]['selection']['image_ids']) == 2
+    expect(page.get_by_text('2 photos moved out of the locked folder')).to_be_visible()
+    expect(page.get_by_role('button', name='Undo')).to_be_visible()
+    shot('locked_moved_out')
+    # Lock: the pictures are gone from the page.
+    page.get_by_test_id('locked-lock').click()
+    page.get_by_test_id('locked-shut').wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert locked.locks == 1
+    expect(page.get_by_test_id('locked-said')).to_contain_text('shut')
+    expect(page.get_by_test_id('photo-tile')).to_have_count(0)
+    assert page.locator('img[src*="thumbnail"]').count() == 0
+    shot('locked_locked_again')
+
+
+def test_the_folder_shuts_itself_when_the_served_time_runs_out(stub, page, app_url):
+    locked = _locked_page(stub, page, app_url, DESKTOP, seconds=3)
+    page.get_by_test_id('locked-shut').wait_for(timeout=ACTION_TIMEOUT_MS)
+    _unlock(page)
+    expect(page.get_by_test_id('photo-tile')).to_have_count(6, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('locked-shut')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('photo-tile')).to_have_count(0)
+    assert page.locator('img[src*="thumbnail"]').count() == 0
+    assert locked.locks == 0
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_empty_folder_says_what_to_do(stub, page, app_url, viewport, shot):
+    _locked_page(stub, page, app_url, viewport, n=0)
+    page.get_by_test_id('locked-shut').wait_for(timeout=ACTION_TIMEOUT_MS)
+    _unlock(page)
+    page.get_by_test_id('empty-state').wait_for(timeout=ACTION_TIMEOUT_MS)
+    shot('locked_empty')
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_move_photos_into_the_folder_from_the_selection_bar_and_the_viewer(
+    stub, page, app_url, viewport, shot
+):
+    page.set_viewport_size(viewport)
+    lib = serve_viewer(stub).lib
+    locked = Locked(stub)
+    first = photo_id(lib.months[0].key, 0)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('photo-check').first.click()
+    page.get_by_test_id('bulk-more').click()
+    shot('locked_bulk_menu')
+    page.get_by_test_id('bulk-lock').click()
+    expect(page.get_by_text('1 photo moved to the locked folder')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    assert locked.moved_in[0]['selection']['image_ids'] == [first]
+    expect(page.get_by_role('button', name='Undo')).to_be_visible()
+    # The viewer has the same act in its menu.
+    page.goto(f'{app_url}{LIBRARY_URL}/photo/{first}')
+    page.get_by_test_id('viewer-more').click()
+    shot('locked_viewer_menu')
+    page.get_by_test_id('viewer-lock').click()
+    expect(page.get_by_text('1 photo moved to the locked folder').first).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    assert locked.moved_in[-1]['selection']['image_ids'] == [first]
