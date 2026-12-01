@@ -11772,7 +11772,17 @@
               "zip_too_large",
               "zip_empty",
               "zip_location_not_allowed",
-              "zip_expired"
+              "zip_expired",
+              "device_not_found",
+              "sync_type_unknown",
+              "photo_withheld",
+              "digest_mismatch",
+              "upload_role_invalid",
+              "upload_original_unknown",
+              "library_not_writable",
+              "credential_refused",
+              "device_code_invalid",
+              "quota_exceeded"
             ],
             "title": "Error",
             "type": "string"
@@ -23922,7 +23932,8 @@
           "source_kind": {
             "enum": [
               "takeout",
-              "immich"
+              "immich",
+              "phone"
             ],
             "title": "Source Kind",
             "type": "string"
@@ -92242,7 +92253,8 @@
             "schema": {
               "enum": [
                 "takeout",
-                "immich"
+                "immich",
+                "phone"
               ],
               "title": "Kind",
               "type": "string"

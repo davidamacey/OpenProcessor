@@ -130,6 +130,237 @@
         "title": "AlbumCreate",
         "type": "object"
       },
+      "AlbumDeleteLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "album.v1:7330221:45:0",
+            "data": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+            },
+            "type": "album.delete.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AlbumGone"
+          },
+          "type": {
+            "const": "album.delete.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "AlbumDeleteLine",
+        "type": "object"
+      },
+      "AlbumGone": {
+        "additionalProperties": false,
+        "description": "An album the phone must drop.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id"
+        ],
+        "title": "AlbumGone",
+        "type": "object"
+      },
+      "AlbumLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "album.v1:7330220:44:0",
+            "data": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "count": 212,
+              "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "name": "Trip to Lisbon",
+              "sort": "taken_asc",
+              "updated": "2026-11-30T09:14:02Z"
+            },
+            "type": "album.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AlbumRow"
+          },
+          "type": {
+            "const": "album.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "AlbumLine",
+        "type": "object"
+      },
+      "AlbumMemberDeleteLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "album_member.v1:7330223:44:1901",
+            "data": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            },
+            "type": "album_member.delete.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AlbumMemberGone"
+          },
+          "type": {
+            "const": "album_member.delete.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "AlbumMemberDeleteLine",
+        "type": "object"
+      },
+      "AlbumMemberGone": {
+        "additionalProperties": false,
+        "description": "A photo the phone must take out of an album.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "image_id"
+        ],
+        "title": "AlbumMemberGone",
+        "type": "object"
+      },
+      "AlbumMemberLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "album_member.v1:7330222:44:1882",
+            "data": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "position": 3.0
+            },
+            "type": "album_member.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AlbumMemberRow"
+          },
+          "type": {
+            "const": "album_member.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "AlbumMemberLine",
+        "type": "object"
+      },
+      "AlbumMemberRow": {
+        "additionalProperties": false,
+        "description": "A photo's place in an album.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "position": 3.0
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "position": {
+            "description": "The order in a manual album; the app sorts by it.",
+            "title": "Position",
+            "type": "number"
+          }
+        },
+        "required": [
+          "album_id",
+          "image_id",
+          "position"
+        ],
+        "title": "AlbumMemberRow",
+        "type": "object"
+      },
       "AlbumPatch": {
         "additionalProperties": false,
         "examples": [
@@ -275,6 +506,71 @@
           "expected_revision"
         ],
         "title": "AlbumReorderRequest",
+        "type": "object"
+      },
+      "AlbumRow": {
+        "additionalProperties": false,
+        "description": "One album of the phone's view.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "count": 212,
+            "cover_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "name": "Trip to Lisbon",
+            "sort": "taken_asc",
+            "updated": "2026-11-30T09:14:02Z"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "count": {
+            "description": "Photos of the album the phone can see.",
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "cover_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Image Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sort": {
+            "enum": [
+              "position",
+              "taken_asc",
+              "taken_desc"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "updated": {
+            "description": "When the row last changed on the server (UTC).",
+            "title": "Updated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "name",
+          "cover_image_id",
+          "count",
+          "sort",
+          "updated"
+        ],
+        "title": "AlbumRow",
         "type": "object"
       },
       "AlbumSubject": {
@@ -1273,6 +1569,70 @@
           "max_actions"
         ],
         "title": "Automations",
+        "type": "object"
+      },
+      "BackupCheckAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "state": "absent"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BackupCheckAnswer",
+        "type": "object"
+      },
+      "BackupCheckRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/check``: which of these does the library hold. Planning only.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckItem"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "BackupCheckRequest",
         "type": "object"
       },
       "BirthDate": {
@@ -3337,6 +3697,64 @@
         "title": "CaptureWire",
         "type": "object"
       },
+      "CheckItem": {
+        "additionalProperties": false,
+        "description": "One asset the phone asks about: its own handle and the id it computed from the file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id"
+        ],
+        "title": "CheckItem",
+        "type": "object"
+      },
+      "CheckResult": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "state": "absent"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "description": "`present` is a plan, never a proof: only verify allows a deletion.",
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
       "ChipAlternative": {
         "additionalProperties": false,
         "description": "Another reading of the same words (a person \"Paris\" and the city); chosen with `pick`.",
@@ -3909,6 +4327,89 @@
           "sentence"
         ],
         "title": "ColourChoices",
+        "type": "object"
+      },
+      "CompleteData": {
+        "additionalProperties": false,
+        "description": "The end of a stream: the horizon every kind was read up to, and the ack of each kind at it.",
+        "examples": [
+          {
+            "acks": [
+              "photo.v1:7330300:0:0",
+              "album.v1:7330300:0:0",
+              "album_member.v1:7330300:0:0"
+            ],
+            "horizon": "7330300"
+          }
+        ],
+        "properties": {
+          "acks": {
+            "description": "One for each requested kind, in order.",
+            "items": {
+              "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+              "maxLength": 100,
+              "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Acks",
+            "type": "array"
+          },
+          "horizon": {
+            "description": "A transaction id, as text.",
+            "pattern": "^[0-9]+$",
+            "title": "Horizon",
+            "type": "string"
+          }
+        },
+        "required": [
+          "horizon",
+          "acks"
+        ],
+        "title": "CompleteData",
+        "type": "object"
+      },
+      "CompleteLine": {
+        "additionalProperties": false,
+        "description": "The last line of a stream every kind of which reached the horizon. ``ack`` is the first requested\nkind's, as every line has one; ``data.acks`` has one for each kind.",
+        "examples": [
+          {
+            "ack": "photo.v1:7330300:0:0",
+            "data": {
+              "acks": [
+                "photo.v1:7330300:0:0",
+                "album.v1:7330300:0:0",
+                "album_member.v1:7330300:0:0"
+              ],
+              "horizon": "7330300"
+            },
+            "type": "sync.complete.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CompleteData"
+          },
+          "type": {
+            "const": "sync.complete.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "CompleteLine",
         "type": "object"
       },
       "CoverageCount": {
@@ -4939,6 +5440,236 @@
           "to"
         ],
         "title": "DateRangeSubject",
+        "type": "object"
+      },
+      "DeviceConnectAnswer": {
+        "additionalProperties": false,
+        "description": "The address the page opens to hand the one-time code to the app (RFC 8252 section 7.1).",
+        "examples": [
+          {
+            "redirect": "io.github.davidamacey.cropwright://connect?code=Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG&state=k3j9x"
+          }
+        ],
+        "properties": {
+          "redirect": {
+            "title": "Redirect",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect"
+        ],
+        "title": "DeviceConnectAnswer",
+        "type": "object"
+      },
+      "DeviceConnectRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/account/devices/connect``: asked by the web page after the person signed in and\nconfirmed; answers a ``DeviceConnectAnswer``.",
+        "examples": [
+          {
+            "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "device_name": "Anna's iPhone",
+            "platform": "ios",
+            "project": "holiday",
+            "state": "k3j9x"
+          }
+        ],
+        "properties": {
+          "challenge": {
+            "description": "Base64url of the SHA-256 of the app's code verifier (RFC 7636, S256).",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "device_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Device Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "project": {
+            "description": "The library slug.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Project",
+            "type": "string"
+          },
+          "state": {
+            "description": "The app's own value, returned as it was.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_name",
+          "platform",
+          "challenge",
+          "state",
+          "project"
+        ],
+        "title": "DeviceConnectRequest",
+        "type": "object"
+      },
+      "DeviceReport": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/phone/devices/{device_id}``: what the app reports after a run.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "last_error": null,
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Last Error"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The switches the app reports.",
+            "maxProperties": 32,
+            "propertyNames": {
+              "maxLength": 40
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "waiting": {
+            "minimum": 0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "backed_up",
+          "waiting",
+          "failed"
+        ],
+        "title": "DeviceReport",
+        "type": "object"
+      },
+      "DeviceTokenRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/auth/device/token``: the app trades the code and its verifier for a key.",
+        "examples": [
+          {
+            "code": "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+          }
+        ],
+        "properties": {
+          "code": {
+            "pattern": "^[A-Za-z0-9_-]{16,128}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "code_verifier": {
+            "description": "RFC 7636 section 4.1.",
+            "pattern": "^[A-Za-z0-9._~-]{43,128}$",
+            "title": "Code Verifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "code_verifier"
+        ],
+        "title": "DeviceTokenRequest",
         "type": "object"
       },
       "DuplicateFile": {
@@ -10047,7 +10778,8 @@
           "source_kind": {
             "enum": [
               "takeout",
-              "immich"
+              "immich",
+              "phone"
             ],
             "title": "Source Kind",
             "type": "string"
@@ -17720,6 +18452,373 @@
         "title": "PersonSubject",
         "type": "object"
       },
+      "PhoneConfig": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/config``: what the app needs after it is connected.",
+        "examples": [
+          {
+            "cache_cap_default_bytes": 2000000000,
+            "check_max_items": 1000,
+            "feed_kinds": [
+              "photo.v1",
+              "album.v1",
+              "album_member.v1"
+            ],
+            "page_size": 1000,
+            "refusals": {
+              "photo_withheld": "This photo is not available to phones."
+            },
+            "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
+            "upload_max_bytes": 419430400,
+            "verify_max_items": 500
+          }
+        ],
+        "properties": {
+          "cache_cap_default_bytes": {
+            "description": "The default cap of the phone's picture cache.",
+            "minimum": 0,
+            "title": "Cache Cap Default Bytes",
+            "type": "integer"
+          },
+          "check_max_items": {
+            "minimum": 1,
+            "title": "Check Max Items",
+            "type": "integer"
+          },
+          "feed_kinds": {
+            "items": {
+              "enum": [
+                "photo.v1",
+                "album.v1",
+                "album_member.v1"
+              ],
+              "type": "string"
+            },
+            "title": "Feed Kinds",
+            "type": "array"
+          },
+          "page_size": {
+            "description": "Marks of one kind in a page of the feed.",
+            "minimum": 1,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The served sentence of each refusal code the app shows.",
+            "title": "Refusals",
+            "type": "object"
+          },
+          "upload_base_url": {
+            "description": "Where the app sends uploads; never the request host.",
+            "title": "Upload Base Url",
+            "type": "string"
+          },
+          "upload_max_bytes": {
+            "minimum": 1,
+            "title": "Upload Max Bytes",
+            "type": "integer"
+          },
+          "verify_max_items": {
+            "minimum": 1,
+            "title": "Verify Max Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upload_base_url",
+          "upload_max_bytes",
+          "check_max_items",
+          "verify_max_items",
+          "feed_kinds",
+          "page_size",
+          "cache_cap_default_bytes",
+          "refusals"
+        ],
+        "title": "PhoneConfig",
+        "type": "object"
+      },
+      "PhoneConnect": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it.",
+        "examples": [
+          {
+            "library": "holiday",
+            "server_url": "https://photos.example.org"
+          }
+        ],
+        "properties": {
+          "library": {
+            "description": "The library slug.",
+            "title": "Library",
+            "type": "string"
+          },
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "library"
+        ],
+        "title": "PhoneConnect",
+        "type": "object"
+      },
+      "PhoneDevice": {
+        "additionalProperties": false,
+        "description": "One phone of the library, as the Phones page and the app list it.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "created_at": "2026-11-01T08:00:00Z",
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "last_error": null,
+            "last_seen_at": "2026-11-30T21:40:12Z",
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "state": "backed_up",
+            "state_label": "Backed up",
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "failed": {
+            "minimum": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "state": {
+            "enum": [
+              "backed_up",
+              "waiting",
+              "failing",
+              "not_seen"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "Served words for the state, e.g. \"Not seen for 9 days\".",
+            "title": "State Label",
+            "type": "string"
+          },
+          "waiting": {
+            "minimum": 0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "created_at",
+          "last_seen_at",
+          "last_backup_at",
+          "backed_up",
+          "waiting",
+          "failed",
+          "last_error",
+          "settings",
+          "state",
+          "state_label"
+        ],
+        "title": "PhoneDevice",
+        "type": "object"
+      },
+      "PhoneDevices": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/devices``, most recently seen first.",
+        "examples": [
+          {
+            "devices": [
+              {
+                "app_version": "1.0.0",
+                "backed_up": 18240,
+                "created_at": "2026-11-01T08:00:00Z",
+                "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                "failed": 0,
+                "last_backup_at": "2026-11-30T21:40:11Z",
+                "last_error": null,
+                "last_seen_at": "2026-11-30T21:40:12Z",
+                "name": "Anna's iPhone",
+                "os_version": "18.2",
+                "platform": "ios",
+                "settings": {
+                  "include_videos": true,
+                  "upload_on_cellular": false
+                },
+                "state": "backed_up",
+                "state_label": "Backed up",
+                "waiting": 12
+              }
+            ],
+            "feed_lag_s": 0,
+            "feed_sentence": null,
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "feed_lag_s": {
+            "description": "Seconds the feed is held back by a transaction left open on the server; 0 when none.",
+            "minimum": 0,
+            "title": "Feed Lag S",
+            "type": "integer"
+          },
+          "feed_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when the feed is held back; else null.",
+            "title": "Feed Sentence"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "devices",
+          "feed_lag_s",
+          "feed_sentence"
+        ],
+        "title": "PhoneDevices",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -17810,6 +18909,42 @@
           "trashed_at"
         ],
         "title": "PhotoAnnotations",
+        "type": "object"
+      },
+      "PhotoDeleteLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "photo.v1:7330215:1901:0",
+            "data": {
+              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            },
+            "type": "photo.delete.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PhotoGone"
+          },
+          "type": {
+            "const": "photo.delete.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "PhotoDeleteLine",
         "type": "object"
       },
       "PhotoDetail": {
@@ -18436,6 +19571,78 @@
         "title": "PhotoFileWire",
         "type": "object"
       },
+      "PhotoGone": {
+        "additionalProperties": false,
+        "description": "A photo the phone must drop: erased, trashed, hidden or withheld by a rule.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id"
+        ],
+        "title": "PhotoGone",
+        "type": "object"
+      },
+      "PhotoLine": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ack": "photo.v1:7330213:1882:0",
+            "data": {
+              "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+              "aspect": 1.5,
+              "badges": [
+                "location",
+                "raw"
+              ],
+              "duration_s": null,
+              "favourite": false,
+              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "in_timeline": true,
+              "media": "photo",
+              "stack_id": null,
+              "stack_pick": "none",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05Z",
+              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "updated": "2026-11-30T09:14:02Z"
+            },
+            "type": "photo.v1"
+          }
+        ],
+        "properties": {
+          "ack": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "title": "Ack",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PhotoRow"
+          },
+          "type": {
+            "const": "photo.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "ack"
+        ],
+        "title": "PhotoLine",
+        "type": "object"
+      },
       "PhotoMeaning": {
         "additionalProperties": false,
         "description": "One thing a photo shows (``GET {L}/photos/{photo_id}/meanings``); every kind is listed.",
@@ -18672,6 +19879,174 @@
           "age_years"
         ],
         "title": "PhotoPersonWire",
+        "type": "object"
+      },
+      "PhotoRow": {
+        "additionalProperties": false,
+        "description": "One photo of the phone's view: the fields of a library tile that a phone shows, so the tile and the\nrow mean the same (``PhotoTile`` in ``library_organise``).",
+        "examples": [
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "duration_s": null,
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "in_timeline": true,
+            "media": "photo",
+            "stack_id": null,
+            "stack_pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "taken_utc": "2019-06-14T17:22:05Z",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "updated": "2026-11-30T09:14:02Z"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds of a video or a motion clip; else null.",
+            "title": "Duration S"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "in_timeline": {
+            "description": "False for an archived photo: it is kept but not in the timeline.",
+            "title": "In Timeline",
+            "type": "boolean"
+          },
+          "media": {
+            "description": "`live` is a photo with its motion clip.",
+            "enum": [
+              "photo",
+              "video",
+              "live"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "stack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stack the photo is in; null if none.",
+            "title": "Stack Id"
+          },
+          "stack_pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Stack Pick",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The instant in UTC when the zone is known; else null.",
+            "title": "Taken Utc"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "updated": {
+            "description": "When the row last changed on the server (UTC).",
+            "title": "Updated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "taken_local",
+          "taken_utc",
+          "favourite",
+          "in_timeline",
+          "media",
+          "duration_s",
+          "stack_id",
+          "stack_pick",
+          "badges",
+          "alt",
+          "updated"
+        ],
+        "title": "PhotoRow",
         "type": "object"
       },
       "PhotoSignalWire": {
@@ -21738,6 +23113,60 @@
           "same_text_as"
         ],
         "title": "RepresentativeBox",
+        "type": "object"
+      },
+      "ResetData": {
+        "additionalProperties": false,
+        "description": "Why the app must clear its store and start again.",
+        "examples": [
+          {
+            "reason": "pruned"
+          }
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "requested",
+              "ahead",
+              "pruned",
+              "kind_changed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ResetData",
+        "type": "object"
+      },
+      "ResetLine": {
+        "additionalProperties": false,
+        "description": "The only line of a stream the app must not continue: it clears its store and asks again. It carries\nno ack, because there is no position to move to.",
+        "examples": [
+          {
+            "data": {
+              "reason": "pruned"
+            },
+            "type": "sync.reset.v1"
+          }
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ResetData"
+          },
+          "type": {
+            "const": "sync.reset.v1",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data"
+        ],
+        "title": "ResetLine",
         "type": "object"
       },
       "ReviewCounts": {
@@ -25129,6 +26558,132 @@
           "label"
         ],
         "title": "SweepStateWord",
+        "type": "object"
+      },
+      "SyncAckRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/sync/ack``: the last ack of each kind the app has stored; answers 204.",
+        "examples": [
+          {
+            "acks": [
+              "photo.v1:7330300:0:0",
+              "album.v1:7330300:0:0"
+            ],
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+          }
+        ],
+        "properties": {
+          "acks": {
+            "items": {
+              "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+              "maxLength": 100,
+              "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Acks",
+            "type": "array"
+          },
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "acks"
+        ],
+        "title": "SyncAckRequest",
+        "type": "object"
+      },
+      "SyncResetRequest": {
+        "additionalProperties": false,
+        "description": "``DELETE {L}/phone/sync/ack``: the app drops its checkpoints of these kinds; answers 204.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "kinds": [
+              "photo.v1"
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "photo.v1",
+                "album.v1",
+                "album_member.v1"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "kinds"
+        ],
+        "title": "SyncResetRequest",
+        "type": "object"
+      },
+      "SyncStreamRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/sync/stream``: answers one ``SyncLine`` per line (``application/jsonl``).",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "kinds": [
+              "photo.v1",
+              "album.v1",
+              "album_member.v1"
+            ],
+            "reset": false
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "kinds": {
+            "description": "In the order the app wants them.",
+            "items": {
+              "enum": [
+                "photo.v1",
+                "album.v1",
+                "album_member.v1"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Kinds",
+            "type": "array"
+          },
+          "reset": {
+            "default": false,
+            "description": "Start from the beginning: the answer is a reset line.",
+            "title": "Reset",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device_id",
+          "kinds"
+        ],
+        "title": "SyncStreamRequest",
         "type": "object"
       },
       "TextRequest": {
@@ -28911,6 +30466,138 @@
           "note"
         ],
         "title": "Understood",
+        "type": "object"
+      },
+      "VerifyAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "result": "kept"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyOutcome"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "VerifyAnswer",
+        "type": "object"
+      },
+      "VerifyItem": {
+        "additionalProperties": false,
+        "description": "One asset whose copy the phone wants proved: the SHA-256 of its file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41",
+            "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id",
+          "sha256"
+        ],
+        "title": "VerifyItem",
+        "type": "object"
+      },
+      "VerifyOutcome": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "result": "kept"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "result": {
+            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but its file is not stored.",
+            "enum": [
+              "kept",
+              "missing",
+              "different",
+              "not_stored"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "result"
+        ],
+        "title": "VerifyOutcome",
+        "type": "object"
+      },
+      "VerifyRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/verify``: prove the stored copies before the phone deletes anything.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41",
+                "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "VerifyRequest",
         "type": "object"
       },
       "VideoAlong": {
