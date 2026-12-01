@@ -29,6 +29,7 @@ from src.config.job_kinds import (
     library_people,
     library_places,
     library_points,
+    library_print,
     library_print_export,
     library_render,
     library_scan,
@@ -81,6 +82,8 @@ _MODULES = (
     library_send,
     library_places,
     library_points,
+    library_print,
+    library_print_export,
     library_events,
     library_calendar,
     library_render,
@@ -95,7 +98,6 @@ _MODULES = (
     library_health,
     library_automation,
     library_understand,
-    library_print_export,
 )
 
 

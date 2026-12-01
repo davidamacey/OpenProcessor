@@ -1188,7 +1188,7 @@ makes the memory from its photos) rebuilds it once, keeping what you changed. A 
 
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
 `dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, `kinds` counts the memories of each kind the list would show for the same `state` and `stage` (with the kind's label), and the list
-marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
+marks the cards it serves as seen (`is_new` is what they were before) unless the query says `mark_seen=false`, which a screen that only fills a chooser sends. `GET {L}/memories/{memory_id}` adds the
 chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
 match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
 operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes photos out (`memory_photos_remove`).
@@ -2166,6 +2166,58 @@ library is never changed, and a photo whose copy could not be made is left out a
 `GET /curation/projects/{project}/library/exports/{export_id}` serves the state, size and expiry and
 `GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
 state is `expired` and the file route answers 410.
+
+## Printed books, calendars and prints
+
+A person makes a photo book, a printed calendar, a set of prints, a collage or a contact sheet from a memory, an album, a
+range of dates or a selection. `GET {L}/prints/profiles` serves what a print shop (or an office printer) asks of the file
+(bleed, safe margin, gutter, page range, the standard, a `summary` sentence naming the standard and the bleed), every page
+size and print size, the five kinds with their words, and this library's defaults: the office profile and the paper size of
+its holiday country (Letter in the 14 countries whose CLDR paper size is Letter, A4 elsewhere). `GET {L}/prints/templates`
+serves the page templates, of one `kind` when it is given: each photo place and text box as fractions of the live area;
+a place that runs to the trim edge names its sides in `to_trim`; a caption names its place (`for_slot`) and where it goes
+when its first place would cover a face (`alt_box`).
+
+`POST {L}/prints` makes a document: a `kind`, one source (`memory_id`, `album_id`, a `range` of two days or a `selection`), a
+`profile_id`, a `page_size_id`, an optional `title` (left out, the source's own title) and the kind's `options`. It answers 202 with
+the `print_id` and the job; the document is `laying_out` until the job `library_print_layout` (on the `interactive` queue, one per
+document, at most 60 s in the queue and 120 s to run) stores its pages, and then `draft`. A book of a memory keeps the memory's own
+photos, chapters and captions; of an album, a range or a selection it picks the best photos the way a memory does, at the profile's
+capacity; a calendar takes each month's best photo of the source, the holidays of the library's country and, if asked, the
+birthdays of the people it shows; prints, a collage and a contact sheet print the photos the person chose, in their order. A
+layout the profile cannot hold ends `failed` with the reason as a served warning (`print_too_few_photos`, `print_too_many_photos`,
+`print_page_count_unreachable`, `print_source_empty`). The start refuses with 422 `print_choice_unknown` (a profile, page size or
+print size the library does not have), `print_kind_not_in_profile`, `print_source_empty` and `print_source_too_large` (more than
+5,000 photos), and with 404 for a memory or album the library does not hold.
+
+`GET {L}/prints` lists the documents newest first, 50 a page, by a cursor (`after`, the `next_cursor` of the page before); a card
+carries its page count, its state, the state of its newest export and a cover only while that photo may still be printed. `GET
+{L}/prints/{print_id}` serves the document: its pages in millimetres from the top-left of the trim box, each photo's crop, resolution
+level and the sentence for it, the texts, the warnings and the newest output. The created-output rule is applied at every read, by the
+shorter rule of a photo a person chose (a blurry photo or a screenshot they put in stays; an excluded, hidden, trashed or undated one
+goes): a photo that was erased or may no longer be printed is served `stale` (`image_id` and `thumb_url` null, no resolution) with a
+warning `print_slot_stale`, and the texts that came from it (caption, file name, date, place) are served empty. `DELETE
+{L}/prints/{print_id}` removes the document, its members, its outputs and the files of the outputs (404 for one the library does
+not hold); a delete that stopped half way can be repeated.
+
+`PUT {L}/prints/{print_id}` edits a draft against the `revision` on screen (`expected_revision`; a revision that is behind answers 409
+`print_revision_conflict` and changes nothing, a document still being laid out 409 `print_laying_out`). It can swap the photo of a
+slot (`image_id`: any photo of the library that the shorter rule lets be printed, a blurry photo or a screenshot included; the texts
+that came from the old photo take the new one's words), set its `crop` (the shape of its place to 0.5 percent; no grown face may be
+cut by the edge of the place, the margin or the trimmed part of the page, or by a text: 422 `print_cut_face`, `print_crop_aspect`),
+lock it or hand it back to the layout (`reset`), change a text within its `max_chars` (422 `print_text_too_long`), and, in a book,
+change a page's template (the same number of photos), add a page (it takes the next photos of the source that are not in the book),
+remove a page (not a cover), move pages (`page_order`) and rename it. A page moved to the other side of a book with a binding
+margin is laid out again; the page count must stay inside the profile's range (422 `print_page_range`). The answer is the document
+at its new revision; the member rows are rewritten by set in the same transaction.
+
+`POST {L}/prints/{print_id}/relayout` (`keep_edited`, default true) lays the document out again from its source: the document is
+`laying_out` and the job answers 202 with its reference. With `keep_edited` a locked slot keeps its photo (put back in time order if
+the choice left it out, dropped if it may no longer be printed) and its crop when its new place is the same box, and an edited text
+keeps its words; the rest is the new layout. A `failed` document is retried the same way; 409 `print_laying_out` while a layout runs.
+`GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=&limit=` lists the photos that could fill a slot: those of the source that
+the shorter rule lets be printed and that are not on that page, newest first, paged by a keyset on the time taken and the photo (never
+an offset; a ranking by quality is not a keyset order and is not offered), each with the resolution it would print at in that place.
 
 ## Make the file of a print
 

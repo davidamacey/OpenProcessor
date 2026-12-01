@@ -45,7 +45,7 @@
       cursor = page.next_cursor;
     } else {
       const page = await listMemories(
-        { state: null, kind: null, stage: null, cursor: after },
+        { state: null, kind: null, stage: null, cursor: after, mark_seen: false },
         mine.signal,
       );
       if (mine.signal.aborted) return;

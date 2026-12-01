@@ -26,8 +26,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
-from src.domain.wire_ids import to_wire
-
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -126,10 +124,10 @@ class CandidateRow:
 
 
 _INSERT_SQL = text(
-    'INSERT INTO print_documents (project_id, kind, title, source_kind, source_entity_key, source_body, '
-    'profile_id, page_size_id, options, layout, state, job_id, n_photos) VALUES (:project, :kind, :title, '
+    'INSERT INTO print_documents (project_id, print_id, kind, title, source_kind, source_entity_key, source_body, '
+    'profile_id, page_size_id, options, layout, state, job_id, n_photos) VALUES (:project, :print_id, :kind, :title, '
     ':source_kind, :source_entity_key, CAST(:source_body AS jsonb), :profile_id, :page_size_id, '
-    "CAST(:options AS jsonb), '{}'::jsonb, 'laying_out', :job_id, 0) RETURNING print_key, print_id"
+    "CAST(:options AS jsonb), '{}'::jsonb, 'laying_out', :job_id, 0) RETURNING print_key"
 )
 """An insert: no index is read."""
 
@@ -200,6 +198,7 @@ _ADD_MEMBERS_SQL = text(
 )
 _FINISH_SQL = text(
     "UPDATE print_documents SET layout = CAST(:layout AS jsonb), n_photos = :n, state = 'draft', "
+    "title = CASE WHEN title = '' THEN :title ELSE title END, "
     'revision = revision + 1, updated_at = now() '
     "WHERE print_key = :key AND state = 'laying_out' RETURNING revision"
 )
@@ -215,7 +214,7 @@ had one is ``failed`` with the refusal in its ``layout``. The primary key."""
 
 _RELAYOUT_SQL = text(
     "UPDATE print_documents SET state = 'laying_out', job_id = :job, updated_at = now() "
-    "WHERE print_key = :key AND state = 'draft' RETURNING print_key"
+    "WHERE print_key = :key AND state IN ('draft', 'failed') RETURNING print_key"
 )
 _EDIT_SQL = text(
     'UPDATE print_documents SET layout = CAST(:layout AS jsonb), n_photos = :n, '
@@ -274,7 +273,7 @@ def candidates_sql(where: Sequence[str]) -> str:
 def _document(row: Any) -> DocumentRow:
     return DocumentRow(
         print_key=row.print_key,
-        print_id=to_wire(row.print_id),
+        print_id=str(row.print_id),
         kind=row.kind,
         title=row.title,
         source_kind=row.source_kind,
@@ -295,6 +294,7 @@ def _document(row: Any) -> DocumentRow:
 async def insert_document(
     session: AsyncSession,
     project: uuid.UUID,
+    print_id: uuid.UUID,
     *,
     kind: str,
     title: str,
@@ -305,14 +305,16 @@ async def insert_document(
     page_size_id: str,
     options: str,
     job_id: uuid.UUID,
-) -> tuple[int, str]:
-    """A document waiting for its layout job: ``(print_key, print_id)``. ``source_body`` and ``options`` are
-    JSON text; ``source_entity_key`` is the memory or album, which may be ``None`` (a range, a selection)."""
+) -> int:
+    """A document waiting for its layout job, under the wire id the job's parameters name: its ``print_key``.
+    ``source_body`` and ``options`` are JSON text; ``source_entity_key`` is the memory or album, which may be
+    ``None`` (a range, a selection)."""
     row = (
         await session.execute(
             _INSERT_SQL,
             {
                 'project': project,
+                'print_id': print_id,
                 'kind': kind,
                 'title': title,
                 'source_kind': source_kind,
@@ -325,7 +327,7 @@ async def insert_document(
             },
         )
     ).one()
-    return row.print_key, to_wire(row.print_id)
+    return int(row.print_key)
 
 
 async def load_document(
@@ -358,7 +360,7 @@ async def list_page(
     )
     return [
         CardRow(
-            r.print_key, to_wire(r.print_id), r.kind, r.title, r.state, r.page_count,
+            r.print_key, str(r.print_id), r.kind, r.title, r.state, r.page_count,
             r.cover_photo_key, r.output_status, r.created_at, r.updated_at,
         )
         for r in rows
@@ -400,7 +402,7 @@ async def newest_output(
     if row is None:
         return None
     return OutputRow(
-        row.output_key, to_wire(row.output_id), row.media, row.status, row.layout_revision,
+        row.output_key, str(row.output_id), row.media, row.status, row.layout_revision,
         row.output_key_store, row.size_bytes, row.page_count, row.report, row.job_id,
         row.created_at, row.file_deleted_at,
     )  # fmt: skip
@@ -420,12 +422,15 @@ async def replace_members(
 
 
 async def finish_layout(
-    session: AsyncSession, print_key: int, *, layout: str, n_photos: int
+    session: AsyncSession, print_key: int, *, layout: str, n_photos: int, title: str
 ) -> int | None:
     """The layout job's result (``layout`` is JSON text): ``laying_out`` becomes ``draft`` at the next revision.
-    ``None`` when the document is gone or is no longer waiting for a layout."""
+    A document made with no title of its own takes ``title`` (the source's). ``None`` when the document is gone
+    or is no longer waiting for a layout."""
     row = (
-        await session.execute(_FINISH_SQL, {'key': print_key, 'layout': layout, 'n': n_photos})
+        await session.execute(
+            _FINISH_SQL, {'key': print_key, 'layout': layout, 'n': n_photos, 'title': title}
+        )
     ).one_or_none()
     return None if row is None else int(row.revision)
 
@@ -436,7 +441,8 @@ async def fail_layout(session: AsyncSession, print_key: int, *, refusal_layout: 
 
 
 async def start_relayout(session: AsyncSession, print_key: int, job_id: uuid.UUID) -> bool:
-    """``draft`` becomes ``laying_out`` for ``job_id``; ``False`` when the document is not a draft."""
+    """A ``draft`` (or a ``failed`` one, which this retries) becomes ``laying_out`` for ``job_id``; ``False``
+    when the document is already being laid out or is gone."""
     row = await session.execute(_RELAYOUT_SQL, {'key': print_key, 'job': job_id})
     return row.first() is not None
 
@@ -507,7 +513,7 @@ async def insert_output(
             },
         )
     ).one()
-    return row.output_key, to_wire(row.output_id)
+    return row.output_key, str(row.output_id)
 
 
 async def mark_output_running(session: AsyncSession, output_key: int) -> bool:

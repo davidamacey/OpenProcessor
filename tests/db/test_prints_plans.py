@@ -174,6 +174,47 @@ def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> 
     assert 'Seq Scan on print_outputs' not in found, found
 
 
+def test_the_revisioned_edit_finds_its_document_by_the_unique_key(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents._EDIT_SQL,
+        {
+            'project': params['p'], 'print_id': params['print_id'], 'expected': 0, 'layout': '{}',
+            'n': 3, 'title': None,
+        },
+    )  # fmt: skip
+    assert 'uq_print_documents_print_id' in found, found
+    assert 'Seq Scan on print_documents' not in found, found
+
+
+def test_the_layout_writes_find_their_document_by_the_primary_key(planner) -> None:
+    conn, params = planner
+    base = {'key': params['key']}
+    statements = (
+        (print_documents._RELAYOUT_SQL, {**base, 'job': uuid.uuid4()}),
+        (print_documents._FINISH_SQL, {**base, 'layout': '{}', 'n': 3, 'title': 'T'}),
+        (print_documents._FAIL_SQL, {**base, 'layout': '{}'}),
+    )
+    for statement, values in statements:
+        found = _plan(conn, params['p'], statement, values)
+        assert 'pk_print_documents' in found, found
+        assert 'Seq Scan on print_documents' not in found, found
+
+
+def test_a_delete_finds_its_document_by_the_unique_key_and_its_files_by_the_document_index(
+    planner,
+) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_documents._DELETE_SQL,
+        {'project': params['p'], 'print_id': params['print_id']},
+    )  # fmt: skip
+    assert 'uq_print_documents_print_id' in found, found
+    files = _plan(conn, params['p'], print_documents._DOCUMENT_FILES_SQL, {'key': params['key']})
+    assert 'ix_print_outputs_document' in files, files
+    assert 'Seq Scan on print_outputs' not in files, files
+
+
 def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(planner) -> None:
     conn, params = planner
     found = _plan(

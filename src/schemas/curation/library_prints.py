@@ -43,6 +43,7 @@ PrintState = Literal['laying_out', 'draft', 'failed']
 PageRole = Literal['cover', 'title', 'chapter', 'photos', 'month', 'sheet', 'back']
 PageSide = Literal['left', 'right', 'single']
 SlotFit = Literal['fill', 'whole']
+TrimSide = Literal['left', 'top', 'right', 'bottom']
 PpiLevel = Literal['ok', 'soft', 'low']
 TextRole = Literal[
     'title',
@@ -202,6 +203,7 @@ class PrintProfile(LibraryResponse):
         page_step=2,
         cover_pages='first_last',
         first_page_side='any',
+        summary='PDF/X-4 for print shops, no bleed',
         source_url='https://www.prodigi.com/blog/photo-books-technical-guide/',
         checked_on='2026-11-30',
     )
@@ -220,6 +222,10 @@ class PrintProfile(LibraryResponse):
     page_step: int = Field(ge=1)
     cover_pages: CoverPages
     first_page_side: FirstPageSide
+    summary: str = Field(
+        description='One sentence naming the standard and the bleed, e.g. "PDF/X-4 for print shops, '
+        '3 mm bleed".'
+    )
     source_url: str | None = Field(
         description='The shop page the figures were read from; null for an office printer.'
     )
@@ -263,19 +269,30 @@ class PrintProfiles(LibraryResponse):
 class TemplateSlot(LibraryResponse):
     """A photo box of a template, as fractions of the live area (the trim inside the margins)."""
 
-    model_config = example(box=[0.0, 0.0, 1.0, 0.8])
+    model_config = example(box=[0.0, 0.0, 1.0, 0.8], to_trim=['left', 'top', 'right'])
 
     box: UnitBox
+    to_trim: list[TrimSide] = Field(
+        description='The sides that run out to the trim edge (and into the bleed), not to the margin.'
+    )
 
 
 class TemplateText(LibraryResponse):
     """A text box of a template, as fractions of the live area."""
 
-    model_config = example(role='caption', box=[0.0, 0.84, 1.0, 1.0], max_chars=80)
+    model_config = example(
+        role='caption', box=[0.0, 0.84, 1.0, 1.0], max_chars=80, alt_box=None, for_slot=0
+    )
 
     role: TextRole
     box: UnitBox
     max_chars: int = Field(ge=1)
+    alt_box: UnitBox | None = Field(
+        description='Where the text goes when its first place would cover a face; null: nowhere else.'
+    )
+    for_slot: int | None = Field(
+        description='The index of the photo slot this text belongs to (a caption); null for a page text.'
+    )
 
 
 class PrintTemplate(LibraryResponse):

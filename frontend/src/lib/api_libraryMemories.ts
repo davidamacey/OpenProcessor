@@ -38,9 +38,10 @@ export interface MemoriesFilter {
 /** One page of memories is at most this many (`MemoriesQuery.limit`). */
 export const MEMORIES_LIMIT = 50;
 
-/** `GET {L}/memories`: the list route also marks what it returns as seen. */
+/** `GET {L}/memories`: the list route also marks what it returns as seen, unless `mark_seen` is
+ *  `false` (a chooser that only lists memories sends it, so nothing it shows loses its "new" mark). */
 export function listMemories(
-  query: MemoriesFilter & { cursor: string | null },
+  query: MemoriesFilter & { cursor: string | null; mark_seen?: false },
   signal?: AbortSignal,
 ): Promise<Memories> {
   return apiFetch<Memories>(

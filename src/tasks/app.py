@@ -65,6 +65,7 @@ TASK_MODULES = (
     'src.tasks.library_health',
     'src.tasks.library_understand',
     'src.tasks.library_print_export',
+    'src.tasks.library_print',
 )
 
 

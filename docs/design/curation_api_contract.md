@@ -3149,7 +3149,7 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 
 The memories routes are served (`src/routers/curation/library_create.py`, services in `src/services/library/memories/`).
 `GET {L}/memories` pages on `ix_memory_details_period` (cursor `[period_start, entity_key]`, newest first) and sets `seen_at` on the
-cards it serves; a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
+cards it serves (not with `mark_seen=false`, which a chooser sends); a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
 memory, up to the cap, so a count never reveals a hidden memory) and answers `404 not_found`. `PATCH` writes one operation
 `memory_edit`: `title` an `entity_named` claim, `subtitle` an `entity_described` claim, `state` a `memory_state_set` claim; the
 `expected_revision` is the entity revision (`409 revision_conflict`). `POST .../photos/remove` writes one operation
@@ -3490,6 +3490,47 @@ other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files
 other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
 served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
 from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
+
+## Printed books, calendars and prints, chapter 12 (lane L-PD)
+
+`GET {L}/prints/profiles` answers `PrintProfiles` from `examples/print/profiles.json` and the library's `holiday_country` (the
+paper size of `src/domain/print_defaults.py`); no statement is read but the settings row. `GET {L}/prints/templates?kind=`
+answers `PrintTemplates` from `examples/print/templates.json`; `to_trim`, `alt_box` and `for_slot` are the template's own fields.
+Every sentence is in `src/domain/print_words.py`.
+
+`POST {L}/prints` checks the catalogue (`print_choice_unknown`, `print_kind_not_in_profile`), reads the source once to refuse an empty
+or oversized one (`print_source_empty` by the kind's own eligibility rule, `print_source_too_large` at `MAX_POOL`), inserts the
+`print_documents` row (`state = laying_out`, `layout = {}`, `title = ''` when the person gave none) and starts `library_print_layout`
+(`INTERACTIVE`, soft 120 s, hard 150 s, queue wait 60 s, `exclusive_scope = print_id`) in one `start_job` transaction. The job reads
+`picks_for` (capacity `max_pages * 2` for a book, `1000 // sizes` for prints, 60 for a collage, 2,000 for a contact sheet) or
+`calendar_marks`, the words of `words_for`, runs the kind's layout and writes `layout` (`print_layout/1`), the member rows,
+`n_photos` and the source's title in one `ctx.session()`; no transaction is held while it reads and computes. A refusal is stored as
+the `layout` of a `failed` document (`pages: []`, one warning) and ends the job with the same code and sentence; any other error
+leaves a document with a layout a draft and one without it `failed`.
+
+`GET {L}/prints` pages on `ix_print_documents_recent` (cursor `[print_key]`, sort id `prints`, one row more than the page to know whether
+there is a next) and reads each card's newest output as a lateral P5; the page count and the cover photo key are expressions of the
+stored layout, never the layout itself. `GET {L}/prints/{print_id}` reads the document by `uq_print_documents_print_id`, its members by
+the primary key of `print_members` and the eligibility of the photos in its slots by `Eligibility.where_added` through `eligible_among`
+(2,000 keys a statement); a slot is stale when its photo has no member row or fails the rule, and its photo-derived texts (the stored
+`slot_id` of a text names the slot it came from) are served empty. `DELETE` reads the output files by `ix_print_outputs_document`,
+deletes them from the store, then the document row (its members and outputs cascade).
+
+`PUT {L}/prints/{print_id}` reads the document (`uq_print_documents_print_id`), refuses a revision that is behind or a state that is not
+`draft`, reads what the edit needs in one transaction by set (the subjects of the photos it touches, `eligible_among` under
+`Eligibility.where_added`, the words of a swapped-in photo), applies the edit as a pure function over the stored layout (every framing is
+`place_photo`, so `frame_to_aspect` stays the one rule) and writes `UPDATE ... WHERE revision = :expected AND state = 'draft'
+RETURNING` with `revision + 1`; the member rows are replaced by set in the same transaction. A statement that matched nothing is
+read again to say 404, `print_laying_out`, `invalid_transition` or `print_revision_conflict` with `current_revision`.
+
+`POST {L}/prints/{print_id}/relayout` marks the document `laying_out` for the job in the same `start_job` transaction (`draft` or `failed`
+only; the unique `exclusive_scope = print_id` of the kind refuses a second one with 409 `job_busy`) and starts `library_print_layout` with
+`keep_edited`. The job gives `lay_out` the old layout: `kept.with_locked` adds the photos of the locked slots that the choice left out (the
+shorter rule through `eligible_among`, `photo_facts` for their time, `picks_of_shots`), `kept.merge_kept` puts back the locked crops
+(same box only) and the edited texts. `GET .../candidates` reads the source's photos once (`documents.source_pool`, outside any
+transaction because `get_memory` opens its own), then one statement over `photo_state` by primary key with `Eligibility.where_added`,
+`photo_key <> ALL(:skip)` (the page's photos) and the keyset `(taken_local, photo_key) <` after the cursor, ordered newest first; the
+tiles and subjects of the page are read by set and the resolution of each is the layout's own `resolution_of` at that slot.
 
 ## Print export, chapter 12 (lane L-PX)
 

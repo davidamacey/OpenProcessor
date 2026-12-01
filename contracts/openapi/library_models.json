@@ -14137,6 +14137,12 @@
             "title": "Limit",
             "type": "integer"
           },
+          "mark_seen": {
+            "default": true,
+            "description": "Whether the memories of the page are marked seen. A screen that only fills a chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.",
+            "title": "Mark Seen",
+            "type": "boolean"
+          },
           "stage": {
             "anyOf": [
               {
@@ -21993,6 +21999,7 @@
             "safe_mm": 10.0,
             "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
             "standard": "pdf_x4",
+            "summary": "PDF/X-4 for print shops, no bleed",
             "title": "Prodigi photo book"
           }
         ],
@@ -22109,6 +22116,11 @@
             "title": "Standard",
             "type": "string"
           },
+          "summary": {
+            "description": "One sentence naming the standard and the bleed, e.g. \"PDF/X-4 for print shops, 3 mm bleed\".",
+            "title": "Summary",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -22129,6 +22141,7 @@
           "page_step",
           "cover_pages",
           "first_page_side",
+          "summary",
           "source_url",
           "checked_on"
         ],
@@ -22187,6 +22200,7 @@
                 "safe_mm": 10.0,
                 "source_url": "https://www.prodigi.com/blog/photo-books-technical-guide/",
                 "standard": "pdf_x4",
+                "summary": "PDF/X-4 for print shops, no bleed",
                 "title": "Prodigi photo book"
               }
             ]
@@ -22652,18 +22666,25 @@
                   0.0,
                   1.0,
                   0.8
+                ],
+                "to_trim": [
+                  "left",
+                  "top",
+                  "right"
                 ]
               }
             ],
             "template_id": "book_1_caption",
             "texts": [
               {
+                "alt_box": null,
                 "box": [
                   0.0,
                   0.84,
                   1.0,
                   1.0
                 ],
+                "for_slot": 0,
                 "max_chars": 80,
                 "role": "caption"
               }
@@ -22753,18 +22774,25 @@
                       0.0,
                       1.0,
                       0.8
+                    ],
+                    "to_trim": [
+                      "left",
+                      "top",
+                      "right"
                     ]
                   }
                 ],
                 "template_id": "book_1_caption",
                 "texts": [
                   {
+                    "alt_box": null,
                     "box": [
                       0.0,
                       0.84,
                       1.0,
                       1.0
                     ],
+                    "for_slot": 0,
                     "max_chars": 80,
                     "role": "caption"
                   }
@@ -27948,6 +27976,11 @@
               0.0,
               1.0,
               0.8
+            ],
+            "to_trim": [
+              "left",
+              "top",
+              "right"
             ]
           }
         ],
@@ -27960,10 +27993,25 @@
             "minItems": 4,
             "title": "Box",
             "type": "array"
+          },
+          "to_trim": {
+            "description": "The sides that run out to the trim edge (and into the bleed), not to the margin.",
+            "items": {
+              "enum": [
+                "left",
+                "top",
+                "right",
+                "bottom"
+              ],
+              "type": "string"
+            },
+            "title": "To Trim",
+            "type": "array"
           }
         },
         "required": [
-          "box"
+          "box",
+          "to_trim"
         ],
         "title": "TemplateSlot",
         "type": "object"
@@ -27973,17 +28021,36 @@
         "description": "A text box of a template, as fractions of the live area.",
         "examples": [
           {
+            "alt_box": null,
             "box": [
               0.0,
               0.84,
               1.0,
               1.0
             ],
+            "for_slot": 0,
             "max_chars": 80,
             "role": "caption"
           }
         ],
         "properties": {
+          "alt_box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the text goes when its first place would cover a face; null: nowhere else.",
+            "title": "Alt Box"
+          },
           "box": {
             "items": {
               "type": "number"
@@ -27992,6 +28059,18 @@
             "minItems": 4,
             "title": "Box",
             "type": "array"
+          },
+          "for_slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The index of the photo slot this text belongs to (a caption); null for a page text.",
+            "title": "For Slot"
           },
           "max_chars": {
             "minimum": 1,
@@ -28021,7 +28100,9 @@
         "required": [
           "role",
           "box",
-          "max_chars"
+          "max_chars",
+          "alt_box",
+          "for_slot"
         ],
         "title": "TemplateText",
         "type": "object"

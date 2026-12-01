@@ -148,6 +148,102 @@ ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
 }
 
 
+# The kinds as the create dialog names them. The sidebar's "Calendars" are event calendars, so a document
+# says "printed calendar".
+KIND_WORDS: Final[dict[str, tuple[str, str]]] = {
+    'book': ('Photo book', 'Pages of your photos in order, with titles and captions.'),
+    'calendar': (
+        'Printed calendar',
+        'Twelve months, each with a photo, its holidays and the birthdays of people you named.',
+    ),
+    'prints': ('Prints', 'Each photo at the print sizes you choose, ready for a photo lab.'),
+    'collage': ('Collage', 'Many photos together on one page.'),
+    'contact_sheet': ('Contact sheet', 'Every photo small, with its file name and date.'),
+}
+
+_STANDARD_WORDS: Final = {'pdf_x4': 'PDF/X-4 for print shops', 'pdf_plain': 'Plain PDF'}
+
+
+def profile_summary(standard: str, bleed_mm: float) -> str:
+    """One sentence naming what the file is and its bleed: "PDF/X-4 for print shops, 3 mm bleed"."""
+    bleed = 'no bleed' if bleed_mm == 0 else f'{bleed_mm:g} mm bleed'
+    return f'{_STANDARD_WORDS[standard]}, {bleed}'
+
+
+SOURCE_EMPTY: Final = 'There are no photos to print here: every photo of this source is hidden, in the trash or left out.'
+LAYOUT_FAILED: Final = 'The pages could not be laid out. Try again in a moment.'
+
+
+def unknown_choice(what: str, name: str) -> str:
+    """The refusal ``print_choice_unknown``: ``what`` is "profile", "page size" or "print size"."""
+    return f'This library has no {what} named {name!r}.'
+
+
+def kind_not_in_profile(profile: str, kind: str) -> str:
+    """The refusal ``print_kind_not_in_profile``."""
+    return f'{profile} does not print a {kind.lower()}. Choose another print shop or another kind.'
+
+
+def size_not_in_profile(profile: str, size: str) -> str:
+    """The refusal ``print_choice_unknown`` for a page size the profile does not take."""
+    return f'{profile} does not take the page size {size}. Choose one of its sizes.'
+
+
+SLOT_STALE: Final = 'A photo of this page can no longer be printed.'
+LAYING_OUT: Final = 'The pages are being laid out. Try again when they are ready.'
+NOT_A_DRAFT: Final = 'This document has no pages to change: lay it out again first.'
+REVISION_CONFLICT: Final = 'This document changed since you opened it. Reload it and try again.'
+PHOTO_NOT_ALLOWED: Final = 'That photo cannot be printed: it is hidden, in the trash or left out.'
+NO_PHOTOS_LEFT: Final = 'There are no more photos of this source to put on a new page.'
+PAGES_KEPT: Final = 'The pages of this kind of document are as they were made and cannot be added, removed or moved.'
+COVER_KEPT: Final = 'The cover and the back page of a book cannot be removed.'
+CAPTION_DROPPED: Final = 'A caption was left out: both places for it would cover a face.'
+NOT_EDITABLE: Final = 'That text cannot be changed.'
+PAGE_ORDER: Final = 'Give every page of the document once, in the order you want.'
+
+
+def no_such(what: str, name: str) -> str:
+    """The 404-style refusal of an edit that names a page, a photo place, a text or a layout that is not there."""
+    return f'This document has no {what} {name!r}.'
+
+
+def template_photos(wants: int, has: int) -> str:
+    """A page layout that holds another number of photos than the page has."""
+    return f'That page layout holds {wants} photos and this page holds {has}.'
+
+
+def crop_aspect(want: float, got: float) -> str:
+    """The refusal ``print_crop_aspect``: a crop whose shape is not its place's."""
+    return (
+        f'That crop is not the shape of its place on the page: it should be {want:.2f} times as wide '
+        f'as it is high, and it is {got:.2f}.'
+    )
+
+
+def cut_face(where: str) -> str:
+    """The refusal ``print_cut_face``; ``where`` says what would cut it."""
+    return f'That would cut a face at {where}. Choose a different crop or leave the photo as it is.'
+
+
+CUT_BY_EDGE: Final = 'the edge of its place on the page'
+CUT_BY_MARGIN: Final = 'the margin or the part of the page that is trimmed'
+CUT_BY_TEXT: Final = 'a text'
+
+
+def text_too_long(max_chars: int) -> str:
+    """The refusal ``print_text_too_long``."""
+    return f'That text is too long for its place: it holds at most {max_chars} characters.'
+
+
+def page_range(pages: int, low: int, high: int, step: int) -> str:
+    """The refusal ``print_page_range``: the edit would leave a count of pages the print shop does not take."""
+    steps = f' in steps of {step}' if step > 1 else ''
+    return f'The book would have {pages} pages; this print shop takes {low} to {high}{steps}.'
+
+
+LAYOUT_JOB: Final = 'Laying out the pages'
+
+
 # The export (``INTERFACE.md`` sections 9 and 11): why a job ended, what an output says about itself.
 
 EXPORT_FAILURE_WORDS: Final[dict[str, str]] = {

@@ -348,6 +348,9 @@ def profiles_body() -> dict[str, Any]:
                 'page_step': 1,
                 'cover_pages': 'none',
                 'first_page_side': 'any',
+                'summary': 'Plain PDF, no bleed'
+                if standard == 'pdf_plain'
+                else 'PDF/X-4 for print shops, no bleed',
                 'source_url': None,
                 'checked_on': None,
                 **over,
@@ -511,9 +514,17 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
                     role=role,
                     title=title,
                     n_photos=len(slots),
-                    slots=[model('TemplateSlot', box=box) for box in slots],
+                    slots=[model('TemplateSlot', box=box, to_trim=[]) for box in slots],
                     texts=[
-                        model('TemplateText', role=r, box=box, max_chars=n) for r, box, n in texts
+                        model(
+                            'TemplateText',
+                            role=r,
+                            box=box,
+                            max_chars=n,
+                            alt_box=None,
+                            for_slot=None,
+                        )
+                        for r, box, n in texts
                     ],
                 )
                 for tid, (k, role, title, slots, texts) in TEMPLATES.items()

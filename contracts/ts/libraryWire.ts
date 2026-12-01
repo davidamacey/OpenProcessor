@@ -1579,6 +1579,7 @@ export interface MemoriesQuery {
   state: string | null;
   kind: string | null;
   stage: string | null;
+  mark_seen: boolean;
 }
 
 export interface Memory {
@@ -2385,6 +2386,7 @@ export interface PrintProfile {
   page_step: number;
   cover_pages: string;
   first_page_side: string;
+  summary: string;
   source_url: string | null;
   checked_on: string | null;
 }
@@ -3033,12 +3035,15 @@ export interface SweepStateWord {
 
 export interface TemplateSlot {
   box: number[];
+  to_trim: string[];
 }
 
 export interface TemplateText {
   role: string;
   box: number[];
   max_chars: number;
+  alt_box: number[] | null;
+  for_slot: number | null;
 }
 
 export interface TextEdit {

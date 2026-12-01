@@ -25,8 +25,19 @@ const template = (id: string, n: number, role = 'photos', title = id): PrintTemp
   role,
   title,
   n_photos: n,
-  slots: Array.from({ length: n }, (_, i) => ({ box: [i / n, 0, (i + 1) / n, 0.8] })),
-  texts: [{ role: 'caption', box: [0, 0.84, 1, 1], max_chars: 80 }],
+  slots: Array.from({ length: n }, (_, i) => ({
+    box: [i / n, 0, (i + 1) / n, 0.8],
+    to_trim: [],
+  })),
+  texts: [
+    {
+      role: 'caption',
+      box: [0, 0.84, 1, 1],
+      max_chars: 80,
+      alt_box: null,
+      for_slot: null,
+    },
+  ],
 });
 const page = {
   page_id: 'a',
