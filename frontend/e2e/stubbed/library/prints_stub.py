@@ -441,7 +441,9 @@ def _apply_slot(
         want = (box[2] - box[0]) / (box[3] - box[1])
         if abs(shape / want - 1) > 0.005:
             return _refuse('print_crop_aspect', 'That crop is not the shape of its box.')
-        if crop[0] > 0.45:
+        # The drawn photos hold a face in their left quarter: a crop that starts right of 0.25 cuts it
+        # (the cover's crop of a wide photo can move from 0.15 to 0.30, so the keyboard reaches both).
+        if crop[0] > 0.25:
             return _refuse('print_cut_face', CUT_FACE)
         ppi, level = ppi_of(slot['image_id'], crop)
         slot.update(crop=crop, ppi=ppi, ppi_level=level, ppi_words=WORDS[level], locked=True)
