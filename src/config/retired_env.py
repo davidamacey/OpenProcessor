@@ -238,6 +238,12 @@ RETIRED_ENV: dict[str, str] = {
         ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
         f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
     ),
+    # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
+    **dict.fromkeys(
+        ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
+        f'{_REMOVED} people sign in with an account; the shared basic-auth login is gone, and '
+        'the gateway sub-paths now need an admin sign-in',
+    ),
 }
 
 
