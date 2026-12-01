@@ -491,6 +491,249 @@ def test_the_app_puts_the_maintenance_layer_inside_cors_so_its_503_carries_cors_
     assert names.index('CORSMiddleware') < names.index('MaintenanceMiddleware')
 
 
+# --- workers and ticks ---------------------------------------------------------------------------
+
+
+def _held(monkeypatch: pytest.MonkeyPatch, level: str) -> None:
+    """Every process of this test sees the install at ``level`` (the reader is not under test here)."""
+    from src.domain.maintenance import MaintenanceFile
+
+    value = MaintenanceFile(state=domain.MaintenanceMode(level=level, reason='restore'))
+    monkeypatch.setattr(maintenance_state, '_reader', _Fixed(value))
+
+
+class _Fixed(maintenance_state.StateReader):
+    def __init__(self, value: Any) -> None:
+        super().__init__(lambda: Path('/unused'))
+        self._value = value
+
+    def read(self) -> Any:
+        return self._value
+
+
+def _kind(queue: str) -> Any:
+    from src.config.job_kinds.kind import JobKind
+
+    return JobKind(
+        name=f'maintenance_probe_{queue}',
+        task_name=f'op.maintenance_probe.{queue}',
+        queue=queue,
+        project_scope='deployment',
+        soft_limit_s=10,
+        hard_limit_s=20,
+        max_queue_wait_s=60,
+    )
+
+
+class _Marker:
+    def __init__(self) -> None:
+        self.cleared: list[str] = []
+
+    def enqueue(self, task_name: str, *, job_id: str) -> None:
+        raise AssertionError('a held delivery sends nothing')
+
+    def mark_queued(self, job_id: str, *, ttl_s: int) -> None:
+        raise AssertionError('a held delivery marks nothing')
+
+    def clear_queued(self, job_id: str) -> None:
+        self.cleared.append(job_id)
+
+
+@pytest.fixture
+def delivery(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A delivery of ``run_job`` whose claim, handler and marker are recorded; no database."""
+    import uuid
+
+    from src.tasks.runtime import hooks, job_task
+
+    marker = _Marker()
+    previous = hooks.queue_hooks()
+    hooks.install_queue_hooks(marker)
+    claimed: list[uuid.UUID] = []
+
+    def claim(job_id: uuid.UUID) -> None:
+        claimed.append(job_id)  # a claim opens a session: the tests below count them
+
+    monkeypatch.setattr(job_task, '_claim', claim)
+    ran: list[str] = []
+
+    async def handler(ctx: Any) -> None:
+        ran.append('ran')
+
+    def deliver(queue: str) -> str:
+        job_id = str(uuid.uuid4())
+        job_task.run_job(_kind(queue), handler, {}, job_id)
+        return job_id
+
+    class Seen:
+        pass
+
+    seen = Seen()
+    seen.deliver = deliver  # type: ignore[attr-defined]
+    seen.claimed = claimed  # type: ignore[attr-defined]
+    seen.cleared = marker.cleared  # type: ignore[attr-defined]
+    seen.ran = ran  # type: ignore[attr-defined]
+    yield seen
+    hooks.install_queue_hooks(previous)
+
+
+@pytest.mark.parametrize('level', ['read_only', 'offline'])
+def test_a_delivered_job_is_held_without_a_session_and_its_marker_cleared(
+    delivery: Any, monkeypatch: pytest.MonkeyPatch, level: str
+) -> None:
+    _held(monkeypatch, level)
+    job_id = delivery.deliver('jobs')
+    assert delivery.claimed == []  # no session was opened, so no row was touched
+    assert delivery.ran == []
+    assert delivery.cleared == [job_id]  # the reaper's rule c sends it again afterwards
+
+
+def test_the_backup_queue_still_runs_under_maintenance(
+    delivery: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _held(monkeypatch, 'offline')
+    job_id = delivery.deliver('backup')
+    assert [str(c) for c in delivery.claimed] == [job_id]
+    assert delivery.cleared == []
+
+
+def test_a_job_runs_as_before_when_maintenance_is_off(
+    delivery: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _held(monkeypatch, 'off')
+    delivery.deliver('jobs')
+    assert len(delivery.claimed) == 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_held_job_keeps_its_row_and_attempt_count(
+    pg: Any, job_env: Any, producer: Any, wakes: Any, kinds: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pending wave run: needs the test database (``-m db``)."""
+    import asyncio
+
+    from fixtures.job_rows import make_project, sql
+
+    from src.db.session import async_session_factory
+    from src.services.jobs.service import start_job
+    from src.tasks.runtime.job_task import run_job
+
+    project = make_project(pg)
+    async with async_session_factory()() as session:
+        job = (await start_job(session, 't_pause', project)).job
+    runs: list[int] = []
+
+    async def handler(ctx: Any) -> None:
+        runs.append(ctx.attempt)
+
+    _held(monkeypatch, 'read_only')
+    await asyncio.to_thread(run_job, kinds['t_pause'], handler, {}, str(job.id))
+    assert runs == []
+    assert sql(pg, 'SELECT status, attempt FROM jobs WHERE id = %s', job.id) == [('queued', 0)]
+    _held(monkeypatch, 'off')
+    await asyncio.to_thread(run_job, kinds['t_pause'], handler, {}, str(job.id))
+    assert runs == [1]
+
+
+def test_a_tick_is_skipped_under_maintenance_and_its_body_never_awaited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.periodic.runner import run_periodic
+
+    _held(monkeypatch, 'read_only')
+    ran: list[str] = []
+
+    async def body() -> str:
+        ran.append('ran')
+        return 'done'
+
+    assert run_periodic('job_stats', body()) is None
+    assert ran == []
+
+
+def test_the_one_named_tick_still_runs_under_maintenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.domain.maintenance import BACKUP_MAINTENANCE_TICK
+    from src.services.periodic import runner
+
+    _held(monkeypatch, 'offline')
+    seen: list[str] = []
+
+    async def body() -> str:
+        seen.append('ran')
+        return 'done'
+
+    monkeypatch.setattr(runner, 'run_with_tick_engine', lambda coro, _name: coro)
+    monkeypatch.setattr(runner.asyncio, 'run', lambda coro: _drive(coro))
+    assert runner.run_periodic(BACKUP_MAINTENANCE_TICK, body()) == 'done'
+    assert seen == ['ran']
+
+
+def _drive(coro: Any) -> Any:
+    import asyncio
+
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def test_the_reaper_task_does_nothing_under_maintenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tasks import reaper
+
+    reaped: list[str] = []
+    monkeypatch.setattr(reaper, 'reap', lambda: reaped.append('reaped'))
+    _held(monkeypatch, 'offline')
+    reaper.reaper.run()
+    assert reaped == []
+    _held(monkeypatch, 'off')
+    reaper.reaper.run()
+    assert reaped == ['reaped']
+
+
+# Every beat task goes through ``run_periodic`` or asks ``tick_held`` itself, or is named here with
+# the reason it may run while the install is held.
+EXEMPT_TICKS: dict[str, str] = {}
+
+
+def _tick_names() -> list[str]:
+    import importlib
+
+    from src.tasks.app import TASK_MODULES, app
+
+    for module in TASK_MODULES:
+        importlib.import_module(module)
+    return sorted(n for n in app.tasks if n.startswith('op.periodic.'))
+
+
+def _gated(task_name: str) -> bool:
+    import ast
+    import inspect
+    import textwrap
+
+    from src.tasks.app import app
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(app.tasks[task_name].run)))
+    calls = {
+        n.func.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    }
+    return bool(calls & {'run_periodic', 'tick_held'})
+
+
+def test_there_are_periodic_tasks_to_check() -> None:
+    names = _tick_names()
+    assert 'op.periodic.reaper' in names
+    assert len(names) > 30
+
+
+@pytest.mark.parametrize('task_name', _tick_names())
+def test_every_periodic_task_is_gated_or_named_exempt(task_name: str) -> None:
+    assert _gated(task_name) or task_name in EXEMPT_TICKS, (
+        f'{task_name} runs while the install is held: route it through run_periodic or ask '
+        'src.utils.maintenance_state.tick_held first, or name it in EXEMPT_TICKS with the reason'
+    )
+
+
 # --- the leaf layer ------------------------------------------------------------------------------
 
 

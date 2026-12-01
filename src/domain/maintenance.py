@@ -38,6 +38,12 @@ REASON_RESTORE: Final = 'restore'
 REASON_UNREADABLE: Final = 'maintenance_unreadable'
 """The reason of the ``offline`` state a process invents when it cannot read the file (fail closed)."""
 
+BACKUP_QUEUE: Final = 'backup'
+"""The one queue whose jobs still run under maintenance (it is the restore's own)."""
+
+BACKUP_MAINTENANCE_TICK: Final = 'backup_maintenance'
+"""The one beat tick that still runs under maintenance: it sends the stalled restore executor again."""
+
 READ_METHODS: Final = ('GET', 'HEAD', 'OPTIONS')
 """What ``read_only`` serves; every other method answers 503."""
 

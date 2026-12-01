@@ -23,7 +23,14 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from src.config.curation_accessors import base_curation_config
-from src.domain.maintenance import REREAD_S, STATE_SUBPATH, MaintenanceFile, unreadable_state
+from src.domain.maintenance import (
+    BACKUP_MAINTENANCE_TICK,
+    BACKUP_QUEUE,
+    REREAD_S,
+    STATE_SUBPATH,
+    MaintenanceFile,
+    unreadable_state,
+)
 
 
 if TYPE_CHECKING:
@@ -139,3 +146,14 @@ _reader = StateReader(_current_path)
 def read_state() -> MaintenanceFile:
     """The maintenance state of this install, as this process last saw it (at most one second old)."""
     return _reader.read()
+
+
+def queue_held(queue: str) -> bool:
+    """Whether a job of ``queue`` must not run now: maintenance is on and it is not the backup queue's."""
+    return queue != BACKUP_QUEUE and read_state().state.level != 'off'
+
+
+def tick_held(name: str) -> bool:
+    """Whether the beat tick ``name`` (``ingest_dispatch``, not ``op.periodic.ingest_dispatch``) must
+    not run now: maintenance is on and it is not the tick that nudges the stalled restore."""
+    return name != BACKUP_MAINTENANCE_TICK and read_state().state.level != 'off'

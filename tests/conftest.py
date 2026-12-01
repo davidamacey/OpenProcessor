@@ -112,6 +112,23 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
 
 
+@pytest.fixture(scope='session')
+def _maintenance_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp('maintenance')
+
+
+@pytest.fixture(autouse=True)
+def _maintenance_off(_maintenance_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The install is not in maintenance: its folder exists and holds no file.
+
+    A missing maintenance folder counts as ``offline`` (a broken mount), and the Docker-free suite
+    has no state volume, so every job delivery and tick would be held. A test about the mode points
+    ``state_path`` at its own file or replaces the reader again."""
+    from src.utils import maintenance_state
+
+    monkeypatch.setattr(maintenance_state, 'state_path', lambda: _maintenance_folder / 'state.json')
+
+
 @pytest.fixture(autouse=True)
 def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """The API finds the built-in ``core`` library complete (``db-migrate`` makes it in the

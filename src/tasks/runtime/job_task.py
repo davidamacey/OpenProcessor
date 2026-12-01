@@ -4,8 +4,9 @@
 project and kind; refuse a project that was archived or deleted while the job waited; claim the
 row in one statement (a second delivery, a cancelled, paused or finished row, or a spent retry
 budget claims nothing and is acknowledged; so does a queued job of a held queue: its row and attempt
-count stay as they are and its dispatch marker is cleared, so the resume sends it again); start the heartbeat thread; run the handler in an
-event loop of its own; stop the heartbeat; write the one fenced terminal write. A zero-row fence
+count stay as they are and its dispatch marker is cleared, so the resume sends it again; so does every
+job but the backup queue's while the install is in maintenance, before any session is opened); start the
+heartbeat thread; run the handler in an event loop of its own; stop the heartbeat; write the one fenced terminal write. A zero-row fence
 write means the lease was lost: nothing is written.
 
 The handler runs as a task of a loop this module owns, with a cooperative soft-limit timer of its
@@ -45,6 +46,7 @@ from src.tasks.runtime.event_wakeup import wake
 from src.tasks.runtime.heartbeat import JobHeartbeat
 from src.tasks.runtime.job_error import failure_message
 from src.tasks.runtime.scoped import head_transaction, job_transaction
+from src.utils.maintenance_state import queue_held
 
 
 if TYPE_CHECKING:
@@ -87,6 +89,12 @@ def run_job(
 ) -> None:
     """Run one delivery of a job. Returns when the message may be acknowledged."""
     job_id = uuid.UUID(job_id_text)
+    if queue_held(kind.queue):
+        # Before any session: the row and its attempt count stay as they are, the marker is cleared,
+        # and the reaper sends the job again once maintenance is over.
+        _forget_marker(job_id)
+        logger.info('claim_skipped job_id=%s reason=maintenance queue=%s', job_id, kind.queue)
+        return
     claim = _claim(job_id)
     if claim is None:
         return
