@@ -71,7 +71,7 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
         **{name: {'app'} for name in APP_ONLY_HARNESS},
         'jobs-worker': {'app', 'vector'},
         'library-worker': {'app', 'vector'},
-        'periodic-worker': {'app', 'owner'},
+        'periodic-worker': {'app'},
         'db-migrate': set(ALL_ROLES),
     },
 }
