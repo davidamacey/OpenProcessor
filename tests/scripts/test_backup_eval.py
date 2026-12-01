@@ -948,7 +948,7 @@ def test_the_details_file_has_the_columns_and_the_time_as_the_export_writes_it()
 
 
 def test_an_album_file_lists_its_photos_by_name() -> None:
-    assert apple_sample.album_csv(['a.jpg', 'c.jpg']) == 'Images\na.jpg\nc.jpg\n'
+    assert apple_sample.album_csv(['a.jpg', 'c.jpg']) == 'imgName\na.jpg\nc.jpg\n'
 
 
 def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Path) -> None:
@@ -962,7 +962,9 @@ def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Pa
     assert sorted(p.name for p in (part / apple_sample.PHOTOS_FOLDER).glob('*.jpg')) == [
         f'p{i:02d}.jpg' for i in range(12)
     ]
-    details = list(csv.DictReader((part / apple_sample.DETAILS_FILE).open()))
+    details = list(
+        csv.DictReader((part / apple_sample.PHOTOS_FOLDER / apple_sample.DETAILS_FILE).open())
+    )
     assert [r['imgName'] for r in details] == [f'p{i:02d}.jpg' for i in range(12)]
     for album in {a for t in truth.values() for a in t['albums']}:
         listed = (part / apple_sample.ALBUMS_FOLDER / f'{album}.csv').read_text().split()[1:]
@@ -972,8 +974,13 @@ def test_the_sample_is_written_where_the_data_copy_keeps_each_thing(tmp_path: Pa
         False,
     }  # both kinds are in the sample
     for name, t in truth.items():
-        xmp = part / apple_sample.PHOTOS_FOLDER / f'{name}.xmp'
-        assert xmp.is_file() == bool(t['description'])
+        mac = tmp_path / 'work' / apple_sample.MAC_FOLDER
+        found = list(mac.glob(f'*/{name}.xmp'))
+        assert bool(found) == bool(t['description'])
+        assert {f.parent.name for f in found} == (
+            set(t['albums'] or [apple_sample.UNFILED_FOLDER]) if t['description'] else set()
+        )
+        assert not (part / apple_sample.PHOTOS_FOLDER / f'{name}.xmp').exists()
 
 
 def test_the_apple_row_needs_three_hundred_public_photos(tmp_path: Path) -> None:
