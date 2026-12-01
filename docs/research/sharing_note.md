@@ -213,3 +213,53 @@ header at all; the key is in the fragment, which is never sent, but the slug and
 loads no third-party script, style, font, image or frame. Tests: vitest on `frontend/nginx.conf` (the `/s/` location sends
 both headers; the header text has no `default-src`); the headed audit of EK15 on the link page, desktop and 430 px, reads
 the browser console for `securitypolicyviolation` and expects none.
+
+---
+
+# 4. nginx headers for the share page and the share API answers
+
+Pages read (2026-12-01): [ngx_http_headers_module](https://nginx.org/en/docs/http/ngx_http_headers_module.html)
+(`add_header`, `add_header_inherit`; the page carries no version, `add_header_inherit` is marked "appeared in version
+1.29.3"); [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html) (`try_files`);
+[Google, robots meta tag and `X-Robots-Tag`](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag);
+MDN Referrer-Policy (section 3). The pinned image is `nginxinc/nginx-unprivileged:1.31.7-alpine3.24`
+(`frontend/Dockerfile:24`), newer than 1.29.3.
+
+**The inheritance rule.** `add_header` directives "are inherited from the previous configuration level if and only if
+there are no `add_header` directives defined on the current level". Without `always`, a header is added only for the status
+codes 200, 201, 204, 206, 301, 302, 303, 304, 307 and 308: a 404 `share_not_found`, a 410 `share_expired`, a 429 or a 503 would carry
+none. Today's `frontend/nginx-security-headers.conf` says the same in its own words and every location that sets a header
+`include`s it (the existing vitest `nginxBodyLimit.test.ts` pattern checks it). `add_header_inherit merge;` ("enables
+appending values from the previous level to the values defined at the current level") is the documented way to add two
+headers in one location and keep the inherited four.
+
+**What the share locations send.**
+
+| Location (added by L-EX) | Serves | Headers |
+|---|---|---|
+| `location ^~ /s/` | the static shell for `/s/<slug>`, `/s/l/<link_id>` and `/s/` (the key is in the fragment) | the page snippet (the four security headers with `Referrer-Policy: no-referrer`, trap 1), the second `Content-Security-Policy` of section 3, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-cache, no-store, must-revalidate` (as `location = /index.html` does), all `always` |
+| a regex location for the API prefix followed by `/s/` and declared before the general API location | every `{V}` answer: JSON, pictures, zips | `add_header_inherit merge;` then `X-Robots-Tag: noindex, nofollow always;`; **no** `Cache-Control` (the API sets `no-store` for JSON and `private, max-age=600` for pictures; a second line from nginx would add a duplicate field) |
+
+**Two traps in the page location.**
+
+1. `Referrer-Policy` is already in the snippet; a second line with a different value is two fields. The page location
+   includes the snippet for the other three headers only if the snippet is split, or it restates the four headers itself.
+   Decision: L-EX adds a second snippet `share-page-headers.conf` that holds the whole set for the page (the four, the two
+   extras, with `no-referrer` instead of `strict-origin-when-cross-origin`); the page location includes that one and not the
+   shared snippet. A vitest test checks each header name appears once per location.
+2. `try_files $uri $uri/ /index.html` in `location /` ends in an internal redirect to `/index.html`, which is then served
+   by `location = /index.html` and its headers: the headers of the original location are lost. `try_files`
+   "checks the existence of files in the specified order and uses the first found file for request processing; the processing is
+   performed in the current context. If none of the files were found, an internal redirect to the `uri` specified in the last
+   parameter is made." So the page location is `try_files /index.html =404;` (the file is found, so it is served in the same
+   location; the `=404` is the last parameter and never used because the file is in the image).
+
+**Do the share headers reach both?** Yes: the page through its own location; the API answers through the regex location
+(headers added by nginx are appended to the upstream's response, including its error answers because of `always`). The
+general API location stays as it is and still gets the four from the server level.
+
+**Decision.** L-EX writes the page location and the API location as above; `X-Robots-Tag: noindex, nofollow` on both (Google:
+the header is the rule for non-HTML resources and works for any crawler that fetches the URL; `noarchive` is ignored by
+Google Search and is left out); `Referrer-Policy: no-referrer` on the page only. Spike S3 (section 9, owed): `nginx -t`
+on the image with the real config, then a header dump of `/s/abc`, `/s/l/<uuid>`, the API prefix `/s/` JSON answer with a
+404, and `/` (unchanged), each field expected once.
