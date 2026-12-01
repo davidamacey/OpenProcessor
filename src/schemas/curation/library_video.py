@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from src.schemas.curation.library_organise import (
+    IMAGE_ID,
     CountedPage,
     LibraryResponse,
     LibraryWire,
@@ -21,6 +22,13 @@ from src.schemas.curation.library_organise import (
     example,
     page_example,
     sample,
+)
+from src.schemas.curation.library_video_analysis import (
+    MAX_CAPTION_TRACKS,
+    CaptionTrack,
+    VideoAnalysis,
+    VideoHighlight,
+    VideoTrim,
 )
 
 
@@ -122,6 +130,12 @@ class VideoDetail(LibraryResponse):
         probe_types=[sample(ProbeType)],
         has_track=True,
         track_id=TRACK_ID,
+        analysis=sample(VideoAnalysis),
+        poster_url=f'/curation/projects/demo/images/{IMAGE_ID}/thumbnail',
+        storyboard_url=f'/curation/projects/demo/library/videos/{IMAGE_ID}/storyboard.vtt',
+        captions=[sample(CaptionTrack)],
+        trim=sample(VideoTrim),
+        highlight=sample(VideoHighlight),
     )
 
     video_id: str
@@ -146,6 +160,25 @@ class VideoDetail(LibraryResponse):
     has_track: bool
     track_id: str | None = Field(
         description='The track the map uses: the embedded one, else the covering GPX track.'
+    )
+    analysis: VideoAnalysis | None = Field(
+        default=None, description='Where the analysis stands; null until the video is queued.'
+    )
+    poster_url: str | None = Field(
+        default=None, description='The poster frame; null until the analysis made it.'
+    )
+    storyboard_url: str | None = Field(
+        default=None,
+        description='The WebVTT metadata track of the scrubbing previews; null until made.',
+    )
+    captions: list[CaptionTrack] = Field(
+        default_factory=list, max_length=MAX_CAPTION_TRACKS, description='Caption tracks, if any.'
+    )
+    trim: VideoTrim | None = Field(
+        default=None, description='The span the person kept; null when never trimmed.'
+    )
+    highlight: VideoHighlight | None = Field(
+        default=None, description='The best span of the video; null until chosen.'
     )
 
 
@@ -316,6 +349,15 @@ class PlaybackPlan(LibraryResponse):
     retry_after_s: int | None = Field(description='Poll interval while preparing.')
     can_retry: bool = Field(description='A failed preparation may be asked again now.')
     note: str = Field(description='The served sentence for the state.')
+
+
+class MotionPlayback(PlaybackPlan):
+    """``GET {L}/photos/{image_id}/motion/playback``: how to play a Live Photo's clip. The plan is
+    the one a video gets (same decision, same sentences); `image_id` is the still it belongs to."""
+
+    model_config = example(**sample(PlaybackPlan), image_id=IMAGE_ID)
+
+    image_id: str
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -12,7 +12,10 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.domain import video_words
 from src.schemas.curation import library_storage as storage_wire, library_video_analysis as wire
-from src.schemas.curation.library_organise import LibraryResponse, sample
+from src.schemas.curation.library_create import TimelineClip, TimelineShot
+from src.schemas.curation.library_organise import LibraryResponse, MediaKind, PhotoTile, sample
+from src.schemas.curation.library_search import SearchTile
+from src.schemas.curation.library_video import MotionPlayback, PlaybackPlan, VideoDetail
 
 
 MODULES = (wire, storage_wire)
@@ -193,3 +196,96 @@ def test_the_library_document_holds_every_model() -> None:
 def test_the_export_lists_both_modules() -> None:
     for module in MODULES:
         assert module.__name__ in export.LIBRARY_MODEL_MODULES
+
+
+# --- the defaulted additions to the models that exist --------------------------------------
+
+
+def _without(body: dict[str, Any], *names: str) -> dict[str, Any]:
+    return {k: v for k, v in body.items() if k not in names}
+
+
+def test_every_media_kind_has_a_served_sentence() -> None:
+    assert set(video_words.MEDIA_KIND_WORDS) == set(get_args(MediaKind))
+
+
+def test_a_tile_written_before_video_is_a_photo_with_no_length() -> None:
+    old = _without(_example(PhotoTile), 'media_kind', 'duration_s', 'duration_words', 'preview_url')
+    tile = PhotoTile.model_validate(old)
+    assert (tile.media_kind, tile.duration_s, tile.duration_words, tile.preview_url) == (
+        'photo',
+        None,
+        None,
+        None,
+    )
+
+
+def test_a_video_tile_carries_its_length_as_seconds_and_as_words() -> None:
+    tile = PhotoTile.model_validate(
+        {
+            **_example(PhotoTile),
+            'media_kind': 'video',
+            'duration_s': 62.0,
+            'duration_words': video_words.format_duration(62.0),
+            'preview_url': '/curation/projects/holiday/library/photos/x/preview',
+        }
+    )
+    assert tile.media_kind == 'video'
+    assert tile.duration_words == '1:02'
+    with pytest.raises(ValidationError):
+        PhotoTile.model_validate({**_example(PhotoTile), 'media_kind': 'audio'})
+
+
+def test_a_search_tile_has_no_moment_unless_it_is_a_video_hit() -> None:
+    assert SearchTile.model_validate(_without(_example(SearchTile), 'moment')).moment is None
+    hit = SearchTile.model_validate({**_example(SearchTile), 'moment': _example(wire.VideoMoment)})
+    assert hit.moment is not None
+    assert hit.moment.why == 'picture'
+
+
+def test_a_video_detail_written_before_analysis_loads() -> None:
+    old = _without(
+        _example(VideoDetail),
+        'analysis',
+        'poster_url',
+        'storyboard_url',
+        'captions',
+        'trim',
+        'highlight',
+    )
+    detail = VideoDetail.model_validate(old)
+    assert detail.analysis is None
+    assert detail.captions == []
+    assert detail.trim is None
+    assert detail.highlight is None
+
+
+def test_a_video_detail_holds_at_most_20_caption_tracks() -> None:
+    body = _example(VideoDetail)
+    track = _example(wire.CaptionTrack)
+    VideoDetail.model_validate({**body, 'captions': [track] * 20})
+    with pytest.raises(ValidationError):
+        VideoDetail.model_validate({**body, 'captions': [track] * 21})
+
+
+def test_a_timeline_shot_written_before_clips_is_a_still_shot() -> None:
+    shot = TimelineShot.model_validate(_without(_example(TimelineShot), 'clip'))
+    assert shot.clip is None
+
+
+def test_a_clip_shot_names_the_video_span_and_whether_its_sound_plays() -> None:
+    clip = _example(TimelineClip)
+    assert set(clip) == {'image_id', 'start_s', 'end_s', 'with_sound'}
+    shot = TimelineShot.model_validate({**_example(TimelineShot), 'clip': clip})
+    assert shot.clip is not None
+    assert shot.clip.with_sound is True
+    with pytest.raises(ValidationError):
+        TimelineClip.model_validate({**clip, 'end_s': clip['start_s']})
+    with pytest.raises(ValidationError, match='extra_forbidden'):
+        TimelineClip.model_validate({**clip, 'volume': 1})
+
+
+def test_a_motion_playback_is_the_playback_plan_of_a_clip_with_the_still_it_belongs_to() -> None:
+    assert issubclass(MotionPlayback, PlaybackPlan)
+    assert set(MotionPlayback.model_fields) == set(PlaybackPlan.model_fields) | {'image_id'}
+    MotionPlayback.model_validate(_example(MotionPlayback))

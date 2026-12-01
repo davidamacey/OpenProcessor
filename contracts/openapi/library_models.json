@@ -4278,11 +4278,15 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "reasons": [
               {
                 "label": "Blurry",
@@ -4326,12 +4330,48 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -4369,6 +4409,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "reasons": {
             "items": {
@@ -4440,6 +4493,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "suggest",
           "reasons"
         ],
@@ -4466,11 +4523,15 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "reasons": [
                   {
                     "label": "Blurry",
@@ -6233,6 +6294,8 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "evidence": [
               {
                 "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
@@ -6243,9 +6306,11 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -6280,6 +6345,32 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/CandidateEvidence"
@@ -6293,6 +6384,16 @@
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -6330,6 +6431,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "stack_size": {
             "anyOf": [
@@ -6385,6 +6499,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -6404,6 +6522,8 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "evidence": [
                   {
                     "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
@@ -6414,9 +6534,11 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -8262,11 +8384,15 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -8301,11 +8427,15 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -8341,12 +8471,48 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -8384,6 +8550,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "stack_size": {
             "anyOf": [
@@ -8443,6 +8622,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
@@ -12037,11 +12220,16 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
+                "moment": null,
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "score": 0.41,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -14112,11 +14300,15 @@
                       "raw"
                     ],
                     "caption": null,
+                    "duration_s": null,
+                    "duration_words": null,
                     "favourite": false,
                     "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "media_kind": "photo",
                     "motion_url": null,
                     "panorama": null,
                     "pick": "none",
+                    "preview_url": null,
                     "reasons": [
                       {
                         "label": "Photos inside the entry",
@@ -14413,12 +14605,16 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "mark": null,
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -14453,6 +14649,32 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
@@ -14472,6 +14694,16 @@
             ],
             "description": "The served word when it is a utility photo (a receipt, a screenshot); else null.",
             "title": "Mark"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
           },
           "motion_url": {
             "anyOf": [
@@ -14508,6 +14740,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "stack_size": {
             "anyOf": [
@@ -14563,6 +14808,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -14583,12 +14832,16 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "mark": null,
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -14834,11 +15087,15 @@
                   "raw"
                 ],
                 "caption": null,
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "reasons": [
                   {
                     "label": "Photos inside the entry",
@@ -15065,11 +15322,15 @@
               "raw"
             ],
             "caption": null,
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "reasons": [
               {
                 "label": "Photos inside the entry",
@@ -15122,12 +15383,48 @@
             ],
             "title": "Caption"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -15165,6 +15462,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "reasons": {
             "items": {
@@ -15236,6 +15546,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "role",
           "caption",
           "reasons"
@@ -15324,6 +15638,7 @@
                 {
                   "caption": null,
                   "chapter_title": null,
+                  "clip": null,
                   "duration_s": 2.4,
                   "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                   "motion": {
@@ -15415,6 +15730,7 @@
                 {
                   "caption": null,
                   "chapter_title": null,
+                  "clip": null,
                   "duration_s": 2.4,
                   "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                   "motion": {
@@ -15707,6 +16023,150 @@
           "refreshing"
         ],
         "title": "MetadataReport",
+        "type": "object"
+      },
+      "MotionPlayback": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/{image_id}/motion/playback``: how to play a Live Photo's clip. The plan is\nthe one a video gets (same decision, same sentences); `image_id` is the still it belongs to.",
+        "examples": [
+          {
+            "can_retry": false,
+            "duration_s": 245.3,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media": "video",
+            "mime": "video/mp4",
+            "mode": "remux",
+            "note": "Preparing this video for your browser.",
+            "ready_s": null,
+            "retry_after_s": 2,
+            "state": "preparing",
+            "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
+          }
+        ],
+        "properties": {
+          "can_retry": {
+            "description": "A failed preparation may be asked again now.",
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video",
+                  "hls"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which media element to mount.",
+            "title": "Media"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "remux",
+              "transcode",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for the state.",
+            "title": "Note",
+            "type": "string"
+          },
+          "ready_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds ready while preparing, read from the playlist.",
+            "title": "Ready S"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Poll interval while preparing.",
+            "title": "Retry After S"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_started",
+              "preparing",
+              "failed",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "mode",
+          "state",
+          "media",
+          "url",
+          "mime",
+          "ready_s",
+          "duration_s",
+          "retry_after_s",
+          "can_retry",
+          "note",
+          "image_id"
+        ],
+        "title": "MotionPlayback",
         "type": "object"
       },
       "MusicSuggested": {
@@ -18980,11 +19440,15 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -19019,12 +19483,48 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -19062,6 +19562,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "stack_size": {
             "anyOf": [
@@ -19116,7 +19629,11 @@
           "alt",
           "stack_size",
           "motion_url",
-          "panorama"
+          "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -22200,11 +22717,15 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -22942,12 +23463,47 @@
               "location",
               "raw"
             ],
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
+            "moment": null,
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "score": 0.41,
+            "stack_size": null,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          },
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "duration_s": 245.3,
+            "duration_words": "4:05",
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "video",
+            "moment": {
+              "end_s": 42.0,
+              "start_s": 40.0,
+              "t_s": 41.0,
+              "time_words": "0:41",
+              "why": "picture",
+              "why_words": "What is in the picture matches."
+            },
+            "motion_url": null,
+            "panorama": null,
+            "pick": "none",
+            "preview_url": null,
+            "score": 0.38,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -22982,6 +23538,32 @@
             "title": "Badges",
             "type": "array"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
@@ -22989,6 +23571,28 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A video hit: the best moment, where the player opens; null for a photo."
           },
           "motion_url": {
             "anyOf": [
@@ -23025,6 +23629,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "score": {
             "title": "Score",
@@ -23084,7 +23701,12 @@
           "stack_size",
           "motion_url",
           "panorama",
-          "score"
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
+          "score",
+          "moment"
         ],
         "title": "SearchTile",
         "type": "object"
@@ -23499,12 +24121,16 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "mark": null,
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -24020,11 +24646,15 @@
                   "exposure": 0.1,
                   "face_sharpness": 0.4
                 },
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "rank": 1,
                 "reasons": [
                   "Sharper faces",
@@ -24163,11 +24793,15 @@
               "exposure": 0.1,
               "face_sharpness": 0.4
             },
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "rank": 1,
             "reasons": [
               "Sharper faces",
@@ -24216,12 +24850,48 @@
             "title": "Contributions",
             "type": "object"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -24259,6 +24929,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "rank": {
             "description": "1 is the top.",
@@ -24331,6 +25014,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "rank",
           "score",
           "contributions",
@@ -24354,11 +25041,15 @@
                 "location",
                 "raw"
               ],
+              "duration_s": null,
+              "duration_words": null,
               "favourite": false,
               "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "media_kind": "photo",
               "motion_url": null,
               "panorama": null,
               "pick": "none",
+              "preview_url": null,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -24460,11 +25151,15 @@
                     "location",
                     "raw"
                   ],
+                  "duration_s": null,
+                  "duration_words": null,
                   "favourite": false,
                   "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "media_kind": "photo",
                   "motion_url": null,
                   "panorama": null,
                   "pick": "none",
+                  "preview_url": null,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -26056,6 +26751,48 @@
         "title": "TimelineBucketsQuery",
         "type": "object"
       },
+      "TimelineClip": {
+        "additionalProperties": false,
+        "description": "A shot that plays a span of a video instead of showing a still.",
+        "examples": [
+          {
+            "end_s": 79.0,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "start_s": 71.0,
+            "with_sound": true
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "image_id": {
+            "description": "The video, by its image id.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "start_s": {
+            "description": "Where in the video the clip starts.",
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "with_sound": {
+            "description": "Its own sound plays and the music is ducked under it.",
+            "title": "With Sound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image_id",
+          "start_s",
+          "end_s",
+          "with_sound"
+        ],
+        "title": "TimelineClip",
+        "type": "object"
+      },
       "TimelineDocument": {
         "additionalProperties": false,
         "description": "The stored edit: title card, shots, end card, music, preset.",
@@ -26072,6 +26809,7 @@
               {
                 "caption": null,
                 "chapter_title": null,
+                "clip": null,
                 "duration_s": 2.4,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "motion": {
@@ -26797,11 +27535,15 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -27328,6 +28070,7 @@
           {
             "caption": null,
             "chapter_title": null,
+            "clip": null,
             "duration_s": 2.4,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "motion": {
@@ -27371,6 +28114,18 @@
               }
             ],
             "title": "Chapter Title"
+          },
+          "clip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineClip"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set when the shot plays a video span; `image_id` is then the video."
           },
           "duration_s": {
             "exclusiveMinimum": 0,
@@ -27499,11 +28254,15 @@
                   "location",
                   "raw"
                 ],
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -28574,11 +29333,15 @@
                   "raw"
                 ],
                 "days_left": 12,
+                "duration_s": null,
+                "duration_words": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
                 "motion_url": null,
                 "panorama": null,
                 "pick": "none",
+                "preview_url": null,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -28765,11 +29528,15 @@
               "raw"
             ],
             "days_left": 12,
+            "duration_s": null,
+            "duration_words": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
             "motion_url": null,
             "panorama": null,
             "pick": "none",
+            "preview_url": null,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
@@ -28809,12 +29576,48 @@
             "title": "Days Left",
             "type": "integer"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
           "favourite": {
             "title": "Favourite",
             "type": "boolean"
           },
           "image_id": {
             "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
             "type": "string"
           },
           "motion_url": {
@@ -28852,6 +29655,19 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
           },
           "stack_size": {
             "anyOf": [
@@ -28911,6 +29727,10 @@
           "stack_size",
           "motion_url",
           "panorama",
+          "media_kind",
+          "duration_s",
+          "duration_words",
+          "preview_url",
           "trashed_at",
           "days_left"
         ],
@@ -29473,7 +30293,27 @@
         "additionalProperties": false,
         "examples": [
           {
+            "analysis": {
+              "analysed_at": null,
+              "progress": 0.4,
+              "refusal": null,
+              "state": "analysing",
+              "windows_done": 2,
+              "windows_total": 5,
+              "words": "Analysing this video."
+            },
             "bitrate_bps": 45000000,
+            "captions": [
+              {
+                "caption_id": "4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92",
+                "cue_count": 212,
+                "label": "English",
+                "language": "en",
+                "source": "sidecar",
+                "source_words": "Subtitle file beside the video",
+                "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
+              }
+            ],
             "codec_label": "HEVC (H.265)",
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
@@ -29481,6 +30321,17 @@
             "frame_rate": 29.97,
             "has_track": true,
             "height": 3840,
+            "highlight": {
+              "end_s": 79.0,
+              "reasons": [
+                "A face in view",
+                "Sharp pictures"
+              ],
+              "score": 0.82,
+              "start_s": 71.0,
+              "words": "The best 8 seconds, from 1:11."
+            },
+            "poster_url": "/curation/projects/demo/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "probe_types": [
               {
                 "alt_mime": null,
@@ -29502,13 +30353,32 @@
             ],
             "rotation_deg": 90,
             "start_utc": "2026-06-14T08:12:00Z",
+            "storyboard_url": "/curation/projects/demo/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/storyboard.vtt",
             "taken_local": "2026-06-14T10:12:00",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "trim": {
+              "end_s": 18.5,
+              "revision": 2,
+              "start_s": 3.0,
+              "words": "Keeps 0:03 to 0:18."
+            },
             "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "width": 2160
           }
         ],
         "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Where the analysis stands; null until the video is queued."
+          },
           "bitrate_bps": {
             "anyOf": [
               {
@@ -29519,6 +30389,15 @@
               }
             ],
             "title": "Bitrate Bps"
+          },
+          "captions": {
+            "description": "Caption tracks, if any.",
+            "items": {
+              "$ref": "#/components/schemas/CaptionTrack"
+            },
+            "maxItems": 20,
+            "title": "Captions",
+            "type": "array"
           },
           "codec_label": {
             "anyOf": [
@@ -29578,6 +30457,31 @@
             ],
             "title": "Height"
           },
+          "highlight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoHighlight"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The best span of the video; null until chosen."
+          },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The poster frame; null until the analysis made it.",
+            "title": "Poster Url"
+          },
           "probe_types": {
             "description": "`original` always; `remux` when the file needs it; `transcode` when the server offers it.",
             "items": {
@@ -29609,6 +30513,19 @@
             "description": "Media time 0 in UTC; null when the capture time has no known offset.",
             "title": "Start Utc"
           },
+          "storyboard_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The WebVTT metadata track of the scrubbing previews; null until made.",
+            "title": "Storyboard Url"
+          },
           "taken_local": {
             "anyOf": [
               {
@@ -29631,6 +30548,18 @@
             ],
             "description": "The track the map uses: the embedded one, else the covering GPX track.",
             "title": "Track Id"
+          },
+          "trim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoTrim"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The span the person kept; null when never trimmed."
           },
           "video_id": {
             "title": "Video Id",
@@ -29664,7 +30593,13 @@
           "file_path",
           "probe_types",
           "has_track",
-          "track_id"
+          "track_id",
+          "analysis",
+          "poster_url",
+          "storyboard_url",
+          "captions",
+          "trim",
+          "highlight"
         ],
         "title": "VideoDetail",
         "type": "object"

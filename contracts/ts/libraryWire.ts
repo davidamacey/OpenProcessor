@@ -534,6 +534,10 @@ export interface CullingSuggestion {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -731,6 +735,10 @@ export interface ExclusionCandidatePhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   evidence: CandidateEvidence[];
 }
 
@@ -935,6 +943,10 @@ export interface FeaturedPhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   years_ago: number;
 }
 
@@ -1605,6 +1617,10 @@ export interface MemoryCandidate {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   mark: string | null;
 }
 
@@ -1675,6 +1691,10 @@ export interface MemoryPhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -1725,6 +1745,20 @@ export interface MetadataReport {
   offset_labels: Record<string, string>;
   computed_at: string | null;
   refreshing: boolean;
+}
+
+export interface MotionPlayback {
+  mode: string;
+  state: string;
+  media: string | null;
+  url: string | null;
+  mime: string | null;
+  ready_s: number | null;
+  duration_s: number | null;
+  retry_after_s: number | null;
+  can_retry: boolean;
+  note: string;
+  image_id: string;
 }
 
 export interface MusicSuggested {
@@ -2098,6 +2132,10 @@ export interface PhotoTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
 }
 
 export interface PhotosViewedRequest {
@@ -2535,7 +2573,12 @@ export interface SearchTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   score: number;
+  moment: VideoMoment | null;
 }
 
 export interface SendToProjectJobResult {
@@ -2669,6 +2712,10 @@ export interface StackMember {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -2850,6 +2897,13 @@ export interface TimelineBucketsQuery {
   granularity: string;
 }
 
+export interface TimelineClip {
+  image_id: string;
+  start_s: number;
+  end_s: number;
+  with_sound: boolean;
+}
+
 export interface TimelineDocument {
   version: number;
   preset: string;
@@ -2970,6 +3024,7 @@ export interface TimelineShot {
   motion: TimelineMotion;
   chapter_title: string | null;
   caption: string | null;
+  clip: TimelineClip | null;
 }
 
 export interface TimelineTitleCard {
@@ -3144,6 +3199,10 @@ export interface TrashTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   trashed_at: string;
   days_left: number;
 }
@@ -3227,6 +3286,12 @@ export interface VideoDetail {
   probe_types: ProbeType[];
   has_track: boolean;
   track_id: string | null;
+  analysis: VideoAnalysis | null;
+  poster_url: string | null;
+  storyboard_url: string | null;
+  captions: CaptionTrack[];
+  trim: VideoTrim | null;
+  highlight: VideoHighlight | null;
 }
 
 export interface VideoHighlight {
