@@ -1070,6 +1070,8 @@ services:
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       # The promoted models are found in the model repository.
       - OP_TRITON_MODEL_REPO=/models
+      # The front's internal listener (never published): the bucket presence check of a run goes through it.
+      - OP_PHOTO_PATH_URL=http://api:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
       - /tmp
