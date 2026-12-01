@@ -56,6 +56,7 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'jobs-worker',
         'interactive-worker',
         'periodic-worker',
+        'backup-worker',
         'open-vocab-worker',
         'cluster-worker',
         'library-worker',

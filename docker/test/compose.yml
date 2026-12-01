@@ -569,7 +569,7 @@ services:
     environment:
       <<: *process-env
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
-    command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
+    command: celery -A src.tasks.app worker -Q library,backup -c 1 --max-tasks-per-child=1 --hostname library@%h -E
     depends_on: *worker-deps
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library"]

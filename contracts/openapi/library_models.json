@@ -10998,7 +10998,8 @@
           "source_kind": {
             "enum": [
               "takeout",
-              "immich"
+              "immich",
+              "apple_photos"
             ],
             "title": "Source Kind",
             "type": "string"

@@ -53,8 +53,11 @@ def test_the_revision_chains_on_chapter_9s_head_and_is_the_one_head() -> None:
     }
     assert module.down_revision == '0031_library_completeness'
     assert module.down_revision in named
-    assert code_head() == module.revision
-    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
+    script = ScriptDirectory.from_config(migrate.alembic_config())
+    assert module.revision in {
+        r.revision for r in script.walk_revisions()
+    }  # later revisions chain on it
+    assert script.get_heads() == [code_head()]
 
 
 def test_the_upgrade_builds_exactly_the_two_planned_indexes_concurrently() -> None:

@@ -99,6 +99,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
     # so a git worktree can share the main checkout's secrets folder.
     'OP_SECRETS_DIR',
+    # compose-only var: `backup-worker`'s ${OP_BACKUP_DIR:-./library-backup} mount is the reader (the folder of
+    # the default backup target); the CLI's `backup` commands read it in shell once they exist.
+    'OP_BACKUP_DIR',
     # compose-only vars -- docker-compose.yml's own
     # ${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}
     # interpolation is the reader, not Python code (see fresh-start E2E

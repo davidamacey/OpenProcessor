@@ -31,6 +31,7 @@ _USER = re.compile(r'^USER\s+(\S+)', re.IGNORECASE)
 # non-root `user:` must leave this list.
 _THIRD_PARTY_WITHOUT_USER = {
     'postgres': 'official image: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
+    'backup-verify-db': 'the postgres image, as postgres: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
     'curation-mlflow': 'upstream MLflow image default; training profile only; not audited here',
     'vlm': 'vLLM runs as root and mounts /root/.cache/huggingface (lane P4 moves that cache folder)',
     'triton-sdk': 'NVIDIA SDK client image for the benchmark profile; dev tooling, never part of a deployment',
