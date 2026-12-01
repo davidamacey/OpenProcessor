@@ -36,18 +36,41 @@ database or queue, or a data volume under `OP_DISK_CRITICAL_PCT`
 `OP_DISK_LOW_PCT` (default 10) the body says `disk: low` and stays 200. `/live`
 probes nothing. See [Health and stalls](health-and-stalls.mdx).
 
-## Backup and restore
+## Library backup
+
+restic repositories, one per place (`backup_targets`), written by `backup-worker`, the only consumer of the `backup`
+queue. The server half of the commands is `scripts/backup/cli.py`; the shell half is `scripts/lib/cli_backup.sh`.
 
 ```bash
-./openprocessor db backup
-./openprocessor db restore
+./openprocessor backup init
+./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]
+./openprocessor backup target list
+./openprocessor backup target remove NAME
+./openprocessor backup now|verify|list [--target NAME] [--offline]
+./openprocessor backup restore <run id|latest> [--target NAME] [--yes] [--offline [--fresh]]
+./openprocessor backup recovery-sheet
+./openprocessor backup maintenance status|resume
 ```
 
-To take a
-`pg_dump` on a schedule set `OP_DB_BACKUP_DIR` and `OP_DB_BACKUP_INTERVAL_H`;
-the periodic worker runs it. There is no schema downgrade: take a backup before
-an upgrade you may want to undo. See
-[Upgrade, repair and back up](upgrade-and-backup.mdx).
+- `target add` reads the repository password and the backend's keys from the terminal, writes them to
+  `secrets/backup/<name>/` (mode 600; `repository_password`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD`) and never puts one in argv or the shell history. A repository must
+  already open (`restic cat config`); `--create` runs `restic init`
+  ([preparing a repository](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html)). A run never
+  creates a repository: an unmounted disk is `target_missing`. `target remove` deletes the row, never the repository.
+- `now`, `verify` and `list` go through `POST /curation/backup/targets/{target_id}/run`, `.../verify` and
+  `GET .../restore_points`; `restore` through `POST /curation/backup/restore` and follows its job. `--offline` calls the
+  same services with the API stopped (the backup-worker runs the job) and is refused while the API answers.
+- `restore --offline` stops the apps (including `backup-worker`, so its stall tick does not send the executor
+  again), brings up PostgreSQL and Valkey, runs the role bootstrap, then `scripts/backup/restore.py` (prepare, then the
+  swap steps in one process), then `up -d`. `--fresh` is the empty-machine path and is refused when the live database holds
+  photos. A failed restore brings the stack back up; `backup maintenance status` shows a stopped restore's step and
+  `resume` sends the executor again.
+- `backup init` makes `secrets/backup/local/repository_password` and `secrets/backup/verify_db_password` (32 random bytes,
+  base64) before compose first runs, so Docker never creates them as folders; running it again changes nothing.
+- `OP_BACKUP_DIR` is the default place's folder. `OP_DB_BACKUP_DIR` (renamed) and `OP_DB_BACKUP_KEEP` (retention is per
+  target) are refused at startup, as is `OP_DB_BACKUP_INTERVAL_H`. There is no schema downgrade: every upgrade takes a
+  restore point first. See [Upgrade, repair and back up](upgrade-and-backup.mdx).
 
 ## Connection pooling
 

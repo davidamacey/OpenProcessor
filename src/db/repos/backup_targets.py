@@ -2,8 +2,8 @@
 
 The table is deployment-wide (no project column, no row-level security) and holds a handful of rows, so
 :data:`T1_SQL` reads it whole by the primary key. A target is found from the wire by the unique ``target_id``
-(:data:`T2_SQL`). A target is created, and its credentials set, only by the server's command line, so this
-module has no insert and no delete. Functions take the caller's session and never commit.
+(:data:`T2_SQL`). A target is created and removed, and its credentials set, only by the server's command line
+(``scripts/backup/cli.py``): :func:`insert` and :func:`delete_by_name` are its two writes; no route calls them. Functions take the caller's session and never commit.
 """
 
 from __future__ import annotations
@@ -32,6 +32,14 @@ T1_SQL: Final = f'SELECT {COLUMNS} FROM backup_targets ORDER BY target_key'  # n
 """T1, every target: the table is one page, so the read has no index to choose."""
 T2_SQL: Final = f'SELECT {COLUMNS} FROM backup_targets WHERE target_id = :target_id'  # nosec B608  constants only
 """T2, one target by its wire id (``uq_backup_targets_target_id``)."""
+INSERT_SQL: Final = (
+    'INSERT INTO backup_targets (name, kind, repository) VALUES (:name, :kind, :repository) '
+    f'RETURNING {COLUMNS}'  # nosec B608  constants only
+)
+"""T3, one target made by the command line: every other column takes its default (``uq_backup_targets_name``
+refuses a second row of the name)."""
+DELETE_SQL: Final = 'DELETE FROM backup_targets WHERE name = :name RETURNING target_key'
+"""T4, one target removed by its name (``uq_backup_targets_name``); its runs go with it (``ON DELETE CASCADE``)."""
 PATCHABLE: Final = frozenset(
     {
         'enabled',
@@ -102,6 +110,21 @@ async def get_by_id(session: AsyncSession, target_id: uuid.UUID) -> TargetRow | 
     """T2: the target with this wire id, or ``None``."""
     row = (await session.execute(text(T2_SQL), {'target_id': target_id})).first()
     return None if row is None else _target(row)
+
+
+async def insert(session: AsyncSession, name: str, kind: str, repository: str) -> TargetRow:
+    """T3: make a target with the defaults of ``backup_policy``; a name already taken raises ``IntegrityError``."""
+    row = (
+        await session.execute(
+            text(INSERT_SQL), {'name': name, 'kind': kind, 'repository': repository}
+        )
+    ).one()
+    return _target(row)
+
+
+async def delete_by_name(session: AsyncSession, name: str) -> bool:
+    """T4: remove the target of this name; whether there was one. The repository itself is never touched."""
+    return (await session.execute(text(DELETE_SQL), {'name': name})).first() is not None
 
 
 async def patch(

@@ -361,7 +361,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | M5 | Desktop app | Y | N | N | Y | N | N | dK Y, Lr Y, My Y, Am Y | Missing (an end goal, not now) | Parked (only on the owner's word) |
 | M6 | Web app | Y | Y | Y | P | Y | Y | Sy Y | Have (Cropwright; checked at desktop width and 430 px) | Done |
 | M7 | TV and cast apps | ? | Y | P | Y | P | N | Sy Y, Am Y | Missing | Parked (only on the owner's word) |
-| M8 | Backup and restore of the library itself | ? | P | Y | P | Y | Y | My Y, dK P | Part: `openprocessor db backup` and `db restore` for the database; no scheduled whole-library backup with a restore drill; maintenance mode is row R3 | 11 Backup (maintenance mode: row R3) |
+| M8 | Backup and restore of the library itself | ? | P | Y | P | Y | Y | My Y, dK P | Part: `openprocessor backup now` and `backup restore` for the database; no scheduled whole-library backup with a restore drill; maintenance mode is row R3 | 11 Backup (maintenance mode: row R3) |
 | M9 | Free up space on the phone | Y | Y | ? | Y | ? | ? | Sy Y, QN Y, Am Y, My Y | Missing (needs a phone app) | 16 Phone app: backup (later) |
 | M10 | Resumable or chunked uploads | ? | ? | P (planned on its roadmap) | ? | ? | ? | not checked | Planned later (with the phone app; follows the IETF resumable-upload draft) | 16 Phone app: backup (later) |
 | M11 | A change feed for phone clients (streamed rows, acknowledgements, delete records) | ? | ? | Y (sync v2: JSON lines with acks, UUIDv7 cursors, audit tables for deletes) | ? | ? | ? | not checked | Planned later (with the phone app; an interrupted-stream test) | 16 Phone app: backup (later) |
@@ -493,8 +493,8 @@ person chooses otherwise (a policy decision, not yet made).
 The product stores the database (projects, photos, people, albums, claims, vectors and recognised
 text) in PostgreSQL, and derived files (thumbnails, previews, crops, prepared videos) in its store.
 The originals stay where they are in the photo folders, which the product reads and never writes,
-except uploads, which are stored by content hash. `openprocessor db backup` writes a dump (a
-schedule is a setting); `db restore` replaces the database and migrates it. Thumbnails, previews and
+except uploads, which are stored by content hash. `openprocessor backup now` writes a restore point (a
+schedule is a setting); `backup restore` replaces the database and migrates it. Thumbnails, previews and
 prepared videos can be rebuilt; the decisions a person made (names, albums, favourites, exclusions)
 and uploaded originals cannot, and live only in the dump and the store. What is missing is a single
 "back up the library" action: dump plus store plus settings to a chosen drive, scheduled, verified

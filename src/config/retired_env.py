@@ -29,6 +29,8 @@ RETIRED_ENV: dict[str, str] = {
     'OP_DB_BACKUP_INTERVAL_H': (
         f'{_REMOVED} the schedule is set per backup target on the Backup page'
     ),
+    'OP_DB_BACKUP_DIR': 'OP_BACKUP_DIR',
+    'OP_DB_BACKUP_KEEP': (f'{_REMOVED} retention is set per backup target on the Backup page'),
     'OP_TRITON_URL': 'TRITON_URL',
     'OP_AUTO_LABEL_STATE_DIR': (
         f'{_REMOVED} auto-label state is the jobs table; a clustering run is a partition row'

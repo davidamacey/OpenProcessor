@@ -66,7 +66,7 @@ ensure_bind_mount_dirs() {
     local root="${1:-.}"
     ( umask 077; mkdir -p "$root/secrets/vlm" )
     ensure_control_plane_secrets "$root" || return 1
-    mkdir -p "$root/data/source" "$root/db-backups"
+    mkdir -p "$root/data/source" "$root/library-backup"
     model_cache_make_dirs "$root" || return 1
     # test_images is only mounted by the checkout (dev) overlay.
     if [[ -f "$root/src/main.py" ]]; then

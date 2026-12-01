@@ -1,11 +1,11 @@
-"""An upgrade dumps the database before any file or schema changes, whether the stack is running
-or stopped, and refuses to go on when the dump fails.
+"""An upgrade takes a restore point (`backup now` to the default target) before any file or schema
+changes, whether the stack is running or stopped, and refuses to go on when it fails.
 
 The new release's `start` runs `db-migrate`, which migrates the schema; the dump taken here is the
 only way back. A stopped stack (`openprocessor stop`, then `upgrade`) used to skip the dump because
 `compose ps -q postgres` lists running containers only.
 Docs: https://docs.docker.com/reference/cli/docker/compose/ps/ (`-a` includes stopped containers),
-https://www.postgresql.org/docs/current/app-pgdump.html.
+https://restic.readthedocs.io/en/stable/040_backup.html.
 """
 
 from __future__ import annotations
@@ -32,8 +32,9 @@ def _compose_calls(shimmed: Shimmed) -> list[str]:
     ]
 
 
-def _dumps(inst: Path) -> list[Path]:
-    return sorted((inst / 'db-backups').glob('openprocessor-*.dump'))
+def _backups(shimmed: Shimmed) -> list[str]:
+    """The restore points the upgrade asked for: one `backup now` run of the server half each."""
+    return [c for c in _compose_calls(shimmed) if 'scripts.backup.cli now ' in c]
 
 
 def _upgrade(shimmed: Shimmed, tmp_path: Path):
@@ -49,7 +50,7 @@ def test_a_running_postgres_is_dumped_before_the_files_change(
     shimmed.flag('postgres_container')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert len(_dumps(shimmed.root / 'inst')) == 1
+    assert len(_backups(shimmed)) == 1
     assert not any(' up -d --wait postgres' in c for c in _compose_calls(shimmed))
 
 
@@ -59,10 +60,12 @@ def test_a_stopped_postgres_is_started_alone_dumped_and_stopped_again(
     shimmed.flag('postgres_stopped_container')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert len(_dumps(shimmed.root / 'inst')) == 1
+    assert len(_backups(shimmed)) == 1
     calls = _compose_calls(shimmed)
     up = next(i for i, c in enumerate(calls) if c.endswith(' up -d --wait postgres'))
-    dump = next(i for i, c in enumerate(calls) if 'exec -T postgres pg_dump' in c)
+    dump = next(
+        i for i, c in enumerate(calls) if 'scripts.backup.cli now --offline --target local' in c
+    )
     stop = next(i for i, c in enumerate(calls) if c.endswith(' stop postgres'))
     assert up < dump < stop
 
@@ -72,15 +75,15 @@ def test_an_install_that_never_started_has_nothing_to_dump(
 ) -> None:
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert not _dumps(shimmed.root / 'inst')
-    assert not any('pg_dump' in c for c in _compose_calls(shimmed))
+    assert not _backups(shimmed)
+    assert not _backups(shimmed)
 
 
 def test_a_failed_dump_stops_the_upgrade_before_anything_changes(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
     shimmed.flag('postgres_stopped_container')
-    shimmed.flag('pg_dump_fail')
+    shimmed.flag('backup_cli_fail')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode != 0
     assert 'nothing was changed' in done.stderr + done.stdout
@@ -95,10 +98,12 @@ def test_a_stopped_stack_whose_container_was_removed_is_still_dumped(
     shimmed.flag('postgres_volume')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert len(_dumps(shimmed.root / 'inst')) == 1
+    assert len(_backups(shimmed)) == 1
     calls = _compose_calls(shimmed)
     up = next(i for i, c in enumerate(calls) if c.endswith(' up -d --wait postgres'))
-    dump = next(i for i, c in enumerate(calls) if 'exec -T postgres pg_dump' in c)
+    dump = next(
+        i for i, c in enumerate(calls) if 'scripts.backup.cli now --offline --target local' in c
+    )
     rm = next(i for i, c in enumerate(calls) if c.endswith(' rm -s -f postgres'))
     assert up < dump < rm
     assert not any(c.endswith(' stop postgres') for c in calls)
@@ -115,7 +120,7 @@ def test_a_data_dir_install_with_no_container_is_dumped(shimmed: Shimmed, tmp_pa
     shimmed.log.write_text('')
     done = install(shimmed, '--version', NEXT, '--yes')
     assert done.returncode == 0, done.stderr[-2000:]
-    assert len(_dumps(shimmed.root / 'inst')) == 1
+    assert len(_backups(shimmed)) == 1
 
 
 def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
@@ -127,7 +132,7 @@ def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
     assert done.returncode != 0
     assert 'nothing was changed' in done.stderr + done.stdout
     assert _installed_version(shimmed.root / 'inst') == RELEASE
-    assert not _dumps(shimmed.root / 'inst')
+    assert not _backups(shimmed)
     assert any(c.endswith(' rm -s -f postgres') for c in _compose_calls(shimmed))
 
 
