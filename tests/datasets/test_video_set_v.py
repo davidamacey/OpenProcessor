@@ -1061,3 +1061,78 @@ def test_the_truth_commands_and_the_stages_are_on_the_command_line() -> None:
     assert parser.parse_args(['--verify', '--stage', 'fetch']).stage == 'fetch'
     with pytest.raises(SystemExit):
         parser.parse_args(['--fetch', '--derive'])
+
+
+# --- the file-handling commands, on tiny folders --------------------------------------------------------
+
+
+def test_truth_collect_folds_the_answers_on_disk(tmp_path: Path) -> None:
+    import argparse
+    import json
+
+    root = tmp_path / 'data'
+    (root / 'truth/sheets').mkdir(parents=True)
+    (root / 'truth/answers').mkdir(parents=True)
+    sheet = _sheet(3)
+    (root / 'truth/sheets/cv_1.json').write_text(json.dumps(sheet))
+    row = {'labels': ['dog', 'beach'], 'people': ['A'], 'text': []}
+    for judge in ('judge_a', 'judge_b'):
+        answer = _answer(judge, [row, row, {'labels': ['dog'], 'people': [], 'text': ['EXIT 14']}])
+        (root / f'truth/answers/cv_1.{judge}.json').write_text(json.dumps(answer))
+    (root / 'truth/sheets/cv_2.json').write_text(json.dumps({**_sheet(1), 'subject': 'cv_2'}))
+    manifest = tmp_path / 'm.json'
+    queries = [{'query_id': 'qx', 'text': 'a dog on a beach', 'labels': ['dog', 'beach']}]
+    v.save_manifest(manifest, {**_doc(), 'moment_queries': queries})
+    args = argparse.Namespace(manifest=manifest, data_root=root)
+    assert v.cmd_truth_collect(args) == 0
+    truth = json.loads((root / 'truth/cv_1.json').read_text())
+    assert v.truth_errors(truth) == []
+    assert truth['open_frames'] == 0
+    assert truth['text_spans'] == [{'value': 'EXIT 14', 'start_s': 4.0, 'end_s': 6.0}]
+    moments = json.loads((root / 'truth/moment_truth.json').read_text())
+    assert moments['queries'][0]['spans'] == [{'subject': 'cv_1', 'start_s': 0.0, 'end_s': 4.0}]
+    saved = v.load_manifest(manifest)
+    assert saved['truth']['judged'] == 1
+    assert saved['truth']['unjudged'] == 1
+    assert set(saved['truth']['files']) == {'truth/cv_1.json', 'truth/moment_truth.json'}
+
+
+def test_truth_collect_refuses_an_answer_outside_the_vocabulary(tmp_path: Path) -> None:
+    import argparse
+    import json
+
+    root = tmp_path / 'data'
+    (root / 'truth/sheets').mkdir(parents=True)
+    (root / 'truth/answers').mkdir(parents=True)
+    (root / 'truth/sheets/cv_1.json').write_text(json.dumps(_sheet(1)))
+    wild = _answer('judge_a', [{'labels': ['unicorn'], 'people': [], 'text': []}])
+    for judge in ('judge_a', 'judge_b'):
+        (root / f'truth/answers/cv_1.{judge}.json').write_text(json.dumps({**wild, 'judge': judge}))
+    manifest = tmp_path / 'm.json'
+    v.save_manifest(manifest, _doc())
+    with pytest.raises(v.FetchError, match='not valid'):
+        v.cmd_truth_collect(argparse.Namespace(manifest=manifest, data_root=root))
+
+
+def test_librispeech_utterances_are_picked_by_length_and_extracted(tmp_path: Path) -> None:
+    import io
+    import tarfile
+
+    long_text = ' '.join(['word'] * 30)
+    members = {
+        'LibriSpeech/test-clean/1/2/1-2.trans.txt': '\n'.join(f'1-2-{i:04d} {long_text}' for i in range(40)) + '\n1-2-9999 short\n',
+        **{f'LibriSpeech/test-clean/1/2/1-2-{i:04d}.flac': f'flac{i}' for i in range(40)},
+    }  # fmt: skip
+    archive = tmp_path / 'test-clean.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        for name, text in members.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    entries = v.extract_librispeech(archive, tmp_path / 'data', seed=14)
+    assert len(entries) == v.LIBRI_CLIPS
+    assert all(e['kind'] == 'audio' and e['transcript'] == long_text for e in entries)
+    assert all((tmp_path / 'data' / e['path']).read_bytes().startswith(b'flac') for e in entries)
+    assert not any('9999' in e['id'] for e in entries)
+    assert {e['licence'] for e in entries} == {'CC-BY-4.0'}
