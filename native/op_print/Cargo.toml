@@ -8,7 +8,14 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "op-print"
+path = "src/main.rs"
+
 [dependencies]
+bytes = { workspace = true }
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+img-parts = { workspace = true }
 krilla = { workspace = true }
 lopdf = { workspace = true }
 rustybuzz = { workspace = true }

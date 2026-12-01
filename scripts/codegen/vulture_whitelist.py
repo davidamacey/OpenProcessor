@@ -267,3 +267,6 @@ _.NO_HOLIDAYS_WORDS  # src/domain/print_words.py: the served sentence of a libra
 _.layout_prints  # src/domain/print_sheets.py: the layout of a set of prints: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_collage  # src/domain/print_sheets.py: the layout of a collage page: first caller lane L-PD (chapter 12); entry removed by that lane
 _.layout_contact_sheet  # src/domain/print_sheets.py: the layout of a contact sheet: first caller lane L-PD (chapter 12); entry removed by that lane
+_.render_pdf  # src/clients/print_engine.py: runs op-print pdf as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
+_.tag_jpegs  # src/clients/print_engine.py: runs op-print tag-jpeg as a hardened child: first caller lane L-PX (chapter 12); entry removed by that lane
+_.write_tag_list  # src/clients/print_engine.py: writes the list file tag-jpeg reads: first caller lane L-PX (chapter 12); entry removed by that lane

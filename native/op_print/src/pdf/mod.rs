@@ -138,7 +138,7 @@ fn uuid_of(parts: &[&[u8]]) -> String {
     format!("uuid:{}", Uuid::new_v8(bytes).hyphenated())
 }
 
-/// `xmpMM:DocumentID` from the document itself, plus the document's hash that the instance id builds on. The
+/// `xmpMM:DocumentID` (the document's own `document_id`, else derived from the document), plus the document's hash that the instance id builds on. The
 /// same document always has the same id; the instance id also depends on the bytes krilla wrote.
 fn document_identity(doc: &RenderDocument) -> Result<(String, Vec<u8>), PrintError> {
     let json = serde_json::to_vec(doc).map_err(|err| {
@@ -147,5 +147,9 @@ fn document_identity(doc: &RenderDocument) -> Result<(String, Vec<u8>), PrintErr
             format!("cannot hash the document: {err}"),
         )
     })?;
-    Ok((uuid_of(&[&json]), Sha256::digest(&json).to_vec()))
+    let document_id = match doc.document_uuid()? {
+        Some(id) => format!("uuid:{}", id.hyphenated()),
+        None => uuid_of(&[&json]),
+    };
+    Ok((document_id, Sha256::digest(&json).to_vec()))
 }

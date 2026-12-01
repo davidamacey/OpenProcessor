@@ -2,9 +2,11 @@
 //! refusal that needs no file. A document that passes [`RenderDocument::from_json`] holds nothing the PDF stage
 //! has to refuse for its shape; the files it names are checked when they are opened.
 
-use std::path::{Component, Path};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::report::{ErrorCode, PrintError};
 
@@ -32,6 +34,10 @@ pub struct RenderDocument {
     pub output_intent: Option<String>,
     /// The document title (Info `Title`, XMP `dc:title`).
     pub title: String,
+    /// The public id of the print document as a hyphenated UUID: the PDF's `DocumentID`, so a re-export after
+    /// an edit keeps it while the `InstanceID` changes. Without it the id is derived from the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
     /// Creation time, `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: String,
     /// The pages, in order.
@@ -329,6 +335,32 @@ pub fn check_file_name(file: &str) -> Result<(), PrintError> {
     }
 }
 
+/// The real path of `file` inside `root` (a canonical folder): it must exist and stay inside `root` after symbolic
+/// links are followed.
+///
+/// # Errors
+/// `image_missing` when the file does not exist, `io` when it cannot be opened, `bad_path` when it resolves outside
+/// `root`.
+pub fn resolve_inside(root: &Path, file: &str) -> Result<PathBuf, PrintError> {
+    let path = root.join(file).canonicalize().map_err(|err| {
+        let code = if err.kind() == io::ErrorKind::NotFound {
+            ErrorCode::ImageMissing
+        } else {
+            ErrorCode::Io
+        };
+        PrintError::new(code, format!("cannot open the file: {err}")).file(file)
+    })?;
+    if path.starts_with(root) {
+        Ok(path)
+    } else {
+        Err(PrintError::new(
+            ErrorCode::BadPath,
+            "the file resolves outside the input folder",
+        )
+        .file(file))
+    }
+}
+
 impl RenderDocument {
     /// Reads and checks a document.
     ///
@@ -344,6 +376,23 @@ impl RenderDocument {
         })?;
         document.validate()?;
         Ok(document)
+    }
+
+    /// The `document_id` as a UUID, `None` when the document has none.
+    ///
+    /// # Errors
+    /// `bad_document` when it is not a hyphenated UUID.
+    pub fn document_uuid(&self) -> Result<Option<Uuid>, PrintError> {
+        let Some(id) = &self.document_id else {
+            return Ok(None);
+        };
+        let parsed = (id.len() == 36).then(|| Uuid::parse_str(id).ok()).flatten();
+        parsed.map(Some).ok_or_else(|| {
+            PrintError::new(
+                ErrorCode::BadDocument,
+                "document_id is not a hyphenated UUID",
+            )
+        })
     }
 
     /// The standard of the document.
@@ -366,6 +415,7 @@ impl RenderDocument {
             ));
         }
         self.standard()?;
+        self.document_uuid()?;
         if self.title.trim().is_empty() {
             return Err(PrintError::new(
                 ErrorCode::BadDocument,

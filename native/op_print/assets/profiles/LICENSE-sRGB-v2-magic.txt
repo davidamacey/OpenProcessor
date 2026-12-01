@@ -1,0 +1,11 @@
+sRGB-v2-magic.icc
+
+The compact sRGB v2 profile of saucecontrol's Compact-ICC-Profiles, 736 bytes, copied unchanged
+from the krilla 0.8.2 source package (icc/sRGB-v2-magic.icc, SHA-256
+af4efe28f6d311799865f325ba39184a2e978b113ca74124d60af7de22b105f4).
+
+Source: https://github.com/saucecontrol/Compact-ICC-Profiles
+Licence: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/ (the licence file of that package).
+
+It is the profile krilla embeds for an untagged crop, so a print JPEG tagged by `op-print tag-jpeg` and an untagged one
+give the same profile object in the PDF.

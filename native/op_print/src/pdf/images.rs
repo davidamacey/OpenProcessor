@@ -4,13 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use krilla::image::Image;
 
-use crate::document::{ImageItem, Item, MAX_IMAGE_BYTES, RenderDocument};
+use crate::document::{ImageItem, Item, MAX_IMAGE_BYTES, RenderDocument, resolve_inside};
 use crate::report::{ErrorCode, PrintError};
 
 /// How far the file's pixel aspect may differ from its box before the image is refused (0.5 percent).
@@ -51,23 +50,7 @@ impl ImageStore {
     /// The real path of a file of the document: it must exist and stay inside the input folder after
     /// symbolic links are followed.
     fn resolve(&self, file: &str) -> Result<PathBuf, PrintError> {
-        let path = self.root.join(file).canonicalize().map_err(|err| {
-            let code = if err.kind() == io::ErrorKind::NotFound {
-                ErrorCode::ImageMissing
-            } else {
-                ErrorCode::Io
-            };
-            PrintError::new(code, format!("cannot open the image: {err}")).file(file)
-        })?;
-        if path.starts_with(&self.root) {
-            Ok(path)
-        } else {
-            Err(PrintError::new(
-                ErrorCode::BadPath,
-                "the file resolves outside the input folder",
-            )
-            .file(file))
-        }
+        resolve_inside(&self.root, file)
     }
 
     /// Refuses a document whose distinct image files add up to more than [`MAX_IMAGE_BYTES`], from the file
