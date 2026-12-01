@@ -300,7 +300,7 @@ def test_the_live_access_list_and_role_settings_land_on_the_restore_database(
         conn.execute(f'ALTER ROLE op_app IN DATABASE "{live}" SET work_mem = \'48MB\'')
         conn.execute(f'ALTER DATABASE "{live}" SET statement_timeout = \'90s\'')
     request = replace(REQUEST, live=live)
-    deps = restore._LiveDeps(pg_env.settings, TARGET, tmp_path)
+    deps = restore.LiveDeps(pg_env.settings, TARGET, tmp_path)
     deps.copy_database_settings(request)
     with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
         acl: dict[str, str] = dict(
@@ -331,7 +331,7 @@ def test_a_target_added_after_the_dump_is_in_the_restored_database(
         live=pg_env.settings.name,
         live_targets=(restore.target_document(TARGET), restore.target_document(later)),
     )
-    deps = restore._LiveDeps(pg_env.settings, TARGET, tmp_path)
+    deps = restore.LiveDeps(pg_env.settings, TARGET, tmp_path)
     deps.seed(request)
     conninfo = pg_env.server.conninfo(restore_db)
     with psycopg.connect(conninfo, autocommit=True) as conn:

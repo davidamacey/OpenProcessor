@@ -351,6 +351,8 @@ def _scripts_modules_imported(roots: list[str]) -> set[str]:
 
 
 _SHELL_LIBS = {'scripts/lib/config.sh', 'scripts/lib/download.sh'}
+# `./openprocessor backup restore --offline` runs it in backup-worker (this image) with `python -m`.
+_OFFLINE_RESTORE = {'scripts/backup/restore.py'}
 _COCO_SAMPLE = {
     'scripts/datasets/fetch_coco_subset.py',
     'scripts/datasets/manifests/coco_va_200.json',
@@ -374,6 +376,7 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     needed = _scripts_modules_imported(['src', 'config_templates', 'scripts/curation'])
     needed |= _scripts_modules_imported(
         [
+            'scripts/backup',
             'scripts/datasets',
             'scripts/db',
             'scripts/healthcheck',
@@ -382,7 +385,7 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
             'scripts/library/fetch_geonames.py',
         ]
     )
-    needed |= _COCO_SAMPLE | _SHELL_LIBS
+    needed |= _COCO_SAMPLE | _SHELL_LIBS | _OFFLINE_RESTORE
     missing = sorted(n for n in _with_sourced_libs(needed) if not _covered(n, dirs, files))
     assert missing == [], f'api target does not COPY: {missing}'
 

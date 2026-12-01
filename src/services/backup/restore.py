@@ -348,7 +348,7 @@ def _restic_code(exc: ResticError) -> str | None:
     return None
 
 
-class _LiveDeps:
+class LiveDeps:
     """The real collaborators of :func:`prepare` on the live server."""
 
     def __init__(self, settings: DatabaseSettings, target: TargetRow, scratch: Path) -> None:
@@ -493,7 +493,7 @@ async def run_restore_job(ctx: JobContext) -> dict[str, Any]:
     if code is not None:
         raise JobFailedError(code, words.ERROR_WORDS[code])
     with ScratchFolder(str(ctx.job_id)) as scratch:
-        live = _LiveDeps(settings, request.target, scratch.path)
+        live = LiveDeps(settings, request.target, scratch.path)
         try:
             client = targets.restic_client_for(request.target)
             request = await asyncio.to_thread(with_manifest, request, client, scratch.path)

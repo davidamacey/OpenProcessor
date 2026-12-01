@@ -385,6 +385,8 @@ COPY --chown=appuser:appuser scripts/db/ ./scripts/db/
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+# `./openprocessor backup restore --offline` runs scripts.backup.restore in backup-worker.
+COPY --chown=appuser:appuser scripts/backup/ ./scripts/backup/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 # `openprocessor places install` (and the installer) fetch and load the GeoNames place data here.
 COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/fetch_geonames.py ./scripts/library/

@@ -92,6 +92,10 @@ RESTORE_NO_MANIFEST: Final = (
     'This backup has no record of what it holds, so it cannot be restored safely. Choose another restore '
     'point. Nothing was changed.'
 )
+RESTORE_FRESH_NOT_EMPTY: Final = (
+    'This server already holds a library with photos, so it is not a new install. Restore without --fresh, '
+    'which keeps the library of today so the restore can be undone. Nothing was changed.'
+)
 NOTHING_KEPT: Final = 'No library is kept from before a restore, so there is nothing to undo or free. Nothing was changed.'
 INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
 """A run row left ``running`` by a worker that stopped: marked failed with no code."""
