@@ -256,3 +256,9 @@ _.BackupTargetPatch  # src/schemas/curation/backup.py: wire model of a chapter 1
 _.RestorePoints  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-BK (chapter 11); entry removed by that lane
 _.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
 _.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane
+_.ResticClient  # src/clients/restic.py: the one restic runner: first caller lane L-BK (chapter 11); entry removed by that lane
+_.backup_paths  # src/clients/restic.py: file passes of a backup run: first caller lane L-BK (chapter 11); entry removed by that lane
+_.backup_stdin_command  # src/clients/restic.py: the database dump pass: first caller lane L-BK (chapter 11); entry removed by that lane
+_.cat_config  # src/clients/restic.py: a run's check that the repository exists: first caller lane L-BK (chapter 11); entry removed by that lane
+_.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
+_.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
