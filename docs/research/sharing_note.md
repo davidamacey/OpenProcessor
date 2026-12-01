@@ -366,3 +366,94 @@ docker rm -f rn15-caddy rn15-echo; docker network rm rn15-spike; docker volume r
 Pass rule: command 1 and 2 answer 200 with `xff=` holding the address Caddy saw (the docker gateway) and **not** `6.6.6.6`,
 `proto=https`, `host=photos.internal:18443`; command 3 fails with a certificate verification error (exit 60); the issuer
 reads "Caddy Local Authority". The coordinator pastes the output under "Spike results" in section 9.
+
+---
+
+# 6. Email
+
+Pages read (2026-12-01): [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html) (one-click unsubscribe, sections 3.1,
+3.2, 4, 8.1); [RFC 2369](https://www.rfc-editor.org/rfc/rfc2369.html) (the `List-` header fields); Python 3.12
+[smtplib](https://docs.python.org/3.12/library/smtplib.html) and [ssl](https://docs.python.org/3.12/library/ssl.html)
+(`create_default_context`, "Security considerations"; the last 32,000 characters of the ssl page were not read);
+[Google, sender guidelines](https://support.google.com/a/answer/81126); [Gmail app passwords](https://support.google.com/accounts/answer/185833);
+[Google Workspace, `smtp.gmail.com`](https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app)
+(the old `support.google.com/a/answer/176600` redirects to it); [Fastmail, server names and ports](https://www.fastmail.help/hc/en-us/articles/1500000278342-Server-names-and-ports);
+Mailpit [SMTP configuration](https://mailpit.axllent.org/docs/configuration/smtp/), [Docker install](https://mailpit.axllent.org/docs/install/docker/),
+[release v1.34.1](https://github.com/axllent/mailpit/releases/tag/v1.34.1) (30 November; no year on the page) and its
+OpenAPI file `server/ui/api/v1/openapi.json` at that tag (OpenAPI 3.1; the docs page names the API `v1` and sends the reader
+to it).
+
+**The headers.** RFC 8058: send exactly one `List-Unsubscribe` with one `https` URI and a `List-Unsubscribe-Post:
+List-Unsubscribe=One-Click` header; the URI "should contain an opaque or hard-to-forge component that identifies the recipient
+and list"; the message "must" carry a valid DKIM signature that covers both headers (`h=`), else receivers should not offer
+one-click; the receiver POSTs `List-Unsubscribe=One-Click` as `multipart/form-data` or `application/x-www-form-urlencoded`
+**with no cookies or authorisation**, and the sender "must not" answer with an https redirect. RFC 2369: the field holds
+URLs in angle brackets, comma separated, "preferably" a mail address; mail clients must let the person confirm before
+acting. Gmail's sender page: the 5,000-messages-a-day tier requires one-click unsubscribe, SPF or DKIM applies to every
+sender, and "always give recipients an easy way to unsubscribe"; a household server is far below the bulk tier, so the
+headers are good practice and not a delivery requirement.
+
+| Header | Value | Rule |
+|---|---|---|
+| `From` | the mail account's own address (OP\_SMTP\_FROM) | the provider signs for its own domain; a different sender domain would fail DKIM alignment |
+| `Message-ID` | `email.utils.make_msgid(domain=<host of OP\_PUBLIC\_URL>)` | stable, no server name leaks |
+| `List-Unsubscribe` | `<https://<public host>/curation/notifications/unsubscribe/<token>>` | only when OP\_PUBLIC\_URL is `https` (RFC 8058: an https URI) and only for the four share kinds that have a preference; not on `account_link` (transactional) |
+| `List-Unsubscribe-Post` | `List-Unsubscribe=One-Click` | with the line above only |
+| body | plain text; the same link written out; no tracking pixel, no photo, no file name | see below |
+
+The route side already matches the RFC (INTERFACE section 11): `POST` with the form body, no cookie read, 200 and never a
+redirect, an unknown token answers 200 too; `GET` shows a confirmation page, because mail scanners and link previews fetch
+links and a GET must never unsubscribe. The token in the path is the 256-bit random value whose SHA-256 is
+`unsubscribe_hash`: opaque and hard to forge.
+
+**DKIM is the provider's, and whether it covers the two headers is not knowable from the pages.** The signature is added by
+the provider's mail server after submission; the app cannot sign. RFC 8058 wants the headers inside it; the providers'
+pages do not say which headers they sign. One live check with a real account (the owner's) reads the received message's
+`DKIM-Signature` `h=` list; it is not in CI and not a gate bar. Decision: send the headers regardless.
+
+**Python.** `smtplib.SMTP(host, port, local_hostname=None, [timeout,] source_address=None)`: when `timeout` is not given "the
+global default timeout setting will be used", which is no timeout at all, so every call passes `timeout=10`.
+`SMTP.starttls(*, context=None)`; `SMTP_SSL(host, port, local_hostname=None, *, [timeout,] context=None)`; `SMTP.login(user,
+password, *, initial_response_ok=True)`; `SMTP.send_message(msg, from_addr=None, to_addrs=None, ...)` (`Bcc` is never sent).
+`ssl.create_default_context()` with the server-authentication purpose gives `verify_mode = CERT_REQUIRED` and `check_hostname = True`: a
+certificate that does not verify raises instead of sending. The three settings of INTERFACE section 13 map to:
+
+| OP\_SMTP\_SECURITY | Code | Notes |
+|---|---|---|
+| `starttls` (default port 587) | `with SMTP(host, port, timeout=10) as s: s.starttls(context=ssl.create_default_context()); s.login(...); s.send_message(msg)` | login only after TLS |
+| `tls` (port 465) | `with SMTP_SSL(host, port, timeout=10, context=ssl.create_default_context()) as s: ...` | |
+| `none` | `SMTP(host, port, timeout=10)`, no login unless a username is set | refused at startup unless the host is loopback or private (the outbound registry's locality rule) |
+
+smtplib blocks. The send runs in the periodic worker of L-EM (a job, never a request handler, rule of the API standards), one
+connection per batch. Exceptions: `SMTPAuthenticationError` is permanent (the settings are wrong: `last_error_code` set, the
+row kept, an admin-visible state, no retry storm), `SMTPRecipientsRefused` is permanent for that row, `SMTPServerDisconnected`,
+`TimeoutError` and `OSError` retry with back-off up to the attempts limit. Nothing but wire ids and counts goes into
+`last_error_code`, the log and any error body (no address, no password).
+
+**Header and HTML injection (Immich's email advisory, section 8).** `email.message.EmailMessage` refuses a header value that
+contains a line break: probe (Python 3.12, `msg["Subject"] = "hi\r\nBcc: x@y.z"`): `ValueError: Header values may not
+contain linefeed or carriage return characters`; the same for `To`. A display name or an album title therefore cannot add a
+header. Decision: **plain text only** in this chapter. An HTML part needs a templating library with automatic escaping; none is a
+direct dependency today (`rg jinja2 requirements*.txt` finds nothing), and plain text has nothing to escape.
+
+**Providers (examples for the guide, not tested here).**
+
+| Provider | Server | Settings | Credential |
+|---|---|---|---|
+| Gmail / Google Workspace | `smtp.gmail.com` | port 465 with SSL, or 587 with TLS; authentication required; Workspace sending limit 2,000 messages a day | an app password: 2-Step Verification must be on; unavailable with security-key-only 2SV, work or school accounts, and Advanced Protection; Google says app passwords "aren't recommended and are unnecessary in most cases" |
+| Fastmail | `smtp.fastmail.com` | port 465 SSL/TLS (no STARTTLS there); 587 with STARTTLS if the client needs it | full address as user name and an app password; the normal password does not work; plans without SMTP have no app passwords |
+
+**Mailpit v1.34.1 for EK15.** Image `axllent/mailpit:v1.34.1`. SMTP on 1025 with no encryption or authentication by default; web
+interface and API on 8025 (the Docker page maps both; 1025 can be left unpublished when only containers send). Authentication for
+a test: MP_SMTP_AUTH_ACCEPT_ANY=1 with MP_SMTP_AUTH_ALLOW_INSECURE=1 (the page's compose example uses both). STARTTLS needs
+MP_SMTP_TLS_CERT and MP_SMTP_TLS_KEY (and MP_SMTP_REQUIRE_STARTTLS=true to force it); SMTPS needs MP_SMTP_REQUIRE_TLS=true and
+disables STARTTLS on that port. A self-signed certificate will not verify under `create_default_context()`, so the TLS tests give the
+test process the certificate through the standard OpenSSL variable `SSL_CERT_FILE` (the lane that writes the test confirms it
+on its host). The API paths in the v1.34.1 file, all under api/v1 on port 8025: messages (list with GET, delete all with DELETE), search (GET and DELETE), message/{id} with its headers, raw and part subpaths (GET), chaos (GET and PUT: inject server faults to test the retry path) and info (GET). The page shows no healthcheck; the compose
+wait is the info route. EK15 reads `.../headers` for the two List headers and `.../raw` to assert that no body, subject
+or header holds a file name, a place, a key or a photo of the owner's kept-out set.
+
+**Decision.** Plain-text messages built with `EmailMessage`; the two List headers on the four share kinds when
+OP\_PUBLIC\_URL is https; `smtplib` with a 10 s timeout and `ssl.create_default_context()`; the three security modes above; no
+send from a request handler; Mailpit v1.34.1 with the environment above for EK15; the real-provider `h=` check is a single manual
+step by the owner, recorded when done.
