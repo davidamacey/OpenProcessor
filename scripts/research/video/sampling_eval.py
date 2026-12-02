@@ -49,6 +49,7 @@ WORK: Final = Path(os.environ.get('RV2_WORK', 'rv2_work')) / 'work'
 FFMPEG: Final = os.environ.get('RV2_FFMPEG', 'ffmpeg')
 FFPROBE: Final = 'ffprobe'
 API: Final = 'http://127.0.0.1:5303'
+PREFIX: Final = os.environ.get('OP_API_PREFIX', '/curation').rstrip('/')
 STAGE_HOST: Final = Path(os.environ.get('RV2_STAGE_HOST', 'rv-sampling-frames'))
 STAGE_CONTAINER: Final = '/data/source/rv-sampling-frames'
 LIBRARY_FOLDER: Final = 'source/source_root/rv-sampling-frames'  # how the library names that folder (photo detail `folder`)
@@ -418,22 +419,24 @@ def cmd_unstage(_args: argparse.Namespace) -> None:
 def client() -> Any:
     import httpx
 
-    return httpx.Client(base_url=API, timeout=120.0)
+    from scripts.lib import api_auth
+
+    return httpx.Client(base_url=API, timeout=120.0, headers=api_auth.headers_for(API))
 
 
 def ensure_library(c: Any, slug: str) -> None:
-    r = c.get(f'/curation/projects/{slug}')
+    r = c.get(f'{PREFIX}/projects/{slug}')
     if r.status_code == 200:
         return
     c.post(
-        '/curation/projects', json={'slug': slug, 'display_name': slug, 'kind': 'library'}
+        f'{PREFIX}/projects', json={'slug': slug, 'display_name': slug, 'kind': 'library'}
     ).raise_for_status()
 
 
 def ingest_folder(c: Any, slug: str, deadline_s: float) -> dict[str, Any]:
     body = {'folder': STAGE_CONTAINER, 'source': 'rv2_frames', 'extensions': ['.jpg'], 'batch_size': 32,
             'concurrency': 16}  # fmt: skip
-    r = c.post(f'/curation/projects/{slug}/ingest/bulk', json=body)
+    r = c.post(f'{PREFIX}/projects/{slug}/ingest/bulk', json=body)
     if r.status_code == 409 and r.json()['detail'].get('error') == 'bulk_ingest_busy':
         run_id = r.json()['detail']['run_id']  # attach to the run that is already going
     else:
@@ -442,7 +445,7 @@ def ingest_folder(c: Any, slug: str, deadline_s: float) -> dict[str, Any]:
     end = time.time() + deadline_s
     last = 0.0
     while time.time() < end:
-        st = c.get(f'/curation/projects/{slug}/ingest/bulk/{run_id}').json()
+        st = c.get(f'{PREFIX}/projects/{slug}/ingest/bulk/{run_id}').json()
         if time.time() - last > 60:
             print(f'  {st["status"]} {st["progress"]}', flush=True)
             last = time.time()
@@ -458,7 +461,7 @@ def frame_table(c: Any, slug: str) -> dict[str, list[Any]]:
 
     def one(args: tuple[str, str]) -> tuple[str, list[Any]]:
         clip, image_id = args
-        d = c.get(f'/curation/projects/{slug}/library/photos/{image_id}').json()
+        d = c.get(f'{PREFIX}/projects/{slug}/library/photos/{image_id}').json()
         return image_id, [clip, int(Path(d['file_name']).stem)]
 
     table: dict[str, list[Any]] = {}
@@ -503,7 +506,7 @@ def search_pages(c: Any, slug: str, params: dict[str, Any], cap: int) -> list[di
             'collapse_stacks': 'false',
             **({'cursor': cursor} if cursor else {}),
         }
-        r = c.get(f'/curation/projects/{slug}/library/search', params=q)
+        r = c.get(f'{PREFIX}/projects/{slug}/library/search', params=q)
         r.raise_for_status()
         body = r.json()
         tiles += body['photos']
@@ -704,7 +707,7 @@ def frame_quality(c: Any, slug: str, image_id: str) -> float:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from src.domain.memory_scoring import sharpness_quality
 
-    sig = c.get(f'/curation/projects/{slug}/library/photos/{image_id}').json()['signals']
+    sig = c.get(f'{PREFIX}/projects/{slug}/library/photos/{image_id}').json()['signals']
     sharp = (sig.get('sharpness') or {}).get('value')
     clipped = (sig.get('exposure') or {}).get('value')
     return float(sharpness_quality(sharp, None, clipped))
