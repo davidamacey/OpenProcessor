@@ -26,7 +26,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-_NOUN = {Target.FRAME: 'photos', Target.ITEM: 'objects', Target.BOX: 'boxes'}
+_NOUN = {
+    Target.FRAME: 'photos',
+    Target.ITEM: 'objects',
+    Target.BOX: 'boxes',
+    Target.VIDEO_FRAME: 'video frames',
+}
 _DEAD_JOBS = (FAILED, CANCELLED)
 
 
