@@ -137,6 +137,46 @@ _put(
     'blurry_page',
 )
 
+_put(
+    _repo('print_documents'),
+    'photo_only',
+    'a printed book, calendar or print places stills; a video cannot fill a photo slot (chapters 12 and 14 joined)',
+    'CANDIDATES_SQL_HEAD',
+)
+
+# --- both, the statements of chapters 11 and 16 (classified at the line join) -------------------------------------
+
+_put(
+    _repo('backup_databases'),
+    'both',
+    "a backup copies and checks every stored original, a video's file as much as a photo's (chapter 11)",
+    'ORIGINALS_AFTER_SQL',
+    'SAMPLE_ORIGINALS_SQL',
+)
+_put(
+    _repo('backup_runs'),
+    'both',
+    "the manifest and the presence check of a backup cover every stored original, a video's too (chapter 11)",
+    'KEYS_HELD_SQL',
+    'ORIGINALS_SQL',
+)
+_put(
+    _repo('phone_devices'),
+    'both',
+    'a phone backs up its videos as well as its photos: the presence and verify reads take either (chapter 16)',
+    'PRESENT_SQL',
+    'VERIFY_SQL',
+)
+_put(
+    _repo('phone_sync'),
+    'both',
+    'the phone feed serves a video as a photo line with media `video` (chapter 16): its marks, its extras and '
+    'the rule-change cover read take either',
+    'MARK_PHOTOS',
+    'S10_COVERED',
+    'S2_EXTRAS',
+)
+
 # --- video_aware: another lane owns what the statement says about videos ------------------------------------------
 
 _put(

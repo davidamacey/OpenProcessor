@@ -187,7 +187,7 @@ _DELETE_SQL = text(
 CANDIDATES_SQL_HEAD = (
     'SELECT s.photo_key, s.taken_local FROM photo_state s '
     'WHERE s.project_id = :project AND s.photo_key = ANY(CAST(:keys AS bigint[])) '
-    'AND s.photo_key <> ALL(CAST(:skip AS bigint[]))'
+    "AND s.photo_key <> ALL(CAST(:skip AS bigint[])) AND s.media_kind = 'photo'"
 )
 CANDIDATES_SQL_TAIL = (
     ' AND (CAST(:after_taken AS timestamp) IS NULL '
