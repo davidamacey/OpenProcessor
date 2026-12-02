@@ -351,6 +351,9 @@ pub async fn start_stub() -> (SocketAddr, StubControl) {
 pub struct Front {
     /// Where it listens.
     pub addr: SocketAddr,
+    /// The internal listener of the same front, when it was built with [`op_api::build`] by
+    /// [`start_front_with`] (it serves the front's own metrics). Stopped with this one.
+    pub internal: Option<Box<Front>>,
     stop: Option<oneshot::Sender<()>>,
     done: Option<tokio::task::JoinHandle<Stopped>>,
 }
@@ -358,9 +361,7 @@ pub struct Front {
 impl Front {
     /// Send the stop signal and wait for the server to return.
     pub async fn stop(mut self) -> Stopped {
-        if let Some(stop) = self.stop.take() {
-            stop.send(()).ok();
-        }
+        self.signal_stop();
         self.finished_within().await
     }
 
@@ -368,6 +369,9 @@ impl Front {
     pub fn signal_stop(&mut self) {
         if let Some(stop) = self.stop.take() {
             stop.send(()).ok();
+        }
+        if let Some(internal) = self.internal.as_mut() {
+            internal.signal_stop();
         }
     }
 
@@ -378,10 +382,14 @@ impl Front {
 
     async fn finished_within(&mut self) -> Stopped {
         let done = self.done.take().unwrap();
-        tokio::time::timeout(Duration::from_secs(45), done)
+        let stopped = tokio::time::timeout(Duration::from_secs(45), done)
             .await
             .expect("the front did not return within 45 s of the stop signal")
-            .unwrap()
+            .unwrap();
+        if let Some(internal) = self.internal.take() {
+            Box::pin(internal.finished()).await;
+        }
+        stopped
     }
 }
 
@@ -453,11 +461,15 @@ pub async fn start_front(upstream: SocketAddr, extra: &[(&str, &str)]) -> Front 
 
 /// Start a front from settings, optionally with a router built by the test.
 pub async fn start_front_with(settings: ApiSettings, router: Option<Router>) -> Front {
-    let router = match router {
-        Some(router) => router,
-        None => op_api::build(&settings).await.unwrap().public,
-    };
-    serve_router(&settings, router).await
+    match router {
+        Some(router) => serve_router(&settings, router).await,
+        None => {
+            let built = op_api::build(&settings).await.unwrap();
+            let mut front = serve_router(&settings, built.public).await;
+            front.internal = Some(Box::new(serve_router(&settings, built.internal).await));
+            front
+        }
+    }
 }
 
 /// Start the public and the internal listener of one built front, as the `api` role does.
@@ -486,6 +498,7 @@ async fn serve_router(settings: &ApiSettings, router: Router) -> Front {
     });
     Front {
         addr,
+        internal: None,
         stop: Some(stop),
         done: Some(done),
     }
@@ -559,6 +572,15 @@ pub fn request(front: &Front, method: &str, path: &str) -> http::request::Builde
     http::Request::builder()
         .method(method)
         .uri(format!("http://{}{path}", front.addr))
+}
+
+/// GET `path` on the internal listener of a front made by [`start_front`] and read the answer.
+pub async fn get_internal(front: &Front, path: &str) -> Answer {
+    let internal = front
+        .internal
+        .as_ref()
+        .expect("a front built with `op_api::build`");
+    get_path(internal, path).await
 }
 
 /// GET `path` and read the answer.

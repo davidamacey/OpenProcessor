@@ -7,7 +7,9 @@ use http::StatusCode;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::support::{bounded, get_path, refusing_address, request, send, start_front, start_stub};
+use crate::support::{
+    bounded, get_internal, get_path, refusing_address, request, send, start_front, start_stub,
+};
 
 #[tokio::test]
 async fn method_path_query_headers_and_body_reach_the_upstream_unchanged() {
@@ -354,7 +356,7 @@ async fn an_upstream_that_cannot_be_reached_is_a_503_with_retry_after_and_is_cou
                 body["request_id"],
                 answer.headers["x-request-id"].to_str().unwrap()
             );
-            let metrics = get_path(&front, "/metrics/front").await;
+            let metrics = get_internal(&front, "/metrics/front").await;
             let text = String::from_utf8_lossy(&metrics.body);
             assert!(
                 text.contains("op_api_forward_failures_total{reason=\"connect\"} 1"),

@@ -67,7 +67,7 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let limited = middleware::limit(
         Router::new()
             .fallback(forward::handler)
-            .layer(axum::middleware::from_fn(routes::refuse_internal)),
+            .layer(axum::middleware::from_fn(routes::refuse_private_paths)),
         &state,
         settings.concurrency_limit,
     );

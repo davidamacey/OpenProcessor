@@ -31,7 +31,6 @@ def test_the_committed_file_is_what_the_sources_render() -> None:
 def test_the_upload_route_the_core_ingest_routes_and_probes_are_listed() -> None:
     assert _routes(front_routes_contract.render()) == [
         ('GET', '/live'),
-        ('GET', '/metrics/front'),
         ('POST', '/curation/projects/{project}/ingest/upload'),
         ('POST', '/ingest'),
         ('POST', '/ingest/batch'),
