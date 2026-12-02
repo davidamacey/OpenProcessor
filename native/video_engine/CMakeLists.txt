@@ -85,7 +85,9 @@ if(OP_VE_PIPELINE)
   install(DIRECTORY configs/ DESTINATION configs)
 
   # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
-  add_library(op_video_server STATIC src/server/admission.cpp)
+  add_library(op_video_server STATIC src/server/admission.cpp src/server/event_queue.cpp
+            src/server/request_check.cpp src/server/server.cpp src/server/service.cpp
+            src/server/status.cpp)
   target_link_libraries(op_video_server PUBLIC op_video_core op_video_grpc Threads::Threads)
   op_ve_strict(op_video_server)
 endif()
@@ -106,8 +108,10 @@ if(OP_VE_TESTS)
 
   if(OP_VE_PIPELINE)
     # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
-    op_ve_test(op_video_admission_tests tests/admission_test.cpp)
-    target_link_libraries(op_video_admission_tests PRIVATE op_video_server)
+    foreach(t admission server_status server_analyse)
+      op_ve_test(op_video_${t}_tests tests/${t}_test.cpp)
+      target_link_libraries(op_video_${t}_tests PRIVATE op_video_server)
+    endforeach()
   endif()
 
   if(OP_VE_PIPELINE)
