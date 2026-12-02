@@ -48,7 +48,6 @@ def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
     client.fingerprint = fingerprint
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
-    monkeypatch.setattr(media, 'get_photo_path_client', lambda: client)
     monkeypatch.setattr(media, 'start_cache_reap', AsyncMock(return_value=True))
     return client
 
