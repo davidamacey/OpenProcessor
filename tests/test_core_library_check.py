@@ -51,6 +51,7 @@ def _install(
         Target.FRAME: encoder.frame.space,
         Target.ITEM: encoder.crop.space,
         Target.BOX: encoder.crop.space,
+        Target.VIDEO_FRAME: encoder.frame.space,
     }
     keys = primary if primary is not None else wanted
 
@@ -124,7 +125,7 @@ def test_a_person_project_with_the_slug_is_named(monkeypatch: pytest.MonkeyPatch
     assert 'made by a person' in problem
 
 
-@pytest.mark.parametrize('target', [Target.FRAME, Target.ITEM, Target.BOX])
+@pytest.mark.parametrize('target', [Target.FRAME, Target.ITEM, Target.BOX, Target.VIDEO_FRAME])
 def test_a_space_of_another_encoder_or_none_is_named(
     monkeypatch: pytest.MonkeyPatch, target: Target
 ) -> None:
@@ -133,6 +134,7 @@ def test_a_space_of_another_encoder_or_none_is_named(
         Target.FRAME: encoder.frame.space,
         Target.ITEM: encoder.crop.space,
         Target.BOX: encoder.crop.space,
+        Target.VIDEO_FRAME: encoder.frame.space,
         target: None,
     }
     _install(monkeypatch, row=_row(), primary=primary)
