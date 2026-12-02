@@ -1,4 +1,8 @@
-"""Video set V: ffmpeg argument lists and the runner (pure builders; the product's ffmpeg)."""
+"""Video set V: ffmpeg argument lists and the runner (pure builders; the product's ffmpeg).
+
+Every builder ends with `NO_SOURCE_EXTRAS` (`-map_chapters -1 -dn`) after its last input: a derived clip carries no
+chapter track of its source film, which made `qtdemux` drop the video as a preview.
+"""
 
 from __future__ import annotations
 
@@ -59,17 +63,22 @@ PLANTED_STRINGS: Final = (
 BASE: Final = ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error']
 
 
+# Output options, so they sit after the last ``-i`` of every builder: a derived clip must not inherit the source film's
+# chapter track (``qtdemux`` then drops the video as a "preview") or its data streams.
+NO_SOURCE_EXTRAS: Final = ['-map_chapters', '-1', '-dn']
+
+
 def phone_h264(src: str, out: str, threads: int) -> list[str]:
     scale = 'scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30'
     return [*BASE, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, *H264, *AAC,
-            '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def phone_hevc(src: str, out: str, threads: int) -> list[str]:
     scale = 'scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30'
     return [*BASE, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx265', '-preset', 'fast',
             '-crf', '26', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', *AAC,
-            '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def pick_av1_encoder(encoder_listing: str) -> str:
@@ -85,30 +94,30 @@ def av1_1080p(
 ) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
             '-vf', 'scale=1920:1080:flags=lanczos', *AV1_ENCODERS[encoder], '-pix_fmt', 'yuv420p', *AAC,
-            '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def rot90(src: str, out: str) -> list[str]:
     """``-display_rotation`` is an input option: it sets the display matrix, the pictures are copied as they are."""
-    return [*BASE, '-display_rotation', '90', '-i', src, '-c', 'copy', out]
+    return [*BASE, '-display_rotation', '90', '-i', src, '-c', 'copy', *NO_SOURCE_EXTRAS, out]
 
 
 def fps60(src: str, out: str, threads: int) -> list[str]:
     return [*BASE, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'fps=60', *H264, '-c:a', 'copy',
-            '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def uhd4k(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-an', '-vf', 'scale=3840:2160:flags=lanczos',
             '-c:v', 'libx265', '-preset', 'fast', '-crf', '28', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1',
-            '-x265-params', 'log-level=error', '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-x265-params', 'log-level=error', '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def hdr10_excerpt(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-an', '-vf', 'scale=1920:-2:flags=lanczos',
             '-c:v', 'libx265', '-preset', 'medium', '-crf', '22', '-pix_fmt', 'yuv420p10le',
             '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-color_range', 'tv',
-            '-tag:v', 'hvc1', '-x265-params', HDR10_X265, '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-tag:v', 'hvc1', '-x265-params', HDR10_X265, '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def drawtext_filter(textfile: str, font: str, start_s: float, end_s: float) -> str:
@@ -123,7 +132,7 @@ def burned_text(
     src: str, textfile: str, font: str, span: tuple[float, float], out: str, threads: int
 ) -> list[str]:
     return [*BASE, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', drawtext_filter(textfile, font, *span), *H264,
-            '-c:a', 'copy', '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-c:a', 'copy', '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def mov_text(
@@ -132,18 +141,18 @@ def mov_text(
     """Video from ``src``; the cues are an SRT already shifted to the window, so no subtitle seek is relied on."""
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-i', srt, '-map', '0:v:0', '-map', '0:a:0?',
             '-map', '1:0', '-vf', 'scale=1280:-2', *H264, *AAC, '-c:s', 'mov_text', '-metadata:s:s:0', 'language=eng',
-            '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def sidecar_video(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
-            '-vf', 'scale=1280:-2', *H264, *AAC, '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-vf', 'scale=1280:-2', *H264, *AAC, '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def speech(clip: str, flac: str, out: str, threads: int) -> list[str]:
     """The picture loops until the utterance ends, so the transcript is the whole sound of the file."""
     return [*BASE, '-stream_loop', '-1', '-i', clip, '-i', flac, '-map', '0:v:0', '-map', '1:a:0', '-vf',
-            'scale=1280:-2', *H264, *AAC, '-shortest', '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            'scale=1280:-2', *H264, *AAC, '-shortest', '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def run_ffmpeg(ffmpeg: str, args: list[str]) -> None:
@@ -154,11 +163,11 @@ def run_ffmpeg(ffmpeg: str, args: list[str]) -> None:
 
 def motion_clip(src: str, start_s: float, out: str, threads: int) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{MOTION_CLIP_S:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
-            '-vf', 'scale=1280:-2', *H264, *AAC, '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-vf', 'scale=1280:-2', *H264, *AAC, '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
 def live_clip(src: str, start_s: float, out: str, threads: int) -> list[str]:
     """An iPhone-like clip: HEVC tagged ``hvc1`` in a QuickTime file, with sound."""
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{MOTION_CLIP_S:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
             '-vf', 'scale=1280:-2', '-c:v', 'libx265', '-preset', 'fast', '-crf', '26', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1',
-            '-x265-params', 'log-level=error', *AAC, '-movflags', '+faststart', '-threads', str(threads), out]  # fmt: skip
+            '-x265-params', 'log-level=error', *AAC, '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip

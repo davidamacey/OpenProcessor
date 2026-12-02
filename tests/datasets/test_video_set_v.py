@@ -8,7 +8,9 @@ manifest and truth schemas are validated on small documents.
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
 
@@ -514,15 +516,16 @@ def test_the_av1_encoder_is_read_from_the_builds_list() -> None:
 def test_the_derive_arguments_are_exactly_the_planned_strings() -> None:
     scale = 'scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30'
     base = ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error']
+    extras = ['-map_chapters', '-1', '-dn']
     assert vs_ffmpeg.phone_h264('/r/in.webm', '/r/out.mp4', 2) == [
         *base, '-i', '/r/in.webm', '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx264', '-preset',
         'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags',
-        '+faststart', '-threads', '2', '/r/out.mp4',
+        '+faststart', '-threads', '2', *extras, '/r/out.mp4',
     ]  # fmt: skip
     assert vs_ffmpeg.phone_hevc('/r/in.webm', '/r/out.mov', 2) == [
         *base, '-i', '/r/in.webm', '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx265', '-preset',
         'fast', '-crf', '26', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', '-c:a',
-        'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', '-threads', '2', '/r/out.mov',
+        'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', '-threads', '2', *extras, '/r/out.mov',
     ]  # fmt: skip
     assert vs_ffmpeg.rot90('/r/a.mp4', '/r/b.mp4') == [
         *base,
@@ -532,13 +535,44 @@ def test_the_derive_arguments_are_exactly_the_planned_strings() -> None:
         '/r/a.mp4',
         '-c',
         'copy',
+        *extras,
         '/r/b.mp4',
     ]
     assert vs_ffmpeg.fps60('/r/a.mp4', '/r/b.mp4', 2) == [
         *base, '-i', '/r/a.mp4', '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'fps=60', '-c:v', 'libx264', '-preset',
         'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', '-threads', '2',
-        '/r/b.mp4',
+        *extras, '/r/b.mp4',
     ]  # fmt: skip
+
+
+def _builders() -> list[tuple[str, Callable[..., list[str]]]]:
+    return [
+        (name, fn)
+        for name, fn in inspect.getmembers(vs_ffmpeg, inspect.isfunction)
+        if fn.__module__ == vs_ffmpeg.__name__
+        and inspect.signature(fn).return_annotation == 'list[str]'
+    ]
+
+
+def _dummy(name: str, annotation: str) -> object:
+    if name == 'encoder':
+        return 'libsvtav1'
+    return {'str': '/r/x', 'float': 1.0, 'int': 2, 'tuple[float, float]': (1.0, 2.0)}[annotation]
+
+
+def test_every_builder_drops_the_source_chapters_and_data_streams_after_its_last_input() -> None:
+    builders = _builders()
+    assert len(builders) >= 13
+    for name, fn in builders:
+        params = inspect.signature(fn).parameters.values()
+        args = fn(*[_dummy(p.name, str(p.annotation)) for p in params])
+        last_input = max(i for i, a in enumerate(args) if a == '-i')
+        assert args[:5] == vs_ffmpeg.BASE, name
+        assert '-map_chapters' not in vs_ffmpeg.BASE
+        assert '-dn' not in vs_ffmpeg.BASE
+        assert args[args.index('-map_chapters') + 1] == '-1', name
+        assert args.index('-map_chapters') > last_input + 1, name
+        assert args.index('-dn') > last_input + 1, name
 
 
 def test_the_av1_uhd_and_hdr_arguments() -> None:
