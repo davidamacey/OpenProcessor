@@ -111,6 +111,8 @@ import Keyboard from '@lucide/svelte/icons/keyboard';
 import Import from '@lucide/svelte/icons/import';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import Workflow from '@lucide/svelte/icons/workflow';
+import QrCode from '@lucide/svelte/icons/qr-code';
+import Smartphone from '@lucide/svelte/icons/smartphone';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -235,6 +237,8 @@ export const ICONS = {
   jobs: ListChecks,
   statistics: ChartColumn,
   outbound: Globe,
+  smartphone: Smartphone,
+  'qr-code': QrCode,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
