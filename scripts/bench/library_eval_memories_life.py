@@ -118,15 +118,26 @@ ROWS = ('albums', 'late', 'named', 'twins', 'rediscover', 'leaks')
 ALBUM_SERIES = 60
 ALBUM_RECALL = Bar('album_recall_of_eligible_photos', 0.95, 0.935, 'lower', 1_000, ALBUM_SERIES)
 ALBUM_FOREIGN = Bar('album_foreign_photos', 0.05, 0.06, 'upper', 1_000, ALBUM_SERIES)
+# The two album leak bars are the memory leak bars (owner ruling of 27 Nov 2026, ``lm.LEAK_POINT_MAX``): a calendar
+# album is a created output a person curates, filtered by the same created-output tests as a memory, so a leak is
+# the same class of leak. Extended to albums by the coordinator's decision of 2 Dec 2026. The denominator is the
+# photos placed in the saved albums, the basis of the memory rows, not the excluded or utility photos of the series.
 ALBUM_EXCLUDED = Bar(
     'album_excluded_identity_photos',
-    0.0,
-    1.0,
+    lm.LEAK_POINT_MAX,
+    lm.LEAK_BOUND_MAX,
     'upper',
-    lm.MIN_EXCLUDED_SCORED * lm.MIN_PHOTOS_PER_EXCLUDED,
+    lm.MIN_MEMORY_PHOTOS,
     ALBUM_SERIES,
 )
-ALBUM_UTILITY = Bar('album_utility_photos', 0.0, 1.0, 'upper', lm.MIN_UTILITY_PHOTOS, ALBUM_SERIES)
+ALBUM_UTILITY = Bar(
+    'album_utility_photos',
+    lm.LEAK_POINT_MAX,
+    lm.LEAK_BOUND_MAX,
+    'upper',
+    lm.MIN_MEMORY_PHOTOS,
+    ALBUM_SERIES,
+)
 
 # late: every eligible held-back photo, with no build call
 LATE_DRAFTS = Bar('late_drafts_of_ended_periods', 0.0, 1.0, 'upper', 30)
@@ -348,16 +359,13 @@ class AlbumCount:
 
     def __init__(self) -> None:
         self.expected = self.hit = self.foreign = self.present = 0
-        self.excluded_n = self.utility_n = self.direct = 0
+        self.direct = 0
         self.suspects: list[pt.Suspect] = []
 
     def add(self, run: Run, series: int, present: set[str]) -> None:
         by_id = run.by_id()
         exp = data.expected_files(run.photos, series, run.windows[series], run.hours, late=False)
         exp_ids = {p['image_id'] for p in run.photos if p['file'] in exp}
-        in_series = [p for p in run.photos if p['series'] == series and p['group'] == 'base']
-        self.excluded_n += sum(p['excluded'] for p in in_series)
-        self.utility_n += sum(p['kind'] == 'utility' for p in in_series)
         self.expected += len(exp_ids)
         self.present += len(present)
         found, direct = lm.placed_suspects(
@@ -390,12 +398,10 @@ def row_albums(run: Run) -> list[dict[str, Any]]:
     rows = [
         judge(ALBUM_RECALL, count.hit, count.expected, n),
         judge(ALBUM_FOREIGN, count.foreign, count.present, n),
-        verified(
-            run, ALBUM_EXCLUDED, pt.EXCLUDED, count.suspects, count.direct, count.excluded_n, n
-        ),
+        verified(run, ALBUM_EXCLUDED, pt.EXCLUDED, count.suspects, count.direct, count.present, n),
     ]
     rows.append(
-        verified(run, ALBUM_UTILITY, pt.UTILITY, count.suspects, 0, count.utility_n, n)
+        verified(run, ALBUM_UTILITY, pt.UTILITY, count.suspects, 0, count.present, n)
         if run.meanings_on
         else {'bar': ALBUM_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
     )
