@@ -166,6 +166,9 @@ class FakeDb:
     async def refuse(self, photo_key: int, code: str) -> None:
         self.ledger = ('failed', code)
 
+    async def mark_waiting_for_copy(self, photo_key: int) -> None:
+        self.ledger = ('pending', 'analysis_copy')
+
     async def analysis_copy_ready(self) -> bool:
         return self.copy_ready
 

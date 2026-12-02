@@ -1053,6 +1053,9 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The one-minute video dispatch tick reads each video engine's status.
+      - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
+      - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
       # reload_promoted reads the model repository and asks Triton to load; serving_inventory
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models

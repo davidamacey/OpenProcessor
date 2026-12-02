@@ -23,6 +23,8 @@ name: op-live-verify
 
 # The environment of every process that runs the api image (the API, Celery, the workers).
 x-process-env: &process-env
+  # The harness has no video engine: the dispatch tick and the analysis job end at once.
+  OP_VIDEO_ANALYSE: 'off'
   OP_DB_HOST: postgres
   OP_DB_NAME: openprocessor
   OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password

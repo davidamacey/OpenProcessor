@@ -296,7 +296,7 @@ async def test_video_codec_with_the_copy_still_preparing_waits_for_it_and_stays_
     result = await run(w)
     assert isinstance(result, JobResult)
     assert result.result == {'waiting': 'analysis_copy'}
-    assert w.db.ledger is None
+    assert w.db.ledger == ('pending', 'analysis_copy')
 
 
 @pytest.mark.asyncio
@@ -437,3 +437,24 @@ def test_the_failure_counts_survive_in_the_checkpoint() -> None:
     state = analyse_job.State.load({'in_flight_failures': 2, 'route': 'video_prepared'})
     assert (state.in_flight_failures, state.route) == (2, 'video_prepared')
     assert analyse_job.State.load(state.wire()).wire() == state.wire()
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_the_analysis_copy_asks_the_engine_for_no_rotation() -> None:
+    db = FakeDb(facts(rotation_deg=90))
+    db.copy_ready = True
+    w = world(Script(THREE_WINDOWS), video=db)
+    await run(w)
+    assert [r.rotation_deg for r in w.engine.requests] == [0]
+    w2 = world(Script(THREE_WINDOWS), video=FakeDb(facts(rotation_deg=90)))
+    await run(w2)
+    assert [r.rotation_deg for r in w2.engine.requests] == [90]
+
+
+@pytest.mark.asyncio
+async def test_the_result_names_the_media_seconds_the_jobs_page_rates_by() -> None:
+    w = world(Script(THREE_WINDOWS))
+    result = await run(w)
+    assert isinstance(result, JobResult)
+    assert result.result is not None
+    assert result.result['media_s'] == 90.0

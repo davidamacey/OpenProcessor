@@ -278,7 +278,7 @@ def _attempt(store: job_common.Store, folder: str, playlist: bytes) -> _Attempt:
     )
 
 
-async def _nvdec_proven(ctx: JobContext) -> bool:
+async def nvdec_proven(ctx: JobContext) -> bool:
     async with ctx.session() as session:
         return await worker_liveness.live_capable(session, TaskQueues.MEDIA_TRANSCODE, 'nvdec')
 
@@ -377,7 +377,7 @@ async def _hls(
     index_key = video_keys.hls_file(folder, INDEX_NAME)
     playlist = vod_playlist(duration).encode()
     started = time.monotonic()
-    hardware = await _nvdec_proven(ctx) if nvdec is None else nvdec
+    hardware = await nvdec_proven(ctx) if nvdec is None else nvdec
     attempt: _Attempt | None = None
     try:
         while True:

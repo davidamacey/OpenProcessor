@@ -99,6 +99,11 @@ class VideoDb(Protocol):
 
     async def analysis_copy_ready(self) -> bool: ...
 
+    async def mark_waiting_for_copy(self, photo_key: int) -> None:
+        """Leave the ledger row ``pending`` with the reason the dispatcher skips, until the copy's job starts the
+        analysis."""
+        ...
+
     async def request_analysis_copy(self) -> bool:
         """Ask for the progressive copy (a no-op while it prepares); ``True`` when it is ready to read."""
         ...
@@ -220,7 +225,8 @@ def build_request(
         video_ref=to_wire(facts.image_id),
         path=path,
         start_s=facts.analysed_to_s or 0.0,
-        rotation_deg=facts.rotation_deg,
+        # the analysis copy has the rotation applied to its pixels
+        rotation_deg=0 if state.route == VIDEO_PREPARED else facts.rotation_deg,
         duration_s=facts.duration_s or 0.0,
         frame_rate=facts.frame_rate or 0.0,
         sample_every_s=SAMPLE_EVERY_S,
@@ -425,6 +431,7 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
             'windows': state.windows_done,
             'failed_stills': state.carry.failed_stills,
             'poster_t_s': pick.t_s,
+            'media_s': facts.duration_s or 0.0,
             'follow_ups': queued,
         },
         with_errors=state.carry.failed_stills > 0,
@@ -454,6 +461,7 @@ async def _conclude(
             state.route = VIDEO_PREPARED
             await ctx.checkpoint(state.wire())
             return None
+        await ports.db.mark_waiting_for_copy(facts.photo_key)
         return JobResult({'waiting': ANALYSIS_COPY})
     return await _refuse(ports, facts, outcome.code)
 

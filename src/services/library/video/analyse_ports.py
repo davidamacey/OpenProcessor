@@ -25,6 +25,7 @@ from src.db.repos.analysers import (
     signals_analyser,
 )
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
+from src.db.repos.video_dispatch_reads import WAITING_FOR_COPY
 from src.db.session import async_session_factory
 from src.domain import video_keys
 from src.domain.decode_route import VIDEO_PREPARED
@@ -164,6 +165,15 @@ class _Db:
             VideoFacts(None, None, None, None, None, None, facts.width, facts.height,
                        facts.rotation_deg, facts.frame_rate, facts.size_bytes, facts.duration_s),
         )  # fmt: skip
+
+    async def mark_waiting_for_copy(self, photo_key: int) -> None:
+        async with self._ctx.session() as session:
+            analyser = await video_analyser(session)
+            await record_ledger(
+                session,
+                self._project,
+                [LedgerEntry(photo_key, ANALYSER_KIND, analyser, 'pending', WAITING_FOR_COPY)],
+            )
 
     async def analysis_copy_ready(self) -> bool:
         async with self._ctx.session() as session:

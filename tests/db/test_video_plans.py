@@ -88,6 +88,34 @@ def _ledger(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('analysis_ledger')
+def _video_ledger(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The ``video_analysis`` row of every video: pending for one in five (10,000), failed (refused) for one
+    in a hundred, done for the rest."""
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason) '
+        "SELECT %(base)s + v * %(every)s, %(p)s, 'video_analysis', %(a)s, "
+        "CASE WHEN v %% 100 = 0 THEN 'failed' WHEN v %% 5 = 0 THEN 'pending' ELSE 'done' END, "
+        "CASE WHEN v %% 100 = 0 THEN 'video_codec' END "
+        'FROM generate_series(1, %(n)s) v',
+        {'p': project, 'base': base, 'n': VIDEOS, 'every': VIDEO_EVERY, 'a': analyser(conn)},
+    )
+
+
+@seeded('jobs')
+def _analysis_jobs(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The analysis jobs of the last hour (completed, with their media seconds) among a busy table of other jobs."""
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, finished_at, '
+        'created_at, result) '
+        "SELECT %(p)s, CASE WHEN g %% 10 = 0 THEN 'library_video_analyse' ELSE 'library_places' END, "
+        "'library', 'completed', interval '1 hour', 'system', now() - g * interval '10 seconds', "
+        "now() - g * interval '10 seconds', jsonb_build_object('media_s', 60.0) "
+        'FROM generate_series(1, 20000) g',
+        {'p': project},
+    )
+
+
 @seeded('library_videos')
 def _videos(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
@@ -643,3 +671,62 @@ def test_v25_the_window_upsert_reads_its_frame_keys_and_the_track_base_by_key(wo
     assert_plan(conn, bound, base, 'video_face_tracks', 'pk_video_face_tracks')
     segment = _own(video_frames._SEGMENT_NEXT)
     assert_plan(conn, bound, segment, 'video_frames', 'uq_video_frames_time')
+
+
+def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_photo_by_key(
+    world,
+) -> None:
+    """V21: the pending videos, newest registered first (``photo_key`` below the last page), each with its
+    photo (``created_at``, ``image_id``) and its state (trash) by primary key."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'before': 1 << 62, 'n': 50}
+    sql = _own(reads.FRESH_SQL)
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+
+
+def test_v22_the_backlog_work_list_walks_the_videos_by_capture_time_and_reads_the_ledger_by_key(
+    world,
+) -> None:
+    """V22: the dated pending videos by ``taken_local`` newest first (keyset after the last page) through
+    ``ix_photo_state_videos``, each ledger row by its primary key; the undated ones by key after them."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    dated = {
+        **params,
+        'project': params['p'],
+        'after_taken': reads.NEVER,
+        'after_key': 1 << 62,
+        'n': 50,
+    }
+    sql = _own(reads.BACKLOG_SQL)
+    assert_plan(conn, dated, sql, 'photo_state', 'ix_photo_state_videos')
+    assert_plan(conn, dated, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    undated = {**params, 'project': params['p'], 'after_key': 1 << 62, 'n': 50}
+    assert_plan(conn, undated, _own(reads.UNDATED_SQL), 'photo_state', 'ix_photo_state_videos')
+
+
+def test_v23_the_counts_read_the_videos_and_the_open_ledger_by_index(world) -> None:
+    """V23: the videos of the library through ``ix_photo_state_videos`` and the pending ledger rows through
+    ``ix_analysis_ledger_open`` (the partial index holds only the rows that are not done)."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p']}
+    sql = _own(reads.COUNTS_SQL)
+    assert_plan(conn, bound, sql, 'photo_state', 'ix_photo_state_videos')
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+
+
+def test_v24_the_rate_and_the_live_jobs_read_the_recent_jobs_of_the_kind_by_index(world) -> None:
+    """V24: the analysis jobs of the last hour and the live ones walk ``ix_jobs_project_recent``."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'n': 1000}
+    assert_plan(conn, bound, _own(reads.RATE_SQL), 'jobs', 'ix_jobs_project_recent')
+    assert_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_project_recent')

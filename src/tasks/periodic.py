@@ -39,6 +39,7 @@ from src.services.periodic import (
     sum_compact,
     upload_sweep,
     video_cache,
+    video_dispatch,
 )
 from src.services.periodic.runner import run_periodic
 from src.tasks.app import app
@@ -145,6 +146,12 @@ def sum_drift_check_tick() -> None:
 def video_cache_tick() -> None:
     """Fail dead video preparations and evict prepared versions over the cache bound."""
     run_periodic('video_cache', video_cache.tick())
+
+
+@app.task(name='op.periodic.video_dispatch', **_TICK)
+def video_dispatch_tick() -> None:
+    """Queue the video analysis jobs the engines have room for, fresh videos first."""
+    run_periodic('video_dispatch', video_dispatch.tick())
 
 
 @app.task(name='op.periodic.keyword_import', **_TICK)
