@@ -62,7 +62,10 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::DeviceToken
         | Route::AuthStatus
         | Route::ListProjects(_)
-        | Route::ForgetDevice => true,
+        | Route::ForgetDevice
+        | Route::Hints
+        | Route::TitleRequests { .. }
+        | Route::TitleDrafts => true,
     }
 }
 
@@ -164,7 +167,7 @@ async fn the_acks_the_code_exchange_and_the_pictures_are_served_too() {
     let none = CancelToken::new();
     client
         .post_acks(
-            &[op_phone_core::ack::Ack::parse("photo.v1:1:2:3").unwrap()],
+            &[op_phone_core::ack::Ack::parse("photo.v2:1:2:3").unwrap()],
             &none,
         )
         .await
@@ -205,7 +208,7 @@ async fn the_full_scenario_fills_the_store_with_the_examples_and_ends_at_the_hor
     assert_eq!(report.horizon.as_deref(), Some("7330300"));
     let store = store.lock().unwrap();
     assert_eq!(photos::count(store.conn()).unwrap(), 1);
-    let photo = &contract("contracts/json/phone_lines.json")["$defs"]["PhotoLine"]["examples"][0];
+    let photo = &contract("contracts/json/phone_lines.json")["$defs"]["PhotoV2Line"]["examples"][0];
     let id = photo["data"]["image_id"].as_str().unwrap();
     assert!(photos::get(store.conn(), id).unwrap().is_some());
     let album_id = contract("contracts/json/phone_lines.json")["$defs"]["AlbumLine"]["examples"][0]
@@ -321,4 +324,31 @@ async fn the_directory_calls_answer_in_every_scenario() {
         offline.forget_device(LIBRARY, DEVICE, &none).await,
         Err(ClientError::Offline(_))
     ));
+}
+
+#[tokio::test]
+async fn the_hint_and_title_routes_answer_with_their_examples() {
+    use op_phone_core::wire_hints::{HintItem, TitleDraftItem};
+    let client = stub(Scenario::Full);
+    let none = CancelToken::new();
+
+    let item: HintItem = serde_json::from_value(example("HintItem")).unwrap();
+    let answer = client.send_hints(&[item], &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&answer).unwrap(),
+        example("HintBatchAnswer")
+    );
+
+    let requests = client.title_requests(None, &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&requests).unwrap(),
+        example("TitleRequests")
+    );
+
+    let draft: TitleDraftItem = serde_json::from_value(example("TitleDraftItem")).unwrap();
+    let stored = client.send_title_drafts(&[draft], &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&stored).unwrap(),
+        example("TitleDraftAnswer")
+    );
 }

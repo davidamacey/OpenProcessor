@@ -26,8 +26,10 @@ pub mod backup;
 pub mod devices;
 pub mod directory;
 pub mod feed;
+pub mod hints;
 pub mod http;
 pub mod media;
+pub mod titles;
 pub mod tus;
 
 pub use crate::cancel::CancelToken;
@@ -115,11 +117,22 @@ pub enum Route<'a> {
     ListProjects(Option<&'a str>),
     /// `DELETE {L}/phone/devices/{device_id}`.
     ForgetDevice,
+    /// `POST {L}/phone/hints`.
+    Hints,
+    /// `GET {L}/phone/title_requests?device_id=&cursor=`.
+    TitleRequests {
+        /// The device asking.
+        device_id: &'a str,
+        /// The page after this cursor, or the first page.
+        cursor: Option<&'a str>,
+    },
+    /// `POST {L}/phone/title_drafts`.
+    TitleDrafts,
 }
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 12] = [
+    pub const FIXED: [Route<'static>; 14] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -132,6 +145,8 @@ impl Route<'_> {
         Route::AuthStatus,
         Route::ListProjects(None),
         Route::ForgetDevice,
+        Route::Hints,
+        Route::TitleDrafts,
     ];
 
     /// The HTTP method.
@@ -143,6 +158,8 @@ impl Route<'_> {
             | Self::BackupCheck
             | Self::BackupVerify
             | Self::ImportBatch
+            | Self::Hints
+            | Self::TitleDrafts
             | Self::DeviceToken => "POST",
             Self::SyncReset | Self::ForgetDevice => "DELETE",
             Self::PutDevice => "PUT",
@@ -150,6 +167,7 @@ impl Route<'_> {
             | Self::Thumbnail(_)
             | Self::Preview(_)
             | Self::AuthStatus
+            | Self::TitleRequests { .. }
             | Self::ListProjects(_) => "GET",
         }
     }
@@ -160,6 +178,11 @@ impl Route<'_> {
         match self {
             Self::ListProjects(cursor) => {
                 let mut pairs = vec![("selectable", "true"), ("limit", "200")];
+                pairs.extend(cursor.map(|c| ("cursor", c)));
+                pairs
+            }
+            Self::TitleRequests { device_id, cursor } => {
+                let mut pairs = vec![("device_id", *device_id)];
                 pairs.extend(cursor.map(|c| ("cursor", c)));
                 pairs
             }
@@ -185,6 +208,9 @@ impl Route<'_> {
             Self::BackupCheck => format!("{base}/phone/backup/check"),
             Self::BackupVerify => format!("{base}/phone/backup/verify"),
             Self::ImportBatch => format!("{base}/imports/phone/batch"),
+            Self::Hints => format!("{base}/phone/hints"),
+            Self::TitleRequests { .. } => format!("{base}/phone/title_requests"),
+            Self::TitleDrafts => format!("{base}/phone/title_drafts"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),
             Self::Preview(id) => format!("{base}/phone/photos/{id}/preview"),
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),

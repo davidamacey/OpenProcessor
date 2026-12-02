@@ -96,7 +96,7 @@ async fn a_stream_cut_inside_a_line_resumes_from_the_last_ack_and_stores_nothing
         for text in request["acks"].as_array().unwrap() {
             let text = text.as_str().unwrap();
             let parts: Vec<&str> = text.split(':').collect();
-            if parts[0] == "photo.v1" && parts[1] != "200" {
+            if parts[0] == "photo.v2" && parts[1] != "200" {
                 let n: usize = parts[2].parse().unwrap();
                 // The phone acks a page only after it stored it.
                 let store = app.store.lock().unwrap();
@@ -230,7 +230,7 @@ async fn a_withdrawn_photo_leaves_the_store_and_its_cached_files_at_once() {
     async fn stream() -> Body {
         let text = format!(
             "{}\n{COMPLETE}\n",
-            r#"{"type":"photo.delete.v1","data":{"image_id":"p5"},"ack":"photo.v1:150:5:0"}"#
+            r#"{"type":"photo.delete.v2","data":{"image_id":"p5"},"ack":"photo.v2:150:5:0"}"#
         );
         body_of(vec![Ok(Bytes::from(text))])
     }

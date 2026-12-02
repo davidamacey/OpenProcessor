@@ -31,7 +31,7 @@ tus-uploader = { workspace = true, features = ["source-file", "transport-reqwest
 serde_json = { workspace = true }
 
 [dev-dependencies]
-axum = { workspace = true, features = ["http1", "json", "tokio"] }
+axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
 # Derived under `cfg(test)` only: the contract test compares each wire type's schema with the
 # generated contract (https://docs.rs/schemars/1.2.3/schemars/).
 schemars = { workspace = true, features = ["derive", "std"] }

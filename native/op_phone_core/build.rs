@@ -16,8 +16,18 @@ const MODELS: &[&str] = &[
     "CheckResult",
     "VerifyOutcome",
     "ImportBatchResult",
+    "HintItem",
+    "HintBatchAnswer",
+    "TitleRequests",
+    "TitleDraftItem",
+    "TitleDraftAnswer",
 ];
-const LINES: &[&str] = &["PhotoLine", "AlbumLine", "AlbumMemberLine", "CompleteLine"];
+const LINES: &[&str] = &[
+    "PhotoV2Line",
+    "AlbumLine",
+    "AlbumMemberLine",
+    "CompleteLine",
+];
 
 fn read(path: &Path) -> Value {
     println!("cargo:rerun-if-changed={}", path.display());

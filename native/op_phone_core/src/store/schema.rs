@@ -6,12 +6,13 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 3;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
-/// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints.
+/// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
+/// among them: it holds what the phone read, not what the server sent.
 pub const SYNCED_TABLES: &[&str] = &["album_members", "albums", "photos", "checkpoints"];
 
 const V1: &str = "
@@ -91,4 +92,32 @@ CREATE TABLE uploads (
         REFERENCES local_assets (local_ref, resource_kind) ON DELETE CASCADE
 ) WITHOUT ROWID;
 CREATE INDEX uploads_due ON uploads (state, next_attempt_at);
+";
+
+// Chapter 17. `photo.v2` rows carry `hdr_kind`: a store of `photo.v1` rows is emptied here and filled
+// again by the next sync (the server answers a `photo.v1` checkpoint with a reset anyway), so no
+// row is converted.
+const V2: &str = "
+DELETE FROM album_members;
+DELETE FROM albums;
+DELETE FROM photos;
+DELETE FROM checkpoints;
+ALTER TABLE photos ADD COLUMN hdr_kind TEXT CHECK (hdr_kind IN ('none', 'gain_map', 'pq', 'hlg'));
+";
+
+// The readings the phone made of its photos and has not sent yet (chapter 17).
+const V3: &str = "
+-- One row per reading waiting to be sent, in the order the shell handed them in. A newer reading of
+-- the same photo, kind and model replaces the waiting one (and goes to the back of the queue).
+-- AUTOINCREMENT because a number must never come back: a send removes its rows by number
+-- (https://www.sqlite.org/autoinc.html).
+CREATE TABLE hint_queue (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    image_id   TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('text', 'labels', 'quality', 'aesthetics')),
+    model      TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    UNIQUE (image_id, kind, model)
+);
 ";
