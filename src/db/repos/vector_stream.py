@@ -239,14 +239,21 @@ async def stream_box_vectors(
         yield BoxVectorBlock(keys, ids, box_ids, rows[: len(keys)].copy())
 
 
-def frame_stream_sql(table: str) -> str:
+def frame_stream_sql(table: str, *, stills_only: bool = False) -> str:
     """The frame stream over ``table``: one batch of the project's rows after a photo key, in key
     order. A frame vector belongs to a photo, not to an item, so there is no ``item_state`` join: the
-    primary key of the table is the walk and the project is the only filter."""
+    primary key of the table is the walk and the project is the only filter. ``stills_only`` also
+    keeps out the poster vector of a video, with one probe of ``photos`` by its primary key per row
+    (the near-duplicate candidates; the meanings' rebuild reads both)."""
     vec = checked_table(table)
+    only = (
+        " AND EXISTS (SELECT 1 FROM photos ph WHERE ph.photo_key = v.subject_key AND ph.media_kind = 'photo')"
+        if stills_only
+        else ''
+    )
     return (
         'COPY (SELECT v.subject_key, v.embedding '  # nosec B608  validated name
-        f'FROM {vec} v WHERE v.project_id = :stream_project AND v.subject_key > :stream_after '
+        f'FROM {vec} v WHERE v.project_id = :stream_project AND v.subject_key > :stream_after{only} '
         'ORDER BY v.subject_key LIMIT :stream_limit) TO STDOUT (FORMAT BINARY)'
     )
 
@@ -257,6 +264,8 @@ async def stream_frame_vectors(
     space_key: str,
     after_photo_key: int,
     limit: int,
+    *,
+    stills_only: bool = False,
 ) -> FrameBlock:
     """Up to ``limit`` frame vectors of the project's frame space ``space_key`` whose photo key is
     greater than ``after_photo_key``, in key order (a full rebuild of the meanings walks the space
@@ -271,7 +280,10 @@ async def stream_frame_vectors(
     rows = [
         (key, decode_halfvec(blob, space.dim))
         async for key, blob in _copy_rows(
-            session, frame_stream_sql(space.vector_table), bound, ['int8', 'bytea']
+            session,
+            frame_stream_sql(space.vector_table, stills_only=stills_only),
+            bound,
+            ['int8', 'bytea'],
         )
     ]
     matrix = np.stack([v for _, v in rows]) if rows else np.zeros((0, space.dim), np.float32)
