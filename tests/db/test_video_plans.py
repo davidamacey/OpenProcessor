@@ -16,7 +16,14 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE
-from _library9_frame import assert_plan, explain, make_planner, psycopg_style, seeded_registry
+from _library9_frame import (
+    assert_plan,
+    explain,
+    make_planner,
+    named,
+    psycopg_style,
+    seeded_registry,
+)
 from _storage_seed import analyser
 
 from src.db import vector_ddl
@@ -55,6 +62,29 @@ def _photo_states(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(base)s + g, %(p)s, TIMESTAMP '2015-01-01' + g * interval '10 minutes', 1, now(), "
         "CASE WHEN g %% %(every)s = 0 THEN 'video' ELSE 'photo' END FROM generate_series(1, %(n)s) g",
         {'p': project, 'base': base, 'n': PHOTOS, 'every': VIDEO_EVERY},
+    )
+
+
+@seeded('photos')
+def _photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The catalogue rows of the same photos (one in ten a video), keys as ``photo_state`` holds them."""
+    conn.execute(
+        'INSERT INTO photos (photo_key, project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        'frame, decode_route, source, media_kind) OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, '
+        "gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'p/' || g, 10, 640, 480, 1, 'gpu', 'test', "
+        "CASE WHEN g %% %(every)s = 0 THEN 'video' ELSE 'photo' END FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PHOTOS, 'every': VIDEO_EVERY},
+    )
+
+
+@seeded('analysis_ledger')
+def _ledger(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A done ``face_detector`` row for every second photo, a failed one for every hundredth."""
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        "SELECT %(base)s + g, %(p)s, 'face_detector', %(a)s, CASE WHEN g %% 100 = 0 THEN 'failed' ELSE 'done' END "
+        'FROM generate_series(2, %(n)s, 2) g',
+        {'p': project, 'base': base, 'n': PHOTOS, 'a': analyser(conn)},
     )
 
 
@@ -434,3 +464,60 @@ def test_statement_20_the_kept_stills_of_a_video_and_of_a_set_of_faces_use_the_u
         'video_frames',
         'pk_video_frames',
     )
+
+
+# --- V17: the statements that gained ``media_kind = 'photo'`` (lane L-VI1c) ---------------------------------
+# The added predicate is on a column no index holds, so each plan must keep the index it had. The other
+# changed statements are planned where they already were, at the same wave: the edit keys and the
+# candidates of an edited copy (``test_library9_plans`` ec1, ec2), the face-region walk (f1), the capture
+# work list (``test_capture_record_plans``), the newest-waiting read (``test_meanings_build_plans``), the
+# combine page (``test_combine_record``), the region evaluation frames (``test_region_eval_reads``), the
+# blur cull (``test_stack_plans``) and the run settle read (``test_run_photos_without_ledger``).
+
+
+def test_statement_17_the_work_list_of_a_kind_pages_the_photos_by_the_project_key_index(
+    world,
+) -> None:
+    from src.db.repos import analysers
+
+    conn, params = world
+    given = {
+        **params,
+        'project': params['p'],
+        'kind': 'face_detector',
+        'analyser': analyser(conn),
+        'after': 0,
+        'n': 100,
+    }
+    assert_plan(conn, given, named(analysers._WORK_LIST), 'photos', 'ix_photos_project_photo')
+
+
+def test_statement_17_the_rerun_page_of_every_photo_walks_the_project_key_index(world) -> None:
+    conn, params = world
+    sql = (
+        'SELECT p.photo_key, p.image_id, p.storage_key FROM photos p '
+        "WHERE p.project_id = %(p)s AND p.media_kind = 'photo' AND p.photo_key > 0 "
+        'ORDER BY p.photo_key LIMIT 200'
+    )
+    assert_plan(conn, params, sql, 'photos', 'ix_photos_project_photo')
+
+
+def test_statement_17_the_rerun_page_of_failed_ledger_rows_starts_at_the_open_index(world) -> None:
+    conn, params = world
+    sql = (
+        'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
+        "JOIN photos p ON p.photo_key = l.photo_key AND p.media_kind = 'photo' "
+        "WHERE l.project_id = %(p)s AND l.kind = 'face_detector' AND l.state = ANY(ARRAY['failed']) "
+        'AND l.photo_key > 0 ORDER BY l.photo_key LIMIT 200'
+    )
+    assert_plan(conn, params, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+
+
+def test_statement_17_the_frame_reindex_total_counts_the_videos_by_the_project_index(world) -> None:
+    from src.db.repos import reindex_reads
+
+    conn, params = world
+    sql = psycopg_style(reindex_reads.total_sql(Target.FRAME))
+    found = explain(conn, sql, {**params, 'project': params['p']}, project=params['p'])
+    assert 'Seq Scan on library_videos' not in found, found
+    assert 'ix_library_videos' in found or 'uq_library_videos' in found, found
