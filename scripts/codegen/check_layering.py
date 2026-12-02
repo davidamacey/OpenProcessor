@@ -108,6 +108,9 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_storage': frozenset({'op_config', 'op_local_file'}),
     'op_media': frozenset({'op_config', 'op_local_file'}),
     'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file'}),
+    # The phone app's core (chapter 16): the content key through the one imohash port, no server crate.
+    'op_phone_core': frozenset({'op_local_file'}),
+    'op_phone_ffi': frozenset({'op_phone_core'}),
     'op_db': frozenset({'op_config'}),
     'op_jobs': frozenset({'op_db', 'op_config'}),
     # `op_config` for the settings (R1u reads its limits through `op_config::Env`); the load

@@ -1,0 +1,226 @@
+//! The fallback upload: tus 1.0 over the core's own client, for when the platform has no
+//! resumable session (`INTERFACE.md` section 7 item 6; chapter 17's Android always uses it).
+//!
+//! The protocol is the three requests of <https://tus.io/protocols/resumable-upload> (create with
+//! `POST`, read the offset with `HEAD`, append with `PATCH`), written once by the maintained
+//! client crate `tus-uploader` 0.1.0 (MIT or Apache-2.0, released 14 July 2026,
+//! <https://docs.rs/tus-uploader/0.1.0/>), which this module drives through the core's `reqwest`
+//! client: the same timeouts, TLS and credential as every other call.
+//!
+//! An upload is resumed from where the server says it is: the URL the server gave at creation is
+//! kept in a small file beside the exported file (`<file>.tus`), so a restart, a cancel or a lost
+//! connection continues with `HEAD` and appends the rest, never from zero. The headers of
+//! `INTERFACE.md` section 7 item 2 travel as the tus `Upload-Metadata` of the creation, which
+//! tusd's `pre-create` hook reads as it reads the headers of the iOS session.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use tus_uploader::async_trait::async_trait;
+use tus_uploader::http::header::AUTHORIZATION;
+use tus_uploader::http::{HeaderMap, HeaderValue};
+use tus_uploader::url::Url;
+use tus_uploader::{
+    Client, FileSource, NewUpload, Result as TusResult, Transport, TransportRequest,
+    TransportResponse, UploadSource,
+};
+
+use super::{ApiClient, CancelToken, ClientError, Response, Transport as ApiTransport, refusal};
+use crate::store::assets::UploadRole;
+
+/// Bytes sent in one `PATCH`.
+pub const CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// The server's answer to a finished upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadOutcome {
+    /// The image id the server gave (`OP-Image-Id`); it differs from the one the core computed
+    /// only after an imohash collision.
+    pub image_id: String,
+    /// What the server did (`OP-Result`: `ingested`, `duplicate`, `member`, `orphan`).
+    pub result: String,
+}
+
+/// What to send.
+#[derive(Debug, Clone)]
+pub struct UploadJob {
+    /// The exported file.
+    pub file: PathBuf,
+    /// Its role.
+    pub role: UploadRole,
+    /// The SHA-256 of the whole file in hex (`OP-Sha256`).
+    pub sha256: String,
+    /// The image id the core computed.
+    pub image_id: String,
+    /// For a member, the image id of its original (`OP-Of`).
+    pub of_image_id: Option<String>,
+    /// The resource's local reference, already hashed (`OP-Local-Ref`).
+    pub local_ref: String,
+}
+
+/// Bytes the server holds of the upload, told as they advance.
+pub type OnProgress = Arc<dyn Fn(u64) + Send + Sync>;
+
+/// Our transport: `tus-uploader`'s `reqwest` transport, remembering the headers of the last
+/// answer, which carry `OP-Image-Id` and `OP-Result` after the last byte.
+#[derive(Clone)]
+struct Recording {
+    inner: tus_uploader::ReqwestTransport,
+    last: Arc<Mutex<Option<HeaderMap>>>,
+}
+
+#[async_trait]
+impl Transport for Recording {
+    async fn send(&self, request: TransportRequest) -> TusResult<TransportResponse> {
+        let response = self.inner.send(request).await?;
+        if let Ok(mut last) = self.last.lock() {
+            *last = Some(response.headers().clone());
+        }
+        Ok(response)
+    }
+}
+
+fn sidecar(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(".tus");
+    PathBuf::from(name)
+}
+
+fn metadata(client: &ApiClient, job: &UploadJob) -> HashMap<String, String> {
+    let mut map = HashMap::from([
+        ("OP-Library".to_owned(), client.library().to_owned()),
+        ("OP-Device".to_owned(), client.device_id().to_owned()),
+        ("OP-Role".to_owned(), job.role.as_str().to_owned()),
+        ("OP-Sha256".to_owned(), job.sha256.clone()),
+        ("OP-Local-Ref".to_owned(), job.local_ref.clone()),
+    ]);
+    if let Some(of) = &job.of_image_id {
+        map.insert("OP-Of".to_owned(), of.clone());
+    }
+    map
+}
+
+fn failed(error: &tus_uploader::Error) -> ClientError {
+    match error {
+        tus_uploader::Error::UnexpectedResponse { status, body, .. }
+            if status.is_client_error() =>
+        {
+            let response = Response {
+                status: status.as_u16(),
+                body: body.clone().into_bytes(),
+                retry_after: None,
+            };
+            refusal(&response)
+        }
+        other => ClientError::Offline(other.to_string()),
+    }
+}
+
+fn gone(error: &tus_uploader::Error) -> bool {
+    matches!(error, tus_uploader::Error::UnexpectedResponse { status, .. }
+        if matches!(status.as_u16(), 404 | 410))
+}
+
+impl ApiClient {
+    /// Upload `job` to the upload service at `upload_base_url` (the served `PhoneConfig`), creating
+    /// the upload, or continuing the one kept in the file's sidecar from the offset the server
+    /// reports.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]: [`ClientError::Offline`] for a connection that failed (call again to
+    /// continue), [`ClientError::Cancelled`], or the refusal of the server's pre-create hook.
+    pub async fn tus_upload(
+        &self,
+        upload_base_url: &str,
+        job: &UploadJob,
+        on_progress: Option<OnProgress>,
+        cancel: &CancelToken,
+    ) -> Result<UploadOutcome, ClientError> {
+        let ApiTransport::Http(http) = self.transport() else {
+            // The stub has no upload service: the file counts as taken under its own id.
+            return Ok(UploadOutcome {
+                image_id: job.image_id.clone(),
+                result: if job.of_image_id.is_some() {
+                    "member"
+                } else {
+                    "ingested"
+                }
+                .into(),
+            });
+        };
+        let last = Arc::new(Mutex::new(None));
+        let transport = Recording {
+            inner: http.client().clone().into(),
+            last: Arc::clone(&last),
+        };
+        let mut headers = HeaderMap::new();
+        if let Some(secret) = self.credential().get() {
+            let mut value = HeaderValue::from_str(&format!("Bearer {secret}"))
+                .map_err(|e| ClientError::Protocol(e.to_string()))?;
+            value.set_sensitive(true);
+            headers.insert(AUTHORIZATION, value);
+        }
+        let endpoint =
+            Url::parse(upload_base_url).map_err(|e| ClientError::Protocol(e.to_string()))?;
+        let client = Client::with_transport(endpoint, transport)
+            .with_headers(headers)
+            .with_max_chunk_size(CHUNK_BYTES)
+            .with_max_retries(0);
+        let work = self.upload_file(&client, job, on_progress);
+        cancel.run(work).await??;
+        let _ = tokio::fs::remove_file(sidecar(&job.file)).await;
+        let held = last
+            .lock()
+            .ok()
+            .and_then(|held| held.clone())
+            .unwrap_or_default();
+        let word = |name: &str| {
+            held.get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        Ok(UploadOutcome {
+            image_id: word("op-image-id").unwrap_or_else(|| job.image_id.clone()),
+            result: word("op-result").unwrap_or_default(),
+        })
+    }
+
+    async fn upload_file(
+        &self,
+        client: &Client<Recording>,
+        job: &UploadJob,
+        on_progress: Option<OnProgress>,
+    ) -> Result<(), ClientError> {
+        let io = |e: std::io::Error| ClientError::Offline(e.to_string());
+        let mut progress = move |offset: u64, _total: u64| {
+            if let Some(tell) = &on_progress {
+                tell(offset);
+            }
+        };
+        let sidecar = sidecar(&job.file);
+        if let Ok(saved) = tokio::fs::read_to_string(&sidecar).await
+            && let Ok(upload) = client.upload_at(saved.trim())
+        {
+            let source = FileSource::open(&job.file).await.map_err(|e| failed(&e))?;
+            match upload.upload_with_progress(source, &mut progress).await {
+                Ok(_) => return Ok(()),
+                // The server forgot the upload (expired or removed): start a new one.
+                Err(e) if gone(&e) => {}
+                Err(e) => return Err(failed(&e)),
+            }
+        }
+        let source = FileSource::open(&job.file).await.map_err(|e| failed(&e))?;
+        let new = NewUpload::new(source.len(), metadata(self, job));
+        let (upload, _) = client.create_upload(new).await.map_err(|e| failed(&e))?;
+        tokio::fs::write(&sidecar, upload.url().as_str())
+            .await
+            .map_err(io)?;
+        upload
+            .upload_with_progress(source, &mut progress)
+            .await
+            .map_err(|e| failed(&e))?;
+        Ok(())
+    }
+}

@@ -1,0 +1,94 @@
+//! The tables of the phone's store and the version they carry.
+//!
+//! The version is SQLite's `user_version` pragma
+//! (<https://www.sqlite.org/pragma.html#pragma_user_version>), a 32-bit number in the database
+//! header that the application owns. A change of the tables is a new entry of [`MIGRATIONS`];
+//! the store never edits an entry that has shipped.
+
+/// The version the tables below end at.
+pub const CURRENT_VERSION: u32 = 1;
+
+/// One script per version; entry `n` takes a database from version `n` to `n + 1`.
+pub const MIGRATIONS: &[&str] = &[V1];
+
+/// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints.
+pub const SYNCED_TABLES: &[&str] = &["album_members", "albums", "photos", "checkpoints"];
+
+const V1: &str = "
+-- What the feed sent (one row per photo, album and membership the person may see).
+CREATE TABLE photos (
+    image_id    TEXT PRIMARY KEY,
+    aspect      REAL NOT NULL,
+    thumbhash   TEXT,
+    taken_local TEXT,
+    taken_utc   TEXT,
+    favourite   INTEGER NOT NULL CHECK (favourite IN (0, 1)),
+    in_timeline INTEGER NOT NULL CHECK (in_timeline IN (0, 1)),
+    media       TEXT NOT NULL CHECK (media IN ('photo', 'video', 'live')),
+    duration_s  REAL,
+    stack_id    TEXT,
+    stack_pick  TEXT,
+    badges      TEXT NOT NULL,
+    alt         TEXT NOT NULL,
+    updated     TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE albums (
+    album_id       TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    cover_image_id TEXT,
+    count          INTEGER NOT NULL,
+    sort           TEXT NOT NULL,
+    updated        TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE album_members (
+    album_id  TEXT NOT NULL,
+    image_id  TEXT NOT NULL,
+    position  REAL NOT NULL,
+    PRIMARY KEY (album_id, image_id)
+) WITHOUT ROWID;
+-- A photo's delete line removes its memberships by image id.
+CREATE INDEX album_members_by_photo ON album_members (image_id);
+
+-- The last ack stored per feed kind (the text the server wrote).
+CREATE TABLE checkpoints (
+    kind TEXT PRIMARY KEY,
+    ack  TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- What the shell exported and the core hashed: a resource is read once, then known by
+-- (local_ref, resource_kind, modified_ms, size).
+CREATE TABLE local_assets (
+    local_ref     TEXT NOT NULL,
+    resource_kind TEXT NOT NULL CHECK (resource_kind IN (
+        'photo', 'video', 'paired_video', 'full_size_photo', 'full_size_video',
+        'adjustment_data', 'alternate_photo')),
+    modified_ms   INTEGER NOT NULL,
+    size          INTEGER NOT NULL,
+    created_ms    INTEGER NOT NULL,
+    image_id      TEXT,
+    imohash       TEXT,
+    sha256        TEXT,
+    state         TEXT NOT NULL CHECK (state IN (
+        'new', 'hashed', 'present', 'absent', 'uploaded', 'verified', 'server_deleted')),
+    last_error    TEXT,
+    PRIMARY KEY (local_ref, resource_kind)
+) WITHOUT ROWID;
+CREATE INDEX local_assets_by_state ON local_assets (state, created_ms);
+CREATE INDEX local_assets_by_image ON local_assets (image_id);
+
+-- One upload per resource: its place in the queue and the back-off of its retries.
+CREATE TABLE uploads (
+    local_ref       TEXT NOT NULL,
+    resource_kind   TEXT NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('queued', 'in_flight', 'done')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    PRIMARY KEY (local_ref, resource_kind),
+    FOREIGN KEY (local_ref, resource_kind)
+        REFERENCES local_assets (local_ref, resource_kind) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX uploads_due ON uploads (state, next_attempt_at);
+";

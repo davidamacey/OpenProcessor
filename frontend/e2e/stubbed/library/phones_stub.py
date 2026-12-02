@@ -1,0 +1,81 @@
+"""Stub data for the Phones page and the connect page, on the routes of `contracts/ts/libraryWire.ts`
+(`src/schemas/curation/phone.py`): the phones with their served state words, forgetting one, the
+connect payload and the device connect. Bodies are built from the models' examples through
+`fixtures.wire.library_model`; `serve_phones(stub)` returns the `PhonesData` a test reads."""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.wire import library_model as model
+from stub_data import serve_library
+
+
+REDIRECT = (
+    'io.github.davidamacey.cropwright://connect?code=Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG&state=k3j9x'
+)
+CONNECT = {'server_url': 'https://photos.example.org', 'library': 'holiday'}
+STATE_WORDS = {
+    'backed_up': 'Backed up',
+    'waiting': 'Waiting',
+    'failing': 'Failing',
+    'not_seen': 'Not seen for 9 days',
+}
+
+
+def make_phone(n: int, state: str = 'backed_up', **over: Any) -> dict[str, Any]:
+    return model(
+        'PhoneDevice',
+        device_id=f'dev-{n}',
+        name=f'Phone {n}',
+        state=state,
+        state_label=STATE_WORDS[state],
+        **over,
+    )
+
+
+@dataclass
+class PhonesData:
+    devices: list[dict[str, Any]]
+    writes: list[tuple[str, Any]] = field(default_factory=list)
+
+
+def serve_phones(stub: Any, devices: list[dict[str, Any]] | None = None) -> PhonesData:
+    serve_library(stub, total=240, n_months=6)
+    data = PhonesData(
+        devices
+        if devices is not None
+        else [
+            make_phone(1),
+            make_phone(2, 'waiting', waiting=40),
+            make_phone(3, 'failing', failed=3, last_error='The photo was too large'),
+            make_phone(4, 'not_seen'),
+        ]
+    )
+    stub.on(
+        'GET',
+        r'/library/phone/devices(\?|$)',
+        lambda _r, _m: model('PhoneDevices', devices=list(data.devices), total=len(data.devices)),
+    )
+
+    def forget(_request: Any, match: Any) -> Any:
+        device_id = match.group(1)
+        gone = next(d for d in data.devices if d['device_id'] == device_id)
+        data.devices = [d for d in data.devices if d is not gone]
+        data.writes.append(('forget', device_id))
+        return gone
+
+    stub.on('DELETE', r'/library/phone/devices/([^/?]+)$', forget)
+    stub.on('GET', r'/library/phone/connect$', model('PhoneConnect', **CONNECT))
+
+    def connect(request: Any, _match: Any) -> Any:
+        data.writes.append(('connect', request.post_data_json))
+        return model('DeviceConnectAnswer', redirect=REDIRECT)
+
+    stub.on('POST', r'/account/devices/connect$', connect)
+    return data

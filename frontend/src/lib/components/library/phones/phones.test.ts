@@ -1,0 +1,285 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountUi } from '$lib/test/mountUi';
+import { toastStore } from '$stores/toast.svelte';
+import type { PhoneDevice } from '$contracts/ts/libraryWire';
+
+const getPhoneDevices = vi.fn();
+const forgetPhoneDevice = vi.fn();
+const getPhoneConnect = vi.fn();
+const connectDevice = vi.fn();
+vi.mock('$lib/api_libraryPhones', () => ({
+  getPhoneDevices: (...a: unknown[]) => getPhoneDevices(...a),
+  forgetPhoneDevice: (...a: unknown[]) => forgetPhoneDevice(...a),
+  getPhoneConnect: (...a: unknown[]) => getPhoneConnect(...a),
+  connectDevice: (...a: unknown[]) => connectDevice(...a),
+}));
+vi.mock('$lib/library/qrMatrix', () => ({
+  qrDrawing: (text: string) => ({ size: 21, path: `M0 0h1v1h-1z-${text.length}` }),
+}));
+
+import ConnectDevicePage from './ConnectDevicePage.svelte';
+import ConnectPhoneDialog from './ConnectPhoneDialog.svelte';
+import ForgetPhoneDialog from './ForgetPhoneDialog.svelte';
+import PhoneRow from './PhoneRow.svelte';
+import PhonesPage from '../../../../routes/p/[project]/library/phones/+page.svelte';
+
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+const device = (over: Partial<PhoneDevice> = {}): PhoneDevice => ({
+  device_id: 'dev-1',
+  name: "Anna's iPhone",
+  platform: 'ios',
+  os_version: '18.2',
+  app_version: '1.0.0',
+  created_at: '2026-11-01T08:00:00Z',
+  last_seen_at: '2026-11-30T21:40:12Z',
+  last_backup_at: '2026-11-30T21:40:11Z',
+  backed_up: 18240,
+  waiting: 12,
+  failed: 3,
+  last_error: 'The photo was too large',
+  settings: {},
+  state: 'failing',
+  state_label: 'Stuck on three photos',
+  ...over,
+});
+const devices = (list: PhoneDevice[], over: Record<string, unknown> = {}) => ({
+  devices: list,
+  next_cursor: null,
+  total: list.length,
+  total_capped: false,
+  total_unknown: false,
+  feed_lag_s: 0,
+  feed_sentence: null,
+  ...over,
+});
+const click = (el: Element | null) => {
+  (el as HTMLElement).click();
+  flushSync();
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('PhoneRow', () => {
+  it('shows the served state word, the formatted counts and the last error', () => {
+    const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(root.textContent).toContain('Stuck on three photos');
+    expect(root.textContent).toContain("Anna's iPhone");
+    expect(root.textContent).toContain('18,240');
+    expect(root.querySelector('[data-testid="phone-last-error"]')?.textContent).toContain(
+      'The photo was too large',
+    );
+  });
+
+  it('says "Never" and shows no error line for a phone that has not backed up', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({ last_backup_at: null, last_error: null }),
+      onforget: vi.fn(),
+    });
+    expect(
+      root.querySelector('[data-testid="phone-last-backup"]')?.textContent?.trim(),
+    ).toBe('Never');
+    expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
+  });
+
+  it('hands the phone to the forget callback', () => {
+    const onforget = vi.fn();
+    const root = mountUi(PhoneRow, { device: device(), onforget });
+    click(root.querySelector('[data-testid="phone-forget"]'));
+    expect(onforget).toHaveBeenCalledWith(
+      expect.objectContaining({ device_id: 'dev-1' }),
+    );
+  });
+});
+
+describe('the Phones page', () => {
+  it('shows a skeleton, then every served phone', async () => {
+    getPhoneDevices.mockResolvedValue(
+      devices([
+        device(),
+        device({ device_id: 'dev-2', name: 'Old phone', state_label: 'Quiet' }),
+      ]),
+    );
+    const root = mountUi(PhonesPage);
+    expect(root.querySelector('[data-testid="phones-loading"]')).not.toBeNull();
+    await settle();
+    expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(2);
+    expect(root.textContent).toContain('Quiet');
+  });
+
+  it('shows the empty state with a next step', async () => {
+    getPhoneDevices.mockResolvedValue(devices([]));
+    const root = mountUi(PhonesPage);
+    await settle();
+    expect(root.querySelector('[data-testid="empty-state"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="phone-row"]')).toBeNull();
+  });
+
+  it('shows the served failure with a retry that reads again', async () => {
+    getPhoneDevices.mockRejectedValueOnce(new Error('The server is busy'));
+    const root = mountUi(PhonesPage);
+    await settle();
+    expect(
+      root.querySelector('[data-testid="error-state-message"]')?.textContent,
+    ).toContain('The server is busy');
+    getPhoneDevices.mockResolvedValue(devices([device()]));
+    click(root.querySelector('[data-testid="error-state"] button'));
+    await settle();
+    expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(1);
+  });
+
+  it('shows the served feed sentence when the feed is held back', async () => {
+    getPhoneDevices.mockResolvedValue(
+      devices([device()], {
+        feed_lag_s: 90,
+        feed_sentence: 'New photos reach phones late.',
+      }),
+    );
+    const root = mountUi(PhonesPage);
+    await settle();
+    expect(
+      root.querySelector('[data-testid="phones-feed-sentence"]')?.textContent,
+    ).toContain('New photos reach phones late.');
+  });
+
+  it('pages with the served cursor', async () => {
+    getPhoneDevices.mockResolvedValueOnce(devices([device()], { next_cursor: 'c2' }));
+    const root = mountUi(PhonesPage);
+    await settle();
+    getPhoneDevices.mockResolvedValueOnce(
+      devices([device({ device_id: 'dev-2', name: 'Two' })]),
+    );
+    click(root.querySelector('[data-testid="phones-more"]'));
+    await settle();
+    expect(getPhoneDevices).toHaveBeenLastCalledWith('c2', expect.anything());
+    expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(2);
+  });
+
+  it('forgets a phone after the question: the row leaves the list', async () => {
+    getPhoneDevices.mockResolvedValue(devices([device()]));
+    forgetPhoneDevice.mockResolvedValue(device());
+    const root = mountUi(PhonesPage);
+    await settle();
+    click(root.querySelector('[data-testid="phone-forget"]'));
+    const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent?.trim() === 'Forget phone',
+    );
+    expect(forgetPhoneDevice).not.toHaveBeenCalled();
+    click(confirm ?? null);
+    await settle();
+    expect(forgetPhoneDevice).toHaveBeenCalledWith('dev-1');
+    expect(root.querySelector('[data-testid="phone-row"]')).toBeNull();
+  });
+});
+
+describe('ForgetPhoneDialog', () => {
+  it('shows the served refusal and keeps the phone when forgetting fails', async () => {
+    forgetPhoneDevice.mockRejectedValue(new Error('The key service is down'));
+    const onforgot = vi.fn();
+    mountUi(ForgetPhoneDialog, { device: device(), onforgot, onclose: vi.fn() });
+    const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent?.trim() === 'Forget phone',
+    );
+    click(confirm ?? null);
+    await settle();
+    expect(
+      document.querySelector('[data-testid="forget-failure"]')?.textContent,
+    ).toContain('The key service is down');
+    expect(onforgot).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConnectPhoneDialog', () => {
+  it('draws the code of the served payload and shows the same text', async () => {
+    const payload = { server_url: 'https://photos.example.org', library: 'holiday' };
+    getPhoneConnect.mockResolvedValue(payload);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    mountUi(ConnectPhoneDialog, { onclose: vi.fn() });
+    await settle();
+    expect(document.querySelector('[data-testid="connect-qr"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="connect-server"]')?.textContent).toBe(
+      payload.server_url,
+    );
+    expect(document.body.textContent).toContain(
+      'Open the Cropwright app on your iPhone and scan this code',
+    );
+    const success = vi.spyOn(toastStore, 'success');
+    click(document.querySelector('[data-testid="connect-copy"]'));
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
+    expect(success).toHaveBeenCalled();
+  });
+
+  it('shows the served failure instead of a code', async () => {
+    getPhoneConnect.mockRejectedValue(new Error('No public address is set'));
+    mountUi(ConnectPhoneDialog, { onclose: vi.fn() });
+    await settle();
+    expect(document.querySelector('[data-testid="connect-qr"]')).toBeNull();
+    expect(document.body.textContent).toContain('No public address is set');
+  });
+});
+
+describe('ConnectDevicePage', () => {
+  const params = {
+    device_name: "Anna's iPhone",
+    platform: 'ios',
+    challenge: 'c'.repeat(43),
+    state: 'k3j9x',
+    library: 'holiday',
+  };
+
+  it('names the device and library, then opens the served address', async () => {
+    connectDevice.mockResolvedValue({
+      redirect: 'io.example.app://connect?code=abc&state=k3j9x',
+    });
+    const navigate = vi.fn();
+    const root = mountUi(ConnectDevicePage, { params, complete: true, navigate });
+    expect(root.querySelector('[data-testid="connect-device-name"]')?.textContent).toBe(
+      "Anna's iPhone",
+    );
+    expect(
+      root.querySelector('[data-testid="connect-device-library"]')?.textContent,
+    ).toBe('holiday');
+    click(root.querySelector('[data-testid="connect-device"]'));
+    await settle();
+    expect(connectDevice).toHaveBeenCalledWith({
+      device_name: "Anna's iPhone",
+      platform: 'ios',
+      challenge: params.challenge,
+      state: 'k3j9x',
+      project: 'holiday',
+    });
+    expect(navigate).toHaveBeenCalledWith(
+      'io.example.app://connect?code=abc&state=k3j9x',
+    );
+    expect(root.querySelector('[data-testid="connect-done"]')).not.toBeNull();
+  });
+
+  it('shows the served refusal and offers Try again', async () => {
+    connectDevice.mockRejectedValue(new Error('Sign in again to connect a phone'));
+    const navigate = vi.fn();
+    const root = mountUi(ConnectDevicePage, { params, complete: true, navigate });
+    click(root.querySelector('[data-testid="connect-device"]'));
+    await settle();
+    expect(root.textContent).toContain('Sign in again to connect a phone');
+    expect(root.querySelector('[data-testid="connect-device"]')?.textContent).toContain(
+      'Try again',
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('asks to start again from the app when the address lacks a value', () => {
+    const root = mountUi(ConnectDevicePage, { params, complete: false });
+    expect(root.querySelector('[data-testid="connect-device"]')).toBeNull();
+    expect(root.textContent).toContain('Open this page from the app');
+  });
+});

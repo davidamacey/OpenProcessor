@@ -195,6 +195,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'server',
   },
   {
+    id: 'phones',
+    label: 'Phones',
+    path: '/library/phones',
+    icon: 'smartphone',
+    group: 'server',
+  },
+  {
     id: 'statistics',
     label: 'Statistics',
     path: '/library/statistics',
