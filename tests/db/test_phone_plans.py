@@ -82,6 +82,11 @@ def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
                 {'p': owner, 'n': PHOTO_ROWS},
             )
             conn.execute(
+                'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+                'SELECT photo_key, project_id, 1, now() FROM photos WHERE project_id = %(p)s',
+                {'p': owner},
+            )
+            conn.execute(
                 'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, '
                 'os_version, app_version, last_seen_at) SELECT %(p)s, gen_random_uuid(), '
                 "gen_random_uuid(), 'phone ' || g, 'ios', '26.1', '1.0', "
@@ -95,7 +100,14 @@ def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
                 {'p': owner},
             )
         conn.execute('SET session_replication_role = DEFAULT')
-        analyse(conn, 'phone_sync_marks', 'photos', 'phone_devices', 'phone_sync_checkpoints')
+        analyse(
+            conn,
+            'phone_sync_marks',
+            'photos',
+            'photo_state',
+            'phone_devices',
+            'phone_sync_checkpoints',
+        )
         found = conn.execute(
             'SELECT min(device_key) FROM phone_devices WHERE project_id = %s', (project,)
         ).fetchone()
