@@ -10,6 +10,9 @@ use op_phone_core::backup::{
     CheckSummary as CoreCheck, DescribeSummary as CoreDescribe, Description,
     VerifySummary as CoreVerify,
 };
+use op_phone_core::client::directory::{
+    AuthMethod as CoreAuthMethod, AuthStatus as CoreAuthStatus, Library as CoreLibrary,
+};
 use op_phone_core::client::tus::UploadOutcome;
 use op_phone_core::engine::SyncReport;
 use op_phone_core::store::assets::{
@@ -127,6 +130,69 @@ impl From<PhoneConfig> for ServerConfig {
             page_size: c.page_size,
             cache_cap_default_bytes: c.cache_cap_default_bytes,
             refusals: c.refusals.into_iter().collect(),
+        }
+    }
+}
+
+/// One way to sign in, and whether this server offers it now.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AuthMethod {
+    /// The served name, such as `Passkey`.
+    pub label: String,
+    /// The method's word (`password`, `passkey`, `oidc`); shown, never branched on.
+    pub method: String,
+    /// Whether the server offers it now.
+    pub offered: bool,
+    /// The served words for a method that is not offered.
+    pub reason: Option<String>,
+}
+
+impl From<CoreAuthMethod> for AuthMethod {
+    fn from(m: CoreAuthMethod) -> Self {
+        Self {
+            label: m.label,
+            method: m.method,
+            offered: m.offered,
+            reason: m.reason,
+        }
+    }
+}
+
+/// What the server offers at sign-in, before anyone is known.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AuthStatus {
+    /// The install owner has not been set up yet.
+    pub setup_required: bool,
+    /// When `setup_required`: the served sentence naming what to run on the server.
+    pub setup_message: Option<String>,
+    /// The ways to sign in.
+    pub methods: Vec<AuthMethod>,
+}
+
+impl From<CoreAuthStatus> for AuthStatus {
+    fn from(s: CoreAuthStatus) -> Self {
+        Self {
+            setup_required: s.setup_required,
+            setup_message: s.setup_message,
+            methods: s.methods.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// A library the person may back up into: one they own, may write and may open.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Library {
+    /// The library's slug, the name in the server's routes.
+    pub slug: String,
+    /// The name to show.
+    pub display_name: String,
+}
+
+impl From<CoreLibrary> for Library {
+    fn from(l: CoreLibrary) -> Self {
+        Self {
+            slug: l.slug,
+            display_name: l.display_name,
         }
     }
 }

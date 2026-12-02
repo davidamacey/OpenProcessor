@@ -7,8 +7,8 @@
 )]
 
 use op_phone_ffi::{
-    AssetDescription, CancelToken, Core, LocalResource, PhoneError, PictureKind, ResourceKind,
-    StubScenario,
+    AssetDescription, CancelToken, Core, Directory, LocalResource, PhoneError, PictureKind,
+    ResourceKind, StubScenario,
 };
 use tempfile::TempDir;
 
@@ -152,4 +152,58 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
         .await
         .unwrap();
     assert!(key.starts_with("op_"));
+}
+
+#[tokio::test]
+async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario() {
+    let full = Directory::open_stub(StubScenario::Full);
+    let status = full.auth_status(CancelToken::new()).await.unwrap();
+    assert!(!status.setup_required);
+    assert!(status.methods.iter().any(|m| m.offered));
+    let libraries = full.list_libraries(CancelToken::new()).await.unwrap();
+    assert_eq!(libraries.len(), 1);
+    assert!(!libraries[0].slug.is_empty() && !libraries[0].display_name.is_empty());
+    let gone = full
+        .forget_device(libraries[0].slug.clone(), DEVICE.into(), CancelToken::new())
+        .await
+        .unwrap();
+    assert!(!gone.state_label.is_empty());
+
+    let empty = Directory::open_stub(StubScenario::Empty);
+    assert!(
+        empty
+            .auth_status(CancelToken::new())
+            .await
+            .unwrap()
+            .setup_required
+    );
+    assert!(
+        empty
+            .list_libraries(CancelToken::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let refusing = Directory::open_stub(StubScenario::Refusing);
+    assert!(matches!(
+        refusing.list_libraries(CancelToken::new()).await,
+        Err(PhoneError::Refused { status: 410, .. })
+    ));
+    let offline = Directory::open_stub(StubScenario::Offline);
+    assert!(matches!(
+        offline.auth_status(CancelToken::new()).await,
+        Err(PhoneError::Offline { .. })
+    ));
+    let token = CancelToken::new();
+    token.cancel();
+    assert!(matches!(
+        full.auth_status(token).await,
+        Err(PhoneError::Cancelled)
+    ));
+}
+
+#[test]
+fn a_directory_for_a_server_address_that_is_not_one_is_a_local_failure() {
+    assert!(Directory::open("not a url".into(), None).is_err());
 }

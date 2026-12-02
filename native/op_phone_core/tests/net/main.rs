@@ -10,6 +10,7 @@
 mod backup;
 mod client;
 mod common;
+mod directory;
 mod engine;
 mod stub;
 mod tus;

@@ -12,7 +12,8 @@
 //!   <https://mozilla.github.io/uniffi-rs/latest/swift/uniffi-bindgen-swift.html>.
 //!
 //! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Backup`] and [`Cache`];
-//! [`CancelToken`] stops a call.
+//! [`Directory`] makes the calls that come before a library is chosen or after a device is
+//! forgotten; [`CancelToken`] stops a call.
 #![forbid(unsafe_code)]
 #![expect(
     clippy::missing_errors_doc,
@@ -37,10 +38,10 @@ use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConf
 
 pub use error::PhoneError;
 pub use records::{
-    AssetDescription, BackupStatus, CheckSummary, CoreConfig, DescribeSummary, DeviceInfo,
-    DevicePlatform, DeviceStatus, FileHashes, ListSummary, LocalResource, PictureKind,
-    ResourceKind, ServerConfig, SettingValue, StubScenario, SyncSummary, UploadPlan, UploadResult,
-    UploadRole, VerifySummary,
+    AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig,
+    DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library, ListSummary,
+    LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue, StubScenario,
+    SyncSummary, UploadPlan, UploadResult, UploadRole, VerifySummary,
 };
 
 uniffi::setup_scaffolding!();
@@ -241,6 +242,84 @@ impl Core {
             )
             .await?;
         Ok(key.secret)
+    }
+}
+
+/// The calls of a server that need no library: the sign-in methods, the libraries a person may
+/// pick, and forgetting a device. Open one with the server's address alone, before a library is
+/// chosen and before any store exists.
+#[derive(uniffi::Object)]
+pub struct Directory {
+    client: ApiClient,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Directory {
+    /// A directory of the server at `server_url`; `credential` is the device key's secret when
+    /// there is one (the libraries and the forgetting need it, the sign-in status does not).
+    #[uniffi::constructor]
+    pub fn open(server_url: String, credential: Option<String>) -> Result<Arc<Self>, PhoneError> {
+        let transport = HttpTransport::new(&server_url).map_err(|e| records::failed(e.0))?;
+        Ok(Arc::new(Self {
+            client: ApiClient::new(
+                Transport::Http(transport),
+                "",
+                "",
+                Credential::new(credential),
+            ),
+        }))
+    }
+
+    /// A directory over the stub server (`scenario` picks full, empty, refusing or offline).
+    #[uniffi::constructor]
+    pub fn open_stub(scenario: StubScenario) -> Arc<Self> {
+        Arc::new(Self {
+            client: ApiClient::new(
+                Transport::Stub(Arc::new(StubTransport::new(scenario.into()))),
+                "",
+                "",
+                Credential::new(None),
+            ),
+        })
+    }
+
+    /// Hold the device key's secret (`None` signs out); the keychain is the shell's.
+    pub fn set_credential(&self, secret: Option<String>) {
+        self.client.credential().set(secret);
+    }
+
+    /// Whether the server is set up and which sign-in methods it offers.
+    pub async fn auth_status(&self, cancel: Arc<CancelToken>) -> Result<AuthStatus, PhoneError> {
+        Ok(self.client.auth_status(&cancel.inner).await?.into())
+    }
+
+    /// The libraries the person may back up into: owned, writable and openable.
+    pub async fn list_libraries(
+        &self,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Vec<Library>, PhoneError> {
+        Ok(self
+            .client
+            .list_libraries(&cancel.inner)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Forget this device in `library`: the server drops its row and checkpoints and revokes its
+    /// key. Answers the device's last state.
+    pub async fn forget_device(
+        &self,
+        library: String,
+        device_id: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DeviceStatus, PhoneError> {
+        Ok(self
+            .client
+            .forget_device(&library, &device_id, &cancel.inner)
+            .await?
+            .into())
     }
 }
 

@@ -37,6 +37,13 @@ impl HttpTransport {
     /// [`TransportError`] when the client cannot be built.
     pub fn new(server_url: &str) -> Result<Self, TransportError> {
         install_tls_provider();
+        let address = reqwest::Url::parse(server_url)
+            .map_err(|e| TransportError(format!("the server address is not valid: {e}")))?;
+        if !matches!(address.scheme(), "http" | "https") || address.host().is_none() {
+            return Err(TransportError(
+                "the server address must start with http:// or https://".into(),
+            ));
+        }
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(IDLE_TIMEOUT)
@@ -70,9 +77,13 @@ impl HttpTransport {
     ) -> Result<reqwest::RequestBuilder, TransportError> {
         let method = reqwest::Method::from_bytes(request.route.method().as_bytes())
             .map_err(|e| TransportError(e.to_string()))?;
-        let mut builder = self
-            .client
-            .request(method, format!("{}{path}", self.server));
+        let mut url = reqwest::Url::parse(&format!("{}{path}", self.server))
+            .map_err(|e| TransportError(e.to_string()))?;
+        let query = request.route.query();
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let mut builder = self.client.request(method, url);
         if let Some(secret) = secret {
             builder = builder.bearer_auth(secret);
         }

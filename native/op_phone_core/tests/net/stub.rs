@@ -59,7 +59,10 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::ImportBatch
         | Route::Thumbnail(_)
         | Route::Preview(_)
-        | Route::DeviceToken => true,
+        | Route::DeviceToken
+        | Route::AuthStatus
+        | Route::ListProjects(_)
+        | Route::ForgetDevice => true,
     }
 }
 
@@ -259,4 +262,63 @@ async fn the_refusing_and_offline_scenarios_give_the_failed_states() {
         .await
         .unwrap_err();
     assert!(matches!(offline, ClientError::Offline(_)));
+}
+
+#[tokio::test]
+async fn the_directory_calls_answer_in_every_scenario() {
+    let none = CancelToken::new();
+
+    let full = stub(Scenario::Full);
+    let status = full.auth_status(&none).await.unwrap();
+    assert!(!status.setup_required);
+    assert!(status.methods.iter().any(|m| m.offered));
+    assert!(
+        status
+            .methods
+            .iter()
+            .any(|m| !m.offered && m.reason.is_some()),
+        "a method that is not offered carries its served reason"
+    );
+    let libraries = full.list_libraries(&none).await.unwrap();
+    assert_eq!(
+        libraries.len(),
+        1,
+        "the stub holds a workspace and a read-only library too, and the filter drops them"
+    );
+    let gone = full.forget_device(LIBRARY, DEVICE, &none).await.unwrap();
+    assert_eq!(serde_json::to_value(&gone).unwrap(), example("PhoneDevice"));
+
+    let empty = stub(Scenario::Empty);
+    let status = empty.auth_status(&none).await.unwrap();
+    assert!(status.setup_required && status.setup_message.is_some() && status.methods.is_empty());
+    assert!(empty.list_libraries(&none).await.unwrap().is_empty());
+
+    let refusing = stub(Scenario::Refusing);
+    for error in [
+        refusing.auth_status(&none).await.unwrap_err(),
+        refusing.list_libraries(&none).await.unwrap_err(),
+        refusing
+            .forget_device(LIBRARY, DEVICE, &none)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(
+            matches!(&error, ClientError::Refused { message, .. } if !message.is_empty()),
+            "{error:?}"
+        );
+    }
+
+    let offline = stub(Scenario::Offline);
+    assert!(matches!(
+        offline.auth_status(&none).await,
+        Err(ClientError::Offline(_))
+    ));
+    assert!(matches!(
+        offline.list_libraries(&none).await,
+        Err(ClientError::Offline(_))
+    ));
+    assert!(matches!(
+        offline.forget_device(LIBRARY, DEVICE, &none).await,
+        Err(ClientError::Offline(_))
+    ));
 }
