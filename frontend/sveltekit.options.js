@@ -6,7 +6,8 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 // The `$lib`, `$components`, `$stores` and `$contracts` import aliases are not
 // kit options (`kit.alias` is deprecated): vite.config.ts resolves them for
 // vite and vitest, tsconfig.json `paths` for the type checker.
-export default {
+/** @type {import('@sveltejs/kit/vite').Config} */
+const options = {
   preprocess: vitePreprocess(),
   adapter: adapter({
     pages: 'build',
@@ -29,3 +30,5 @@ export default {
     directives: { 'script-src': ['self'] },
   },
 };
+
+export default options;
