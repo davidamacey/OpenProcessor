@@ -54,7 +54,7 @@ def test_the_runner_counters_fill_the_progress_model_exactly() -> None:
         'near_duplicates',
     }
     assert core_only <= set(counters)
-    written = set(counters) - {'stage_s', 'decode_routes'} - core_only
+    written = set(counters) - {'stage_s', 'stage_s_unavailable', 'decode_routes'} - core_only
     # elapsed_s, eta_s, images_per_s(_recent) are written; everything served is written.
     # run_wire fills ``processed`` from the job's own counter and ``skipped`` is fixed at 0.
     assert served - {'processed', 'skipped'} == written
