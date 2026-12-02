@@ -490,3 +490,11 @@ def test_the_shipped_budgets_cover_every_image_of_the_table(fp):
         assert limit > 0
         assert parent is None or parent in budgets, key
         assert parent != key
+
+
+def test_the_segmenter_and_triton_bars_follow_the_build_graph_and_the_measured_sizes(fp):
+    """The segmenter image is built on the ML layer, so only what it adds over ml counts (measured: 308 MB
+    new bytes); Triton's bar is the plan's 8.0 GB, not the 10 GB of before the composed image."""
+    budgets = fp.load_budgets(MODULE_PATH.parent / 'image_budgets.tsv')
+    assert budgets['segmenter'] == ('ml', 1_000_000_000)
+    assert budgets['triton'] == (None, 8_000_000_000)

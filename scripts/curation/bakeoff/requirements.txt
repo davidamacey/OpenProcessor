@@ -8,4 +8,4 @@
 
 pycocotools>=2.0.7        # single shared detection metric across all models
 onnxslim==0.1.99          # ultralytics ONNX export simplify=True
-mlflow==3.18.0            # tracking client; the same release as the server image (MLFLOW_IMAGE)
+mlflow-skinny==3.18.0     # tracking client (`import mlflow`) without the server, UI and data-science extras (pyarrow alone was 167 MB); the same release as the server image (MLFLOW_IMAGE)

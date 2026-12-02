@@ -91,6 +91,14 @@ def test_the_image_installs_no_compiler_or_source_tool() -> None:
     assert not re.search(r'-dev\b', install)
 
 
+def test_the_server_runtime_libraries_the_min_image_lacks_are_installed() -> None:
+    # The server and the TensorRT backend link libb64 and libxml2; the min image has
+    # neither, and the dropped compose.py apt block was what brought libxml2 in (`ldd` showed it as
+    # "not found"; `tritonserver --version` failed to load).
+    (install,) = [i for i in re.findall(r'apt-get install[^&;|]*', _TEXT) if 'libb64-0d' in i]
+    assert re.search(r'\blibxml2\b', install)
+
+
 def test_the_held_list_is_chosen_by_an_nvidia_maintainer_not_named_by_hand() -> None:
     (upgrade_run,) = [r for r in re.findall(r'^RUN (.*)$', _TEXT, re.M) if 'apt-get upgrade' in r]
     # Only packages whose Maintainer field names NVIDIA are held, and held before the upgrade.

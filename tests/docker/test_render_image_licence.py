@@ -3,7 +3,8 @@ extra packages are exact pins that repeat nothing the parent pins, and the Docke
 Beat This! checkpoint against a hash.
 
 The first group reads the files (no Docker). The second runs ``ffmpeg -buildconf`` inside the built
-image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` names a built image (the gate's image step sets it).
+image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` (the render image) or ``OP_MEDIA_IMAGE`` (the
+media image, which carries the same binary) names a built image (the gate's image step sets them).
 """
 
 from __future__ import annotations
@@ -22,7 +23,28 @@ DOCKERFILE = REPO_ROOT / 'Dockerfile'
 REQUIREMENTS = REPO_ROOT / 'docker' / 'library-render' / 'requirements.txt'
 PARENT_REQUIREMENTS = (REPO_ROOT / 'requirements.txt', REPO_ROOT / 'requirements-ml.txt')
 IMAGE = os.environ.get('OP_LIBRARY_RENDER_IMAGE')
+MEDIA_IMAGE = os.environ.get('OP_MEDIA_IMAGE')
 needs_image = pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<built image tag>')
+# The FFmpeg of the media and render images is one binary: both are checked for what it links.
+BUILT_IMAGES = pytest.mark.parametrize(
+    'image',
+    [
+        pytest.param(
+            IMAGE,
+            id='render',
+            marks=pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<tag>'),
+        ),
+        pytest.param(
+            MEDIA_IMAGE,
+            id='media',
+            marks=pytest.mark.skipif(not MEDIA_IMAGE, reason='set OP_MEDIA_IMAGE=<tag>'),
+        ),
+    ],
+)
+# External libraries whose licence cannot ship in an AGPL image beside a GPL FFmpeg: the Fraunhofer
+# AAC library is "incompatible with the GPL" and needs --enable-nonfree to use with a GPL build
+# (https://ffmpeg.org/general.html, "Fraunhofer AAC library"). The native `aac` encoder replaces it.
+AGPL_INCOMPATIBLE = frozenset({'libfdk-aac'})
 DOCKER_TIMEOUT_S = 120
 
 
@@ -51,6 +73,16 @@ def test_a_nonfree_build_is_reported_as_nonfree() -> None:
     assert facts.nonfree
     assert facts.gpl
     assert facts.libraries == ('libfdk-aac', 'libx264')
+
+
+def test_the_fraunhofer_aac_library_is_named_even_without_the_nonfree_flag() -> None:
+    """A jellyfin-ffmpeg 8.1.3-2 build configures --enable-gpl and --enable-libfdk-aac and no
+    --enable-nonfree, so the nonfree flag alone does not show it."""
+    conf = '--enable-gpl --enable-version3 --enable-libfdk-aac --enable-libx264'
+    facts = licence_facts(conf)
+    assert not facts.nonfree
+    assert AGPL_INCOMPATIBLE & set(facts.libraries) == {'libfdk-aac'}
+    assert not AGPL_INCOMPATIBLE & set(licence_facts('--enable-gpl --disable-libfdk-aac').libraries)
 
 
 def test_a_gpl_build_without_the_nonfree_flag_is_free() -> None:
@@ -163,9 +195,9 @@ def test_a_checkpoint_that_does_not_match_the_hash_stops_the_build() -> None:
     assert '|| true' not in run
 
 
-def _in_image(*argv: str) -> str:
+def _in_image(*argv: str, image: str | None = None) -> str:
     done = subprocess.run(  # nosec B603 B607 - fixed docker argv
-        ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(IMAGE), *argv],
+        ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(image or IMAGE), *argv],
         capture_output=True,
         text=True,
         timeout=DOCKER_TIMEOUT_S,
@@ -181,6 +213,18 @@ def test_the_images_ffmpeg_is_not_a_nonfree_build() -> None:
     assert not facts.nonfree
     assert facts.gpl, 'libx264 is GPL: the image is documented as a GPL build'
     assert 'libx264' in facts.libraries
+
+
+@BUILT_IMAGES
+def test_the_images_ffmpeg_links_no_library_the_agpl_cannot_ship(image: str) -> None:
+    facts = licence_facts(_in_image('-hide_banner', '-buildconf', image=image))
+    assert not AGPL_INCOMPATIBLE & set(facts.libraries), sorted(
+        AGPL_INCOMPATIBLE & set(facts.libraries)
+    )
+    assert 'libfdk_aac' not in _in_image('-hide_banner', '-encoders', image=image)
+    assert re.search(r'\baac\b', _in_image('-hide_banner', '-encoders', image=image)), (
+        'the native AAC encoder is the one the remux and the render use'
+    )
 
 
 @needs_image

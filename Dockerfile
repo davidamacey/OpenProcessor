@@ -110,7 +110,8 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/home/appuser/.cache/huggingface \
     TORCH_HOME=/home/appuser/.cache/torch \
-    YOLO_AUTOINSTALL=False
+    YOLO_AUTOINSTALL=False \
+    TRANSFORMERS_NO_ADVISORY_WARNINGS=1
 
 # -----------------------------------------------------------------------------
 # builder: the runtime dependency set, with compilers (never reaches an image)

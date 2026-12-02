@@ -773,6 +773,17 @@ def test_trainer_gets_the_stripped_pip_and_the_python_of_the_root_graph() -> Non
     assert 'YOLO_AUTOINSTALL=False' in ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
 
 
+def test_the_api_image_silences_the_transformers_no_torch_advisory() -> None:
+    """The API image has no PyTorch on purpose (transformers is only the CLIP tokenizer), and each of
+    its ~30 workers printed transformers' "PyTorch was not found" advisory at start. It is logged with
+    ``logger.warning_advice``, which ``TRANSFORMERS_NO_ADVISORY_WARNINGS`` turns off and
+    ``TRANSFORMERS_VERBOSITY`` would not without hiding real warnings (Transformers docs, "Logging":
+    https://huggingface.co/docs/transformers/main_classes/logging)."""
+    assert 'base' in _stage_chain('api')
+    env = ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
+    assert 'TRANSFORMERS_NO_ADVISORY_WARNINGS=1' in env
+
+
 def test_trainer_dockerfile_is_gone_and_nothing_names_it() -> None:
     assert not (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile').exists()
     tracked = subprocess.run(  # nosec B603 B607 - fixed git invocation
