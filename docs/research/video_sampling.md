@@ -1,11 +1,10 @@
 # Video frame sampling for moment search (run RV2)
 
 Snapshot of 2 December 2026, measured at `int/ch14` 4de8b60c6 plus the lane's scripts. Stack: the research compose
-project on GPU 0 serving the PE core encoder (images 0.6.0-c10-911759420), one library (`rv-sampling-pe`), frames
+project on GPU 0 serving the PE core encoder, later MobileCLIP2-S2 (images 0.6.0-c10-911759420), one library (`rv-sampling-pe`), frames
 extracted by the product ffmpeg (Jellyfin 8.1.3). Host load was 18 to 58 during the runs (other sessions' builds and
-tests); the numbers are retrieval scores, not timings, so load does not touch them. The PE leg is done; the
-MobileCLIP column is pending (the encoder switch is deployment-wide and arranged by the coordinator), so the Decision
-is provisional.
+tests); the numbers are retrieval scores, not timings, so load does not touch them. Both legs are done: PE first,
+then the same library re-embedded with MobileCLIP2-S2 after the deployment-wide switch.
 
 ## Bars (fixed before any score is read)
 
@@ -118,45 +117,100 @@ first frame; of the other 37 pairs, judged blind on side-by-side sheets with ran
 which did not read the key before answering), the quality rule won 13, the first frame 10 and 14 were ties (sign test
 p = 0.68). The rule wins mainly where the first frame is black, dark or empty; elsewhere it is a tie.
 
-## Findings
-
-1. **Moment recall is flat in density.** From 0.5 s to 16 s between samples the recall at 10 stays between 0.65 and
-   0.69; no arm differs from another by more than the bootstrap interval, except that the dense reference and 0.5 s are
-   worse. More frames per video give more chances for an unjudged frame to outrank the judged moment, so denser is not
-   better here. The truth resolves 2 s and every span is padded by 2 s, so it cannot reward a finer grid.
-2. **The reference is not the ceiling.** Every arm reaches at least 1.03 of the 4 fps reference's recall at 10, so the
-   stop condition (no arm reaches 0.95 of the reference) does not trigger.
-3. **The judged grid favours aligned samples by about 0.02 recall** (uniform 2 s: 0.681 on the grid, 0.660 off it;
-   4 s: 0.687 against 0.670), inside the interval; real videos have no such grid, so the off-grid rows are the
-   fairer estimate of a plain uniform arm (0.66 to 0.67).
-4. **Scene changes add frames and no recall.** All six scene arms are at or below plain uniform 2 s (0.663 to 0.679
-   against 0.681) at 5 to 20 percent more frames. Key frames alone are worse (0.646).
-5. **TransNetV2 gives the best number, 0.702, and its interval to uniform 4 s contains zero** (+0.015 for 40 percent
-   more frames and a second model on the CPU).
-
-## Decision (provisional on PE; final after the MobileCLIP leg)
-
-By the bar (cheapest card arm within 0.02 of the best on both encoders), on PE:
-
-- `SAMPLE_EVERY_S = 4.0`: uniform 4 s is the cheapest card arm within 0.02 of the best (0.687 against 0.702); uniform
-  2 s misses the bar by 0.001 (0.681). The data cannot separate 2 s from 4 s; the cost is half the frames at 4 s.
-  Frames per video minute: 15.4 (4 s), 30.3 (2 s).
-- Scene rule: none. No scene arm beats uniform 2 s; TransNetV2 is not adopted (gain inside the noise, a second model).
-  `INTERFACE.md` D3's "first frame after each scene change" has no support in this evidence and should be dropped or
-  made a switch that is off.
-- `MAX_FRAMES_PER_VIDEO = 900`: on the uniform 4 s arm a cap of 100 frames costs 0.002 recall and 200 costs 0.006
-  (cover 0.993 and 1.000); only a cap of 50 loses coverage (0.974). Set V has no video over 15 minutes, so a cap
-  above 200 is a cost choice, not a measurement; 900 is one hour at 4 s, longer videos widen the step.
-- Poster rule: the best library quality in the first third, kept over the first frame because it removes black and
-  empty first frames; its win over the first frame is not significant (13 to 10, p = 0.68).
-
-Cautions for whoever writes the constants: the truth is judged at 2 s and does not test short events, text or faces,
-which are per-frame consumers (D4); if the owner wants those found at the gate's resolution, 2.0 s is the hedge and
-costs twice the frames. The MobileCLIP leg decides whether the bar holds on both encoders.
-
 ## MobileCLIP results
 
-Pending. Needs: the encoder switched on the research stack, then `POST` to the library's `encoder/re_embed` route for
-`rv-sampling-pe` (no re-ingest; the PE vectors are no longer usable after the switch, which is why PE was scored
-first), then `collect --tag mc --part queries`, `collect --tag mc --part rows` and `score --tag mc`, with
-`work/pe/frames.json` copied to `work/mc/` unless the photo ids change.
+Same library, re-embedded with MobileCLIP2-S2 through the library's encoder re-embed (175,979 vectors, no re-ingest;
+the photo ids were checked unchanged on a clip before reuse of the PE frame table), the same 55 queries, the same arms.
+The scene thresholds are in MobileCLIP's own distance scale: 0.473, 0.366 and 0.230 for the top 5%, 10% and 20% of
+intervals. The best card arm here is uniform 1 s.
+
+| Arm | frames / min | R@10 | P@10 | tis | cover | vs ref | diff to best, 95% CI |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 4 fps, every frame (reference) | 239.2 | 0.645 | 0.347 | 0.806 | 1.000 | 1.000 | [-0.057, -0.004] |
+| uniform 0.5 s | 119.8 | 0.663 | 0.360 | 0.814 | 1.000 | 1.028 | [-0.028, +0.004] |
+| uniform 1 s | 60.2 | 0.675 | 0.367 | 0.807 | 1.000 | 1.046 | best |
+| uniform 2 s | 30.3 | 0.653 | 0.356 | 0.798 | 1.000 | 1.013 | [-0.047, +0.001] |
+| uniform 4 s | 15.4 | 0.651 | 0.356 | 0.823 | 1.000 | 1.009 | [-0.056, +0.008] |
+| uniform 8 s (extra) | 7.9 | 0.626 | 0.355 | 0.802 | 0.996 | 0.971 | [-0.108, +0.007] |
+| uniform 16 s (extra) | 4.2 | 0.631 | 0.355 | 0.818 | 0.821 | 0.978 | [-0.102, +0.008] |
+| uniform 2 s, offset 1 s (extra) | 29.8 | 0.654 | 0.367 | 0.786 | 1.000 | 1.013 | [-0.073, +0.015] |
+| uniform 4 s, offset 1 s (extra) | 15.2 | 0.668 | 0.380 | 0.802 | 1.000 | 1.036 | [-0.063, +0.037] |
+| key frames only | 34.4 | 0.648 | 0.356 | 0.793 | 1.000 | 1.004 | [-0.062, +0.006] |
+| uniform 2 s + scene, top 5% (mid) | 31.8 | 0.655 | 0.358 | 0.800 | 1.000 | 1.015 | [-0.046, +0.005] |
+| uniform 2 s + scene, top 5% (first) | 31.8 | 0.653 | 0.356 | 0.798 | 1.000 | 1.013 | [-0.047, +0.001] |
+| uniform 2 s + scene, top 10% (mid) | 33.2 | 0.655 | 0.358 | 0.798 | 1.000 | 1.015 | [-0.045, +0.003] |
+| uniform 2 s + scene, top 10% (first) | 33.2 | 0.649 | 0.353 | 0.795 | 1.000 | 1.007 | [-0.051, -0.001] |
+| uniform 2 s + scene, top 20% (mid) | 36.2 | 0.651 | 0.355 | 0.794 | 1.000 | 1.010 | [-0.048, -0.002] |
+| uniform 2 s + scene, top 20% (first) | 36.2 | 0.638 | 0.345 | 0.790 | 1.000 | 0.989 | [-0.064, -0.013] |
+| TransNetV2 shots + uniform 4 s | 21.6 | 0.672 | 0.369 | 0.817 | 1.000 | 1.043 | [-0.038, +0.036] |
+| uniform 4 s, cap 50 | 12.7 | 0.647 | 0.358 | 0.810 | 0.974 | 1.003 | [-0.064, +0.006] |
+| uniform 4 s, cap 100 | 13.8 | 0.647 | 0.358 | 0.811 | 0.993 | 1.003 | [-0.063, +0.005] |
+| uniform 4 s, cap 200 | 15.2 | 0.642 | 0.355 | 0.811 | 1.000 | 0.996 | [-0.068, +0.001] |
+| uniform 4 s, cap 400 | 15.4 | 0.651 | 0.356 | 0.823 | 1.000 | 1.009 | [-0.056, +0.008] |
+
+## Both encoders against the bar
+
+Best card arm: PE 0.702 (TransNetV2 + 4 s), MobileCLIP 0.675 (uniform 1 s). An arm passes when its R@10 is within 0.02
+of that on each encoder.
+
+| Card arm | frames / min | PE R@10 | PE gap | MC R@10 | MC gap | passes both |
+|---|---:|---:|---:|---:|---:|---|
+| uniform 0.5 s | 119.8 | 0.649 | 0.053 | 0.663 | 0.012 | no |
+| uniform 1 s | 60.2 | 0.673 | 0.029 | 0.675 | 0.000 | no |
+| uniform 2 s | 30.3 | 0.681 | 0.022 | 0.653 | 0.022 | no (by 0.002) |
+| uniform 4 s | 15.4 | 0.687 | 0.016 | 0.651 | 0.024 | no |
+| key frames | 34.4 | 0.646 | 0.056 | 0.648 | 0.027 | no |
+| 2 s + scene top 5% (mid) | 31.8 | 0.679 | 0.023 | 0.655 | 0.020 | no |
+| 2 s + scene top 10% (mid) | 33.2 | 0.672 | 0.030 | 0.655 | 0.020 | no |
+| other scene arms | 31.8 to 36.2 | 0.663 to 0.675 | 0.027 to 0.039 | 0.638 to 0.653 | 0.022 to 0.037 | no |
+| **TransNetV2 shots + uniform 4 s** | **21.6** | 0.702 | 0.000 | 0.672 | 0.002 | **yes** |
+
+## Findings
+
+1. **Moment recall is nearly flat in density on both encoders.** PE stays between 0.65 and 0.69 from 0.5 s to 16 s;
+   MobileCLIP between 0.63 and 0.68 (it does lose a little from 8 s on: 0.626 and 0.631). No arm differs from the
+   best by more than the bootstrap interval except the dense reference and a few arms at the bottom of each table. The
+   truth resolves 2 s and every span is padded by 2 s, so it cannot reward a finer grid, and more frames per video
+   give more chances for an unjudged frame to outrank the judged moment (the 4 fps reference is the worst arm on PE
+   and, with key frames, among the worst on MobileCLIP).
+2. **The reference is not the ceiling.** Every arm up to 4 s reaches at least 1.00 of the 4 fps reference's recall at
+   10 on both encoders and the worst arm 0.97, so the stop condition (no arm reaches 0.95) does not trigger.
+3. **No consistent bias from the judged grid.** Sampling 1 s late loses 0.02 on PE (2 s: 0.681 to 0.660; 4 s: 0.687 to
+   0.670) and gains on MobileCLIP (4 s: 0.651 to 0.668; 2 s: 0.653 to 0.654): differences of this size are noise at
+   55 queries (the intervals are about +-0.04).
+4. **Scene changes add frames and no recall.** On PE all six scene arms are at or below plain uniform 2 s; on
+   MobileCLIP the best two are equal to it (0.655 against 0.653), for 5 to 20 percent more frames.
+5. **Only TransNetV2 shots plus uniform 4 s passes the bar on both encoders** (0.702 and 0.672, both inside the noise
+   of simpler arms), at 21.6 frames per minute. Its interval to the best arm contains zero on both encoders and to
+   uniform 4 s as well.
+6. **The two encoders disagree on the plain cadence**: PE puts uniform 4 s within 0.02 of its best, MobileCLIP puts
+   it 0.024 away and prefers 1 s; uniform 2 s misses the bar by 0.0015 on PE and 0.0016 on MobileCLIP.
+
+## Decision (final, with one choice left to the coordinator)
+
+The bars hold on both encoders for exactly one card arm, TransNetV2 shots plus uniform 4 s. They do not hold for any
+plain uniform arm, which is a disagreement of two thousandths to a hundredth that the 55 queries cannot resolve (the intervals
+are about +-0.04). The coordinator chooses between:
+
+- **A. The bar as written:** `SAMPLE_EVERY_S = 4.0` plus the middle frame of every TransNetV2 shot (a second
+  model on every video; 21.6 frames per minute).
+- **B. Recommended:** `SAMPLE_EVERY_S = 2.0`, no scene rule (30.3 frames per minute). It misses the bar by 0.0015 on
+  PE and 0.0016 on MobileCLIP, has intervals that contain zero on both encoders, needs no second model, and is the
+  hedge for per-frame faces and text (D4), which this truth does not test. It costs 40 percent more frames than A and
+  is a deviation from the card's mechanical rule, which is why it is not written as final here.
+
+Both options share:
+
+- Scene rule: none besides A's shots. No uniform-plus-scene-change arm beats uniform 2 s on either encoder, so the
+  "first frame after each scene change" of `INTERFACE.md` D3 has no support and is dropped.
+- `MAX_FRAMES_PER_VIDEO = 900`: on the uniform 4 s arm a cap of 100 frames changes recall by -0.002 (PE) and -0.004
+  (MobileCLIP), a cap of 200 by -0.006 and -0.009; only a cap of 50 loses span coverage (0.974). Set V has no video
+  over 15 minutes, so a cap above 200 is a cost choice, not a measurement; 900 is one hour at 4 s and longer videos
+  widen the step (at 2 s, 900 is 30 minutes).
+- Poster rule: the frame with the best library quality in the first third. It removes black and empty first frames;
+  its win over the first frame is not significant (13 to 10, 14 ties, p = 0.68, judged by the lane model, blind).
+- A video floor is not needed on this evidence: the cosines used here had no floor applied, and the product floor
+  was not part of the comparison.
+
+Raw outputs: the run folder's `work/pe/` and `work/mc/` (`queries.json`, `rows.json`, `results.json`,
+`score_table.txt`), `work/pe/poster/` (sheets, key, answers) and `work/shots/`.
