@@ -97,8 +97,7 @@ def _owned(owner: str, where: str) -> str:
 
 
 _KEYS = ARRAY(BigInteger())
-# The photo and media claims of a set of photos (``ix_claims_photo``): what fold_photo reads. A media
-# claim on a video has no photo_key and is not among them.
+# The photo and media claims of a set of photos (``ix_claims_photo``): what fold_photo reads.
 _OF_PHOTO_STATE = text(
     _owned('c.photo_key', "c.photo_key = ANY(:photos) AND c.subject_kind IN ('photo', 'media')")
 ).bindparams(bindparam('photos', type_=_KEYS))
@@ -133,7 +132,7 @@ _OF_FACES = text(
 _LIVE_OF_OPERATION = text(
     """
     SELECT c.claim_id, c.photo_key, c.subject_crop_id, i.item_key, c.subject_kind,
-           c.subject_video_key, c.subject_entity_key, c.subject_face_id
+           c.subject_entity_key, c.subject_face_id
     FROM claims c
     LEFT JOIN items i ON i.photo_key = c.photo_key AND i.crop_id = c.subject_crop_id
     WHERE c.op_id = :op AND c.kind <> 'withdraw' AND c.claim_id > :after
@@ -178,7 +177,6 @@ class OperationClaim:
     crop_id: str | None
     item_key: int | None
     subject_kind: str | None = None
-    video_key: int | None = None
     entity_key: int | None = None
     face_id: str | None = None
     """What a gallery undo locks and refolds; the item undo walk reads only ``item_key``."""
@@ -243,7 +241,6 @@ async def live_claims_of_operation(
             None if r.subject_crop_id is None else to_wire(r.subject_crop_id),
             r.item_key,
             r.subject_kind,
-            r.subject_video_key,
             r.subject_entity_key,
             None if r.subject_face_id is None else to_wire(r.subject_face_id),
         )

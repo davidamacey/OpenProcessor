@@ -1,6 +1,6 @@
 """The subject of a gallery claim: which fields each kind needs, allows and refuses, and its row.
 
-A photo claim names only its photo; a media claim exactly one of a photo and a video (the check
+A photo claim names only its photo; a media claim a photo, which a video is too (the check
 ``media_subject``); an entity claim its entity and, for a member or a cover, the photo; a face claim its
 face and photo and the person it names. The operation key follows ``uq_claims_op_subject`` column by
 column, and a row round-trips the three new columns.
@@ -50,13 +50,13 @@ EXTRA: dict[str, Any] = {
     'machine_bbox': BOX,
     'frame': 1,
     'pair_id': '12' * 16,
-    'video_key': 9,
     'entity_key': 3,
     'face_id': FACE_ID,
 }
 # INTERFACE 3.1 and the card's subject table: kind -> (required, allowed besides)
 RULES: dict[SubjectKind, tuple[dict[str, Any], set[str]]] = {
     SubjectKind.PHOTO: ({'photo_key': 5}, set()),
+    SubjectKind.MEDIA: ({'photo_key': 5}, set()),
     SubjectKind.ENTITY: ({'entity_key': 3}, {'photo_key'}),
     SubjectKind.FACE: ({'face_id': FACE_ID, 'photo_key': 5}, {'entity_key'}),
 }
@@ -87,18 +87,17 @@ def test_a_gallery_subject_refuses_every_field_it_does_not_allow(
             Subject(kind, **subject)
 
 
-def test_a_media_subject_is_exactly_one_of_a_photo_and_a_video() -> None:
+def test_a_media_subject_is_a_photo_and_a_claim_with_a_video_subject_no_longer_constructs() -> None:
     assert Subject(SubjectKind.MEDIA, photo_key=5).photo_key == 5
-    assert Subject(SubjectKind.MEDIA, video_key=9).video_key == 9
-    with pytest.raises(ClaimError, match='exactly one'):
+    with pytest.raises(ClaimError, match='needs'):
         Subject(SubjectKind.MEDIA)
-    with pytest.raises(ClaimError, match='exactly one'):
-        Subject(SubjectKind.MEDIA, photo_key=5, video_key=9)
     with pytest.raises(ClaimError, match='takes no'):
         Subject(SubjectKind.MEDIA, photo_key=5, entity_key=3)
+    with pytest.raises(TypeError, match='video_key'):
+        Subject(SubjectKind.MEDIA, video_key=9)  # type: ignore[call-arg]
 
 
-@pytest.mark.parametrize('field', ['video_key', 'entity_key', 'face_id'])
+@pytest.mark.parametrize('field', ['entity_key', 'face_id'])
 def test_an_item_subject_takes_none_of_the_gallery_fields(field: str) -> None:
     item: dict[str, Any] = {'photo_key': 5, 'crop_id': 'ef' * 16, 'bbox': BOX, 'frame': 1}
     with pytest.raises(ClaimError, match='takes no'):
@@ -127,7 +126,7 @@ def test_the_operation_key_is_the_unique_index_column_by_column() -> None:
     expected = tuple(row[c] for c in columns)
     key = operation_key(draft)
     assert key[:2] == (OP, ClaimKind.FACE_CONFIRMED)
-    assert key[2:] == (5, None, None, FACE_ID, None, None, 3)
+    assert key[2:] == (5, None, None, FACE_ID, None, 3)
     assert [k is None for k in key[2:]] == [v is None for v in expected[2:]]
 
 
@@ -154,7 +153,7 @@ def test_a_face_row_stores_the_uuid_of_the_face_and_reads_back_its_wire_id() -> 
     draft = face.face_rejected(FaceRef(FACE_ID, 5), person_key=3, person_entity_id=PERSON, op_id=OP)
     row = draft_row(PROJECT, draft)
     assert row['subject_face_id'] == uuid.UUID(hex=FACE_ID)
-    assert (row['photo_key'], row['subject_entity_key'], row['subject_video_key']) == (5, 3, None)
+    assert (row['photo_key'], row['subject_entity_key']) == (5, 3)
     _round_trip(draft)
 
 
@@ -174,18 +173,19 @@ def test_a_cover_or_member_row_carries_the_photo_so_erasing_it_deletes_the_claim
     _round_trip(draft)
 
 
-def test_a_video_media_row_and_a_photo_row_round_trip() -> None:
-    video = ClaimDraft(
+def test_a_media_row_and_a_photo_row_round_trip() -> None:
+    media = ClaimDraft(
         ActorKind.HUMAN,
         'api',
         OP,
         ClaimKind.TEXT_SET,
-        Subject(SubjectKind.MEDIA, video_key=9),
+        Subject(SubjectKind.MEDIA, photo_key=5),
         TextSet(title='Beach'),
     )
-    row = draft_row(PROJECT, video)
-    assert (row['photo_key'], row['subject_video_key']) == (None, 9)
-    _round_trip(video)
+    row = draft_row(PROJECT, media)
+    assert row['photo_key'] == 5
+    assert 'subject_video_key' not in row
+    _round_trip(media)
     trashed = ClaimDraft(
         ActorKind.HUMAN,
         'api',
