@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.clients import photo_path
 from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
+from src.config.project_context import current_project_id
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import ContentRef, PhotoFile
+from src.services.accounts import quota
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.upload_ingest import ingest_landed
@@ -101,11 +103,17 @@ async def ingest_uploaded(
     ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
     records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
 
+    The owner's quota is checked first, under a lock of the owner's row: a batch that would pass it is
+    refused whole (413 ``quota_exceeded``, :class:`~src.services.accounts.AccountRefusalError`) and nothing
+    is kept. Every landed byte counts, a repeat of a stored photo too: the check cannot know which are repeats.
+
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
     """
     refused = refused or {}
     live = [p for position, p in enumerate(request.photos) if position not in refused]
+    if live:
+        await quota.reserve_for_project(current_project_id(), sum(p.size for p in live))
     kept = await _keep(request, live) if live else []
     files: list[PhotoFile] = []
     paths: list[str] = []

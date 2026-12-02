@@ -42,6 +42,8 @@ MINE, THEIRS = 'mine', 'theirs'
 KEYS = {MINE: 12, THEIRS: 13}
 IDS = {slug: uuid.uuid4() for slug in KEYS}
 FOREIGN = {'origin': 'https://evil.example.test'}
+LEFT: dict[str, int | None] = {MINE: None, THEIRS: None}
+"""What ``project_bytes_left`` answers for each project: its owner's bytes left."""
 
 
 @pytest.fixture
@@ -106,6 +108,10 @@ def stack(world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
         kept.append(body.project_key)
         return BatchIngestResult()
 
+    async def project_bytes_left(project_id: uuid.UUID) -> int | None:
+        return LEFT.get(next(s for s, i in IDS.items() if i == project_id))
+
+    monkeypatch.setattr(ingest_router.quota, 'project_bytes_left', project_bytes_left)
     monkeypatch.setattr(membership, 'member_role', member_role)
     monkeypatch.setattr(ingest_router, 'slug_for_key', slug_for_key)
     monkeypatch.setattr(ingest_router, 'ingest_uploaded', ingest_uploaded)
@@ -188,6 +194,15 @@ def test_upload_check_answers_the_project_key_and_no_limit_to_a_member(
     answer = _check(client, MINE, headers)
     body = answer.json()
     assert (answer.status_code, body['project_key'], body['bytes_left']) == (200, 12, None)
+
+
+def test_upload_check_names_the_bytes_left_of_the_owner(
+    client: TestClient, world: World, stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(LEFT, MINE, 4096)
+    headers = {**_cookie(client, stack['me'].email), **HEADERS}
+    body = _check(client, MINE, headers).json()
+    assert (body['project_key'], body['bytes_left']) == (12, 4096)
 
 
 def test_the_get_the_front_used_to_call_is_gone(

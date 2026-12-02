@@ -19,6 +19,9 @@ A1, A2, A9, A11, A14 (lane L-AU): the sign-in statements of ``src/db/repos/accou
 application role under the system actor (a lookup runs before anyone is known), which ``as_app`` binds
 through ``op_bind_scope`` by default.
 
+A16 (lane L-QT): the counter slots of a person's owned projects by the counter's primary key, and the person's
+quota row by the primary key of ``users``, with and without the row lock of the keep.
+
 A5, A10, A12, A15 (lane L-ADM): a person's live sessions, the administrator's list of people and the audit log, each
 keyset-paged and read from the index named for it with no sort step.
 """
@@ -715,4 +718,55 @@ def test_a_pin_change_shuts_the_folder_on_the_live_sessions_of_the_person_by_ind
         {'u': 1000001},
     )
     assert 'ix_user_sessions_user_seen' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+COUNTED_PROJECTS = 5_000
+"""Projects with a counter row of uploaded originals: the planner must pick the person's few by key."""
+
+
+@seeded('project_data_sizes')
+def _counters(conn: Any, _project: uuid.UUID, base: int) -> None:
+    """``COUNTED_PROJECTS`` other projects, each with the eight slots of its two kinds (the foreign key is off)."""
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO project_data_sizes (project_id, kind, slot, bytes, rows) '
+        'SELECT gen_random_uuid(), k, s, 1000, 1 FROM generate_series(1, %s) AS n, '
+        "unnest(ARRAY['uploaded_originals', 'items']) AS k, generate_series(0, 7) AS s",
+        (COUNTED_PROJECTS,),
+    )
+
+
+def test_a16_the_uploaded_bytes_of_the_owned_projects_read_the_counter_primary_key(planner) -> None:
+    """``account_usage.uploaded_bytes``: the slots of each of the person's projects, on the primary key
+    (``project_id``, ``kind``, ``slot``), never a scan of the counters of every project."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT d.project_id, sum(d.bytes) FROM project_data_sizes d WHERE d.project_id = ANY(%(ids)s) '
+        "AND d.kind = 'uploaded_originals' GROUP BY d.project_id",
+        {'ids': [params['p'], uuid.uuid4()]},
+    )
+    assert 'pk_project_data_sizes' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a16_the_quota_of_a_person_reads_the_users_primary_key(planner) -> None:
+    """``account_usage.limit_of``."""
+    conn, params = planner
+    found = _plan(conn, 'SELECT quota_bytes FROM users WHERE user_key = %(u)s', params)
+    assert 'pk_users' in found, found
+    assert 'Seq Scan' not in found, found
+
+
+def test_a16_the_keep_locks_the_quota_row_of_the_owner_by_the_primary_key(planner) -> None:
+    """``account_usage.lock_limit``: ``FOR UPDATE`` on one person's row, and none at all for a person with no limit."""
+    conn, params = planner
+    found = _plan(
+        conn,
+        'SELECT quota_bytes FROM users WHERE user_key = %(u)s AND quota_bytes IS NOT NULL FOR UPDATE',
+        params,
+    )
+    assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found

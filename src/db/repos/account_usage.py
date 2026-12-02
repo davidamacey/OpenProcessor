@@ -1,6 +1,8 @@
 """What each person owns, for the administrator's list: libraries, the bytes they uploaded and the folders
 they may ingest from (chapter 13 statements A4, A16, A17).
 
+The quota check (:func:`lock_limit`) reads one person's row by its primary key.
+
 Page-wise: one statement each for a whole page of people, never one per person. They read the owner
 members on ``ix_project_members_user``, the counter slots of ``project_data_sizes`` on its primary key and
 ``user_source_roots`` on its primary key. Photo counts come from the kept project summaries
@@ -14,7 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import func, select
 
-from src.db.models.accounts import ProjectMember, UserSourceRoot
+from src.db.models.accounts import ProjectMember, User, UserSourceRoot
 from src.db.models.projects import Project
 from src.db.size_counters import UPLOADED_ORIGINALS
 
@@ -93,6 +95,33 @@ async def uploaded_bytes(
         .group_by(ProjectDataSize.project_id)
     )
     return {project_id: int(total) for project_id, total in result.all()}
+
+
+class Limit(NamedTuple):
+    """The quota of a person; ``quota_bytes`` ``None`` is no limit."""
+
+    quota_bytes: int | None
+
+
+async def limit_of(session: AsyncSession, user_key: int) -> Limit | None:
+    """The quota of a person by the primary key of ``users``; ``None`` when there is no such person."""
+    row = (
+        await session.execute(select(User.quota_bytes).where(User.user_key == user_key))
+    ).one_or_none()
+    return None if row is None else Limit(row[0])
+
+
+async def lock_limit(session: AsyncSession, user_key: int) -> int | None:
+    """The quota of a person who has one, with their ``users`` row locked until the transaction ends (the
+    primary key, ``FOR UPDATE``); ``None`` when the person has no limit (nothing is locked then) or is not
+    there. Every keep of that person's uploads takes this lock before it reads the usage, so two keeps
+    never both pass the same bytes."""
+    stmt = (
+        select(User.quota_bytes)
+        .where(User.user_key == user_key, User.quota_bytes.is_not(None))
+        .with_for_update()
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def source_roots_of(session: AsyncSession, user_keys: list[int]) -> dict[int, list[str]]:
