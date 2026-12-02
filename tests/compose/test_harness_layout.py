@@ -63,7 +63,11 @@ def test_the_overlays_name_only_services_of_the_base() -> None:
 
 def test_the_data_init_writes_every_password_file_db_migrate_reads() -> None:
     script = '\n'.join(SERVICES['verify-data-init']['entrypoint'])
-    loop = script.split('for n in ', 1)[1].split(';', 1)[0]
+    loop = next(
+        part.split(';', 1)[0]
+        for part in script.split('for n in ')[1:]
+        if '/secrets/postgres/' in part.split('done', 1)[0]
+    )
     written = set(loop.split())
     wanted = {
         value.rsplit('/', 1)[1].removesuffix('_password')
