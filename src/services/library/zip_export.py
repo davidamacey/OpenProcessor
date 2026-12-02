@@ -122,7 +122,7 @@ async def measure(
 
 
 def choices_for(policy: str) -> list[ZipChoice]:
-    """The three location choices with whether ``policy`` allows each.
+    """The four location choices with whether ``policy`` allows each.
 
     Raises:
         ValueError: ``policy`` is not a location policy (never offered, never let through).

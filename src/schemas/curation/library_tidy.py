@@ -41,7 +41,7 @@ from src.schemas.curation.library_rules import LibraryRule
 CleanupKind = Literal['duplicate_files', 'near_copies', 'utility', 'blurry', 'large_videos']
 CleanupSkipReason = Literal['locked', 'edited_copy', 'model_used', 'in_holdout', 'person_pick']
 MAX_SKIPPED_LISTED = 100
-ZipLocation = Literal['keep', 'coarse', 'drop']
+ZipLocation = Literal['keep', 'coarse', 'drop', 'strip']
 ImportSource = Literal['takeout', 'immich', 'apple_photos']
 ImportSubject = Literal['photo', 'album', 'person']
 AutomationTriggerKind = Literal['ingested', 'text_read', 'meanings_done', 'person_confirmed']
@@ -322,7 +322,8 @@ class ZipExportRequest(LibraryWire):
 
     parts: list[LibrarySelection] = Field(min_length=1, max_length=MAX_ZIP_PARTS)
     location: ZipLocation = Field(
-        default='keep', description='`keep` the position, `coarse` it, or `drop` it, in the copy.'
+        default='keep',
+        description='`keep` the position, `coarse` it, `drop` it, or `strip` every detail, in the copy.',
     )
     sidecars: bool = Field(default=False, description='Put a sidecar beside each original.')
 

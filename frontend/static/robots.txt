@@ -1,0 +1,5 @@
+# Share pages and the API are not for search engines. A share link is also sent with
+# `X-Robots-Tag: noindex, nofollow, noarchive` (nginx.conf).
+User-agent: *
+Disallow: /s/
+Disallow: __API_PREFIX__/

@@ -1810,9 +1810,11 @@ require_mobileclip_consent() {
 }
 
 # --- 7. Security: bind address and external VLM consent ---
+LINK_REACH_SENTENCE="Anyone who holds a share link you make can open it from wherever this address is reachable."
 require_bind_consent() {
     local addr="$1" reply
     is_loopback_ipv4 "$addr" && return 0
+    log_warn "$LINK_REACH_SENTENCE"
     if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
         [[ "${OP_ALLOW_PUBLIC_BIND:-0}" == 1 ]] && return 0
         die "binding to ${addr} exposes unauthenticated services; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"

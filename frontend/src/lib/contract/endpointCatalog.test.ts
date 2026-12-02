@@ -102,6 +102,7 @@ const SCANNED_FILES = [
   'lib/api_libraryTidy.ts',
   'lib/api_libraryViewer.ts',
   'lib/api_libraryLookup.ts',
+  'lib/api_sharing.ts',
   'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
@@ -123,6 +124,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_presets.ts',
   'lib/api_embeddingSpaces.ts',
   'lib/api_backup.ts',
+  'lib/api_sharing.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -639,13 +641,100 @@ const FRONT_ROUTES = new Set<string>(
  *  PENDING filter families. A call is excused only when its `METHOD path` (as the scanner resolves
  *  it) is listed. A listed route that now exists in the OpenAPI snapshot fails: the backend lane
  *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
-const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
+const PENDING_ROUTES: Array<{
+  route: string;
+  lane: string;
+  chapter: number;
+  scope?: 'global';
+}> = [
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/videos/*/moments', lane: 'L-VSR', chapter: 14 },
   { route: 'GET /library/videos/*/people', lane: 'L-VFT', chapter: 14 },
+  { route: 'GET /library/shares/choices', lane: 'L-AL', chapter: 15 },
+  { route: 'GET /library/albums/*/share', lane: 'L-AL', chapter: 15 },
+  { route: 'PUT /library/albums/*/share', lane: 'L-AL', chapter: 15 },
+  { route: 'POST /library/albums/*/share/grants', lane: 'L-AL', chapter: 15 },
+  { route: 'PATCH /library/albums/*/share/grants/*', lane: 'L-AL', chapter: 15 },
+  { route: 'DELETE /library/albums/*/share/grants/*', lane: 'L-AL', chapter: 15 },
+  { route: 'DELETE /library/albums/*/share', lane: 'L-AL', chapter: 15 },
+  { route: 'POST /library/shares/links', lane: 'L-SL', chapter: 15 },
+  { route: 'GET /library/shares/links', lane: 'L-SL', chapter: 15 },
+  { route: 'PATCH /library/shares/links/*', lane: 'L-SL', chapter: 15 },
+  { route: 'POST /library/shares/links/*/rotate', lane: 'L-SL', chapter: 15 },
+  { route: 'DELETE /library/shares/links/*', lane: 'L-SL', chapter: 15 },
+  { route: 'GET /library/shares/links/*/uploads', lane: 'L-GU', chapter: 15 },
+  { route: 'DELETE /library/shares/links/*/uploads', lane: 'L-GU', chapter: 15 },
+  { route: 'GET /library/partners', lane: 'L-PA', chapter: 15 },
+  { route: 'POST /library/partners', lane: 'L-PA', chapter: 15 },
+  { route: 'PATCH /library/partners/*', lane: 'L-PA', chapter: 15 },
+  { route: 'DELETE /library/partners/*', lane: 'L-PA', chapter: 15 },
+  { route: 'GET /library/people/*/links', lane: 'L-SP', chapter: 15 },
+  { route: 'POST /library/people/*/links/find', lane: 'L-SP', chapter: 15 },
+  { route: 'POST /library/people/*/links/*/accept', lane: 'L-SP', chapter: 15 },
+  { route: 'POST /library/people/*/links/*/refuse', lane: 'L-SP', chapter: 15 },
+  { route: 'DELETE /library/people/*/links/*', lane: 'L-SP', chapter: 15 },
+  { route: 'PUT /library/people/*/share_optout', lane: 'L-SP', chapter: 15 },
+  { route: 'GET /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'POST /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'PATCH /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'DELETE /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'PUT /account/groups/*/members', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'GET /account/people', lane: 'L-UG', chapter: 15, scope: 'global' },
+  { route: 'GET /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
+  { route: 'PUT /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
+  {
+    route: 'GET /notifications/unsubscribe/*',
+    lane: 'L-EM',
+    chapter: 15,
+    scope: 'global',
+  },
+  { route: 'GET /server/remote_access', lane: 'L-EX', chapter: 15, scope: 'global' },
+  { route: 'GET /shared', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'GET /shared/partners', lane: 'L-PA', chapter: 15, scope: 'global' },
+  { route: 'GET /shared/albums/*', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'GET /shared/albums/*/photos', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'GET /shared/albums/*/photos/*', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'PATCH /shared/albums/*', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'PUT /shared/albums/*/order', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'DELETE /shared/albums/*/photos', lane: 'L-AL', chapter: 15, scope: 'global' },
+  { route: 'POST /shared/albums/*/copy', lane: 'L-CP', chapter: 15, scope: 'global' },
+  {
+    route: 'DELETE /shared/albums/*/membership',
+    lane: 'L-AL',
+    chapter: 15,
+    scope: 'global',
+  },
+  { route: 'GET /shared/albums/*/activity', lane: 'L-AC', chapter: 15, scope: 'global' },
+  { route: 'POST /shared/albums/*/activity', lane: 'L-AC', chapter: 15, scope: 'global' },
+  {
+    route: 'DELETE /shared/albums/*/activity/*',
+    lane: 'L-AC',
+    chapter: 15,
+    scope: 'global',
+  },
+  { route: 'GET /shared/partners/*', lane: 'L-PA', chapter: 15, scope: 'global' },
+  { route: 'GET /shared/partners/*/photos', lane: 'L-PA', chapter: 15, scope: 'global' },
+  {
+    route: 'GET /shared/partners/*/photos/*',
+    lane: 'L-PA',
+    chapter: 15,
+    scope: 'global',
+  },
+  { route: 'POST /s/open', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'POST /s/*/password', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'PUT /s/*/me', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'GET /s/*', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'GET /s/*/photos', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'GET /s/*/photos/*', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'POST /s/*/zip', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'GET /s/*/zip/*', lane: 'L-SL', chapter: 15, scope: 'global' },
 ];
-const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
+const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
+  `${scope}:${route}`;
+const PENDING = new Map(
+  PENDING_ROUTES.map((p) => [pendingKey(p.scope ?? 'scoped', p.route), p]),
+);
 const pendingSeen = new Set<string>();
 
 function describeCalls(
@@ -669,9 +758,9 @@ function describeCalls(
         });
         continue;
       }
-      const pending = scope === 'scoped' ? PENDING.get(label) : undefined;
+      const pending = PENDING.get(pendingKey(scope, label));
       if (pending) {
-        pendingSeen.add(label);
+        pendingSeen.add(pendingKey(scope, label));
         it(`${label} is pending its backend lane (${pending.lane}, chapter ${pending.chapter})`, () => {
           expect(
             findOperation(call.path, call.method, scope),

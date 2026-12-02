@@ -409,6 +409,7 @@ exempt-modules = [
     "src.routers.curation._cursor_params",       # CursorQ
     "src.routers.curation._crop_params",         # CropBrowseQuery and its Query aliases
     "src.schemas.curation.views",                # TypedDicts that response TypedDicts nest
+    "src.schemas.curation.library_browse",       # AlbumSort: a field of a model whose pydantic base ruff cannot see
     "src.routers.curation._item_write_models",
     "src.domain.exclude_reasons",                 # ExcludeReason request field
     "src.schemas.curation.images",               # ItemCreateRequest, GeometryPatchRequest

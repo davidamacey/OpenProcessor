@@ -211,12 +211,14 @@ class SidecarWritten:
 @dataclass(frozen=True)
 class LocationCopyItem:
     """One copy to make: the photo's key (``source/...`` or a kept original ``store/...``), the key of the
-    copy in the store (``store/projects/<project key>/derived/exports/...``) and the choice, ``coarse``
-    or ``drop``."""
+    copy in the store (``store/projects/<project key>/derived/exports/...``) and the choice: ``coarse``,
+    ``drop`` or ``strip``. ``allow_list`` makes the copy of a share: every tag is removed and only what
+    the choice serves is copied back (``strip`` is always such a copy)."""
 
     key: str
     destination: str
     location: str
+    allow_list: bool = False
 
 
 @dataclass(frozen=True)
@@ -853,15 +855,16 @@ class PhotoPathClient:
     async def location_copy(
         self, project_key: int, items: Sequence[LocationCopyItem]
     ) -> list[LocationCopied | PhotoPathError]:
-        """Make a copy of each photo with its place rewritten by ExifTool (``coarse`` or ``drop``) and keep
-        it in the project's derived exports folder; the original is read, never written. The front refuses,
-        per item, a destination outside that folder, a choice other than ``coarse`` and ``drop``, and a file
-        too large to rewrite."""
+        """Make a copy of each photo with its place rewritten by ExifTool (``coarse``, ``drop`` or ``strip``)
+        and keep it in the project's derived exports folder; the original is read, never written. The front
+        refuses, per item, a destination outside that folder, a choice other than those three, a file too
+        large to rewrite and a copy that still holds a detail it may not (``allow_list`` and ``strip``)."""
         wire = [
             {
                 'key': rust_key(i.key),
                 'destination': rust_key(i.destination),
                 'location': i.location,
+                'allow_list': i.allow_list,
             }
             for i in items
         ]

@@ -60,10 +60,34 @@ def curation_scoped_routers() -> list[APIRouter]:
     """Every project-scoped curation router, in mount order."""
     from src.routers.curation import router as curation_router
     from src.routers.curation.images import crops_router, router as images_router
+    from src.routers.curation.sharing.owner import router as sharing_owner_router
     from src.routers.curation.train import router as train_router
     from src.routers.curation.umap import router as umap_router
 
-    return [curation_router, images_router, crops_router, umap_router, train_router]
+    return [
+        curation_router,
+        images_router,
+        crops_router,
+        umap_router,
+        train_router,
+        sharing_owner_router,
+    ]
+
+
+def mount_sharing(app: FastAPI, api_prefix: str) -> None:
+    """Mount the sharing routers that sit outside a project: a recipient's ``{api_prefix}/shared``, a
+    link visitor's ``{api_prefix}/s``, the person's ``{api_prefix}/account``, the unsubscribe routes
+    and the admin's remote-access check. The owner's side joins the scoped routers."""
+    from src.routers.curation.sharing import account, link, recipient
+
+    for router in (
+        recipient.router,
+        link.router,
+        account.router,
+        account.notifications_router,
+        account.server_router,
+    ):
+        app.include_router(router, prefix=api_prefix)
 
 
 def mount_all_curation_routers(app: FastAPI) -> None:
@@ -84,4 +108,5 @@ def mount_all_curation_routers(app: FastAPI) -> None:
         global_router=global_router,
         scoped_routers=curation_scoped_routers(),
     )
+    mount_sharing(app, base_curation_config().api_prefix)
     install_project_exception_handlers(app)

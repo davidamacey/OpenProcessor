@@ -11,6 +11,7 @@ import {
   excludeClassItems,
   excludePersonItems,
 } from '$components/library/exclusions/excludeMenu';
+import { personShareItems } from '$components/sharing/owner/personShareMenu';
 import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import StackBadge from '$components/library/stacks/StackBadge.svelte';
 import StackFilterControls from '$components/library/stacks/StackFilterControls.svelte';
@@ -49,5 +50,5 @@ export const SLOTS: LibrarySlots = {
   'info.panel': [ExcludedInfo, ThingsInPhoto],
   files: [MemberFiles],
   actions: [],
-  'person.menu': [excludePersonItems],
+  'person.menu': [excludePersonItems, personShareItems],
 };

@@ -17,12 +17,22 @@
 //!   position back to two decimals (about 1 km) in the EXIF `GPS` group, without altitude: the
 //!   rule of `src/domain/location_policy.py` (`coarse_location`).
 //!
+//! * [`LocationChoice::Strip`] removes every tag and keeps only the colour profile and the
+//!   orientation (an allow-list copy, [`allow_list`]); it is refused ([`LocationError::DetailsRemain`])
+//!   while the copy holds anything else.
+//!
+//! [`share_copy`] makes the allow-list form of `coarse` and `drop` for a share: every tag removed,
+//! then only what the choice serves (date and time, camera, lens, exposure and, for `coarse`, the
+//! town and above and a position to two decimals) copied back, read back and refused otherwise.
+//! The owner's own `coarse` and `drop` copies ([`rewrite_copy`]) rewrite only the place.
+//!
 //! The position is read as the signed decimal degrees of `Composite:GPSLatitude` and
 //! `Composite:GPSLongitude`, which ExifTool builds from whichever group holds the fix.
 
 use std::path::Path;
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
+use crate::sidecar::allow_list::{self, Served};
 
 /// Decimals kept by [`LocationChoice::Coarse`]; `COARSE_DECIMALS` of `src/domain/location_policy.py`.
 pub const COARSE_DECIMALS: usize = 2;
@@ -37,15 +47,18 @@ pub enum LocationChoice {
     Coarse,
     /// No position and no place name.
     Drop,
+    /// No detail at all: the picture, its colour profile and its orientation.
+    Strip,
 }
 
 impl LocationChoice {
-    /// The choice named `name` (`coarse` or `drop`); `keep` is not a rewrite and is refused.
+    /// The choice named `name` (`coarse`, `drop` or `strip`); `keep` is not a rewrite and is refused.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "coarse" => Some(Self::Coarse),
             "drop" => Some(Self::Drop),
+            "strip" => Some(Self::Strip),
             _ => None,
         }
     }
@@ -58,6 +71,9 @@ pub enum LocationError {
     BadPosition,
     /// The copy of a `drop` still holds these tags (family 1 name, as ExifTool lists them).
     LocationRemains(Vec<String>),
+    /// The copy of an allow-list choice still holds these tags (family 1 name, as ExifTool lists
+    /// them): tags that are neither the container's structure nor served.
+    DetailsRemain(Vec<String>),
     /// ExifTool did not make the file.
     ExifTool(ExifToolError),
 }
@@ -68,6 +84,9 @@ impl std::fmt::Display for LocationError {
             Self::BadPosition => write!(f, "the file's position is not a number"),
             Self::LocationRemains(tags) => {
                 write!(f, "the copy still holds a place: {}", tags.join(", "))
+            }
+            Self::DetailsRemain(tags) => {
+                write!(f, "the copy still holds details: {}", tags.join(", "))
             }
             Self::ExifTool(e) => write!(f, "{e}"),
         }
@@ -130,8 +149,38 @@ pub fn round_position(lat: f64, lon: f64) -> Result<Option<(f64, f64)>, Location
     })
 }
 
-/// The assignments of a copy: the removals of `choice`, and for `coarse` the rounded `position`
-/// (the unrounded fix of the file, if it has one) as EXIF `GPS` tags.
+/// The position as the EXIF `GPS` assignments of a copy: two decimals, hemisphere in the `Ref` tags.
+fn position_assignments(lat: f64, lon: f64) -> Vec<String> {
+    let places = COARSE_DECIMALS;
+    vec![
+        format!("-GPS:GPSLatitude={:.places$}", lat.abs()),
+        format!("-GPS:GPSLatitudeRef={}", if lat < 0.0 { "S" } else { "N" }),
+        format!("-GPS:GPSLongitude={:.places$}", lon.abs()),
+        format!("-GPS:GPSLongitudeRef={}", if lon < 0.0 { "W" } else { "E" }),
+    ]
+}
+
+/// The rounded `position` of a `coarse` copy, `None` for a file with no position or one that
+/// rounds to (0, 0).
+fn rounded_position(position: Option<(f64, f64)>) -> Result<Option<(f64, f64)>, LocationError> {
+    match position {
+        Some((lat, lon)) => round_position(lat, lon),
+        None => Ok(None),
+    }
+}
+
+/// What an allow-list copy of `choice` serves.
+fn served_by(choice: LocationChoice) -> Served {
+    match choice {
+        LocationChoice::Strip => Served::Nothing,
+        LocationChoice::Drop => Served::Taken,
+        LocationChoice::Coarse => Served::TakenWithTown,
+    }
+}
+
+/// The assignments of the owner's copy: the removals of `choice`, and for `coarse` the rounded
+/// `position` (the unrounded fix of the file, if it has one) as EXIF `GPS` tags. A `strip` is
+/// the allow-list copy of [`share_assignments`] that serves nothing.
 ///
 /// # Errors
 ///
@@ -140,29 +189,38 @@ pub fn assignments(
     choice: LocationChoice,
     position: Option<(f64, f64)>,
 ) -> Result<Vec<String>, LocationError> {
+    if choice == LocationChoice::Strip {
+        return share_assignments(choice, position);
+    }
     let mut out: Vec<String> = REMOVED_BY_BOTH.iter().map(|t| (*t).to_owned()).collect();
     out.push(IPTC_SUBLOCATION.to_owned());
     match choice {
         LocationChoice::Drop => out.push(REMOVED_BY_DROP.to_owned()),
         LocationChoice::Coarse => {
-            let rounded = match position {
-                Some((lat, lon)) => round_position(lat, lon)?,
-                None => None,
-            };
-            if let Some((lat, lon)) = rounded {
-                let places = COARSE_DECIMALS;
-                out.push(format!("-GPS:GPSLatitude={:.places$}", lat.abs()));
-                out.push(format!(
-                    "-GPS:GPSLatitudeRef={}",
-                    if lat < 0.0 { "S" } else { "N" }
-                ));
-                out.push(format!("-GPS:GPSLongitude={:.places$}", lon.abs()));
-                out.push(format!(
-                    "-GPS:GPSLongitudeRef={}",
-                    if lon < 0.0 { "W" } else { "E" }
-                ));
+            if let Some((lat, lon)) = rounded_position(position)? {
+                out.extend(position_assignments(lat, lon));
             }
         }
+        LocationChoice::Strip => {}
+    }
+    Ok(out)
+}
+
+/// The assignments of an allow-list copy: every tag removed, then what `choice` serves copied back
+/// from the original ([`allow_list::arguments`]), and for `coarse` the rounded `position` written.
+///
+/// # Errors
+///
+/// [`LocationError::BadPosition`] for a position out of range.
+pub fn share_assignments(
+    choice: LocationChoice,
+    position: Option<(f64, f64)>,
+) -> Result<Vec<String>, LocationError> {
+    let mut out = allow_list::arguments(served_by(choice));
+    if choice == LocationChoice::Coarse
+        && let Some((lat, lon)) = rounded_position(position)?
+    {
+        out.extend(position_assignments(lat, lon));
     }
     Ok(out)
 }
@@ -185,32 +243,85 @@ async fn read_position(
     }
 }
 
+/// How much of the original's other tags a copy keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Details {
+    /// Only the place is rewritten; every other tag stays (the owner's `coarse` and `drop`).
+    PlaceOnly,
+    /// Every tag is removed and only what the choice serves is copied back (a share, and `strip`).
+    AllowList,
+}
+
 /// Write a copy of the file at `source` to `out` (which must not exist) with its place rewritten
-/// as `choice` says. The source is read, never written.
+/// as `choice` says; a `strip` removes every tag. The source is read, never written.
 ///
 /// # Errors
 ///
 /// [`LocationError::BadPosition`] for a position the file holds that is not a number;
 /// [`LocationError::ExifTool`] when ExifTool could not read the position or did not make the
 /// copy (a format it cannot write); [`LocationError::LocationRemains`] when a `drop` copy still
-/// holds a place (the file at `out` is left for the caller to remove).
+/// holds a place and [`LocationError::DetailsRemain`] when a `strip` copy still holds a detail
+/// (the file at `out` is left for the caller to remove).
 pub async fn rewrite_copy(
     pool: &ExifToolPool,
     source: &Path,
     out: &Path,
     choice: LocationChoice,
 ) -> Result<(), LocationError> {
+    let details = if choice == LocationChoice::Strip {
+        Details::AllowList
+    } else {
+        Details::PlaceOnly
+    };
+    make_copy(pool, source, out, choice, details).await
+}
+
+/// Write the allow-list copy of the file at `source` to `out` for a share: every tag removed, then
+/// only what `choice` serves, the colour profile and the orientation put back, and the copy read
+/// back and refused while it holds anything else. The source is read, never written.
+///
+/// # Errors
+///
+/// As [`rewrite_copy`], with [`LocationError::DetailsRemain`] for every choice.
+pub async fn share_copy(
+    pool: &ExifToolPool,
+    source: &Path,
+    out: &Path,
+    choice: LocationChoice,
+) -> Result<(), LocationError> {
+    make_copy(pool, source, out, choice, Details::AllowList).await
+}
+
+async fn make_copy(
+    pool: &ExifToolPool,
+    source: &Path,
+    out: &Path,
+    choice: LocationChoice,
+    details: Details,
+) -> Result<(), LocationError> {
     let position = match choice {
         LocationChoice::Coarse => read_position(pool, source).await?,
-        LocationChoice::Drop => None,
+        LocationChoice::Drop | LocationChoice::Strip => None,
     };
-    let assignments = assignments(choice, position)?;
+    let assignments = match details {
+        Details::PlaceOnly => assignments(choice, position)?,
+        Details::AllowList => share_assignments(choice, position)?,
+    };
     pool.write_copy(source, out, &assignments).await?;
-    if choice == LocationChoice::Drop {
-        let left = remaining(&pool.read(out, &LOCATION_GROUP).await?);
-        if !left.is_empty() {
-            return Err(LocationError::LocationRemains(left));
+    match details {
+        Details::AllowList => {
+            let left = allow_list::leftovers(&pool.read_everything(out).await?, served_by(choice));
+            if !left.is_empty() {
+                return Err(LocationError::DetailsRemain(left));
+            }
         }
+        Details::PlaceOnly if choice == LocationChoice::Drop => {
+            let left = remaining(&pool.read(out, &LOCATION_GROUP).await?);
+            if !left.is_empty() {
+                return Err(LocationError::LocationRemains(left));
+            }
+        }
+        Details::PlaceOnly => {}
     }
     Ok(())
 }
@@ -240,6 +351,89 @@ mod tests {
         for other in ["keep", "", "Drop", "coarse "] {
             assert_eq!(LocationChoice::parse(other), None, "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_strip_is_a_rewrite_with_its_own_name() {
+        assert_eq!(LocationChoice::parse("strip"), Some(LocationChoice::Strip));
+        assert_eq!(LocationChoice::parse("Strip"), None);
+    }
+
+    #[test]
+    fn a_strip_removes_everything_and_copies_back_the_profile_and_the_orientation_only() {
+        let got = assignments(LocationChoice::Strip, Some((48.1, -122.9))).unwrap();
+        assert_eq!(got[0], "-all=");
+        let from = got.iter().position(|a| a == "-tagsFromFile").unwrap();
+        assert_eq!(
+            &got[from..],
+            ["-tagsFromFile", "@", "-icc_profile", "-orientation"]
+        );
+        assert!(got.iter().all(|a| !a.starts_with("-GPS:GPSL")), "{got:?}");
+    }
+
+    #[test]
+    fn a_share_drop_serves_the_camera_and_the_time_and_writes_no_position() {
+        let got = share_assignments(LocationChoice::Drop, Some((48.1, -122.9))).unwrap();
+        assert_eq!(got[0], "-all=");
+        assert!(got.iter().any(|a| a == "-DateTimeOriginal"), "{got:?}");
+        assert!(got.iter().any(|a| a == "-Model"), "{got:?}");
+        assert!(
+            got.iter()
+                .all(|a| !a.starts_with("-GPS") && !a.contains("City")),
+            "{got:?}"
+        );
+        let from = got.iter().position(|a| a == "-tagsFromFile").unwrap();
+        assert!(
+            got[from..].iter().all(|a| !a.contains("Serial")),
+            "no serial number is copied back: {got:?}"
+        );
+    }
+
+    #[test]
+    fn a_share_coarse_serves_the_town_and_writes_the_rounded_position_after_the_copy() {
+        let got =
+            share_assignments(LocationChoice::Coarse, Some((48.123_456, -122.987_654))).unwrap();
+        assert!(got.iter().any(|a| a == "-IPTC:City"), "{got:?}");
+        let copied = got.iter().position(|a| a == "-tagsFromFile").unwrap();
+        let written = got
+            .iter()
+            .position(|a| a == "-GPS:GPSLatitude=48.12")
+            .unwrap();
+        assert!(
+            written > copied,
+            "the rounded position is written after the copy: {got:?}"
+        );
+        for expected in [
+            "-GPS:GPSLatitudeRef=N",
+            "-GPS:GPSLongitude=122.99",
+            "-GPS:GPSLongitudeRef=W",
+        ] {
+            assert!(got.iter().any(|a| a == expected), "{expected}");
+        }
+        let none = share_assignments(LocationChoice::Coarse, None).unwrap();
+        assert!(none.iter().all(|a| !a.starts_with("-GPS:GPSL")), "{none:?}");
+    }
+
+    #[test]
+    fn the_owners_coarse_and_drop_are_not_allow_lists() {
+        for choice in [LocationChoice::Coarse, LocationChoice::Drop] {
+            let got = assignments(choice, None).unwrap();
+            assert!(
+                !got.iter().any(|a| a == "-all=" || a == "-tagsFromFile"),
+                "{got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_strip_names_the_details_that_remain() {
+        let shown =
+            LocationError::DetailsRemain(vec!["IFD0:Make".to_owned(), "XMP-dc:Title".to_owned()])
+                .to_string();
+        assert!(
+            shown.contains("IFD0:Make") && shown.contains("XMP-dc:Title"),
+            "{shown}"
+        );
     }
 
     #[test]

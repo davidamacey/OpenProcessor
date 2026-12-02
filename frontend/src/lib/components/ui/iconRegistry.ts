@@ -123,6 +123,10 @@ import Captions from '@lucide/svelte/icons/captions';
 import Highlighter from '@lucide/svelte/icons/highlighter';
 import Scissors from '@lucide/svelte/icons/scissors';
 import Timer from '@lucide/svelte/icons/timer';
+import MessageCircle from '@lucide/svelte/icons/message-circle';
+import Share2 from '@lucide/svelte/icons/share-2';
+import UserPlus from '@lucide/svelte/icons/user-plus';
+import Mail from '@lucide/svelte/icons/mail';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -261,6 +265,12 @@ export const ICONS = {
   captions: Captions,
   trim: Scissors,
   highlight: Highlighter,
+  // Sharing: the share act, adding a person, email and a comment. A group of accounts is
+  // `people`, the time left on a link `recent`, a like `favourite` (one shape per meaning).
+  share: Share2,
+  'user-plus': UserPlus,
+  mail: Mail,
+  'message-circle': MessageCircle,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

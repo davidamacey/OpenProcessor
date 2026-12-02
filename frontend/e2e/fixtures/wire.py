@@ -652,3 +652,46 @@ def video_clip_state(**over: Any) -> dict[str, Any]:
 def storage_use(**over: Any) -> dict[str, Any]:
     """``GET {L}/storage``: one local root with one bar."""
     return library_model('StorageUse', **over)
+
+
+# ------------------------------------------------------------------------ sharing (chapter 15)
+
+
+def share_choices(**over: Any) -> dict[str, Any]:
+    """``GET {L}/shares/choices``: one role, one details choice, one expiry, the served limits."""
+    return library_model('ShareChoices', **over)
+
+
+def album_share(**over: Any) -> dict[str, Any]:
+    """``GET {L}/albums/{album_id}/share``: a shared album with one grant and a not-shared count."""
+    return library_model('AlbumShare', **over)
+
+
+def share_link(**over: Any) -> dict[str, Any]:
+    """One link as the owner sees it (never a key)."""
+    return library_model('ShareLink', **over)
+
+
+def share_link_created(**over: Any) -> dict[str, Any]:
+    """The answer to create and rotate: the one place a link address is served."""
+    return library_model('ShareLinkCreated', **over)
+
+
+def link_view(**over: Any) -> dict[str, Any]:
+    """``GET {V}/{link_id}``: what the visitor's page needs."""
+    return library_model('LinkView', **over)
+
+
+def shared_with_me(**over: Any) -> dict[str, Any]:
+    """``GET {R}``: one album shared with the signed-in person."""
+    return library_model('SharedWithMe', **over)
+
+
+def shared_photos(**over: Any) -> dict[str, Any]:
+    """``GET {R}/albums/{share_id}/photos``, ``GET {V}/{link_id}/photos``: one page of one tile."""
+    return library_model('SharedPhotos', **over)
+
+
+def shared_photo_detail(**over: Any) -> dict[str, Any]:
+    """One photo with the details its share's choice serves."""
+    return library_model('SharedPhotoDetail', **over)

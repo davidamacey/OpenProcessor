@@ -282,6 +282,24 @@ ErrorCode = Literal[
     'print_too_large',
     'print_output_swept',
     'print_output_stale',
+    # chapter 15: sharing (share_this_device_only is a served warning, not a refusal)
+    'share_not_found',
+    'share_expired',
+    'share_password_locked',
+    'share_public_url_missing',
+    'share_needs_https',
+    'share_this_device_only',
+    'share_slug_taken',
+    'share_slug_needs_password',
+    'share_details_refused',
+    'share_self',
+    'share_unknown_user',
+    'share_zip_stale',
+    'share_zip_too_big',
+    'share_zip_limit',
+    'share_picture_busy',
+    'share_upload_limit',
+    'share_comment_refused',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

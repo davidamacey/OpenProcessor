@@ -389,7 +389,9 @@ pub async fn without_location(
     match rewrite_copy(pool, &source, &out, LocationChoice::Drop).await {
         Ok(()) => tokio::fs::read(&out).await.map(Some).map_err(TakeError::Io),
         Err(
-            LocationError::LocationRemains(_) | LocationError::ExifTool(ExifToolError::NotCreated),
+            LocationError::LocationRemains(_)
+            | LocationError::DetailsRemain(_)
+            | LocationError::ExifTool(ExifToolError::NotCreated),
         ) => Ok(None),
         Err(LocationError::ExifTool(e)) => Err(TakeError::ExifTool(e)),
         Err(LocationError::BadPosition) => Ok(None),

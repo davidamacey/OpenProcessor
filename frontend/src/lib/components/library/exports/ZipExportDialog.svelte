@@ -64,7 +64,7 @@
     try {
       const job = await postZipExport({
         parts,
-        location: location as 'keep' | 'coarse' | 'drop',
+        location: location as 'keep' | 'coarse' | 'drop' | 'strip',
         sidecars,
       });
       exportId = job.id;

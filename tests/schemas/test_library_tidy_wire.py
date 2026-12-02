@@ -102,8 +102,8 @@ def test_a_category_serves_its_three_byte_figures_apart() -> None:
 
 def test_the_zip_location_choices_map_one_to_one_onto_the_location_policies() -> None:
     choices = get_args(wire.ZipExportRequest.model_fields['location'].annotation)
-    assert set(choices) == {'keep', 'coarse', 'drop'}
-    mapped = {'keep': 'store', 'coarse': 'store_coarse', 'drop': 'drop'}
+    assert set(choices) == {'keep', 'coarse', 'drop', 'strip'}
+    mapped = {'keep': 'store', 'coarse': 'store_coarse', 'drop': 'drop', 'strip': 'drop'}
     assert set(mapped.values()) == set(LOCATION_POLICIES)
     with pytest.raises(ValidationError):
         wire.ZipExportRequest.model_validate({**_example(wire.ZipExportRequest), 'location': 'x'})
