@@ -18,7 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
 from sqlalchemy import event
@@ -161,9 +161,8 @@ async def test_every_cleanup_read_names_its_index_and_scans_no_large_table(libra
     captured: list[tuple[str, Any]] = []
 
     def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _ctx: Any, _m: Any) -> None:
-        if (
-            statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-            and 'set_config' not in statement
+        if statement.lstrip().upper().startswith(('SELECT', 'WITH')) and not binds_settings(
+            statement
         ):
             captured.append((statement, parameters))
 
@@ -203,7 +202,7 @@ async def test_every_merge_read_names_its_index(library) -> None:
     captured: list[tuple[str, Any]] = []
 
     def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _ctx: Any, _m: Any) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and 'set_config' not in statement:
+        if statement.lstrip().upper().startswith('SELECT') and not binds_settings(statement):
             captured.append((statement, parameters))
 
     async with async_session_factory()() as session, project_tx(session, project):

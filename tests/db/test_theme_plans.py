@@ -18,7 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -168,7 +168,7 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
-        if label['name'] and _insert_free(statement) and 'set_config' not in statement:
+        if label['name'] and _insert_free(statement) and not binds_settings(statement):
             captured.append((label['name'], statement, parameters))
 
     expected: dict[str, str | None] = {}

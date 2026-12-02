@@ -16,7 +16,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -132,7 +132,7 @@ async def test_every_facts_statement_names_its_index_and_scans_no_large_table(li
 
     def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _x: Any, _m: Any) -> None:
         verb = statement.lstrip().upper().split(' ', 1)[0]
-        if label['name'] and verb in ('SELECT', 'WITH') and 'set_config' not in statement:
+        if label['name'] and verb in ('SELECT', 'WITH') and not binds_settings(statement):
             captured.append((label['name'], statement, parameters))
 
     expected: dict[str, str] = {}
