@@ -1,8 +1,8 @@
 """The numbers of video analysis (chapter 14, ``INTERFACE.md`` D3, D5 and section 6).
 
-Sampling and segments are research run RV2's result; until its change note replaces them these
-are the plan's defaults. The engine reads the same values through the request it is sent, so a
-value here is the one place it is written in Python.
+Sampling is research run RV2's result (``docs/research/video_sampling.md``, option B). The engine
+reads the same values through the request it is sent, so a value here is the one place it is
+written in Python.
 """
 
 from __future__ import annotations
@@ -16,10 +16,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-#: A frame is sampled every this many seconds (D3), plus the first frame after each scene change.
-SAMPLE_EVERY_S: Final = 1.0
-#: At most this many sampled frames per video (D3).
-MAX_FRAMES_PER_VIDEO: Final = 3600
+#: A frame is sampled every this many seconds (D3). RV2 measured no gain from a scene-change sample
+#: on either encoder, so there is none: no scene constant exists.
+SAMPLE_EVERY_S: Final = 2.0
+#: At most this many sampled frames per video (D3); a longer video widens the step.
+MAX_FRAMES_PER_VIDEO: Final = 900
 
 #: One storyboard tile every this many seconds, at most ``STORYBOARD_MAX_TILES`` tiles (D5).
 STORYBOARD_EVERY_S: Final = 2.0

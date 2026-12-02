@@ -66,7 +66,7 @@ def analyze_onnx(onnx_path: Path) -> dict:
 
     shape: list[int | str]  # a dim is its size, its symbolic name or -1
     for inp in model.graph.input:
-        shape = []
+        shape: list[int | str] = []
         for d in inp.type.tensor_type.shape.dim:
             if d.dim_value > 0:
                 shape.append(d.dim_value)
