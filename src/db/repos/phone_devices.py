@@ -246,7 +246,9 @@ async def verify_rows(
     found = await session.execute(VERIFY_SQL, {'project': project, 'ids': image_ids})
     return {
         r.image_id: VerifyRow(
-            None if r.content_sha256 is None else bytes(r.content_sha256), r.storage_key
+            None if r.content_sha256 is None else bytes(r.content_sha256),
+            r.storage_key,
+            trashed=bool(r.trashed),
         )
         for r in found
     }
