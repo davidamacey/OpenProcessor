@@ -45,7 +45,7 @@ PARTIAL_INDEXES = {
     'ix_photo_state_locked',  # A13: the locked list of a library, on the timeline order
 } | USER_DELETE_INDEXES
 PLAIN_INDEXES = {
-    'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_audit_events_at',
+    'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_users_state_created', 'ix_audit_events_at',
     'ix_audit_events_subject', 'ix_audit_events_kind', 'ix_user_sessions_expires',
     'ix_auth_flows_expires',
 }  # fmt: skip

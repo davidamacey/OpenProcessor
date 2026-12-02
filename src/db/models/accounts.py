@@ -97,6 +97,8 @@ class User(Base):
         Index('uq_users_owner', 'is_owner', unique=True, postgresql_where=text('is_owner')),
         # A10: the admin list of people, newest first, keyset
         Index('ix_users_created', text('created_at DESC'), text('user_key DESC')),
+        # A10 with a state filter
+        Index('ix_users_state_created', 'state', text('created_at DESC'), text('user_key DESC')),
         # A15: people due for deletion
         Index(
             'ix_users_delete_after',

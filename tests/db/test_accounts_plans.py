@@ -297,7 +297,10 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
     planner,
 ) -> None:
     conn, _ = planner
-    for where in ("u.state <> 'deleted'", "u.state = 'disabled'"):
+    for where, index in (
+        ("u.state <> 'deleted'", 'ix_users_created'),
+        ("u.state = 'disabled'", 'ix_users_state_created'),
+    ):
         found = _plan(
             conn,
             'SELECT u.user_key, u.id, u.email, u.display_name, u.role, u.is_owner, u.state, '
@@ -307,7 +310,7 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
             'ORDER BY u.created_at DESC, u.user_key DESC LIMIT 51',
             {},
         )
-        assert 'ix_users_created' in found, found
+        assert index in found, found
         assert 'Sort' not in found, found
 
 

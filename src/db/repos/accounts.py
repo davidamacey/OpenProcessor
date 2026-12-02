@@ -589,8 +589,8 @@ async def people_page(
     after: tuple[dt.datetime, int] | None,
     limit: int,
 ) -> list[PersonRow]:
-    """People, newest first (A10, ``ix_users_created``); a tombstone shows only when asked for with
-    ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
+    """People, newest first (A10, ``ix_users_created``, or ``ix_users_state_created`` for one ``state``); a
+    tombstone shows only when asked for with ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
     stmt = (
         select(*_PERSON_COLUMNS)
         .order_by(User.created_at.desc(), User.user_key.desc())
