@@ -13,6 +13,7 @@ on what it was measured, and every result that matters has a reproduce command.
 |---|---|
 | [v070_measurement_log.md](v070_measurement_log.md) | The running 0.7.0 log: cluster pass size ladder to 1M crops, ingest and decode-instance sweeps, NVMe versus HDD, contention, search latency, live checks of the embedding fixes. Each section has setup, method, results and reproduce commands. |
 | [cluster_eval_baseline.md](cluster_eval_baseline.md) | First cluster-quality baseline from the evaluation harness on public COCO crops. |
+| [video_sampling.md](video_sampling.md) | Run RV2: how often to sample video frames for moment search, with both core encoders (bars, arms, decision; in progress). |
 | [photo_quality_eval.md](photo_quality_eval.md) | Run R5: does a tiered score, an aesthetic head, phrase pairs or a face landmarker (eyes, smile) pick the best shot of a burst; results against the registered bars and the decision. |
 | [cluster_proxy_datasets.md](cluster_proxy_datasets.md) | Public face and vehicle make/model proxy sets for cluster evaluation (LFW, Open Images, Commons set C): licences, counts, sizes, what was skipped and why, reproduce commands. |
 | [public_sets_ch10.md](public_sets_ch10.md) | Chapter 10 public sets (RQ0): utility kinds, pet faces, look-up sets, XM3600, Commons event groups and identity groups: counts, licences, fit or numbers only, the XM3600 shortfall, owner actions. |
