@@ -82,7 +82,7 @@ ACCOUNT_DELETE = 96
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
-# pg_advisory_xact_lock(97, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
+# pg_advisory_xact_lock(98, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
 # uploaded originals (chapter 13), so two uploads of one owner never both pass the same bytes. An advisory lock, not a
 # lock of the person's row, because a project transaction of a service key cannot see that row and a row lock would
 # block the person's sign-in for the length of the transaction.
