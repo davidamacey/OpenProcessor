@@ -24,17 +24,30 @@ CASES = json.loads(
 FIVE = ('es', 'fr', 'de', 'pt', 'zh')
 
 
-def _stand_in(monkeypatch: pytest.MonkeyPatch, answer: str | None) -> list[int]:
+def _language(code: str) -> Any:
+    return SimpleNamespace(iso_code_639_1=SimpleNamespace(name=code.upper()))
+
+
+def _stand_in(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str | None,
+    confidences: dict[str, float] | None = None,
+) -> list[int]:
+    """A detector that answers ``answer`` to ``detect_language_of`` and ``confidences`` (a code to a
+    probability, best first, as Lingua sorts them) to ``compute_language_confidence_values``."""
     bands: list[int] = []
+    values = [
+        SimpleNamespace(language=_language(code), value=value)
+        for code, value in (confidences or {'en': 1.0}).items()
+    ]
 
     def detector(band: int) -> Any:
         bands.append(band)
-        found = (
-            None
-            if answer is None
-            else SimpleNamespace(iso_code_639_1=SimpleNamespace(name=answer.upper()))
+        found = None if answer is None else _language(answer)
+        return SimpleNamespace(
+            detect_language_of=lambda _text: found,
+            compute_language_confidence_values=lambda _text: values,
         )
-        return SimpleNamespace(detect_language_of=lambda _text: found)
 
     monkeypatch.setattr(ql, '_detector', detector)
     return bands
@@ -103,6 +116,50 @@ def test_every_band_has_a_minimum_distance() -> None:
     assert set(ql.MIN_DISTANCE) == {1, 2, 3}
 
 
+# The confidence rule of one or two words: the detector says "unsure" (None) for most short foreign
+# words; Lingua's confidence values (README 11.3) say how English the text is.
+
+
+@pytest.mark.parametrize(
+    ('confidences', 'expected'),
+    [
+        ({'es': 0.9, 'en': 0.05, 'pt': 0.05}, Detected('es', chosen=True)),
+        ({'fr': 0.4, 'de': 0.3, 'en': 0.07, 'es': 0.23}, Detected('fr', chosen=True)),
+        ({'de': 0.8, 'en': 0.15, 'fr': 0.05}, Detected('en', chosen=True)),
+        ({'de': 0.95, 'en': 0.079, 'fr': 0.0}, Detected('de', chosen=True)),
+        ({'de': 0.9, 'en': 0.081, 'fr': 0.0}, Detected('en', chosen=True)),
+        ({'es': 0.45, 'en': 0.25, 'pt': 0.3}, Detected('en', chosen=True)),
+        ({'en': 0.55, 'es': 0.45}, Detected('en', chosen=True)),
+        ({'pt': 0.42, 'en': 0.12, 'es': 0.3, 'fr': 0.16}, Detected('en', chosen=True)),
+    ],
+)
+def test_one_or_two_words_the_detector_doubts_go_by_how_english_they_are(
+    monkeypatch: pytest.MonkeyPatch, confidences: dict[str, float], expected: Detected
+) -> None:
+    _stand_in(monkeypatch, None, confidences)
+    assert query_language('playa', FIVE) == expected
+    assert query_language('la playa', FIVE) == expected
+
+
+def test_a_confident_foreign_answer_of_the_detector_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stand_in(monkeypatch, 'de', {'en': 1.0})
+    assert query_language('Schnee', FIVE) == Detected('de', chosen=True)
+
+
+def test_a_confident_english_answer_of_the_detector_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stand_in(monkeypatch, 'en', {'es': 0.95, 'en': 0.01, 'pt': 0.04})
+    assert query_language('kite', FIVE) == Detected('en', chosen=True)
+
+
+def test_three_words_never_use_the_confidence_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stand_in(monkeypatch, None, {'es': 0.95, 'en': 0.01, 'pt': 0.04})
+    assert query_language('Ana en la playa', FIVE) == Detected('en', chosen=True)
+
+
 # ------------------------------------------------------------------ Lingua itself
 
 
@@ -132,6 +189,25 @@ def test_short_foreign_words_are_found_at_least_as_often_as_recorded(
     assert len(found) / len(words) >= CASES['short_rate_floor'][code]
     if code == 'zh':
         assert wrong == []
+
+
+@pytest.mark.parametrize('code', FIVE)
+def test_short_foreign_words_are_sent_to_the_translator_at_least_as_often_as_recorded(
+    lingua: None, code: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Any foreign answer sends the words on; the English words of the same sets stay English
+    (``test_english_stays_english``)."""
+    words = CASES['short_words'][code]
+    sent = [w for w in words if query_language(w, FIVE).code != 'en']
+    with capsys.disabled():
+        print(f'short {code}: {len(sent)}/{len(words)} sent to the translator')
+    assert len(sent) / len(words) >= CASES['short_sent_floor'][code]
+
+
+def test_the_routing_table_of_short_queries(lingua: None) -> None:
+    translate = [w for w in CASES['routing']['translate'] if query_language(w, FIVE).code == 'en']
+    keep = [w for w in CASES['routing']['keep'] if query_language(w, FIVE).code != 'en']
+    assert (translate, keep) == ([], [])
 
 
 def test_phrases_of_three_to_six_words_are_found(lingua: None) -> None:

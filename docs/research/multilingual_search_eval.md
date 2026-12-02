@@ -180,6 +180,48 @@ partial file; a reply that is not one JSON object with a non-empty string `engli
 (`empty_replies`). The pass also writes each finished row at once and resumes after a timeout, and runs 32 requests at
 a time. MADLAD is unchanged.
 
+## Follow-up (2026-12-02): one- and two-word queries
+
+Language detection at the shipped minimum relative distance leaves most one- and two-word foreign queries unsure,
+and an unsure text is searched untranslated. A text of one or two words the detector is unsure of is now read
+again from Lingua's confidence values (README 11.3, `compute_language_confidence_values`): it is foreign when the
+best language is not English and English holds less than `FOREIGN_ENGLISH_BELOW` of the probability. A text the
+detector already calls English or foreign keeps that answer.
+
+**Method.** The words are the cases of `tests/domain/data/query_language_cases.json`: 317 English words of one or
+two words (COCO names, shipped meanings, photo searches, false friends, common words) and the short words of es
+(57), fr (55), de (55) and pt (56); Chinese is decided by the ideograph rule and is not part of the split. Each
+stratum (English, and each language) is shuffled with `random.Random(20261201)` and cut in half by
+`scripts/research/multilingual/short_language_split.py`. The tune half chooses the two numbers of the rule from a grid
+(English share 0.02 to 0.15; a "best language leads English by" term of 0.40 to 0.90 or no term): no English word of
+the tune half may be called foreign even with the cut-offs loosened by 0.03, then the most foreign words sent on,
+then the lowest share and no lead term. The held-out half only reports. The first version of this lane chose
+0.08 and a lead of 0.6 by hand on the whole set, so its gain was in sample; the split replaces that claim.
+
+**Result.** Words sent to the translator, of the words in each half:
+
+| Tune half | en | es | fr | de | pt |
+|---|---|---|---|---|---|
+| distance 0.5 only (before) | 0/158 | 10/28 | 15/27 | 14/27 | 10/28 |
+| picked: English share under 0.08, no lead term | 0/158 | 19/28 | 19/27 | 14/27 | 20/28 |
+
+| Held-out half | en | es | fr | de | pt |
+|---|---|---|---|---|---|
+| distance 0.5 only (before) | 0/159 | 11/29 | 15/28 | 21/28 | 11/28 |
+| same rule | 0/159 | 18/29 | 19/28 | 21/28 | 18/28 |
+
+English sent stays 0 on both halves; foreign words sent rise in es, fr and pt and do not fall in de. The tune half
+picks no lead term: a lead of 0.6 (my first hand-picked value) sends the same words on both halves, so it is not in
+the code. With margin 0 the tune half picks 0.11 and a lead of 0.9, which calls 2 of the 159 held-out English words
+foreign: a bare maximum over-fits, hence the margin (0.05 picks 0.06 and a lead of 0.55 and sends fewer on the
+held-out half: es 17, fr 16, de 21, pt 16 of 29, 28, 28, 28).
+
+**The `die` margin.** The English word nearest to the cut-off is `die` (best language German 0.59, English 0.089),
+0.009 above 0.08; the next, `tie`, is 0.14. The margin is thin, so a new English word below 0.08 would be sent to
+the translator, whose reply for an English word is the word itself: a wasted call, not a wrong search.
+
+Run: `.venv/bin/python -m scripts.research.multilingual.short_language_split` (CPU, a few seconds).
+
 ## Reproduce
 
 Pins are in `scripts/research/multilingual/requirements.txt`; tests with

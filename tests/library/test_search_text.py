@@ -310,3 +310,28 @@ async def test_no_log_line_holds_the_words_the_leftover_or_the_english(
     logged = caplog.text + shown.out + shown.err
     for secret in ('Ana', 'playa', 'nieve', 'secret english'):
         assert secret not in logged
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('words', 'sent'),
+    [
+        ('atardecer', True),
+        ('plage', True),
+        ('la neige', True),
+        ('person', False),
+        ('kite', False),
+        ('lighthouse', False),
+        ('red car', False),
+    ],
+)
+async def test_short_queries_reach_the_translator_by_the_real_detector(
+    world: World, monkeypatch: pytest.MonkeyPatch, words: str, sent: bool
+) -> None:
+    pytest.importorskip('lingua')
+    from src.domain import query_language as ql
+
+    monkeypatch.setattr(sl, 'query_language', ql.query_language)
+    world.values = replace(world.values, search_languages=('es', 'fr', 'de', 'pt', 'zh'))
+    await world.run(words)
+    assert bool(world.labeler.sent) is sent  # type: ignore[union-attr]

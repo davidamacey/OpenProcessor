@@ -1755,12 +1755,16 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
   the model is not on this computer under `local`, or the translation did not arrive in time (2 seconds for the
   gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
   searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
-- **Limits.** A one-word search in another language is recognised less often than a sentence ("nieve" can read as
-  English): an independent read measured, with no distance threshold, 12 of 18 Spanish, 12 of 16 French, 17 of 20 German, 14 of 16 Portuguese and 25 of 25 Chinese one- and two-word queries found (a miss is searched untranslated). At the shipped
-  word-count bands (Lingua 2.2.0, measured 30 Nov 2026 on `tests/domain/data/query_language_cases.json`, 20 words each) the
-  rates are Spanish 6 of 20, French 9 of 20, German 11 of 19, Portuguese 7 of 20 and Chinese 20 of 20: the bands keep every
-  English word English (0 of 192 called foreign) at the price of finding fewer one- and two-word foreign searches; 78 of 80
-  three- to six-word phrases are found. The test floors are these rates rounded down to 0.05. A
+- **Limits.** A one- or two-word search in another language is recognised less often than a sentence ("mi perro"
+  can read as English). The detector (Lingua 2.2.0) first uses a high minimum relative distance, which keeps every
+  English word English but leaves most short foreign words unsure; those are read again from Lingua's confidence
+  values and counted foreign when the best language is not English and English holds under 0.08 of the probability
+  (picked on a tune half and confirmed on a held-out half, `docs/research/multilingual_search_eval.md`; Lingua README, "Minimum relative distance" and "Confidence values"). Measured 1 Dec 2026 on
+  `tests/domain/data/query_language_cases.json`: 0 of 317 English words of one or two words are called foreign, and
+  of the foreign words 37 of 57 Spanish, 38 of 55 French, 35 of 55 German, 38 of 56 Portuguese and 20 of 20 Chinese
+  are sent on to the translator (before: 21, 30, 35, 21 and 20), 148 of the 223 Latin-script words, in the right
+  language in 131 cases; a miss is searched untranslated. 78 of 80 three- to six-word phrases are found. The test
+  floors are these rates rounded down to 0.05. A
   running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
   Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
   not measured for it. The language detector adds about 290 MB to the API image.
