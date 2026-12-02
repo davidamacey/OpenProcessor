@@ -607,7 +607,7 @@ async def test_an_open_folder_serves_the_locked_photo_and_marks_the_read(
     source = _source(locked=True)
     photo_of(source)
     touched = AsyncMock()
-    monkeypatch.setattr(locked_access, 'touch', touched)
+    monkeypatch.setattr(locked_access, 'extend', touched)
     monkeypatch.setattr(
         image_serving,
         'build_rooted_store',
@@ -630,7 +630,7 @@ async def test_a_photo_that_is_not_locked_is_served_to_anyone_and_touches_nothin
     source = _source(locked=False)
     photo_of(source)
     touched = AsyncMock()
-    monkeypatch.setattr(locked_access, 'touch', touched)
+    monkeypatch.setattr(locked_access, 'extend', touched)
     found = await image_serving.find_photo(MagicMock(), uuid.uuid4(), source.image_id)
     assert found.locked is False
     touched.assert_not_called()

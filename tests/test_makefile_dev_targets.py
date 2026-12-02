@@ -13,11 +13,12 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = (REPO_ROOT / 'Makefile').read_text()
-# Used in recipes but given on the command line or by make itself.
+# Used in recipes but given on the command line, by make itself or by the `-include .env` (OP_DATA_DIR,
+# TRITON_GPU_ID).
 FROM_OUTSIDE = {
     'ACC_ARGS', 'BATCH', 'COMPOSE_PROJECT_NAME', 'CONFIG', 'CURDIR', 'ID', 'MAKE', 'MAKEFILE_LIST',
     'MODEL', 'NAME', 'OP_CROPWRIGHT_URL', 'OP_DATA_DIR', 'OP_FACES_ENABLED', 'REPO', 'SERVICES',
-    'SOURCE',
+    'SOURCE', 'TRITON_GPU_ID',
 }  # fmt: skip
 
 

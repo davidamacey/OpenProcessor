@@ -936,3 +936,43 @@ def test_the_android_compare_waits_for_the_asset_list_and_the_cli_takes_the_plat
     assert args.platform == 'android'
     assert phone_eval.build_parser().parse_args(['--row', 'compare']).platform == 'ios'
     assert phone_eval.compare_row.__name__ == 'compare_row'
+
+
+_REAL_CLIENT = httpx.Client
+
+
+def _redirecting(monkeypatch: pytest.MonkeyPatch, answers: dict[str, httpx.Response]) -> list[str]:
+    """``download`` over a transport that answers by path; the paths it was asked for come back."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return answers[request.url.path]
+
+    monkeypatch.setattr(
+        hdr_set.httpx,
+        'Client',
+        lambda **kw: _REAL_CLIENT(transport=httpx.MockTransport(handler), **kw),
+    )
+    return asked
+
+
+def test_a_sample_download_follows_a_redirect_by_hand_and_never_loops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client follows none itself (a redirect is never turned on in the tree); the loop is bounded."""
+    asked = _redirecting(
+        monkeypatch,
+        {
+            '/a': httpx.Response(302, headers={'Location': 'https://h.test/b'}),
+            '/b': httpx.Response(200, content=b'bytes'),
+        },
+    )
+    assert hdr_set.download('https://h.test/a') == b'bytes'
+    assert asked == ['/a', '/b']
+    asked = _redirecting(
+        monkeypatch, {'/loop': httpx.Response(302, headers={'Location': 'https://h.test/loop'})}
+    )
+    with pytest.raises(hdr_set.SampleError, match='redirected more than'):
+        hdr_set.download('https://h.test/loop')
+    assert len(asked) == hdr_set.MAX_REDIRECTS + 1

@@ -176,7 +176,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         'point': point,
         'counts': snapshot.take_counts(ctx.stack),
     }
-    probe = probing.Probe(ctx.base_url, ctx.op_project, photos[0])
+    probe = probing.Probe(ctx.base_url, ctx.op_project, photos[0], headers=ctx.headers)
     probe.start()
     try:
         restore_and_wait(ctx, tid, point)

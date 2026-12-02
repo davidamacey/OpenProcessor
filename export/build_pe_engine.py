@@ -1,7 +1,7 @@
 """Build one dynamic-shape TensorRT plan from an ONNX graph, in the export image.
 
-The installer's PE steps and the bench stand-in tool call this with the profile and workspace the
-engine is stamped with. TensorRT's pip wheels carry no ``trtexec`` ("Pip wheels do not include
+The installer's PE steps call this with the profile and workspace the engine is stamped with; the bench
+stand-in tool leaves the workspace to ``trt_build_settings``. TensorRT's pip wheels carry no ``trtexec`` ("Pip wheels do not include
 trtexec", TensorRT 11.5 installation page), so the build goes through Polygraphy 0.53.6's Python
 API (``NetworkFromOnnxPath``, ``CreateConfig(profiles, memory_pool_limits)``,
 ``EngineBytesFromNetwork``) and the plan is installed by ``trt_utils.atomic_write_plan`` (validated,
@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import trt_build_settings
 import trt_utils
 
 
@@ -95,11 +96,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument('--min-shapes', required=True, metavar='INPUT:BxCxHxW')
     ap.add_argument('--opt-shapes', required=True, metavar='INPUT:BxCxHxW')
     ap.add_argument('--max-shapes', required=True, metavar='INPUT:BxCxHxW')
-    ap.add_argument('--workspace-gb', type=_workspace_gb, required=True)
+    ap.add_argument(
+        '--workspace-gb',
+        type=_workspace_gb,
+        help='the workspace pool limit; left out, trt_build_settings decides for the model '
+        '(the folder two levels above --plan) and OP_TRT_WORKSPACE_GB overrides it',
+    )
     args = ap.parse_args(argv)
 
     profile = profile_from_shapes(args.min_shapes, args.opt_shapes, args.max_shapes)
-    engine = build_plan_bytes(args.onnx, profile, args.workspace_gb * _GB)
+    workspace_gb = args.workspace_gb or trt_build_settings.workspace_gb(
+        args.plan.parent.parent.name
+    )
+    engine = build_plan_bytes(args.onnx, profile, workspace_gb * _GB)
     if not engine:
         print(f'build_pe_engine: TensorRT built no engine from {args.onnx}', file=sys.stderr)
         return 1

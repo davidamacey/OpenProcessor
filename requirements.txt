@@ -15,7 +15,7 @@ pydantic-settings==2.16.3  # Pydantic v2 settings management
 # Triton: src/ uses tritonclient.grpc and tritonclient.utils only
 tritonclient[grpc]==2.75.0
 grpcio==1.84.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
-protobuf==6.33.6  # the generated stubs' runtime; onnx and opensearch-protobufs need protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
+protobuf==6.33.6  # the generated stubs' runtime; onnx needs protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
 
 # ONNX: src/utils/uint8_input.py and src/services/training/onnx_head.py (the promote path)
 onnx==1.21.0  # nvidia-modelopt 0.48 requires onnx~=1.21.0 (export image)

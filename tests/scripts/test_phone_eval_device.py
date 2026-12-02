@@ -23,6 +23,7 @@ from scripts.bench import (
     _phone_rows_device as rows,
     phone_eval,
 )
+from scripts.bench._eval_api import EXIT_PRECONDITION
 from tests.scripts._phone_fakes_library import FakeLibrary
 from tests.scripts._phone_fakes_upload import FakeBackup
 
@@ -195,7 +196,11 @@ def test_a_restore_that_leaves_the_floor_alone_leaves_the_phone_with_deleted_pho
     )  # and the phone still lacks the photos the restore brought back
 
 
-def test_the_restore_row_waits_for_chapter_11s_kit(tmp_path: Path) -> None:
+def test_the_restore_row_builds_chapter_11s_kit_and_its_stack_guard_refuses_a_bad_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Chapter 11's kit is in the tree, so the row no longer says it is missing: it builds the kit's own
+    stack, whose guard refuses a compose project that is not a plain name (precondition exit 8)."""
     kit = kit_over(
         FakeLibrary().handler,
         tmp_path,
@@ -203,9 +208,10 @@ def test_the_restore_row_waits_for_chapter_11s_kit(tmp_path: Path) -> None:
         restore_targets=['local'],
         api='http://t',
     )
-    out = rows.row_restore(kit, relaxed('restore'))
-    assert out[0]['verdict'] == 'not_measured'
-    assert 'chapter 11' in out[0]['reason']
+    with pytest.raises(SystemExit) as stop:
+        rows.row_restore(kit, relaxed('restore'))
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'is not a plain project name' in capsys.readouterr().err
 
 
 # ------------------------------------------------------------------ connect

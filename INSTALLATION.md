@@ -285,8 +285,7 @@ direct upload, a CORS rule with the origin of your frontend, the methods `POST` 
 
 Cropwright is reachable on your LAN by default, for homelab or
 small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-installer puts a shared HTTP basic-auth login in front of Cropwright (user `cropwright`, password
-in `secrets/cropwright/password`). Pass `--local-only` to opt out and keep
+people sign in to Cropwright with their own accounts (an administrator adds them). Pass `--local-only` to opt out and keep
 everything on 127.0.0.1.
 `--bind <ip>` publishes the backend ports after a typed `expose` (unattended: `OP_ALLOW_PUBLIC_BIND=1`).
 The login, the bind rules, `OP_UI_BIND_ADDRESS` and `OP_GATEWAY_SUBPATHS` are in
@@ -510,7 +509,6 @@ directory created. Run `./openprocessor help` for the list.
 | `curation [up\|down\|logs\|status]` | start, stop, follow or list the curation workers (`status` is the default) |
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print `.env` with every token, key, secret and password redacted |
-| `cropwright password` | set the Cropwright basic-auth login (an empty answer generates one) |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honour it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |

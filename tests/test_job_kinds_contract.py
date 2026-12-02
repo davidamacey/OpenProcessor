@@ -42,7 +42,11 @@ def test_every_kind_is_listed_with_every_field_of_the_kind_record(rendered: dict
         assert set(row) == wanted, row['name']
         kind = KINDS[row['name']]
         for field in fields(JobKind):
-            assert row[field.name] == getattr(kind, field.name), (row['name'], field.name)
+            held = getattr(kind, field.name)
+            assert row[field.name] == (list(held) if isinstance(held, tuple) else held), (
+                row['name'],
+                field.name,
+            )  # JSON has no tuple
     assert rendered['kind_fields'] == [f.name for f in fields(JobKind)] + ['runtime']
 
 

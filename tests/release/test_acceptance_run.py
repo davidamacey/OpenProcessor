@@ -367,9 +367,10 @@ def test_near_dup_fails_when_groups_stay_stale(fake, tmp_path):
 
 def _metrics_run(fake, tmp_path, *, total: int, project_label: str, args: tuple[str, ...] = ()):
     routes = _happy_routes()
-    routes[('GET', '/metrics')] = (200, _metrics_text(project_label))
+    routes[('GET', '/api-metrics')] = (200, _metrics_text(project_label))
     routes[('GET', '/curation/projects')] = (200, {'total': total, 'projects': []})
-    return run(fake(routes), tmp_path, '--only', 'metrics', *args)
+    f = fake(routes)
+    return run(f, tmp_path, '--only', 'metrics', '--api-metrics-url', f'{f.url}/api-metrics', *args)
 
 
 def test_metrics_demands_the_project_label_within_the_label_cap(fake, tmp_path):
@@ -718,9 +719,16 @@ def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_pa
     routes[('GET', f'{P}/train/promote/{job}/jobs/p1')] = (200, {'status': 'done'})
     routes[('POST', '/detect')] = (200, {'detections': []})
     routes[('DELETE', f'{P}/models/{name}')] = (200, {'unloaded': True})
-    routes[('GET', '/metrics')] = (200, _metrics_text('acc-test'))
+    routes[('GET', '/api-metrics')] = (200, _metrics_text('acc-test'))
     f = fake(routes)
-    proc, data = run(f, tmp_path, '--only', 'train,promote,infer,model_delete,metrics,teardown')
+    proc, data = run(
+        f,
+        tmp_path,
+        '--only',
+        'train,promote,infer,model_delete,metrics,teardown',
+        '--api-metrics-url',
+        f'{f.url}/api-metrics',
+    )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     ph = by_name(data)
     assert all(

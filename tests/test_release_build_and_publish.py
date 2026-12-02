@@ -82,6 +82,12 @@ def sandbox(tmp_path: Path) -> Path:
         'image_budgets.tsv',
     ):
         shutil.copy(REPO_ROOT / 'scripts' / 'release' / name, release_dir / name)
+    # the Cropwright smoke makes the self-signed certificate its https variants mount
+    (repo / 'scripts' / 'tls').mkdir()
+    shutil.copy(
+        REPO_ROOT / 'scripts' / 'tls' / 'make_self_signed.sh',
+        repo / 'scripts' / 'tls' / 'make_self_signed.sh',
+    )
 
     subprocess.run(['git', 'add', '-A'], cwd=repo, check=True)
     subprocess.run(['git', 'commit', '-q', '-m', 'add release script'], cwd=repo, check=True)

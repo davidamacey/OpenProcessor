@@ -343,6 +343,7 @@ def test_every_example_details_word_is_a_served_choice_example() -> None:
 
 def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> None:
     from fastapi import FastAPI
+    from fastapi.routing import APIRoute
 
     from src.routers.curation._mounting import curation_scoped_routers, mount_sharing
     from src.routers.curation.sharing import account, link, owner, recipient
@@ -353,9 +354,14 @@ def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> 
         link.router,
         account.router,
         account.notifications_router,
-        account.server_router,
     ):
         assert not router.routes
+    # chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)" is the one sharing route so far
+    assert [
+        (r.path, sorted(r.methods or ()))
+        for r in account.server_router.routes
+        if isinstance(r, APIRoute)
+    ] == [('/server/remote_access', ['GET'])]
     assert owner.router in curation_scoped_routers()
     assert owner.router.prefix == '/library'
     assert [

@@ -263,7 +263,7 @@ def test_switch_is_refused_then_erases_the_photos_and_restarts_in_order(tmp_path
         'run --rm --no-deps -T db-migrate',
         (
             'up --no-deps --force-recreate --wait --wait-timeout 600 api-py jobs-worker periodic-worker '
-            'library-worker'
+            'library-worker media-analyse-worker'
         ),
     ]
     assert [env['OP_CORE_ENCODER'] for _, env, _ in docker.calls] == ['mobileclip'] * 3
@@ -287,7 +287,8 @@ def test_the_step_timeout_is_compose_own_wait_and_the_scripts_limit_is_a_minute_
     )
     migrate_a, migrate_b, recreate = docker.calls
     assert migrate_a[2] == migrate_b[2] == 123
-    assert recreate[0][-6:-4] == ['--wait-timeout', '123']
+    flag = recreate[0].index('--wait-timeout')
+    assert recreate[0][flag : flag + 2] == ['--wait-timeout', '123']
     assert recreate[2] == 123 + cec.GRACE_S
 
 
@@ -318,6 +319,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
             'jobs-worker': 'mobileclip',
             'periodic-worker': '',
             'library-worker': 'pe',
+            'media-analyse-worker': 'pe',
         },
     )
     lines: list[str] = []
@@ -338,6 +340,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
         'jobs-worker: running (Up 3 minutes), OP_CORE_ENCODER=mobileclip',
         'periodic-worker: running (Up 3 minutes), OP_CORE_ENCODER=unset (pe)',
         'library-worker: running (Up 3 minutes), OP_CORE_ENCODER=pe',
+        'media-analyse-worker: running (Up 3 minutes), OP_CORE_ENCODER=pe',
     ]
     ps = [a for a, _, _ in docker.calls if 'ps' in a]
     assert [a[-1] for a in ps] == list(cec.ENCODER_SERVICES)

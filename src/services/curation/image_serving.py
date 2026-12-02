@@ -300,7 +300,7 @@ async def may_read(photo: PhotoSource) -> bool:
         return True
     if not locked_access.is_open():
         return False
-    await locked_access.touch()
+    await locked_access.extend()
     return True
 
 

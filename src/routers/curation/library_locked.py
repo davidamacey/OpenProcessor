@@ -94,7 +94,7 @@ async def move_out(request: LockedMoveRequest) -> LockedMoveAnswer:
     """Take a selection out of the locked folder, back to the library with its albums and people. 403
     `locked_folder_locked` while the folder is shut."""
     answer = await _move(request, into=False)
-    await locked_access.touch()
+    await locked_access.extend()
     return answer
 
 

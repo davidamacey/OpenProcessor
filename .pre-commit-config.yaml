@@ -491,7 +491,6 @@ repos:
         entry: nice -n 19 phone/android/gradlew -p phone/android --max-workers=4 --console=plain ktlintCheck
         language: system
         files: ^phone/android/.*\.(kt|kts)$
-        exclude: ^phone/android/core/src/main/generated/
         pass_filenames: false
         require_serial: true
 

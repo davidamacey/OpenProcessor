@@ -72,7 +72,13 @@ GRACE_S = 60.0
 """Added to the recreate's own limit before this script gives up on the command."""
 STATE_TIMEOUT_S = 60.0
 MIGRATE_SERVICE = 'db-migrate'
-ENCODER_SERVICES = ('api-py', 'jobs-worker', 'periodic-worker', 'library-worker')
+ENCODER_SERVICES = (
+    'api-py',
+    'jobs-worker',
+    'periodic-worker',
+    'library-worker',
+    'media-analyse-worker',
+)
 """The services whose environment reads ``OP_CORE_ENCODER`` besides ``db-migrate`` (docker-compose.yml)."""
 
 

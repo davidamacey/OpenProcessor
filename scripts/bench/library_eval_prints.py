@@ -61,6 +61,7 @@ from scripts.bench._eval_api import (
     wait_job,
 )
 from scripts.bench._print_eval_kit import JOB_TIMEOUT, KIT_ALBUM, Kit, PrintApi, Prints
+from scripts.lib import api_auth
 
 
 SOURCE = 'prints-kit'
@@ -147,6 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--work', type=Path)
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--commons', type=Path, help='the commons_faces folder')
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
@@ -246,7 +248,9 @@ def main(argv: list[str] | None = None, api: Prints | None = None) -> int:
         return prepare(args)
     if not (args.project and args.work and (args.row or args.library)):
         ap.error('a run needs --project, --work and --row or --library')
-    api = api or PrintApi(args.api, args.project, timeout=120.0)
+    api = api or PrintApi(
+        args.api, args.project, timeout=120.0, headers=api_auth.headers_for(args.api, args)
+    )
     if args.library:
         library(api, args)
         if not args.row:

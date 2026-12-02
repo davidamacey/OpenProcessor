@@ -15,6 +15,13 @@ import pytest
 
 from curation.trainer_runs._helpers import make_spec
 from src.db.repos.training_runs import RunRow
+from src.tasks.runtime import job_keys
+
+
+_KEY = job_keys.JobKey(
+    1, uuid.uuid4(), 'op_aaaaaaaa_' + '3' * 64, dt.datetime.now(dt.UTC) + dt.timedelta(days=1)
+)
+_HOLDER = job_keys.JobKeyHolder(_KEY, lambda: _KEY)  # the key a run of the trainer holds
 
 
 if TYPE_CHECKING:
@@ -191,7 +198,8 @@ def test_auto_quantize_posts_the_bakeoff_run_request(
 
     status_code = 200
 
-    def _post(url: str, json: dict[str, Any], timeout: float) -> _Resp:
+    def _post(url: str, json: dict[str, Any], headers: dict[str, str], timeout: float) -> _Resp:
+        assert headers['Authorization'].startswith('Bearer '), 'the run sends its job key'
         calls.append((url, json))
         return _Resp(status_code)
 
@@ -202,7 +210,8 @@ def test_auto_quantize_posts_the_bakeoff_run_request(
     state = job_status.StatusState(job_id=spec.job_id, state='finished')
     state.checkpoint_path = str(tmp_path / 'best.pt')
 
-    campaign.write_quant_bakeoff_job(spec, state)
+    with job_keys.carrying(_HOLDER):
+        campaign.write_quant_bakeoff_job(spec, state)
 
     assert calls == [
         (
@@ -227,7 +236,8 @@ def test_auto_quantize_posts_the_bakeoff_run_request(
 
     # A rejected POST is logged, never raised into the trainer's finally block.
     status_code = 409
-    campaign.write_quant_bakeoff_job(spec, state)
+    with job_keys.carrying(_HOLDER):
+        campaign.write_quant_bakeoff_job(spec, state)
     assert len(calls) == 2
 
 
@@ -256,7 +266,9 @@ def test_trainer_calls_back_under_the_project_that_started_the_run(
     spec = make_spec(dataset_export_dir=str(export_dir), project='default')
     assert spec.project == 'default'
 
-    assert campaign._post_promote(spec.project, 'run-1', 'best')
+    with job_keys.carrying(_HOLDER):
+        assert campaign._post_promote(spec.project, 'run-1', 'best')
     assert calls == ['http://api.test:8000/curation/projects/default/train/promote/run-1']
-    assert not campaign._post_promote(None, 'run-1', 'best')
+    with job_keys.carrying(_HOLDER):
+        assert not campaign._post_promote(None, 'run-1', 'best')
     assert len(calls) == 1

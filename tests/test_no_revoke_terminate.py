@@ -3,7 +3,11 @@
 Cancel and pause are database writes only: the claim refuses a cancelled, paused or terminal row.
 A revoke is remembered by workers, so a later ``send_task`` with the same task id (a resume, a
 re-dispatch) would be skipped as well (spike S1 item 5, review RR-1). Any call named ``revoke``
-in ``src/`` or ``scripts/`` fails, ``terminate=`` or not (owner decision D-71).
+in ``src/`` or ``scripts/`` that can be Celery's fails, ``terminate=`` or not (owner decision D-71):
+a bare ``revoke(...)``, ``app.control.revoke(...)`` and a no-argument ``result.revoke()`` or any
+``.revoke(terminate=...)``. A domain verb with its own arguments (``sessions.revoke(session, key, ...)``,
+the phone credential port's ``revoke(caller, ref)``: chapter 13 and 16 end sessions and keys by that word)
+is not Celery's and is not matched.
 """
 
 from __future__ import annotations
@@ -16,6 +20,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCANNED_ROOTS = ('src', 'scripts')
 
 
+def _could_be_celery(call: ast.Call) -> bool:
+    func = call.func
+    if not isinstance(func, ast.Attribute):
+        return True  # a bare revoke(...): Celery's, imported by name
+    if any(k.arg == 'terminate' for k in call.keywords):
+        return True
+    on_control = isinstance(func.value, ast.Attribute) and func.value.attr == 'control'
+    return on_control or not call.args  # ``result.revoke()`` takes no argument
+
+
 def revoke_calls(source: str) -> list[int]:
     """Line numbers of every call to something named ``revoke``."""
     lines = []
@@ -23,7 +37,7 @@ def revoke_calls(source: str) -> list[int]:
         if isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
-            if name == 'revoke':
+            if name == 'revoke' and _could_be_celery(node):
                 lines.append(node.lineno)
     return lines
 

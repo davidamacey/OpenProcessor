@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from src.app.factory import create_app
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture
 def client() -> TestClient:
     application = create_app()
 

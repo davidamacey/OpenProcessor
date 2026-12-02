@@ -115,6 +115,14 @@ GLOBAL_ROUTES = frozenset(
         ('GET', f'{API}/account/passkeys'),
         ('PATCH', f'{API}/account/passkeys/{{passkey_id}}'),
         ('DELETE', f'{API}/account/passkeys/{{passkey_id}}'),
+        # a person's own usage, PIN and locked-folder elevation (chapter 13 INTERFACE: "GET /account/usage",
+        # "PUT /account/pin; POST /account/locked/unlock, /account/locked/lock")
+        ('GET', f'{API}/account/usage'),
+        ('PUT', f'{API}/account/pin'),
+        ('POST', f'{API}/account/locked/unlock'),
+        ('POST', f'{API}/account/locked/lock'),
+        # the install's remote-access checks (chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)")
+        ('GET', f'{API}/server/remote_access'),
         # the server folders an admin lets people ingest from
         ('GET', f'{API}/admin/source_roots'),
         ('PUT', f'{API}/admin/users/{{user_id}}/source_roots'),
@@ -154,8 +162,19 @@ def _curation_routes() -> list[RouteContext]:
 def test_every_curation_route_is_scoped_or_global() -> None:
     from src.main import app  # noqa: F401 - assembling the app registers the global routes
     from src.routers.curation.projects import global_router
+    from src.routers.curation.sharing import account as sharing_account, link, recipient
 
     global_endpoints = {r.endpoint for r in global_router.routes}  # type: ignore[attr-defined]
+    # chapter 15 INTERFACE: the sharing routers outside a project are mounted on the curation prefix
+    # (``mount_sharing``), so their endpoints are global ones too
+    for router in (
+        recipient.router,
+        link.router,
+        sharing_account.router,
+        sharing_account.notifications_router,
+        sharing_account.server_router,
+    ):
+        global_endpoints |= {r.endpoint for r in router.routes}  # type: ignore[attr-defined]
     unexpected = []
     for route in _curation_routes():
         assert route.path is not None

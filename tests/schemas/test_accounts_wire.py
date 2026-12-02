@@ -35,6 +35,8 @@ MODULES = (accounts, admin_accounts, library_locked)
 WIRE_MODELS = tuple(m for module in MODULES for m in module.WIRE_MODELS)
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
+    # the locked folder's list query (INTERFACE sections 8 and 10: GET {L}/locked/photos)
+    'LockedQuery',
     # sign-in and sessions
     'LabelledChoice',
     'ScopeOption',

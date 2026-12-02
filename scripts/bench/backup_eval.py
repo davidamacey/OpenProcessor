@@ -35,6 +35,7 @@ from scripts.bench.backup_eval_rows import rows_apple, rows_crash, rows_repo, ro
 from scripts.bench.backup_eval_rows.bars import ROW_BARS, ROWS, failed_to_run, row_ran
 from scripts.bench.backup_eval_rows.context import Ctx, GlobalApi, Options
 from scripts.bench.backup_eval_rows.stack import Stack, StackError, read_targets
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -90,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--api', default=DEFAULT_API, help='the front, where the probe and the routes go'
     )
+    api_auth.add_api_key_argument(parser)
     parser.add_argument(
         '--install-dir',
         type=Path,
@@ -131,10 +133,12 @@ def make_ctx(args: argparse.Namespace, stack: Stack) -> Ctx:
         apple_data_root=args.apple_data_root,
         extra={'ingest_root': args.ingest_root, 'full_mount': rest.get('full_mount')},
     )  # fmt: skip
+    headers = api_auth.headers_for(args.api, args)
     return Ctx(
-        stack=stack, api=GlobalApi(args.api), papi=HttpApi(args.api, args.op_project), base_url=args.api,
+        stack=stack, api=GlobalApi(args.api, headers=headers),
+        papi=HttpApi(args.api, args.op_project, headers=headers), base_url=args.api,
         op_project=args.op_project, work=args.work, targets=targets, bad_targets=rest.get('bad_targets', {}),
-        selected=list(args.target), options=options,
+        selected=list(args.target), options=options, headers=headers,
     )  # fmt: skip
 
 

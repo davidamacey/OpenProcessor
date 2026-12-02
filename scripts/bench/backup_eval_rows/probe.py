@@ -48,6 +48,7 @@ class Probe:
     project: str
     image_id: str
     transport: httpx.BaseTransport | None = None
+    headers: dict[str, str] | None = None
     ticks: list[Tick] = field(default_factory=list)
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
@@ -63,7 +64,10 @@ class Probe:
 
     def _loop(self) -> None:
         with httpx.Client(
-            base_url=self.base_url, timeout=CALL_TIMEOUT, transport=self.transport
+            base_url=self.base_url,
+            timeout=CALL_TIMEOUT,
+            transport=self.transport,
+            headers=self.headers,
         ) as client:
             while not self._stop.is_set():
                 self.ticks.append(self._tick(client))

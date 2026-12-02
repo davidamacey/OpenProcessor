@@ -9,6 +9,8 @@ from src.domain.library_operations import (
     LIBRARY_BULK_OPS_KEEP,
     LIBRARY_OPERATION_KINDS,
     LIBRARY_SINGLE_OPS_KEEP,
+    LISTED_OPERATION_KINDS,
+    LOCKED_MOVE,
     OPERATION_SENTENCES,
     PERSON_OPERATION_KINDS,
     photo_count,
@@ -16,8 +18,8 @@ from src.domain.library_operations import (
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 33
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 33
+    assert len(LIBRARY_OPERATION_KINDS) == 34
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 34
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -55,9 +57,17 @@ def test_an_exclusion_decision_writes_people_so_it_holds_the_people_lock() -> No
 
 
 def test_every_kind_has_a_sentence_and_nothing_else_does() -> None:
-    assert set(OPERATION_SENTENCES) == set(LIBRARY_OPERATION_KINDS)
-    for kind in LIBRARY_OPERATION_KINDS:
+    """Every kind the Activity list serves; ``locked_move`` is never listed, so it has none."""
+    assert set(OPERATION_SENTENCES) == set(LISTED_OPERATION_KINDS)
+    for kind in LISTED_OPERATION_KINDS:
         assert OPERATION_SENTENCES[kind]({'n_photos': 3}).strip(), kind
+
+
+def test_a_move_to_the_locked_folder_is_recorded_but_never_listed() -> None:
+    """Chapter 13 INTERFACE section 10: the Activity list must not say that the folder holds photos."""
+    assert LOCKED_MOVE in LIBRARY_OPERATION_KINDS
+    assert LOCKED_MOVE not in LISTED_OPERATION_KINDS
+    assert LOCKED_MOVE not in OPERATION_SENTENCES
 
 
 def test_the_caps_keep_a_longer_history_of_one_photo_acts() -> None:

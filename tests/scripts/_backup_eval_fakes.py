@@ -259,7 +259,9 @@ class StubProbe:
 
     ticks: list[probe.Tick] = []
 
-    def __init__(self, base_url: str, project: str, image_id: str) -> None:
+    def __init__(
+        self, base_url: str, project: str, image_id: str, headers: dict[str, str] | None = None
+    ) -> None:
         self.ticks = list(StubProbe.ticks)
 
     def start(self) -> None:

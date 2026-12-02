@@ -163,10 +163,6 @@ def credential_port(request: Request) -> devices.CredentialPort:
 PortDep = Annotated[devices.CredentialPort, Depends(credential_port)]
 
 
-def _now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
-
-
 @router.get('/library/phone/config', response_model=PhoneConfig, dependencies=LIBRARY, tags=[TAG])
 async def get_phone_config() -> PhoneConfig:
     """What the app needs once it is connected: the upload address (from the server's settings, never the
@@ -194,7 +190,7 @@ async def put_phone_device(
     """A phone registers itself or reports after a run: its counts, switches and last error. Only the
     key the phone connected with may write its row (404 `device_not_found` for any other)."""
     return await devices.report_device(
-        session, current_project_id(), device_id, caller, body, now=_now()
+        session, current_project_id(), device_id, caller, body, now=dt.datetime.now(dt.UTC)
     )
 
 
@@ -208,7 +204,7 @@ async def get_phone_devices(
     a served sentence while the feed is held back by a transaction left open on the server."""
     try:
         return await devices.list_devices(
-            session, current_project_id(), cursor=cursor, limit=limit, now=_now()
+            session, current_project_id(), cursor=cursor, limit=limit, now=dt.datetime.now(dt.UTC)
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
@@ -226,7 +222,7 @@ async def delete_phone_device(
     """Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted
     and the act is audited. The photos it backed up stay. Answers the device that was forgotten."""
     return await devices.forget_device(
-        session, current_project_id(), device_id, caller, port, now=_now()
+        session, current_project_id(), device_id, caller, port, now=dt.datetime.now(dt.UTC)
     )
 
 

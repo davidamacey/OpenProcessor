@@ -1,0 +1,2 @@
+tests/db/test_phone_plans.py
+tests/db/test_phone2_plans.py

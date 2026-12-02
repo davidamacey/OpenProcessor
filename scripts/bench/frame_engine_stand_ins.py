@@ -67,7 +67,6 @@ CANVAS = 640
 #: the PE builds use opt 8, ``export/build_pe_trt.sh``).
 DETECTOR_PROFILE = (1, 16, 64)
 ENCODER_PROFILE = (1, 8, 32)
-BUILD_WORKSPACE_GB = 1
 
 
 def detector_rows() -> list[list[float]]:
@@ -514,7 +513,7 @@ def product_null_onnx(p: ProductNull) -> ModelProto:
 
 def _build_args(onnx: str, plan: str, input_name: str, shapes: tuple[str, str, str]) -> list[str]:
     """The ``export/build_pe_engine.py`` flags: min, opt and max shapes of one input (the
-    ``trtexec`` shape syntax, ``name:BxCxHxW``) and the workspace. TensorRT 11 builds are strongly
+    ``trtexec`` shape syntax, ``name:BxCxHxW``); the workspace is ``trt_build_settings``'s. TensorRT 11 builds are strongly
     typed, so there is no precision flag."""
     lo, opt, hi = shapes
     return [
@@ -523,7 +522,6 @@ def _build_args(onnx: str, plan: str, input_name: str, shapes: tuple[str, str, s
         '--min-shapes', f'{input_name}:{lo}',
         '--opt-shapes', f'{input_name}:{opt}',
         '--max-shapes', f'{input_name}:{hi}',
-        '--workspace-gb', str(BUILD_WORKSPACE_GB),
     ]  # fmt: skip
 
 

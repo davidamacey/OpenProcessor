@@ -6,7 +6,7 @@ before it sends a byte) asks :func:`is_open` without a principal in its signatur
 never bound anything (a worker, a script, a key) finds the folder shut. That is the fail-closed default: a
 locked photo is reachable only where a person's session says it is open.
 
-A read inside the folder calls :func:`touch`, which moves the end of the elevation
+A read inside the folder calls :func:`extend`, which moves the end of the elevation
 (:func:`src.services.accounts.pin.extend`).
 """
 
@@ -54,7 +54,7 @@ def require_open() -> SessionRecord:
     return record
 
 
-async def touch() -> dt.datetime | None:
+async def extend() -> dt.datetime | None:
     """Move the end of the elevation after a read inside the folder (best effort, throttled); answers the end
     after it, ``None`` when no session has the folder."""
     record = _record.get()

@@ -32,8 +32,14 @@ class Fetcher(Protocol):
 class HttpFetcher:
     """``Fetcher`` over HTTP with a timeout on every call."""
 
-    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+    def __init__(
+        self,
+        base_url: str,
+        project: str,
+        timeout: float = 60.0,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self._client = httpx.Client(base_url=base_url, timeout=timeout, headers=headers)
         self._prefix = f'{API_PREFIX}/projects/{project}'
 
     def _path(self, path: str) -> str:
@@ -55,7 +61,9 @@ class HttpFetcher:
         return dest
 
     def get_url_text(self, url: str) -> str:
-        r = httpx.get(url, timeout=self._client.timeout)
+        # a url the API served carries the key; any other address never gets it
+        own = url.startswith(str(self._client.base_url))
+        r = self._client.get(url) if own else httpx.get(url, timeout=self._client.timeout)
         r.raise_for_status()
         return r.text
 

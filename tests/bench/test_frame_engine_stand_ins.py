@@ -179,7 +179,7 @@ def test_the_trtexec_command_builds_the_real_models_batch_range() -> None:
     assert _flag(args, '--max-shapes') == 'images:64x3x640x640'
     assert _flag(args, '--plan') == '/stand_in/null_detector_640/1/model.plan'
     assert _flag(args, '--onnx') == '/stand_in/_onnx/null_detector_640.onnx'
-    assert _flag(args, '--workspace-gb') == '1'
+    assert '--workspace-gb' not in args  # export/trt_build_settings.py decides the workspace
     assert _flag(si.build_args(SPEC['null_encoder_224']), '--max-shapes') == 'images:32x3x224x224'
 
 

@@ -54,6 +54,16 @@ NOT_STORAGE_KEYS = frozenset(
         # integer keys of a print document and of the person or event entity it is made from
         'print_key',
         'source_entity_key',
+        # chapter 13 and 16 rows: the integer keys of a person, a session, an API key and a phone, and a
+        # passkey's public key (INTERFACE sections 3 and 4); none holds a path
+        'user_key',
+        'created_by_user_key',
+        'actor_user_key',
+        'subject_user_key',
+        'session_key',
+        'key_key',
+        'device_key',
+        'public_key',
     }
 )
 
