@@ -105,6 +105,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
             'Archive',
             'Hide',
             'Send to project',
+            'Move to locked folder',
             'Download as zip',
             'Make a book or calendar',
         ]
