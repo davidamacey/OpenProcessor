@@ -62,7 +62,12 @@ from src.services.library.metadata.bundles import (
     recorded_members,
 )
 from src.services.library.metadata.tracks import FileSegments, store_files, store_segments
-from src.services.library.video.register import UNREADABLE, VideoToRegister, register_videos
+from src.services.library.video.register import (
+    UNREADABLE,
+    VideoToRegister,
+    register_videos,
+    remove_registered_clips,
+)
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
@@ -530,7 +535,9 @@ async def _relink_photos(
         if not page:
             return None
         async with ctx.session() as session:
-            counts.clips_adopted += await adopt_clips(session, project_id, lock_key, page)
+            adopted = await adopt_clips(session, project_id, lock_key, page)
+        counts.clips_adopted += adopted.clips
+        await remove_registered_clips(project_id, adopted.registered)
         await ctx.progress(counts.clips_adopted, None, STEP_RELINK, asdict(counts))
         wanted = {key: storage for _, storage in page for key in edited_candidates(storage)}
         sizes = await asyncio.to_thread(_existing_sizes, list(wanted))

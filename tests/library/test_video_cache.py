@@ -259,20 +259,18 @@ def reap_orphans(store: RootedStore) -> int:
 
 @pytest.mark.db
 def test_the_folders_of_a_video_that_became_a_live_photo_clip_are_removed(library, store) -> None:
-    from src.db.repos.library_files import delete_videos
-    from src.db.session import project_tx
-
     project = library.project()
     clip = library.row(project, state='ready', size_bytes=700)
     kept = library.row(project, state='ready', size_bytes=300)
     clip_folder, kept_folder = library.folder_of(project, clip), library.folder_of(project, kept)
     (clip_video_key, _), _ = library.videos[project]
 
-    async def adopt() -> None:  # what adopt_clips does with the rows of the clip
-        async with async_session_factory()() as session, project_tx(session, project):
-            await delete_videos(session, [clip_video_key])
-
-    asyncio.run(adopt())
+    # what the removal of a registered clip does with its rows: the photo goes, its video rows by cascade
+    sql(
+        library.pg,
+        'DELETE FROM photos WHERE photo_key = (SELECT photo_key FROM library_videos WHERE video_key = %s)',
+        clip_video_key,
+    )
     assert playable_row(library.pg, clip) is None, 'the rows went with the video'
     assert clip_folder.exists(), 'the library worker cannot touch the store'
 

@@ -16,6 +16,7 @@ registered again: the scan refreshes its facts in place.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -26,12 +27,12 @@ from src.db.repos.state import store_states
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts, display_size
 from src.services.curation.ingest_index import store_new_photos
+from src.services.erasure.runner import ClipPhotos, erase_photos
 from src.services.near_duplicates.content_key import content_image_id
 from src.services.source_backfill.capture import KIND as CAPTURE_KIND, capture_analyser, capture_row
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -183,3 +184,16 @@ async def register_videos(
         elif v.key not in answers:
             answers[v.key] = Registered(v.key, 'failed', reason='not stored: taken, raced or lost')
     return [answers[v.key] for v in videos]
+
+
+async def remove_registered_clips(project: uuid.UUID, photo_keys: Sequence[int]) -> int:
+    """Remove the videos that were registered as items and are the clip of a Live Photo: their rows and
+    derived files go through the erasure runner, with no tombstone and no removal of the file (it is a
+    member now, and its row was written first). Its own transactions: call it after the caller's commit.
+    Returns the photos removed."""
+    if not photo_keys:
+        return 0
+    answer = await erase_photos(
+        uuid.uuid4(), project, ClipPhotos(tuple(photo_keys)), reach_copies=False
+    )
+    return answer.n_photos

@@ -8,14 +8,17 @@ PostgreSQL 18 (pending the wave run).
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.db.repos.library_files import VideoAt
 from src.db.repos.library_videos import NewVideo
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.services.curation.ingest_index import PhotoStore
+from src.services.library.metadata import bundles
 from src.services.library.video import register
 from src.services.library.video.register import (
     VideoToRegister,
@@ -195,3 +198,65 @@ async def test_each_video_of_a_call_gets_its_own_answer_in_order(calls: _Calls) 
     ]
     assert [p.media_kind for p in calls.photos] == ['video', 'video']
     assert dataclasses.is_dataclass(answers[0])
+
+
+# --- a clip registered before its still arrives ------------------------------------------------
+
+
+class _Pairing:
+    """Recorders for what ``adopt_clips`` reads and writes."""
+
+    def __init__(self, clip_taken: str) -> None:
+        self.events: list[str] = []
+        self.members: list[Any] = []
+        self.clip_taken = clip_taken
+
+    async def videos_by_content_key(self, _s: Any, _p: Any, keys: list[str]) -> list[Any]:
+        return [
+            VideoAt(
+                photo_key=55,
+                content_key=k,
+                size_bytes=900,
+                capture={'taken_local': self.clip_taken},
+            )
+            for k in keys
+            if k == 'source/trip/IMG_1.mov'
+        ]
+
+    async def taken_local_of(self, _s: Any, keys: list[int]) -> dict[int, Any]:
+        return {k: datetime.fromisoformat('2023-10-10T14:00:01') for k in keys}
+
+    async def record_photo_files(self, _s: Any, _p: Any, _k: int, rows: list[Any]) -> None:
+        self.events.append('member')
+        self.members = rows
+
+
+@pytest.fixture
+def pairing(monkeypatch: pytest.MonkeyPatch) -> _Pairing:
+    p = _Pairing('2023-10-10T14:00:02')
+    monkeypatch.setattr(bundles, 'videos_by_content_key', p.videos_by_content_key)
+    monkeypatch.setattr(bundles, 'taken_local_of', p.taken_local_of)
+    monkeypatch.setattr(bundles, 'record_photo_files', p.record_photo_files)
+    return p
+
+
+@pytest.mark.asyncio
+async def test_a_registered_clip_becomes_the_member_of_its_still_and_is_handed_back_as_an_item(
+    pairing: _Pairing,
+) -> None:
+    got = await bundles.adopt_clips(None, None, 1, [(7, 'source/trip/IMG_1.heic')])  # type: ignore[arg-type]
+
+    assert (got.clips, got.registered) == (1, (55,))
+    assert [(m.photo_key, m.role, m.storage_key, m.size_bytes) for m in pairing.members] == [
+        (7, 'motion', 'source/trip/IMG_1.mov', 900)
+    ], 'the member row names the clip file and its size, so the scan holds it back'
+
+
+@pytest.mark.asyncio
+async def test_a_clip_whose_time_does_not_match_stays_an_item(pairing: _Pairing) -> None:
+    pairing.clip_taken = '2023-10-10T15:00:00'
+
+    got = await bundles.adopt_clips(None, None, 1, [(7, 'source/trip/IMG_1.heic')])  # type: ignore[arg-type]
+
+    assert (got.clips, got.registered) == (0, ())
+    assert pairing.members == []

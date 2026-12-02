@@ -342,7 +342,7 @@ async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_ne
     pg: PgDatabase, project: uuid.UUID
 ) -> None:
     clip = f'{DIR}IMG_1234.MOV'
-    _video(pg, project, clip, '2023-05-01T10:00:01')
+    clip_photo = _video(pg, project, clip, '2023-05-01T10:00:01')
     other = f'{DIR}IMG_9999.MOV'
     _video(pg, project, other, '2023-05-01T10:00:01')
     photo = _photo(pg, project, PHOTO, '2023-05-01T10:00:00')
@@ -350,10 +350,26 @@ async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_ne
     async with _Ctx(project).session() as session:
         adopted = await adopt_clips(session, project, 7, [(photo, PHOTO)])
 
-    assert adopted == 1
+    assert (adopted.clips, adopted.registered) == (1, (clip_photo,))
     assert [r[:2] for r in _rows(pg, _FILES, project)] == [('motion', clip)]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        sizes = conn.execute('SELECT size_bytes FROM photo_files WHERE project_id = %s', (project,))
+        assert sizes.fetchall() == [(9,)], (
+            'the member row is written first, with the size of the file'
+        )
+
+    from src.services.library.video.register import remove_registered_clips
+
+    assert await remove_registered_clips(project, adopted.registered) == 1
     left = _rows(pg, 'SELECT path FROM library_videos WHERE project_id = %s', project)
     assert left == [(other,)], 'the clip of the Live Photo is no video of its own'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        gone = conn.execute('SELECT count(*) FROM photos WHERE photo_key = %s', (clip_photo,))
+        assert gone.fetchone() == (0,)
+    assert [r[:2] for r in _rows(pg, _FILES, project)] == [('motion', clip)], 'still a member'
+    assert _rows(pg, 'SELECT count(*) FROM erased_originals WHERE project_id = %s', project) == [
+        (0,)
+    ], 'no tombstone: the file is not erased'
 
 
 @pytest.mark.db
