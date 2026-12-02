@@ -95,6 +95,7 @@ class LibraryValues:
     storage_tree_template: str = DEFAULT_TREE_TEMPLATE
     health_check_minutes: int = 60
     health_check_share: float = 0.05
+    video_transcript: bool = False
     revision: int = 0
 
 
@@ -316,6 +317,7 @@ async def _wire(
         storage_tree_template=values.storage_tree_template,
         health_check_minutes=values.health_check_minutes,
         health_check_share=values.health_check_share,
+        video_transcript=values.video_transcript,
         revision=values.revision,
     )
 

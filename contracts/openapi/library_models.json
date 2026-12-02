@@ -2825,7 +2825,7 @@
       },
       "CaptionTrack": {
         "additionalProperties": false,
-        "description": "One caption track of a video, offered to the player as a WebVTT text track.",
+        "description": "One caption track of a video, offered to the player as a WebVTT text track.\n\nA `speech` track is the transcript OpenTranscribe returned; each of its cues names the speaker\nas a WebVTT voice tag (`<v Ana>`), and `speakers` lists those names. An embedded or sidecar\ntrack has no speakers.",
         "examples": [
           {
             "caption_id": "4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92",
@@ -2834,6 +2834,7 @@
             "language": "en",
             "source": "sidecar",
             "source_words": "Subtitle file beside the video",
+            "speakers": [],
             "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
           }
         ],
@@ -2878,6 +2879,15 @@
             "title": "Source Words",
             "type": "string"
           },
+          "speakers": {
+            "description": "The speaker names of a `speech` track, in order of first speech; else empty.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Speakers",
+            "type": "array"
+          },
           "url": {
             "description": "The WebVTT route (`text/vtt`); pass through `resolveApiUrl`.",
             "title": "Url",
@@ -2891,7 +2901,8 @@
           "label",
           "source_words",
           "cue_count",
-          "url"
+          "url",
+          "speakers"
         ],
         "title": "CaptionTrack",
         "type": "object"
@@ -4273,6 +4284,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -4307,6 +4319,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -4494,6 +4519,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -4518,6 +4544,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -4811,6 +4838,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -5951,6 +5995,23 @@
             "title": "Limit",
             "type": "integer"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -6289,6 +6350,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -6322,6 +6384,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -6500,6 +6575,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -6517,6 +6593,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -8050,6 +8127,23 @@
             "title": "Limit",
             "type": "integer"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -8379,6 +8473,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -8422,6 +8517,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -8448,6 +8544,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -8623,6 +8732,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -11772,6 +11882,23 @@
             "default": null,
             "title": "Lens Model"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -12215,6 +12342,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -12418,6 +12546,7 @@
               "Europe/Lisbon",
               "UTC"
             ],
+            "video_transcript": false,
             "vlm_titles": "off"
           }
         ],
@@ -12629,6 +12758,12 @@
             "title": "Time Zone Options",
             "type": "array"
           },
+          "video_transcript": {
+            "default": false,
+            "description": "Send the speech of this library's videos to OpenTranscribe for a transcript.",
+            "title": "Video Transcript",
+            "type": "boolean"
+          },
           "vlm_titles": {
             "enum": [
               "off",
@@ -12667,6 +12802,7 @@
           "storage_tree_template",
           "health_check_minutes",
           "health_check_share",
+          "video_transcript",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -12967,6 +13103,18 @@
             "default": null,
             "description": "An IANA name; null clears it (UTC).",
             "title": "Time Zone"
+          },
+          "video_transcript": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Video Transcript"
           },
           "vlm_titles": {
             "anyOf": [
@@ -14294,6 +14442,7 @@
                 "photos": [
                   {
                     "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                    "analysis_words": null,
                     "aspect": 1.5,
                     "badges": [
                       "location",
@@ -14600,6 +14749,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -14626,6 +14776,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -14809,6 +14972,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -14827,6 +14991,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -15081,6 +15246,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -15316,6 +15482,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -15349,6 +15516,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -15547,6 +15727,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -16601,6 +16782,23 @@
             ],
             "default": null,
             "title": "Lens Model"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -18000,6 +18198,23 @@
             "title": "Limit",
             "type": "integer"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -18440,6 +18655,7 @@
             "keywords": [
               "Travel/Portugal"
             ],
+            "media_kind": "photo",
             "motion_note": null,
             "near_dup_group_id": null,
             "objects": [
@@ -18585,6 +18801,16 @@
             "title": "Keywords",
             "type": "array"
           },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file; the viewer opens the video page.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
+          },
           "motion_note": {
             "anyOf": [
               {
@@ -18726,6 +18952,7 @@
           "excluded_by",
           "has_text_lines",
           "panorama",
+          "media_kind",
           "motion_note"
         ],
         "title": "PhotoDetail",
@@ -19096,7 +19323,11 @@
             "after": [
               "3fa85f64-5717-4562-b3fc-2c963f66afa6"
             ],
+            "after_kinds": [
+              "photo"
+            ],
             "before": [],
+            "before_kinds": [],
             "position": 0,
             "total": 412,
             "total_capped": false,
@@ -19112,12 +19343,36 @@
             "title": "After",
             "type": "array"
           },
+          "after_kinds": {
+            "description": "The media kind of each id of `after`, same order; empty when not served.",
+            "items": {
+              "enum": [
+                "photo",
+                "video"
+              ],
+              "type": "string"
+            },
+            "title": "After Kinds",
+            "type": "array"
+          },
           "before": {
             "description": "Up to `reach` photo ids before the photo in the list, nearest first.",
             "items": {
               "type": "string"
             },
             "title": "Before",
+            "type": "array"
+          },
+          "before_kinds": {
+            "description": "The media kind of each id of `before`, same order; empty when not served.",
+            "items": {
+              "enum": [
+                "photo",
+                "video"
+              ],
+              "type": "string"
+            },
+            "title": "Before Kinds",
             "type": "array"
           },
           "position": {
@@ -19150,6 +19405,8 @@
         "required": [
           "before",
           "after",
+          "before_kinds",
+          "after_kinds",
           "position",
           "total",
           "total_capped",
@@ -19435,6 +19692,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -19460,6 +19718,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -19631,6 +19902,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url"
@@ -20186,6 +20458,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -21562,7 +21851,13 @@
                 ],
                 "stage": "places"
               }
-            ]
+            ],
+            "video_backlog": {
+              "eta_s": 21600,
+              "videos_done": 1240,
+              "videos_total": 9800,
+              "words": "1,240 of 9,800 videos, about 6 hours left"
+            }
           }
         ],
         "properties": {
@@ -21591,13 +21886,26 @@
             },
             "title": "Stages",
             "type": "array"
+          },
+          "video_backlog": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoBacklog"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The video analysis backlog; null when there are no videos to analyse."
           }
         },
         "required": [
           "queues",
           "stages",
           "count_labels",
-          "sentence"
+          "sentence",
+          "video_backlog"
         ],
         "title": "Queues",
         "type": "object"
@@ -22712,6 +23020,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -23072,6 +23381,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -23458,6 +23784,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -23481,6 +23808,7 @@
           },
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -23515,6 +23843,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -23702,6 +24043,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -24116,6 +24458,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -24637,6 +24980,7 @@
             "members": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -24784,6 +25128,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -24819,6 +25164,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -25015,6 +25373,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -25036,6 +25395,7 @@
             "size": 5,
             "top": {
               "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+              "analysis_words": null,
               "aspect": 1.5,
               "badges": [
                 "location",
@@ -25146,6 +25506,7 @@
                 "size": 5,
                 "top": {
                   "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                  "analysis_words": null,
                   "aspect": 1.5,
                   "badges": [
                     "location",
@@ -25428,6 +25789,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -26518,6 +26896,23 @@
             "default": null,
             "title": "Lens Model"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -27196,6 +27591,23 @@
             "default": null,
             "title": "Lens Model"
           },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
+          },
           "not_in_album": {
             "anyOf": [
               {
@@ -27530,6 +27942,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -27817,6 +28230,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "media_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "photo",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`video` lists videos only; `photo` leaves videos out.",
+            "title": "Media Kind"
           },
           "not_in_album": {
             "anyOf": [
@@ -28249,6 +28679,7 @@
             "featured": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -29327,6 +29758,7 @@
             "photos": [
               {
                 "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -29522,6 +29954,7 @@
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "analysis_words": null,
             "aspect": 1.5,
             "badges": [
               "location",
@@ -29549,6 +29982,19 @@
             "description": "Served alt text: date and place.",
             "title": "Alt",
             "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
           },
           "aspect": {
             "description": "Width over height after rotation.",
@@ -29728,6 +30174,7 @@
           "motion_url",
           "panorama",
           "media_kind",
+          "analysis_words",
           "duration_s",
           "duration_words",
           "preview_url",
@@ -30086,6 +30533,7 @@
         "examples": [
           {
             "analysed_at": null,
+            "eta_words": "About 2 minutes left.",
             "progress": 0.4,
             "refusal": null,
             "state": "analysing",
@@ -30106,6 +30554,19 @@
             ],
             "description": "UTC time the last window was stored; else null.",
             "title": "Analysed At"
+          },
+          "eta_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Served words for the time left on this video while it is analysed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
+            "title": "Eta Words"
           },
           "progress": {
             "anyOf": [
@@ -30182,9 +30643,60 @@
           "windows_done",
           "windows_total",
           "refusal",
-          "analysed_at"
+          "analysed_at",
+          "eta_words"
         ],
         "title": "VideoAnalysis",
+        "type": "object"
+      },
+      "VideoBacklog": {
+        "additionalProperties": false,
+        "description": "How far the analysis of this library's videos has got, for the jobs page.",
+        "examples": [
+          {
+            "eta_s": 21600,
+            "videos_done": 1240,
+            "videos_total": 9800,
+            "words": "1,240 of 9,800 videos, about 6 hours left"
+          }
+        ],
+        "properties": {
+          "eta_s": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds left at the recent rate; null while no rate is known.",
+            "title": "Eta S"
+          },
+          "videos_done": {
+            "minimum": 0,
+            "title": "Videos Done",
+            "type": "integer"
+          },
+          "videos_total": {
+            "minimum": 0,
+            "title": "Videos Total",
+            "type": "integer"
+          },
+          "words": {
+            "description": "The served backlog line the page shows.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "videos_done",
+          "videos_total",
+          "eta_s",
+          "words"
+        ],
+        "title": "VideoBacklog",
         "type": "object"
       },
       "VideoClipRequest": {
@@ -30295,6 +30807,7 @@
           {
             "analysis": {
               "analysed_at": null,
+              "eta_words": "About 2 minutes left.",
               "progress": 0.4,
               "refusal": null,
               "state": "analysing",
@@ -30311,6 +30824,7 @@
                 "language": "en",
                 "source": "sidecar",
                 "source_words": "Subtitle file beside the video",
+                "speakers": [],
                 "url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/captions/4b8f3a1e-2c5d-4e6f-9a7b-1d0c3e5f7a92.vtt"
               }
             ],
@@ -30331,6 +30845,19 @@
               "start_s": 71.0,
               "words": "The best 8 seconds, from 1:11."
             },
+            "objects": [
+              {
+                "class_name": "dog",
+                "spans": [
+                  {
+                    "end_s": 20.0,
+                    "start_s": 12.0,
+                    "words": "0:12 to 0:20"
+                  }
+                ],
+                "words": "A dog, seen 3 times."
+              }
+            ],
             "poster_url": "/curation/projects/demo/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "probe_types": [
               {
@@ -30356,6 +30883,10 @@
             "storyboard_url": "/curation/projects/demo/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/storyboard.vtt",
             "taken_local": "2026-06-14T10:12:00",
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "transcript": {
+              "state": "waiting",
+              "words": "Waiting to be transcribed."
+            },
             "trim": {
               "end_s": 18.5,
               "revision": 2,
@@ -30469,6 +31000,15 @@
             "default": null,
             "description": "The best span of the video; null until chosen."
           },
+          "objects": {
+            "description": "The object classes found in the video, most seen first; at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/VideoObject"
+            },
+            "maxItems": 50,
+            "title": "Objects",
+            "type": "array"
+          },
           "poster_url": {
             "anyOf": [
               {
@@ -30549,6 +31089,10 @@
             "description": "The track the map uses: the embedded one, else the covering GPX track.",
             "title": "Track Id"
           },
+          "transcript": {
+            "$ref": "#/components/schemas/VideoTranscript",
+            "description": "Where the speech transcript stands; its cues are the `speech` caption track."
+          },
           "trim": {
             "anyOf": [
               {
@@ -30598,6 +31142,8 @@
           "poster_url",
           "storyboard_url",
           "captions",
+          "objects",
+          "transcript",
           "trim",
           "highlight"
         ],
@@ -30695,7 +31241,8 @@
             "enum": [
               "picture",
               "text",
-              "caption"
+              "caption",
+              "object"
             ],
             "title": "Why",
             "type": "string"
@@ -30769,6 +31316,84 @@
           "note"
         ],
         "title": "VideoMoments",
+        "type": "object"
+      },
+      "VideoObject": {
+        "additionalProperties": false,
+        "description": "One class of object found in a video; the class is a name, never an index.",
+        "examples": [
+          {
+            "class_name": "dog",
+            "spans": [
+              {
+                "end_s": 20.0,
+                "start_s": 12.0,
+                "words": "0:12 to 0:20"
+              }
+            ],
+            "words": "A dog, seen 3 times."
+          }
+        ],
+        "properties": {
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "spans": {
+            "description": "In time order; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/VideoObjectSpan"
+            },
+            "maxItems": 200,
+            "title": "Spans",
+            "type": "array"
+          },
+          "words": {
+            "description": "Served: the class and how often it is seen.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class_name",
+          "words",
+          "spans"
+        ],
+        "title": "VideoObject",
+        "type": "object"
+      },
+      "VideoObjectSpan": {
+        "additionalProperties": false,
+        "description": "A stretch of the video in which one object is seen (one tracker track).",
+        "examples": [
+          {
+            "end_s": 20.0,
+            "start_s": 12.0,
+            "words": "0:12 to 0:20"
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "words": {
+            "description": "The span as clock words.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "words"
+        ],
+        "title": "VideoObjectSpan",
         "type": "object"
       },
       "VideoPeople": {
@@ -31325,6 +31950,41 @@
           "points"
         ],
         "title": "VideoTrackSegment",
+        "type": "object"
+      },
+      "VideoTranscript": {
+        "additionalProperties": false,
+        "description": "Where the transcript of one video stands, in words.",
+        "examples": [
+          {
+            "state": "waiting",
+            "words": "Waiting to be transcribed."
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "off",
+              "not_connected",
+              "waiting",
+              "transcribing",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "words": {
+            "description": "The served sentence for `state`.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "words"
+        ],
+        "title": "VideoTranscript",
         "type": "object"
       },
       "VideoTrim": {

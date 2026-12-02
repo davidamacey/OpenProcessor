@@ -173,6 +173,9 @@ class LibraryFilter(LibraryWire):
     colour: list[str] | None = Field(
         default=None, description='Any of these colour names, as `colours` serves them.'
     )
+    media_kind: MediaKind | None = Field(
+        default=None, description='`video` lists videos only; `photo` leaves videos out.'
+    )
 
     @field_validator('rule')
     @classmethod
@@ -330,6 +333,7 @@ class PhotoTile(LibraryResponse):
         motion_url=None,
         panorama=None,
         media_kind='photo',
+        analysis_words=None,
         duration_s=None,
         duration_words=None,
         preview_url=None,
@@ -356,6 +360,10 @@ class PhotoTile(LibraryResponse):
         '(https://developers.google.com/streetview/spherical-metadata); else null.',
     )
     media_kind: MediaKind = Field(default='photo', description='`video` for a video file.')
+    analysis_words: str | None = Field(
+        default=None,
+        description='Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.',
+    )
     duration_s: float | None = Field(default=None, description='Length of a video; else null.')
     duration_words: str | None = Field(default=None, description='`duration_s` as `1:02`.')
     preview_url: str | None = Field(default=None, description='Silent hover preview, once made.')
@@ -522,6 +530,7 @@ class PhotoDetail(LibraryResponse):
         has_text_lines=True,
         panorama=None,
         motion_note=None,
+        media_kind='photo',
     )
 
     image_id: str
@@ -561,6 +570,9 @@ class PhotoDetail(LibraryResponse):
         default=None,
         description='The 360-degree kind: the GPano XMP `ProjectionType` value '
         '(https://developers.google.com/streetview/spherical-metadata); else null.',
+    )
+    media_kind: MediaKind = Field(
+        default='photo', description='`video` for a video file; the viewer opens the video page.'
     )
     motion_note: str | None = Field(
         default=None,
@@ -724,6 +736,8 @@ class PhotoNeighbours(LibraryResponse):
         total=412,
         total_capped=False,
         total_unknown=False,
+        before_kinds=[],
+        after_kinds=['photo'],
     )
 
     before: list[str] = Field(
@@ -731,6 +745,14 @@ class PhotoNeighbours(LibraryResponse):
     )
     after: list[str] = Field(
         description='Up to `reach` photo ids after the photo in the list, nearest first.'
+    )
+    before_kinds: list[MediaKind] = Field(
+        default_factory=list,
+        description='The media kind of each id of `before`, same order; empty when not served.',
+    )
+    after_kinds: list[MediaKind] = Field(
+        default_factory=list,
+        description='The media kind of each id of `after`, same order; empty when not served.',
     )
     position: int | None = Field(description='Null when the photo is not in this context.')
     total: int

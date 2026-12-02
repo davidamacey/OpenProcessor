@@ -24,6 +24,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from src.domain.video_words import TRANSCRIPT_STATE_WORDS
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     PERSON_ID,
@@ -39,13 +40,16 @@ VideoAnalysisState = Literal['off', 'waiting', 'analysing', 'done', 'refused']
 VideoRefusal = Literal[
     'video_unreadable', 'video_codec', 'video_too_long', 'video_too_large', 'video_corrupt'
 ]
-MomentWhy = Literal['picture', 'text', 'caption']
+MomentWhy = Literal['picture', 'text', 'caption', 'object']
 CaptionSource = Literal['embedded', 'sidecar', 'speech']
+TranscriptState = Literal['off', 'not_connected', 'waiting', 'transcribing', 'done', 'failed']
 ClipSource = Literal['trim', 'highlight']
 ClipState = Literal['none', 'waiting', 'running', 'done', 'failed']
 
 MAX_SPANS_PER_VIDEO = 200
 MAX_PEOPLE_PER_VIDEO = 50
+MAX_OBJECTS_PER_VIDEO = 50
+MAX_SPEAKERS_PER_TRACK = 50
 MAX_CAPTION_TRACKS = 20
 MAX_HIGHLIGHT_REASONS = 8
 
@@ -72,6 +76,7 @@ class VideoAnalysis(LibraryResponse):
         windows_total=5,
         refusal=None,
         analysed_at=None,
+        eta_words='About 2 minutes left.',
     )
 
     state: VideoAnalysisState
@@ -85,6 +90,11 @@ class VideoAnalysis(LibraryResponse):
     windows_total: int | None = Field(ge=0, description='Null until the length is known.')
     refusal: VideoRefusal | None = Field(description='Why the video was refused; null otherwise.')
     analysed_at: str | None = Field(description='UTC time the last window was stored; else null.')
+    eta_words: str | None = Field(
+        default=None,
+        description='Served words for the time left on this video while it is analysed, e.g. '
+        '`About 2 minutes left.`; null when it is not running or no estimate is known.',
+    )
 
 
 # --- moments: the spans of a video a search matches ----------------------------------------
@@ -179,11 +189,48 @@ class VideoPeople(LibraryResponse):
     )
 
 
+# --- objects: what is seen in a video, and when ---------------------------------------------
+
+
+class VideoObjectSpan(VideoPersonSpan):
+    """A stretch of the video in which one object is seen (one tracker track)."""
+
+
+class VideoObject(LibraryResponse):
+    """One class of object found in a video; the class is a name, never an index."""
+
+    model_config = example(
+        class_name='dog',
+        words='A dog, seen 3 times.',
+        spans=[sample(VideoObjectSpan)],
+    )
+
+    class_name: str
+    words: str = Field(description='Served: the class and how often it is seen.')
+    spans: list[VideoObjectSpan] = Field(
+        max_length=MAX_SPANS_PER_VIDEO, description='In time order; at most 200.'
+    )
+
+
+class VideoTranscript(LibraryResponse):
+    """Where the transcript of one video stands, in words."""
+
+    model_config = example(state='waiting', words=TRANSCRIPT_STATE_WORDS['waiting'])
+
+    state: TranscriptState
+    words: str = Field(description='The served sentence for `state`.')
+
+
 # --- captions -----------------------------------------------------------------------------
 
 
 class CaptionTrack(LibraryResponse):
-    """One caption track of a video, offered to the player as a WebVTT text track."""
+    """One caption track of a video, offered to the player as a WebVTT text track.
+
+    A `speech` track is the transcript OpenTranscribe returned; each of its cues names the speaker
+    as a WebVTT voice tag (`<v Ana>`), and `speakers` lists those names. An embedded or sidecar
+    track has no speakers.
+    """
 
     model_config = example(
         caption_id=CAPTION_ID,
@@ -193,6 +240,7 @@ class CaptionTrack(LibraryResponse):
         source_words='Subtitle file beside the video',
         cue_count=212,
         url=f'{_LIB}/videos/{IMAGE_ID}/captions/{CAPTION_ID}.vtt',
+        speakers=[],
     )
 
     caption_id: str
@@ -202,6 +250,11 @@ class CaptionTrack(LibraryResponse):
     source_words: str = Field(description='The served words for `source`.')
     cue_count: int = Field(ge=0)
     url: str = Field(description='The WebVTT route (`text/vtt`); pass through `resolveApiUrl`.')
+    speakers: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_SPEAKERS_PER_TRACK,
+        description='The speaker names of a `speech` track, in order of first speech; else empty.',
+    )
 
 
 # --- trim, highlight, clip ----------------------------------------------------------------
