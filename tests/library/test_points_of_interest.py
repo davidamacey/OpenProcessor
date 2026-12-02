@@ -666,6 +666,8 @@ def test_a_new_data_set_version_replaces_the_points_and_a_policy_change_removes_
 def test_loading_a_data_set_replaces_the_points_and_reopens_the_places_of_every_library(
     w, tmp_path: Path
 ) -> None:
+    # no set loaded yet: the module's earlier tests leave theirs behind
+    w.sql('DELETE FROM geo_points')
     key = _located(w, 1, 48.8610, 2.3380)
     _batch(w, [key], 'store', None)
     assert _ledger(w, key) == 'done'
@@ -900,8 +902,11 @@ def test_the_places_list_lists_the_landmarks_with_their_names_and_the_filter_tak
     w,
 ) -> None:
     _put_points(w, POINT_VERSION, LOUVRE, PYRAMIDE)
-    keys = [_located(w, n, 48.8610, 2.3380) for n in (1, 2, 3)]
+    # taken at the museum's own position (48.8610, 2.3380 lies 7 m from the pyramid and about 50 m from the
+    # museum, so the nearest landmark of every photo was the pyramid); the first is then moved to it
+    keys = [_located(w, n, LOUVRE[4], LOUVRE[5]) for n in (1, 2, 3)]
     _batch(w, keys, 'store', POINT_VERSION)
+    assert {_point_id(w, k) for k in keys} == {gid(7)}
     w.sql('UPDATE photo_places SET point_gers_id = %s WHERE photo_key = %s', gid(3), keys[0])
     found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
     assert [(p.key, p.name, p.photo_count) for p in found.places] == [

@@ -71,12 +71,15 @@ def test_a_pin_follows_its_claims_an_undo_a_redo_and_a_refold(pg) -> None:
     assert _pinned_time(pg, person) == _claim_time(pg, None, person, 1)  # the earlier claim again
     _refold(project, person)
     assert _stored(pg, person) == [(None, None, None, True)]
+    _act(project, person, _pin(person))  # the redo
+    assert _pinned_time(pg, person) == _claim_time(pg, None, person)
     released = _act(project, person, _pin(person, False))
     assert _stored(pg, person) == []
     _undo(project, released.op_id)
     assert _stored(pg, person)[0][3] is True
     _undo(project, first.op_id)
-    assert _stored(pg, person)[0][3] is True  # the second pin's undo left the first claim live
+    assert _stored(pg, person)[0][3] is True  # the redo's claim is still live
+    assert _pinned_time(pg, person) == _claim_time(pg, None, person, 1)
 
 
 def test_a_pin_and_a_birth_date_share_one_row_and_neither_changes_the_other(pg) -> None:

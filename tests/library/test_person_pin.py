@@ -313,6 +313,15 @@ def _pin(w: PeopleWorld, key: int, *, pinned: bool = True) -> Any:
         return asyncio.run(edits.edit_person(w.project, _wire_of(w, key), patch))
 
 
+def _edit(w: PeopleWorld, key: int, **change: Any) -> None:
+    """Name or hide the person the way a person does, with a claim: a name or a hide written into
+    ``entity_state`` alone is folded away by the next claim on the person, which refolds it."""
+    revision = w.sql('SELECT revision FROM entity_state WHERE entity_key = %s', key)[0][0]
+    patch = PersonPatch(expected_revision=int(revision), **change)
+    with w.bound():
+        asyncio.run(edits.edit_person(w.project, _wire_of(w, key), patch))
+
+
 def _list(w: PeopleWorld, **query: Any) -> list[str]:
     q = PeopleQuery(limit=100, **query)
     with w.bound():
@@ -325,9 +334,9 @@ def _four(w: PeopleWorld) -> list[int]:
     differently from the pin order)."""
     keys = [w.person() for _ in range(4)]
     for person, name, shots in zip(keys, ('Dee', 'Cy', 'Bo', 'Ada'), (4, 3, 2, 1), strict=True):
-        w.name(person, name)
         for face in put_faces(w, [(look(person % 5), 100 * person + n) for n in range(shots)]):
             w.assign(face, person)
+        _edit(w, person, name=name)
     return keys
 
 
@@ -355,7 +364,7 @@ def test_a_pinned_person_the_filter_leaves_out_is_not_listed(world: PeopleWorld)
         w.assign(face, unnamed)
     _pin(w, ada)
     _pin(w, unnamed)
-    w.sql('UPDATE entity_state SET hidden = true WHERE entity_key = %s', dee)
+    _edit(w, dee, hidden=True)
     assert _list(w, named=True)[0] == _wire_of(w, ada)
     assert _wire_of(w, unnamed) not in _list(w, named=True)
     assert _wire_of(w, dee) not in _list(w), 'a hidden person stays hidden when pinned'

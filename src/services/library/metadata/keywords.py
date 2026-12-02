@@ -22,6 +22,7 @@ from src.db.repos.entities import (
     keyword_key_by_name,
     keyword_subtree,
     lock_entities,
+    lock_keyword_name,
 )
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.search_copy import CHUNK
@@ -264,7 +265,9 @@ def _patch_builder_for(
             target_id = None if new_parent is None else new_parent.entity_id
         else:
             target_key, target_id = row.parent_key, row.parent_id
-        holder = await keyword_key_by_name(session, project, entity_name_key(new_name), target_key)
+        name_key = entity_name_key(new_name)
+        await lock_keyword_name(session, project, name_key, target_key)
+        holder = await keyword_key_by_name(session, project, name_key, target_key)
         if holder is not None and holder != row.entity_key:
             found = (await repo.keyword_rows(session, [holder])).get(holder)
             raise human.KeywordExistsError(None if found is None else found.entity_id)

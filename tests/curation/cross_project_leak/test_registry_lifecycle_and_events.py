@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +14,8 @@ from curation.cross_project_leak.test_every_scoped_route_sweep import _dir_diges
 
 
 if TYPE_CHECKING:
+    from unittest.mock import MagicMock
+
     from curation.cross_project_leak._env_types import LeakEnv
 
 
@@ -58,18 +59,14 @@ def test_lifecycle_mutations_really_write_the_seeded_registry(leak_env: LeakEnv)
 
 @pytest.mark.usefixtures('producer')
 def test_create_then_real_delete_leaves_other_projects_untouched(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
+    leak_env: LeakEnv, fake_photo_path: MagicMock
 ) -> None:
     """M6: create and a real (non-dry-run) delete, neither of which the
     sweep reaches (they're not under {SCOPED}), must not leak into
     alpha's or beta's rows, dirs or events."""
-    from src.services.erasure import runner as erasure_runner
     from src.services.projects import delete as delete_mod
 
-    photo_path = MagicMock()
-    photo_path.forget_originals = AsyncMock(return_value=0)
-    photo_path.forget_derived = AsyncMock(return_value=0)
-    monkeypatch.setattr(erasure_runner, 'get_photo_path_client', lambda: photo_path)
+    photo_path = fake_photo_path
 
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     before_alpha_dirs = _dir_digest(leak_env.own_dirs['alpha'])

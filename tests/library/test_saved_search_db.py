@@ -91,10 +91,10 @@ class Lab:
         self.encoder = search.TextEncoder(get=lambda _space: tower, executor=None)
         self.keys = [self.w.photo(n) for n in range(PHOTOS)]
         self._store_vectors()
+        # each photo of the library has its photo_state row from the insert (store_states): date it
         self.w.sql(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            "SELECT photo_key, project_id, TIMESTAMP '2020-01-01' + photo_key * interval '1 hour', "
-            'photo_key, now() FROM photos WHERE project_id = %s',
+            "UPDATE photo_state SET taken_local = TIMESTAMP '2020-01-01' + photo_key * interval '1 hour', "
+            'revision = photo_key, updated_at = now() WHERE project_id = %s',
             self.w.project,
         )
 
@@ -137,10 +137,10 @@ def lab(request: pytest.FixtureRequest, pg: Any, bound_async_engine: Any, monkey
     return Lab(pg, request.param, monkeypatch)
 
 
-def _words_search(lab: Lab, **more: Any) -> Any:
+def _words_search(lab: Lab, limit: int = PAGE, **more: Any) -> Any:
     return lab.run(
         lambda s: search.search_library(
-            s, lab.w.project, SearchQuery(q='beach', limit=PAGE, **more), lab.encoder
+            s, lab.w.project, SearchQuery(q='beach', limit=limit, **more), lab.encoder
         )
     )
 
@@ -201,7 +201,8 @@ def test_a_saved_search_shows_in_the_album_list_without_a_count(lab: Lab) -> Non
 
 
 def test_a_rule_with_a_meaning_search_previews_through_search(lab: Lab) -> None:
-    found = _words_search(lab)
+    # the preview serves the search's first page at the search's own page size
+    found = _words_search(lab, limit=search.DEFAULT_PAGE)
     rule = LibraryRule.model_validate(
         {'match': 'all', 'rules': [{'field': 'meaning', 'op': 'matches', 'value': 'beach'}]}
     )

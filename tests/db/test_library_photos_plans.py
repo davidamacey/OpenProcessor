@@ -19,6 +19,7 @@ import pytest
 from _app_plan import app_explain, app_plan_with_bodies
 
 from src.db.repos import library_photo_reads as reads
+from src.db.repos.identity_text_purge import LINE_OVERLAP
 from src.domain.tallies import UNDATED_BUCKET
 
 
@@ -46,6 +47,7 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('FILES_SQL', None, ('photo_files',)),
     ('ROLE_FILES_SQL', None, ('photo_files',)),
     ('IMAGE_PRESENT_SQL', 'uq_photos_image_id', ('photos',)),
+    ('TEXT_LINES_SQL', 'ix_text_lines_photo_key', ('text_lines',)),
 )
 
 
@@ -91,6 +93,9 @@ def planner(pg):
                 'shown': 0,
                 't': '2020-06-01T00:30:00',
                 'max_depth': reads.MERGE_CHAIN_MAX,
+                'hide': True,
+                'share': LINE_OVERLAP,
+                'cap': 200,
             },
         )
 

@@ -260,10 +260,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'erasure'))
 def test_the_purge_removes_the_faces_of_this_library_only(
     pg: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from unittest.mock import create_autospec
+
     from test_erasure_person import TIMEOUT_S, _job, _rows, _world
 
-    from src.services.erasure import purges
+    from src.clients.photo_path import PhotoPathClient
+    from src.services.erasure import files, purges
 
+    # the purge removes the face crops through the front, as test_erasure_person's ``front`` fixture fakes it
+    front = create_autospec(PhotoPathClient, instance=True)
+    front.forget_derived.return_value = 1
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: front)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     mine = _world(pg, 'switch-mine')
     other = _world(pg, 'switch-other')
@@ -296,14 +303,15 @@ def test_the_purge_removes_the_faces_of_this_library_only(
         run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
     assert on.value.detail['error'] == 'faces_on'
 
-    _rows(
+    switched = _rows(
         pg,
         'INSERT INTO project_settings (project_id, updated_by, library) VALUES (%s, %s, %s::jsonb) '
-        'ON CONFLICT (project_id) DO UPDATE SET library = EXCLUDED.library',
+        'ON CONFLICT (project_id) DO UPDATE SET library = EXCLUDED.library RETURNING project_id',
         mine.project,
         'test',
         '{"faces_enabled": false}',
     )
+    assert switched == [(mine.project,)]
     before, others = count(mine.project), count(other.project)
     dry = run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
     assert dry.n_faces == before[0] > 0

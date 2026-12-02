@@ -13,6 +13,7 @@ from sqlalchemy import event
 from src.config.retention import METADATA_REPORT_MAX_AGE
 from src.db.repos import library_report as repo
 from src.db.session import async_session_factory
+from src.domain.capture_metadata import PARSER_VERSION
 from src.services.library.metadata import report
 
 
@@ -99,7 +100,7 @@ def test_the_job_groups_in_one_statement_per_table_however_many_cameras(pg) -> N
     assert by_model[('X-T3', '4821')].photos == 2
     assert by_model[('Z6', '0007')].photos == 1
     assert result.undated == 1
-    assert result.parser == 'capture@2'
+    assert result.parser == PARSER_VERSION
     assert result.computed_at is not None
     assert result.time_source_labels['exif_original'] == 'Camera clock'
     assert sum('FROM photo_capture' in s for s in statements) == 1

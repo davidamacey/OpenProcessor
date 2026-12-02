@@ -67,6 +67,12 @@ def route_params(slug: str) -> dict[str, str]:
         'upload_id': uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-upload').hex,
         # a library file role ({L} routes; the library world maps its own rows, _library_world.py)
         'role': 'edited',
+        # chapter 9's library routes, which a workspace is refused (409) whatever the value:
+        # an import's source (ImportSource), a queue, a stage and a health finding
+        'kind': 'takeout',
+        'queue': 'library',
+        'stage': 'places',
+        'finding_id': f'{slug}-no-such-finding',
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
         **{
             name: str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-{name}'))
@@ -81,6 +87,8 @@ def route_params(slug: str) -> dict[str, str]:
                 'event_id',
                 'track_id',
                 'render_id',
+                'rule_id',
+                'export_id',
             )
         },
     }
