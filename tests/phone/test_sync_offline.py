@@ -79,3 +79,50 @@ def test_no_keys_reads_nothing() -> None:
     session = _Session([1])
     assert asyncio.run(view.phone_view_keys(session, _scope(), [])) == set()  # type: ignore[arg-type]
     assert session.asked == []
+
+
+# --- the ack parser (INTERFACE section 5 item 3) ----------------------------------------------------
+
+
+def test_an_ack_reads_back_as_the_kind_and_position_it_was_written_from() -> None:
+    from src.services.phone import acks
+
+    text = acks.format_ack('photo.v1', (7330213, 1882, 0))
+    assert text == 'photo.v1:7330213:1882:0'
+    assert acks.parse_ack(text) == acks.Ack('photo.v1', (7330213, 1882, 0))
+
+
+def test_a_malformed_or_out_of_range_ack_is_refused() -> None:
+    import pytest
+
+    from src.services.phone import acks
+
+    for bad in ('photo.v1:1:2', 'photo:1:2:3', 'photo.v1:-1:2:3', f'photo.v1:1:{2**63}:0'):
+        with pytest.raises(acks.AckError):
+            acks.parse_ack(bad)
+
+
+def test_an_unknown_kind_or_version_is_422_sync_type_unknown() -> None:
+    import pytest
+
+    from src.core.exceptions import RequestRejectedError
+    from src.services.phone import acks
+
+    for kind in ('photo.v2', 'person.v1'):
+        with pytest.raises(RequestRejectedError) as caught:
+            acks.kind_number(kind)
+        assert caught.value.status_code == 422
+        assert caught.value.detail['error'] == 'sync_type_unknown'
+    assert [acks.kind_number(k) for k in ('photo.v1', 'album.v1', 'album_member.v1')] == [1, 2, 3]
+
+
+def test_the_last_ack_of_each_kind_is_the_furthest_position_whatever_the_order() -> None:
+    from src.services.phone import acks
+
+    sent = [
+        acks.parse_ack('photo.v1:9:1:0'),
+        acks.parse_ack('album.v1:4:2:0'),
+        acks.parse_ack('photo.v1:9:0:0'),
+        acks.parse_ack('photo.v1:8:99:0'),
+    ]
+    assert acks.latest(sent) == {'photo.v1': (9, 1, 0), 'album.v1': (4, 2, 0)}
