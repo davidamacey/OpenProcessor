@@ -24,6 +24,7 @@ from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import reindex_runs, spaces
+from src.services.jobs.bound import bound_job_project
 from src.services.models.model_wait import ModelWaitCancelledError, retry_while_models_load
 from src.services.vector_index.build import VectorIndexError
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -403,7 +404,10 @@ async def _finish(
         # imported here: switch.py starts these jobs, so it imports this module
         from src.services.embedding_spaces.switch import promote_when_built
 
-        await promote_when_built(ctx.project_id)
+        # the flip queues the library's dependents (the meanings build reads the bound project's
+        # document); the job itself binds no project, so the promote binds it
+        async with bound_job_project(ctx):
+            await promote_when_built(ctx.project_id)
 
 
 __all__ = [
