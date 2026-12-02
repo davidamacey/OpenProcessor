@@ -225,14 +225,37 @@ def test_albums_of_a_clean_library_pass_and_a_utility_photo_inside_a_window_is_n
     assert life.exit_code(list(rows.values())) == 0
 
 
-def test_a_utility_photo_in_an_album_fails_the_utility_row_only(stack: tuple[Stack, Path]) -> None:
-    fake, work = stack
-    utility = next(
+def _placed_in_albums(fake: Stack, work: Path) -> int:
+    """Photos a clean run places in the saved albums: the denominator of the two album leak bars."""
+    return int(by_bar(_albums(fake, work))[life.ALBUM_FOREIGN.name]['n'])
+
+
+def _put_in_albums(fake: Stack, photos: list[dict[str, Any]]) -> None:
+    """Place the photos in series 0's album (the fake adds them to what the album holds)."""
+    fake.extra[0] = {fake._id(p['file']) for p in photos}
+
+
+def _base(fake: Stack, kind: str) -> list[dict[str, Any]]:
+    key = 'excluded' if kind == pt.EXCLUDED else 'kind'
+    return [
         p
         for p in fake.photos
-        if p['kind'] == 'utility' and p['series'] == 0 and p['group'] == 'base'
-    )
-    fake.extra[0] = {fake._id(utility['file'])}
+        if p['group'] == 'base' and (p['excluded'] if key == 'excluded' else p['kind'] == 'utility')
+    ]
+
+
+def test_a_handful_of_utility_photos_in_albums_passes_and_a_larger_share_fails(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    placed = _placed_in_albums(fake, work)
+    over = int(life.lm.LEAK_POINT_MAX * placed) + 2
+    utility = _base(fake, pt.UTILITY)
+    _put_in_albums(fake, utility[:1])
+    one = by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', True)))
+    assert one[life.ALBUM_UTILITY.name]['verdict'] == 'pass'
+    assert one[life.ALBUM_UTILITY.name]['n'] == placed + 1  # the denominator is the placed photos
+    _put_in_albums(fake, utility[:over])
     rows = by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', True)))
     assert rows[life.ALBUM_UTILITY.name]['verdict'] == 'fail'
     assert rows[life.ALBUM_FOREIGN.name]['verdict'] == 'pass'
@@ -242,14 +265,18 @@ def test_a_utility_photo_in_an_album_fails_the_utility_row_only(stack: tuple[Sta
     assert unjudged[life.ALBUM_UTILITY.name]['verdict'] == 'unverified'
 
 
-def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
+def test_a_handful_of_excluded_photos_in_albums_passes_and_a_larger_share_fails(
     stack: tuple[Stack, Path],
 ) -> None:
     fake, work = stack
-    hidden = next(
-        p for p in fake.photos if p['excluded'] and p['series'] == 0 and p['group'] == 'base'
-    )
-    fake.extra[0] = {fake._id(hidden['file'])}
+    placed = _placed_in_albums(fake, work)
+    over = int(life.lm.LEAK_POINT_MAX * placed) + 2
+    hidden = _base(fake, pt.EXCLUDED)
+    _put_in_albums(fake, hidden[:1])
+    one = by_bar(_albums(fake, work, truth=_album_truth(fake, 'face', True)))
+    assert one[life.ALBUM_EXCLUDED.name]['verdict'] == 'pass'
+    assert one[life.ALBUM_EXCLUDED.name]['n'] == placed + 1
+    _put_in_albums(fake, hidden[:over])
     rows = by_bar(_albums(fake, work, truth=_album_truth(fake, 'face', True)))
     assert rows[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
     judged_clean = by_bar(_albums(fake, work, truth=_album_truth(fake, 'present_no_face', True)))
@@ -257,21 +284,44 @@ def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
     assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
 
 
-def test_a_photo_the_product_flags_in_an_album_is_a_direct_leak_only_outside_the_manifest(
+def test_the_album_leak_bars_are_the_memory_leak_bars_of_the_owner_ruling() -> None:
+    for bar in (life.ALBUM_EXCLUDED, life.ALBUM_UTILITY):
+        assert (bar.point, bar.bound, bar.side) == (
+            life.lm.LEAK_POINT_MAX,
+            life.lm.LEAK_BOUND_MAX,
+            'upper',
+        )
+        assert bar.min_photos == life.lm.MIN_MEMORY_PHOTOS
+
+
+def test_a_direct_leak_in_an_album_counts_against_the_placed_photos(
     stack: tuple[Stack, Path],
 ) -> None:
     fake, work = stack
-    fake.extra[0] = {'id-not-in-the-manifest'}
-    fake.flagged = {'id-not-in-the-manifest'}
+    placed = _placed_in_albums(fake, work)
+    over = int(life.lm.LEAK_POINT_MAX * placed) + 2
+    ids = {f'outside-{i}' for i in range(over)}
+    fake.extra[0], fake.flagged = ids, ids
     assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
-    fake.flagged = set()
+    fake.extra[0], fake.flagged = {'outside-0'}, {'outside-0'}
+    assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'pass'
+
+
+def test_a_photo_the_product_flags_inside_the_manifest_is_a_suspect_the_checker_judges_in_albums(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
     plain = next(
         p for p in fake.photos if p['series'] == 0 and p['group'] == 'base' and data.eligible(p)
     )
     fake.flagged = {fake._id(plain['file'])}
     assert by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
     truth: pt.Truth = {(plain['file'], pt.EXCLUDED): 'face'}
-    assert by_bar(_albums(fake, work, truth=truth))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+    row = by_bar(_albums(fake, work, truth=truth))[life.ALBUM_EXCLUDED.name]
+    assert (row['verdict'], row['k']) == (
+        'pass',
+        1,
+    )  # one judged leak is a handful of the placed photos
 
 
 def test_missing_and_foreign_photos_miss_recall_and_the_foreign_bar(
@@ -331,7 +381,7 @@ def _score_rows(monkeypatch: pytest.MonkeyPatch, funcs: dict[str, Any], row: str
     monkeypatch.setattr(pt, 'write_suspects', lambda *a, **k: None)
     args = argparse.Namespace(
         placed_truth=None, api='x', project='p', work=Path(), ingest_root=None,
-        window='default', row=row,
+        window='default', row=row, faces=None,
     )  # fmt: skip
     return life.run_rows(args, api=object())
 
@@ -991,6 +1041,73 @@ def test_a_truth_file_that_is_not_valid_is_refused_with_exit_8(
     bad.write_text(json.dumps({'file': 'a.jpg', 'question': 'excluded', 'status': 'maybe'}))
     with pytest.raises(SystemExit) as exit_info:
         life.main(['--project', 'p', '--work', str(work), '--placed-truth', str(bad)], api=fake)
+    assert exit_info.value.code == 8
+
+
+def _capture_exclusion(monkeypatch: pytest.MonkeyPatch) -> list[list[dict[str, Any]]]:
+    seen: list[list[dict[str, Any]]] = []
+
+    def exclude(api: Any, photos: list[dict[str, Any]], *a: Any, **k: Any) -> Any:
+        seen.append(photos)
+        return set(), {}, set()
+
+    monkeypatch.setattr(mem, 'exclude', exclude)
+    return seen
+
+
+def test_the_reference_boxes_replace_the_centre_boxes_the_identities_are_mapped_by(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, work = stack
+    seen = _capture_exclusion(monkeypatch)
+    face = next(p for p in fake.photos if p['identity'] and p['group'] == 'base')
+    other = next(p for p in fake.photos if p['identity'] and p['file'] != face['file'])
+    boxes: dict[str, list[float] | None] = {face['file']: [0.1, 0.2, 0.3, 0.4], other['file']: None}
+    life.prepare_run(fake, work, str(work), (2, 4), boxes)
+    by_file = {p['file']: p for p in seen[0]}
+    assert by_file[face['file']]['main_box'] == [0.1, 0.2, 0.3, 0.4]
+    untouched = next(p for p in seen[0] if p['file'] not in boxes)
+    assert (
+        untouched['main_box'] is None
+    )  # the manifest's own box is kept where no reference box is given
+
+
+def test_scoring_with_the_extraction_maps_identities_by_reference_faces_and_says_so(
+    stack: tuple[Stack, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    fake, work = stack
+    seen = _capture_exclusion(monkeypatch)
+    extraction = tmp_path / 'faces.npz'
+    extraction.write_bytes(b'x')
+    given: list[tuple[Path, list[dict[str, Any]]]] = []
+
+    def reference_boxes(path: Path, photos: list[dict[str, Any]]) -> dict[str, list[float] | None]:
+        given.append((path, photos))
+        return {p['file']: [0.5, 0.5, 0.6, 0.6] for p in photos if p['identity']}
+
+    monkeypatch.setattr(pt, 'identity_main_boxes', reference_boxes)
+    life.main(
+        ['--project', 'p', '--work', str(work), '--row', 'albums', '--faces', str(extraction)],
+        api=fake,
+    )
+    assert given[0][0] == extraction
+    assert {p['main_box'] == [0.5, 0.5, 0.6, 0.6] for p in seen[0] if p['identity']} == {True}
+    assert '"identity_to_person": "reference_faces"' in capsys.readouterr().out
+    life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
+    assert '"identity_to_person": "centre_face"' in capsys.readouterr().out
+
+
+def test_an_extraction_that_is_not_there_is_refused_with_exit_8(
+    stack: tuple[Stack, Path], tmp_path: Path
+) -> None:
+    fake, work = stack
+    with pytest.raises(SystemExit) as exit_info:
+        life.main(
+            ['--project', 'p', '--work', str(work), '--faces', str(tmp_path / 'gone.npz')], api=fake
+        )
     assert exit_info.value.code == 8
 
 
