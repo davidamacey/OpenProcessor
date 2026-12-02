@@ -40,6 +40,36 @@ def seeded_registry() -> tuple[
     return loaders, seeded
 
 
+IDENTITIES = (('entities', 'entity_key'), ('photos', 'photo_key'))
+"""The identity columns whose keys the loaders write by hand (``base + g``, the foreign keys off)."""
+
+
+def _advance_identities(conn: Any, tables: set[str]) -> None:
+    """Move each identity's sequence past the keys the loaders wrote into any loaded table that holds
+    the column, so a later fixture of the module's database (a library seeded through the sequence)
+    never draws a key a loader already used."""
+    for owner, column in IDENTITIES:
+        holders = [
+            r[0]
+            for r in conn.execute(
+                'SELECT table_name FROM information_schema.columns WHERE table_schema = %s '
+                'AND column_name = %s AND table_name = ANY(%s)',
+                ('public', column, sorted(tables | {owner})),
+            )
+        ]
+        highest = ', '.join(
+            f'(SELECT max({column}) FROM {table})'  # nosec B608  catalog names
+            for table in holders
+        )
+        found = conn.execute('SELECT pg_get_serial_sequence(%s, %s)', (owner, column)).fetchone()
+        assert found is not None
+        sequence = found[0]
+        conn.execute(
+            f'SELECT setval(%s, greatest({highest}, (SELECT last_value FROM {sequence})))',  # nosec B608  catalog names
+            (sequence,),
+        )
+
+
 def make_planner(
     loaders: list[tuple[str, Loader]],
 ) -> Callable[[Any], Iterator[tuple[Any, dict[str, Any]]]]:
@@ -57,6 +87,7 @@ def make_planner(
                 loader(conn, project, 0)
                 loader(conn, other, 1_000_000)
             conn.execute('RESET session_replication_role')
+            _advance_identities(conn, {table for table, _ in loaders})
             analyse(conn, *sorted({table for table, _ in loaders}))
             yield conn, {'p': project}
 
