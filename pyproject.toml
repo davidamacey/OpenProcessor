@@ -425,6 +425,7 @@ exempt-modules = [
     "src.domain.audit_math",                     # AuditOutcome query parameter
     "src.services.curation.region_impact",
     "src.schemas.curation.library_today",        # EventPatch: the body of PATCH {L}/events/{id}
+    "src.schemas.curation.library_organise",     # LibrarySelection: the body of POST {L}/videos/analyse
     "collections.abc",
 ]
 

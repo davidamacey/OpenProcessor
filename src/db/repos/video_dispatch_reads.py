@@ -15,11 +15,12 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -140,3 +141,57 @@ async def rate(session: AsyncSession, project: uuid.UUID) -> Rate:
     """The analysis jobs that finished in the last hour and the media seconds they covered."""
     row = (await session.execute(RATE_SQL, {'project': project})).one()
     return Rate(int(row.finished), float(row.media_s))
+
+
+ANALYSIS_SQL = text(
+    'SELECT v.analysed_at, v.analysed_to_s, v.duration_s, l.state, l.reason '
+    'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
+    "LEFT JOIN analysis_ledger l ON l.photo_key = ph.photo_key AND l.kind = 'video_analysis' "
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id'
+)
+
+
+@dataclass(frozen=True)
+class AnalysisRow:
+    """Where one video's analysis stands: its ledger row and its resume point."""
+
+    analysed_at: dt.datetime | None
+    analysed_to_s: float | None
+    duration_s: float | None
+    state: str | None
+    reason: str | None
+
+
+async def analysis_row(
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
+) -> AnalysisRow | None:
+    """The analysis facts of the video ``image_id`` names (``uq_photos_image_id``, the unique ``photo_key`` of
+    ``library_videos`` and the ledger's primary key), or ``None`` when the library holds no such video."""
+    row = (
+        await session.execute(ANALYSIS_SQL, {'project': project, 'image_id': image_id})
+    ).one_or_none()
+    return None if row is None else AnalysisRow(*row)
+
+
+VIDEOS_AMONG_SQL = text(
+    "SELECT photo_key, image_id FROM photos WHERE project_id = :project AND media_kind = 'video' "
+    'AND photo_key = ANY(:keys) ORDER BY photo_key'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+@dataclass(frozen=True)
+class VideoRef:
+    photo_key: int
+    image_id: uuid.UUID
+
+
+async def videos_among(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[VideoRef]:
+    """The videos among ``photo_keys`` (a selection's photos), by primary key."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(
+        VIDEOS_AMONG_SQL, {'project': project, 'keys': sorted(set(photo_keys))}
+    )
+    return [VideoRef(r.photo_key, r.image_id) for r in rows]

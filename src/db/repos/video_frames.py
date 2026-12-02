@@ -22,15 +22,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from sqlalchemy import ARRAY, bindparam, delete, insert, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text
 from sqlalchemy.types import REAL
 
 from src.db.models.boxes import TextLine
 from src.db.models.library_video import VideoFrame, VideoObjectTrack
+from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.faces import face_keys_by_id
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.upserts import any_of, upsert_distinct
-from src.db.repos.vectors import VectorRow, replace_vectors
+from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
+from src.domain.embedding_spaces import Role, Target
 
 
 if TYPE_CHECKING:
@@ -409,3 +411,57 @@ async def finish_video(
         },
     )
     await session.execute(_ROUTE, {'route': route, 'photo': photo_key})
+
+
+_DROPPABLE = text(
+    'SELECT video_frame_key FROM video_frames WHERE photo_key = ANY(:photos) AND NOT EXISTS ('
+    'SELECT 1 FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
+    "WHERE f.video_frame_key = video_frames.video_frame_key AND fs.person_state = 'confirmed')"
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_FACES_OF = text('SELECT face_key FROM faces WHERE video_frame_key = ANY(:frames)').bindparams(
+    bindparam('frames', type_=ARRAY(BigInteger()))
+)
+_DROP_FRAMES = text('DELETE FROM video_frames WHERE video_frame_key = ANY(:frames)').bindparams(
+    bindparam('frames', type_=ARRAY(BigInteger()))
+)
+_DROP_TRACKS = text('DELETE FROM video_object_tracks WHERE photo_key = ANY(:photos)').bindparams(
+    bindparam('photos', type_=ARRAY(BigInteger()))
+)
+_REWIND = text(
+    'UPDATE library_videos SET analysed_at = NULL, analysed_to_s = NULL, poster_t_s = NULL '
+    'WHERE photo_key = ANY(:photos)'
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+
+
+async def reset_for_analysis(
+    session: AsyncSession,
+    lock_key: int,
+    photos: Sequence[int],
+    spaces: WindowSpaces,
+) -> int:
+    """Send videos back to the start of their analysis; the frames dropped.
+
+    Every frame of the videos goes with its faces, text lines and vectors, and their object tracks, except a
+    frame that holds a face a person confirmed (their decision stays, and the new analysis writes its frame
+    again in place). The resume point and the analysed time are cleared; the caller sets the ledger rows
+    ``pending``. One statement per table, by key set.
+    """
+    if not photos:
+        return 0
+    keys = sorted(set(photos))
+    frames = [r[0] for r in await session.execute(_DROPPABLE, {'photos': keys})]
+    if frames:
+        faces = [r[0] for r in await session.execute(_FACES_OF, {'frames': frames})]
+        await session.execute(_DROP_FRAMES, {'frames': frames})
+        await delete_vectors(session, lock_key, [spaces.frame], frames)
+        if spaces.face is not None and faces:
+            await delete_vectors(session, lock_key, [spaces.face], faces)
+    await session.execute(_DROP_TRACKS, {'photos': keys})
+    await session.execute(_REWIND, {'photos': keys})
+    return len(frames)
+
+
+async def primary_spaces(session: AsyncSession, project: uuid.UUID) -> dict[Target, SpaceRow]:
+    """The live primary vector space of each target of the project (video frame, face, frame, ...)."""
+    live = await list_spaces(session, project, live_only=True)
+    return {s.target: s for s in live if s.role is Role.PRIMARY}

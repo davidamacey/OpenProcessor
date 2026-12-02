@@ -24,12 +24,11 @@ from src.db.repos.analysers import (
     renditions_analyser,
     signals_analyser,
 )
-from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.video_dispatch_reads import WAITING_FOR_COPY
 from src.db.session import async_session_factory
 from src.domain import video_keys
 from src.domain.decode_route import VIDEO_PREPARED
-from src.domain.embedding_spaces import Role, Target
+from src.domain.embedding_spaces import Target
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
@@ -49,6 +48,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.clients.video_engine import EngineApi
+    from src.db.repos.embedding_spaces import SpaceRow
     from src.tasks.runtime.context import JobContext
 
 COPY_KIND: Final = 'library_video_transcode'
@@ -104,13 +104,12 @@ class _Db:
     async def open(self) -> None:
         """The spaces and analysers a window is stored under; refuses a library with no video-frame space."""
         async with self._ctx.session() as session:
-            live = await list_spaces(session, self._project, live_only=True)
+            primary = await repo.primary_spaces(session, self._project)
             self.values = await library_settings.read_values(session, self._project)
             self.face_analyser = await face_detector_analyser(
                 session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
             )
             self.text_analyser = await photo_text_analyser(session, engine_inference.ocr_spec())
-        primary = {s.target: s for s in live if s.role is Role.PRIMARY}
         video_space = primary.get(Target.VIDEO_FRAME)
         if video_space is None:
             raise JobFailedError(

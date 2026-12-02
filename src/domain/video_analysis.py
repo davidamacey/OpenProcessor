@@ -112,3 +112,27 @@ def still_shapes(
             shapes.append(StillShape(segment, distance))
         last = vector
     return shapes
+
+
+def analysis_state(
+    *,
+    on: bool,
+    analysed: bool,
+    started: bool,
+    ledger_state: str | None,
+) -> str:
+    """The state word of a video's analysis (``VideoAnalysisState``): ``done`` once analysed; ``refused`` when the
+    ledger row is ``failed`` (the reason is the refusal code); ``off`` when analysis is off on this server;
+    ``analysing`` once a window is stored; else ``waiting``."""
+    if analysed:
+        return 'done'
+    if ledger_state == 'failed':
+        return 'refused'
+    if not on:
+        return 'off'
+    return 'analysing' if started else 'waiting'
+
+
+def windows_of(seconds: float | None) -> int:
+    """How many windows cover ``seconds`` of media (``WINDOW_MAX_S`` each, the last may be short)."""
+    return 0 if not seconds or seconds <= 0 else math.ceil(seconds / WINDOW_MAX_S)

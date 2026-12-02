@@ -98,3 +98,30 @@ def format_duration(seconds: float) -> str:
     if hours:
         return f'{hours}:{minutes:02d}:{secs:02d}'
     return f'{minutes}:{secs:02d}'
+
+
+ANALYSIS_TILE_WORDS: Final[dict[str, str]] = {
+    'off': 'Not analysed',
+    'waiting': 'Waiting to be analysed',
+    'analysing': 'Analysing',
+    'refused': 'Could not be analysed',
+}
+"""The short line a video tile shows while it has no analysis; a ``done`` video shows none."""
+
+
+def time_left_words(seconds: float) -> str:
+    """A time left as a person says it: ``less than a minute``, ``2 minutes``, ``about 6 hours`` is the caller's
+    ``about``; whole units, rounded up to the next minute below an hour and to the nearest hour above."""
+    if seconds < _MINUTE_S:
+        return 'less than a minute'
+    if seconds < _HOUR_S:
+        minutes = -(-int(seconds) // _MINUTE_S)
+        return f'{minutes} minute{"" if minutes == 1 else "s"}'
+    hours = max(1, round(seconds / _HOUR_S))
+    return f'{hours} hour{"" if hours == 1 else "s"}'
+
+
+def backlog_words(done: int, total: int, eta_s: int | None) -> str:
+    """``1,240 of 9,800 videos, about 6 hours left``: the jobs page's line for the analysis backlog."""
+    line = f'{done:,} of {total:,} video{"" if total == 1 else "s"}'
+    return line if eta_s is None else f'{line}, about {time_left_words(eta_s)} left'

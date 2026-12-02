@@ -21,7 +21,9 @@ from src.core.logging import get_logger
 from src.db.repos import video_dispatch_reads as reads
 from src.db.session import async_session_factory, project_tx
 from src.domain.video_analysis import ANALYSIS_VERSION
+from src.domain.video_words import backlog_words
 from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_running import VideoBacklog
 from src.services.jobs.service import start_job
 
 
@@ -165,3 +167,23 @@ async def dispatch(
             if budget == 0:
                 break
     return queued
+
+
+async def video_backlog(session: AsyncSession, project: uuid.UUID) -> VideoBacklog | None:
+    """How far the analysis of the library's videos has got, for the jobs page; ``None`` when no video waits.
+
+    The time left is the videos waiting at the rate of the analysis jobs that finished in the last hour (a
+    media-seconds rate would hold the same number: every finished job is one whole video); ``None`` while no job
+    has finished in that hour.
+    """
+    found = await reads.counts(session, project)
+    if found.pending == 0:
+        return None
+    finished = (await reads.rate(session, project)).finished
+    eta = round(found.pending * 3600 / finished) if finished else None
+    return VideoBacklog(
+        videos_done=found.total - found.pending,
+        videos_total=found.total,
+        eta_s=eta,
+        words=backlog_words(found.total - found.pending, found.total, eta),
+    )

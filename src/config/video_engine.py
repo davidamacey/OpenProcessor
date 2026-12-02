@@ -54,3 +54,10 @@ class VideoEngineSettings:
         if len(set(urls)) != len(urls):
             raise EnvError('OP_VIDEO_ENGINE_URLS', raw, 'lists an engine twice')
         return cls(analyse=analyse, urls=urls)
+
+
+def analysis_enabled() -> bool:
+    """Whether videos are analysed (``OP_VIDEO_ANALYSE``, on by default): the one variable the tile and detail
+    words read, so a wrong engine address never fails a page."""
+    mode: AnalyseMode = env_choice('OP_VIDEO_ANALYSE', get_args(AnalyseMode), DEFAULT_ANALYSE)
+    return mode == 'on'

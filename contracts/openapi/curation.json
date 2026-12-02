@@ -107304,6 +107304,60 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/videos/analyse": {
+      "post": {
+        "description": "Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is running is left alone; 422 when the selection has no video or more than 1,000.",
+        "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyse Videos",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/videos/{image_id}": {
       "get": {
         "description": "One video: its size as displayed, codec words, the types the player tests, and the track the map\nuses. 404 for an id this library does not hold.",

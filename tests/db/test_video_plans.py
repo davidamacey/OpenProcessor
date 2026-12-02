@@ -730,3 +730,20 @@ def test_v24_the_rate_and_the_live_jobs_read_the_recent_jobs_of_the_kind_by_inde
     bound = {**params, 'project': params['p'], 'n': 1000}
     assert_plan(conn, bound, _own(reads.RATE_SQL), 'jobs', 'ix_jobs_project_recent')
     assert_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_project_recent')
+
+
+def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(world) -> None:
+    """V26: the analysis row of one video (the photo by its unique image id, the video row by its unique
+    ``photo_key`` and the ledger row by its primary key) and the videos among a set of photo keys."""
+    from src.db.repos import video_dispatch_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'keys': params['videos']}
+    row = conn.execute(
+        'SELECT image_id FROM photos WHERE photo_key = %s', (params['video'],)
+    ).fetchone()
+    one = {**bound, 'image_id': row[0]}
+    sql = _own(reads.ANALYSIS_SQL)
+    assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
+    assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_plan(conn, bound, _own(reads.VIDEOS_AMONG_SQL), 'photos', 'pk_photos')
