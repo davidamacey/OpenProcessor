@@ -187,6 +187,10 @@ build: ## Build all containers
 	@echo "Building containers..."
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
 
+.PHONY: video-engine-image
+video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream licence)
+	$(COMPOSE) --profile video build video-engine-0
+
 .PHONY: rebuild
 rebuild: ## Rebuild containers without cache
 	@echo "Rebuilding containers (no cache)..."

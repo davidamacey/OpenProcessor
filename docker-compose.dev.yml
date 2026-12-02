@@ -245,6 +245,15 @@ services:
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 
+  # One image for both video engines (video-engine-1 uses the tag this build makes).
+  video-engine-0:
+    build:
+      context: docker/video-engine
+      dockerfile: Dockerfile
+      target: runtime
+      additional_contexts:
+        engine_src: ./native/video_engine
+
   curation-trainer:
     build:
       context: .
