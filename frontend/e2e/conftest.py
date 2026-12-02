@@ -67,8 +67,15 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope='session')
 def browser_context_args(browser_context_args):
-    """Dates follow the browser's locale and zone, so the suite fixes both: assertions on a date read the same on any host."""
-    return {**browser_context_args, 'locale': 'en-US', 'timezone_id': 'UTC'}
+    """Dates follow the browser's locale and zone, so the suite fixes both: assertions on a date read the same on any host.
+
+    `bypass_csp` is a test-only browser option (https://playwright.dev/python/docs/api/class-browser#browser-new-context-option-bypass-csp):
+    the app's own policy (`kit.csp`, hashes only, no `unsafe-eval`) refuses what Playwright itself runs
+    in the page, namely `add_script_tag` for axe-core and the string predicates of `wait_for_function`.
+    The built app still ships the strict policy; `nginxEdge.test.ts` and the container smoke test
+    check what is served.
+    """
+    return {**browser_context_args, 'locale': 'en-US', 'timezone_id': 'UTC', 'bypass_csp': True}
 
 
 @pytest.fixture(scope='session')
