@@ -70,3 +70,16 @@ def feed_held_words(seconds: int) -> str:
 def not_seen_words(days: int) -> str:
     """The words of a phone that has not reported for ``days`` whole days."""
     return NOT_SEEN_ONE_DAY if days == 1 else NOT_SEEN_DAYS.format(days=days)
+
+
+UPLOAD_REQUEST_WORDS: Final = (
+    'The phone did not describe this file in a way the server understands ({what}). '
+    'Update the app or the server so they match.'
+)
+UPLOAD_UNREADABLE_WORDS: Final = 'This file could not be read as a photo, so it was not kept.'
+UPLOAD_BUSY_WORDS: Final = 'The server cannot take this file just now. The phone will try again.'
+
+
+def upload_request_words(what: str) -> str:
+    """The sentence for an upload whose description is missing or malformed; ``what`` names the part."""
+    return UPLOAD_REQUEST_WORDS.format(what=what)

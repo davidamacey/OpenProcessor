@@ -31,6 +31,7 @@ from src.services.periodic import (
     library_zip_expire,
     near_dup_ticks,
     open_vocab_sweep,
+    phone_upload_sweep,
     project_size_reconcile,
     region_text_vote,
     reload_promoted,
@@ -74,6 +75,12 @@ def upload_sweep_tick() -> None:
 def direct_upload_sweep_tick() -> None:
     """Remove direct-upload objects and open multipart uploads a day old that were never finished."""
     run_periodic('direct_upload_sweep', direct_upload_sweep.tick())
+
+
+@app.task(name='op.periodic.phone_upload_sweep', **_TICK)
+def phone_upload_sweep_tick() -> None:
+    """Remove the files of phone uploads nobody has touched for the expiry."""
+    run_periodic('phone_upload_sweep', phone_upload_sweep.tick())
 
 
 @app.task(name='op.periodic.job_stats', **_TICK)

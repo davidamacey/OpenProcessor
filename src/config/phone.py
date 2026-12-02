@@ -1,8 +1,15 @@
 """The settings of the phone app's server side (chapter 16 INTERFACE section 12).
 
-The feed's two (:func:`sync_page`, :func:`tombstone_days`) are read where they are used, so a test can set
-them; :class:`PhoneSettings` is what the configuration route serves, and holds those two too (one reader
-each).
+Each variable has one reader. The feed's two (:func:`sync_page`, :func:`tombstone_days`) and the upload
+service's three (:func:`upload_max_bytes`, :func:`upload_expire_hours`, :func:`upload_root`) are read where
+they are used, so a test can set them; :class:`PhoneSettings` is what the configuration route serves, and
+holds the same values (it calls those readers).
+
+``OP_PHONE_UPLOAD_MAX_BYTES`` defaults to the served ingest limit of one file (``MAX_FILE_SIZE_MB``): the
+phone is refused at creation with the same number the upload dialog shows. ``OP_PHONE_UPLOAD_EXPIRE_H``
+is how long an unfinished upload may sit before the daily sweep removes it. ``OP_PHONE_UPLOAD_ROOT`` is
+the folder tusd writes to and the Rust front's ``adopt_upload`` reads from; it is on the same volume as
+the landing folder, so the move is a rename.
 
 Read through :mod:`src.config.env`, so a value that is set but unusable refuses the start naming the
 variable. The addresses a phone is given come from settings only, never from the request's ``Host`` header
@@ -15,16 +22,14 @@ merged its ``public_origin`` replaces :func:`_public_origin` (one reader of that
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Self
+from pathlib import Path
+from typing import Final, Self
 from urllib.parse import urlsplit
 
-from src.config.env import EnvError, env_int, env_optional_str, env_path
+from src.config.env import EnvError, env_int, env_optional_str, env_str
 from src.config.library_secrets import cropwright_port
 from src.config.settings import get_settings
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 PUBLIC_URL_VAR: Final = 'OP_PUBLIC_URL'
 UPLOAD_PUBLIC_URL_VAR: Final = 'OP_PHONE_UPLOAD_PUBLIC_URL'
@@ -36,7 +41,11 @@ SYNC_PAGE_ENV: Final = 'OP_PHONE_SYNC_PAGE'
 SYNC_PAGE_DEFAULT: Final = 1_000
 TOMBSTONE_DAYS_ENV: Final = 'OP_PHONE_TOMBSTONE_DAYS'
 TOMBSTONE_DAYS_DEFAULT: Final = 60
+UPLOAD_MAX_BYTES_VAR: Final = 'OP_PHONE_UPLOAD_MAX_BYTES'
+UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
+UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 DEFAULT_UPLOAD_EXPIRE_HOURS: Final = 72
+MAX_UPLOAD_EXPIRE_HOURS: Final = 24 * 365
 DEFAULT_UPLOAD_ROOT: Final = '/data/store/phone-uploads'
 CACHE_CAP_DEFAULT_BYTES: Final = 2_000_000_000
 """The default cap of the phone's picture cache, served so the app does not fix it."""
@@ -50,6 +59,31 @@ def sync_page() -> int:
 def tombstone_days() -> int:
     """Days a device may stay away before the prune may take the tombstones it has not read."""
     return env_int(TOMBSTONE_DAYS_ENV, TOMBSTONE_DAYS_DEFAULT, minimum=1, maximum=3_650)
+
+
+def upload_max_bytes() -> int:
+    """The largest file a phone may upload, in bytes. ``0`` or unset is the served ingest limit."""
+    value = env_int(UPLOAD_MAX_BYTES_VAR, 0, minimum=0)
+    return value or get_settings().max_file_size_bytes
+
+
+def upload_expire_hours() -> int:
+    """Hours after which an unfinished upload is removed (default 72)."""
+    return env_int(
+        UPLOAD_EXPIRE_H_VAR,
+        DEFAULT_UPLOAD_EXPIRE_HOURS,
+        minimum=1,
+        maximum=MAX_UPLOAD_EXPIRE_HOURS,
+    )
+
+
+def upload_root() -> Path:
+    """The folder of tusd's files; an absolute path."""
+    raw = env_str(UPLOAD_ROOT_VAR, DEFAULT_UPLOAD_ROOT).strip()
+    path = Path(raw)
+    if not path.is_absolute() or '..' in path.parts:
+        raise EnvError(UPLOAD_ROOT_VAR, raw, 'expected an absolute path with no ..')
+    return path
 
 
 def _origin(name: str, value: str) -> tuple[str, str, int | None]:
@@ -102,15 +136,9 @@ class PhoneSettings:
         return cls(
             sync_page=sync_page(),
             tombstone_days=tombstone_days(),
-            upload_max_bytes=env_int(
-                'OP_PHONE_UPLOAD_MAX_BYTES',
-                get_settings().max_file_size_mb * 1024 * 1024,
-                minimum=1,
-            ),
-            upload_expire_hours=env_int(
-                'OP_PHONE_UPLOAD_EXPIRE_H', DEFAULT_UPLOAD_EXPIRE_HOURS, minimum=1
-            ),
-            upload_root=env_path('OP_PHONE_UPLOAD_ROOT', DEFAULT_UPLOAD_ROOT),
+            upload_max_bytes=upload_max_bytes(),
+            upload_expire_hours=upload_expire_hours(),
+            upload_root=upload_root(),
             server_url=server,
             upload_base_url=_upload_origin(public) + UPLOAD_PATH,
         )

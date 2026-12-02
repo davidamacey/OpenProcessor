@@ -22,6 +22,7 @@ EXPECTED = {
     'vlm_batch_staging_sweep',
     'upload_sweep',
     'direct_upload_sweep',
+    'phone_upload_sweep',
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',
@@ -94,6 +95,12 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
     # db_backup is present only when the environment asks for it at the time the app configures
     assert set(worker_app.conf.beat_schedule) - {'db_backup'} == EXPECTED - {'db_backup'}
+
+
+def test_the_phone_upload_sweep_runs_daily_and_its_tick_is_registered(worker_app) -> None:
+    entry = build_schedule()['phone_upload_sweep']
+    assert entry['schedule'] == 24 * 60 * 60.0
+    assert entry['task'] in worker_app.tasks
 
 
 def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:

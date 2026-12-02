@@ -389,3 +389,12 @@ def test_the_stack_marks_read_both_runs_by_the_members_primary_key(feed_seed) ->
     )
     assert found.count('pk_near_dup_members') >= 2, found
     assert 'Seq Scan on near_dup_members' not in found, found
+
+
+def test_up_the_device_of_an_upload_is_found_by_its_wire_id_key(phone_seed) -> None:
+    from src.db.repos.phone_devices import BY_ID_SQL
+
+    conn, project, _device = phone_seed
+    found = _phone_plan(conn, project, _named(str(BY_ID_SQL)), {'device': uuid.uuid4()})
+    assert 'uq_phone_devices_device_id' in found, found
+    assert 'Seq Scan on phone_devices' not in found, found
