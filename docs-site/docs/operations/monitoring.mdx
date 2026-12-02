@@ -42,6 +42,7 @@ run without authentication, like the API.
 | --- | --- | --- |
 | `triton` | `triton-server:8002` | Triton's `nv_*` series: per-model request, queue and compute time, batch execution, pending requests, GPU utilization and memory. |
 | `frame-engine` | `frame-engine:8002` | The frame engine's `op_frame_engine_*` series: stage timing, requests in flight, shared-memory region use, budget waits, overloads, region registrations, failed model calls and image outcomes ([Ingest stage timing](./ingest-stage-timing.mdx)). |
+| `video-engine` | `video-engine-0:8002`, `video-engine-1:8002` | The video engines' `op_video_engine_*` series (compose profiles `video` and `video-second-gpu`; a profile that is not started is a down target): frames decoded and inferred, stills, windows, refusals by code, decode errors, slots busy ([the series](#the-video-engines-series)). Published on loopback as ports 4618 and 4619. |
 | `api` | `api-py:4613` | The Python API's `/metrics`: `http_request_duration_seconds` of every request it answers, which is every request except the ones the Rust front answers itself. The same text is served on the API port at `/metrics` (the front forwards it), so a script that reads `http://localhost:4603/metrics` gets the Python series as before. |
 | `api-front` | `api:8000`, path `/metrics/front` | The Rust front's own registry: the same histogram for the routes it answers itself, `op_api_forward_failures_total` by `reason` (`connect` and `upstream`: the Python API could not answer; `client_aborted`: the client gave up on its upload, which is not a fault of the API) and `op_api_requests_shed_total` (503 at the concurrency limit). |
 | `curation-auto-label-worker` | `curation-auto-label-worker:4611` | The auto-label worker's own `op_*` series. |
@@ -194,6 +195,23 @@ previous value in place.
 | `op_detection_worker_items_total` | counter | `outcome` (`ok`, `skipped`, `failed`) | Items the detection worker finished: written, skipped (the item changed meanwhile), or lost to a write error. |
 | `op_vlm_tokens_total` | counter | `direction` (`prompt`, `completion`), `model` | Tokens from the VLM endpoint's `usage` block; endpoints that omit it add nothing. |
 | `op_vlm_request_seconds` | histogram | `model`, `outcome` (`ok`, `error`) | Duration of VLM chat-completion requests (retries included). |
+
+### The video engines' series
+
+Read at each scrape from the engine's own totals since its start (counters restart at 0 when the
+container restarts; use `rate()` and `increase()`).
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `op_video_engine_frames_decoded_total` | counter | | Frames decoded by NVDEC. |
+| `op_video_engine_frames_inferred_total` | counter | | Frames the detector ran on (the tracker bridges the rest). |
+| `op_video_engine_stills_total` | counter | | JPEG stills handed to the analysis worker. |
+| `op_video_engine_windows_total` | counter | | Windows closed (a window is up to 60 s of video or 64 stills). |
+| `op_video_engine_media_seconds_total` | counter | | Seconds of video analysed. |
+| `op_video_engine_decode_errors_total` | counter | | Decode errors. |
+| `op_video_engine_host_frame_bytes_total` | counter | | Decoded frame bytes that reached host memory. Always 0: a video whose decoder is not NVDEC is refused before a frame is used. |
+| `op_video_engine_refusals_total` | counter | `code` (`VIDEO_UNREADABLE`, `VIDEO_CODEC`, `VIDEO_TOO_LONG`, `VIDEO_TOO_LARGE`, `VIDEO_CORRUPT`) | Videos the engine refused. Every code is present from the start. |
+| `op_video_engine_slots_busy` | gauge | | Slots analysing a video now (of `OP_VIDEO_ENGINE_SLOTS`). |
 
 **Label cardinality.** No label is per item, crop or image. `project` is the one
 label that scales with usage, so it is capped: at most

@@ -293,6 +293,90 @@ services:
     networks:
       - triton_net
 
+  # The video engine (docker/video-engine/, native/video_engine/, C++ on DeepStream 9.2): one process
+  # per card decodes many videos at once on NVDEC, finds objects and faces with TensorRT, tracks
+  # them and cuts JPEG stills on the GPU, and streams each video's stills, boxes and ended tracks back
+  # window by window over gRPC (contract: native/video_engine/proto/video_engine_v1.proto). Opt in:
+  # `--profile video` (a second card: `--profile video-second-gpu`). The image is built from a
+  # checkout (docker-compose.dev.yml adds the build) and never pulled or pushed: NVIDIA's DeepStream
+  # licence governs it (docs/research/video_engine.md). The analysis worker reads the same videos at the
+  # same paths, so the three mounts are the worker's, read-only; the engine writes nothing there. It
+  # builds its TensorRT engines on first start into the engines volume (minutes: the healthcheck waits).
+  # gRPC (50051) stays on the internal network; the metrics port is published on loopback.
+  video-engine-0: &video-engine
+    profiles: ["video"]
+    image: ${OP_VIDEO_ENGINE_IMAGE:-openprocessor-video-engine:local}
+    pull_policy: never
+    logging: *default-logging
+    restart: always
+    # tini reaps the GStreamer helper processes and hands SIGTERM to the engine, which drains.
+    init: true
+    # The drain gives running videos 30 s to reach the end of their window.
+    stop_grace_period: 45s
+    # The uid and gid of the image's engine user: a non-root user the policy test can read.
+    user: "10001:10001"
+    # A GPU consumer keeps the capability set the NVIDIA runtime expects (as the trainer does).
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${VIDEO_ENGINE_0_METRICS_PORT:-4618}:8002"
+    environment:
+      # NVDEC is behind the `video` driver capability, apart from compute.
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+      - OP_VIDEO_ENGINE_SLOTS=${OP_VIDEO_ENGINE_SLOTS:-16}
+      - OP_VIDEO_ENGINE_FRESH_SLOTS=${OP_VIDEO_ENGINE_FRESH_SLOTS:-2}
+      - OP_VIDEO_DETECTOR_PRECISION=${OP_VIDEO_DETECTOR_PRECISION:-fp16}
+    volumes:
+      - openprocessor-store:/data/store:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-state:/var/lib/openprocessor:ro
+      # The model files and their manifest; a missing folder fails the start instead of
+      # creating an empty one.
+      - type: bind
+        source: ./pytorch_models/video
+        target: /models/video
+        read_only: true
+        bind:
+          create_host_path: false
+      - openprocessor-video-engines:/var/lib/op-video-engines
+    healthcheck:
+      # Ready means every engine is built and the registry holds every element of the chain.
+      test: ["CMD", "/opt/openprocessor/video-engine/bin/video_engine", "--probe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 900s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 4g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_0_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+    networks:
+      - triton_net
+
+  # The second card: the same engine on its own GPU (the development host's second A6000).
+  video-engine-1:
+    <<: *video-engine
+    profiles: ["video-second-gpu"]
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${VIDEO_ENGINE_1_METRICS_PORT:-4619}:8002"
+    deploy:
+      resources:
+        reservations:
+          memory: 4g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_1_GPU_ID:-2}' ]
+              capabilities:
+                - gpu
+
   # The front of the API (native/op_server, `op-server api`, docker/op-server/Dockerfile): it
   # listens on the API port, answers the routes Rust owns (/live, /metrics/front) and forwards every other
   # request, body and event stream included, to the Python API below (api-py). Nothing else
@@ -2738,6 +2822,8 @@ volumes:
   openprocessor-store-cache:
   # The driver's compiled CUDA filter kernels of the transcode worker (see media-transcode-worker).
   openprocessor-cuda-cache:
+  # The video engine's TensorRT engines, one folder per engine key (card, TensorRT, batch, precision, models).
+  openprocessor-video-engines:
   openprocessor-pg:
   openprocessor-queue:
   mlflow_data:

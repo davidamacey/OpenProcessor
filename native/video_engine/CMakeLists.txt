@@ -43,6 +43,8 @@ endfunction()
 # -- the contract --------------------------------------------------------------------------------
 find_package(Protobuf REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
+find_package(Threads REQUIRED)
+find_package(prometheus-cpp CONFIG REQUIRED)
 
 set(OP_VE_PROTO "${CMAKE_CURRENT_SOURCE_DIR}/proto/video_engine_v1.proto")
 set(OP_VE_GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -133,7 +135,20 @@ if(OP_VE_PIPELINE)
   install(TARGETS video_engine_batch RUNTIME DESTINATION bin)
   install(DIRECTORY configs/ DESTINATION configs)
 
-  # -- the server and main.cpp (lane L-VE1b): its source and test lists go here ------------------
+  # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
+  add_library(op_video_server STATIC src/server/admission.cpp src/server/event_queue.cpp
+            src/server/request_check.cpp src/server/server.cpp src/server/service.cpp
+            src/server/status.cpp src/server/metrics.cpp src/server/flags.cpp
+            src/server/probe.cpp)
+  target_link_libraries(op_video_server PUBLIC op_video_core op_video_grpc Threads::Threads
+                        prometheus-cpp::pull prometheus-cpp::core)
+  op_ve_strict(op_video_server)
+
+  # The service binary: the server around the DeepStream pipeline (server/pipeline_factory.cpp).
+  add_executable(video_engine src/main.cpp src/server/pipeline_factory.cpp)
+  target_link_libraries(video_engine PRIVATE op_video_server op_video_pipeline)
+  op_ve_strict(video_engine)
+  install(TARGETS video_engine RUNTIME DESTINATION bin)
 endif()
 
 # -- tests (GoogleTest from Ubuntu's libgtest-dev; build stage only) ------------------------------
@@ -155,6 +170,14 @@ if(OP_VE_TESTS)
   target_link_libraries(op_video_core_tests PRIVATE op_video_core)
   target_compile_definitions(op_video_core_tests PRIVATE
                              OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
+  if(OP_VE_PIPELINE)
+    # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
+    foreach(t admission server_status server_analyse server_metrics server_flags)
+      op_ve_test(op_video_${t}_tests tests/${t}_test.cpp)
+      target_link_libraries(op_video_${t}_tests PRIVATE op_video_server)
+    endforeach()
+  endif()
 
   if(OP_VE_PIPELINE)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)

@@ -29,6 +29,12 @@ services:
     image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
 
+  # Profile `video` only; a local build of docker/video-engine (`make video-engine-image`, tagged
+  # for this overlay by hand): never pulled, never pushed.
+  video-engine-0:
+    image: op-local/openprocessor-video-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
   front:
     image: op-local/openprocessor-server:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
