@@ -186,8 +186,8 @@ def points_planner(pg):
         conn.execute('DELETE FROM geo_points')
         conn.execute(
             'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
-            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g * 7919) %% 14000) / 100.0, "
-            "-180 + ((g * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
+            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g::bigint * 7919) %% 14000) / 100.0, "
+            "-180 + ((g::bigint * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
             'FROM generate_series(1, %(n)s) g',
             {'n': POINTS},
         )
