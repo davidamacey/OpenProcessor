@@ -3,9 +3,11 @@
 #include <glib.h>
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <nlohmann/json.hpp>
 
 #include "core/track_state.hpp"
 
@@ -226,6 +228,206 @@ std::uint32_t read_tracker_shadow_age(const std::string& path, std::uint32_t exp
                        " frames; a target in shadow tracking would be ended and split in two");
   }
   return value;
+}
+
+// -- rendering ------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int kNetworkModeFp32 = 0;
+constexpr int kNetworkModeFp16 = 2;
+
+// nvinfer's form of a manifest value: numbers as JSON writes them, lists joined with ';'.
+std::string nvinfer_value(const nlohmann::json& v) {
+  if (v.is_array()) {
+    std::string out;
+    for (const auto& item : v) {
+      out += (out.empty() ? "" : ";") + nvinfer_value(item);
+    }
+    return out;
+  }
+  if (v.is_string()) {
+    return v.get<std::string>();
+  }
+  return v.dump();
+}
+
+}  // namespace
+
+std::vector<ManifestModel> read_manifest(const std::string& path,
+                                         std::vector<std::string>* defects) {
+  std::vector<ManifestModel> out;
+  const std::string name = name_of(path);
+  nlohmann::json doc;
+  try {
+    std::ifstream in(path);
+    if (!in) {
+      defects->push_back(name + ": the model manifest cannot be read");
+      return out;
+    }
+    doc = nlohmann::json::parse(in);
+  } catch (const nlohmann::json::exception& e) {
+    defects->push_back(name + ": the model manifest is not JSON (" + e.what() + ")");
+    return out;
+  }
+  if (doc.value("schema", std::string()) != kManifestSchema) {
+    defects->push_back(name + ": schema is not " + std::string(kManifestSchema));
+    return out;
+  }
+  const std::filesystem::path root = std::filesystem::absolute(path).parent_path();
+  for (const auto& e : doc.value("models", nlohmann::json::array())) {
+    try {
+      ManifestModel m;
+      m.name = e.at("name").get<std::string>();
+      m.role = e.at("role").get<std::string>();
+      m.precision = e.at("precision").get<std::string>();
+      m.onnx = (root / e.at("onnx").get<std::string>()).lexically_normal().string();
+      m.labels = (root / e.at("labels").get<std::string>()).lexically_normal().string();
+      for (const auto& [key, value] : e.at("input").items()) {
+        m.input.emplace_back(key, nvinfer_value(value));
+      }
+      out.push_back(std::move(m));
+    } catch (const nlohmann::json::exception& ex) {
+      defects->push_back(name + ": an entry lacks a field (" + ex.what() + ")");
+    }
+  }
+  return out;
+}
+
+std::string engine_precision(const ManifestModel& model) {
+  return model.precision == "int8_qdq" ? "int8" : "fp16";
+}
+
+const ManifestModel* select_model(const std::vector<ManifestModel>& models, const std::string& role,
+                                  const std::string& precision, std::vector<std::string>* defects) {
+  for (const ManifestModel& m : models) {
+    if (m.role == role && engine_precision(m) == precision) {
+      return &m;
+    }
+  }
+  defects->push_back("manifest.json: no " + role + " model at precision " + precision);
+  return nullptr;
+}
+
+bool render_model_config(const ManifestModel& model, const RenderRequest& r,
+                         std::vector<std::string>* defects) {
+  const std::string name = name_of(r.template_path);
+  const std::size_t before = defects->size();
+  KeyFile kf;
+  GError* err = nullptr;
+  if (g_key_file_load_from_file(kf.file.get(), r.template_path.c_str(), G_KEY_FILE_KEEP_COMMENTS,
+                                &err) == FALSE) {
+    defects->push_back(name + ": the template cannot be read (" +
+                       (err != nullptr ? err->message : "") + ")");
+    if (err != nullptr) {
+      g_error_free(err);
+    }
+    return false;
+  }
+  GKeyFile* f = kf.file.get();
+  const std::vector<std::string> labels = read_labels(model.labels, defects);
+
+  // nvinfer writes a built engine beside the ONNX it read; the model folder is read-only, so the
+  // ONNX is linked into the writable engine folder and the engine lands there.
+  std::error_code ec;
+  std::filesystem::create_directories(r.engine_dir, ec);
+  const std::filesystem::path link =
+      std::filesystem::path(r.engine_dir) / (model.name + "." + model.precision + ".onnx");
+  std::filesystem::remove(link, ec);
+  std::filesystem::create_symlink(model.onnx, link, ec);
+  if (ec) {
+    defects->push_back(name + ": cannot link " + model.onnx + " into " + r.engine_dir + " (" +
+                       ec.message() + ")");
+  }
+  // The fp32 graph is built FP16. The explicitly quantised graph is built without the FP16 flag:
+  // TensorRT 10 runs its Q/DQ layers in INT8 by themselves (explicit quantization needs no
+  // precision flag, "Working with Quantized Types"), and the layers ModelOpt kept in FP32 (the
+  // head) stay FP32. nvinfer would not set the INT8 flag anyway without a calibration file.
+  const int network_mode = model.precision == "int8_qdq" ? kNetworkModeFp32 : kNetworkModeFp16;
+  const std::string engine = link.string() + "_b" + std::to_string(r.batch) + "_gpu" +
+                             std::to_string(r.gpu_id) + "_" + precision_of(network_mode) +
+                             ".engine";
+
+  for (const auto& [key, value] : model.input) {
+    g_key_file_set_value(f, kGroup, key.c_str(), value.c_str());
+  }
+  g_key_file_set_string(f, kGroup, "onnx-file", link.c_str());
+  g_key_file_set_string(f, kGroup, "model-engine-file", engine.c_str());
+  g_key_file_set_string(f, kGroup, "labelfile-path", model.labels.c_str());
+  g_key_file_set_integer(f, kGroup, "num-detected-classes", static_cast<gint>(labels.size()));
+  g_key_file_set_integer(f, kGroup, "batch-size", static_cast<gint>(r.batch));
+  g_key_file_set_integer(f, kGroup, "gpu-id", r.gpu_id);
+  g_key_file_set_integer(f, kGroup, "network-mode", network_mode);
+  g_key_file_set_string(f, kGroup, "custom-lib-path", r.parser_lib.c_str());
+  if (r.interval >= 0) {
+    g_key_file_set_integer(f, kGroup, "interval", r.interval);
+  }
+  if (!r.operate_on_class_ids.empty()) {
+    std::vector<gint> ids(r.operate_on_class_ids.begin(), r.operate_on_class_ids.end());
+    g_key_file_set_integer_list(f, kGroup, "operate-on-class-ids", ids.data(), ids.size());
+  }
+  if (g_key_file_save_to_file(f, r.out_path.c_str(), &err) == FALSE) {
+    defects->push_back(name + ": cannot write " + r.out_path + " (" +
+                       (err != nullptr ? err->message : "") + ")");
+    if (err != nullptr) {
+      g_error_free(err);
+    }
+  }
+  if (defects->size() == before) {
+    read_nvinfer_config(r.out_path, defects);
+  }
+  return defects->size() == before;
+}
+
+RenderedConfigs render_engine_configs(const EngineConfigRequest& r,
+                                      std::vector<std::string>* defects) {
+  RenderedConfigs out;
+  const std::vector<ManifestModel> models = read_manifest(r.manifest, defects);
+  const ManifestModel* objects = select_model(models, "objects", r.precision, defects);
+  if (objects == nullptr) {
+    return out;
+  }
+  const std::filesystem::path configs(r.configs_dir);
+  const std::filesystem::path engines(r.engine_dir);
+  RenderRequest req;
+  req.engine_dir = r.engine_dir;
+  req.parser_lib = r.parser_lib;
+  req.gpu_id = r.gpu_id;
+  req.batch = r.batch;
+  req.interval = r.interval;
+  req.template_path = (configs / "objects.txt").string();
+  req.out_path = (engines / "objects.txt").string();
+  if (render_model_config(*objects, req, defects)) {
+    out.objects = RenderedModel{req.out_path, objects->name, engine_precision(*objects)};
+  }
+  if (r.face_path.empty()) {
+    return out;
+  }
+  const ManifestModel* faces = select_model(models, "faces", r.precision, defects);
+  if (faces == nullptr) {
+    return out;
+  }
+  req.out_path = (engines / "faces.txt").string();
+  if (r.face_path == "P") {
+    std::vector<std::string> ignored;
+    const std::vector<std::string> labels = read_labels(objects->labels, &ignored);
+    const auto person = std::find(labels.begin(), labels.end(), "person");
+    if (person == labels.end()) {
+      defects->push_back(name_of(objects->labels) + ": no \"person\" line for face path P");
+      return out;
+    }
+    req.template_path = (configs / "faces_secondary.txt").string();
+    req.operate_on_class_ids = {static_cast<int>(person - labels.begin())};
+  } else if (r.face_path == "F") {
+    req.template_path = (configs / "faces_primary.txt").string();
+  } else {
+    defects->push_back("face path " + r.face_path + " is neither P nor F");
+    return out;
+  }
+  if (render_model_config(*faces, req, defects)) {
+    out.faces = RenderedModel{req.out_path, faces->name, engine_precision(*faces)};
+  }
+  return out;
 }
 
 }  // namespace op::video_engine

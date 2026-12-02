@@ -95,7 +95,8 @@ if(OP_VE_PIPELINE)
   pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-1.0)
   find_package(yaml-cpp REQUIRED)
   add_library(op_video_config STATIC src/pipeline/config_check.cpp)
-  target_link_libraries(op_video_config PUBLIC op_video_core PRIVATE PkgConfig::GST yaml-cpp::yaml-cpp)
+  target_link_libraries(op_video_config PUBLIC op_video_core
+                        PRIVATE PkgConfig::GST yaml-cpp::yaml-cpp nlohmann_json::nlohmann_json)
   op_ve_strict(op_video_config)
 
   # DeepStream's libraries in the image (the Service Maker samples link the same set).
@@ -159,11 +160,12 @@ if(OP_VE_TESTS)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)
     target_link_libraries(op_video_parser_tests PRIVATE op_video_parsers op_video_ds_headers)
 
-    op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/meta_reader_test.cpp
-               tests/slots_test.cpp)
+    op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/config_render_test.cpp
+               tests/meta_reader_test.cpp tests/slots_test.cpp)
     target_link_libraries(op_video_pipeline_tests PRIVATE op_video_config op_video_meta
                                                           op_video_slots)
     target_compile_definitions(op_video_pipeline_tests PRIVATE
-                               OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+                               OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+                               OP_VE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/configs")
   endif()
 endif()

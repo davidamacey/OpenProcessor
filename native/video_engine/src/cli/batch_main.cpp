@@ -7,6 +7,11 @@
 //     [--out events.jsonl] [--stills-dir DIR] [--record-meta frames.jsonl] [--deadline-s 21600]
 //   video_engine_batch --build-engines --objects-config ... (builds missing engines, then exits)
 //
+// Instead of --objects-config and --faces-config, the detectors' configs can be rendered from the
+// model manifest and the templates in configs/ (as the service does at start):
+//   --manifest pytorch_models/video/manifest.json --configs-dir configs --engine-dir DIR
+//   --parser-lib lib/libop_video_parsers.so [--precision fp16|int8] [--interval N]
+//
 // The list is TSV: path, clockwise rotation in degrees, start second (the last two optional).
 // Out: one JSON line per AnalyseEvent ({"video", "ref", "event", "still_file"}; the JPEG bytes go
 // to --stills-dir and the line names the file), then one run summary line. --record-meta writes
@@ -49,6 +54,8 @@ struct Args {
   bool want_faces = true;
   bool build_engines = false;
   long deadline_s = 6L * 3600;
+  EngineConfigRequest render;  // used when --manifest is given
+  std::string face_path_word;
 };
 
 struct Video {
@@ -58,11 +65,12 @@ struct Video {
 };
 
 void usage() {
-  std::cerr
-      << "usage: video_engine_batch --list f.tsv --objects-config f --tracker-config f\n"
-         "  [--faces-config f --face-path P|F] [--mux-config f] [--slots K] [--batch N]\n"
-         "  [--gpu N] [--sample-every S] [--max-stills N] [--classes a,b] [--no-faces]\n"
-         "  [--out f] [--stills-dir d] [--record-meta f] [--deadline-s S] [--build-engines]\n";
+  std::cerr << "usage: video_engine_batch --list f.tsv --objects-config f --tracker-config f\n"
+               "  [--faces-config f --face-path P|F] [--mux-config f] [--slots K] [--batch N]\n"
+               "  [--gpu N] [--sample-every S] [--max-stills N] [--classes a,b] [--no-faces]\n"
+               "  [--out f] [--stills-dir d] [--record-meta f] [--deadline-s S] [--build-engines]\n"
+               "  or, for the detectors' configs: --manifest f --configs-dir d --engine-dir d\n"
+               "  --parser-lib f [--precision fp16|int8] [--interval N]\n";
 }
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -98,6 +106,19 @@ bool parse(int argc, char** argv, Args* a) {
         throw std::invalid_argument("--face-path is P or F");
       }
       a->pipeline.face_path = p == "P" ? FacePath::kSecondary : FacePath::kPrimary;
+      a->face_path_word = p;
+    } else if (flag == "--manifest") {
+      a->render.manifest = value();
+    } else if (flag == "--configs-dir") {
+      a->render.configs_dir = value();
+    } else if (flag == "--engine-dir") {
+      a->render.engine_dir = value();
+    } else if (flag == "--parser-lib") {
+      a->render.parser_lib = value();
+    } else if (flag == "--precision") {
+      a->render.precision = value();
+    } else if (flag == "--interval") {
+      a->render.interval = std::stoi(value());
     } else if (flag == "--tracker-config") {
       a->pipeline.tracker_config = value();
     } else if (flag == "--mux-config") {
@@ -130,11 +151,21 @@ bool parse(int argc, char** argv, Args* a) {
       throw std::invalid_argument("unknown flag " + flag);
     }
   }
-  if (a->pipeline.face_path != FacePath::kNone && a->pipeline.faces_config.empty()) {
-    throw std::invalid_argument("--face-path needs --faces-config");
+  if (!a->render.manifest.empty()) {
+    if (a->render.configs_dir.empty() || a->render.engine_dir.empty() ||
+        a->render.parser_lib.empty()) {
+      throw std::invalid_argument("--manifest needs --configs-dir, --engine-dir and --parser-lib");
+    }
+  } else {
+    if (a->pipeline.face_path != FacePath::kNone && a->pipeline.faces_config.empty()) {
+      throw std::invalid_argument("--face-path needs --faces-config");
+    }
+    if (a->pipeline.objects_config.empty()) {
+      throw std::invalid_argument("--objects-config or --manifest is required");
+    }
   }
-  if (a->pipeline.objects_config.empty() || a->pipeline.tracker_config.empty()) {
-    throw std::invalid_argument("--objects-config and --tracker-config are required");
+  if (a->pipeline.tracker_config.empty()) {
+    throw std::invalid_argument("--tracker-config is required");
   }
   if (!a->build_engines && a->list.empty()) {
     throw std::invalid_argument("--list is required");
@@ -291,7 +322,16 @@ int run(Args args) {
     };
   }
   std::vector<std::string> defects;
-  auto pipeline = DeepStreamPipeline::create(args.pipeline, &defects);
+  if (!args.render.manifest.empty()) {
+    args.render.face_path = args.face_path_word;
+    args.render.gpu_id = args.pipeline.gpu_id;
+    args.render.batch = args.pipeline.batch != 0 ? args.pipeline.batch : args.pipeline.slots;
+    const RenderedConfigs rendered = render_engine_configs(args.render, &defects);
+    args.pipeline.objects_config = rendered.objects.config;
+    args.pipeline.faces_config = rendered.faces.config;
+    args.pipeline.models = {rendered.objects, rendered.faces};
+  }
+  auto pipeline = defects.empty() ? DeepStreamPipeline::create(args.pipeline, &defects) : nullptr;
   if (!pipeline) {
     for (const auto& d : defects) {
       std::cerr << "refused: " << d << "\n";

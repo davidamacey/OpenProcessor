@@ -32,11 +32,6 @@ bool request_has_video(const v1::AnalyseRequest& r) {
   return r.duration_s() > 0.0 && r.frame_rate() > 0.0;
 }
 
-std::string model_name(const NvinferConfig& c) {
-  const std::string& file = c.onnx_file.empty() ? c.engine_file : c.onnx_file;
-  return std::filesystem::path(file).stem().string();
-}
-
 }  // namespace
 
 // Forwards a slot's events to the client's sink, counts them, and brakes the slot when its
@@ -186,6 +181,22 @@ std::unique_ptr<DeepStreamPipeline> DeepStreamPipeline::create(PipelineOptions o
   }
   p->stats_.slots_total = o.slots;
   return p;
+}
+
+ModelFacts DeepStreamPipeline::label_of(const NvinferConfig& c) const {
+  ModelFacts f;
+  f.engine_built = !c.engine_file.empty() && std::filesystem::exists(c.engine_file);
+  for (const RenderedModel& m : options_.models) {
+    if (m.config == c.path) {
+      f.name = m.name;
+      f.precision = m.precision;
+      return f;
+    }
+  }
+  const std::string& file = c.onnx_file.empty() ? c.engine_file : c.onnx_file;
+  f.name = std::filesystem::path(file).stem().string();
+  f.precision = precision_of(c.network_mode);
+  return f;
 }
 
 std::vector<NvinferConfig> DeepStreamPipeline::nvinfer_configs() const {
@@ -616,7 +627,7 @@ BuildReport DeepStreamPipeline::build_engines() {
   BuildReport report;
   report.ok = true;
   for (const NvinferConfig& c : nvinfer_configs()) {
-    const std::string name = model_name(c);
+    const std::string name = label_of(c).name;
     if (!c.engine_file.empty() && std::filesystem::exists(c.engine_file)) {
       continue;
     }
@@ -647,9 +658,7 @@ BuildReport DeepStreamPipeline::build_engines() {
 EngineFacts DeepStreamPipeline::facts() const {
   EngineFacts f;
   for (const NvinferConfig& c : nvinfer_configs()) {
-    f.models.push_back(
-        ModelFacts{model_name(c), precision_of(c.network_mode),
-                   !c.engine_file.empty() && std::filesystem::exists(c.engine_file)});
+    f.models.push_back(label_of(c));
   }
   f.registry_ok = std::all_of(std::begin(kElements), std::end(kElements), [](const char* e) {
     GstElementFactory* factory = gst_element_factory_find(e);

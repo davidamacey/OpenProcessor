@@ -45,6 +45,9 @@ struct PipelineOptions {
   std::string mux_config;
   std::string objects_config;
   std::string faces_config;
+  // The manifest's names and precisions of the rendered configs (render_engine_configs), for
+  // Status; without them a model is named by its ONNX file and network-mode.
+  std::vector<RenderedModel> models;
   FacePath face_path = FacePath::kNone;
   std::string tracker_config;
   std::string tracker_lib = "/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so";
@@ -106,6 +109,7 @@ class DeepStreamPipeline final : public VideoPipeline, private BatchListener, pr
   void end_slot(Slot& s);
   void refuse_slot(Slot& s, v1::Refusal refusal);
   [[nodiscard]] std::vector<NvinferConfig> nvinfer_configs() const;
+  [[nodiscard]] ModelFacts label_of(const NvinferConfig& config) const;
 
   PipelineOptions options_;
   NvinferConfig objects_;

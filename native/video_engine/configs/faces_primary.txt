@@ -1,0 +1,16 @@
+# nvinfer template of the face detector on face path F: SCRFD 10G as a second primary detector
+# on the whole frame, before the tracker, so each face is tracked itself. Rendered at start like
+# objects.txt. The threshold is the photo engine's FACE_CONFIDENCE, which the graph applies.
+# interval: as objects.txt until run RV6 sets it.
+[property]
+gie-unique-id=2
+process-mode=1
+network-type=0
+interval=1
+cluster-mode=4
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+output-tensor-meta=0
+
+[class-attrs-all]
+pre-cluster-threshold=0.5
+topk=300
