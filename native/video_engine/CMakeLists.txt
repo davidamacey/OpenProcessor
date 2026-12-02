@@ -89,6 +89,41 @@ if(OP_VE_PIPELINE)
   target_link_libraries(op_video_parsers PRIVATE op_video_ds_headers)
   op_ve_strict(op_video_parsers)
   install(TARGETS op_video_parsers LIBRARY DESTINATION lib)
+
+  # Start checks of the configs: GLib's GKeyFile (nvinfer's own parser) and yaml-cpp.
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-1.0)
+  find_package(yaml-cpp REQUIRED)
+  add_library(op_video_config STATIC src/pipeline/config_check.cpp)
+  target_link_libraries(op_video_config PUBLIC op_video_core PRIVATE PkgConfig::GST yaml-cpp::yaml-cpp)
+  op_ve_strict(op_video_config)
+
+  # DeepStream's libraries in the image (the Service Maker samples link the same set).
+  set(OP_VE_DS_LIB "${OP_VE_DS_ROOT}/lib")
+  find_library(OP_VE_NVDS_META nvds_meta PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVDSGST_META nvdsgst_meta PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVDSGST_HELPER nvdsgst_helper PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVBUFSURFACE nvbufsurface PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_JPEGENC nvds_batch_jpegenc PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_package(nvds_service_maker REQUIRED PATHS "${OP_VE_DS_ROOT}/service-maker/cmake")
+
+  # The parts a test can load without the GPU driver (no libcuda dependency): the meta reader
+  # (libnvds_meta) and the slot bins' error sorting (GStreamer only).
+  add_library(op_video_meta STATIC src/pipeline/meta_reader.cpp)
+  target_link_libraries(op_video_meta PUBLIC op_video_core op_video_ds_headers PkgConfig::GST
+                                             ${OP_VE_NVDS_META})
+  op_ve_strict(op_video_meta)
+  add_library(op_video_slots STATIC src/pipeline/slots.cpp)
+  target_link_libraries(op_video_slots PUBLIC op_video_core PkgConfig::GST)
+  op_ve_strict(op_video_slots)
+
+  add_library(op_video_pipeline STATIC src/pipeline/pipeline.cpp src/pipeline/probes.cpp)
+  target_link_libraries(op_video_pipeline
+    PUBLIC op_video_core op_video_config op_video_meta op_video_slots op_video_ds_headers
+           PkgConfig::GST
+    PRIVATE nvds_service_maker ${OP_VE_NVDSGST_META} ${OP_VE_NVDSGST_HELPER}
+            ${OP_VE_NVBUFSURFACE} ${OP_VE_JPEGENC} CUDA::cudart)
+  op_ve_strict(op_video_pipeline)
   install(DIRECTORY configs/ DESTINATION configs)
 
   # -- the server and main.cpp (lane L-VE1b): its source and test lists go here ------------------
@@ -117,5 +152,12 @@ if(OP_VE_TESTS)
   if(OP_VE_PIPELINE)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)
     target_link_libraries(op_video_parser_tests PRIVATE op_video_parsers op_video_ds_headers)
+
+    op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/meta_reader_test.cpp
+               tests/slots_test.cpp)
+    target_link_libraries(op_video_pipeline_tests PRIVATE op_video_config op_video_meta
+                                                          op_video_slots)
+    target_compile_definitions(op_video_pipeline_tests PRIVATE
+                               OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   endif()
 endif()

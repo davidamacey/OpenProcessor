@@ -1,0 +1,15 @@
+# A sound secondary face detector on the person class of detector 1.
+[property]
+onnx-file=faces.onnx
+infer-dims=3;640;640
+batch-size=16
+network-mode=2
+num-detected-classes=1
+gie-unique-id=2
+process-mode=2
+operate-on-gie-id=1
+operate-on-class-ids=0
+network-type=0
+cluster-mode=4
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+custom-lib-path=/opt/openprocessor/video-engine/lib/libop_video_parsers.so

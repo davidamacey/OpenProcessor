@@ -1,0 +1,24 @@
+# A sound primary detector config (the keys of configs/ with fixture paths).
+[property]
+gpu-id=0
+net-scale-factor=0.0039215697906911373
+model-color-format=0
+onnx-file=../models/detector.onnx
+model-engine-file=../models/detector.onnx_b16_gpu0_fp16.engine
+labelfile-path=labels.txt
+infer-dims=3;640;640
+batch-size=16
+network-mode=2
+num-detected-classes=3
+interval=1
+gie-unique-id=1
+process-mode=1
+network-type=0
+cluster-mode=4
+maintain-aspect-ratio=1
+symmetric-padding=1
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+custom-lib-path=/opt/openprocessor/video-engine/lib/libop_video_parsers.so
+
+[class-attrs-all]
+pre-cluster-threshold=0.25

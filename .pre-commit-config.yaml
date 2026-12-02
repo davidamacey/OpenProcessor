@@ -14,6 +14,9 @@ repos:
         exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
+        # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
+        # engine checks them itself with yaml-cpp (native/video_engine/src/pipeline/config_check.cpp).
+        exclude: ^native/video_engine/(configs|tests/fixtures/configs)/.*\.yml$
       - id: check-json
       - id: check-toml
       - id: check-added-large-files
