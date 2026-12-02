@@ -82,7 +82,7 @@
       onretry={() => void load(videoId)}
     />
   {:else if video}
-    {#key video.video_id}
+    {#key video.image_id}
       <VideoOnMap {video} bind:source />
     {/key}
   {/if}

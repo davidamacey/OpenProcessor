@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 DATA = bytes(i % 251 for i in range(4_000))
-VIDEO_ID = str(uuid.uuid4())
+IMAGE_ID = str(uuid.uuid4())
 ACCEL = {'X-Accel-Support': 'x-accel-redirect'}
 FOLDER = 'store/projects/7/derived/video/0b1c2d3e/transcode-3'
 REMUX_KEY = 'store/projects/7/derived/video/0b1c2d3e/remux-2/remux.mp4'
@@ -75,18 +75,18 @@ def client(served: dict[str, Any], library_record: Any) -> TestClient:
     app = FastAPI()
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
     deps = [Depends(bind)]
-    app.add_api_route('/videos/{video_id}/remux', routes.get_video_remux_route, dependencies=deps)
+    app.add_api_route('/videos/{image_id}/remux', routes.get_video_remux_route, dependencies=deps)
     app.add_api_route(
-        '/videos/{video_id}/hls/index.m3u8', routes.get_video_hls_playlist_route, dependencies=deps
+        '/videos/{image_id}/hls/index.m3u8', routes.get_video_hls_playlist_route, dependencies=deps
     )
     app.add_api_route(
-        '/videos/{video_id}/hls/{name}', routes.get_video_hls_file_route, dependencies=deps
+        '/videos/{image_id}/hls/{name}', routes.get_video_hls_file_route, dependencies=deps
     )
     return TestClient(app)
 
 
 def url(tail: str) -> str:
-    return f'/videos/{VIDEO_ID}/{tail}'
+    return f'/videos/{IMAGE_ID}/{tail}'
 
 
 def test_a_segment_redirects_with_the_private_cache_header(client: TestClient) -> None:

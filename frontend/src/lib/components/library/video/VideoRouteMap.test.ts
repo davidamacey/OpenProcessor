@@ -140,7 +140,7 @@ const point = (i: number, over: Partial<VideoTrackPoint> = {}): VideoTrackPoint 
 /** Eleven served points, one every 10 s from 0 to 100 s, on one segment. */
 function track(over: Partial<VideoTrack> = {}): VideoTrack {
   return {
-    video_id: 'v1',
+    image_id: 'v1',
     track_id: 't1',
     source_kind: 'video',
     state: 'ok',

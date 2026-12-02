@@ -261,7 +261,7 @@ export class PlaybackController {
     const ctrl = this.#renew();
     const query = { supported: this.#supported, failed: [...this.#failed] };
     try {
-      const next = await this.#api.get(this.#video.video_id, query, ctrl.signal);
+      const next = await this.#api.get(this.#video.image_id, query, ctrl.signal);
       if (!ctrl.signal.aborted) this.#apply(next);
     } catch (e) {
       this.#requestFailed(e, ctrl);
@@ -272,7 +272,7 @@ export class PlaybackController {
     const ctrl = this.#renew();
     if (!this.#posted.includes(mode)) this.#posted.push(mode);
     try {
-      const next = await this.#api.post(this.#video.video_id, { mode }, ctrl.signal);
+      const next = await this.#api.post(this.#video.image_id, { mode }, ctrl.signal);
       if (!ctrl.signal.aborted) this.#apply(next);
     } catch (e) {
       this.#requestFailed(e, ctrl);

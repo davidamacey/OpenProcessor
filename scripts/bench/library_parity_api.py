@@ -2,7 +2,7 @@
 
 The harness compares files on disk (relative to ``--root``) with what the product serves. This module
 finds each file's media id itself: photos through the timeline buckets and the photo detail
-(``folder`` and ``file_name``), videos through the tracks list (``video_id``) and the video detail.
+(``folder`` and ``file_name``), videos through the tracks list (``image_id``) and the video detail.
 A photo is matched through its storage key (``source/<root name>/<relative path>``): the key's root
 name maps to a host folder (:class:`SourceHosts`), and the file is scored when that path lies under
 ``--root``. A video detail serves only a file name, so a video is matched to a local file by the end
@@ -194,9 +194,9 @@ class ApiSource:
     def videos(self) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
         for card in _pages(self._get, f'{self._lib}/tracks', 'tracks'):
-            if not card.get('video_id'):
+            if not card.get('image_id'):
                 continue
-            video = self._get(f'{self._lib}/videos/{card["video_id"]}')
+            video = self._get(f'{self._lib}/videos/{card["image_id"]}')
             try:
                 rel = match_local(self._local, '', video['file_name'])
             except NotUnderRootError:
@@ -216,7 +216,7 @@ class ApiSource:
         found = [
             card
             for card in _pages(self._get, f'{self._lib}/tracks', 'tracks')
-            if card.get('file_name') == gpx_name and not card.get('video_id')
+            if card.get('file_name') == gpx_name and not card.get('image_id')
         ]
         if not found:
             raise ApiParityError(

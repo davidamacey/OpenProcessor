@@ -54,7 +54,7 @@ def detail(*, portrait: bool = False, has_track: bool = True, **over: Any) -> di
     width, height = (360, 640) if portrait else (640, 360)
     return library_model(
         'VideoDetail',
-        video_id=VIDEO_ID,
+        image_id=VIDEO_ID,
         file_name='drone-flight.webm',
         taken_local='2019-06-14T10:00:00',
         start_utc=START_UTC,
@@ -120,7 +120,7 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
     if kind in NOTES:
         return library_model(
             'VideoTrack',
-            video_id=VIDEO_ID,
+            image_id=VIDEO_ID,
             track_id=None,
             source_kind=None,
             state=kind,
@@ -143,7 +143,7 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
         segments = [{'points': _points([0, 3, 6])}]
     return library_model(
         'VideoTrack',
-        video_id=VIDEO_ID,
+        image_id=VIDEO_ID,
         track_id=GPX_ID if source == 'gpx' else TRACK_VIDEO_ID,
         source_kind=source,
         state='ok',
@@ -361,11 +361,11 @@ def serve_video(
     def one(_request: Any, match: Any) -> dict[str, Any]:
         return {
             **detail(portrait=portrait, has_track=route == 'ok'),
-            'video_id': match.group(1),
+            'image_id': match.group(1),
         }
 
     def its_track(_request: Any, match: Any) -> dict[str, Any]:
-        return {**track(route, source=source), 'video_id': match.group(1)}
+        return {**track(route, source=source), 'image_id': match.group(1)}
 
     stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
@@ -374,10 +374,10 @@ def serve_video(
     return serve_media(stub, flaky_segment=flaky_segment, portrait=portrait)
 
 
-def along(video_id: str, name: str, offset_s: float) -> dict[str, Any]:
+def along(image_id: str, name: str, offset_s: float) -> dict[str, Any]:
     return library_model(
         'VideoAlong',
-        video_id=video_id,
+        image_id=image_id,
         file_name=name,
         start_utc=START_UTC,
         duration_s=DURATION_S,
@@ -397,7 +397,7 @@ def serve_track_page(stub: Any, kind: str = 'video') -> None:
             'title': 'Track from a video of June 14, 2019',
             'source_kind': 'video',
             'source_label': 'Video',
-            'video_id': VIDEO_ID,
+            'image_id': VIDEO_ID,
         }
         stub.on('GET', rf'/library/tracks/{TRACK_VIDEO_ID}$', {**track_detail(), **card})
         return

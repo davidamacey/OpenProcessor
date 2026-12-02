@@ -46,9 +46,9 @@ TransferFunction = Literal['srgb', 'pq', 'hlg']
 
 MAX_PROBE_KEYS = 3
 
-VIDEO_ID = '8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33'
+VIDEO_IMAGE_ID = '8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33'
 TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
-VIDEO_PATH = f'/curation/projects/demo/library/videos/{VIDEO_ID}/file'
+VIDEO_PATH = f'/curation/projects/demo/library/videos/{VIDEO_IMAGE_ID}/file'
 HEVC_VIDEO = 'video/mp4; codecs="hvc1.2.4.L153.B0"'
 HEVC_AND_AAC = 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"'
 
@@ -119,7 +119,7 @@ class ProbeType(LibraryResponse):
 
 class VideoDetail(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         file_name='drone-flight.mp4',
         taken_local='2026-06-14T10:12:00',
         start_utc='2026-06-14T08:12:00Z',
@@ -144,7 +144,7 @@ class VideoDetail(LibraryResponse):
         highlight=sample(VideoHighlight),
     )
 
-    video_id: str
+    image_id: str
     file_name: str
     taken_local: str | None
     start_utc: str | None = Field(
@@ -228,7 +228,7 @@ class VideoTrackSegment(LibraryResponse):
 
 class VideoTrack(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         track_id=TRACK_ID,
         source_kind='video',
         state='ok',
@@ -248,7 +248,7 @@ class VideoTrack(LibraryResponse):
         thinned=False,
     )
 
-    video_id: str
+    image_id: str
     track_id: str | None
     source_kind: str | None = Field(description='`video` or `gpx`, as the track card says.')
     state: VideoTrackState
@@ -281,14 +281,14 @@ class VideoTrack(LibraryResponse):
 
 class VideoAlong(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         file_name='drone-flight.mp4',
         start_utc='2026-06-14T08:12:00Z',
         duration_s=245.3,
         offset_s=312.0,
     )
 
-    video_id: str
+    image_id: str
     file_name: str
     start_utc: str
     duration_s: float | None
@@ -343,7 +343,7 @@ class PlaybackPlan(LibraryResponse):
         mode='remux',
         state='preparing',
         media='video',
-        url=f'/curation/projects/demo/library/videos/{VIDEO_ID}/remux',
+        url=f'/curation/projects/demo/library/videos/{VIDEO_IMAGE_ID}/remux',
         mime='video/mp4',
         ready_s=None,
         duration_s=245.3,

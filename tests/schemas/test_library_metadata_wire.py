@@ -147,11 +147,11 @@ def test_the_track_window_is_read_from_the_keys_from_and_to() -> None:
 
 def test_a_track_card_serves_the_video_it_was_read_from_null_for_a_gpx_track() -> None:
     card = _example(TrackCard)
-    assert 'video_id' in TrackCard.model_fields
-    assert card['video_id'] is None
-    assert TrackCard.model_validate(card).video_id is None
-    assert TrackCard.model_validate({**card, 'video_id': 'vid-1'}).video_id == 'vid-1'
-    assert 'video_id' in _example(wire.Track)
+    assert 'image_id' in TrackCard.model_fields
+    assert card['image_id'] is None
+    assert TrackCard.model_validate(card).image_id is None
+    assert TrackCard.model_validate({**card, 'image_id': 'vid-1'}).image_id == 'vid-1'
+    assert 'image_id' in _example(wire.Track)
 
 
 def test_no_field_names_the_search_service_a_projection_or_a_drain() -> None:

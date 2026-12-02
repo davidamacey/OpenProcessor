@@ -30,12 +30,12 @@ PLAYER_JS = "(document.querySelector('video') || document.querySelector('hlsjs-v
 PLAYABLE_JS = f'() => {{ const v = {PLAYER_JS}; return !!v && v.duration > 0; }}'
 
 
-def take(page: Any, directory: Path | None, video_id: str, stage: str) -> Path | None:
-    """A full-page picture named `<video_id>-<stage>.png` in `directory`; nothing without one."""
+def take(page: Any, directory: Path | None, image_id: str, stage: str) -> Path | None:
+    """A full-page picture named `<image_id>-<stage>.png` in `directory`; nothing without one."""
     if directory is None:
         return None
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f'{video_id}-{stage}.png'
+    path = directory / f'{image_id}-{stage}.png'
     page.screenshot(path=str(path), full_page=True)
     return path
 
@@ -69,12 +69,12 @@ def seek_offset(page: Any) -> float:
 
 
 def check_marker_follows_video(
-    page: Any, directory: Path | None, video_id: str
+    page: Any, directory: Path | None, image_id: str
 ) -> dict[str, float]:
     """Seek to the start, the middle and the end; shoot each; the offset of marker and player at each
     stage. Raises Playwright's timeout error naming nothing private when the marker does not follow."""
     offsets: dict[str, float] = {}
     for stage, fraction in STAGES:
         offsets[stage] = seek_and_measure(page, fraction)
-        take(page, directory, video_id, stage)
+        take(page, directory, image_id, stage)
     return offsets

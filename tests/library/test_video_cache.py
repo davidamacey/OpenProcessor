@@ -68,8 +68,9 @@ class Library:
     def folder_of(self, project: uuid.UUID, key: int) -> Path:
         [(video_id,)] = sql(
             self.pg,
-            'SELECT v.video_id FROM video_playables p JOIN library_videos v '
-            'ON v.video_key = p.video_key WHERE p.playable_key = %s',
+            'SELECT ph.image_id FROM video_playables p JOIN library_videos v '
+            'ON v.video_key = p.video_key JOIN photos ph ON ph.photo_key = v.photo_key '
+            'WHERE p.playable_key = %s',
             key,
         )
         return self.folder(project, video_id, 'remux', key)
@@ -176,7 +177,12 @@ def test_the_tick_sees_every_projects_rows(library, store) -> None:
     assert playable_row(library.pg, older) is None
     assert playable_row(library.pg, newer) is not None
     assert not library.folder(
-        neighbour, sql(library.pg, 'SELECT video_id FROM library_videos WHERE project_id = %s', neighbour)[0][0],
+        neighbour, sql(
+            library.pg,
+            'SELECT ph.image_id FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
+            'WHERE v.project_id = %s',
+            neighbour,
+        )[0][0],
         'remux', older,
     ).exists()  # fmt: skip
 

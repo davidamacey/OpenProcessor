@@ -30,18 +30,18 @@ def videos_root(project_key: int) -> str:
     return store_kind_key(str(project_key), VIDEO_KIND)
 
 
-def video_folder(project_key: int, video_id: uuid.UUID) -> str:
+def video_folder(project_key: int, image_id: uuid.UUID) -> str:
     """``store/projects/<key>/derived/video/<video id>``: every prepared version of one video.
 
     Raises:
-        TypeError: ``video_id`` is not a ``uuid.UUID``.
+        TypeError: ``image_id`` is not a ``uuid.UUID``.
     """
-    if not isinstance(video_id, uuid.UUID):
-        raise TypeError(f'video id must be a uuid.UUID: {video_id!r}')
-    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(video_id))
+    if not isinstance(image_id, uuid.UUID):
+        raise TypeError(f'video id must be a uuid.UUID: {image_id!r}')
+    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id))
 
 
-def video_id_of(key: str) -> uuid.UUID | None:
+def image_id_of(key: str) -> uuid.UUID | None:
     """The video id a file key under :func:`videos_root` names, or ``None`` for any other key."""
     parts = parse_key(key).parts
     if len(parts) < 5 or parts[3] != VIDEO_KIND:
@@ -52,20 +52,20 @@ def video_id_of(key: str) -> uuid.UUID | None:
         return None
 
 
-def playable_folder(project_key: int, video_id: uuid.UUID, mode: str, playable_key: int) -> str:
+def playable_folder(project_key: int, image_id: uuid.UUID, mode: str, playable_key: int) -> str:
     """``store/projects/<key>/derived/video/<video id>/<mode>-<playable key>``.
 
     Raises:
-        TypeError: ``video_id`` is not a ``uuid.UUID`` (a wire string never reaches a key unchecked).
+        TypeError: ``image_id`` is not a ``uuid.UUID`` (a wire string never reaches a key unchecked).
         ValueError: ``mode`` is not a prepared mode or ``playable_key`` is below 1.
     """
-    if not isinstance(video_id, uuid.UUID):
-        raise TypeError(f'video id must be a uuid.UUID: {video_id!r}')
+    if not isinstance(image_id, uuid.UUID):
+        raise TypeError(f'video id must be a uuid.UUID: {image_id!r}')
     if mode not in PREPARED_MODES:
         raise ValueError(f'not a prepared video mode: {mode!r}')
     if playable_key < 1:
         raise ValueError(f'playable key must be at least 1: {playable_key}')
-    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(video_id), f'{mode}-{playable_key}')
+    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id), f'{mode}-{playable_key}')
 
 
 def remux_file(folder: str) -> str:

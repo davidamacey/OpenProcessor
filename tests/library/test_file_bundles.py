@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _playables import video_photo
 
 from src.db.repos.library_files import NewPhotoFile
 from src.domain.capture_metadata import CaptureMetadata
@@ -322,13 +323,16 @@ async def test_a_clip_with_another_time_is_no_live_photo_and_stays_a_video(
     assert _rows(pg, _FILES, project) == []
 
 
-def _video(pg: PgDatabase, project: uuid.UUID, key: str, taken: str) -> None:
+def _video(pg: PgDatabase, project: uuid.UUID, key: str, taken: str) -> int:
+    """A registered video (a photo of kind video and its facts); returns its photo key."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        photo_key, _image_id = video_photo(conn, project, key, 9)
         conn.execute(
-            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture) '
-            'VALUES (%s, %s, %s, 9, %s::jsonb)',
-            (project, key, key, f'{{"taken_local": "{taken}"}}'),
+            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture, photo_key) '
+            'VALUES (%s, %s, %s, 9, %s::jsonb, %s)',
+            (project, key, key, f'{{"taken_local": "{taken}"}}', photo_key),
         )
+    return photo_key
 
 
 @pytest.mark.db

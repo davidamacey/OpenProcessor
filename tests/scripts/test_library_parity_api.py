@@ -100,8 +100,8 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
         {
             f'{LIB}/tracks?limit=500': {
                 'tracks': [
-                    {'track_id': 't1', 'video_id': 'v1'},
-                    {'track_id': 't2', 'video_id': None},
+                    {'track_id': 't1', 'image_id': 'v1'},
+                    {'track_id': 't2', 'image_id': None},
                 ],
                 'next_cursor': None,
             },
@@ -164,9 +164,9 @@ def _gpx_api(geotag: dict[str, Any]) -> FakeApi:
         {
             f'{LIB}/tracks?limit=500': {
                 'tracks': [
-                    {'track_id': 't0', 'video_id': 'v1', 'file_name': 'track.gpx'},
-                    {'track_id': 't1', 'video_id': None, 'file_name': 'track.gpx'},
-                    {'track_id': 't2', 'video_id': None, 'file_name': 'other.gpx'},
+                    {'track_id': 't0', 'image_id': 'v1', 'file_name': 'track.gpx'},
+                    {'track_id': 't1', 'image_id': None, 'file_name': 'track.gpx'},
+                    {'track_id': 't2', 'image_id': None, 'file_name': 'other.gpx'},
                 ],
                 'next_cursor': None,
             },
