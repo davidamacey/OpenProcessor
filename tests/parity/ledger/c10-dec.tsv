@@ -1,0 +1,4 @@
+# Lane c10-dec (chapter 10): the three RQ7 rows guards left with the fireworks cut, which the vector check withdrew (docs/research/event_meanings_thresholds.md).
+tests/domain/test_meanings_template.py::test_an_event_meaning_with_an_rq7_cut_has_it_for_both_encoders_as_photo_and_group	gone: no event meaning carries an RQ7 cut now; the commit that added fireworks's cut is reverted
+tests/domain/test_meanings_template.py::test_no_entry_of_the_file_changed_but_the_rq7_rows	gone: the file has no RQ7 rows to guard; the commit that added them is reverted
+tests/domain/test_meanings_template.py::test_the_floor_kept_and_the_parked_event_meanings_have_no_number_of_their_own	gone: it guarded the eleven meanings next to fireworks's cut; with no cut every event meaning keeps the floor and the set is checked by the name and threshold tests above

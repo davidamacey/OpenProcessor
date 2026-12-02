@@ -605,9 +605,9 @@ def test_a_keep_out_row_of_a_meaning_the_document_dropped_keeps_nothing_out(lab:
 
 
 def _earlier_copy() -> dict[str, Any]:
-    """The shipped set as an earlier release saved it: fireworks has no numbers of its own."""
+    """The shipped set as an earlier release saved it: snow has no numbers of its own."""
     body = template.shipped().model_dump(mode='json')
-    next(m for m in body['meanings'] if m['name'] == 'fireworks')['thresholds'] = {}
+    next(m for m in body['meanings'] if m['name'] == 'snow')['thresholds'] = {}
     return body
 
 
@@ -637,8 +637,8 @@ def test_an_unedited_copy_without_the_new_rows_is_refreshed_once_and_its_digest_
     first, second, doc = _in_project(lab, work)
     assert (first, second) == (True, False)
     assert doc.revision == 2
-    fireworks = next(m for m in doc.body['meanings'] if m['name'] == 'fireworks')
-    assert set(fireworks['thresholds']) == {SHIPPED_MODEL, 'mobileclip2_s2@2'}
+    snow = next(m for m in doc.body['meanings'] if m['name'] == 'snow')
+    assert set(snow['thresholds']) == {SHIPPED_MODEL, 'mobileclip2_s2@2'}
     # the digest of the body as the database returns it is the one the description names
     assert doc.description == template.copy_description(doc.body)
 

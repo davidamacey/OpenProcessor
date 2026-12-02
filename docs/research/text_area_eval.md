@@ -1,8 +1,13 @@
 # Text area: does the area of read text, beside the meanings, keep more utility photos out? (run RQ9, chapter 10)
 
+Decision: not adopted on either encoder. The bar (utility recall up by 0.05 at no more than 0.5 percent extra ordinary
+photos kept out) cannot be reached: today's keep-out already holds held-out recall at 0.984 on PE (186 of 189) and 0.974
+on MobileCLIP (184 of 189), so the most any rule could add is 0.016 and 0.026. Today's behaviour is kept, and lane L-MF
+step 4 does not run.
+
 | Field | Value |
 |---|---|
-| Status | Registered 2026-11-29 before any score was read; code written, stack window pending |
+| Status | Registered 2026-11-29 before any score was read; scored in the stack window; decided 2026-12-01 (not adopted) |
 | Feeds | chapter 10 lane L-MF (the keep-out of created outputs) |
 | Code | `scripts/research/text_area/` (`score.py`, exact pins in `requirements.txt`), tests in `tests/research_scripts/test_text_area.py` |
 | Raw outputs | `artifacts_local/research/ch10_RQ9/` (private; never tracked) |
@@ -67,4 +72,28 @@ python -I scripts/research/utility_probe/fit.py phrases --meanings document,scre
 
 ## 2. Results
 
-Pending stack window.
+Scored in the stack window on the two libraries, the judged utility truth of 5,419 photos (all in both libraries), the
+registered split and the registered rule. Raw output: `artifacts_local/research/ch10_RQ9/` (`report_pe.json`,
+`report_mc.json`, `report_mc_cut0.1971.json`). Held-out half; the cuts were fitted on the tune half and applied
+unchanged. "Extra" is ordinary photos kept out beyond today's keep-out, with the Wilson 95 percent upper bound.
+
+| Encoder | Arm | Cut | Held-out recall | Gain over today | Extra ordinary kept out | Bar |
+|---|---|---|---|---|---|---|
+| PE (`pe_core_l14_336@1`) | today | | 186 of 189 (0.984) | | | |
+| PE | text area alone | none fitted within 0.5 percent | 186 of 189 | +0.000 | 0 of 2,491 (upper 0.15 percent) | gain missed |
+| PE | text area and looser phrase cut | `a` 0.0056, `s_low` 0.1558 | 187 of 189 (0.989) | +0.005 | 6 of 2,491 (0.24 percent, upper 0.52 percent) | gain missed |
+| MobileCLIP (`mobileclip2_s2@2`) | today | | 184 of 189 (0.974) | | | |
+| MobileCLIP | text area alone | none fitted | 184 of 189 | +0.000 | 0 of 2,369 | gain missed |
+| MobileCLIP | text area and looser phrase cut | none fitted (also none with RQ7 Part P's union cut 0.1971 given as the phrase cut) | 184 of 189 | +0.000 | 0 of 2,369 | gain missed |
+
+Reading:
+
+- The bar is out of reach on both encoders. The gain needed is 0.05 and today's recall leaves 0.016 (PE) and 0.026
+  (MobileCLIP) of room; the best arm, PE with the looser phrase cut, adds 1 of the 3 missed utility photos for 6
+  extra ordinary photos.
+- Text area alone adds nothing on either encoder: at the cut fitted for 0.5 percent extra it keeps out no photo
+  beyond today's (0 extra utility and 0 extra ordinary).
+- The task card's premise that MobileCLIP keeps nothing out today is out of date: `examples/meanings/default.json`
+  carries MobileCLIP `keep_out` cuts for the utility meanings, which is where the 0.974 comes from.
+
+Not adopted, so no `text_keep_out` field, no new rule and no data change.
