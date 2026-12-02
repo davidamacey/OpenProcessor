@@ -14,6 +14,7 @@ from src.domain.accepted_formats import (
     parse_table,
     photo_extensions,
     rows_of_kind,
+    upload_extensions,
 )
 
 
@@ -59,7 +60,8 @@ def test_the_lists_the_code_reads_are_the_tables_kinds() -> None:
         *RAW_SUFFIXES,
     ) == limits.MEMBER_EXTENSIONS
     assert set(TIFF_SUFFIXES) == {r.extension for r in table.ROWS if r.decoder == 'tiff'}
-    assert CurationConfig().upload_accepted_extensions == photo_extensions()
+    assert CurationConfig().upload_accepted_extensions == upload_extensions()
+    assert upload_extensions() == (*photo_extensions(), *limits.VIDEO_EXTENSIONS)
 
 
 def test_the_raw_names_are_the_tables_raw_rows() -> None:
@@ -73,7 +75,9 @@ def test_the_raw_names_are_the_tables_raw_rows() -> None:
 def test_an_upload_setting_may_only_narrow_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', ' .PNG, .avif ,')
     assert CurationConfig.from_env().upload_accepted_extensions == ('.png', '.avif')
-    for widened in ('.jpg,.docx', '.mov', '.cr2', ','):
+    monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', '.mov,.mp4')
+    assert CurationConfig.from_env().upload_accepted_extensions == ('.mov', '.mp4')
+    for widened in ('.jpg,.docx', '.mkv', '.cr2', ','):
         monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', widened)
         with pytest.raises(ValueError, match='OP_UPLOAD_ACCEPTED_EXTENSIONS'):
             CurationConfig.from_env()

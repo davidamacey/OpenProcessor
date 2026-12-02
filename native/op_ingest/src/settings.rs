@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(s.max_images, 128);
         assert_eq!(s.max_total_bytes, 512 * 1024 * 1024);
         assert_eq!(s.max_file_bytes, 50 * 1024 * 1024);
-        assert_eq!(s.accepted_extensions, formats::photo_extensions());
+        assert_eq!(s.accepted_extensions, formats::upload_extensions());
         assert_eq!(s.body_ceiling(), 512 * 1024 * 1024 + 1024 * 1024);
         assert_eq!(s.max_file_mb(), 50);
     }
