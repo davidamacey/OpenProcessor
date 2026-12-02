@@ -327,16 +327,18 @@ bool render_model_config(const ManifestModel& model, const RenderRequest& r,
   GKeyFile* f = kf.file.get();
   const std::vector<std::string> labels = read_labels(model.labels, defects);
 
-  // nvinfer writes a built engine beside the ONNX it read; the model folder is read-only, so the
-  // ONNX is linked into the writable engine folder and the engine lands there.
+  // nvinfer writes a built engine beside the ONNX it read, and beside the real file when that is a
+  // link (DeepStream 9.2, measured: the serialise path was under the read-only model folder). The
+  // ONNX is therefore copied into the writable engine folder and the engine lands there.
   std::error_code ec;
   std::filesystem::create_directories(r.engine_dir, ec);
   const std::filesystem::path link =
       std::filesystem::path(r.engine_dir) / (model.name + "." + model.precision + ".onnx");
   std::filesystem::remove(link, ec);
-  std::filesystem::create_symlink(model.onnx, link, ec);
+  std::filesystem::copy_file(model.onnx, link, std::filesystem::copy_options::overwrite_existing,
+                             ec);
   if (ec) {
-    defects->push_back(name + ": cannot link " + model.onnx + " into " + r.engine_dir + " (" +
+    defects->push_back(name + ": cannot copy " + model.onnx + " into " + r.engine_dir + " (" +
                        ec.message() + ")");
   }
   // The fp32 graph is built FP16. The explicitly quantised graph is built without the FP16 flag:

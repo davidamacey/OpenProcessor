@@ -248,7 +248,12 @@ class DerivePlanner:
     def hdr(self) -> list[DeriveJob]:
         out = []
         for e in sorted(
-            (e for e in self.by_id.values() if e['source_id'] == 'netflix'), key=lambda e: e['id']
+            (
+                e
+                for e in self.by_id.values()
+                if e['source_id'] == 'netflix' and e['kind'] == 'source'
+            ),
+            key=lambda e: e['id'],
         ):
             rel = f'derived/hdr10/{e["id"]}.mp4'
             out.append(DeriveJob(f'd_hdr_{e["id"]}', 'hdr10_excerpt', rel,

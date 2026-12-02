@@ -133,6 +133,31 @@ def test_the_output_is_batch_by_300_by_6_and_empty_when_nothing_passes(batch: in
     assert not out.any()
 
 
+def test_a_stale_shape_hint_of_the_patched_model_does_not_break_the_load() -> None:
+    """The real batch-patched SCRFD hints its scores as ``[n, 1]`` (rank 2, from before the patch) and
+    its Reshape takes the shape from a computed tensor, so only that hint is left once the outputs go."""
+    source = _source()
+    graph = source.graph
+    for stride in ANCHORS:
+        name = f'score_{stride}'
+        shape_in = f'shape_{name}'
+        graph.input.append(helper.make_tensor_value_info(shape_in, TensorProto.INT64, [3]))
+        node = next(n for n in graph.node if list(n.output) == [name])
+        node.op_type = 'Reshape'
+        node.input.append(shape_in)
+        graph.value_info.append(
+            helper.make_tensor_value_info(name, TensorProto.FLOAT, ['unk__1', 1])
+        )
+    model = scrfd_end2end.append_end2end(source)
+    feed = _feed(1)
+    for stride, count in ANCHORS.items():
+        feed[f'shape_score_{stride}'] = np.array([1, count, 1], np.int64)
+
+    out = _run(model, feed)
+
+    assert out.shape == (1, 300, 6)
+
+
 def test_the_declared_output_is_the_fused_head_the_photo_stack_checks(tmp_path: Path) -> None:
     out = tmp_path / 'scrfd_end2end.onnx'
     onnx.save(scrfd_end2end.append_end2end(_source()), str(out))

@@ -672,6 +672,19 @@ def _planner() -> vs_derive.DerivePlanner:
     )
 
 
+def test_a_second_derive_does_not_cut_the_hdr_excerpts_again() -> None:
+    """The excerpts of a first run share the source id; a rerun plans jobs for the sources only."""
+    first = _planner()
+    done = _entry(
+        id='d_hdr_netflix_chimera', path='derived/hdr10/netflix_chimera.mp4', kind='derived',
+        source_id='netflix', derive={'op': 'hdr10_excerpt', 'args': []},
+    )  # fmt: skip
+    again = vs_derive.DerivePlanner(
+        [*first.by_id.values(), done], Path('/r'), encoder='libsvtav1', threads=2, font='/f.ttf', films=_films()
+    )  # fmt: skip
+    assert [j.id for j in again.hdr()] == ['d_hdr_netflix_chimera', 'd_hdr_netflix_meridian']
+
+
 def test_the_job_list_has_the_card_s_counts() -> None:
     plan = _planner()
     stage_one = plan.stage_one()

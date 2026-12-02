@@ -40,8 +40,13 @@ RUN apt-get update \
 # hadolint ignore=DL3022
 COPY --from=engine_src . /src
 # The image's PATH finds Triton's protoc first; the Ubuntu one matches libprotobuf-dev 3.21.12.
-RUN cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/out \
+# libnvbufsurface needs libcuda.so.1 at link time and a build has no driver: ld finds CUDA's stub under
+# that name in a throwaway folder (-rpath-link is link-time only; the stub never reaches the binary).
+RUN mkdir /tmp/cuda-link-stub \
+    && ln -s /usr/local/cuda/lib64/stubs/libcuda.so /tmp/cuda-link-stub/libcuda.so.1 \
+    && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/out \
        -DProtobuf_PROTOC_EXECUTABLE=/usr/bin/protoc -DOP_VE_CLANG_TIDY=ON \
+       -DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,/tmp/cuda-link-stub \
     && cmake --build /build -j"$(nproc)" \
     && cmake --install /build
 
