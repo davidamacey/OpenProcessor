@@ -304,5 +304,16 @@ def test_pydantic_is_declared_explicitly_in_every_runtime_manifest() -> None:
 def test_mlflow_client_pins_equal_the_server_image_release() -> None:
     compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
     (tag,) = re.findall(r'MLFLOW_IMAGE:-ghcr\.io/mlflow/mlflow:v(\S+?)\}', compose)
-    for path in ('docker/trainer/requirements.txt', 'scripts/curation/bakeoff/requirements.txt'):
-        assert _file_specs(path)['mlflow'] == f'=={tag}', path
+    assert _file_specs('docker/trainer/requirements.txt')['mlflow'] == f'=={tag}'
+    assert _file_specs('scripts/curation/bakeoff/requirements.txt')['mlflow-skinny'] == f'=={tag}'
+
+
+def test_the_bakeoff_installs_the_mlflow_client_not_the_server() -> None:
+    """The bake-off only logs params, metrics and one dict to a tracking server it reaches over
+    HTTP (report.py log_mlflow). ``mlflow-skinny`` is the same ``mlflow`` module without the server,
+    UI, SQL store and data-science dependencies (PyPI metadata of mlflow 3.18.0: the full package
+    adds pyarrow, flask, graphene, scikit-learn, scipy ...); the full package put 167 MB of pyarrow
+    into the ml image for nothing the bake-off imports."""
+    specs = _file_specs('scripts/curation/bakeoff/requirements.txt')
+    assert 'mlflow' not in specs
+    assert 'mlflow-skinny' in specs
