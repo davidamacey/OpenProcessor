@@ -186,3 +186,6 @@ pgvector==0.5.1
 # scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
 # 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
 webvtt-py==0.8.0
+
+# scripts/research/video/trackers_eval.py (run RV6) scores tracks with the CLEAR MOT and identity measures; pandas 3.1.1 arrives with it.
+motmetrics==1.4.0
