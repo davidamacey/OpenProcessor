@@ -186,7 +186,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
         runs = []
         for rep in range(args.vlm_reps):
             ids = pool_ids[rep * n : (rep + 1) * n]  # fresh crops each rep: no cache hits
-            before = scrape(client, f'{args.api_url}/metrics')
+            before = scrape(client, args.api_metrics_url)
             with Gauges(args.project, args.vlm_gpu or args.gpu) as gauges:
                 started = time.monotonic()
                 errors = 0
@@ -214,7 +214,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
                     },
                     **gauges.result(),
                     'metrics': metrics_delta(
-                        before, scrape(client, f'{args.api_url}/metrics'), ('op_vlm',)
+                        before, scrape(client, args.api_metrics_url), ('op_vlm',)
                     ),
                 }
             )

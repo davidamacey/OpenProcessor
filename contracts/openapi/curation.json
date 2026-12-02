@@ -7343,6 +7343,11 @@
             "title": "Stage S",
             "type": "object"
           },
+          "stage_s_unavailable": {
+            "default": false,
+            "title": "Stage S Unavailable",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {

@@ -53,6 +53,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.baseline_report import (
     SCHEMA,
     BatchOutcome,
+    add_api_metrics_argument,
     compare_reports,
     failed_photos,
     frame_engine_stages,
@@ -338,6 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('manifest', type=Path)
     p.add_argument('--api-url', required=True)
+    add_api_metrics_argument(p)
     api_auth.add_api_key_argument(p)
     p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     p.add_argument('--slug-prefix', required=True)
@@ -430,7 +432,7 @@ def run(
             for start in range(0, warm, args.batch_size)
         ]
         sources = {
-            'api': (f'{args.api_url}/metrics', API_METRIC_PREFIXES),
+            'api': (args.api_metrics_url, API_METRIC_PREFIXES),
             'worker': (args.worker_metrics_url, API_METRIC_PREFIXES),
             'triton': (args.triton_metrics_url, TRITON_METRIC_PREFIXES),
             'frame_engine': (args.frame_engine_metrics_url, FRAME_ENGINE_METRIC_PREFIXES),

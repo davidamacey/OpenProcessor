@@ -280,13 +280,25 @@ class FakeSender:
         finally:
             self.in_flight -= 1
 
-    async def stage_seconds(self) -> dict[str, float]:
+    async def stage_seconds(self) -> dict[str, float] | None:
         self.stage_calls += 1
         return {'embed': 10.0 * self.stage_calls, 'decode': 1.0 * self.stage_calls}
 
 
 def _paths(n: int) -> list[str]:
     return [f'/served/imgs/{i:03d}.jpg' for i in range(n)]
+
+
+class _NoMetricsSender(FakeSender):
+    async def stage_seconds(self) -> dict[str, float] | None:
+        return None
+
+
+def test_unreadable_stage_timers_are_reported_as_unavailable_not_as_no_stages() -> None:
+    run, _ = _run(MemoryLedger(_paths(6)), _NoMetricsSender())
+    result = asyncio.run(run.run())
+    assert result['stage_s_unavailable'] is True
+    assert 'embed' not in result['stage_s']
 
 
 def _run(

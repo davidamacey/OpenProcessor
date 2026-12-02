@@ -153,6 +153,7 @@ How to use them: [Ingest from S3 and watched sources](../guides/ingest-sources.m
 | `OP_JOB_FENCE_MARGIN_S` | `30` | A holder stops writing this many seconds before its lease expires |
 | `OP_REAPER_INTERVAL_S` | `30` | Seconds between reaper runs |
 | `OP_API_LOOPBACK_URL` | `http://api:8000` | Where the dispatcher's runs send their batches: the API port of the product, the Rust front (the service name on the compose network) |
+| `OP_API_METRICS_URL` | `http://api-py:4613/metrics` | Where a run reads the pipeline stage timers: the Python app's own metrics inside the stack (the front answers 404 for `/metrics` on its public port) |
 
 Credentials are not an `OP_` setting: the `api` container's `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`, `AWS_SHARED_CREDENTIALS_FILE` or an instance role.
