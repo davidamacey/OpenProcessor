@@ -221,8 +221,7 @@ def _claims_of_the_rename(pg: Any, name: str) -> tuple[str, int, int]:
     """The rename's operation, its entity_named claims and all its claims."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         op = conn.execute(
-            "SELECT op_id FROM label_operations WHERE kind = 'keyword_edit' "
-            "AND params->>'name' = %s",
+            "SELECT id FROM label_operations WHERE kind = 'keyword_edit' AND params->>'name' = %s",
             (name,),
         ).fetchone()
         assert op is not None
