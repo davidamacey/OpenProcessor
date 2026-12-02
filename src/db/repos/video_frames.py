@@ -1,0 +1,321 @@
+"""The analysis of one video as the database keeps it: its job facts, the window store and the poster.
+
+A window (one engine call's worth of stills, at most ``WINDOW_MAX_S`` of media) is written in the caller's
+one transaction (:func:`store_window`): the frames upserted on (``photo_key``, ``t_s``) so a repeated window
+stores nothing twice, the frames' vectors by key set in the video-frame space, the faces of each frame with
+their ``video_frame_key`` and ``track_no`` and their vectors in the face space (and **no** ``face_state``
+row: a video's faces enter the grouping only through its tracks), the text lines of each frame, the ended
+object tracks, and ``library_videos.analysed_to_s``, the resume point. One statement per table.
+
+``t_s`` is a ``real`` column (4 bytes): :func:`frame_time` is the value the column holds, and every key the
+caller builds from a time goes through it, so the time the engine sent and the time read back are the same.
+
+A video has one track numbering across ``faces.track_no``, ``video_object_tracks`` and
+``video_face_tracks``; :func:`track_base` is the highest number stored, which a resumed analysis adds to the
+engine's numbers (the engine counts from 1 per request).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from sqlalchemy import ARRAY, bindparam, delete, insert, text
+from sqlalchemy.types import REAL
+
+from src.db.models.boxes import TextLine
+from src.db.models.library_video import VideoFrame, VideoObjectTrack
+from src.db.repos.faces import face_keys_by_id
+from src.db.repos.results import ResultWrite, upsert_results
+from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.repos.vectors import VectorRow, replace_vectors
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.embedding_spaces import SpaceRow
+
+
+def frame_time(t_s: float) -> float:
+    """The value of ``video_frames.t_s`` for ``t_s``: rounded to 4 bytes as the ``real`` column does."""
+    return float(np.float32(t_s))
+
+
+@dataclass(frozen=True)
+class VideoJobFacts:
+    """A registered video as the analysis job reads it, in one statement."""
+
+    photo_key: int
+    image_id: uuid.UUID
+    width: int
+    height: int
+    path: str
+    source_state: str
+    duration_s: float | None
+    frame_rate: float | None
+    rotation_deg: int
+    analysed_to_s: float | None
+    analysed_at: Any
+    trashed: bool
+
+
+_FACTS = text(
+    'SELECT ph.photo_key, ph.image_id, ph.width, ph.height, v.path, v.source_state, v.duration_s, '
+    'v.frame_rate, COALESCE(v.rotation_deg, 0) AS rotation_deg, v.analysed_to_s, v.analysed_at, '
+    '(ps.trashed_at IS NOT NULL) AS trashed '
+    'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
+    'JOIN photo_state ps ON ps.photo_key = ph.photo_key '
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id'
+)
+_TRACK_BASE = text(
+    'SELECT GREATEST('
+    '(SELECT COALESCE(max(track_no), 0) FROM faces WHERE photo_key = :photo AND track_no IS NOT NULL), '
+    '(SELECT COALESCE(max(track_no), 0) FROM video_object_tracks WHERE photo_key = :photo), '
+    '(SELECT COALESCE(max(track_no), 0) FROM video_face_tracks WHERE photo_key = :photo))'
+)
+_FRAME_KEYS = text(
+    'SELECT video_frame_key, t_s FROM video_frames WHERE photo_key = :photo AND t_s = ANY(:times)'
+).bindparams(bindparam('times', type_=ARRAY(REAL())))
+_SEGMENT_NEXT = text(
+    'SELECT COALESCE(max(segment_no), -1) + 1 FROM video_frames WHERE photo_key = :photo'
+)
+_RESUME = text(
+    'UPDATE library_videos SET analysed_to_s = GREATEST(COALESCE(analysed_to_s, 0), :to_s) '
+    'WHERE photo_key = :photo'
+)
+
+
+async def video_facts(
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
+) -> VideoJobFacts | None:
+    """The video ``image_id`` names, or ``None`` (``uq_photos_image_id``, then the unique ``photo_key`` of
+    ``library_videos`` and the primary key of ``photo_state``)."""
+    row = (await session.execute(_FACTS, {'project': project, 'image_id': image_id})).one_or_none()
+    if row is None:
+        return None
+    return VideoJobFacts(**row._mapping)
+
+
+async def track_base(session: AsyncSession, photo_key: int) -> int:
+    """The highest track number of the video in its faces, object tracks and face tracks, ``0`` for none:
+    three index reads (``ix_faces_video_track``, the two primary keys) in one statement."""
+    return int((await session.execute(_TRACK_BASE, {'photo': photo_key})).scalar_one())
+
+
+async def next_segment(session: AsyncSession, photo_key: int) -> int:
+    """The first scene segment number a resumed analysis may use: one above the stored ones (``0`` for none)."""
+    return int((await session.execute(_SEGMENT_NEXT, {'photo': photo_key})).scalar_one())
+
+
+@dataclass(frozen=True)
+class FaceWrite:
+    """One face of a frame: the ``faces`` row the photo path builds (``ingest_library.library_rows``) with
+    the engine's track, and its vector."""
+
+    row: Mapping[str, Any]
+    track_no: int | None
+    vector: Sequence[float]
+
+
+@dataclass(frozen=True)
+class FrameWrite:
+    """One sampled frame: its measurements, its vector, its faces and its text lines."""
+
+    t_s: float
+    segment_no: int
+    quality: float | None
+    motion: float | None
+    still_key: str | None
+    vector: Sequence[float] | None
+    faces: Sequence[FaceWrite]
+    text_lines: Sequence[Mapping[str, Any]]
+
+
+@dataclass(frozen=True)
+class TrackWrite:
+    """One object track the engine ended (its number already offset), with the registry's class name."""
+
+    track_no: int
+    class_name: str
+    start_s: float
+    end_s: float
+    best_t_s: float
+    best_box: Sequence[float]
+    score: float
+    n_frames: int
+
+
+@dataclass(frozen=True)
+class WindowWrite:
+    frames: Sequence[FrameWrite]
+    tracks: Sequence[TrackWrite]
+    analysed_to_s: float
+
+
+@dataclass(frozen=True)
+class WindowSpaces:
+    """The vector spaces a window writes: the video-frame space and, when faces are on, the face space."""
+
+    frame: SpaceRow
+    face: SpaceRow | None
+
+
+async def _store_frames(
+    session: AsyncSession, project: uuid.UUID, photo_key: int, frames: Sequence[FrameWrite]
+) -> dict[float, int]:
+    await upsert_distinct(
+        session,
+        VideoFrame,
+        [
+            {
+                'project_id': project,
+                'photo_key': photo_key,
+                't_s': frame_time(f.t_s),
+                'segment_no': f.segment_no,
+                'quality': f.quality,
+                'motion': f.motion,
+                'faces': len(f.faces),
+                'has_text': bool(f.text_lines),
+                'still_key': f.still_key,
+            }
+            for f in frames
+        ],
+        key=('photo_key', 't_s'),
+    )
+    rows = await session.execute(
+        _FRAME_KEYS, {'photo': photo_key, 'times': [frame_time(f.t_s) for f in frames]}
+    )
+    return {frame_time(r.t_s): r.video_frame_key for r in rows}
+
+
+async def _store_faces(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    photo_key: int,
+    keys: Mapping[float, int],
+    frames: Sequence[FrameWrite],
+    space: SpaceRow | None,
+) -> None:
+    rows = [
+        {
+            **face.row,
+            'photo_key': photo_key,
+            'video_frame_key': keys[frame_time(frame.t_s)],
+            'track_no': face.track_no,
+        }
+        for frame in frames
+        for face in frame.faces
+    ]
+    if not rows or space is None:
+        return
+    await upsert_results(session, project, [ResultWrite('faces', rows)])
+    face_keys = await face_keys_by_id(session, project, [r['face_id'].hex for r in rows])
+    await replace_vectors(
+        session,
+        project,
+        lock_key,
+        space,
+        [
+            VectorRow(face_keys[face.row['face_id'].hex], face.vector)
+            for frame in frames
+            for face in frame.faces
+        ],
+    )
+
+
+async def _store_text(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_key: int,
+    analyser: int,
+    keys: Mapping[float, int],
+    frames: Sequence[FrameWrite],
+) -> None:
+    """Replace the whole-frame lines of the window's frames: delete by ``ix_text_lines_video_frame_key``,
+    insert in one statement."""
+    frame_keys = [keys[frame_time(f.t_s)] for f in frames]
+    await session.execute(
+        delete(TextLine).where(
+            TextLine.project_id == project, any_of(TextLine.video_frame_key, frame_keys)
+        )
+    )
+    rows = [
+        {
+            'project_id': project,
+            'photo_key': photo_key,
+            'item_key': None,
+            'analyser_id': analyser,
+            'video_frame_key': keys[frame_time(f.t_s)],
+            'seq': seq,
+            'text': line['text'],
+            'box_norm': list(line['box_norm']),
+            'polygon': None if line.get('polygon') is None else list(line['polygon']),
+            'det_score': line.get('det_score'),
+            'rec_score': line.get('rec_score'),
+        }
+        for f in frames
+        for seq, line in enumerate(f.text_lines)
+    ]
+    if rows:
+        await session.execute(insert(TextLine), rows)
+
+
+async def store_window(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    photo_key: int,
+    window: WindowWrite,
+    spaces: WindowSpaces,
+    *,
+    text_analyser: int,
+) -> int:
+    """Write one window in the caller's transaction; the frames it holds.
+
+    A window with no frame still writes its tracks and moves the resume point: the engine closes a window
+    at its time limit whether or not it took a still.
+    """
+    keys: dict[float, int] = {}
+    if window.frames:
+        keys = await _store_frames(session, project, photo_key, window.frames)
+        await replace_vectors(
+            session,
+            project,
+            lock_key,
+            spaces.frame,
+            [
+                VectorRow(keys[frame_time(f.t_s)], f.vector)
+                for f in window.frames
+                if f.vector is not None
+            ],
+        )
+        await _store_faces(session, project, lock_key, photo_key, keys, window.frames, spaces.face)
+        await _store_text(session, project, photo_key, text_analyser, keys, window.frames)
+    await upsert_distinct(
+        session,
+        VideoObjectTrack,
+        [
+            {
+                'project_id': project,
+                'photo_key': photo_key,
+                'track_no': t.track_no,
+                'class_name': t.class_name,
+                'start_s': t.start_s,
+                'end_s': t.end_s,
+                'best_t_s': t.best_t_s,
+                'best_box': list(t.best_box),
+                'score': t.score,
+                'n_frames': t.n_frames,
+            }
+            for t in window.tracks
+        ],
+        key=('photo_key', 'track_no'),
+    )
+    await session.execute(_RESUME, {'to_s': window.analysed_to_s, 'photo': photo_key})
+    return len(window.frames)

@@ -626,3 +626,20 @@ def test_statement_17_the_frame_reindex_total_counts_the_videos_by_the_project_i
     found = explain(conn, sql, {**params, 'project': params['p']}, project=params['p'])
     assert 'Seq Scan on library_videos' not in found, found
     assert 'ix_library_videos' in found or 'uq_library_videos' in found, found
+
+
+def test_v25_the_window_upsert_reads_its_frame_keys_and_the_track_base_by_key(world) -> None:
+    """V25: one window's frame keys come from ``uq_video_frames_time`` (the video and a set of times) and the
+    track-number base of a resume reads the highest number of each of the three numberings by its key."""
+    from src.db.repos import video_frames
+
+    conn, params = world
+    bound = {**params, 'photo': params['video'], 'times': [1.0, 2.0, 3.0]}
+    keys = _own(video_frames._FRAME_KEYS)
+    assert_plan(conn, bound, keys, 'video_frames', 'uq_video_frames_time')
+    base = _own(video_frames._TRACK_BASE)
+    assert_plan(conn, bound, base, 'faces', 'ix_faces_video_track')
+    assert_plan(conn, bound, base, 'video_object_tracks', 'pk_video_object_tracks')
+    assert_plan(conn, bound, base, 'video_face_tracks', 'pk_video_face_tracks')
+    segment = _own(video_frames._SEGMENT_NEXT)
+    assert_plan(conn, bound, segment, 'video_frames', 'uq_video_frames_time')

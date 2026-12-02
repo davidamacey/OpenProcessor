@@ -274,3 +274,7 @@ _.EngineApi  # src/clients/video_engine.py: the type the analysis job and the di
 _.join_faces  # src/domain/video_track_join.py: joins a still's faces to the engine's tracks: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
 _.still_shapes  # src/domain/video_analysis.py: segments and motion from consecutive still vectors: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
 _.window_wait_bound_s  # src/domain/video_analysis.py: the longest wait for a window's next event: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.store_window  # src/db/repos/video_frames.py: writes one analysis window in the caller's transaction: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.track_base  # src/db/repos/video_frames.py: the highest track number stored for a video: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.next_segment  # src/db/repos/video_frames.py: the first segment number a resume may use: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.video_facts  # src/db/repos/video_frames.py: a registered video as the analysis job reads it: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
