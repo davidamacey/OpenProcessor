@@ -22,19 +22,6 @@ export const BACKUP_PAGE_LIMIT = 20;
 
 const GLOBAL = { global: true } as const;
 
-function targetPath(targetId: string): string {
-  return `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}`;
-}
-
-function post<T>(path: string, body?: unknown): Promise<T> {
-  return apiFetch<T>(
-    path,
-    { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
-    undefined,
-    GLOBAL,
-  );
-}
-
 /** `GET /maintenance`: the server's maintenance state. Answered even while the server is
  *  offline for a restore. */
 export function getMaintenance(signal?: AbortSignal): Promise<MaintenanceState> {
@@ -53,7 +40,7 @@ export function patchBackupTarget(
   patch: Partial<BackupTargetPatch>,
 ): Promise<BackupTarget> {
   return apiFetch<BackupTarget>(
-    targetPath(targetId),
+    `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}`,
     { method: 'PATCH', body: JSON.stringify(patch) },
     undefined,
     GLOBAL,
@@ -67,7 +54,7 @@ export function getBackupRuns(
   signal?: AbortSignal,
 ): Promise<BackupRuns> {
   return apiFetch<BackupRuns>(
-    `${targetPath(targetId)}/runs${qs({ cursor, limit: BACKUP_PAGE_LIMIT })}`,
+    `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/runs${qs({ cursor, limit: BACKUP_PAGE_LIMIT })}`,
     {},
     signal,
     GLOBAL,
@@ -82,7 +69,7 @@ export function getRestorePoints(
   signal?: AbortSignal,
 ): Promise<RestorePoints> {
   return apiFetch<RestorePoints>(
-    `${targetPath(targetId)}/restore_points${qs({ cursor, limit: BACKUP_PAGE_LIMIT })}`,
+    `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/restore_points${qs({ cursor, limit: BACKUP_PAGE_LIMIT })}`,
     {},
     signal,
     GLOBAL,
@@ -91,7 +78,12 @@ export function getRestorePoints(
 
 /** `POST /backup/targets/{id}/run`: a backup now; answers its job. */
 export function startBackupRun(targetId: string): Promise<JobRefWire> {
-  return post<JobRefWire>(`${targetPath(targetId)}/run`);
+  return apiFetch<JobRefWire>(
+    `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/run`,
+    { method: 'POST' },
+    undefined,
+    GLOBAL,
+  );
 }
 
 /** `POST /backup/targets/{id}/verify`: checks a run (`null`: the newest) by restoring it on a
@@ -101,20 +93,40 @@ export function startBackupVerify(
   runId: string | null,
 ): Promise<JobRefWire> {
   const body: VerifyRequest = { run_id: runId };
-  return post<JobRefWire>(`${targetPath(targetId)}/verify`, body);
+  return apiFetch<JobRefWire>(
+    `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/verify`,
+    { method: 'POST', body: JSON.stringify(body) },
+    undefined,
+    GLOBAL,
+  );
 }
 
 /** `POST /backup/restore`: the typed confirmation goes as typed; the server compares it again. */
 export function startRestore(body: RestoreRequest): Promise<JobRefWire> {
-  return post<JobRefWire>(`${globalApi()}/backup/restore`, body);
+  return apiFetch<JobRefWire>(
+    `${globalApi()}/backup/restore`,
+    { method: 'POST', body: JSON.stringify(body) },
+    undefined,
+    GLOBAL,
+  );
 }
 
 /** `POST /backup/restore/undo`: goes back to the database kept before the last restore. */
 export function undoRestore(): Promise<JobRefWire> {
-  return post<JobRefWire>(`${globalApi()}/backup/restore/undo`);
+  return apiFetch<JobRefWire>(
+    `${globalApi()}/backup/restore/undo`,
+    { method: 'POST' },
+    undefined,
+    GLOBAL,
+  );
 }
 
 /** `POST /backup/restore/discard_previous`: frees the database kept before the last restore. */
 export function discardPreviousDatabase(): Promise<JobRefWire> {
-  return post<JobRefWire>(`${globalApi()}/backup/restore/discard_previous`);
+  return apiFetch<JobRefWire>(
+    `${globalApi()}/backup/restore/discard_previous`,
+    { method: 'POST' },
+    undefined,
+    GLOBAL,
+  );
 }

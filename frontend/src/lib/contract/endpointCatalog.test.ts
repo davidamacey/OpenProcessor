@@ -121,6 +121,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_jobs.ts',
   'lib/api_presets.ts',
   'lib/api_embeddingSpaces.ts',
+  'lib/api_backup.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
