@@ -463,13 +463,16 @@ def serve_collections(
 
     def empty(request: Any, _m: Any) -> Any:
         body = request.post_data_json
+        # A video waits among the photos; the served counts keep it apart from `n_photos`.
+        stills = [t for t in c.trash if t.get('media_kind') != 'video']
         counts = {
             'dry_run': body['dry_run'],
-            'n_photos': len(c.trash),
+            'n_photos': len(stills),
+            'n_videos': len(c.trash) - len(stills),
             'n_tracks': len(c.trash_tracks),
             'n_track_points': len(c.trash_tracks) * 10,
-            'n_items': len(c.trash) * 2,
-            'n_faces': len(c.trash),
+            'n_items': len(stills) * 2,
+            'n_faces': len(stills),
             'kept_for_models': c.kept,
             'job_id': None if body['dry_run'] else f'job-{next(ids)}',
         }

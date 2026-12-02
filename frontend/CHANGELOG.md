@@ -73,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Emptying the trash counts the videos in it again: the confirmation names them (`3 photos, 1 video and 2 GPS tracks`) and sends them in the confirmed count, which the server checks (a video waits among the photos, but its count is served apart).
 - On a phone the Commands button is an icon beside the Library section select, so the sidebar above the grid is one row again (it had grown to two rows when the button was added); the button keeps its name for a screen reader and its 44 px target.
 - A question that errors or runs out of time shows its error ("The question did not finish", the served sentence, Retry) and no results, instead of searching the words as typed as if that answered it; turning the "Ask in your own words" switch off then searches the words as typed. The switch follows the address: `ask=1` turns it on and it is off again when `ask` leaves the address (Back, Clear the search, a chip taken out).
 - The words the server will serve once its routes exist (the look-up's busy, "did not finish" and "taking too long" lines and "Ask again"; the question's busy lines and "taking too long") are held in one module, `lib/library/pendingWords.ts`, each marked with the lane that owes it (L-J2, L-Q2); a test fails when any other file holds a copy.

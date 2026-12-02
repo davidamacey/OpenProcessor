@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from collections_stub import serve_collections, serve_duplicates
+from collections_stub import serve_collections, serve_duplicates, trash_tile
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -110,6 +110,8 @@ def test_trash_shows_days_left_and_restores_the_selection_with_undo(stub, page, 
 
 def test_empty_trash_shows_the_served_counts_and_sentence_and_asks_once(stub, page, app_url):
     c = serve_collections(stub)
+    # three of the trashed items are videos: they wait among the photos and are counted apart
+    c.trash.extend({**trash_tile(8 + i, 20 - i), 'media_kind': 'video'} for i in range(3))
     _open(page, app_url, 'trash', 'trash-grid')
     page.get_by_test_id('empty-trash').click()
     dialog = page.get_by_role('dialog', name='Empty the trash?')
