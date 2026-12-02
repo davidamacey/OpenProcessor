@@ -11,8 +11,7 @@ One script, one library per run. Run it on the PE library and again on the Mobil
 Rows: see ``--help``. The kit reads; it never fetches, derives or decodes. DV14's fetch and the MS14 and RV
 runs are coordinator steps on the GPU (``chapters/14_lanes/INTERFACE.md`` section 17), so the kit reads their
 outputs: set V's manifest (DV14's ``video_set_v.json`` in the dataset manifests folder; ``--set-v``), the judged truth folder
-(``--truth``) and the measurements file (``--measurements``: the decode-only rates of the engine and of
-ffmpeg's NVDEC and the photo engine's rate of the same session). Frames, SSIM, luma and loudness come from the
+(``--truth``) and the measurements file (``--measurements``: MS14's report with its NVDEC ceilings). Frames, SSIM, luma and loudness come from the
 ffmpeg CLI of the product (``--ffmpeg``; ``ssim``, ``signalstats``, ``ebur128`` and ``ametadata`` filters,
 https://ffmpeg.org/ffmpeg-filters.html); Python opens no picture.
 
@@ -22,10 +21,11 @@ Pre-registered, before anything is scored (``chapters/14_video.md`` section 5; a
   as the chapter writes it (a rate such as 0.85 is the point). The interval of a rate is reported beside the
   verdict, never used to pass or fail it. A sample below ``min_n`` is ``too_few``, a value that cannot be
   computed is ``not_measured``; neither is a pass.
-* the speed formulas (``decode_ratio``, ``sample_ratio``, ``predicted_rate``, ``end_to_end_ratio``,
-  ``video_minutes_per_wall_minute``) and the loudness and track formulas sit beside the functions that use them;
-* the 20 video minutes per wall minute floor is "to confirm from MS14": ``FLOOR_CONFIRMED_FROM_MS14`` stays
-  ``False`` until the coordinator writes the value by a change note; the speed row refuses to score before;
+* the engine, objects and transcript bars are those of ``chapters/14_video_rescope_deepstream.md`` section 7.2,
+  frozen in ``_video_eval_bars.py`` before anything is scored; the formulas and the loudness and track formulas sit
+  beside the functions that use them;
+* DeepStream timings are never published (container licence 4.g): the ``engine`` row's timing bars print as
+  ``private`` and their values go only to ``--out``, which must be a private path (``--timing`` requires it);
 * a timing taken while the 1-minute load average is above ``LOAD_AVERAGE_MAX`` is ``void, re-run alone``.
 
 What the kit reads (DV14's formats, read by ``_video_set_v_input``; the coordinator supplies the rest):
@@ -34,11 +34,11 @@ What the kit reads (DV14's formats, read by ``_video_set_v_input``; the coordina
   ``$VIDEO_SET_V_ROOT``) is the folder of the files;
 * ``--truth``: DV14's ``<data root>/truth`` (one ``<clip>.json`` per judged clip, ``moment_truth.json``, and the
   judged frames under ``frames/<clip>/``);
-* ``--measurements``: ``decode`` (codec_class, engine_fps[], ffmpeg_fps[], load_average[]), ``photo``
-  (photos_per_s[]), ``kind_dirs`` (storage bar kind to store folders), ``root_paths`` (a local root's id to its
+* ``--measurements``: MS14's report (``decode_parallel``: the all-NVDEC-engines ceiling per codec class and card),
+  ``int8`` (``recall_drop``, ``stage_speedup``, from RV6), ``image_pushed`` (a count), ``kind_dirs`` (storage bar kind to store folders), ``root_paths`` (a local root's id to its
   folder, for free space), ``erased`` (the names of the videos the coordinator erased) and ``db`` (bytes per video
   hour);
-* the wire names of the routes and models are listed in ``NAMES_TO_CONFIRM`` and ``ENGINE_SERIES``;
+* the wire names of the routes and models are listed in ``NAMES_TO_CONFIRM``, the video engine's metrics in ``ENGINE_SERIES``;
   ``--check-names`` compares them with the generated contract.
 
 Two-step rows: ``moments --prepare`` ingests the judged frames as photos into the library given as
@@ -80,7 +80,15 @@ if TYPE_CHECKING:
 from scripts.bench._video_eval_bars import BARS, row_exit_code
 from scripts.bench._video_eval_ctx import Ctx, HttpFetcher
 from scripts.bench._video_eval_names import ROUTE_ENCODER, check_names
-from scripts.bench._video_eval_rows_intake import row_decode, row_ingest, row_poster, row_speed
+from scripts.bench._video_eval_rows_engine import (
+    nvidia_smi_processes,
+    one_card_rates,
+    row_engine,
+    row_objects,
+    row_transcript,
+    split_private,
+)
+from scripts.bench._video_eval_rows_intake import row_ingest, row_poster
 from scripts.bench._video_eval_rows_judged import (
     prepare_highlight,
     prepare_memories,
@@ -102,8 +110,9 @@ from scripts.bench._video_eval_rows_search import (
 ROWS: dict[str, Callable[[Ctx], list[dict[str, Any]]]] = {
     'ingest': row_ingest,
     'poster': row_poster,
-    'decode': row_decode,
-    'speed': row_speed,
+    'engine': row_engine,
+    'objects': row_objects,
+    'transcript': row_transcript,
     'moments': row_moments,
     'text': row_text,
     'people': row_people,
@@ -128,8 +137,9 @@ PREPARE_ROWS: dict[str, Callable[[Ctx], int]] = {
 ROW_HELP = {
     'ingest': 'every file of set V registered, crafted files refused with their code, erased videos absent, a re-scan adds nothing',
     'poster': 'poster against the ffmpeg frame at its time (SSIM, luma) and the storyboard tile count and cues',
-    'decode': 'engine decode-only rate against ffmpeg NVDEC per codec class (reads --measurements)',
-    'speed': 'sampled-frame rate, predicted end-to-end rate, the floor and zero copy (reads the engine metrics)',
+    'engine': 'video hours analysed per wall hour on the video engine, share of the NVDEC ceiling, two cards, GPU 1, host frames, licence and INT8 rules (--timing --out: private)',
+    'objects': "recall and precision at 10 for DV14b's class queries (typed words and the class_name filter), the served object moment in a judged chunk",
+    'transcript': 'OpenTranscribe round trip on 3 speech clips: cues equal its captions, a spoken word found, the erase purges its file, --ot-stopped says not_connected',
     'moments': 'recall at 10 against the same judged frames as photos (--prepare builds that library), served moment in span',
     'text': 'planted strings found by text search with the moment within 2 s',
     'people': 'track purity, judged appearances found, tracks joining the stills person, face counts',
@@ -142,6 +152,13 @@ ROW_HELP = {
     'highlight': '--prepare writes frames and loudness for the vision judge; --score reads its answers against the rubric',
     'memories': '--prepare renders memories with clips and measures frames (ssim) and loudness (ebur128); --score judges them',
 }
+
+
+def _gpu_list(text: str) -> tuple[int, ...]:
+    gpus = tuple(int(x) for x in text.split(','))
+    if gpus != (0, 2):
+        raise argparse.ArgumentTypeError('--gpus is 0,2 (GPU 1 is never used)')
+    return gpus
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,7 +184,57 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         '--measurements', type=Path, help='the decode and photo-rate measurements (L-VD1b, MS14)'
     )
-    ap.add_argument('--engine-metrics', help="the frame engine's metrics URL")
+    ap.add_argument(
+        '--engine-metrics',
+        action='append',
+        default=[],
+        help="a video engine's metrics URL (one per engine)",
+    )
+    gpu = ap.add_mutually_exclusive_group()
+    gpu.add_argument(
+        '--gpu', type=int, choices=(0, 2), help='engine row: the one card the run uses'
+    )
+    gpu.add_argument('--gpus', type=_gpu_list, help='engine row: both cards, 0,2')
+    ap.add_argument(
+        '--precision',
+        choices=('fp16', 'int8'),
+        default='fp16',
+        help='engine row: the detector precision of the run (recorded)',
+    )
+    ap.add_argument(
+        '--with-photo-ingest',
+        action='store_true',
+        help='engine row: record the photo ingest rate during a backlog',
+    )
+    ap.add_argument(
+        '--out',
+        type=Path,
+        help='engine row --timing: the private file the timings are written to (never a tracked path)',
+    )
+    ap.add_argument(
+        '--one-card',
+        type=Path,
+        help='engine row --gpus: the --out file of the --gpu 0 run on the same set',
+    )
+    ap.add_argument(
+        '--licence-yes',
+        action='store_true',
+        help='engine row: the owner has said yes to the engine licence',
+    )
+    ap.add_argument(
+        '--transcribe-url',
+        help="transcript row: the wave stack's own OpenTranscribe (token in $OP_EVAL_TRANSCRIBE_TOKEN)",
+    )
+    ap.add_argument(
+        '--transcribe-files',
+        type=Path,
+        help='transcript row: JSON of clip file name to OpenTranscribe file uuid',
+    )
+    ap.add_argument(
+        '--ot-stopped',
+        action='store_true',
+        help='transcript row: OpenTranscribe is stopped; check not_connected only',
+    )
     ap.add_argument('--store-root', type=Path, help='the store folder the storage row walks')
     ap.add_argument(
         '--truth', type=Path, help='the truth folder of set V (DV14: <data root>/truth)'
@@ -227,7 +294,19 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         ffmpeg=args.ffmpeg,
         timing=args.timing,
         measurements=measurements,
-        engine_metrics_url=args.engine_metrics,
+        engine_metrics_urls=tuple(args.engine_metrics),
+        gpus=(args.gpu,) if args.gpu is not None else (args.gpus or ()),
+        precision=args.precision,
+        with_photo_ingest=args.with_photo_ingest,
+        out=args.out,
+        one_card=one_card_rates(args.one_card) if args.one_card else None,
+        gpu_processes=nvidia_smi_processes,
+        licence_yes=args.licence_yes,
+        transcribe_url=args.transcribe_url,
+        transcribe_files=json.loads(args.transcribe_files.read_text())
+        if args.transcribe_files
+        else {},
+        ot_stopped=args.ot_stopped,
         rescan=(lambda: _rescan(api, args.set_root)) if args.set_root else None,
         truth=args.truth,
         project=args.project,
@@ -266,14 +345,19 @@ def main(argv: list[str] | None = None, api: Any = None, fetch: Any = None) -> i
     if args.prepare:
         return PREPARE_ROWS[args.row](ctx)
     rows = ROWS[args.row](ctx)
+    shown = split_private(rows)
     report = {
         'row': args.row,
         'encoder': ctx.api.get(ROUTE_ENCODER)['encoder'],
         'timing': ctx.timing,
-        'checks': rows,
+        'checks': shown,
     }
+    if args.row == 'engine' and ctx.timing and ctx.out is not None:
+        private = {'gpus': list(ctx.gpus), 'precision': ctx.precision, 'checks': rows}
+        ctx.out.parent.mkdir(parents=True, exist_ok=True)
+        ctx.out.write_text(json.dumps(private, indent=2, default=str))
     (ctx.work / f'video_eval_{args.row}.json').write_text(json.dumps(report, indent=2, default=str))
-    for r in rows:
+    for r in shown:
         bar = f', bar {r["op"]} {r["threshold"]}' if 'op' in r else ''
         print(f'{r["bar"]}: {r["verdict"]} (value {r["value"]}{bar})')
     return row_exit_code(rows)

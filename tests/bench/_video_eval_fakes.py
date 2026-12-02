@@ -222,6 +222,18 @@ def write_truth(tmp_path: Path, name: str, rows: list[dict[str, Any]]) -> Path:
                 {'t_s': r['t_s'], 'status': 'confirmed', 'labels': [], 'people': [], 'text': []}
                 for r in mine
             ]
+        if name == 'people':
+            doc['frames'] = [
+                {
+                    't_s': float(t),
+                    'status': 'confirmed',
+                    'labels': [],
+                    'people': [r['label']],
+                    'text': [],
+                }
+                for r in mine
+                for t in range(int(r['start_s']), int(r['end_s']), 2)
+            ]
         key = {'text': 'text_spans', 'people': 'people_spans'}.get(name)
         if key:
             field = 'string' if name == 'text' else 'label'

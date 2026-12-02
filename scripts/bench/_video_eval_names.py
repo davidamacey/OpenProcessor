@@ -28,6 +28,18 @@ ROUTE_STORYBOARD = '/library/videos/{}/storyboard.vtt'
 ROUTE_ANALYSE = '/library/videos/analyse'
 
 
+ROUTE_QUEUES = '/library/queues'
+
+
+ROUTE_SETTINGS = '/library/settings'
+
+
+ROUTE_TRASH_PHOTOS = '/library/photos/trash'
+
+
+ROUTE_TRASH_EMPTY = '/library/trash/empty'
+
+
 ROUTE_SEARCH = '/library/search'
 
 
@@ -126,6 +138,19 @@ NAMES_TO_CONFIRM: tuple[tuple[str, str], ...] = (
     ('StorageRoot', 'bars'),
     ('StorageRoot', 'free_bytes'),
     ('VideoDetail', 'highlight'),
+    ('VideoDetail', 'objects'),
+    ('VideoDetail', 'transcript'),
+    ('VideoTranscript', 'state'),
+    ('VideoTranscript', 'words'),
+    ('VideoObject', 'class_name'),
+    ('VideoObject', 'spans'),
+    ('VideoMoment', 'why'),
+    ('Queues', 'video_backlog'),
+    ('VideoBacklog', 'videos_done'),
+    ('VideoBacklog', 'videos_total'),
+    ('LibrarySettings', 'video_transcript'),
+    ('LibrarySettings', 'revision'),
+    ('LibrarySettingsPatch', 'video_transcript'),
     # Owed: the wire has neither yet; the engine lane that serves them adds them, or the kit changes by a coordinator note.
     ('VideoAnalysis', 'poster_t_s'),
     ('PhotoDetail', 'motion'),
@@ -152,19 +177,23 @@ ROUTES_TO_CONFIRM: tuple[str, ...] = (
     ROUTE_TRIM,
     ROUTE_CLIP,
     ROUTE_STORAGE,
+    ROUTE_QUEUES,
+    ROUTE_SETTINGS,
+    ROUTE_TRASH_PHOTOS,
+    ROUTE_TRASH_EMPTY,
 )
 
 
-# The engine's video series (OpenMetrics counters, ``x`` is read as ``x_total``): written with the video analysis plan;
-# the contract file ``frame_engine_video_v1.json`` lists the final names, ``--check-names`` is not able to read
-# them, so the coordinator checks this table against it at the wave.
+# The video engine's series (OpenMetrics counters, ``x`` is read as ``x_total``), from INTERFACE section 17 (2 December,
+# video engine cards); the engine lane that serves them owns the final names, the coordinator checks this table at the wave.
 ENGINE_SERIES = {
-    'decoded': 'op_frame_engine_video_decoded_frames',
-    'sampled': 'op_frame_engine_video_sampled_frames',
-    'decode_seconds': 'op_frame_engine_video_decode_seconds',
-    'model_seconds': 'op_frame_engine_video_model_seconds',
-    'host_bytes': 'op_frame_engine_video_host_frame_bytes',
-    'windows': 'op_frame_engine_video_windows',
+    'decoded': 'op_video_engine_frames_decoded',
+    'inferred': 'op_video_engine_frames_inferred',
+    'stills': 'op_video_engine_stills',
+    'decode_errors': 'op_video_engine_decode_errors',
+    'host_bytes': 'op_video_engine_host_frame_bytes',
+    'media_seconds': 'op_video_engine_media_seconds',
+    'windows': 'op_video_engine_windows',
 }
 
 
