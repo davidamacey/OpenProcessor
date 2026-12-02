@@ -77,8 +77,8 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
 
     ``photo_state`` for every photo (``taken_local`` over seven years, about 3 percent favourite,
     5 percent hidden or archived, 2 percent trashed, 60 percent located); ``photo_capture`` with a
-    camera serial on 20 percent; ``photo_places`` for the located photos; keyword and album entities
-    with their state, each photo in one to three of them; one face edge per photo; a file per photo with
+    camera serial on 20 percent and a camera model on 90; ``photo_places`` for the located photos; keyword
+    and album entities with their state, each photo in one to three of them; one face edge per photo; a file per photo with
     a SHA-256 on 10 percent; an origin in another project on 5 percent; label operations; videos;
     tracks with their points; the word-search copy of every photo.
 
@@ -103,8 +103,10 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     analyse(conn, 'photo_state')
     conn.execute(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, taken_local, exif_status, '
-        "has_location, lat, lon, camera_serial) SELECT s.photo_key, s.project_id, %s, s.taken_local, 'ok', "
-        "s.lat IS NOT NULL, s.lat, s.lon, CASE WHEN p.n %% 5 = 0 THEN 'SN' || (p.n %% 50) END "
+        'has_location, lat, lon, camera_serial, camera_make, camera_model) '
+        "SELECT s.photo_key, s.project_id, %s, s.taken_local, 'ok', s.lat IS NOT NULL, s.lat, s.lon, "
+        "CASE WHEN p.n %% 5 = 0 THEN 'SN' || (p.n %% 50) END, 'Make' || (p.n %% 4), "
+        "CASE WHEN p.n %% 10 <> 0 THEN 'Model' || (p.n %% 12) END "
         f'FROM photo_state s JOIN ({_NUMBERED}) p ON p.photo_key = s.photo_key '
         'WHERE s.project_id = %s ORDER BY s.photo_key',
         (det, project, project),

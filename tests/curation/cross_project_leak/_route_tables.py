@@ -497,6 +497,26 @@ def _timeline_document(image_id: str) -> dict[str, Any]:
 
 
 LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
+    # chapter 12, prints: a contact sheet of two world photos from a selection of three (the third is a
+    # candidate for the sheet's slot); the edit renames the document at the revision it holds
+    ('POST', '/library/prints'): lambda p: {
+        'json': {
+            'kind': 'contact_sheet',
+            'source': {
+                'selection': {'image_ids': [p['member_image_id'], p['stack_pick_image_id']]}
+            },
+            'profile_id': 'office',
+            'page_size_id': 'a4_portrait',
+            'title': 'Sweep sheet',
+            'options': {'kind': 'contact_sheet'},
+        }
+    },
+    ('PUT', '/library/prints/{print_id}'): lambda _p: {
+        'json': {'expected_revision': 0, 'title': 'Sweep print renamed', 'pages': []}
+    },
+    ('GET', '/library/prints/{print_id}/candidates'): lambda p: {
+        'params': {'page_id': p['print_page_id'], 'slot_id': p['print_slot_id']}
+    },
     # lane L-A3: the timeline
     ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
     ('GET', '/library/timeline/locate'): lambda p: {'params': {'image_id': p['image_id']}},
@@ -627,11 +647,13 @@ CALENDAR_ALBUM_ROUTES: frozenset[tuple[str, str]] = frozenset({
 rule album's route takes ``smart_album_id``, since any other kind of album answers them 409."""
 LIBRARY_QUEUES_FIRST: dict[tuple[str, str], str] = {
     ('POST', '/library/memories/{memory_id}/refresh'): 'library_memory_refresh',
+    ('POST', '/library/prints'): 'library_print_layout',
 }
 """Mutating library routes that run before the other writes, with the kind of job each queues. The refresh of
 a memory shares its exclusive group with the build, which the sweep also calls, and no worker runs here: the
 refresh goes first and the sweep cancels its queued job (as the cancel of a queued job does) so the build
-queues too."""
+queues too. A new print document queues its layout job the same way: the relayout of the world's document
+(which runs after its edit and its export) would find the layout group held."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
