@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import json
+from typing import TYPE_CHECKING
+
 import pytest
 
 from scripts.research.video import trackers_eval as te
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_a_track_holding_two_letters_fails_the_purity_bar() -> None:
@@ -126,3 +133,57 @@ def test_rank_puts_the_purity_bar_first_then_identity_recall_then_cost() -> None
         'pure_low_idr',
         'fast_impure',
     ]
+
+
+def _write_arm(tmp_path: Path, hyp_track: dict[float, int]) -> tuple[Path, Path, Path, Path]:
+    """One clip judged at 0 s, 2 s and 4 s with person A in the first two, and an arm that follows ``hyp_track``."""
+    truth_dir = tmp_path / 'truth'
+    truth_dir.mkdir()
+    frames = [
+        {'t_s': 0.0, 'people': ['A']},
+        {'t_s': 2.0, 'people': ['A']},
+        {'t_s': 4.0, 'people': []},
+    ]
+    (truth_dir / 'c1.json').write_text(json.dumps({'frames': frames}))
+    letters = tmp_path / 'letters.json'
+    box = [0.1, 0.1, 0.3, 0.4]
+    faces = [
+        {'clip': 'c1', 't_s': 0.0, 'box': box, 'letter': 'A'},
+        {'clip': 'c1', 't_s': 2.0, 'box': box, 'letter': 'A'},
+        {'clip': 'c1', 't_s': 4.0, 'box': [0.6, 0.6, 0.8, 0.9], 'letter': 'none'},
+    ]
+    letters.write_text(json.dumps({'schema': 1, 'faces': faces}))
+    dump = tmp_path / 'dump.jsonl'
+    rows = []
+    for t, track in hyp_track.items():
+        face = [te.FACES_GIE, track, -1, te.FACE_CLASS, 100, 50, 300, 200, 0.9, 0.5]
+        rows.append({'s': 0, 'pts': t, 'w': 1000, 'h': 500, 'o': [face]})
+    dump.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+    result = tmp_path / 'result.jsonl'
+    result.write_text(
+        json.dumps({'type': 'file', 'index': 0, 'path': '/x/c1.mp4'}) + '\n'
+        + json.dumps({'type': 'run', 'face_path': 'F', 'interval': 1, 'media_s': 6.0, 'tracker': 't'}) + '\n'
+    )  # fmt: skip
+    return dump, result, letters, truth_dir
+
+
+def test_a_clean_arm_is_pure_covers_the_appearance_and_costs_a_count(tmp_path: Path) -> None:
+    dump, result, letters, truth = _write_arm(tmp_path, {0.0: 5, 2.0: 5, 4.0: 5})
+    arm = te.score_arm(dump, result, letters, truth).as_json()
+    assert arm['purity'] == 1.0
+    assert arm['coverage'] == 1.0
+    assert arm['tracks_per_appearance'] == 1.0
+    assert arm['face_recall'] == 1.0
+    assert arm['num_false_positives'] == 1  # the face on the frame nobody was judged in
+    assert arm['cost_per_s'] == pytest.approx(3 / 2 / 6.0 * 2)
+    assert arm['keeps_bars'] is True
+
+
+def test_an_arm_that_splits_a_person_over_two_tracks_counts_two_tracks_per_appearance(
+    tmp_path: Path,
+) -> None:
+    dump, result, letters, truth = _write_arm(tmp_path, {0.0: 5, 2.0: 6, 4.0: 6})
+    arm = te.score_arm(dump, result, letters, truth).as_json()
+    assert arm['purity'] == 1.0
+    assert arm['tracks_per_appearance'] == 2.0
+    assert arm['num_switches'] == 1
