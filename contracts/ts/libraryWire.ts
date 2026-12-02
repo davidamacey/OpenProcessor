@@ -2092,8 +2092,15 @@ export interface PhoneDevices {
   total_capped: boolean;
   total_unknown: boolean;
   devices: PhoneDevice[];
+  words: PhoneScreenWords;
   feed_lag_s: number;
   feed_sentence: string | null;
+}
+
+export interface PhoneScreenWords {
+  forget_body: string;
+  connect_help: string;
+  connect_copy_help: string;
 }
 
 export interface PhotoAlong {

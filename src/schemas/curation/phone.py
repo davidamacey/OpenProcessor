@@ -486,12 +486,35 @@ class PhoneDevice(LibraryResponse):
     state_label: str = Field(description='Served words for the state, e.g. "Not seen for 9 days".')
 
 
+class PhoneScreenWords(LibraryResponse):
+    """The sentences the Phones page and its two dialogs show beyond a phone's own state words (the page
+    decides none of them)."""
+
+    model_config = example(
+        forget_body=phone_words.FORGET_BODY,
+        connect_help=phone_words.CONNECT_HELP,
+        connect_copy_help=phone_words.CONNECT_COPY_HELP,
+    )
+
+    forget_body: str = Field(
+        description='What forgetting a phone does, shown in the forget question.'
+    )
+    connect_help: str = Field(description='The line above the connect code.')
+    connect_copy_help: str = Field(description='The line under the code, for typing it in the app.')
+
+
 class PhoneDevices(CountedPage):
     """``GET {L}/phone/devices``, most recently seen first."""
 
-    model_config = page_example(devices=[sample(PhoneDevice)], feed_lag_s=0, feed_sentence=None)
+    model_config = page_example(
+        devices=[sample(PhoneDevice)],
+        feed_lag_s=0,
+        feed_sentence=None,
+        words=sample(PhoneScreenWords),
+    )
 
     devices: list[PhoneDevice]
+    words: PhoneScreenWords
     feed_lag_s: int = Field(
         ge=0,
         description='Seconds the feed is held back by a transaction left open on the server; 0 when none.',

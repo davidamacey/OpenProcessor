@@ -27,7 +27,7 @@ from src.db.session import project_tx
 from src.domain import phone_words as words
 from src.domain.list_totals import TOTAL_CAP
 from src.schemas.curation.config_common import error_body
-from src.schemas.curation.phone import PhoneDevice, PhoneDevices
+from src.schemas.curation.phone import PhoneDevice, PhoneDevices, PhoneScreenWords
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 
 
@@ -212,6 +212,11 @@ async def list_devices(
     page = rows[:limit]
     return PhoneDevices(
         devices=[as_wire(r, now) for r in page],
+        words=PhoneScreenWords(
+            forget_body=words.FORGET_BODY,
+            connect_help=words.CONNECT_HELP,
+            connect_copy_help=words.CONNECT_COPY_HELP,
+        ),
         feed_lag_s=lag,
         feed_sentence=words.feed_held_words(lag) if lag >= FEED_HELD_AFTER_S else None,
         next_cursor=(

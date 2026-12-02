@@ -398,6 +398,27 @@ async def test_the_list_says_so_only_when_the_feed_is_held_back(
 
 
 @pytest.mark.asyncio
+async def test_the_list_serves_the_sentences_of_the_forget_question_and_the_connect_help(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def page(_s: Any, _p: Any, *, after: Any, limit: int) -> list[repo.DeviceRow]:
+        return []
+
+    async def zero(*_a: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(repo, 'device_page', page)
+    monkeypatch.setattr(repo, 'device_count', zero)
+    monkeypatch.setattr(repo, 'feed_lag_seconds', zero)
+    monkeypatch.setattr(devices, 'project_tx', _tx)
+    served = await devices.list_devices(SESSION, PROJECT, cursor=None, limit=2, now=NOW)
+    assert served.words.forget_body == words.FORGET_BODY
+    assert served.words.connect_help == words.CONNECT_HELP
+    assert served.words.connect_copy_help == words.CONNECT_COPY_HELP
+    assert 'photos already backed up stay' in served.words.forget_body
+
+
+@pytest.mark.asyncio
 async def test_a_cursor_of_another_list_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.services.curation.list_cursor import CursorError, encode_cursor
 
