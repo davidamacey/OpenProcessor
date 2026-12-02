@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain_sql, make_planner, seeded_registry
+from _library9_frame import explain_sql, make_planner, named, seeded_registry
 
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 
@@ -200,7 +200,7 @@ def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_in
     conn, _params = planner
     plan = explain_sql(
         conn,
-        runs_repo.R13_MARK_FORGOTTEN_SQL.text,
+        named(runs_repo.R13_MARK_FORGOTTEN_SQL),  # the bind is an array: it keeps its type
         {'target_key': _first_target_key(conn), 'present': ['deadbeef']},
     )
     assert 'ix_backup_runs' in plan, plan
