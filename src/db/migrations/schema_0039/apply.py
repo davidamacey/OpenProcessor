@@ -6,13 +6,14 @@ from alembic import op
 
 from src.db import phone_marks
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0039 import changes, tables
+from src.db.migrations.schema_0039 import changes, indexes, tables
 
 
 def upgrade_all() -> None:
     """The wider import list, the tables with their policies, their foreign-key indexes, then the marking
     functions and triggers and, in the same transaction, the marks of every existing photo, album and album
-    member (``CREATE TRIGGER`` blocks the writers of each table until the commit, the rule of ``0019g``)."""
+    member (``CREATE TRIGGER`` blocks the writers of each table until the commit, the rule of ``0019g``),
+    then the indexes of the statements, sorted once over the filled table."""
     for statement in changes.widen_statements():
         op.execute(statement)
     ddl.create(tables.TABLES)
@@ -22,6 +23,7 @@ def upgrade_all() -> None:
         *phone_marks.FUNCTIONS,
         *phone_marks.TRIGGER_STATEMENTS,
         *phone_marks.BACKFILL,
+        *indexes.INDEXES,
     ):
         op.execute(statement)
 

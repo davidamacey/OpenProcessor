@@ -288,3 +288,69 @@ def test_the_downgrade_drops_every_trigger_and_function_before_the_tables() -> N
     assert {(t, e.lower()) for t, e in TRIGGERS} == {(t, e) for e, t in dropped}
     first_table = sql.index('DROP TABLE ')
     assert sql.rindex('DROP FUNCTION public.phone_marks_') < first_table
+
+
+# --- step 3: the indexes, each with its statement --------------------------------------------------------
+
+INDEXES = {
+    'ix_phone_sync_marks_feed': (
+        'CREATE INDEX ix_phone_sync_marks_feed ON phone_sync_marks (project_id, kind, sync_xid, key1, key2);'
+    ),
+    'ix_phone_sync_marks_pruned': (
+        'CREATE INDEX ix_phone_sync_marks_pruned ON phone_sync_marks (project_id, sync_xid) WHERE deleted;'
+    ),
+    'ix_phone_sync_marks_member_photo': (
+        'CREATE INDEX ix_phone_sync_marks_member_photo ON phone_sync_marks (project_id, key2) '
+        'WHERE kind = 3;'
+    ),
+    'ix_phone_devices_seen': (
+        'CREATE INDEX ix_phone_devices_seen ON phone_devices '
+        '(project_id, last_seen_at DESC, device_key DESC);'
+    ),
+}
+
+
+def test_the_four_planned_indexes_are_built_after_the_backfill() -> None:
+    sql = upgrade_sql()
+    last_backfill = max(
+        m.end() for m in re.finditer(r'^INSERT INTO phone_sync_marks ', sql, flags=re.M)
+    )
+    for name, statement in INDEXES.items():
+        assert statement in sql, name
+        assert sql.index(statement) > last_backfill, name
+
+
+def test_the_models_carry_the_same_indexes() -> None:
+    def spec(table: str, name: str) -> tuple[list[str], str | None]:
+        index = next(i for i in Base.metadata.tables[table].indexes if i.name == name)
+        where = index.dialect_options['postgresql']['where']
+        return [
+            getattr(e, 'name', str(e)) for e in index.expressions
+        ], None if where is None else str(where)
+
+    assert spec('phone_sync_marks', 'ix_phone_sync_marks_feed') == (
+        ['project_id', 'kind', 'sync_xid', 'key1', 'key2'],
+        None,
+    )
+    assert spec('phone_sync_marks', 'ix_phone_sync_marks_pruned') == (
+        ['project_id', 'sync_xid'],
+        'deleted',
+    )
+    assert spec('phone_sync_marks', 'ix_phone_sync_marks_member_photo') == (
+        ['project_id', 'key2'],
+        'kind = 3',
+    )
+    assert spec('phone_devices', 'ix_phone_devices_seen') == (
+        ['project_id', 'last_seen_at DESC', 'device_key DESC'],
+        None,
+    )
+
+
+def test_the_catalogue_names_the_tombstones_and_every_table_has_its_use() -> None:
+    from src.db.table_use import TABLE_USE
+    from src.services.erasure import catalogue
+
+    tombstones = [e for e in catalogue.CATALOGUE if e.table == 'phone_sync_marks']
+    assert [(e.column, e.reach, e.via) for e in tombstones] == [('key1', 'explicit', 'photos')]
+    assert set(CREATION_ORDER) <= set(TABLE_USE)
+    assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in CREATION_ORDER)

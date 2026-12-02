@@ -21,6 +21,7 @@ from sqlalchemy import (
     BigInteger,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     LargeBinary,
     SmallInteger,
@@ -58,6 +59,13 @@ class PhoneDevice(Base):
     __tablename__ = 'phone_devices'
     __table_args__ = (
         UniqueConstraint('project_id', 'device_id', name='uq_phone_devices_device_id'),
+        # S6 (lane L-DV): the Phones list, keyset on (last_seen_at, device_key), newest first
+        Index(
+            'ix_phone_devices_seen',
+            'project_id',
+            text('last_seen_at DESC'),
+            text('device_key DESC'),
+        ),
         check('platform', in_list('platform', PLATFORMS)),
         check('last_error', f'last_error IS NULL OR char_length(last_error) <= {MAX_LAST_ERROR}'),
     )
@@ -109,6 +117,22 @@ class PhoneSyncMark(Base):
 
     __tablename__ = 'phone_sync_marks'
     __table_args__ = (
+        # S1 (lane L-SF): one feed page of one kind, after the ack and below the horizon
+        Index('ix_phone_sync_marks_feed', 'project_id', 'kind', 'sync_xid', 'key1', 'key2'),
+        # S8 (lane L-SF): the prune walks a library's tombstones from the oldest transaction
+        Index(
+            'ix_phone_sync_marks_pruned',
+            'project_id',
+            'sync_xid',
+            postgresql_where=text('deleted'),
+        ),
+        # the triggers: the album member marks of the photos a statement marked
+        Index(
+            'ix_phone_sync_marks_member_photo',
+            'project_id',
+            'key2',
+            postgresql_where=text(f'kind = {MARK_ALBUM_MEMBER}'),
+        ),
         check('kind', _KINDS_SQL),
         check('member', f'(kind = {MARK_ALBUM_MEMBER}) = (wire2 IS NOT NULL)'),
     )
