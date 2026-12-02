@@ -14,7 +14,6 @@ import re
 from pathlib import Path
 
 import pytest
-from _accounts_plan import USER_DELETE_INDEXES
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
@@ -100,7 +99,7 @@ INDEXES = {
     'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
     'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',
     'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13', 'ix_auth_flows_setup_user': 'A9',
-} | dict.fromkeys(USER_DELETE_INDEXES, 'user delete')  # fmt: skip
+}  # fmt: skip
 
 POLICIES = {
     ('users', 'p_users_user'), ('user_sessions', 'p_user_sessions_user'),

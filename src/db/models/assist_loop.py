@@ -26,7 +26,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
-from src.db.models.storage_common import fk_index
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
@@ -69,7 +68,6 @@ _RUN_FK = 'assist_loop_runs.id'
 class AssistLoopRun(Base):
     __tablename__ = 'assist_loop_runs'
     __table_args__ = (
-        fk_index('assist_loop_runs', 'created_by_user_key', partial=True),
         ForeignKeyConstraint(
             ['preset_config_id', 'preset_revision'],
             ['config_revisions.config_id', 'config_revisions.revision'],
@@ -212,7 +210,6 @@ class AssistLoopProposal(Base):
 class AssistLoopReview(Base):
     __tablename__ = 'assist_loop_reviews'
     __table_args__ = (
-        fk_index('assist_loop_reviews', 'reviewer_user_key', partial=True),
         UniqueConstraint('run_id', 'item_id', 'queue', name='uq_assist_loop_reviews_item_queue'),
         check('queue', in_list('queue', REVIEW_QUEUES)),
         check('machine_source', in_list('machine_source', MACHINE_SOURCES)),

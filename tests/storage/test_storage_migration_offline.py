@@ -12,7 +12,6 @@ import re
 import _storage_plan as plan
 import _video_plan as video14
 import pytest
-from _accounts_plan import USER_DELETE_INDEXES
 from _storage_render import (
     create_table_columns,
     create_tables,
@@ -263,11 +262,9 @@ def test_the_model_foreign_key_indexes_are_the_plans() -> None:
                 and index.name == f'ix_{name}_{next(iter(index.columns)).name}'
             ):
                 names.add(index.name)
-    # 0037 adds a foreign key and its index to two of these tables (planned in ``_video_plan.py``), and 0036
-    # one to ``claims`` for its person key (planned in ``_accounts_plan.py``)
+    # 0037 adds a foreign key and its index to two of these tables (planned in ``_video_plan.py``)
     assert (
-        names - video14.PARTIAL_INDEXES - USER_DELETE_INDEXES
-        == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
+        names - video14.PARTIAL_INDEXES == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
     )
 
 

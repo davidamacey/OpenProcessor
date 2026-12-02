@@ -20,7 +20,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
-from src.db.models.storage_common import fk_index
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -74,7 +73,6 @@ def _axis_kind_pairs() -> str:
 class ConfigDocument(Base):
     __tablename__ = 'config_documents'
     __table_args__ = (
-        fk_index('config_documents', 'updated_by_user_key', partial=True),
         UniqueConstraint(
             'project_id',
             'kind',

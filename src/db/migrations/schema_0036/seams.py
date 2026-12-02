@@ -18,8 +18,6 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.db.migrations.schema_0010.ddl import foreign_key_index_sql
-
 
 SEAMS: Final[tuple[tuple[str, str, str], ...]] = (
     ('projects', 'created_by_user_id', 'created_by_user_key'),
@@ -46,16 +44,6 @@ BEGIN
   RETURN NEW;
 END $$
 """
-
-
-def index_statements() -> list[str]:
-    """One partial index per key column (``WHERE col IS NOT NULL``: a system-actor row holds NULL).
-
-    The query is the referential check of a ``DELETE`` on ``users``: it looks for referencing rows by the
-    column, and without an index it scans the whole referencing table, ``claims`` above all (PostgreSQL 18
-    ddl-constraints, Foreign Keys: https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK).
-    """
-    return [foreign_key_index_sql(table, new, partial=True) for table, _old, new in SEAMS]
 
 
 def _constraint(table: str, new: str) -> str:

@@ -56,7 +56,6 @@ class ClaimKindRow(Base):
 class Claim(Base):
     __tablename__ = 'claims'
     __table_args__ = (
-        fk_index('claims', 'actor_user_key', partial=True),
         ForeignKeyConstraint(
             ['kind', 'subject_kind'], ['claim_kinds.kind', 'claim_kinds.subject_kind']
         ),
