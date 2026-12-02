@@ -79,8 +79,14 @@ TEST(ConfigRender, TheObjectDetectorFromTheManifest) {
   EXPECT_TRUE(defects.empty()) << defects.front();
   const fs::path link = w.engines / "yolo26_small.fp32.onnx";
   EXPECT_EQ(c.onnx_file, link.string());
-  EXPECT_TRUE(fs::is_symlink(link));
-  EXPECT_EQ(fs::read_symlink(link), w.models / "yolo26_small" / "model.fp32.onnx");
+  // A copy, not a link: nvinfer serialises a built engine beside the real file a link points to,
+  // and the model folder is read-only (the first GPU build failed to write there).
+  EXPECT_TRUE(fs::is_regular_file(link));
+  EXPECT_FALSE(fs::is_symlink(link));
+  std::ifstream copy(link);
+  std::string text;
+  std::getline(copy, text);
+  EXPECT_EQ(text, "placeholder");
   // The path nvinfer serialises a built engine to (nvdsinfer_model_builder.cpp).
   EXPECT_EQ(c.engine_file, link.string() + "_b16_gpu0_fp16.engine");
   EXPECT_EQ(c.network_mode, 2);
