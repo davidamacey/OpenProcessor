@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+.cxx/
+# Written by scripts/test.sh and screens.sh
+.results/
+
+# Golden images are made by scripts/screens.sh for the lane to look at; they are not committed.
+app/src/screenshotTest*/reference/
+app/src/screenshotTest*/**/*.png

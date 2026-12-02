@@ -87,7 +87,12 @@ class CoreOnDeviceTest {
       stubCore().use { core ->
         val requests = core.titles().requests(CancelToken())
         assertTrue(requests.isNotEmpty())
-        assertTrue(requests.first().facts.places.isNotEmpty())
+        assertTrue(
+          requests
+            .first()
+            .facts.places
+            .isNotEmpty(),
+        )
       }
     }
 }

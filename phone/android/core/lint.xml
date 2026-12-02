@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- UniFFI's generated code picks java.lang.ref.Cleaner (API 33) only after Class.forName finds it, and falls
+         back to JNA's cleaner below that; the call is guarded at run time, which lint cannot see. -->
+    <issue id="NewApi">
+        <ignore path="**/generated/**" />
+    </issue>
+</lint>
