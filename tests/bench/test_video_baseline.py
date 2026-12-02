@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -157,3 +158,60 @@ def test_main_dry_run_prints_commands_and_runs_nothing(
     assert 'op-fe-loadgen' in out
     assert 'h264_nvenc' in out
     assert not (tmp_path / 'r.json').exists()
+
+
+def test_the_parallel_row_starts_two_decoders_per_card_pinned_to_that_card() -> None:
+    runs = vb.parallel_decode_runs('/opt/ffmpeg/ffmpeg', Path('/clips/a.mp4'), 2)
+    assert len(runs) == vb.NVDEC_ENGINES_PER_CARD == 2
+    for env, argv in runs:
+        assert env == {'CUDA_VISIBLE_DEVICES': '2'}
+        assert argv == vb.decode_argv('/opt/ffmpeg/ffmpeg', Path('/clips/a.mp4'), key_only=False)
+
+
+def test_the_parallel_row_refuses_gpu_1_and_zero_processes() -> None:
+    with pytest.raises(ValueError, match='GPU 1'):
+        vb.parallel_decode_runs('/opt/ffmpeg/ffmpeg', Path('/c/a.mp4'), 1)
+    with pytest.raises(ValueError, match='at least one'):
+        vb.parallel_decode_runs('/opt/ffmpeg/ffmpeg', Path('/c/a.mp4'), 0, processes=0)
+
+
+def test_run_parallel_adds_the_frames_of_every_process_over_the_longest_wall_time(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / 'fake_ffmpeg.py'
+    script.write_text(
+        'import os, sys\n'
+        'rt = os.environ["RT"]\n'
+        'sys.stderr.write("frame= 900 fps=1 speed=2.0x\\n")\n'
+        'sys.stderr.write(f"bench: utime=1s stime=1s rtime={rt}s\\n")\n'
+    )
+    runs = [
+        ({'RT': '1.0'}, [sys.executable, str(script)]),
+        ({'RT': '3.0'}, [sys.executable, str(script)]),
+    ]
+    assert vb.run_parallel(runs, timeout_s=60.0) == pytest.approx(1800 / 3.0)
+
+
+def test_run_parallel_raises_when_one_process_fails(tmp_path: Path) -> None:
+    runs: list[tuple[dict[str, str], list[str]]] = [
+        ({}, [sys.executable, '-c', 'import sys; sys.exit(3)'])
+    ]
+    with pytest.raises(RuntimeError, match='exited 3'):
+        vb.run_parallel(runs, timeout_s=60.0)
+
+
+def test_the_parallel_gpu_flag_refuses_gpu_1_and_the_dry_run_names_the_card(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    facts_file = tmp_path / 'f.json'
+    facts_file.write_text('[]')
+    common = [
+        '--transcode-facts', str(facts_file), '--list', 'l', '--plan-file', 'p', '--gpu-bus-id', 'b',
+        '--workdir', str(tmp_path), '--clip', 'h264=/clips/a.mp4',
+    ]  # fmt: skip
+    with pytest.raises(SystemExit, match='GPU 1'):
+        vb.main([*common, '--parallel-gpu', '1', '--dry-run'])
+    assert vb.main([*common, '--parallel-gpu', '0', '--parallel-gpu', '2', '--dry-run']) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith('CUDA_VISIBLE_DEVICES=2 ') for line in lines) == 2
+    assert sum(line.startswith('CUDA_VISIBLE_DEVICES=0 ') for line in lines) == 2
