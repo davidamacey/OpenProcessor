@@ -149,3 +149,66 @@ def test_a_reference_photo_missing_from_the_extraction_is_refused(tmp_path: Path
     curated = refs.load(reference_file(tmp_path, entry(path='nowhere.jpg')))
     _, refused = refs.boxes_by_references(npz, photos_of('Prabowo Subianto', paths), curated)
     assert 'not in the stored extraction' in refused['Prabowo Subianto']
+
+
+def test_a_photo_whose_face_does_not_look_like_the_reference_has_no_box_to_vote_with(
+    tmp_path: Path,
+) -> None:
+    images = [(f'X/X {i}.jpg', 'X', [(OWN_BOX, OWN)]) for i in range(3)]
+    images.append(('X/X turned.jpg', 'X', [(OWN_BOX, [0.0, 0.0, 1.0, 0.0])]))
+    npz = extraction(tmp_path, images)
+    photos = photos_of('X', [path for path, _, _ in images])
+    curated = refs.load(reference_file(tmp_path, entry(identity='X', path='X/X 0.jpg')))
+    boxes, refused = refs.boxes_by_references(npz, photos, curated)
+    assert refused == {}
+    assert boxes['000003.jpg'] is None
+    assert boxes['000000.jpg'] == pytest.approx(OWN_BOX)
+
+
+def test_a_photo_with_no_detection_or_no_path_has_no_box(tmp_path: Path) -> None:
+    images = [(f'X/X {i}.jpg', 'X', [(OWN_BOX, OWN)]) for i in range(3)]
+    npz = extraction(tmp_path, images)
+    photos = photos_of('X', [path for path, _, _ in images])
+    photos.append({'file': 'x.jpg', 'path': None, 'identity': 'X', 'main_box': None})
+    photos.append(
+        {'file': 'y.jpg', 'path': 'not-in-the-set.jpg', 'identity': 'X', 'main_box': None}
+    )
+    curated = refs.load(reference_file(tmp_path, entry(identity='X', path='X/X 0.jpg')))
+    boxes, _ = refs.boxes_by_references(npz, photos, curated)
+    assert boxes['x.jpg'] is None
+    assert boxes['y.jpg'] is None
+
+
+# ------------------------------------------------------------------ the stamp a prepared work folder carries
+
+
+def test_a_stamped_manifest_gives_back_the_identities_that_were_refused(tmp_path: Path) -> None:
+    curated = reference_file(tmp_path, entry())
+    manifest: dict[str, Any] = {'photos': []}
+    refs.stamp(manifest, curated, {'Frei Otto': 'no verified reference for Frei Otto'})
+    assert manifest['references']['file'] == 'refs.json'
+    assert len(manifest['references']['sha256']) == 64
+    assert refs.require_stamp(manifest) == {'Frei Otto': 'no verified reference for Frei Otto'}
+
+
+@pytest.mark.parametrize(
+    'manifest',
+    [
+        {'photos': []},
+        {'photos': [], 'references': {}},
+        {'photos': [], 'references': {'refused': []}},
+    ],
+)
+def test_a_manifest_not_made_from_verified_references_is_refused(manifest: dict[str, Any]) -> None:
+    with pytest.raises(refs.ReferencesError, match=r'identity_references_review\.py apply'):
+        refs.require_stamp(manifest)
+
+
+def test_a_refused_identity_is_no_longer_excluded_and_the_input_is_left_alone() -> None:
+    photos = [
+        {'file': 'a', 'identity': 'Frei Otto', 'excluded': True},
+        {'file': 'b', 'identity': 'Anna Berg', 'excluded': True},
+    ]
+    kept = refs.without_refused(photos, {'Frei Otto': 'why'})
+    assert [p['excluded'] for p in kept] == [False, True]
+    assert photos[0]['excluded'] is True

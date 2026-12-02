@@ -15,13 +15,13 @@ import pytest
 from scripts.bench import (
     _eval_api as ea,
     library_bench_render as rb,
-    library_eval_framing as fr,
     library_eval_memories as mem,
     memories_placed_truth as pt,
 )
 from scripts.bench._eval_stats import wilson
 from src.domain.memory_scoring import Offer, pick_offers
 from src.schemas.curation.memories_profile import CandidateMinimums
+from tests.scripts.identity_reference_fakes import stamped
 
 
 class Pages:
@@ -255,13 +255,17 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
     monkeypatch.setattr(
         mem,
         'photo_records',
-        lambda path: [{'file': f, 'main_box': box} for f, box in _boxes(tmp_path / 'c').items()],
+        lambda path: [{'file': f, 'identity': 'x'} for f in _boxes(tmp_path / 'c')],
+    )
+    monkeypatch.setattr(
+        mem.refs, 'boxes_by_references', lambda faces, photos, curated: (_boxes(tmp_path / 'c'), {})
     )
     (tmp_path / 'c' / 'commons_faces.npz').write_bytes(b'')
+    curated = _curated(tmp_path)
     code = mem.main(
         ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
          '--fill', str(tmp_path / 'f' / 'val2017'), '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
-         '--work', str(work), '--series', '3']
+         '--work', str(work), '--series', '3', '--references', str(curated)]
     )  # fmt: skip
     assert code == ea.EXIT_TOO_FEW
     assert 'not prepared' in capsys.readouterr().out
@@ -401,14 +405,18 @@ def test_prepare_refuses_below_the_framing_sample_with_its_own_exit_code(
     monkeypatch.setattr(
         mem,
         'photo_records',
-        lambda path: [{'file': f, 'main_box': box} for f, box in _boxes(tmp_path / 'c').items()],
+        lambda path: [{'file': f, 'identity': 'x'} for f in _boxes(tmp_path / 'c')],
+    )
+    monkeypatch.setattr(
+        mem.refs, 'boxes_by_references', lambda faces, photos, curated: (_boxes(tmp_path / 'c'), {})
     )
     (tmp_path / 'c' / 'commons_faces.npz').write_bytes(b'')
+    curated = _curated(tmp_path)
     work = tmp_path / 'w'
     argv = ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
             '--fill', str(tmp_path / 'f' / 'val2017'),
             '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
-            '--work', str(work)]  # fmt: skip
+            '--work', str(work), '--references', str(curated)]  # fmt: skip
     monkeypatch.setattr(mem, 'MIN_FRAMING_MEMORIES', 10_000)
     code = mem.main(argv)
     assert code == mem.EXIT_BELOW_FRAMING_SAMPLE
@@ -843,7 +851,7 @@ def _run_crowd(tmp_path: Path, grouped: int, leak_image: str | None, *extra: str
             {'image_id': f'o{n}', 'identity': None, 'excluded': False, 'main_box': None,
              'kind': 'face', 'series': 0}
         )  # fmt: skip
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     placed = [f'o{n}' for n in range(500)] + [f'x{k}_0' for k in range(grouped, 36)]
     if leak_image:
         placed.append(leak_image)
@@ -910,7 +918,7 @@ def test_scoring_alone_reads_the_memories_without_grouping_profile_or_builds(
 ) -> None:
     truth = _truth_file(tmp_path / 'truth.jsonl', 'face')
     photos, details = _crowd(36, 30, per=4)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({'m': ['x3_3']}, details)
     code = mem.main(
         ['--project', 'p', '--work', str(tmp_path), '--score-only', '--placed-truth', str(truth)],
@@ -924,7 +932,7 @@ def test_scoring_alone_reads_the_memories_without_grouping_profile_or_builds(
 def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no_person(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': _identity_photos(1)}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(_identity_photos(1))))
     api = Library({}, {'f0': {'faces': []}})
     with pytest.raises(SystemExit) as stopped:
         mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
@@ -934,7 +942,7 @@ def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no
 
 def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
     old = [{k: v for k, v in p.items() if k != 'main_box'} for p in _identity_photos(3)]
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': old}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(old)))
     api = Library({}, _held_by_p9())
     with pytest.raises(SystemExit) as stopped:
         mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
@@ -1000,7 +1008,7 @@ def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     photos, details = _crowd(mem.MIN_EXCLUDED_SCORED, mem.MIN_EXCLUDED_SCORED)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({}, details)
     assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
     printed = capsys.readouterr().out
@@ -1119,106 +1127,6 @@ def test_compare_prints_both_means(tmp_path: Path, capsys: pytest.CaptureFixture
     printed = json.loads(capsys.readouterr().out)
     assert printed['mean'] == pytest.approx(4.0)
     assert printed['earlier_mean'] == pytest.approx(3.75)
-
-
-# ------------------------------------------------------------------ framing
-
-FULL = {'from': [0.0, 0.0, 1.0, 1.0], 'to': [0.0, 0.0, 1.0, 1.0]}
-
-
-def _shot(
-    image_id: str, motion: dict[str, Any], chapter: str | None = None, transition: str = 'cut'
-) -> dict[str, Any]:
-    return {
-        'image_id': image_id,
-        'motion': motion,
-        'chapter_title': chapter,
-        'transition': transition,
-    }
-
-
-def _doc(items: list[dict[str, Any]]) -> dict[str, Any]:
-    return {'timeline': {'preset': 'landscape_1080p', 'items': items}}
-
-
-def test_a_crop_through_a_face_is_a_cut_and_a_whole_photo_is_not() -> None:
-    face = [[0.4, 0.4, 0.6, 0.6]]
-    assert fr.shot_faces(face, FULL, 'landscape_1080p') == (1, 0)
-    through = {'from': [0.5, 0.0, 1.0, 1.0], 'to': [0.5, 0.0, 1.0, 1.0]}
-    assert fr.shot_faces(face, through, 'landscape_1080p') == (1, 1)
-    away = {'from': [0.7, 0.0, 1.0, 1.0], 'to': [0.7, 0.0, 1.0, 1.0]}
-    assert fr.shot_faces(face, away, 'landscape_1080p') == (1, 0)  # wholly outside is not shown
-
-
-def test_a_pan_that_cuts_only_in_its_middle_frames_is_found() -> None:
-    face = [[0.4, 0.4, 0.6, 0.6]]
-    pan = {
-        'from': [0.0, 0.0, 0.8, 1.0],
-        'to': [0.2, 0.0, 1.0, 1.0],
-    }  # holds the grown box at both ends
-    assert (
-        fr.shot_faces(
-            face, {'from': [0.0, 0.0, 1.0, 1.0], 'to': [0.45, 0.0, 1.0, 1.0]}, 'landscape_1080p'
-        )[1]
-        == 1
-    )
-    assert fr.shot_faces(face, pan, 'landscape_1080p') == (1, 0)
-
-
-def test_a_face_under_24_output_pixels_is_not_judged() -> None:
-    tiny = [[0.5, 0.5, 0.502, 0.502]]
-    through = {'from': [0.5, 0.0, 1.0, 1.0], 'to': [0.5, 0.0, 1.0, 1.0]}
-    assert fr.shot_faces(tiny, through, 'landscape_1080p') == (0, 0)
-
-
-def test_matched_cuts_need_centre_and_height_to_line_up() -> None:
-    face = [[0.4, 0.3, 0.6, 0.5]]
-    items = [_shot('a', FULL, 'c1'), _shot('b', FULL)]
-    good = fr.measure([_doc(items)], {'a': face, 'b': face})
-    assert (good['pairs'], good['aligned']) == (1, 1)
-    moved = fr.measure([_doc(items)], {'a': face, 'b': [[0.1, 0.3, 0.3, 0.5]]})
-    assert (moved['pairs'], moved['aligned']) == (1, 0)
-    taller = fr.measure([_doc(items)], {'a': face, 'b': [[0.4, 0.3, 0.6, 0.65]]})
-    assert taller['aligned'] == 0
-
-
-def test_pairs_across_a_chapter_or_a_dissolve_or_a_photo_without_faces_are_not_judged() -> None:
-    face = [[0.4, 0.3, 0.6, 0.5]]
-    for second in (_shot('b', FULL, 'c2'), _shot('b', FULL, None, 'dissolve'), _shot('n', FULL)):
-        c = fr.measure([_doc([_shot('a', FULL, 'c1'), second])], {'a': face, 'b': face})
-        assert c['pairs'] == 0
-
-
-class Timelines:
-    def __init__(self, docs: list[dict[str, Any]], face: list[list[float]]) -> None:
-        self.docs, self.face = docs, face
-
-    def get(self, path: str, **params: Any) -> Any:
-        if path == '/library/memories':
-            return {
-                'memories': [{'memory_id': str(i)} for i in range(len(self.docs))],
-                'next_cursor': None,
-            }
-        if path.endswith('/timeline'):
-            return self.docs[int(path.split('/')[-2])]
-        return {'faces': [{'box': b} for b in self.face]}
-
-
-def test_the_framing_bars_pass_a_clean_library_and_stop_on_too_few_memories() -> None:
-    items = [_shot('a', FULL, 'c1')] + [_shot('a', FULL) for _ in range(6)]
-    face = [[0.4, 0.3, 0.6, 0.5]]
-    result, code = fr.score(Timelines([_doc(items)] * 40, face))
-    assert [r['verdict'] for r in result['bars']] == ['pass', 'pass']
-    assert code == 0
-    assert fr.score(Timelines([_doc(items)] * 10, face))[1] == 3
-
-
-def test_one_cut_face_in_forty_memories_fails_the_hard_zero() -> None:
-    through = {'from': [0.5, 0.0, 1.0, 1.0], 'to': [0.5, 0.0, 1.0, 1.0]}
-    docs = [_doc([_shot('a', FULL, 'c1')])] * 39 + [_doc([_shot('a', through, 'c1')])]
-    result, code = fr.score(Timelines(docs, [[0.4, 0.4, 0.6, 0.6]]))
-    assert code == 1
-    assert result['bars'][0]['k'] == 1
 
 
 # ------------------------------------------------------------------ render
@@ -1424,3 +1332,93 @@ def test_the_plan_is_the_same_for_the_same_seed_and_differs_for_another(tmp_path
 def test_a_fill_set_too_small_refuses_the_library(tmp_path: Path) -> None:
     with pytest.raises(mem.SampleTooSmallError, match='cannot fill'):
         _event_plan(tmp_path, fill_count=50)
+
+
+# ------------------------------------------------------------------ verified references
+
+
+def _curated(tmp_path: Path) -> Path:
+    curated = tmp_path / 'identity_references.json'
+    curated.write_text(json.dumps({'references': []}))
+    return curated
+
+
+def _prepare_argv(tmp_path: Path, work: Path, curated: Path) -> list[str]:
+    return [
+        '--prepare', '--commons', str(tmp_path), '--utility', str(tmp_path / 'u'),
+        '--fill', str(tmp_path / 'f' / 'val2017'),
+        '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
+        '--work', str(work), '--references', str(curated),
+    ]  # fmt: skip
+
+
+def test_a_manifest_not_made_from_verified_references_is_refused_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos, details = _crowd(36, 36, per=4)
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    api = Library({}, details)
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert 'verified references' in capsys.readouterr().err
+    assert api.posts == []
+
+
+def test_an_identity_with_no_verified_reference_is_not_excluded_not_scored_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos, details = _crowd(36, 36, per=4)
+    refused = {'id0': 'no verified reference for id0', 'id1': 'the reference box matches no face'}
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos, refused)))
+    api = Library({'m': [f'x5_{i}' for i in range(4)]}, details)
+    mem.main(['--project', 'p', '--work', str(tmp_path), '--score-only'], api=api)
+    printed = capsys.readouterr().out
+    assert [path for path, _ in api.posts].count('/library/exclusions') == 34
+    assert '"identities_refused": {"id0": "no verified reference for id0"' in printed
+    assert '"excluded_identities_scored": 34' in printed
+
+
+def test_prepare_needs_the_curated_references(tmp_path: Path) -> None:
+    (tmp_path / 'commons_faces.npz').write_bytes(b'')
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(
+            ['--prepare', '--commons', str(tmp_path), '--utility', str(tmp_path),
+             '--fill', str(tmp_path), '--fill-annotations', str(tmp_path / 'i.json'),
+             '--work', str(tmp_path / 'w')]
+        )  # fmt: skip
+    assert stopped.value.code == 2
+
+
+def test_prepare_takes_the_main_boxes_from_the_curated_references_and_stamps_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / 'w'
+    (tmp_path / 'commons_faces.npz').write_bytes(b'')
+    curated = _curated(tmp_path)
+    seen: dict[str, Any] = {}
+
+    def boxes(faces: Path, photos: list[dict[str, Any]], references: dict[str, Any]) -> Any:
+        seen.update(faces=faces, photos=photos, references=references)
+        return {p['file']: MAIN_BOX for p in photos}, {'id3': 'no verified reference for id3'}
+
+    def prepared(*args: Any) -> dict[str, Any]:
+        seen['main_boxes'] = args[8]
+        work.mkdir()
+        manifest = {'series': 1, 'photos': [], 'identities_dropped': {}}
+        (work / 'manifest.json').write_text(json.dumps(manifest))
+        return manifest
+
+    monkeypatch.setattr(mem, 'identity_eligibility', lambda path: {})
+    monkeypatch.setattr(mem, 'fill_paths', lambda *a: [])
+    monkeypatch.setattr(mem, 'photo_records', lambda path: [{'file': 'a/x.jpg', 'identity': 'id3'}])
+    monkeypatch.setattr(mem.refs, 'boxes_by_references', boxes)
+    monkeypatch.setattr(mem, 'prepare', prepared)
+    monkeypatch.setattr(mem, 'prediction_line', lambda photos: 'predicted')
+    code = mem.main(_prepare_argv(tmp_path, work, curated))
+    manifest = json.loads((work / 'manifest.json').read_text())
+    assert code == 0
+    assert seen['main_boxes'] == {'a/x.jpg': MAIN_BOX}
+    assert seen['photos'] == [{'file': 'a/x.jpg', 'identity': 'id3', 'path': 'a/x.jpg'}]
+    assert manifest['references']['refused'] == {'id3': 'no verified reference for id3'}
+    assert manifest['references']['file'] == 'identity_references.json'

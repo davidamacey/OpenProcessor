@@ -28,7 +28,6 @@ right anyway. Then stamp a prepared work folder (its manifests get the verified 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import UTC, date, datetime
@@ -165,7 +164,6 @@ def apply(work: Path, faces: Path, references_file: Path) -> dict[str, Any]:
     """Give every manifest of ``work`` the verified boxes and the ``references`` stamp; the stamp lists the
     identities with no usable reference."""
     curated = refs.load(references_file)
-    digest = hashlib.sha256(references_file.read_bytes()).hexdigest()
     summary: dict[str, Any] = {}
     for name in MANIFESTS:
         path = work / name
@@ -176,11 +174,7 @@ def apply(work: Path, faces: Path, references_file: Path) -> dict[str, Any]:
         for p in manifest['photos']:
             if p['file'] in boxes:
                 p['main_box'] = boxes[p['file']]
-        manifest['references'] = {
-            'file': references_file.name,
-            'sha256': digest,
-            'refused': refused,
-        }
+        refs.stamp(manifest, references_file, refused)
         path.write_text(json.dumps(manifest))
         summary[name] = {'refused': refused}
     return summary

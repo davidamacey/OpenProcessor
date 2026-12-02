@@ -18,6 +18,7 @@ import httpx
 
 from scripts.bench import (
     _eval_life_data as data,
+    identity_references as refs,
     library_eval_memories as lm,
     memories_placed_truth as pt,
 )
@@ -162,20 +163,21 @@ def prepare_run(
     work: Path,
     root: str,
     hours: tuple[int, int],
-    main_boxes: dict[str, list[float] | None] | None = None,
 ) -> Run:
     """Ingest the first part of the library with memories off, post the views, group people, exclude, set the
     profile, add the calendar, switch memories on and build.
 
-    ``main_boxes`` (``memories_placed_truth.identity_main_boxes``) replaces the manifest's centre-face box of each
-    photo it names: the face an identity maps to its person by."""
+    The manifest must carry the stamp of the curated references (``identity_references.require_stamp``): the main
+    box of each photo is its identity's verified face, and an identity with no verified reference is not excluded
+    (its row is not scored)."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
+    try:
+        refused = refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
     life = json.loads((work / LIFE_MANIFEST).read_text())
-    boxes = main_boxes or {}
-    for p in life['photos']:
-        if p['file'] in boxes:
-            p['main_box'] = boxes[p['file']]
+    life['photos'] = refs.without_refused(life['photos'], refused)
     run = Run(
         api,
         work,

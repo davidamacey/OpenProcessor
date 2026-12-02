@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts.bench import library_eval_memories as mem, library_eval_memories_life as life
+from tests.scripts.identity_reference_fakes import stamped
 from tests.scripts.life_eval_fakes import SEED, SERIES, LateStack, Stack, manifest
 
 
@@ -23,7 +24,7 @@ def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]
     photos = manifest()
     for p in photos:
         (work / p['file']).write_bytes(b'x')
-    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'manifest.json').write_text(json.dumps(stamped(photos)))
     (work / 'calendar.ics').write_text(mem.calendar_ics(SERIES))
     names = [f'{i:012d}.jpg' for i in range(1200)]
     for n in names:

@@ -12,8 +12,17 @@ from PIL import Image
 from scripts.bench import (
     exclusion_truth as et,
     exclusion_truth_sheets as sheets,
+    identity_references as refs,
     library_eval_memories as mem,
     memories_placed_truth as pt,
+)
+from tests.scripts.identity_reference_fakes import (
+    OTHER,
+    OWN,
+    OWN_BOX,
+    OWN_TUPLE,
+    extraction,
+    stamped,
 )
 
 
@@ -220,8 +229,8 @@ def test_the_suspects_step_reads_the_run_and_draws_the_faces_of_the_commons_phot
     work = _work(tmp_path, suspects)
     (work / 'manifest.json').write_text(
         json.dumps(
-            {
-                'photos': [
+            stamped(
+                [
                     {
                         'file': '000000.jpg',
                         'path': 'a.jpg',
@@ -235,7 +244,7 @@ def test_the_suspects_step_reads_the_run_and_draws_the_faces_of_the_commons_phot
                         'main_box': [0.6, 0.2, 0.9, 0.7],
                     },
                 ]
-            }
+            )
         )
     )
     out = tmp_path / 'sheets'
@@ -313,79 +322,13 @@ def test_every_excluded_cell_shows_the_identity_and_its_reference_faces(tmp_path
         assert u.height == v.height
 
 
-# ------------------------------------------------------------------ the identity's own face, by reference
+# ------------------------------------------------------------------ the identity's own face, by its curated reference
 
-OWN_BOX = [0.7, 0.1, 0.8, 0.3]
 CENTRE_BOX = [0.4, 0.4, 0.6, 0.6]
-OWN_EMB = [1.0, 0.0, 0.0, 0.0]
-OTHER_EMB = [0.0, 1.0, 0.0, 0.0]  # an unrelated face: cosine 0 to the identity's own
-
-
-def bystander_extraction(tmp_path: Path, turned: bool = False) -> tuple[Path, list[dict[str, Any]]]:
-    """Five photos of one identity: its own face off to the side in every one, another person at the centre
-    in four. The manifest's centre-face box is the bystander's in those four."""
-    rows: list[tuple[int, list[float], list[float]]] = []
-    for photo in range(5):
-        own = (
-            [0.0, 0.0, 1.0, 0.0] if turned and photo == 4 else OWN_EMB
-        )  # a face that no longer looks like it
-        rows.append((photo, OWN_BOX, own))
-        if photo < 4:
-            rows.append((photo, CENTRE_BOX, OTHER_EMB))
-    npz = tmp_path / 'set.npz'
-    np.savez(
-        npz,
-        files=np.array([f'c{i}.jpg' for i in range(5)]),
-        identity=np.array(['X'] * 5),
-        width=np.array([120] * 5),
-        height=np.array([80] * 5),
-        face_img=np.array([r[0] for r in rows], dtype=np.int64),
-        box=np.array([r[1] for r in rows], dtype=np.float32),
-        score=np.array([0.95] * len(rows), dtype=np.float32),
-        emb=np.array([r[2] for r in rows], dtype=np.float32),
-    )
-    photos = [
-        {
-            'file': f'{i:06d}.jpg',
-            'path': f'c{i}.jpg',
-            'identity': 'X',
-            'main_box': CENTRE_BOX if i < 4 else OWN_BOX,
-        }
-        for i in range(5)
-    ]
-    return npz, photos
-
-
-def test_the_identity_face_is_the_one_in_most_of_its_photos_not_the_one_at_the_centre(
-    tmp_path: Path,
-) -> None:
-    npz, photos = bystander_extraction(tmp_path)
-    boxes = pt.identity_main_boxes(npz, photos)
-    assert boxes == {p['file']: pytest.approx(OWN_BOX) for p in photos}
-
-
-def test_a_photo_whose_face_does_not_look_like_the_identity_has_no_box_to_vote_with(
-    tmp_path: Path,
-) -> None:
-    npz, photos = bystander_extraction(tmp_path, turned=True)
-    boxes = pt.identity_main_boxes(npz, photos)
-    assert boxes[photos[4]['file']] is None
-    assert boxes[photos[0]['file']] == pytest.approx(OWN_BOX)
-
-
-def test_a_photo_with_no_detection_or_no_path_has_no_box(tmp_path: Path) -> None:
-    npz, photos = bystander_extraction(tmp_path)
-    photos.append({'file': 'x.jpg', 'path': None, 'identity': 'X', 'main_box': None})
-    photos.append(
-        {'file': 'y.jpg', 'path': 'not-in-the-set.jpg', 'identity': 'X', 'main_box': None}
-    )
-    boxes = pt.identity_main_boxes(npz, photos)
-    assert boxes['x.jpg'] is None
-    assert boxes['y.jpg'] is None
 
 
 class _ServedFaces:
-    """The product's photo detail: the bishop is the person at the centre, the identity's own face is Tagle's."""
+    """The product's photo detail: the bystander is the person at the centre, the identity's own face is the other."""
 
     def get(self, path: str, **params: Any) -> dict[str, Any]:
         return {
@@ -396,13 +339,24 @@ class _ServedFaces:
         }
 
 
-def test_an_identity_whose_centre_face_is_a_bystander_maps_to_its_own_person(
+def test_an_identity_whose_centre_face_is_a_bystander_maps_to_its_own_person_by_its_reference(
     tmp_path: Path,
 ) -> None:
-    npz, photos = bystander_extraction(tmp_path)
-    for p in photos:
-        p['image_id'] = p['file']
+    images = [(f'X/X {i}.jpg', 'X', [(OWN_BOX, OWN), (CENTRE_BOX, OTHER)]) for i in range(4)]
+    npz = extraction(tmp_path, images)
+    photos: list[dict[str, Any]] = [
+        {
+            'file': f'{i:06d}.jpg',
+            'path': path,
+            'identity': 'X',
+            'main_box': CENTRE_BOX,
+            'image_id': f'{i}',
+        }
+        for i, (path, _, _) in enumerate(images)
+    ]
     assert mem.main_face_person(_ServedFaces(), photos)[0] == 'P-bystander'  # the centre-face map
-    boxes = pt.identity_main_boxes(npz, photos)
+    curated = {'X': refs.Reference('X', 'X/X 0.jpg', OWN_TUPLE, 'me', '2026-12-02')}
+    boxes, refused = refs.boxes_by_references(npz, photos, curated)
+    assert refused == {}
     own = [{**p, 'main_box': boxes[p['file']]} for p in photos]
     assert mem.main_face_person(_ServedFaces(), own)[0] == 'P-identity'

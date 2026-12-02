@@ -23,6 +23,7 @@ the judge step are documented there).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -321,3 +322,32 @@ def boxes_by_references(
                 else None
             )
     return out, refused
+
+
+# ------------------------------------------------------------------ what a prepared work folder carries
+
+
+def stamp(manifest: dict[str, Any], references_file: Path, refused: dict[str, str]) -> None:
+    """Record in ``manifest`` which curated file its main boxes came from and the identities it refused."""
+    manifest['references'] = {
+        'file': references_file.name,
+        'sha256': hashlib.sha256(references_file.read_bytes()).hexdigest(),
+        'refused': refused,
+    }
+
+
+def require_stamp(manifest: dict[str, Any]) -> dict[str, str]:
+    """The refused identities of a manifest whose main boxes came from the curated references; a manifest
+    with no such stamp (its boxes are the centre faces or a guess) is refused."""
+    found = manifest.get('references')
+    if not isinstance(found, dict) or not isinstance(found.get('refused'), dict):
+        raise ReferencesError(
+            'the manifest was not made from verified references: run identity_references_review.py '
+            'apply (or --prepare with --references) before scoring'
+        )
+    return {str(who): str(why) for who, why in found['refused'].items()}
+
+
+def without_refused(photos: list[dict[str, Any]], refused: dict[str, str]) -> list[dict[str, Any]]:
+    """The photos with an identity that has no verified reference no longer excluded: its row is not scored."""
+    return [{**p, 'excluded': False} if p.get('identity') in refused else p for p in photos]

@@ -78,3 +78,15 @@ def entry(**over: Any) -> dict[str, Any]:
         'verified_on': '2026-12-02',
     }
     return base | over
+
+
+def stamped(photos: list[dict[str, Any]], refused: dict[str, str] | None = None) -> dict[str, Any]:
+    """A manifest whose boxes were set from the curated references (``identity_references.stamp``)."""
+    return {
+        'photos': photos,
+        'references': {
+            'file': 'identity_references.json',
+            'sha256': '0' * 64,
+            'refused': refused or {},
+        },
+    }
