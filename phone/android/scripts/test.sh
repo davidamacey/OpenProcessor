@@ -36,6 +36,10 @@ gradle ktlintCheck :app:lintDebug
 echo "ktlint and Android Lint: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
 [[ $LINT_ONLY == 1 ]] && exit 0
 
+# The JVM tests open the real core against its stub server: they load the Linux build through JNA.
+say "core for this host"
+"$ANDROID_DIR/scripts/build_core.sh" --host --debug
+
 say "unit tests"
 gradle :app:testDebugUnitTest
 summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"

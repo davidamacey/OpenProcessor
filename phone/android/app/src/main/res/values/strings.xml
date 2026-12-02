@@ -13,4 +13,46 @@
     <string name="albums_placeholder">Your library\'s albums appear here once the library is read.</string>
     <string name="backup_placeholder">Back up this phone\'s photos here once backup is switched on.</string>
     <string name="settings_placeholder">The settings of this phone appear here.</string>
+
+    <string name="error_enter_address">Enter your server\'s address, for example https://photos.example.org.</string>
+    <string name="error_not_server_code">This code is not a Cropwright server\'s code.</string>
+    <string name="error_signin_mismatch">The sign-in answer did not match this request. Try again.</string>
+    <string name="error_no_sign_in">This server does not offer sign-in yet.</string>
+    <string name="error_server_failed">The server failed (%1$d). Try again.</string>
+    <string name="cancelled">Cancelled.</string>
+
+    <string name="connect_title">Connect</string>
+    <string name="connect_section_server">Your server</string>
+    <string name="connect_address_label">Server address</string>
+    <string name="connect_address_footer">The address and QR code are on your server\'s Phones page.</string>
+    <string name="connect_scan">Scan QR code</string>
+    <string name="connect_check">Check server</string>
+    <string name="connect_empty">Enter your server\'s address, then check it.</string>
+    <string name="connect_checking">Checking the server</string>
+    <string name="connect_ready">This server is ready for you.</string>
+    <string name="connect_sign_in">Sign in</string>
+    <string name="connect_signing_in">Waiting for you to sign in</string>
+    <string name="try_again">Try again</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="scan_title">Scan QR code</string>
+    <string name="scan_close">Close the scanner</string>
+    <string name="scan_camera_view">Camera view for the QR code</string>
+    <string name="scan_no_camera">No camera</string>
+    <string name="scan_no_camera_help">This device has no camera to read the code with. Type the server\'s address instead.</string>
+    <string name="scan_denied">Camera not allowed</string>
+    <string name="scan_denied_help">Cropwright needs the camera only to read the code. Allow it in the phone\'s settings, or type the server\'s address instead.</string>
+    <string name="scan_allow">Allow the camera</string>
+
+    <string name="library_title">Library</string>
+    <string name="library_back_up_into">Back up into</string>
+    <string name="library_loading">Finding your libraries</string>
+    <string name="library_none">You do not own a library on this server yet.</string>
+    <string name="library_none_help">Create a library on the server\'s web page, then check again.</string>
+    <string name="library_check_again">Check again</string>
+    <string name="sign_out">Sign out</string>
+
+    <string name="register_title">This phone</string>
+    <string name="register_working">Adding this phone to the library</string>
+    <string name="register_other">Choose another library</string>
 </resources>

@@ -1,0 +1,346 @@
+package io.github.davidamacey.cropwright.ui.root
+
+import io.github.davidamacey.cropwright.R
+import io.github.davidamacey.cropwright.core.AuthMethod
+import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.support.Pkce
+import io.github.davidamacey.cropwright.support.UiText
+import io.mockk.coEvery
+import io.mockk.mockk
+import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppModelTest {
+  private lateinit var folder: File
+  private lateinit var rig: ModelRig
+
+  @Before
+  fun setUp() {
+    folder =
+      File.createTempFile("model", "").apply {
+        delete()
+        mkdirs()
+      }
+  }
+
+  @After
+  fun tearDown() {
+    folder.deleteRecursively()
+  }
+
+  private fun TestScope.model(configure: ModelRig.() -> Unit = {}): AppModel {
+    rig = ModelRig(testScheduler, folder).apply(configure)
+    return AppModel(rig.environment(), this).also {
+      it.start()
+      advanceUntilIdle()
+    }
+  }
+
+  private fun TestScope.signedIn(model: AppModel) {
+    model.setAddress("photos.example.org")
+    model.checkServer()
+    advanceUntilIdle()
+    model.signIn()
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun signInLibraryChoiceAndRegistrationReachTheTabs() =
+    runTest {
+      val model = model()
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Offered(listOf("Password")), model.state.value.connect)
+
+      model.signIn()
+      advanceUntilIdle()
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals("family", rig.plain.held["library_slug"])
+      assertEquals("Family photos", model.state.value.libraryName)
+      assertEquals(1, rig.reports.size)
+      assertEquals("Pixel", rig.reports.single().name)
+    }
+
+  @Test
+  fun theCodeIsTradedWithTheVerifierThatMatchesTheChallengeTheBrowserGot() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      val request = rig.requests.single()
+      assertEquals(Pkce.challengeFor(rig.verifiers.single()), request.challenge)
+      assertEquals("https://photos.example.org", request.server)
+    }
+
+  @Test
+  fun badAddressIsRefusedBeforeAnyCall() =
+    runTest {
+      val model = model()
+      model.setAddress("not an address")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Res(R.string.error_enter_address)), model.state.value.connect)
+      assertTrue(rig.directoriesOpened.isEmpty())
+    }
+
+  @Test
+  fun servedRefusalIsShownAsServed() =
+    runTest {
+      val model = model { directory.status = Result.failure(refused(403, "Served.")) }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Served("Served.")), model.state.value.connect)
+    }
+
+  @Test
+  fun serverThatOffersNoSignInSaysWhy() =
+    runTest {
+      val model =
+        model {
+          directory.status =
+            Result.success(FakeDirectory.offered(AuthMethod("Passkey", "passkey", false, "Needs HTTPS")))
+        }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Served("Passkey: Needs HTTPS")), model.state.value.connect)
+    }
+
+  @Test
+  fun serverNotSetUpSaysWhatToRunOnIt() =
+    runTest {
+      val model =
+        model {
+          directory.status =
+            Result.success(
+              io.github.davidamacey.cropwright.core
+                .AuthStatus(true, "Run the setup command.", emptyList()),
+            )
+        }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Served("Run the setup command.")), model.state.value.connect)
+    }
+
+  @Test
+  fun serverThatCannotBeReachedSaysSo() =
+    runTest {
+      val model = model { directory.status = Result.failure(PhoneException.Offline("No route to host.")) }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Served("No route to host.")), model.state.value.connect)
+    }
+
+  @Test
+  fun libraryListThatFailsCanBeAskedAgain() =
+    runTest {
+      val model = model { directory.libraries = Result.failure(PhoneException.Offline("No route to host.")) }
+      signedIn(model)
+      assertEquals(LibrariesState.Failed(UiText.Served("No route to host.")), model.state.value.libraries)
+      rig.directory.libraries = Result.success(listOf(FakeDirectory.FAMILY))
+      model.loadLibraries()
+      advanceUntilIdle()
+      assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun redirectWithAnotherStateIsRefusedAndNothingIsStored() =
+    runTest {
+      val model = model { browser = { null } }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      model.signIn()
+      advanceUntilIdle()
+      assertEquals(ConnectState.SigningIn, model.state.value.connect)
+
+      model.onRedirect("io.github.davidamacey.cropwright://connect?code=c&state=another")
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Res(R.string.error_signin_mismatch)), model.state.value.connect)
+      assertNull(rig.secrets.held["device-key"])
+      assertTrue(rig.verifiers.isEmpty())
+    }
+
+  @Test
+  fun redirectWithNoSignInUnderWayIsIgnored() =
+    runTest {
+      val model = model()
+      model.onRedirect("io.github.davidamacey.cropwright://connect?code=c&state=s")
+      advanceUntilIdle()
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertTrue(rig.verifiers.isEmpty())
+    }
+
+  @Test
+  fun redirectThatArrivesAfterTheProcessWasKilledStillCompletesTheSignIn() =
+    runTest {
+      val first = model { browser = { null } }
+      first.setAddress("photos.example.org")
+      first.checkServer()
+      advanceUntilIdle()
+      first.signIn()
+      advanceUntilIdle()
+
+      // a new process: a new model over the same stores
+      val second = AppModel(rig.environment(), this)
+      second.start()
+      second.onRedirect("io.github.davidamacey.cropwright://connect?code=c&state=${rig.requests.single().state}")
+      advanceUntilIdle()
+      assertEquals(Phase.ChooseLibrary, second.state.value.phase)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+    }
+
+  @Test
+  fun cancellingTheBrowserStepReturnsToTheReadyServer() =
+    runTest {
+      val model = model { browser = { null } }
+      model.setAddress("photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      model.signIn()
+      advanceUntilIdle()
+      model.cancelSignIn()
+      advanceUntilIdle()
+      assertEquals(ConnectState.Offered(listOf("Password")), model.state.value.connect)
+      // the cancelled request's redirect finds nothing waiting for it
+      model.onRedirect("io.github.davidamacey.cropwright://connect?code=c&state=${rig.requests.single().state}")
+      advanceUntilIdle()
+      assertTrue(rig.verifiers.isEmpty())
+    }
+
+  @Test
+  fun scannedCodeNamesTheServerAndTheLibraryAndChoosesItWhenListed() =
+    runTest {
+      val model = model()
+      model.useScanned("""{"server_url": "https://photos.example.org", "library": "family"}""")
+      advanceUntilIdle()
+      assertEquals("https://photos.example.org", model.state.value.address)
+      assertEquals(ConnectState.Offered(listOf("Password")), model.state.value.connect)
+      model.signIn()
+      advanceUntilIdle()
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals("family", rig.requests.single().library)
+    }
+
+  @Test
+  fun scannedCodeThatIsNotAServersIsRefused() =
+    runTest {
+      val model = model()
+      model.useScanned("hello")
+      advanceUntilIdle()
+      assertEquals(ConnectState.Failed(UiText.Res(R.string.error_not_server_code)), model.state.value.connect)
+    }
+
+  @Test
+  fun registrationThatFailsShowsTheServedSentenceAndCanBeTriedAgain() =
+    runTest {
+      val model =
+        model {
+          coEvery { opened.serverConfig(any()) } throws refused(401, "The key was revoked.")
+        }
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      assertEquals(Phase.Registering, model.state.value.phase)
+      assertEquals(RegistrationState.Failed(UiText.Served("The key was revoked.")), model.state.value.registration)
+
+      coEvery { rig.opened.serverConfig(any()) } returns mockk(relaxed = true)
+      model.register()
+      advanceUntilIdle()
+      assertEquals(Phase.Ready, model.state.value.phase)
+    }
+
+  @Test
+  fun aPhoneSignedInBeforeResumesInTheTabs() =
+    runTest {
+      val model = model { signedInBefore(library = "family") }
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals("Family photos", model.state.value.libraryName)
+      assertEquals("family", rig.opens.single().library)
+      assertEquals("op_secret", rig.opens.single().credential)
+    }
+
+  @Test
+  fun aPhoneSignedInWithoutALibraryResumesAtTheLibraryChoice() =
+    runTest {
+      val model = model { signedInBefore() }
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun signOutForgetsTheDeviceAndTheKey() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(1, rig.directory.forgotten.size)
+      assertEquals(
+        "family",
+        rig.directory.forgotten
+          .single()
+          .first,
+      )
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertNull(rig.secrets.held["device-key"])
+      assertNull(rig.plain.held["library_slug"])
+    }
+
+  @Test
+  fun signOutAcceptsTheServerHavingForgottenTheDeviceAlready() =
+    runTest {
+      for (status in listOf(401, 404)) {
+        val model = model()
+        signedIn(model)
+        model.choose(FakeDirectory.FAMILY)
+        advanceUntilIdle()
+        rig.directory.forget = Result.failure(refused(status, "gone"))
+        model.signOut()
+        advanceUntilIdle()
+        assertEquals("status $status", Phase.Connect, model.state.value.phase)
+      }
+    }
+
+  @Test
+  fun signOutThatCannotReachTheServerKeepsTheDeviceUntilForced() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      rig.directory.forget = Result.failure(PhoneException.Offline("No route to host."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals(UiText.Served("No route to host."), model.state.value.signOutIssue)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+
+      model.signOut(force = true)
+      advanceUntilIdle()
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertNull(rig.secrets.held["device-key"])
+      assertNull(model.state.value.signOutIssue)
+    }
+}

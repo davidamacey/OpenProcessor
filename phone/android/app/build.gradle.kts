@@ -59,6 +59,17 @@ android {
   }
 }
 
+// The JVM tests that open the real core against its stub server load the Linux build of the library
+// (`scripts/build_core.sh --host`) through JNA.
+tasks.withType<Test>().configureEach {
+  systemProperty(
+    "jna.library.path",
+    rootProject.layout.projectDirectory
+      .dir("core/generated/host")
+      .asFile.path,
+  )
+}
+
 kotlin {
   compilerOptions {
     allWarningsAsErrors.set(true)
@@ -82,12 +93,21 @@ dependencies {
   implementation(libs.androidx.navigation.compose)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.browser)
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.camera.mlkit.vision)
+  implementation(libs.mlkit.barcode.scanning)
 
   debugImplementation(libs.androidx.compose.ui.tooling)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.mockk)
+  // The plain JAR carries the desktop `jnidispatch` the AAR does not (the JVM tests open the real core's stub).
+  testImplementation(libs.jna)
 
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
