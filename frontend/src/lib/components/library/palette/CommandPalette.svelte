@@ -103,14 +103,14 @@
 </script>
 
 <Button
-  class="mb-3 w-full justify-between touch:min-h-11"
+  class="mb-3 w-full justify-between touch:min-h-11 max-md:mb-0 max-md:w-auto max-md:shrink-0 max-md:min-w-11 max-md:justify-center"
   icon="command"
   aria-haspopup="dialog"
   data-testid="palette-open"
   onclick={show}
 >
-  Commands
-  <Kbd combo="ctrl+k" class="text-caption" />
+  <span class="max-md:sr-only">Commands</span>
+  <Kbd combo="ctrl+k" class="text-caption max-md:hidden" />
 </Button>
 
 {#if open}
