@@ -258,11 +258,9 @@ class GpuMemory:
 
 
 def transcribe_item(
-    model: Any, wav: Path, *, vad: bool, english_only: bool, batch_size: int = 0
+    model: Any, wav: Path, *, vad: bool, english_only: bool, extra: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {'beam_size': 5, 'vad_filter': vad}
-    if batch_size:
-        kwargs['batch_size'] = batch_size
+    kwargs: dict[str, Any] = {'beam_size': 5, 'vad_filter': vad, **(extra or {})}
     if (
         english_only
     ):  # distil-large-v3 is English-only; the README example forces it and turns off context carry
@@ -283,9 +281,17 @@ def run_arm(args: argparse.Namespace) -> None:
 
     work = Path(args.work)
     items = [i for i in json.loads((work / 'items.json').read_text()) if i['group'] in args.groups]
-    out_path = (
-        work / 'runs' / f'{args.model}__vad-{"on" if args.vad else "off"}__b{args.batch}.json'
-    )
+    extra: dict[str, Any] = {}
+    tag = f'{args.model}__vad-{"on" if args.vad else "off"}__b{args.batch}'
+    if args.batch:
+        extra['batch_size'] = args.batch
+    if args.vad_threshold is not None:
+        extra['vad_parameters'] = {'threshold': args.vad_threshold}
+        tag += f'__thr{args.vad_threshold}'
+    if args.no_context:
+        extra['condition_on_previous_text'] = False
+        tag += '__noctx'
+    out_path = work / 'runs' / f'{tag}.json'
     out_path.parent.mkdir(parents=True, exist_ok=True)
     model = WhisperModel(args.model, device='cuda', compute_type='float16')
     english_only = args.model.startswith('distil-')
@@ -293,7 +299,9 @@ def run_arm(args: argparse.Namespace) -> None:
     if args.batch:
         runner = BatchedInferencePipeline(model=model)
     warm = next(i for i in items if i['group'] == 'librispeech')
-    transcribe_item(runner, work / warm['wav'], vad=args.vad, english_only=english_only)
+    transcribe_item(
+        runner, work / warm['wav'], vad=args.vad, english_only=english_only, extra=extra
+    )
     results: list[dict[str, Any]] = []
     with GpuMemory() as mem:
         for it in items:
@@ -302,7 +310,7 @@ def run_arm(args: argparse.Namespace) -> None:
                 work / it['wav'],
                 vad=args.vad,
                 english_only=english_only,
-                batch_size=args.batch,
+                extra=extra,
             )
             results.append({'id': it['id'], 'group': it['group'], **res})
             print(
@@ -310,7 +318,7 @@ def run_arm(args: argparse.Namespace) -> None:
                 flush=True,
             )
     load = Path('/proc/loadavg').read_text().split()[:3]
-    payload = {'model': args.model, 'vad': args.vad, 'batch': args.batch, 'gpu_peak_mib': mem.peak_mib,
+    payload = {'model': args.model, 'vad': args.vad, 'batch': args.batch, 'tag': tag, 'gpu_peak_mib': mem.peak_mib,
                'loadavg': load, 'results': results}  # fmt: skip
     out_path.write_text(json.dumps(payload))
     print('wrote', out_path, 'gpu_peak_mib', mem.peak_mib)
@@ -325,15 +333,17 @@ def score_wer(refs: list[str], hyps: list[str]) -> dict[str, Any]:
 
     norm = EnglishTextNormalizer()
     errors, words = [], []
+    sdi = [0, 0, 0]
     for ref, hyp in zip(refs, hyps, strict=True):
         r, h = norm(ref).strip(), norm(hyp).strip()
         if not r:
             continue
         out = jiwer.process_words(r, h if h else '')
         errors.append(out.substitutions + out.deletions + out.insertions)
+        sdi = [sdi[0] + out.substitutions, sdi[1] + out.deletions, sdi[2] + out.insertions]
         words.append(out.hits + out.substitutions + out.deletions)
     return {'wer': pooled_ratio(errors, words), 'ci95': bootstrap_pooled_ratio(errors, words),
-            'n_clips': len(errors), 'ref_words': sum(words), 'errors': errors, 'words': words}  # fmt: skip
+            'n_clips': len(errors), 'ref_words': sum(words), 'sub_del_ins': sdi, 'errors': errors, 'words': words}  # fmt: skip
 
 
 def film_windows(
@@ -350,7 +360,7 @@ def score_arm(work: Path, run: dict[str, Any], items: dict[str, dict[str, Any]])
     by_group: dict[str, list[dict[str, Any]]] = {}
     for r in run['results']:
         by_group.setdefault(r['group'], []).append(r)
-    out: dict[str, Any] = {'model': run['model'], 'vad': run['vad'], 'batch': run['batch'],
+    out: dict[str, Any] = {'tag': run['tag'], 'model': run['model'], 'vad': run['vad'], 'batch': run['batch'],
                            'gpu_peak_mib': run['gpu_peak_mib'], 'loadavg': run['loadavg']}  # fmt: skip
     for g in ('librispeech', 'speech_mix'):
         if g in by_group:
@@ -372,6 +382,7 @@ def score_arm(work: Path, run: dict[str, Any], items: dict[str, dict[str, Any]])
             per_film[r['id']] = {
                 'wer': s['wer'],
                 'ref_words': s['ref_words'],
+                'sub_del_ins': s['sub_del_ins'],
                 'language': r['language'],
             }
             w = score_wer(*film_windows(work, item, r))
@@ -411,10 +422,11 @@ def score_arm(work: Path, run: dict[str, Any], items: dict[str, dict[str, Any]])
 def score(args: argparse.Namespace) -> None:
     work = Path(args.work)
     plain = {i['id']: i for i in json.loads((work / 'items.json').read_text())}
-    scored = [
-        score_arm(work, json.loads(path.read_text()), plain)
-        for path in sorted((work / 'runs').glob('*.json'))
-    ]
+    scored = []
+    for path in sorted((work / 'runs').glob('*.json')):
+        run = json.loads(path.read_text())
+        run.setdefault('tag', path.stem)
+        scored.append(score_arm(work, run, plain))
     (work / 'results.json').write_text(json.dumps(scored, indent=1))
     print(json.dumps(scored, indent=1))
 
@@ -436,6 +448,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         '--batch', type=int, default=0, help='BatchedInferencePipeline batch size, 0 = sequential'
     )
+    run.add_argument(
+        '--vad-threshold',
+        type=float,
+        default=None,
+        help='Silero speech threshold (library default 0.5)',
+    )
+    run.add_argument('--no-context', action='store_true', help='condition_on_previous_text=False')
     run.add_argument('--groups', nargs='+', default=list(GROUPS), choices=GROUPS)
     run.set_defaults(fn=run_arm)
     sc = sub.add_parser('score', help='score every run file of the work folder')
