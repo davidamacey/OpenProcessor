@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import httpx
 
+from scripts.curation._project_worker_utils import curation_api_prefix
 from src.db.engine import run_with_engine
 from src.db.repos import backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
@@ -163,6 +164,7 @@ class ApiGateway:
 
     def __init__(self, base: str = API_BASE) -> None:
         self._client = httpx.Client(base_url=base, timeout=HTTP_TIMEOUT_S)
+        self._prefix = curation_api_prefix()
 
     def _call(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
@@ -175,19 +177,21 @@ class ApiGateway:
         return response.json()
 
     def targets(self) -> list[Target]:
-        overview = self._call('GET', '/curation/backup')
+        overview = self._call('GET', f'{self._prefix}/backup')
         return [Target(t['target_id'], t['name']) for t in overview['targets']]
 
     def start_run(self, target: Target) -> str:
-        return str(self._call('POST', f'/curation/backup/targets/{target.target_id}/run')['id'])
+        return str(
+            self._call('POST', f'{self._prefix}/backup/targets/{target.target_id}/run')['id']
+        )
 
     def start_verify(self, target: Target, run_id: str | None) -> str:
         body = {'run_id': run_id}
-        path = f'/curation/backup/targets/{target.target_id}/verify'
+        path = f'{self._prefix}/backup/targets/{target.target_id}/verify'
         return str(self._call('POST', path, json=body)['id'])
 
     def points(self, target: Target) -> list[Point]:
-        path = f'/curation/backup/targets/{target.target_id}/restore_points'
+        path = f'{self._prefix}/backup/targets/{target.target_id}/restore_points'
         page = self._call('GET', path, params={'limit': POINTS_LIMIT})
         return [
             Point(
@@ -202,7 +206,7 @@ class ApiGateway:
         ]
 
     def job(self, job_id: str) -> JobState:
-        raw = self._call('GET', f'/curation/jobs/{job_id}')
+        raw = self._call('GET', f'{self._prefix}/jobs/{job_id}')
         progress = raw.get('progress') or {}
         return JobState(
             status=raw['status'],
@@ -214,7 +218,7 @@ class ApiGateway:
 
     def start_restore(self, target: Target, run_id: str, confirm: str) -> str:
         body = {'target_id': target.target_id, 'run_id': run_id, 'confirm': confirm}
-        return str(self._call('POST', '/curation/backup/restore', json=body)['id'])
+        return str(self._call('POST', f'{self._prefix}/backup/restore', json=body)['id'])
 
 
 def _detail(response: httpx.Response) -> str:
