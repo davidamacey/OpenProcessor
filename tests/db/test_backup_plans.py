@@ -288,7 +288,10 @@ def test_stale_verify_rows_are_found_through_the_target_index(planner) -> None:
 def test_the_next_check_group_is_one_update_by_the_targets_key(planner) -> None:
     conn, _params = planner
     plan = explain_sql(
-        conn, runs_repo.ADVANCE_GROUP_SQL.text, {'target_key': _first_target_key(conn)}
+        conn,
+        # the statement's modulo is not a placeholder
+        runs_repo.ADVANCE_GROUP_SQL.text.replace('%', '%%'),
+        {'target_key': _first_target_key(conn)},
     )
     assert 'Update on backup_targets' in plan, plan
     assert 'backup_targets_pkey' in plan or 'Seq Scan on backup_targets' in plan, (
