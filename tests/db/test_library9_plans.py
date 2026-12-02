@@ -114,12 +114,23 @@ def _photo_files(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+OTHER_LIBRARIES = 20_000
+"""The libraries of a deployment besides the two of the frame: each keeps one snapshot row, so the table is
+read by its key and never in sequence."""
+
+
 @seeded('library_statistics')
 def _statistics(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
         "INSERT INTO library_statistics (project_id, body) VALUES (%(p)s, '{}'::jsonb)",
         {'p': project},
     )
+    if base:
+        conn.execute(
+            "INSERT INTO library_statistics (project_id, body) SELECT gen_random_uuid(), '{}'::jsonb "
+            'FROM generate_series(1, %(n)s)',
+            {'n': OTHER_LIBRARIES},
+        )
 
 
 PINNED_PEOPLE = (
