@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from src.clients import photo_path
-from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
+from src.clients import photo_path_keys
+from src.clients.photo_path import KeptFile
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
 from src.schemas.curation.internal_ingest import UploadedRequest
 from src.services.curation import uploaded_ingest
@@ -17,7 +18,7 @@ from src.services.curation.ingest_models import BatchIngestResult, IngestResult,
 from src.services.curation.uploaded_ingest import ingest_uploaded
 
 
-REAL_KEY_PATH = photo_path.key_path
+REAL_KEY_PATH = photo_path_keys.key_path
 
 
 def photo(index: int, sha: str, project: int = 12, ident: str | None = None) -> dict[str, Any]:
@@ -99,7 +100,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return object()
 
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
-    monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', lambda k: Path('/s') / k)
+    monkeypatch.setattr(uploaded_ingest.photo_path_keys, 'key_path', lambda k: Path('/s') / k)
     monkeypatch.setattr(uploaded_ingest, 'ingest_landed', ingest_landed)
     monkeypatch.setattr(uploaded_ingest, 'get_ingest_service', service)
     return state
@@ -166,7 +167,7 @@ async def test_with_the_store_on_a_bucket_a_kept_photo_is_ingested_under_its_key
 ) -> None:
     """A bucket store has no local path for a kept photo: the flow is handed the stored key as the
     photo's name instead of failing the whole upload (500) on the path lookup."""
-    monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', REAL_KEY_PATH)
+    monkeypatch.setattr(uploaded_ingest.photo_path_keys, 'key_path', REAL_KEY_PATH)
     monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
     result = await ingest_uploaded(request(photo(0, 'a')), registry=None)
 

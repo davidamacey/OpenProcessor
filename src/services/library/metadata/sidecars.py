@@ -27,7 +27,8 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import PhotoPathError, SidecarItem, get_photo_path_client
+from src.clients.photo_path import SidecarItem, get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos import (
     face_regions as faces_repo,
     library_metadata as metadata_repo,

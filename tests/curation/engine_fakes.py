@@ -17,7 +17,7 @@ from PIL import Image
 
 from curation.engine_answer import DEFAULT_CANVAS, engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.domain import frame_engine_wire as wire
 from src.domain.storage_keys import python_key
 
@@ -46,7 +46,7 @@ def _photo_bytes(inp: Any) -> bytes:
     engine reads it by its key)."""
     if inp.name() == wire.SOURCE:
         key = json.loads(_one_bytes(inp))['key']
-        return photo_path.key_path(python_key(key)).read_bytes()
+        return photo_path_keys.key_path(python_key(key)).read_bytes()
     return _one_bytes(inp)
 
 

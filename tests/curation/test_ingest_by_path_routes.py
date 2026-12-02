@@ -98,10 +98,10 @@ async def test_a_single_image_is_ingested_by_its_file(world: Any) -> None:
 async def test_an_unreachable_front_is_a_retryable_503_not_a_failed_photo(
     world: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.clients import photo_path
+    from src.clients import photo_path_errors
 
     async def down(_keys: Any) -> Any:
-        raise photo_path.PhotoPathUnavailableError('connection refused')
+        raise photo_path_errors.PhotoPathUnavailableError('connection refused')
 
     monkeypatch.setattr(world.front, 'fingerprint', down)
     path = world.front.put('x.jpg', _jpeg_bytes(seed=3))

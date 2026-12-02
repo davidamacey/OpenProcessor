@@ -23,7 +23,9 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.clients.photo_path import PhotoPathError, file_key, get_photo_path_client, key_path
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import file_key, key_path
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.storage import PROJECT_STATE_ROOT
 from src.domain.storage_keys import STORE_ROOT, parse_key

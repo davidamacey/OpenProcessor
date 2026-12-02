@@ -11,12 +11,8 @@ from pydantic import ValidationError
 from tenacity import wait_none
 
 from src.clients import photo_path
-from src.clients.photo_path import (
-    LAND_READ_TIMEOUT_SECONDS,
-    PhotoPathClient,
-    PhotoPathRefusedError,
-    PhotoPathUnavailableError,
-)
+from src.clients.photo_path import LAND_READ_TIMEOUT_SECONDS, PhotoPathClient
+from src.clients.photo_path_errors import PhotoPathRefusedError, PhotoPathUnavailableError
 from src.schemas.curation.phone import AdoptAnswer, AdoptRequest
 
 

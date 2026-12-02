@@ -23,7 +23,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.config.project_context import current_project_id
 from src.core.logging import get_logger
 from src.db.repos.rerun_reads import PhotoItem, photo_items
@@ -154,7 +154,7 @@ async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
         ValueError: the photo cannot be read.
         DerivedBusyError: the engine cannot write the cut now (a retry can succeed).
     """
-    path = photo_path.kept_location(photo.storage_key)
+    path = photo_path_keys.kept_location(photo.storage_key)
     file = await photo_file_for_key(photo.storage_key, dimensions=True)
     if file is None:
         raise ValueError(f'the stored image could not be read: {photo.storage_key!r}')
@@ -393,7 +393,7 @@ async def run_open_vocab_image(
     ctx = await reprocess_context(
         service,
         photo.image_id,
-        photo_path.kept_location(photo.storage_key),
+        photo_path_keys.kept_location(photo.storage_key),
         frame.file,
         REPROCESS_SOURCE,
         width=frame.width,

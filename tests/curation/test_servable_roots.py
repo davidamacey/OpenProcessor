@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _default_record import DEFAULT_RECORD
 
-from src.clients.photo_path import originals_dir
+from src.clients.photo_path_keys import originals_dir
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import resources_for_new

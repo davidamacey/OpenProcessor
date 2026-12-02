@@ -27,16 +27,13 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.clients.photo_path import (
-    MAX_ITEMS,
+from src.clients.photo_path import MAX_ITEMS, QuarantineMove, get_photo_path_client
+from src.clients.photo_path_errors import (
     PhotoPathCallError,
     PhotoPathError,
     PhotoPathUnavailableError,
-    QuarantineMove,
-    file_key,
-    get_photo_path_client,
-    key_path,
 )
+from src.clients.photo_path_keys import file_key, key_path
 from src.db.repos import erased_originals as repo, ingest_sources as sources_repo
 from src.db.repos.records import save_label_operation
 from src.db.session import async_session_factory, project_tx

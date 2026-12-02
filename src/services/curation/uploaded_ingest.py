@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients import photo_path
-from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
+from src.clients import photo_path, photo_path_keys
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
@@ -128,7 +128,7 @@ async def ingest_uploaded(
                 content=ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
             )
         )
-        paths.append(photo_path.kept_location(outcome.key))
+        paths.append(photo_path_keys.kept_location(outcome.key))
         identifiers.append(photo.identifier if identifiers_of is None else identifiers_of[position])
         metadata.append(None if client_metadata_of is None else client_metadata_of[position])
 

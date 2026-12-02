@@ -7,7 +7,8 @@ from typing import Any, cast
 import pytest
 
 from curation.capture_backfill_fakes import READER, BackfillCtx, CaptureRecord, bind_backfill
-from src.clients.photo_path import PhotoPathError, file_key
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import file_key
 from src.db.repos.analysers import LedgerEntry
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.services.source_backfill import capture, job

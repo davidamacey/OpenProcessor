@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.dataset_import.annotation_fixtures import kitti_line, write_kitti
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.services.curation.dataset_import.options import DatasetSource
 from src.services.curation.dataset_import.scan import scan_dataset
 

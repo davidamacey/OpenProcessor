@@ -123,7 +123,7 @@ def test_an_unreachable_front_is_a_retryable_503_and_stores_nothing(
     record_rows: Record,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.clients.photo_path import PhotoPathUnavailableError
+    from src.clients.photo_path_errors import PhotoPathUnavailableError
 
     async def down(*_args: object) -> None:
         raise PhotoPathUnavailableError('connection refused')

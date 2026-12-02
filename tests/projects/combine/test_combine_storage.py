@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.clients.photo_path import KeptFile, PhotoPathError
+from src.clients.photo_path import KeptFile
+from src.clients.photo_path_errors import PhotoPathError
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.projects import ProjectRecord, new_project_record

@@ -14,7 +14,7 @@ import asyncio
 import shutil
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.services.curation.dataset_import.paths import resolve_ref
 from src.services.curation.engine_detect import photo_file_for_key, photo_file_for_path
 from src.services.curation.image_serving import is_servable_image_path
@@ -67,7 +67,7 @@ async def load_photo(ctx: ImportContext, entry: ScanEntry) -> tuple[PhotoFile, s
         stored = await photo_file_for_key(entry.stored_key)
         if stored is None:
             raise ImageLoadError('image_unreadable', f'{entry.rel_path}: the stored photo is gone')
-        return stored, photo_path.kept_location(entry.stored_key)
+        return stored, photo_path_keys.kept_location(entry.stored_key)
     source = entry.abs_image_path.resolve()
     dest = stored_path(ctx, entry)
     try:

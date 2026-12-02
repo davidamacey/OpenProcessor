@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 from _content_fake import FrontCalls
 
-from src.clients.photo_path import KeptFile, LandedObject, PhotoPathError
+from src.clients.photo_path import KeptFile, LandedObject
+from src.clients.photo_path_errors import PhotoPathError
 from src.config.env import env_int
 from src.domain.content_ref import ContentRef
 from src.domain.storage_keys import python_key

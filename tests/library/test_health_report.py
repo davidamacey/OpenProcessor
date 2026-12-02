@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.models.library_complete import HEALTH_KINDS
 from src.db.repos import library_health as repo

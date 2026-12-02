@@ -28,7 +28,7 @@ from curation.reprocess_fixtures import (
     servable_root,
 )
 from src.clients import frame_engine
-from src.clients.photo_path import file_key, key_path
+from src.clients.photo_path_keys import file_key, key_path
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef
