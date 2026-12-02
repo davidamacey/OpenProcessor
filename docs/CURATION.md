@@ -1730,8 +1730,8 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
 - **Limits.** A one- or two-word search in another language is recognised less often than a sentence ("mi perro"
   can read as English). The detector (Lingua 2.2.0) first uses a high minimum relative distance, which keeps every
   English word English but leaves most short foreign words unsure; those are read again from Lingua's confidence
-  values and counted foreign when English holds under 0.08 of the probability or the best language leads English by
-  0.6 (Lingua README, "Minimum relative distance" and "Confidence values"). Measured 1 Dec 2026 on
+  values and counted foreign when the best language is not English and English holds under 0.08 of the probability
+  (picked on a tune half and confirmed on a held-out half, `docs/research/multilingual_search_eval.md`; Lingua README, "Minimum relative distance" and "Confidence values"). Measured 1 Dec 2026 on
   `tests/domain/data/query_language_cases.json`: 0 of 317 English words of one or two words are called foreign, and
   of the foreign words 37 of 57 Spanish, 38 of 55 French, 35 of 55 German, 38 of 56 Portuguese and 20 of 20 Chinese
   are sent on to the translator (before: 21, 30, 35, 21 and 20), 148 of the 223 Latin-script words, in the right

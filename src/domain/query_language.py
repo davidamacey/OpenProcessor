@@ -27,14 +27,13 @@ if TYPE_CHECKING:
 ENGLISH: Final = 'en'
 SHORT_WORDS: Final = 2
 FOREIGN_ENGLISH_BELOW: Final = 0.08
-FOREIGN_LEAD: Final = 0.6
 """A text of one or two words the detector is unsure of is foreign when Lingua's best language is not
-English and either English holds less than :data:`FOREIGN_ENGLISH_BELOW` of the probability or the best
-language leads English by :data:`FOREIGN_LEAD`. A text the detector calls English stays English, so a
-known English word never takes this road. ``tests/domain/data/query_language_cases.json`` (Lingua 2.2.0,
-1 Dec 2026): of 317 English words of one or two words (COCO names, the meanings, photo searches, false
-friends, 169 held-out common words) none is called foreign, the nearest being ``die`` at 0.09 English and
-a lead of 0.50; the 223 foreign words of es, fr, de and pt go from 107 to 148 sent on."""
+English and English holds less than this share of the probability. A text the detector calls English stays
+English, so a known English word never takes this road. The value was picked on a tune half and checked on
+a held-out half (seeded split, ``scripts/research/multilingual/short_language_split.py``; tables in
+``docs/research/multilingual_search_eval.md``): no English word of either half is called foreign, the nearest
+being ``die`` at 0.089, and the foreign words sent on rise in every language. A rule that also took a text
+the best language leads English by a wide margin added no word on either half and was dropped."""
 MIN_DISTANCE: Final[dict[int, float]] = {1: 0.5, 2: 0.5, 3: 0.05}
 """The minimum relative distance of Lingua's two best languages, by the number of words of the text
 (``3`` is three or more). One value cannot serve both ends: a high one keeps one English word
@@ -80,13 +79,8 @@ def _by_confidence(detector: LanguageDetector, text: str) -> str | None:
     hold it. The values are sorted best first and sum to 1 (Lingua README 11.3)."""
     values = detector.compute_language_confidence_values(text)
     english = sum(v.value for v in values if v.language.iso_code_639_1.name.lower() == ENGLISH)
-    best = values[0]
-    code = best.language.iso_code_639_1.name.lower()
-    if code == ENGLISH:
-        return None
-    if english < FOREIGN_ENGLISH_BELOW or best.value - english >= FOREIGN_LEAD:
-        return code
-    return None
+    code = values[0].language.iso_code_639_1.name.lower()
+    return code if code != ENGLISH and english < FOREIGN_ENGLISH_BELOW else None
 
 
 def _unsure() -> Detected:

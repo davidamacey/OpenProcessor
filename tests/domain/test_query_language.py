@@ -125,7 +125,9 @@ def test_every_band_has_a_minimum_distance() -> None:
     [
         ({'es': 0.9, 'en': 0.05, 'pt': 0.05}, Detected('es', chosen=True)),
         ({'fr': 0.4, 'de': 0.3, 'en': 0.07, 'es': 0.23}, Detected('fr', chosen=True)),
-        ({'de': 0.8, 'en': 0.15, 'fr': 0.05}, Detected('de', chosen=True)),
+        ({'de': 0.8, 'en': 0.15, 'fr': 0.05}, Detected('en', chosen=True)),
+        ({'de': 0.95, 'en': 0.079, 'fr': 0.0}, Detected('de', chosen=True)),
+        ({'de': 0.9, 'en': 0.081, 'fr': 0.0}, Detected('en', chosen=True)),
         ({'es': 0.45, 'en': 0.25, 'pt': 0.3}, Detected('en', chosen=True)),
         ({'en': 0.55, 'es': 0.45}, Detected('en', chosen=True)),
         ({'pt': 0.42, 'en': 0.12, 'es': 0.3, 'fr': 0.16}, Detected('en', chosen=True)),
