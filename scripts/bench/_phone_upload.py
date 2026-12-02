@@ -74,7 +74,7 @@ def default_tus_error() -> type[Exception]:
     """``tuspy``'s communication error (its upload errors subclass it), imported late like the client."""
     from tusclient.exceptions import TusCommunicationError
 
-    return TusCommunicationError  # type: ignore[no-any-return]
+    return TusCommunicationError
 
 
 def tus_upload(
