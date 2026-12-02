@@ -348,7 +348,7 @@ def test_pl7_the_loaded_version_is_read_by_the_primary_key_not_by_a_heap_walk(
     from src.db.repos import library_points
 
     plan = _explain(points_planner, str(library_points._VERSION), {})
-    assert 'geo_points_pkey' in plan, plan
+    assert 'pk_geo_points' in plan, plan
     assert 'Seq Scan on geo_points' not in plan, plan
 
 

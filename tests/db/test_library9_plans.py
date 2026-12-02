@@ -190,7 +190,7 @@ def test_s1_the_snapshot_is_read_by_its_primary_key(planner) -> None:
 
     conn, params = planner
     statement = SNAPSHOT_SQL.text.replace(':project', '%(p)s')
-    assert_plan(conn, params, statement, 'library_statistics', 'library_statistics_pkey')
+    assert_plan(conn, params, statement, 'library_statistics', 'pk_library_statistics')
 
 
 def test_s1_the_photo_bytes_use_the_project_index_and_no_sequential_scan(planner) -> None:
@@ -388,7 +388,7 @@ def test_j1_the_claim_reads_the_row_by_key_and_the_hold_by_its_key(planner) -> N
     conn, params = planner
     named = {**params, 'id': uuid.uuid4(), 'owner': 'w:1', 'ttl': 60, 'exempt': ['library_erasure']}
     found = explain(conn, _named(jobs._CLAIM), named, project=params['p'])
-    assert 'jobs_pkey' in found, found
+    assert 'pk_jobs' in found, found
     assert 'queue_controls' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
