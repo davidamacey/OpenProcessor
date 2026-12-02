@@ -8,7 +8,11 @@ https://restic.readthedocs.io/en/stable/075_scripting.html) is checked without a
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
+import subprocess  # nosec B404 - the tests wrap Popen.wait of the fake restic child
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -295,6 +299,68 @@ def test_a_line_over_the_bound_is_refused_and_the_child_ended(
     with pytest.raises(ResticFailedError, match='line over'):
         h.client.cat_config(timeout_s=30)
     assert time.monotonic() - started < 10
+
+
+CONFIG = {'cat': {'stdout': [{'version': 2, 'id': 'ab12', 'chunker_polynomial': '1f'}]}}
+
+
+@pytest.fixture
+def group_signals(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, bool]]:
+    """Every ``killpg`` the client sends, as ``(signal, child already reaped)``.
+
+    The signal goes out only to a child not yet reaped: a reaped pid may already be another process's.
+    """
+    sent: list[tuple[int, bool]] = []
+    real_killpg = os.killpg
+
+    def spy(pgid: int, sig: int) -> None:
+        try:
+            os.waitid(os.P_PID, pgid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            sent.append((sig, True))
+            return
+        sent.append((sig, False))
+        real_killpg(pgid, sig)
+
+    monkeypatch.setattr(restic.os, 'killpg', spy)
+    return sent
+
+
+def test_a_child_that_exited_in_time_is_never_signalled_or_called_timed_out(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, group_signals: list[tuple[int, bool]]
+) -> None:
+    # The call is slow to finish after the child is reaped, so its deadline passes meanwhile: a
+    # deadline still armed then would signal a pid that may already belong to another process.
+    real_wait = subprocess.Popen.wait
+
+    def slow_after_reaping(self: subprocess.Popen[bytes], timeout: float | None = None) -> int:
+        code = real_wait(self, timeout)
+        if timeout is None:
+            time.sleep(2.5)
+        return code
+
+    monkeypatch.setattr(subprocess.Popen, 'wait', slow_after_reaping)
+    h.play(CONFIG)
+    assert h.client.cat_config(timeout_s=2.0).id == 'ab12'
+    assert group_signals == []
+
+
+def test_no_deadline_thread_outlives_a_call(h: Harness) -> None:
+    h.play(CONFIG)
+    before = set(threading.enumerate())
+    h.client.cat_config(timeout_s=30)
+    left = [t for t in threading.enumerate() if t not in before and isinstance(t, threading.Timer)]
+    assert left == []
+
+
+def test_a_refused_line_signals_the_child_only_while_it_is_unreaped(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, group_signals: list[tuple[int, bool]]
+) -> None:
+    monkeypatch.setattr(restic, 'MAX_LINE_BYTES', 1024)
+    h.play({'cat': {'big_line': 5000, 'sleep': 60}})
+    with pytest.raises(ResticFailedError, match='line over'):
+        h.client.cat_config(timeout_s=30)
+    assert group_signals == [(signal.SIGTERM, False)]
 
 
 def test_a_stdout_line_that_is_not_json_is_refused(h: Harness) -> None:
