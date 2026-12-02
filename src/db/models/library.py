@@ -128,11 +128,11 @@ class SmartAlbum(Base):
 
 
 class LibraryVideo(Base):
-    """A video the source scan found; ``claims.subject_video_key`` holds ``video_key`` (no foreign key)."""
+    """The stream and analysis facts of a video, joined to its ``photos`` row by ``photo_key``: the wire id is
+    the photo's ``image_id`` and the trash is the photo's ``photo_state.trashed_at``."""
 
     __tablename__ = 'library_videos'
     __table_args__ = (
-        UniqueConstraint('project_id', 'video_id', name='uq_library_videos_video_id'),
         UniqueConstraint('project_id', 'content_key', name='uq_library_videos_content_key'),
         # V2 (chapter 14): a photo's video facts by its key
         UniqueConstraint('photo_key', name='uq_library_videos_photo'),
@@ -148,7 +148,6 @@ class LibraryVideo(Base):
 
     video_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     project_id: Mapped[uuid.UUID] = project_column()
-    video_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
     content_key: Mapped[str]
     path: Mapped[str]
     size_bytes: Mapped[int] = mapped_column(BigInteger)
@@ -169,12 +168,11 @@ class LibraryVideo(Base):
     transfer: Mapped[str | None]
     frame_rate: Mapped[float | None] = mapped_column(REAL)
     rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
-    trashed_at: Mapped[dt.datetime | None]
     # The tracks reader (``TRACKS_READER_VERSION``) that stored the embedded track; the scan reads a
     # file again when it is not the current one. NULL: stored before the versions (0019l).
     tracks_reader: Mapped[str | None]
     # Chapter 14 (0037): a video is a ``photos`` row (``media_kind = 'video'``) and these are its stream and
-    # analysis facts. The scan registers the photo first; ``0037b`` drops ``video_id`` and ``trashed_at``.
+    # analysis facts. The scan registers the photo first.
     photo_key: Mapped[int] = mapped_column(
         BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE')
     )
@@ -199,22 +197,8 @@ Index(
     postgresql_where=text('start_utc IS NOT NULL'),
 )
 
-# CU3 (chapter 9, lane L-CU): large videos, biggest first
-Index(
-    'ix_library_videos_size',
-    LibraryVideo.project_id,
-    LibraryVideo.size_bytes.desc(),
-    postgresql_where=text('trashed_at IS NULL'),
-)
-
-# L-V4 (0019f): the trash list, counts and expiry probe of videos
-Index(
-    'ix_library_videos_trashed',
-    LibraryVideo.project_id,
-    LibraryVideo.trashed_at.desc(),
-    LibraryVideo.video_key.desc(),
-    postgresql_where=text('trashed_at IS NOT NULL'),
-)
+# CU3 (chapter 9, lane L-CU) and V13 (chapter 14): large videos, biggest first; a video's trash is its photo's
+Index('ix_library_videos_size', LibraryVideo.project_id, LibraryVideo.size_bytes.desc())
 
 
 class MediaTrack(Base):

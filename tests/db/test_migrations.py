@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0037_library_video'
+HEAD = '0037b_library_video_cutover'
 
 
 def test_there_is_exactly_one_head() -> None:

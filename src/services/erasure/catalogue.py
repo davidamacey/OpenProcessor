@@ -44,9 +44,6 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('media_tracks', 'video_key', 'cascade', 'library_videos'),
     Entry('video_playables', 'video_key', 'cascade', 'library_videos'),
     Entry('media_track_points', 'track_key', 'cascade', 'media_tracks'),
-    # a claim naming a video: nothing writes one yet, and the column has no index, so the runner
-    # writes no statement for it (the lane that adds the writer adds the index and the delete)
-    Entry('claims', 'subject_video_key', 'explicit', 'library_videos'),
     # chapter 14: a video is a photo, so its stream facts and what its analysis found go with the photo (a
     # frame's faces and text lines follow their frame as well as their photo)
     Entry('library_videos', 'photo_key', 'cascade', 'photos'),

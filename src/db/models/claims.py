@@ -116,7 +116,6 @@ class Claim(Base):
             'subject_box_id',
             'subject_face_id',
             'subject_pair_id',
-            'subject_video_key',
             'subject_entity_key',
             unique=True,
             postgresql_nulls_not_distinct=True,
@@ -134,10 +133,7 @@ class Claim(Base):
             'subject_crop_id IS NOT NULL AND subject_bbox IS NOT NULL AND subject_frame IS NOT NULL)',
         ),
         check('box_subject', "subject_kind <> 'box' OR subject_box_id IS NOT NULL"),
-        check(
-            'media_subject',
-            "subject_kind <> 'media' OR (photo_key IS NULL) <> (subject_video_key IS NULL)",
-        ),
+        check('media_subject', "subject_kind <> 'media' OR photo_key IS NOT NULL"),
     )
 
     claim_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -156,7 +152,6 @@ class Claim(Base):
     subject_box_id: Mapped[str | None]
     subject_face_id: Mapped[uuid.UUID | None]
     subject_pair_id: Mapped[uuid.UUID | None]
-    subject_video_key: Mapped[int | None] = mapped_column(BigInteger)
     subject_entity_key: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey('entities.entity_key', ondelete='CASCADE')
     )
