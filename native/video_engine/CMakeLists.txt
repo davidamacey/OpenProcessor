@@ -44,6 +44,7 @@ endfunction()
 find_package(Protobuf REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
 find_package(Threads REQUIRED)
+find_package(prometheus-cpp CONFIG REQUIRED)
 
 set(OP_VE_PROTO "${CMAKE_CURRENT_SOURCE_DIR}/proto/video_engine_v1.proto")
 set(OP_VE_GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -87,9 +88,24 @@ if(OP_VE_PIPELINE)
   # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
   add_library(op_video_server STATIC src/server/admission.cpp src/server/event_queue.cpp
             src/server/request_check.cpp src/server/server.cpp src/server/service.cpp
-            src/server/status.cpp)
-  target_link_libraries(op_video_server PUBLIC op_video_core op_video_grpc Threads::Threads)
+            src/server/status.cpp src/server/metrics.cpp src/server/flags.cpp
+            src/server/probe.cpp)
+  target_link_libraries(op_video_server PUBLIC op_video_core op_video_grpc Threads::Threads
+                        prometheus-cpp::pull prometheus-cpp::core)
   op_ve_strict(op_video_server)
+
+  # The service binary links the pipeline of lane L-VE1a (the target that defines make_pipeline,
+  # server/pipeline_factory.hpp); without it only the server library and its tests build.
+  add_library(op_video_main OBJECT src/main.cpp)
+  target_link_libraries(op_video_main PRIVATE op_video_server)
+  op_ve_strict(op_video_main)
+  if(TARGET op_video_pipeline)
+    add_executable(video_engine $<TARGET_OBJECTS:op_video_main>)
+    target_link_libraries(video_engine PRIVATE op_video_server op_video_pipeline)
+    install(TARGETS video_engine RUNTIME DESTINATION bin)
+  else()
+    message(STATUS "video_engine: no op_video_pipeline target, the service binary is not built")
+  endif()
 endif()
 
 # -- tests (GoogleTest from Ubuntu's libgtest-dev; build stage only) ------------------------------
@@ -108,7 +124,7 @@ if(OP_VE_TESTS)
 
   if(OP_VE_PIPELINE)
     # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
-    foreach(t admission server_status server_analyse)
+    foreach(t admission server_status server_analyse server_metrics server_flags)
       op_ve_test(op_video_${t}_tests tests/${t}_test.cpp)
       target_link_libraries(op_video_${t}_tests PRIVATE op_video_server)
     endforeach()
