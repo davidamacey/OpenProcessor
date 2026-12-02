@@ -2088,7 +2088,7 @@ or when another change holds it.
 Imports run as scripts, outside the product, because the formats they read change. A script puts each photo in through the
 product's own upload route (`POST /curation/projects/{project}/ingest/upload`, the bytes in calls sized by the limits
 `GET .../ingest/config` serves, so an import also runs from another machine; a file with equal bytes is read and sent once),
-then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout` or `immich`).
+then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout`, `immich` or `apple_photos`).
 `GET /curation/projects/{project}/library/imports` lists what earlier imports brought in, newest first.
 
 ```bash
@@ -2130,6 +2130,46 @@ is uploaded to the product. The script reads the local capture time, the positio
 and the albums (with their descriptions). A time carries a zone only when Immich holds one for the photo;
 otherwise it is a floating wall clock and the batch answer counts it. Videos, Live Photo motion halves, trashed, offline,
 hidden and locked assets, ratings, tags, stacks and Immich's own place names and people are not imported.
+
+An iCloud Photos data copy comes in the same way (the script never logs in to Apple; you request the copy yourself at
+privacy.apple.com and download it). The format is not published by Apple, so the script reads only what the research note
+[`docs/research/import_apple_photos.md`](research/import_apple_photos.md) lists and reports everything else:
+
+```bash
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-zips --unpack-to /data/icloud-unpacked
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --include-hidden --report apple-report.json
+```
+
+`--icloud` is a folder of ZIP parts (`iCloud Photos Part 1 of 12.zip`; they need `--unpack-to`, a new folder, and a
+re-downloaded `(1)` copy with the same bytes counts once), a folder of unpacked parts, or one part. Each part is read alone:
+a row of its `Photo Details` CSV pairs only with the file of the same part that has the same name, because the same name
+repeats across parts for different photos. A row that matches two files, or two rows that disagree about one file, pair with
+nothing and are listed; the photo is still brought in and keeps its own dates. The script reads the capture time (the one
+form the note has seen, `Thursday August 29,2013 7:08 AM GMT`; any other zone or form is listed, never guessed), the favourite
+mark (`yes` only; a `no` says nothing) and, from an `Albums` folder, albums named by a CSV with an `imgName` column.
+Hidden photos are skipped and counted; `--include-hidden` brings them in as archived. Photos in Recently Deleted are always
+skipped and counted. Memories, videos and the video half of a Live Photo are not imported. A copy made with Advanced Data
+Protection on holds no photos at all.
+
+A Mac library comes in from an export you make on your own Mac with
+[osxphotos](https://rhettbull.github.io/osxphotos/) (the script never opens a Photos library and reads no database):
+
+```bash
+osxphotos export /data/photos-export --sidecar xmp --favorite-rating --directory "{folder_album}"
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --report apple-report.json
+```
+
+It reads each photo's XMP sidecar (`<name>.jpg.xmp`, or `<name>.xmp`): the description, the capture time (ISO 8601; with a
+zone it is an instant, without one a floating wall clock the answer counts), the position, and the favourite mark (a rating
+of 5, which `--favorite-rating` writes; any other rating says nothing). Each album folder is an album (the last folder name is
+its title; `_`, what osxphotos writes for a photo in no album, is none), and a photo exported into two albums is uploaded
+once. Keywords and named people are counted but not imported: the import has no field for keywords, and a named person comes
+in through face regions only. A sidecar that is not valid XML, has a DOCTYPE, or is over 1 MB is listed and its photo still
+comes in. `--icloud` and `--osxphotos` may be given together: the sources add up where they agree, and a field on which
+they disagree is left out and listed, never chosen. The note lists what each export does not carry (edited versions, shared
+albums, memories).
 
 Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
 again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
@@ -2201,3 +2241,97 @@ keyword a person took the photo out of). The actions are written by the same cod
 operation per action per run (`automation_run`), so Undo in the library operations list takes the run back. A photo a
 person takes back is not acted on again: the rule remembers what it did. A new revision of a rule reads from the start and
 acts only on what it has not acted on.
+
+## Maintenance mode
+
+While a restore runs, the whole install asks everyone to wait. The truth is one file on the state volume
+(`maintenance/state.json`), read by the front, the API, every worker and every scheduled tick, so it holds through the restart of
+any service and through the database being swapped. A missing file means normal running.
+
+- `read_only`: reads are served; every other request is answered 503 with `Retry-After: 5` and the body
+  `{"detail": <sentence>, "error": "maintenance", "maintenance": <state>}`. Workers claim no job except the backup queue's own,
+  and no scheduled tick runs except the one that nudges a stalled restore.
+- `offline`: every request is answered the same 503 except the health routes (`/`, `/live`, `/ready`, `/health`, `/metrics`),
+  `GET /curation/maintenance` and a browser's CORS preflight (it changes nothing, and the browser must be able to read the 503).
+- `GET /curation/maintenance` answers the state (level, why, the step and how many steps there are, a title, a sentence and
+  since when) from the file, never from the database, so a screen can follow the restore while the database is swapped.
+- A file that cannot be read, or whose folder is missing (a broken mount), counts as `offline` with the reason
+  `maintenance_unreadable`: the install refuses requests rather than guess. `/ready` answers 503 naming `maintenance` while the
+  level is not `off`; `/` stays 200 so no container is restarted.
+
+Each process looks at the file at most once a second, so a change is seen within about a second on one host. Keep the state
+volume on a local disk of the host that runs the restore: a network file system may show a stale directory entry for longer.
+
+## Backup targets
+
+A backup copies the library (the database, the files only this install holds and, when chosen, the settings) to a
+target: a folder, a bucket or a restic REST server. Targets belong to the install, not to a project, so their routes sit
+outside `/curation/projects/{project}`. A target is made, and its password and credentials set, only on the server
+(`./openprocessor backup target add`): the API has no login and takes no secret.
+
+- `GET /curation/backup` lists every target with its state (`ok`, `never_run`, `failing`, `target_missing`, `target_full`,
+  `wrong_password`, `overdue`, `not_verified`), the sentence and colour (`tone`: `ok`, `warn`, `bad`, `neutral`) the screen shows
+  for it, what it copies and leaves out and why, its last run, last good backup and size, the library kept from before a
+  restore, and the maintenance state. The words and colours are served; the screen decides none of them.
+- `PATCH /curation/backup/targets/{target_id}` changes the fields sent: the schedule (`time_zone`, `schedule_hour`,
+  `every_hours`), the retention (`keep_daily`, `keep_weekly`, `keep_monthly`), what is copied (`include_originals`,
+  `include_state_files`, `include_promoted_models`, `include_install_files`, `include_sources`), `verify_every_days` and
+  `enabled`. A time zone this build does not know or a source that does not exist is a 422; originals on a bucket store
+  is a 409 with the reason (a bucket's own versioning and replication protect them); a retention that keeps nothing is a 422.
+- `GET /curation/backup/targets/{target_id}/runs` lists what a target did (backups, checks, clean-ups and restore steps), newest
+  first, by `cursor` and `limit`, each with its served sentence and colour. `GET .../restore_points` lists the copies a restore
+  can go back to: for each, the phrase a person types to confirm (its date and time in the target's time zone, in words), the
+  minutes a restore is expected to take (from the last measured restore, scaled by size; empty before one), and what changed
+  in the library since ("about 120 photos and 40 decisions more than then", from the copy's exact counts against the
+  catalogue's estimates now).
+- `POST /curation/backup/targets/{target_id}/run` backs up now and answers the job (`backup_run`); while a backup job is
+  already running anywhere in the install, it answers that job. A run copies the database and the files the target includes
+  as one consistent copy: the files, then the database read under one snapshot, then the files again, so a photo
+  uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
+  (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
+  run that copied everything but photos erased while it ran is `partial`.
+- `POST /curation/backup/targets/{target_id}/verify` (body `{"run_id": <backup id or null>}`, `null` is the newest) checks a
+  backup by restoring it, as a job (`backup_verify`), and answers the job; while another backup job runs it answers `409
+  job_busy`. A copy that only exists is not a good copy: the check restores the backup's database dump on a separate scratch
+  PostgreSQL server (never the live one), brings it to this version's schema, counts every table against the counts recorded
+  when the backup was made, and, when the place copies photos, restores a sample of 200 of them from the backup's files and
+  compares each with its recorded hash (for photos kept in a bucket, it asks the bucket whether every one is there). A pass
+  sets the backup's `verified_at`, which is what "last good backup" means; a failure clears it and is served as
+  `verify_mismatch` with the table or photo named, `schema_too_new` (the copy is from a newer version) or
+  `not_enough_space`. The scratch database and files are removed afterwards, on a failure too. After every backup the
+  install's schedule starts the same job for it: it reads one rotating share of the repository
+  (`restic check --read-data-subset=n/t`, the target's `check_groups` shares in turn, so all of it is read in turn), and
+  restores the copy only when no restore test has passed in the target's `verify_every_days`. Reading a share finds damaged
+  data but does not make a backup good, and a damaged share stops the job before the restore.
+- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
+  exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
+  is made while a restore is under way (`restore_running`), while a library is kept from the last restore
+  (`kept_database_exists`), while the backup queue is paused (`backup_queue_paused`) or when a pooler sits in front of the
+  database (`pooler_in_path`). Otherwise the app turns read-only, the point's database is restored beside the live one as
+  `<name>_restore_<stamp>` (with the live database's collation, access list and role settings, migrated, its row counts
+  checked against the point's manifest), the backup places of today are copied into it, and the switch of databases is
+  handed to the restore executor. A dump made by a newer build is `schema_too_new`; too little room on the database
+  disk is `not_enough_space`; any failure removes the copy and leaves the app as it was.
+  After the switch the executor, still read-only, puts back the files the restored library names and this server
+  lacks: every uploaded original it names is asked of the store, and the missing ones, the state folders and the
+  folders of the live promoted models come back from the restore point's file copies, newest first, never overwriting
+  a file that is there. An original in no copy (a bucket store, a place that does not copy photos) is counted and
+  named in the restore's row. Then the app opens again and every library gets a health report.
+- `POST /curation/backup/restore/undo` puts the library back as it was before the last restore, and
+  `POST /curation/backup/restore/discard_previous` frees the library kept from before it; each starts the job
+  `backup_restore_finish` and answers it (404 when no library is kept, `409 job_busy` while a backup job runs; a
+  restore under way fails the job with `restore_running`). An undo is the same switch with the names the other way:
+  the kept library comes back under the live name and the restored one is removed. A discard closes the kept library
+  and drops it; the restore can no longer be undone. The app never removes the kept library on its own.
+
+## Backup from the server's terminal (`./openprocessor backup`)
+
+What the Backup page cannot do (it never takes a password) is done on the server: `backup init` makes the default
+place and prints the recovery sheet; `backup target add NAME --repository URL [--create]` adds a folder below
+`OP_BACKUP_DIR`, an `s3:` bucket or a `rest:` server, asking for its password and keys on the terminal;
+`backup now`, `verify`, `list` and `restore <run id|latest>` work through the API, or with `--offline` on a stopped
+stack (refused while the API answers); `backup restore --offline --fresh` rebuilds an empty new machine from a place
+(the `secrets/` and `.env` you kept come first); `backup maintenance status|resume` shows or carries on a restore that
+stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
+and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
+(back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).

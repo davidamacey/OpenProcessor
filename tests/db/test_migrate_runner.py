@@ -12,6 +12,7 @@ from fixtures.postgres import PgDatabase, _settings_for
 from psycopg import errors, sql
 
 from scripts.db import migrate
+from src.db import schema_upgrade
 
 
 pytestmark = pytest.mark.db
@@ -65,12 +66,12 @@ def test_a_runner_waits_while_another_holds_the_migration_lock(
         ),
         autocommit=True,
     )
-    holder.execute('SELECT pg_advisory_lock(%s, %s)', migrate.MIGRATE_LOCK)
+    holder.execute('SELECT pg_advisory_lock(%s, %s)', schema_upgrade.MIGRATE_LOCK)
     with ThreadPoolExecutor(1) as pool:
         future = pool.submit(migrate.upgrade, empty_database, super_user=pg.server.super_user)
         with pytest.raises(FutureTimeout):
             future.result(timeout=3)
-        holder.execute('SELECT pg_advisory_unlock(%s, %s)', migrate.MIGRATE_LOCK)
+        holder.execute('SELECT pg_advisory_unlock(%s, %s)', schema_upgrade.MIGRATE_LOCK)
         future.result(timeout=120)
     holder.close()
 

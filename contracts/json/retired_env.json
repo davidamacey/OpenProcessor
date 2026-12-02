@@ -162,6 +162,18 @@
       "was": "removed: an import is rows in PostgreSQL, not a directory"
     },
     {
+      "name": "OP_DB_BACKUP_DIR",
+      "was": "renamed to OP_BACKUP_DIR"
+    },
+    {
+      "name": "OP_DB_BACKUP_INTERVAL_H",
+      "was": "removed: the schedule is set per backup target on the Backup page"
+    },
+    {
+      "name": "OP_DB_BACKUP_KEEP",
+      "was": "removed: retention is set per backup target on the Backup page"
+    },
+    {
       "name": "OP_EVENT_BUS",
       "was": "removed: events are rows in PostgreSQL; there is no file bus"
     },

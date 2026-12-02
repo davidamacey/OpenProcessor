@@ -123,16 +123,17 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
         for n in detection-worker vlm-worker; do : > /verify-data/secrets/service_keys/$${n}; done
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
+        printf 'verify-scratch-password' > /verify-data/secrets/backup/verify_db_password
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
-        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/*
+        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/*
         chown -R 1000:1000 /verify-data
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -141,11 +142,11 @@ services:
       - verify_net
 
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    image: &postgres_image pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     # random_page_cost, the statistics preload and track_io_timing as the production compose sets them, so plans
     # and the statistics view here are the ones there;
     # cluster_name is what scripts/curation/seed_live_harness.py checks before it writes
-    command: ["postgres", "-c", "max_connections=100", "-c", "password_encryption=scram-sha-256", "-c", "random_page_cost=1.1", "-c", "shared_preload_libraries=pg_stat_statements,auto_explain", "-c", "auto_explain.log_min_duration=500ms", "-c", "track_io_timing=on", "-c", "cluster_name=op-live-harness"]
+    command: &postgres_command ["postgres", "-c", "max_connections=100", "-c", "password_encryption=scram-sha-256", "-c", "random_page_cost=1.1", "-c", "shared_preload_libraries=pg_stat_statements,auto_explain", "-c", "auto_explain.log_min_duration=500ms", "-c", "track_io_timing=on", "-c", "cluster_name=op-live-harness"]
     environment:
       - POSTGRES_USER=op_super
       - POSTGRES_DB=openprocessor
@@ -471,10 +472,8 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
-      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
     environment:
       <<: *process-env
-      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
     command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
     healthcheck:
       # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.
@@ -583,6 +582,66 @@ services:
       start_period: 60s
       start_interval: 3s
       retries: 3
+    networks:
+      - verify_net
+
+  # The `backup` queue's one consumer, the twin of `backup-worker` in docker-compose.yml: the owner role dumps, the
+  # superuser restores, restic is in the image. The deploy mounts are mapped to the harness's: the store, the state
+  # and the models are folders of /verify-data (OP_STORAGE_URL, OP_STATE_DIR, OP_TRITON_MODEL_REPO), the default
+  # target's repository is /backup/local, and /pgdata is a folder standing in for the cluster's (the harness
+  # Postgres keeps an anonymous volume). Compose merge and anchors:
+  # https://docs.docker.com/reference/compose-file/merge/ and https://docs.docker.com/reference/compose-file/fragments/
+  backup-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/pgdata:/pgdata:ro
+      - ./compose.yml:/install/docker-compose.yml:ro
+    environment:
+      <<: *process-env
+      OP_DB_DIRECT_HOST: postgres
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
+      OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
+    command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The scratch server a verify restores into, the twin of `backup-verify-db`: same image and command as `postgres`.
+  backup-verify-db:
+    image: *postgres_image
+    command: *postgres_command
+    environment:
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/verify_db_password
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup/verify_db_password:/run/secrets/verify_db_password:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
     networks:
       - verify_net
 

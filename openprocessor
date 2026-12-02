@@ -206,8 +206,8 @@ load_cli_gpu_lib() {
     source "${SCRIPT_DIR}/lib/cli_gpu.sh"
 }
 
-load_cli_db_lib() {
-    source "${SCRIPT_DIR}/lib/cli_db.sh"
+load_cli_backup_lib() {
+    source "${SCRIPT_DIR}/lib/cli_backup.sh"
 }
 
 # =============================================================================
@@ -454,9 +454,13 @@ main() {
             load_cli_core_lib
             cmd_identity_text "$@"
             ;;
+        backup)
+            load_cli_backup_lib
+            cmd_backup "$@"
+            ;;
         db)
-            load_cli_db_lib
-            cmd_db "$@"
+            log_error "Unknown command: db. The library backup moved: use 'openprocessor backup now' and 'openprocessor backup restore'"
+            exit 1
             ;;
         clean)
             load_cli_dev_lib

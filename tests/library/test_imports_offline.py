@@ -79,5 +79,5 @@ def test_a_time_is_one_of_a_local_time_or_a_utc_instant() -> None:
 
 
 def test_the_served_words_cover_every_source_and_subject_of_the_wire() -> None:
-    assert set(words.SOURCE_LABELS) == {'takeout', 'immich'}
+    assert set(words.SOURCE_LABELS) == {'takeout', 'immich', 'apple_photos'}
     assert set(words.SUBJECT_LABELS) == {'photo', 'album', 'person'}

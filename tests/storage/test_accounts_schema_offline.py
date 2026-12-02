@@ -143,7 +143,7 @@ def test_the_revision_chains_on_the_single_head_before_it() -> None:
         for f in VERSIONS.glob('*.py')
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
-    assert module.down_revision == '0032_understanding_indexes'
+    assert module.down_revision == '0034_library_backup'
     assert module.down_revision in named
     assert code_head() == module.revision
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]

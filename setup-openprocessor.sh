@@ -613,8 +613,9 @@ postgres_holds_data() {
     [[ -n "$vols" ]]
 }
 
-# dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the dump taken here
-# is the way back. A postgres that is running is dumped as it is. Otherwise, when the data volume
+# dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
+# (`backup now` to the default target) is the way back. With the API running it goes through the API;
+# otherwise `backup now --offline` runs it in backup-worker. A postgres that is running is used as it is. Otherwise, when the data volume
 # (or data dir) exists, postgres is started alone from the current files, dumped and put back the
 # way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
 # stop` removes it). An install with no data has no database. A failed start or dump fails the upgrade.
@@ -628,7 +629,13 @@ dump_database_before_upgrade() {
         started=1
         dc up -d --wait postgres >&2 || rc=1
     fi
-    (( rc )) || "${OP_DIR}/openprocessor" db backup >&2 || rc=1
+    if (( ! rc )); then
+        if [[ -n "$(dc ps -q api 2>/dev/null)" ]]; then
+            "${OP_DIR}/openprocessor" backup now --target local >&2 || rc=1
+        else
+            "${OP_DIR}/openprocessor" backup now --offline --target local >&2 || rc=1
+        fi
+    fi
     if (( started )); then
         if (( existed )); then dc stop postgres >&2 || rc=1; else dc rm -s -f postgres >&2 || rc=1; fi
     fi
@@ -3722,7 +3729,7 @@ do_install() {
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
     storage_write_secrets
-    for d in models data data/samples data/source db-backups; do
+    for d in models data data/samples data/source library-backup; do
         mkdir -p "${OP_DIR}/${d}"
     done
     # The model cache folders (the default ones inside the install dir, or OP_MODEL_CACHE_DIR): made
@@ -3851,6 +3858,13 @@ do_install() {
     else
         log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
     fi
+    log_step "Backup place (the default folder)"
+    if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        "${OP_DIR}/openprocessor" backup init \
+            || log_warn "backup: the default backup place was not made; run ./openprocessor backup init"
+    else
+        log_warn "backup: no backup place yet; run ./openprocessor backup init once the stack is healthy"
+    fi
     state_write
     print_summary "$(_health_host)"
     if [[ "$OP_DRY_RUN" == 1 ]]; then
@@ -3929,7 +3943,7 @@ main() {
             _OP_SCRATCH="$(mktemp -d)"
             if [[ "$DIR_STATE" != fresh ]]; then
                 tar -C "$OP_REAL_DIR" --exclude=./models --exclude=./pytorch_models --exclude=./data \
-                    --exclude=./cache --exclude=./backups --exclude=./db-backups --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
+                    --exclude=./cache --exclude=./backups --exclude=./library-backup --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
             fi
             OP_DIR="$_OP_SCRATCH"
         else

@@ -32,6 +32,7 @@ LIVENESS_QUEUES = (
     TaskQueues.MEDIA_REMUX,
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
+    TaskQueues.BACKUP,
 )
 _stop = threading.Event()
 

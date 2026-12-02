@@ -1,9 +1,12 @@
 """Accounts: people, sessions, keys, passkeys, sign-in flows, membership, the audit log and the actor binding.
 
 Revision ID: 0036_accounts
-Revises: 0032_understanding_indexes
+Revises: 0034_library_backup
 
 Chapter 13, lane B13. Everything chapter 13 stores, in one revision so no later lane writes a migration.
+
+The chain: chapter order is S 0033, 11 0034, 12 0035, 13 0036. This revision follows chapter 11's ``0034`` (the
+line it was joined to); at the chapter 12 join the coordinator re-chains it after ``0035``.
 
 Eight tables (``schema_0036/tables.py``): ``users``, ``user_sessions``, ``api_keys``, ``passkeys``,
 ``auth_flows``, ``project_members``, ``user_source_roots`` and ``audit_events``, each with forced row-level
@@ -34,7 +37,7 @@ from src.db.migrations.schema_0036 import apply
 
 
 revision = '0036_accounts'
-down_revision = '0032_understanding_indexes'
+down_revision = '0034_library_backup'
 branch_labels = None
 depends_on = None
 

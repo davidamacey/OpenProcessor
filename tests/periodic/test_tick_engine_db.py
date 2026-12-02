@@ -29,4 +29,6 @@ def test_five_projects_open_at_most_the_pool_size_of_connections() -> None:
                     await inner.execute(text('SELECT 1'))
         return len(opened)
 
-    assert run_periodic('nesting', body()) <= TICK_POOL_SIZE
+    opened = run_periodic('nesting', body())
+    assert opened is not None  # a tick is skipped only while the install is in maintenance
+    assert opened <= TICK_POOL_SIZE

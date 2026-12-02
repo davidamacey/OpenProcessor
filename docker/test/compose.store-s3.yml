@@ -66,6 +66,8 @@ services:
     <<: *store-bucket
   periodic-worker:
     <<: *store-bucket
+  backup-worker:
+    <<: *store-bucket
   jobs-beat:
     <<: *store-bucket
   assist-loop-worker:

@@ -162,6 +162,7 @@ _STAGE_ORDER = [
     'export',
     'evaluator',
     'ffmpeg-fetch',
+    'restic-fetch',
     'media',
     'api',
 ]
@@ -350,6 +351,8 @@ def _scripts_modules_imported(roots: list[str]) -> set[str]:
 
 
 _SHELL_LIBS = {'scripts/lib/config.sh', 'scripts/lib/download.sh'}
+# `./openprocessor backup restore --offline` runs it in backup-worker (this image) with `python -m`.
+_OFFLINE_RESTORE = {'scripts/backup/restore.py'}
 _COCO_SAMPLE = {
     'scripts/datasets/fetch_coco_subset.py',
     'scripts/datasets/manifests/coco_va_200.json',
@@ -373,6 +376,7 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     needed = _scripts_modules_imported(['src', 'config_templates', 'scripts/curation'])
     needed |= _scripts_modules_imported(
         [
+            'scripts/backup',
             'scripts/datasets',
             'scripts/admin',
             'scripts/db',
@@ -382,7 +386,7 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
             'scripts/library/fetch_geonames.py',
         ]
     )
-    needed |= _COCO_SAMPLE | _SHELL_LIBS
+    needed |= _COCO_SAMPLE | _SHELL_LIBS | _OFFLINE_RESTORE
     missing = sorted(n for n in _with_sourced_libs(needed) if not _covered(n, dirs, files))
     assert missing == [], f'api target does not COPY: {missing}'
 
@@ -623,7 +627,7 @@ def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence
     assert stages['media'][0][1].split()[:3] == ['runtime-base', 'AS', 'media']
     assert stages['ffmpeg-fetch'][0][1].split()[:3] == ['builder', 'AS', 'ffmpeg-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 2
+    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 3
     copies = [r for k, r in stages['media'] if k == 'COPY' and '--from=ffmpeg-fetch' in r]
     assert any(r.endswith('/out/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
@@ -637,6 +641,27 @@ def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence
     )
     assert 'jellyfin-ffmpeg 8.1.3-2' in media_text
     assert 'tree/v8.1.3-2' in media_text
+
+
+def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
+    """restic is a separate program run as a child process by src/clients/restic.py: the release
+    asset is fetched with ADD --checksum (a differing byte fails the build; the SHA256SUMS line of
+    the pinned version), and only the api image copies the one binary."""
+    stages = _named_stages()
+    assert stages['restic-fetch'][0][1].split()[:3] == ['builder', 'AS', 'restic-fetch']
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
+    fetch = text.split('AS restic-fetch', 1)[1].split('AS media', 1)[0]
+    assert 'ARG RESTIC_VERSION=0.20.0' in fetch
+    assert re.search(
+        r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/releases/download/'
+        r'v\$\{RESTIC_VERSION\}/restic_\$\{RESTIC_VERSION\}_linux_amd64\.bz2',
+        fetch,
+    )
+    copies = {
+        t: [r for k, r in stages[t] if k == 'COPY' and '--from=restic-fetch' in r] for t in _TARGETS
+    }
+    assert [r for r in copies['api'] if r.endswith('/out/restic /usr/local/bin/restic')]
+    assert not copies['export'] + copies['evaluator'] + copies['media']
 
 
 def test_media_target_copies_what_the_worker_imports() -> None:

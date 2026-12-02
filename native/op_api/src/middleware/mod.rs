@@ -14,9 +14,14 @@
 //!    outside layer 5, so a front at its limit still answers its health probe.
 //! 6. [`record::record`]: latency of the routes Rust owns.
 //!
+//! 3b. [`maintenance::apply`], inside layer 3 and so after the request id: while a restore runs,
+//!    a change (`read_only`) or everything but the health routes (`offline`) is answered 503 with
+//!    `Retry-After`; it wraps the public router before [`common`] and never the internal one.
+//!
 //! Pages: <https://docs.rs/tower-http/0.7.1/tower_http/>, <https://docs.rs/tower/0.5.3/tower/>,
 //! <https://docs.rs/axum/0.8.9/axum/middleware/index.html> (the order of `Router::layer`).
 
+pub mod maintenance;
 pub mod record;
 pub mod request_id;
 

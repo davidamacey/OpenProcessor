@@ -34,6 +34,7 @@ describe('the library sidebar entries', () => {
       'imports',
       'rules',
       'health',
+      'backup',
       'jobs',
       'statistics',
       'outbound',
@@ -72,11 +73,12 @@ describe('the library sidebar entries', () => {
       expect(where(id)?.group, id).toBe('utilities');
       expect(entryOf(`/library/${id}/x`)?.id, id).toBe(id);
     }
-    for (const id of ['health', 'jobs', 'statistics', 'outbound']) {
+    for (const id of ['health', 'backup', 'jobs', 'statistics', 'outbound']) {
       expect(where(id)?.group, id).toBe('server');
       expect(entryOf(`/library/${id}`)?.id, id).toBe(id);
     }
     expect(where('outbound')?.label).toBe('What leaves this host');
+    expect(where('backup')).toMatchObject({ label: 'Backup', path: '/library/backup' });
     expect(entryOf('/library/folders/2019/summer')?.id).toBe('folders');
   });
 

@@ -510,12 +510,24 @@ Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
                       an active region profile that marks identity text (the library workers
                       must be running; other projects keep their own mode)
 
-Database (Postgres):
-  db backup [--out DIR]
-                      pg_dump to OP_DB_BACKUP_DIR (default db-backups); keeps the newest
-                      OP_DB_BACKUP_KEEP dumps (default 7)
-  db restore <file> [--yes]
-                      Stop the apps, replace the database with the dump, migrate, start again
+Library backup (restic; what is and is not copied: INSTALLATION.md):
+  backup init         Make the default backup place and print the recovery sheet (safe to repeat)
+  backup target add NAME --repository URL [--create]
+                      Add a place (a folder below OP_BACKUP_DIR, s3:..., rest:...); passwords and
+                      keys are asked for on the terminal, never taken from the command line
+  backup target list | target remove NAME
+                      List the places; remove one (its repository and password file stay)
+  backup now|verify [--target NAME] [--offline]
+                      Back up now, or check the newest copy (--offline: the stack is stopped)
+  backup list [--target NAME] [--offline]
+                      List the restore points
+  backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]
+                      Go back to a restore point; --offline works on a stopped stack, --fresh on an
+                      empty new machine
+  backup recovery-sheet
+                      Print where each backup place and its password file are
+  backup maintenance status|resume
+                      Show a restore that stopped, or carry it on from its step
 
 Curation (experimental, opt-in compose profile):
   curation [action]   Manage the curation worker services

@@ -75,6 +75,6 @@ The state and the summaries are derived, so they can be recomputed without touch
   tables at one `REPEATABLE READ` snapshot and inserts the difference as correcting deltas. The
   periodic worker runs it as a drift check (`src/services/periodic/sum_compact.py`).
 
-Back up the database with `./openprocessor db backup`; see
+Back up the database with `./openprocessor backup now`; see
 [Upgrade, repair and back up](../operations/upgrade-and-backup.mdx#back-up-your-data) and
 [Storage and sizing](../operations/storage.mdx).

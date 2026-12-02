@@ -1,4 +1,4 @@
-"""Arbiter socket group, pinned PgBouncer, pg_dump in the image, backup wiring on the periodic worker.
+"""Arbiter socket group, pinned PgBouncer, pg_dump in the image, the periodic worker without dump wiring.
 
 Docs: https://docs.docker.com/reference/compose-file/services/#group_add,
 https://www.postgresql.org/docs/current/app-pgdump.html (a dump needs the server's major version).
@@ -36,26 +36,21 @@ def test_the_api_image_has_the_postgres_18_client() -> None:
     assert '-pg18-' in postgres
 
 
-def test_the_periodic_worker_can_run_the_backup_tick() -> None:
+def test_the_periodic_worker_holds_no_dump_wiring_and_no_owner_secret() -> None:
     service = render({})['periodic-worker']
     env = service['environment']
-    assert env['OP_DB_BACKUP_DIR'] == '/backups/postgres'
-    assert env['OP_DB_DIRECT_HOST'] == 'postgres'
-    assert env['OP_DB_OWNER_PASSWORD_FILE'] == '/run/secrets/op_pg/owner_password'
+    assert not {k for k in env if k.startswith(('OP_DB_BACKUP', 'OP_DB_OWNER'))}
     targets = {v['target'] for v in service['volumes']}
-    assert {'/backups/postgres', '/run/secrets/op_pg/owner_password'} <= targets
+    assert not {t for t in targets if t.endswith('owner_password') or t == '/backups/postgres'}
 
 
-def test_only_the_periodic_worker_gets_the_owner_secret() -> None:
-    holders = [
+def test_only_the_backup_worker_mounts_the_owner_secret() -> None:
+    holders = {
         name
         for name, service in render({}).items()
         if any(v['target'].endswith('owner_password') for v in service.get('volumes') or [])
-    ]
-    assert 'periodic-worker' in holders
-    assert 'api' not in holders
-    assert 'api-py' not in holders
-    assert 'jobs-worker' not in holders
+    }
+    assert holders == {'backup-worker'}
 
 
 def test_the_cluster_worker_has_the_app_role_and_queue_secrets() -> None:
