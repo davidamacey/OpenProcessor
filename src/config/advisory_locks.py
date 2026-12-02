@@ -74,3 +74,7 @@ LIBRARY_ZIP_EXPIRE = 93
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
+# pg_try_advisory_xact_lock(97, 0): the ten-minute tick that starts the prepare-ahead job of videos (chapter 14,
+# lane L-TP; the job itself is one at a time by its exclusive group). 94 to 96 and 110 are taken by the other
+# chapters' lines; 97 is the first free number above them, and 100 is left unused.
+LIBRARY_VIDEO_PREPARE = 97

@@ -32,6 +32,10 @@ from src.services.erasure import catalogue
 MODULE = 'src.db.migrations.versions.0031_library_completeness'
 VERSIONS = Path('src/db/migrations/versions')
 BASE_HEAD = '0030_collection_words'
+VIDEO_ANALYSER_KINDS = (
+    'video_analysis', 'video_tracks', 'video_captions', 'video_highlight', 'video_objects',
+    'video_transcript',
+)  # fmt: skip
 
 
 def _render(module_name: str, name: str) -> str:
@@ -65,7 +69,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0032_understanding_indexes'
+    assert code_head() == '0037_library_video'  # chapter 14 added 0037 after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -152,7 +156,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     from src.db.models.jobs import PAUSE_REASONS
 
     models = {
-        'analysers': ANALYSER_KINDS,
+        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS)],  # 0037 appends the video kinds
         'config_documents': CONFIG_KINDS,
         'jobs': PAUSE_REASONS,
     }
@@ -187,9 +191,10 @@ def test_each_check_inside_a_new_table_is_the_plans(table: str, name: str) -> No
 def test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares() -> None:
     assert (
         tables.QUEUE_NAMES_0031
-        == TaskQueues.ALL
+        == TaskQueues.ALL[:-1]  # 0037 appends ``media_analyse``
         == plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue']
     )
+    assert TaskQueues.ALL[-1] == 'media_analyse'
 
 
 def test_an_import_item_names_exactly_one_subject() -> None:

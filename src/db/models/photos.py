@@ -35,6 +35,8 @@ from src.db.types import EMPTY_ARRAY, NOW, Xid8, check, in_list
 SOURCE_STATES = ('present', 'moved', 'missing')
 PHOTO_PROJECTIONS = ('equirectangular',)
 """The projections a file's metadata names for a 360 photo (the ``GPano`` ``ProjectionType`` value)."""
+MEDIA_KINDS = ('photo', 'video')
+"""What a ``photos`` row holds: a picture, or a video registered as a library item (chapter 14)."""
 PROVENANCE_KINDS = ('import', 'combine')
 LABEL_STATES = ('labeled', 'negative', 'unlabeled')
 
@@ -60,6 +62,7 @@ class Photo(Base):
         check('height', 'height > 0'),
         check('frame', 'frame BETWEEN 1 AND 8'),
         check('source_state', in_list('source_state', SOURCE_STATES)),
+        check('media_kind', in_list('media_kind', MEDIA_KINDS)),
     )
 
     photo_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -87,6 +90,9 @@ class Photo(Base):
     """The last checksum check of the original (the nightly health job); ``NULL``: never checked."""
     added_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
     """The transaction that stored the photo: the rules walk photos by ``(added_xid, photo_key)``."""
+    media_kind: Mapped[str] = mapped_column(server_default='photo')
+    """``video`` for a video registered as a library item; its stream facts are in ``library_videos`` by
+    ``photo_key``. Written once at registration; ``photo_state.media_kind`` is folded from it."""
 
 
 Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
@@ -225,6 +231,8 @@ class PhotoCapture(Base):
     gps_datum: Mapped[str | None]
     projection: Mapped[str | None]
     """``equirectangular`` for a 360 photo (``GPano`` ``ProjectionType``); ``NULL`` for any other."""
+    content_identifier: Mapped[str | None]
+    """Apple's ``ContentIdentifier`` of a still: the key that pairs a Live Photo's still with its clip."""
 
 
 Index(

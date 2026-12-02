@@ -52,10 +52,13 @@ def default_space_rows(
     created_by: str,
     vector_index: VectorIndexSpec | None = None,
     face: repo.ModelVersionRow | None = None,
+    video_frames: bool = False,
 ) -> list[repo.NewSpace]:
     """The three ``primary``, ``ready`` default spaces (item, box, frame) of a project: the item
     and box spaces are ``crop``'s (the crop encoder), the frame space is ``frame``'s. A library
-    passes ``face``, the face encoder's version, and gets a fourth, the face space.
+    passes ``face``, the face encoder's version, and gets a fourth, the face space; with
+    ``video_frames`` it gets the video-frame space too, made by the frame encoder like the frame space
+    (a library's videos are searched with the same text tower as its photos).
 
     The project create inserts these through ``add_spaces`` inside its own transaction; the
     repository names each space's table.
@@ -63,8 +66,12 @@ def default_space_rows(
     index = vector_index or VectorIndexSpec()
     rows = []
     targets = (*DEFAULT_TARGETS, Target.FACE) if face is not None else DEFAULT_TARGETS
+    if video_frames:
+        targets = (*targets, Target.VIDEO_FRAME)
     for target in targets:
-        version = {Target.FRAME: frame, Target.FACE: face}.get(target, crop)
+        version = {Target.FRAME: frame, Target.VIDEO_FRAME: frame, Target.FACE: face}.get(
+            target, crop
+        )
         assert version is not None  # a face target is listed only when ``face`` is given
         rows.append(
             repo.NewSpace(
@@ -112,10 +119,11 @@ async def register_space(
     """
     if role is Role.PRIMARY:
         raise EmbeddingSpaceError('embedding_space_role_invalid', 'a new space is not primary')
-    if target is Target.FACE:
+    if target in (Target.FACE, Target.VIDEO_FRAME):
         raise EmbeddingSpaceError(
             'embedding_space_target_fixed',
-            'the face space is made with a library project and is not registered by hand',
+            f'the {target.value.replace("_", "-")} space is made with a library project and is not '
+            'registered by hand',
         )
     if model_key == FACE_SPACE_ENCODER[0]:
         raise EmbeddingSpaceError(

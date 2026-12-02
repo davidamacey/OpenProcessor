@@ -18948,7 +18948,8 @@
               "edited",
               "recipe",
               "raw",
-              "sidecar"
+              "sidecar",
+              "subtitle"
             ],
             "title": "Role",
             "type": "string"

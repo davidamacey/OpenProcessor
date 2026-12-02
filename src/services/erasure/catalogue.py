@@ -47,6 +47,23 @@ CATALOGUE: tuple[Entry, ...] = (
     # a claim naming a video: nothing writes one yet, and the column has no index, so the runner
     # writes no statement for it (the lane that adds the writer adds the index and the delete)
     Entry('claims', 'subject_video_key', 'explicit', 'library_videos'),
+    # chapter 14: a video is a photo, so its stream facts and what its analysis found go with the photo (a
+    # frame's faces and text lines follow their frame as well as their photo)
+    Entry('library_videos', 'photo_key', 'cascade', 'photos'),
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'video_frames',
+        'video_object_tracks',
+        'video_face_tracks',
+        'video_captions',
+        'video_highlights',
+    ),
+    Entry('video_caption_text', 'caption_key', 'cascade', 'video_captions'),
+    Entry('faces', 'video_frame_key', 'cascade', 'video_frames'),
+    Entry('text_lines', 'video_frame_key', 'cascade', 'video_frames'),
+    Entry('video_face_tracks', 'exemplar_face_key', 'cascade', 'faces'),
     # photo_key, ON DELETE CASCADE
     *_entries(
         'cascade',
@@ -200,7 +217,18 @@ def tables() -> frozenset[str]:
 
 
 # A cascade reached from a photo goes through the photo, its items, its faces or its region boxes.
-_PHOTO_CHAIN = frozenset({'photos', 'items', 'faces', 'region_boxes'})
+_PHOTO_CHAIN = frozenset(
+    {
+        'photos',
+        'items',
+        'faces',
+        'region_boxes',
+        'library_videos',
+        'media_tracks',
+        'video_frames',
+        'video_captions',
+    }
+)
 
 
 def cascade_tables() -> frozenset[str]:

@@ -41934,7 +41934,8 @@
               "edited",
               "recipe",
               "raw",
-              "sidecar"
+              "sidecar",
+              "subtitle"
             ],
             "title": "Role",
             "type": "string"
@@ -61676,7 +61677,8 @@
           "box",
           "frame",
           "item_text",
-          "face"
+          "face",
+          "video_frame"
         ],
         "title": "Target",
         "type": "string"
@@ -98328,7 +98330,8 @@
                 "edited",
                 "recipe",
                 "raw",
-                "sidecar"
+                "sidecar",
+                "subtitle"
               ],
               "title": "Role",
               "type": "string"

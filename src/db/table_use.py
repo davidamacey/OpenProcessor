@@ -295,6 +295,36 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the nearest-place query of the place job (lane L-A6)',
         'chapter 4',
     ),
+    'video_frames': (
+        'the video analysis job (lane L-VI2)',
+        'the moment reads, the face tracks job and the highlight job (lanes L-VSR, L-VFT, L-VTR)',
+        'chapter 14',
+    ),
+    'video_object_tracks': (
+        'the video analysis job (lane L-VI2)',
+        'the objects of a video, the videos-with-a-class filter and the moment search (lanes L-VOB, L-VSR)',
+        'chapter 14',
+    ),
+    'video_face_tracks': (
+        'the face tracks job (lane L-VFT)',
+        "a person's videos and the video's people (lanes L-VFT, L-VSR)",
+        'chapter 14',
+    ),
+    'video_captions': (
+        'the captions job (lane L-VCAP)',
+        'the caption routes and the player (lane L-VCAP)',
+        'chapter 14',
+    ),
+    'video_caption_text': (
+        'the captions job (lane L-VCAP)',
+        'the moment search over words said or shown in captions (lane L-VSR)',
+        'chapter 14',
+    ),
+    'video_highlights': (
+        'the highlight job (lane L-VTR)',
+        'the video detail, the highlight clip and the memories (lanes L-VTR, L-MV)',
+        'chapter 14',
+    ),
     'library_videos': (
         'the source scan (lane L-M1b)',
         'GET {L}/videos and the track reader (lane L-M1b)',

@@ -115,6 +115,8 @@ class TextLine(Base):
         fk_index('text_lines', 'project_id'),
         fk_index('text_lines', 'photo_key'),
         fk_index('text_lines', 'item_key', partial=True),
+        # V5: the lines of a video moment, and the cascade of a deleted video frame (chapter 14)
+        fk_index('text_lines', 'video_frame_key', partial=True),
     )
 
     line_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -135,3 +137,7 @@ class TextLine(Base):
     rec_score: Mapped[float | None] = mapped_column(REAL)
     rel_height: Mapped[float | None] = mapped_column(REAL)
     language: Mapped[str | None]
+    video_frame_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('video_frames.video_frame_key', ondelete='CASCADE')
+    )
+    """The sampled frame of a video the line was read from; ``NULL`` for the line of a still photo."""

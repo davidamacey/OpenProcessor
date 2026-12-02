@@ -155,7 +155,7 @@ async def create_with_default_spaces(
 ) -> repo.ProjectRow:
     """The create transaction: every project row, its three primary, ready default spaces (item and
     box from the crop encoder, frame from the frame encoder, and for a library a fourth, the face
-    space from the face encoder) and the default near-duplicate profile, active.
+    space from the face encoder, and a fifth, the video-frame space from the frame encoder) and the default near-duplicate profile, active.
 
     A workspace takes the curation PE defaults. A library given neither ``frame`` nor ``crop``
     takes the versions of ``OP_CORE_ENCODER`` (:func:`core_encoder`), the encoder of the library
@@ -181,7 +181,12 @@ async def create_with_default_spaces(
     await spaces_repo.add_spaces(
         session,
         embedding_spaces.default_space_rows(
-            row.id, frame=frame, crop=crop, created_by=new.created_by, face=face
+            row.id,
+            frame=frame,
+            crop=crop,
+            created_by=new.created_by,
+            face=face,
+            video_frames=new.kind == 'library',
         ),
     )
     await seed_default_profile(session, row.id, frame.model_key)
