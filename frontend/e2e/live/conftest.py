@@ -50,7 +50,12 @@ from typing import Any
 
 import pytest
 from fixtures import live_auth, live_routes
-from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
+from fixtures.read_only_posts import (
+    is_allowed_request,
+    is_telemetry_request,
+    load_read_only_post_patterns,
+    load_telemetry_post_patterns,
+)
 
 
 API_PREFIX = '/curation'
@@ -113,6 +118,9 @@ SCREENSHOT_ROOT = ROOT / 'artifacts_local' / 'cw-live' / 'live-shots'
 # that writes nothing, declared by the backend with `openapi_extra`) pass too; see
 # `fixtures/read_only_posts.py`. Nothing is listed here by hand.
 _READ_ONLY_POSTS = load_read_only_post_patterns()
+# A POST marked `x-op-telemetry` (the view beacon) is the product's own side effect of viewing: the
+# guard answers it 204 itself, so it never reaches the backend and is not an attempted write.
+_TELEMETRY_POSTS = load_telemetry_post_patterns()
 
 
 def _env_live_url() -> str | None:
@@ -332,7 +340,8 @@ def guarded_page(live_url: str, page: Any) -> Any:
     """A `Page` wired with this tier's two structural guarantees:
 
       * every `**/curation/**` request is GET/HEAD-only (anything else
-        is aborted, recorded, and fails the test at teardown);
+        is aborted, recorded, and fails the test at teardown; a contract-marked
+        `x-op-telemetry` beacon is answered 204 locally instead);
       * any `pageerror` fails the test at teardown.
 
     Also sets explicit navigation/action timeouts (never "load" waits or
@@ -346,6 +355,9 @@ def guarded_page(live_url: str, page: Any) -> Any:
 
     def _guard_curation(route: Any, request: Any) -> None:
         path = urllib.parse.urlsplit(request.url).path
+        if is_telemetry_request(request.method, path, _TELEMETRY_POSTS):
+            route.fulfill(status=204)
+            return
         if not is_allowed_request(request.method, path, _READ_ONLY_POSTS):
             gp.write_attempts.append((request.method, request.url))
             route.abort('failed')

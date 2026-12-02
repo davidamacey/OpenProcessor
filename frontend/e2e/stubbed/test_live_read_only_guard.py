@@ -4,7 +4,12 @@ other write stays blocked. Decided here on a fixture spec and on the committed c
 
 from __future__ import annotations
 
-from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
+from fixtures.read_only_posts import (
+    is_allowed_request,
+    is_telemetry_request,
+    load_read_only_post_patterns,
+    load_telemetry_post_patterns,
+)
 
 
 SPEC = {
@@ -19,6 +24,9 @@ SPEC = {
             'put': {'x-op-read-only': True},
         },
         '/curation/projects/combine/{job_id}/cancel': {'post': {'x-op-read-only': True}},
+        '/curation/projects/{project}/library/photos/viewed': {'post': {'x-op-telemetry': True}},
+        '/curation/projects/{project}/library/photos/hide': {'post': {'x-op-telemetry': False}},
+        '/curation/projects/{project}/library/photos/trash': {'put': {'x-op-telemetry': True}},
     }
 }
 PATTERNS = load_read_only_post_patterns(SPEC)
@@ -66,3 +74,29 @@ def test_the_committed_contract_allows_the_previews_and_blocks_the_writes() -> N
     assert is_allowed_request('POST', '/curation/projects/combine/preview', patterns)
     for write in ('/export/yolo', '/train/start', '/ingest/bulk', '/classes', '/crops/move'):
         assert not is_allowed_request('POST', f'{base}{write}', patterns), write
+
+
+BEACON = '/curation/projects/gate-lib/library/photos/viewed'
+BEACONS = load_telemetry_post_patterns(SPEC)
+
+
+def test_a_telemetry_marked_post_is_a_beacon_not_an_allowed_request() -> None:
+    assert is_telemetry_request('POST', BEACON, BEACONS)
+    assert not is_allowed_request('POST', BEACON, PATTERNS)
+
+
+def test_only_a_true_post_flag_makes_a_beacon() -> None:
+    base = '/curation/projects/gate-lib/library/photos'
+    assert not is_telemetry_request('POST', f'{base}/hide', BEACONS)
+    assert not is_telemetry_request('PUT', f'{base}/trash', BEACONS)
+    assert not is_telemetry_request('GET', BEACON, BEACONS)
+    assert not is_telemetry_request('POST', f'{base}/viewed/extra', BEACONS)
+    assert not is_telemetry_request('DELETE', BEACON, BEACONS)
+
+
+def test_the_committed_contract_marks_the_view_beacon_and_nothing_else_a_write() -> None:
+    beacons = load_telemetry_post_patterns()
+    base = '/curation/projects/default'
+    assert is_telemetry_request('POST', f'{base}/library/photos/viewed', beacons)
+    for write in ('/library/photos/trash', '/library/photos/restore', '/export/yolo', '/classes'):
+        assert not is_telemetry_request('POST', f'{base}{write}', beacons), write

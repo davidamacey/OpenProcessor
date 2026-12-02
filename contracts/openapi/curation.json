@@ -90179,7 +90179,8 @@
         "tags": [
           "Curation",
           "Library"
-        ]
+        ],
+        "x-op-telemetry": true
       }
     },
     "/curation/projects/{project}/library/photos/{image_id}": {

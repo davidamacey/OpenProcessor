@@ -82,6 +82,12 @@ def guard_patterns() -> tuple[re.Pattern[str], ...]:
     return tuple(read_only_posts.load_read_only_post_patterns())
 
 
+@functools.cache
+def telemetry_patterns() -> tuple[re.Pattern[str], ...]:
+    """The contract's beacons (`x-op-telemetry`): answered 204 here, never sent to the backend."""
+    return tuple(read_only_posts.load_telemetry_post_patterns())
+
+
 def _origin(url: str) -> tuple[str, str]:
     parts = urlsplit(url)
     return parts.scheme, parts.netloc
@@ -99,6 +105,7 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     scratch. A request waits for the answer below, so a write that is not judged does not leave:
     the guard fails closed. The login goes only to the app's own origin."""
     patterns = guard_patterns()
+    beacons = telemetry_patterns()
     app_origin = _origin(app_url)
     login = credentials()
     cdp = page.context.new_cdp_session(page)
@@ -107,11 +114,21 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     def judge(event: dict[str, Any]) -> None:
         request = event['request']
         path = urlsplit(request['url']).path
-        writes = f'{API_PREFIX}/' in path and not read_only_posts.is_allowed_request(
-            request['method'], path, patterns
+        beacon = f'{API_PREFIX}/' in path and read_only_posts.is_telemetry_request(
+            request['method'], path, beacons
+        )
+        writes = (
+            f'{API_PREFIX}/' in path
+            and not beacon
+            and not read_only_posts.is_allowed_request(request['method'], path, patterns)
         )
         with contextlib.suppress(PlaywrightError):  # the page closed while the request waited
-            if writes:
+            if beacon:
+                cdp.send(
+                    'Fetch.fulfillRequest',
+                    {'requestId': event['requestId'], 'responseCode': 204},
+                )
+            elif writes:
                 log.blocked_writes.append(f'{request["method"]} {request["url"]}')
                 cdp.send(
                     'Fetch.failRequest',
