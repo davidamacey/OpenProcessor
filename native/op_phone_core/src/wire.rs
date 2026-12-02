@@ -536,6 +536,19 @@ pub struct PhoneDevice {
     pub state_label: String,
 }
 
+/// The sentences the Phones page and its two dialogs show beyond a phone's own state words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PhoneScreenWords {
+    /// What forgetting a phone does, shown in the forget question.
+    pub forget_body: String,
+    /// The line above the connect code.
+    pub connect_help: String,
+    /// The line under the code, for typing it in the app.
+    pub connect_copy_help: String,
+}
+
 /// What `GET .../phone/devices` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -543,6 +556,8 @@ pub struct PhoneDevice {
 pub struct PhoneDevices {
     /// The page's devices, most recently seen first.
     pub devices: Vec<PhoneDevice>,
+    /// The sentences the Phones page shows; the page decides none of them.
+    pub words: PhoneScreenWords,
     /// Seconds the feed is held back by a transaction left open on the server; 0 when none.
     pub feed_lag_s: u32,
     /// Served when the feed is held back.
