@@ -66,7 +66,7 @@ NAMED_CHECKS = {
 
 FUNCTIONS = {
     'op_scope_user', 'op_actor_is_system', 'op_bind_scope', 'op_updated_by', 'op_audit_prune',
-    'op_audit_prune_allows', 'audit_events_append_only',
+    'op_audit_prune_allows', 'audit_events_append_only', 'op_user_key_by_email',
 }  # fmt: skip
 TRIGGERS = {
     ('config_documents', 'config_documents_updated_by'),

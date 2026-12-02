@@ -67,8 +67,10 @@ async def _user(session: AsyncSession, where: object) -> UserRecord | None:
 
 
 async def user_by_email(session: AsyncSession, email: str) -> UserRecord | None:
-    """A person by email, case-insensitively (A11, ``uq_users_email`` on ``lower(email)``)."""
-    return await _user(session, func.lower(User.email) == email.lower())
+    """A person by email, case-insensitively (A11). ``op_user_key_by_email`` reads ``uq_users_email`` on
+    ``lower(email)`` past the row policy, which a ``lower()`` condition cannot use; it answers the system actor
+    only, as every caller of this lookup is (a sign-in before anyone is known)."""
+    return await _user(session, User.user_key == func.op_user_key_by_email(email))
 
 
 async def user_by_key(session: AsyncSession, user_key: int) -> UserRecord | None:

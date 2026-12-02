@@ -326,7 +326,8 @@ def test_the_functions_pin_the_search_path_and_the_definer_one_is_closed_to_publ
     assert 'project_members' in bind
     # the one function a caller can name is closed to PUBLIC; the counter's definer functions are trigger
     # functions, which PostgreSQL never lets a caller execute directly
-    assert up.count('REVOKE EXECUTE ON FUNCTION') == 2
+    assert up.count('REVOKE EXECUTE ON FUNCTION') == 3
+    assert 'REVOKE EXECUTE ON FUNCTION op_user_key_by_email(text) FROM PUBLIC;' in up
     assert 'REVOKE EXECUTE ON FUNCTION op_audit_prune(timestamptz) FROM PUBLIC;' in up
 
 
@@ -356,7 +357,7 @@ def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
     assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
     assert re.findall(r'DROP FUNCTION (\w+)\(', down) == [
         'op_updated_by', 'audit_events_append_only', 'op_audit_prune', 'op_audit_prune_allows',
-        'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
+        'op_user_key_by_email', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
     ]  # fmt: skip
     assert down.rindex('DROP TABLE') < down.index('DROP FUNCTION op_bind_scope')
 

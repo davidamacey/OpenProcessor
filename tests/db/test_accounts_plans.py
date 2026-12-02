@@ -37,7 +37,7 @@ from typing import Any
 import psycopg
 import pytest
 from _accounts_rows import person
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
 
@@ -250,10 +250,14 @@ def test_a9_a_new_setup_link_finds_the_persons_earlier_unused_ones_by_the_partia
 
 def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    # the lookup is ``user_key = op_user_key_by_email(:e)``: the function's own plan reads ``uq_users_email``
+    # (``lower(email)`` cannot be an index condition under the policy), the outer statement the primary key
+    found = app_plan_with_bodies(
         conn,
-        'SELECT user_key, state, password_hash FROM users WHERE lower(email) = %(e)s',
-        {'e': 'seed77@example.test'},
+        'SELECT user_key, state, password_hash FROM users '
+        'WHERE user_key = public.op_user_key_by_email(%(e)s)',
+        {'e': 'Seed77@Example.test'},
+        project=None,
     )
     assert 'uq_users_email' in found, found
     assert 'Seq Scan' not in found, found

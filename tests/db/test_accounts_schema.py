@@ -160,6 +160,31 @@ def test_an_email_is_unique_whatever_its_case(super_conn) -> None:
         person(super_conn, email='case.test@example.TEST')
 
 
+def test_the_email_lookup_answers_the_system_actor_and_no_person(
+    pg: PgDatabase, super_conn
+) -> None:
+    """``op_user_key_by_email`` reads past the policy of ``users``: only the system actor in deployment scope may
+    ask, so a person cannot find out whether an email has an account, their own included."""
+    asked = person(super_conn, email='Lookup.Test@Example.test')
+    other = person(super_conn)
+    lookup = 'SELECT op_user_key_by_email(%s)'
+    for kind, user, expected in (
+        ('system', None, asked),
+        ('user', other, None),
+        ('user', asked, None),
+    ):
+        conn = _bound(pg, 'deployment', None, kind, user)
+        try:
+            assert conn.execute(lookup, ('LOOKUP.test@example.TEST',)).fetchone() == (expected,)
+        finally:
+            conn.close()
+    conn = _bound(pg, 'deployment', None, 'system', None)
+    try:
+        assert conn.execute(lookup, ('nobody@example.test',)).fetchone() == (None,)
+    finally:
+        conn.close()
+
+
 def test_two_people_may_have_no_email_but_the_provider_identity_is_the_pair(super_conn) -> None:
     for _ in range(2):
         super_conn.execute("INSERT INTO users (role, state) VALUES ('user', 'pending')")
