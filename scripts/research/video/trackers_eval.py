@@ -223,7 +223,11 @@ def identity_scores(accs: Sequence[mm.MOTAccumulator]) -> dict[str, float]:
         list(accs), metrics=list(METRICS), names=names, generate_overall=True
     )
     row = summary.loc['OVERALL'].to_dict()
-    return {k: (int(v) if k.startswith('num_') else float(v)) for k, v in row.items()}
+    return {
+        k: (int(v) if k.startswith('num_') else float(v))
+        for k, v in row.items()
+        if not math.isnan(v)
+    }
 
 
 # ---------------------------------------------------------------------------------------------- rules
@@ -379,7 +383,7 @@ class ArmScore:
         lo, hi = wilson_interval(*self.face_recall)
         return {
             'tracker': self.run.get('tracker'), 'face_path': self.run.get('face_path'),
-            'interval': self.run.get('interval'), 'precision': self.run.get('precision'),
+            'interval': self.run.get('interval'), 'detector_precision': self.run.get('precision'),
             **self.identity,
             'purity': self.purity.overall, 'purity_min': self.purity.minimum, 'purity_n': self.purity.n_lettered,
             'impure_tracks': self.purity.impure_tracks, 'tracks': self.purity.n_tracks,
