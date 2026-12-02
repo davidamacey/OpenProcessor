@@ -426,7 +426,11 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
         kinds=['library_places', 'library_people_assign'],
         statuses=['failed'],
     )
-    compiled = delete(Job).where(Job.id.in_(ids)).compile(dialect=pg_dialect.dialect())
+    compiled = (
+        delete(Job)
+        .where(Job.id.in_(ids))
+        .compile(dialect=pg_dialect.dialect(), compile_kwargs={'render_postcompile': True})
+    )
     found = explain(conn, str(compiled), compiled.params, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found
