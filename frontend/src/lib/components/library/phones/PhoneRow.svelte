@@ -34,9 +34,9 @@
   <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
     <div class="flex min-w-0 items-center gap-2">
       <Icon name="smartphone" size={18} class="shrink-0 text-fg-3" />
-      <h3 class="min-w-0 truncate text-title font-semibold text-fg-1" title={device.name}>
+      <h2 class="min-w-0 truncate text-title font-semibold text-fg-1" title={device.name}>
         {device.name}
-      </h3>
+      </h2>
       <Badge {tone}>{device.state_label}</Badge>
     </div>
     <Button

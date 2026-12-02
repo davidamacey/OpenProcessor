@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Phones page names each phone with a second-level heading (it skipped from the page's first level to the third), and the top bar fits a 768 px screen again: the account menu no longer runs off the right edge, because the bar's gaps and edges are narrower between 768 and 1024 px and the project switcher may shrink further there.
+
 - The page the phone app opens (`/connect/phone`) is a `main` landmark, so a screen reader can jump to it and axe finds no content outside a landmark.
 
 - A bulk ingest run whose stage timers could not be read says so under the run ("Where the time went could not be read this time.") instead of showing nothing; the run's `stage_s_unavailable` flag is in its type and pinned to the contract.

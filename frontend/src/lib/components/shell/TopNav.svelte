@@ -82,7 +82,7 @@
 </script>
 
 <header
-  class="relative z-40 flex h-12 shrink-0 touch:h-auto touch:min-h-12 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
+  class="relative z-40 flex h-12 shrink-0 touch:h-auto touch:min-h-12 items-center gap-2 border-b border-line bg-surface-nav px-4 md:max-lg:gap-1 md:max-lg:px-2 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
 >
   <div class="md:hidden">
     <Button
