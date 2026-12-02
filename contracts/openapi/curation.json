@@ -1893,7 +1893,7 @@
           "verify": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/src__services__curation__assist__models__VerifyResult"
+                "$ref": "#/components/schemas/VerifyResult"
               },
               {
                 "type": "null"
@@ -4233,7 +4233,7 @@
           "verify": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/src__schemas__curation__backup__VerifyResult"
+                "$ref": "#/components/schemas/BackupVerifyResult"
               },
               {
                 "type": "null"
@@ -4821,6 +4821,113 @@
           }
         },
         "title": "BackupTargetPatch",
+        "type": "object"
+      },
+      "BackupVerifyResult": {
+        "additionalProperties": false,
+        "description": "What a verify found, in numbers and words; the reason of a failure is served.",
+        "examples": [
+          {
+            "finished_at": "2026-11-30T03:41:00Z",
+            "message": "The copy of 4 November was restored on a scratch server and every count matched.",
+            "originals_matched": 200,
+            "originals_sampled": 200,
+            "passed": true,
+            "read_subset": "3/28",
+            "tables_checked": 84
+          }
+        ],
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "target_missing",
+                  "target_full",
+                  "wrong_password",
+                  "repository_locked",
+                  "dump_failed",
+                  "source_unreadable",
+                  "verify_mismatch",
+                  "not_enough_space",
+                  "pooler_in_path",
+                  "schema_too_new",
+                  "backup_queue_paused",
+                  "restore_running",
+                  "kept_database_exists",
+                  "jobs_still_running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "originals_matched": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Originals Matched",
+            "type": "integer"
+          },
+          "originals_sampled": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Originals Sampled",
+            "type": "integer"
+          },
+          "passed": {
+            "default": false,
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "read_subset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rotating share of the repository read, \"n/t\".",
+            "title": "Read Subset"
+          },
+          "tables_checked": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Tables Checked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passed",
+          "error_code",
+          "message",
+          "finished_at",
+          "read_subset",
+          "tables_checked",
+          "originals_sampled",
+          "originals_matched"
+        ],
+        "title": "BackupVerifyResult",
         "type": "object"
       },
       "BakeoffComparison": {
@@ -66339,6 +66446,34 @@
         "title": "VerifyRequest",
         "type": "object"
       },
+      "VerifyResult": {
+        "properties": {
+          "accepted": {
+            "default": 0,
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "boxes": {
+            "default": 0,
+            "description": "Boxes the VLM gave a verdict on.",
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "locked_skipped": {
+            "default": 0,
+            "description": "Boxes a human or an import owns: never sent.",
+            "title": "Locked Skipped",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          }
+        },
+        "title": "VerifyResult",
+        "type": "object"
+      },
       "VideoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -70078,141 +70213,6 @@
           "type"
         ],
         "title": "_PublishEvent",
-        "type": "object"
-      },
-      "src__schemas__curation__backup__VerifyResult": {
-        "additionalProperties": false,
-        "description": "What a verify found, in numbers and words; the reason of a failure is served.",
-        "examples": [
-          {
-            "finished_at": "2026-11-30T03:41:00Z",
-            "message": "The copy of 4 November was restored on a scratch server and every count matched.",
-            "originals_matched": 200,
-            "originals_sampled": 200,
-            "passed": true,
-            "read_subset": "3/28",
-            "tables_checked": 84
-          }
-        ],
-        "properties": {
-          "error_code": {
-            "anyOf": [
-              {
-                "enum": [
-                  "target_missing",
-                  "target_full",
-                  "wrong_password",
-                  "repository_locked",
-                  "dump_failed",
-                  "source_unreadable",
-                  "verify_mismatch",
-                  "not_enough_space",
-                  "pooler_in_path",
-                  "schema_too_new",
-                  "backup_queue_paused",
-                  "restore_running",
-                  "kept_database_exists",
-                  "jobs_still_running"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "message": {
-            "default": "",
-            "title": "Message",
-            "type": "string"
-          },
-          "originals_matched": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Originals Matched",
-            "type": "integer"
-          },
-          "originals_sampled": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Originals Sampled",
-            "type": "integer"
-          },
-          "passed": {
-            "default": false,
-            "title": "Passed",
-            "type": "boolean"
-          },
-          "read_subset": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The rotating share of the repository read, \"n/t\".",
-            "title": "Read Subset"
-          },
-          "tables_checked": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Tables Checked",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "passed",
-          "error_code",
-          "message",
-          "finished_at",
-          "read_subset",
-          "tables_checked",
-          "originals_sampled",
-          "originals_matched"
-        ],
-        "title": "VerifyResult",
-        "type": "object"
-      },
-      "src__services__curation__assist__models__VerifyResult": {
-        "properties": {
-          "accepted": {
-            "default": 0,
-            "title": "Accepted",
-            "type": "integer"
-          },
-          "boxes": {
-            "default": 0,
-            "description": "Boxes the VLM gave a verdict on.",
-            "title": "Boxes",
-            "type": "integer"
-          },
-          "locked_skipped": {
-            "default": 0,
-            "description": "Boxes a human or an import owns: never sent.",
-            "title": "Locked Skipped",
-            "type": "integer"
-          },
-          "rejected": {
-            "default": 0,
-            "title": "Rejected",
-            "type": "integer"
-          }
-        },
-        "title": "VerifyResult",
         "type": "object"
       }
     }

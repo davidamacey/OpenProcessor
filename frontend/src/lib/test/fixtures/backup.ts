@@ -27,6 +27,7 @@ export function testRestorePoint(over: Partial<RestorePoint> = {}): RestorePoint
     estimate_minutes: 25,
     changes_since: 'About 120 photos and 40 decisions more than then.',
     summary: '52,310 photos, 1,204 faces named, 3 trained models.',
+    note: '',
     ...over,
   };
 }
@@ -50,6 +51,7 @@ export function testRun(over: Partial<BackupRun> = {}): BackupRun {
     target_id: TARGET_ID,
     kind: 'backup',
     status: 'succeeded',
+    tone: 'ok',
     started_at: '2026-11-30T03:00:00Z',
     finished_at: '2026-11-30T03:09:00Z',
     bytes_added: 184_000_000,
@@ -71,6 +73,7 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
     repository: '/backup/local/repository',
     enabled: true,
     state: 'state-served',
+    tone: 'ok',
     state_message: 'Backed up 9 minutes ago and checked 2 days ago.',
     schedule: { time_zone: 'Europe/Lisbon', schedule_hour: 3, every_hours: 24 },
     retention: { keep_daily: 14, keep_weekly: 8, keep_monthly: 12 },

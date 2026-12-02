@@ -210,7 +210,7 @@ class VerifyRequest(LibraryWire):
     )
 
 
-class VerifyResult(LibraryResponse):
+class BackupVerifyResult(LibraryResponse):
     """What a verify found, in numbers and words; the reason of a failure is served."""
 
     model_config = example(
@@ -251,7 +251,7 @@ class BackupRun(LibraryResponse):
         error_code=None,
         message='Backed up 52,310 photos and what you decided about them.',
         verified_at='2026-11-30T03:41:00Z',
-        verify=sample(VerifyResult),
+        verify=sample(BackupVerifyResult),
         forgotten=False,
         job_id=None,
     )
@@ -267,7 +267,7 @@ class BackupRun(LibraryResponse):
     error_code: BackupErrorCode | None = None
     message: str = Field(default='', description='Served sentence: the result, or why it failed.')
     verified_at: str | None = None
-    verify: VerifyResult | None = None
+    verify: BackupVerifyResult | None = None
     forgotten: bool = Field(
         default=False, description='Retention removed this run from the repository.'
     )

@@ -10,6 +10,7 @@ import os
 import pty
 import select
 import stat
+import subprocess
 import time
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,7 @@ from test_cli_project import cli
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pytest
     from installer_harness import Shimmed
 
 inst = test_cli_project.inst
@@ -44,11 +46,22 @@ def cli_tty(
     shimmed: Shimmed, inst: Path, args: list[str], answers: list[tuple[bytes, str]]
 ) -> tuple[int, str, str]:
     """Run the CLI on a pseudo-terminal (its controlling terminal); each time a prompt marker
-    appears, type its answer. Output and errors arrive together on the terminal."""
-    pid, master = pty.fork()
-    if pid == 0:
-        os.chdir(shimmed.root)
-        os.execve(str(inst / 'openprocessor'), [str(inst / 'openprocessor'), *args], shimmed.env())
+    appears, type its answer. Output and errors arrive together on the terminal.
+
+    The terminal is made by `setsid --ctty` in a spawned child. The test process is never forked: a fork of
+    an xdist worker copies its threads and its channel to the controller, and a child that failed to exec
+    would go on running the worker's tests on that channel."""
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        ['setsid', '--ctty', '--wait', str(inst / 'openprocessor'), *args],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        cwd=str(shimmed.root),
+        env=shimmed.env(),
+        close_fds=True,
+    )
+    os.close(slave)
     seen = b''
     everything = b''
     given = 0
@@ -69,9 +82,29 @@ def cli_tty(
             os.write(master, answers[given][1].encode() + b'\n')
             seen = seen.replace(answers[given][0], b'', 1)
             given += 1
-    _, status = os.waitpid(pid, 0)
-    os.close(master)
-    return os.waitstatus_to_exitcode(status), everything.decode(errors='replace'), ''
+    try:
+        code = proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        code = proc.wait()
+    finally:
+        os.close(master)
+    return code, everything.decode(errors='replace'), ''
+
+
+def test_the_terminal_helper_never_forks_the_test_process(
+    shimmed: Shimmed, inst: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork of an xdist worker that failed to exec would run the worker's tests on its channel."""
+
+    def refuse(*_a: object, **_k: object) -> None:
+        raise AssertionError('the test process was forked')
+
+    monkeypatch.setattr(os, 'fork', refuse)
+    monkeypatch.setattr(os, 'forkpty', refuse)
+    _flags(shimmed)
+    rc, out, _ = cli_tty(shimmed, inst, ['backup', 'init'], [])
+    assert rc == 0, out
 
 
 # ---- init -------------------------------------------------------------------------------------

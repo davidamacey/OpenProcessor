@@ -765,6 +765,11 @@ version cannot upgrade in place; export your datasets and import them" and exits
 backs up or stops anything. Export the datasets of the old install and import them into a new one.
 A move between two 0.6.x releases and a re-run of the same version are not affected.
 
+The restore point the upgrade takes is made by the `backup` command of the install being upgraded. Every
+release that can upgrade in place (0.7.0 and later) has it. A release whose command line has no `backup` would
+stop at that step before changing anything; no such release exists from 0.7.0, and the 0.6.x installs are the
+export-and-import case above.
+
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
 different version (release files and `.env`; it does not restore data). The upgrade itself
 takes a restore point first (`./openprocessor backup now`, or `--offline` when the API is down; a postgres that is not running, also after `openprocessor stop`, is
