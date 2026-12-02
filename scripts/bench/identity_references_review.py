@@ -14,8 +14,8 @@ evidence, ``verdict`` and ``override`` left null), ``rules.txt`` and ``judge_job
 each sheet and writes ``verdict`` (``verified``, ``mixed``, ``wrong_person``) into that identity's template line.
 
     python -I scripts/bench/identity_references_review.py validate --faces <commons_faces.npz> \
-        --filled <sheets dir>/template.jsonl --references <identity_references.json> \
-        --verified-by "<who or which workflow judged>"
+        --filled <sheets dir>/template.jsonl --images <commons_faces folder> \
+        --references <identity_references.json> --verified-by "<who or which workflow judged>"
 
 adds the ``verified`` lines to the curated file (created when absent). A weak proposal (see
 ``identity_references.propose``) is added only when its line carries an ``override`` sentence that says why the face is
@@ -31,7 +31,7 @@ import argparse
 import json
 import sys
 from datetime import UTC, date, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw
@@ -47,6 +47,7 @@ from scripts.bench import exclusion_truth_sheets as sheets, identity_references 
 COLUMNS = 4
 TITLE_CHARS = 28
 PROBLEMS_SHOWN = 20
+LABELS = 'labels.jsonl'
 MANIFESTS = ('manifest.json', 'life_manifest.json')
 
 
@@ -70,10 +71,12 @@ def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dic
                 images,
                 path,
                 box,
-                ('REFERENCE ' if n == 0 else '') + PurePosixPath(path).stem[:TITLE_CHARS],
+                ('REFERENCE ' if n == 0 else '') + title[:TITLE_CHARS],
                 n == 0,
             )
-            for n, (path, box) in enumerate(zip(p.linked_paths, p.linked_boxes, strict=True))
+            for n, (path, box, title) in enumerate(
+                zip(p.linked_paths, p.linked_boxes, p.linked_titles, strict=True)
+            )
             if n < refs.SHEET_FACES
         ]
         sheets.grid(tiles, COLUMNS, sheets.REF_TILE, p.identity).save(out / name, quality=88)
@@ -110,6 +113,7 @@ def validate(
     existing: dict[str, refs.Reference],
     verified_by: str,
     today: date,
+    titles: dict[str, str],
 ) -> tuple[dict[str, refs.Reference], list[str]]:
     """The curated references with the verified lines added, and every problem of the filled template.
 
@@ -117,7 +121,9 @@ def validate(
     problems: list[str] = []
     current = {
         p.identity: p
-        for p in refs.propose(faces, [str(r['identity']) for r in filled if r.get('identity')])
+        for p in refs.propose(
+            faces, [str(r['identity']) for r in filled if r.get('identity')], titles
+        )
     }
     merged = dict(existing)
     for number, row in enumerate(filled, start=1):
@@ -193,6 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.choices['sheets'].add_argument('--images', type=Path, required=True)
     sub.choices['sheets'].add_argument('--out', type=Path, required=True)
     sub.choices['validate'].add_argument('--filled', type=Path, required=True)
+    sub.choices['validate'].add_argument('--images', type=Path, required=True)
     sub.choices['validate'].add_argument('--verified-by', required=True)
     sub.choices['apply'].add_argument('--work', type=Path, required=True)
     return ap
@@ -214,11 +221,17 @@ def main(argv: list[str] | None = None) -> int:
             wanted = {p['identity'] for p in manifest['photos'] if p.get('identity')} - set(
                 existing
             )
-            print(json.dumps(write_sheets(refs.propose(args.faces, wanted), args.images, args.out)))
+            proposals = refs.propose(args.faces, wanted, refs.commons_titles(args.images / LABELS))
+            print(json.dumps(write_sheets(proposals, args.images, args.out)))
             return 0
         filled = [json.loads(line) for line in args.filled.read_text().splitlines() if line]
         merged, problems = validate(
-            args.faces, filled, existing, args.verified_by, datetime.now(UTC).date()
+            args.faces,
+            filled,
+            existing,
+            args.verified_by,
+            datetime.now(UTC).date(),
+            refs.commons_titles(args.images / LABELS),
         )
         if problems:
             print(f'{len(problems)} problems; first {PROBLEMS_SHOWN}:', file=sys.stderr)

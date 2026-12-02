@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -15,6 +17,7 @@ from tests.scripts.identity_reference_fakes import (
     OWN_TUPLE,
     anna_and_prabowo,
     lula_for_prabowo,
+    stem_titles,
 )
 
 
@@ -26,7 +29,7 @@ TODAY = date(2026, 12, 2)
 
 def judged(faces: Path, **verdicts: Any) -> list[dict[str, Any]]:
     out = []
-    for p in refs.propose(faces, ['Anna Berg', 'Prabowo Subianto']):
+    for p in refs.propose(faces, ['Anna Berg', 'Prabowo Subianto'], stem_titles(faces)):
         who = p.identity.split()[0].lower()
         out.append(
             {
@@ -43,12 +46,14 @@ def judged(faces: Path, **verdicts: Any) -> list[dict[str, Any]]:
 def test_a_verified_proposal_with_good_evidence_is_added_with_who_and_when(
     tmp_path: Path,
 ) -> None:
+    faces = anna_and_prabowo(tmp_path)
     merged, problems = review.validate(
-        anna_and_prabowo(tmp_path),
-        judged(anna_and_prabowo(tmp_path), anna='verified', prabowo='mixed'),
+        faces,
+        judged(faces, anna='verified', prabowo='mixed'),
         {},
         'wf_1',
         TODAY,
+        stem_titles(faces),
     )
     assert problems == []
     assert set(merged) == {'Anna Berg'}  # the mixed one is not curated, so it is refused later
@@ -61,7 +66,12 @@ def test_a_verified_proposal_with_good_evidence_is_added_with_who_and_when(
 def test_a_weak_proposal_is_not_added_on_a_verdict_alone(tmp_path: Path) -> None:
     faces = anna_and_prabowo(tmp_path)
     merged, problems = review.validate(
-        faces, judged(faces, anna='mixed', prabowo='verified'), {}, 'wf_1', TODAY
+        faces,
+        judged(faces, anna='mixed', prabowo='verified'),
+        {},
+        'wf_1',
+        TODAY,
+        stem_titles(faces),
     )
     assert 'Prabowo Subianto' not in merged
     assert 'needs an override' in problems[0]
@@ -75,14 +85,16 @@ def test_an_override_sentence_lets_a_weak_proposal_in_and_is_kept(tmp_path: Path
         prabowo='verified',
         prabowo_override='captions are in Indonesian, face checked',
     )
-    merged, problems = review.validate(faces, rows, {}, 'wf_1', TODAY)
+    merged, problems = review.validate(faces, rows, {}, 'wf_1', TODAY, stem_titles(faces))
     assert problems == []
     assert merged['Prabowo Subianto'].note == 'captions are in Indonesian, face checked'
 
 
 def test_a_line_with_no_verdict_or_a_bad_one_is_a_problem(tmp_path: Path) -> None:
     faces = anna_and_prabowo(tmp_path)
-    _, problems = review.validate(faces, judged(faces, anna='probably'), {}, 'wf_1', TODAY)
+    _, problems = review.validate(
+        faces, judged(faces, anna='probably'), {}, 'wf_1', TODAY, stem_titles(faces)
+    )
     assert len(problems) == 2  # Anna's verdict is bad, Prabowo's is missing
     assert all('verdict must be one of' in p for p in problems)
 
@@ -91,7 +103,7 @@ def test_a_template_from_another_extraction_is_refused(tmp_path: Path) -> None:
     faces = anna_and_prabowo(tmp_path)
     rows = judged(faces, anna='verified', prabowo='mixed')
     rows[0]['path'] = 'elsewhere.jpg'
-    _, problems = review.validate(faces, rows, {}, 'wf_1', TODAY)
+    _, problems = review.validate(faces, rows, {}, 'wf_1', TODAY, stem_titles(faces))
     assert 'another extraction' in problems[0]
 
 
@@ -101,7 +113,12 @@ def test_existing_curated_lines_are_kept(tmp_path: Path) -> None:
         'Prabowo Subianto', 'Prabowo/Prabowo Subianto 2019.jpg', OWN_TUPLE, 'me', '2026-11-30'
     )
     merged, _ = review.validate(
-        faces, judged(faces, anna='verified', prabowo='mixed'), {old.identity: old}, 'wf_1', TODAY
+        faces,
+        judged(faces, anna='verified', prabowo='mixed'),
+        {old.identity: old},
+        'wf_1',
+        TODAY,
+        stem_titles(faces),
     )
     assert merged['Prabowo Subianto'] == old
 
@@ -110,12 +127,20 @@ def test_existing_curated_lines_are_kept(tmp_path: Path) -> None:
 
 
 def commons_images(root: Path, faces: Path) -> None:
-    import numpy as np
-
+    """Grey photos at the extraction's paths and the ``labels.jsonl`` the Commons titles are read from."""
+    rows = []
     for name in np.load(faces)['files']:
         target = root / str(name)
         target.parent.mkdir(parents=True, exist_ok=True)
         Image.new('RGB', (100, 100), (90, 90, 90)).save(target)
+        title = PurePosixPath(str(name)).stem.replace(' ', '_')
+        rows.append(
+            {
+                'path': str(name),
+                'file_page': f'https://commons.wikimedia.org/wiki/File:{title}.jpg',
+            }
+        )
+    (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
 
 
 def test_the_sheets_template_and_judge_jobs_cover_each_proposal(tmp_path: Path) -> None:
@@ -123,7 +148,7 @@ def test_the_sheets_template_and_judge_jobs_cover_each_proposal(tmp_path: Path) 
     images, out = tmp_path / 'img', tmp_path / 'out'
     commons_images(images, faces)
     counts = review.write_sheets(
-        refs.propose(faces, ['Anna Berg', 'Prabowo Subianto']), images, out
+        refs.propose(faces, ['Anna Berg', 'Prabowo Subianto'], stem_titles(faces)), images, out
     )
     assert counts == {'sheets': 2}
     rows = [json.loads(line) for line in (out / 'template.jsonl').read_text().splitlines()]

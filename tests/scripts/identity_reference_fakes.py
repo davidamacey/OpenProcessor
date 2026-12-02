@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -61,6 +62,11 @@ def anna_and_prabowo(tmp_path: Path) -> Path:
     ]
     images.append(('Prabowo/Prabowo Subianto 2019.jpg', 'Prabowo Subianto', [(OWN_BOX, OWN)]))
     return extraction(tmp_path, images)
+
+
+def stem_titles(faces: Path) -> dict[str, str]:
+    """The Commons titles of a fake extraction: the file name without its extension."""
+    return {str(f): PurePosixPath(str(f)).stem for f in np.load(faces)['files']}
 
 
 def reference_file(tmp_path: Path, *entries: dict[str, Any]) -> Path:

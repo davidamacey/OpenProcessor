@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,6 +18,7 @@ from tests.scripts.identity_reference_fakes import (
     extraction,
     lula_for_prabowo,
     reference_file,
+    stem_titles,
 )
 
 
@@ -72,11 +74,12 @@ def test_a_missing_or_unreadable_file_is_refused(tmp_path: Path) -> None:
 def test_the_majority_face_is_proposed_and_flagged_when_the_titles_do_not_name_the_identity(
     tmp_path: Path,
 ) -> None:
-    (proposal,) = refs.propose(lula_for_prabowo(tmp_path), ['Prabowo Subianto'])
+    faces = lula_for_prabowo(tmp_path)
+    (proposal,) = refs.propose(faces, ['Prabowo Subianto'], stem_titles(faces))
     assert proposal.path.startswith('Prabowo/Lula da Silva')  # the face in most of the photos
     assert (proposal.linked, proposal.photos) == (4, 5)
     assert proposal.title_support == 0
-    assert any('titles' in reason for reason in proposal.weak)
+    assert any('Commons title' in reason for reason in proposal.weak)
 
 
 def test_a_majority_face_whose_titles_name_the_identity_is_not_weak(tmp_path: Path) -> None:
@@ -84,24 +87,64 @@ def test_a_majority_face_whose_titles_name_the_identity_is_not_weak(tmp_path: Pa
         (f'Anna Berg/Anna Berg {i}.jpg', 'Anna Berg', [(OWN_BOX, OWN), (OTHER_BOX, OTHER)])
         for i in range(4)
     ]
-    (proposal,) = refs.propose(extraction(tmp_path, images), ['Anna Berg'])
-    assert proposal.title_support == 4 >= refs.MIN_TITLE_SUPPORT
+    faces = extraction(tmp_path, images)
+    (proposal,) = refs.propose(faces, ['Anna Berg'], stem_titles(faces))
+    assert proposal.title_support == 4
     assert proposal.weak == []
 
 
 def test_titles_are_matched_without_accents_or_case(tmp_path: Path) -> None:
-    images = [
-        (f'Türk/danilo turk {i}.jpg', 'Danilo Türk', [(OWN_BOX, OWN)])
-        for i in range(refs.MIN_TITLE_SUPPORT)
-    ]
-    (proposal,) = refs.propose(extraction(tmp_path, images), ['Danilo Türk'])
-    assert proposal.title_support == refs.MIN_TITLE_SUPPORT
+    images = [(f'T/danilo turk {i}.jpg', 'Danilo Türk', [(OWN_BOX, OWN)]) for i in range(3)]
+    faces = extraction(tmp_path, images)
+    (proposal,) = refs.propose(faces, ['Danilo Türk'], stem_titles(faces))
+    assert proposal.title_support == 3
 
 
-def test_the_identity_folder_in_the_path_is_not_evidence_of_a_title(tmp_path: Path) -> None:
-    images = [(f'Frei Otto/IMG_{i}.jpg', 'Frei Otto', [(OWN_BOX, OWN)]) for i in range(4)]
-    (proposal,) = refs.propose(extraction(tmp_path, images), ['Frei Otto'])
+def test_a_title_with_only_a_rank_in_common_does_not_name_the_identity() -> None:
+    assert not refs.title_names('Queen Elizabeth in 1990', 'Queen Mary of Denmark')
+    assert refs.title_names('Frederik and Mary 2011', 'Queen Mary of Denmark')
+
+
+def test_the_numeric_file_name_and_the_folder_are_no_evidence_without_the_commons_title(
+    tmp_path: Path,
+) -> None:
+    images = [(f'Frei Otto/{i}.jpg', 'Frei Otto', [(OWN_BOX, OWN)]) for i in range(4)]
+    (proposal,) = refs.propose(extraction(tmp_path, images), ['Frei Otto'], {})
     assert proposal.title_support == 0
+    assert proposal.weak
+
+
+def test_a_face_in_under_half_of_the_photos_with_a_face_is_weak_even_with_good_titles(
+    tmp_path: Path,
+) -> None:
+    someone = [[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    images = [(f'Anna Berg/Anna Berg {i}.jpg', 'Anna Berg', [(OWN_BOX, OWN)]) for i in range(2)]
+    images += [
+        (f'Anna Berg/Anna Berg other {i}.jpg', 'Anna Berg', [(OWN_BOX, e)])
+        for i, e in enumerate(someone)
+    ]
+    faces = extraction(tmp_path, images)
+    (proposal,) = refs.propose(faces, ['Anna Berg'], stem_titles(faces))
+    assert (proposal.linked, proposal.with_faces) == (2, 5)
+    assert any('photos with a face' in reason for reason in proposal.weak)
+
+
+def test_the_commons_title_is_the_file_page_name_decoded(tmp_path: Path) -> None:
+    labels = tmp_path / 'labels.jsonl'
+    labels.write_text(
+        json.dumps(
+            {
+                'path': 'images/Frei_Otto_Q1/1.jpg',
+                'file_page': 'https://commons.wikimedia.org/wiki/File:Frei_Otto_1985_%28cropped%29.jpg',
+            }
+        )
+        + '\n'
+        + json.dumps({'path': 'images/Frei_Otto_Q1/2.jpg'})
+    )
+    assert refs.commons_titles(labels) == {
+        'images/Frei_Otto_Q1/1.jpg': 'Frei Otto 1985 (cropped)',
+        'images/Frei_Otto_Q1/2.jpg': '',
+    }
 
 
 # ------------------------------------------------------------------ the curated reference decides

@@ -6,8 +6,8 @@ Commons photos is the identity? A guess is wrong too often (a Commons folder can
 buildings and memorabilia with a bystander's face), so the kit never guesses silently:
 
 * ``propose`` finds the face most of the identity's own photos hold (the majority face cluster, linked at
-  ``GROUPING_FLOOR``) and checks it against evidence a reader can verify: the Commons file titles of the photos
-  that hold it must name the identity (``MIN_TITLE_SUPPORT`` of them), and it must be in at least ``MIN_SHARE`` of
+  ``GROUPING_FLOOR``) and checks it against evidence a reader can verify: at least ``MIN_TITLE_SUPPORT`` of the
+  photos that hold it must have a Commons title (``labels.jsonl`` ``file_page``) that names the identity, and it must be in at least ``MIN_SHARE`` of
   the identity's photos that show a face. A proposal that fails either is ``weak``.
 * a judge looks at the review sheet of each proposal (the reference face and the faces linked to it, each under its
   Commons title) and answers ``verified``, ``mixed`` (the crops are different people) or ``wrong_person``.
@@ -30,8 +30,9 @@ import sys
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 import numpy as np
 
@@ -50,9 +51,38 @@ if TYPE_CHECKING:
 
 REF_MIN_SCORE = 0.7  # the person gate's detector score: a reference face must be a good one
 MIN_REF_IOU = 0.5  # a curated box must overlap a detected face this much
-MIN_TITLE_SUPPORT = 3  # linked photos whose Commons title names the identity
+MIN_TITLE_SUPPORT = (
+    1  # linked photos whose Commons title names the identity (a title often names nobody)
+)
 MIN_SHARE = 0.5  # share of the identity's photos with a face that hold the reference face
 MIN_NAME_TOKEN = 3  # shorter parts of a name ("de", "da") are not evidence
+# Words a title shares with other people of the same rank or office.
+GENERIC_NAME_WORDS = frozenset(
+    [
+        'queen',
+        'king',
+        'prince',
+        'princess',
+        'crown',
+        'president',
+        'prime',
+        'minister',
+        'saint',
+        'sir',
+        'dame',
+        'lord',
+        'lady',
+        'the',
+        'and',
+        'von',
+        'van',
+        'der',
+        'den',
+        'del',
+        'jr',
+        'sr',
+    ]
+)
 SHEET_FACES = 8  # crops on a review sheet: the reference and the linked faces most like it
 VERDICTS = ('verified', 'mixed', 'wrong_person')
 QUESTION = (
@@ -93,6 +123,7 @@ class Proposal:
     weak: list[str] = field(default_factory=list)
     linked_paths: list[str] = field(default_factory=list)
     linked_boxes: list[list[float]] = field(default_factory=list)
+    linked_titles: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------ the curated file
@@ -216,12 +247,28 @@ def _tokens(text: str) -> list[str]:
     return re.findall(r'[a-z0-9]+', plain.lower())
 
 
-def title_names(path: str, identity: str) -> bool:
-    """Whether the Commons file title (the file name; the folder is the identity's own label, so it is no
-    evidence) holds every part of the identity's name."""
-    title = set(_tokens(PurePosixPath(path).stem))
-    parts = [t for t in _tokens(identity) if len(t) >= MIN_NAME_TOKEN]
-    return bool(parts) and all(t in title for t in parts)
+def title_names(title: str, identity: str) -> bool:
+    """Whether a Commons file title holds a distinctive part of the identity's name (not a rank or an office)."""
+    wanted = {
+        t for t in _tokens(identity) if len(t) >= MIN_NAME_TOKEN and t not in GENERIC_NAME_WORDS
+    }
+    return bool(wanted & set(_tokens(title)))
+
+
+def commons_titles(labels_file: Path) -> dict[str, str]:
+    """The Commons file title of each photo by its ``path``, from ``labels.jsonl``'s ``file_page`` URL.
+
+    The stored file names are numbers and the folder is the identity's own category, so neither is evidence of
+    who is in the photo; the title the uploader gave the file is."""
+    out: dict[str, str] = {}
+    for line in labels_file.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        page = row.get('file_page') or ''
+        name = unquote(page.rsplit('/wiki/File:', 1)[1]) if '/wiki/File:' in page else ''
+        out[row['path']] = re.sub(r'\.[A-Za-z0-9]+$', '', name).replace('_', ' ')
+    return out
 
 
 def _best_match(ext: Extraction, row: int, rows: list[int]) -> tuple[float, int | None]:
@@ -229,8 +276,10 @@ def _best_match(ext: Extraction, row: int, rows: list[int]) -> tuple[float, int 
     return max(fits, default=(-1.0, None))
 
 
-def propose(faces_file: Path, identities: Iterable[str]) -> list[Proposal]:
-    """The majority face of each identity, over all of its photos in the extraction, with its evidence."""
+def propose(faces_file: Path, identities: Iterable[str], titles: dict[str, str]) -> list[Proposal]:
+    """The majority face of each identity, over all of its photos in the extraction, with its evidence.
+
+    ``titles`` are the Commons titles by photo path (``commons_titles``); a photo with none names nobody."""
     ext = read_extraction(faces_file)
     out: list[Proposal] = []
     for who in sorted(set(identities)):
@@ -243,12 +292,11 @@ def propose(faces_file: Path, identities: Iterable[str]) -> list[Proposal]:
         home = next(f for f in linked if row in found[f])
         ordered = [home, *(f for f in linked if f != home)]
         with_faces = sum(bool(rows) for rows in found.values())
-        support = sum(title_names(f, who) for f in linked)
+        support = sum(title_names(titles.get(f, ''), who) for f in linked)
         weak: list[str] = []
         if support < MIN_TITLE_SUPPORT:
             weak.append(
-                f'titles name {who} in {support} of {len(linked)} linked photos '
-                f'(at least {MIN_TITLE_SUPPORT} are needed)'
+                f'no Commons title of the {len(linked)} photos that hold this face names {who}'
             )
         if with_faces and len(linked) / with_faces < MIN_SHARE:
             weak.append(
@@ -267,6 +315,7 @@ def propose(faces_file: Path, identities: Iterable[str]) -> list[Proposal]:
                 weak,
                 ordered,
                 [[float(v) for v in ext.box[row if f == home else mine[f][1]]] for f in ordered],
+                [titles.get(f, '') for f in ordered],
             )
         )
     return out
