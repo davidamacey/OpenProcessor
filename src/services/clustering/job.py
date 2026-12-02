@@ -30,6 +30,7 @@ from src.services.projects.script_binding import resolve_project
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.services.jobs.service import Outbox
     from src.tasks.runtime.context import JobContext
 
 RUN_KIND = 'cluster_run'
@@ -70,8 +71,10 @@ async def start_run(
     level: str,
     embedding_field: str,
     requested_by: str,
+    outbox: Outbox | None = None,
 ) -> Any:
-    """Queue a run; a second start for the same key while one is active is 409 ``job_busy``."""
+    """Queue a run; a second start for the same key while one is active is 409 ``job_busy``.
+    With ``outbox`` the caller's open transaction holds the row (see ``start_job``)."""
     return await start_job(
         session,
         RUN_KIND,
@@ -82,6 +85,7 @@ async def start_run(
             'scope_key': scope_key(target, level, embedding_field),
         },
         requested_by=requested_by,
+        outbox=outbox,
     )
 
 

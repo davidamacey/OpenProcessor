@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import config as repo
-from src.db.session import project_tx
 from src.domain import near_dup as rules
 from src.schemas.curation.near_duplicates import NearDupImageProfile, NearDupProfileBody
 
@@ -93,10 +92,13 @@ async def reseed_unedited_default(
     it is at revision 1 (the creation seed) or its last writer is :data:`SEED_ACTOR`, and it is the
     active one at its current revision. An edited or deactivated profile, or one that already holds
     the wanted body, is left alone. A save or activation that loses to a concurrent one changes
-    nothing. Returns whether a new revision was saved.
+    nothing (its savepoint is rolled back). Returns whether a new revision was saved.
+
+    The session is inside the caller's ``project_tx``: the reseed commits or rolls back with the
+    caller's other writes (the encoder flip it belongs to).
     """
     try:
-        async with project_tx(session, project_id):
+        async with session.begin_nested():
             return await _reseed(session, project_id, frame_model_key)
     except (repo.RevisionConflictError, repo.ActiveConflictError):
         return False

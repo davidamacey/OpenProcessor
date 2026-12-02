@@ -14,14 +14,17 @@ import pytest
 from fixtures.job_rows import make_project as make_job_project, sql
 from sqlalchemy import text
 
+from src.config.project_context import ProjectNotBound, bind_project
+from src.config.settings import TritonModelConfig
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
-from src.services.embedding_spaces import spaces
+from src.services.embedding_spaces import promotion, spaces, switch
 from src.services.embedding_spaces.flip import promote_all
 from src.services.jobs.service import start_job
 from tests.embedding_spaces._seed import make_project, shipped_engines
+from tests.embedding_spaces.test_space_routes import record_for
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -342,3 +345,157 @@ async def test_revive_refused_at_the_live_limit(pg_env, catalog) -> None:
         with pytest.raises(EmbeddingSpaceError) as err:
             await spaces.revive_space(session, project, target=Target.ITEM, key=KEY)
         assert err.value.code == 'embedding_space_limit'
+
+
+# --- the flip and the jobs that follow it commit together (promote_when_built) ------------------
+
+
+class _InjectedError(RuntimeError):
+    """The failure injected after the flip and before the commit."""
+
+
+@pytest.fixture
+def switching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The install is on MobileCLIP and every build of the switch is complete (what makes a build
+    complete is proved in ``test_switch.py``); the flip and the queue run for real."""
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+
+    async def built(_session: Any, _project: uuid.UUID, _snap: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(switch, '_all_built', built)
+
+
+async def _library_ready_to_flip(pg_env: Any) -> uuid.UUID:
+    project, _slug = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        await _pe_primaries(session, project)
+        for target in TARGETS:
+            await _ready(session, project, target)
+    return project
+
+
+def _job_kinds(pg: Any, project: uuid.UUID) -> list[str]:
+    return sorted(r[0] for r in sql(pg, 'SELECT kind FROM jobs WHERE project_id = %s', project))
+
+
+def _clear_runs(pg: Any, project: uuid.UUID) -> int:
+    return int(
+        sql(
+            pg,
+            "SELECT count(*) FROM embedding_reindex_runs WHERE project_id = %s AND mode = 'clear'",
+            project,
+        )[0][0]
+    )
+
+
+async def test_a_failure_after_the_flip_leaves_nothing_flipped_and_nothing_queued(
+    pg, pg_env, catalog, job_env, producer, wakes, switching, monkeypatch
+) -> None:
+    """The flip and every job row are one transaction: an error after the flip but before the
+    commit undoes the flip, queues nothing and sends nothing; the rerun does all of it."""
+    project = await _library_ready_to_flip(pg_env)
+    async with async_session_factory()() as session:
+        epoch = await _epoch(session, project)
+    real = promotion.queue_dependents
+    seen: list[Any] = []
+
+    async def fail_on_the_second(*args: Any, **kwargs: Any) -> list[str]:
+        seen.append(args[2].target)
+        if len(seen) == 2:
+            raise _InjectedError
+        return await real(*args, **kwargs)
+
+    record = record_for(project, 'outbox-lib')
+    with monkeypatch.context() as patch, bind_project(record):
+        patch.setattr(promotion, 'queue_dependents', fail_on_the_second)
+        with pytest.raises(_InjectedError):
+            await switch.promote_when_built(project)
+    assert len(seen) == 2, 'the flip had run and the first target had queued its jobs'
+
+    async with async_session_factory()() as session:
+        assert await _epoch(session, project) == epoch
+        assert set((await _primaries(session, project)).values()) == {'pe_core_l14_336_v1'}
+        rows = await _rows(session, project)
+    old = [s for (_t, k), s in rows.items() if k == 'pe_core_l14_336_v1']
+    assert {(s.role, s.status) for s in old} == {(Role.PRIMARY, Status.READY)}
+    assert _job_kinds(pg, project) == []
+    assert _clear_runs(pg, project) == 0
+    assert producer.sent() == []
+    assert wakes == []
+
+    with bind_project(record):
+        assert await switch.promote_when_built(project) is True
+    async with async_session_factory()() as session:
+        assert await _epoch(session, project) == epoch + 1
+        assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
+        rows = await _rows(session, project)
+    assert {s.status for (_t, k), s in rows.items() if k == 'pe_core_l14_336_v1'} == {
+        Status.RETIRING
+    }
+    kinds = [k for k in _job_kinds(pg, project) if k != 'library_meanings_build']
+    assert kinds == sorted(
+        [
+            *['embedding_reindex'] * 3,
+            *['cluster_run'] * 2,
+            *['near_dup_score'] * 2,
+        ]
+    )
+    assert _clear_runs(pg, project) == 3
+    queued = {r[0] for r in sql(pg, 'SELECT id FROM jobs WHERE project_id = %s', project)}
+    assert {uuid.UUID(j) for j in producer.sent()} == queued, 'every queued job was sent, once'
+
+
+async def test_a_second_promote_after_the_flip_queues_nothing_more(
+    pg, pg_env, catalog, job_env, producer, wakes, switching
+) -> None:
+    project = await _library_ready_to_flip(pg_env)
+    with bind_project(record_for(project, 'outbox-twice')):
+        assert await switch.promote_when_built(project) is True
+        before = _job_kinds(pg, project)
+        assert await switch.promote_when_built(project) is False
+    assert _job_kinds(pg, project) == before
+
+
+@pytest.mark.unbound
+async def test_promote_when_built_with_no_bound_project_refuses_and_changes_nothing(
+    pg, pg_env, catalog, job_env, producer, wakes, switching
+) -> None:
+    project = await _library_ready_to_flip(pg_env)
+    with pytest.raises(ProjectNotBound):
+        await switch.promote_when_built(project)
+    async with async_session_factory()() as session:
+        assert set((await _primaries(session, project)).values()) == {'pe_core_l14_336_v1'}
+    assert _job_kinds(pg, project) == []
+    assert producer.sent() == []
+
+
+async def test_promote_when_built_bound_to_another_project_refuses_and_changes_nothing(
+    pg, pg_env, catalog, job_env, producer, wakes, switching
+) -> None:
+    project = await _library_ready_to_flip(pg_env)
+    other, other_slug = make_project(pg_env.conninfo('super'))
+    with (
+        bind_project(record_for(other, other_slug)),
+        pytest.raises(promotion.WrongProjectBoundError),
+    ):
+        await switch.promote_when_built(project)
+    async with async_session_factory()() as session:
+        assert set((await _primaries(session, project)).values()) == {'pe_core_l14_336_v1'}
+    assert _job_kinds(pg, project) == []
+
+
+async def test_a_lost_message_leaves_committed_queued_rows_for_the_reaper(
+    pg, pg_env, catalog, job_env, producer, wakes, switching
+) -> None:
+    """The broker refuses every message after the commit: the flip stays, nothing raises, and each
+    job is a ``queued`` row with no dispatch, which reaper rule c sends."""
+    project = await _library_ready_to_flip(pg_env)
+    producer.fail_send = True
+    with bind_project(record_for(project, 'outbox-lost')):
+        assert await switch.promote_when_built(project) is True
+    async with async_session_factory()() as session:
+        assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
+    rows = sql(pg, 'SELECT status, dispatch_count FROM jobs WHERE project_id = %s', project)
+    assert rows
+    assert {(status, count) for status, count in rows} == {('queued', 0)}

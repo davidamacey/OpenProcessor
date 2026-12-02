@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from src.db.session import async_session_factory, deployment_tx
+from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.services.near_duplicates.profiles import (
     NoActiveProfileError,
     active_profile,
@@ -47,7 +47,7 @@ async def test_a_reembed_to_mobileclip_reseeds_the_unedited_default(pg_registry)
         row = await create_with_default_spaces(
             session, new_project_for('nd-reseed', display_name='R')
         )
-    async with async_session_factory()() as session:
+    async with async_session_factory()() as session, project_tx(session, row.id):
         assert await reseed_unedited_default(session, row.id, 'mobileclip2_s2') is True
         assert await reseed_unedited_default(session, row.id, 'mobileclip2_s2') is False
     async with async_session_factory()() as session, deployment_tx(session, 'test read'):

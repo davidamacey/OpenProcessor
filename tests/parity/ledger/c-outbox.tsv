@@ -1,0 +1,2 @@
+# Lane c-outbox: the flip and the jobs that follow it are one transaction (promotion.promote_and_queue), so the switch test that counted the dependents moved with them.
+tests/embedding_spaces/test_switch.py::test_a_win_queues_what_reads_the_new_primary_once_per_target	python: tests/embedding_spaces/test_promotion.py::test_the_jobs_are_queued_inside_the_flip_and_sent_only_after_its_commit

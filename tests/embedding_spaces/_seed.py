@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 
 from src.services.embedding_spaces.catalog import load_catalog
+from src.services.embedding_spaces.flip import FlipResult, promote_all
+
+
+if TYPE_CHECKING:
+    from src.domain.embedding_spaces import Target
 
 
 def shipped_engines() -> dict[str, dict[str, Any]]:
@@ -32,3 +37,11 @@ def make_project(conninfo: str, slug: str | None = None) -> tuple[uuid.UUID, str
             (project, slug, slug, f'projects/{slug}', f'{slug}__', slug),
         )
     return project, slug
+
+
+async def promote(
+    session: Any, project: uuid.UUID, *, target: Target, key: str, force: bool = False
+) -> FlipResult:
+    """The flip of one target alone: no job is queued (``promotion.promote_and_queue`` does that)."""
+    (result,) = await promote_all(session, project, [(target, key)], force=force)
+    return result

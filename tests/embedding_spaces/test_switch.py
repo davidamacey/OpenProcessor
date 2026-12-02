@@ -21,7 +21,6 @@ from src.services.embedding_spaces.reindex import ReindexMode
 from tests.embedding_spaces._switch_world import (
     KEY_CLIP,
     KEY_PE_CROP,
-    KEY_PE_FRAME,
     PROJECT,
     TARGETS,
     pe_primaries as _pe_primaries,
@@ -54,7 +53,6 @@ class _Registry:
         self.revived: list[tuple[Target, str]] = []
         self.cleared: list[tuple[Target, str]] = []
         self.retired: list[tuple[Target, str]] = []
-        self.dependents: list[Target] = []
         self.flip_error: EmbeddingSpaceError | None = None
 
         async def read(_session: Any, _project: Any) -> switch.Snapshot:
@@ -68,24 +66,23 @@ class _Registry:
             self.rebuilt.append(kw)
             return start.Started(_space(kw['target'], KEY_CLIP), uuid.uuid4(), uuid.uuid4(), 1)
 
-        async def promote_all(
-            _s: Any, _p: Any, keys: Any, *, force: bool = False, retire_previous: bool = False
+        async def promote_and_queue(
+            _s: Any,
+            _p: Any,
+            keys: Any,
+            *,
+            force: bool,
+            retire_previous: bool,
+            requested_by: str,
         ) -> list[flip.FlipResult]:
             assert force is True
+            assert requested_by == switch.REQUESTER
             if self.flip_error is not None:
                 self.lost = True
                 raise self.flip_error
             self.flipped.append(list(keys))
             self.retire_previous.append(retire_previous)
-            old = {s.target: s for s in self.snap.spaces if s.role is Role.PRIMARY}
-            return [
-                flip.FlipResult(
-                    _space(t, k),
-                    dataclasses.replace(old[t], status=Status.RETIRING) if t in old else None,
-                    7,
-                )
-                for t, k in keys
-            ]
+            return []
 
         async def revive_space(_s: Any, _p: Any, *, target: Target, key: str, **_k: Any) -> Any:
             self.revived.append((target, key))
@@ -95,10 +92,6 @@ class _Registry:
 
         async def retire_and_clear(_s: Any, _p: Any, *, target: Target, key: str, **_k: Any) -> Any:
             self.retired.append((target, key))
-
-        async def queue_dependents(_s: Any, _p: Any, primary: Any, **_k: Any) -> list[str]:
-            self.dependents.append(primary.target)
-            return []
 
         async def has_missing(_s: Any, _p: Any, space: Any) -> bool:
             return space.target in self.missing
@@ -124,8 +117,7 @@ class _Registry:
         monkeypatch.setattr(switch.start, 'queue_clear', queue_clear)
         monkeypatch.setattr(switch.start, 'retire_and_clear', retire_and_clear)
         monkeypatch.setattr(switch.spaces, 'revive_space', revive_space)
-        monkeypatch.setattr(switch.flip, 'promote_all', promote_all)
-        monkeypatch.setattr(switch, 'queue_dependents', queue_dependents)
+        monkeypatch.setattr(switch.promotion, 'promote_and_queue', promote_and_queue)
         monkeypatch.setattr(switch, 'has_missing', has_missing)
         monkeypatch.setattr(switch.repo, 'list_spaces', list_spaces)
         monkeypatch.setattr(switch, 'project_tx', project_tx)
@@ -460,26 +452,6 @@ async def test_every_complete_build_flips_together_once_and_retires_the_old_spac
     assert await switch.promote_when_built(PROJECT) is True
     assert reg.flipped == [[(t, KEY_CLIP) for t in TARGETS]]
     assert reg.retire_previous == [True], 'the old primaries retire inside the flip'
-    assert sorted(reg.cleared) == sorted(
-        [
-            (Target.FRAME, KEY_PE_FRAME),
-            (Target.VIDEO_FRAME, KEY_PE_FRAME),
-            (Target.ITEM, KEY_PE_CROP),
-            (Target.BOX, KEY_PE_CROP),
-        ]
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_win_queues_what_reads_the_new_primary_once_per_target(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Stacks and clusters of the old encoder's vectors are rebuilt on the new ones, as the promote
-    route does; otherwise the first incremental rescore mixes the two encoders."""
-    spaces, runs = _ready_candidates()
-    reg = _Registry(monkeypatch, _snapshot(spaces, runs))
-    assert await switch.promote_when_built(PROJECT) is True
-    assert sorted(t.value for t in reg.dependents) == sorted(t.value for t in TARGETS)
 
 
 @pytest.mark.asyncio
@@ -491,8 +463,7 @@ async def test_a_lost_race_queues_neither_clears_nor_dependents(
     reg.flip_error = EmbeddingSpaceError('embedding_space_already_primary', 'x')
     reg.after_loss = _snapshot([_space(t, KEY_CLIP, role=Role.PRIMARY) for t in TARGETS])
     assert await switch.promote_when_built(PROJECT) is False
-    assert reg.cleared == []
-    assert reg.dependents == []
+    assert reg.flipped == []
 
 
 @pytest.mark.asyncio

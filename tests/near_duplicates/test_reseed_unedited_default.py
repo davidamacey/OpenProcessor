@@ -103,22 +103,25 @@ def use(monkeypatch: pytest.MonkeyPatch):
             assert k['expected_active'] == {'name': DEFAULT_NAME, 'revision': store.active_revision}
             store.active_revision = k['revision']
 
-        @asynccontextmanager
-        async def tx(_s: Any, _p: Any) -> AsyncIterator[None]:
-            yield
-
         monkeypatch.setattr(profiles.repo, 'get_config', get_config)
         monkeypatch.setattr(profiles.repo, 'get_activation', get_activation)
         monkeypatch.setattr(profiles.repo, 'save_config', save_config)
         monkeypatch.setattr(profiles.repo, 'activate', activate)
-        monkeypatch.setattr(profiles, 'project_tx', tx)
         return store
 
     return install
 
 
+class _Session:
+    """What the reseed asks of the caller's session: a savepoint that rolls back on an error."""
+
+    @asynccontextmanager
+    async def begin_nested(self) -> AsyncIterator[None]:
+        yield
+
+
 async def _reseed(model: str) -> bool:
-    return await reseed_unedited_default(cast('Any', None), PROJECT, model)
+    return await reseed_unedited_default(cast('Any', _Session()), PROJECT, model)
 
 
 @pytest.mark.asyncio
