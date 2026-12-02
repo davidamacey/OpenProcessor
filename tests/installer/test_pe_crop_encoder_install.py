@@ -29,7 +29,7 @@ def _config_input_size(model: str) -> int:
 
 
 def _group_script(tmp_path: Path, *, fp16_fails_for: str = '') -> str:
-    """The real `pe` group; every dc call goes to calls.log. A trtexec of the model named in
+    """The real `pe` group; every dc call goes to calls.log. A plan build of the model named in
     ``fp16_fails_for`` fails until its FP32 ONNX has been staged."""
     _put_onnx(tmp_path)
     (tmp_path / 'pytorch_models' / f'{CROP}.onnx').write_bytes(ONNX_BYTES)
@@ -43,7 +43,7 @@ def _group_script(tmp_path: Path, *, fp16_fails_for: str = '') -> str:
         'dc() { '
         '  echo "$*" >> "$OP_DIR/calls.log"; '
         '  if [[ "$*" == *"cp /app/pytorch_models/"* ]]; then touch "$OP_DIR/fp32_staged"; fi; '
-        f'  if [[ -n "{fp16_fails_for}" && "$*" == *trtexec* && "$*" == *"{fp16_fails_for}"* '
+        f'  if [[ -n "{fp16_fails_for}" && "$*" == *build_pe_engine* && "$*" == *"{fp16_fails_for}"* '
         '        && ! -e "$OP_DIR/fp32_staged" ]]; then return 1; fi; '
         '  return 0; }; '
         'model_setup_run_group pe; echo "rc=$?"'
@@ -93,13 +93,13 @@ def test_the_crop_engine_is_built_at_its_own_input_size_into_its_own_model(
     builds = {
         m.group(1): c
         for c in _calls(tmp_path)
-        if (m := re.search(r'--saveEngine=/models/(\w+)/1/model\.plan', c))
+        if (m := re.search(r'--plan /app/models/(\w+)/1/model\.plan', c))
     }
     assert set(builds) == {FRAME, CROP}
     crop = builds[CROP]
-    assert f'--onnx=/models/{CROP}.build.u8.onnx' in crop
+    assert f'--onnx /app/models/{CROP}.build.u8.onnx' in crop
     for shape in ('min', 'opt', 'max'):
-        assert re.search(rf'--{shape}Shapes=images:\d+x3x{size}x{size}\b', crop)
+        assert re.search(rf'--{shape}-shapes images:\d+x3x{size}x{size}\b', crop)
     assert 'x3x336x336' not in crop
     assert 'x3x336x336' in builds[FRAME]
 
@@ -209,11 +209,12 @@ def test_the_workspace_and_batch_of_a_pe_build_come_from_the_trt_settings(
 ) -> None:
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; GPU_PROFILE=small; '
-        f'_ms_triton() {{ echo "TRTEXEC $*"; }}; _ms_pe_trtexec {model} x.onnx; _ms_pe_flags {model}'
+        f'_ms_export() {{ echo "BUILD $*"; }}; _ms_pe_build_plan {model} x.onnx; _ms_pe_flags {model}'
     ).stdout
     size = _config_input_size(model)
-    assert '--memPoolSize=workspace:2G' in out
-    assert f'--maxShapes=images:16x3x{size}x{size}' in out
+    assert '--workspace-gb 2' in out
+    assert f'--max-shapes images:16x3x{size}x{size}' in out
+    assert f'--min-shapes images:1x3x{size}x{size} --opt-shapes images:8x3x{size}x{size}' in out
     assert f'min1/opt8/max16 {size}x{size} target=small workspace=2G' in out
 
 
@@ -275,9 +276,9 @@ def test_a_group_run_at_336_builds_and_stamps_the_crop_engine_at_336(tmp_path: P
         )
     ).stdout
     assert 'rc=0' in out
-    crop = next(c for c in _calls(tmp_path) if f'--saveEngine=/models/{CROP}/1/model.plan' in c)
+    crop = next(c for c in _calls(tmp_path) if f'--plan /app/models/{CROP}/1/model.plan' in c)
     for shape in ('min', 'opt', 'max'):
-        assert re.search(rf'--{shape}Shapes=images:\d+x3x336x336\b', crop)
+        assert re.search(rf'--{shape}-shapes images:\d+x3x336x336\b', crop)
     assert '224' not in crop
     assert '336x336' in _rows(tmp_path)[CROP][6]
     assert any(

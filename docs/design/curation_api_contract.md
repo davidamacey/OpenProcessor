@@ -153,6 +153,14 @@ failures of a request body are the standard FastAPI `422` list.
 | `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), an OpenSearch outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
 | `504` | `test_timeout` |
 
+**An uploaded `.pt` is checked twice.** `POST /models/upload` and `POST /models/{model_name}/export` answer
+`400` for a file that is too small or too large or is not a zip archive with one `data.pkl` member (the standard
+library check, in the API). The restricted load (`torch.load(weights_only=True)` and the Ultralytics class
+allow-list) is the first step of the `model_export` job in the export image: a file that is not a YOLO detection model,
+or that names a class outside the allow-list, answers as a failed job (`error_code` `model_refused`, the reason in
+`error_message`), not as a `400`. An upload stays under a `.upload-*.pt` name until the job accepted it, so a refused
+upload leaves the earlier weights of that name in place and the job removes only its own staged file.
+
 The full code enumeration is `ConfigErrorDetail.error` in the OpenAPI
 document. The validation issue codes are `ValidationIssue.code`.
 

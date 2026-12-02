@@ -28,12 +28,9 @@ ONNX_OPSET_VERSION = 18
 DEFAULT_MAX_BATCH = 32
 
 # The served form is a TensorRT FP16 plan on the GPU (query embedding is 75% of a
-# semantic-search request on one CPU instance). The ONNX Runtime model stays as the explicit
-# fallback build (``--platform onnxruntime_onnx``), as for the image tower.
+# semantic-search request on one CPU instance).
 TRT_PLATFORM = 'tensorrt_plan'
-ORT_PLATFORM = 'onnxruntime_onnx'
-PLATFORMS = (TRT_PLATFORM, ORT_PLATFORM)
-INSTANCE_KINDS = ('KIND_CPU', 'KIND_GPU')
+MODEL_FILE_NAME = 'model.plan'
 
 # Engine optimization profile: batch 1 is the hot path (one query), tokens are dynamic
 # (the client trims padding after the batch's last EOT; SOT + EOT is the 2-token floor).

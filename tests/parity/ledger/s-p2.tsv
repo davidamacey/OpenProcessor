@@ -1,0 +1,4 @@
+# Lane P2 (chapter S): the render image is a target of the root Dockerfile over the ML layer, so its tests read that file.
+tests/docker/test_render_image_licence.py::test_the_api_requirements_lose_only_the_two_cuda_torch_pins	python: tests/docker/test_render_image_licence.py::test_the_render_target_descends_from_the_ml_layer_and_installs_only_the_extras_under_its_freeze
+tests/docker/test_render_image_licence.py::test_the_dockerfile_checks_the_checkpoint_against_a_hash_and_takes_ffmpeg_from_the_distribution	python: tests/docker/test_render_image_licence.py::test_the_render_target_takes_the_one_pinned_jellyfin_ffmpeg_and_ships_its_gpl_text
+tests/docker/test_render_image_licence.py::test_the_requirements_are_exact_pins_and_name_the_cpu_torch_set	python: tests/docker/test_render_image_licence.py::test_the_requirements_are_exact_pins_of_the_extras_only

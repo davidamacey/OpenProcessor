@@ -92,7 +92,7 @@ discovery.relabel "workers" {
   }
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "jobs-worker|interactive-worker|periodic-worker|jobs-beat|open-vocab-worker|cluster-worker|library-worker|media-remux-worker|media-transcode-worker|library-render|gpu-arbiter-worker|curation-detection-worker|curation-vlm-worker|curation-auto-label-worker|curation-assist-loop-worker|curation-trainer|curation-evaluator|model-export-worker|segmenter|postgres|valkey"
+    regex         = "jobs-worker|interactive-worker|periodic-worker|jobs-beat|open-vocab-worker|cluster-worker|library-worker|media-remux-worker|media-transcode-worker|library-render|gpu-arbiter-worker|curation-detection-worker|curation-vlm-worker|curation-auto-label-worker|curation-assist-loop-worker|curation-probe-worker|curation-trainer|curation-evaluator|model-export-worker|segmenter|postgres|valkey"
     action        = "keep"
   }
   rule {

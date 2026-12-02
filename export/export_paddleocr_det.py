@@ -211,18 +211,8 @@ def convert_to_tensorrt(
 
     except ImportError:
         print('\n  TensorRT not available in this container')
-        print('  To convert to TensorRT, use the Triton container:')
-        print('    docker compose exec triton-server trtexec \\')
-        print(f'      --onnx={onnx_path} \\')
-        print(f'      --saveEngine={plan_path} \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Re-run this script's own --fp16 flag to bake precision into the
-        # ONNX before falling back to a bare trtexec build.
-        print(f'      --minShapes={INPUT_NAME}:1x3x{MIN_RESOLUTION}x{MIN_RESOLUTION} \\')
-        print(f'      --optShapes={INPUT_NAME}:1x3x{OPTIMAL_RESOLUTION}x{OPTIMAL_RESOLUTION} \\')
-        print(
-            f'      --maxShapes={INPUT_NAME}:{max_batch_size}x3x{max_resolution}x{max_resolution}'
-        )
+        print('  Run this export in the export image (./openprocessor export): the Triton')
+        print('  image carries no trtexec.')
         return None
 
     except Exception as e:

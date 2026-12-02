@@ -1,8 +1,6 @@
-# What the render image adds to the API's requirements.txt (docker/library-render/Dockerfile).
-# The CPU build of PyTorch is the newest torch / torchaudio / torchvision set on
-# https://download.pytorch.org/whl/cpu (torchaudio stops at 2.11 there). The API's own torch and
-# torchvision pins (CUDA builds) are left out of this image.
-beat-this==1.1.0  # Beat This! (MIT): https://github.com/CPJKU/beat_this ; needs torch, torchaudio, einops, rotary-embedding-torch, soxr
-torch==2.11.0+cpu
-torchaudio==2.11.0+cpu
-torchvision==0.26.0+cpu
+# What the render image adds to the ML layer (the `builder-render` stage of the root Dockerfile), installed
+# under the ML freeze. torch comes from requirements-ml.txt (CUDA 2.15; the beat analysis runs on the CPU).
+# torchaudio 2.11.1 is the newest release: pure Python, it works with every later torch
+# (docs/research/image_slim_note.md, question 5). Beat This! also pulls einops, rotary-embedding-torch and soxr.
+beat-this==1.1.0  # Beat This! (MIT): https://github.com/CPJKU/beat_this
+torchaudio==2.11.1

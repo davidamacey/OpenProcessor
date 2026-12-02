@@ -1383,7 +1383,7 @@
       "name": "probe",
       "pausable": false,
       "project_scope": "project",
-      "queue": "jobs",
+      "queue": "gpu_probe",
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
@@ -1737,7 +1737,8 @@
     "library",
     "media_remux",
     "media_transcode",
-    "media_render"
+    "media_render",
+    "gpu_probe"
   ],
   "retry_outcomes": [
     "interrupted",

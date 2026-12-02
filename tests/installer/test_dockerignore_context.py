@@ -24,8 +24,6 @@ BUILDS = [
     ('Dockerfile', '.'),
     ('Dockerfile.triton', '.'),
     ('docker/op-server/Dockerfile', '.'),
-    ('docker/trainer/Dockerfile', '.'),
-    ('docker/segmenter/Dockerfile', 'docker/segmenter'),
     ('frontend/Dockerfile', 'frontend'),
 ]
 

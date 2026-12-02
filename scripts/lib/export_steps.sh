@@ -101,9 +101,6 @@ export_arcface() {
 
     mkdir -p "$MODELS_DIR/$model_name/1"
 
-    # Copy ONNX to models dir for trtexec access
-    cp "$PYTORCH_MODELS_DIR/$source_model" "$MODELS_DIR/$source_model"
-
     log_info "Running ArcFace export (Python TensorRT API)..."
 
     if run_in_export_container python /app/export/export_face_recognition.py \
@@ -116,8 +113,6 @@ export_arcface() {
             local size
             size=$(du -h "$plan_path" | cut -f1)
             log_success "ArcFace exported: $size"
-            # Cleanup ONNX from models dir
-            rm -f "$MODELS_DIR/$source_model"
             return 0
         fi
     fi
@@ -247,24 +242,16 @@ export_pe() {
         return 1
     fi
 
-    # Path 1: TensorRT. Known to fail on some TRT builds (attention-pool
-    # ops) -- fall back to Path 2 (ONNX Runtime via Triton) rather than
-    # failing the whole export, matching `make export-pe`'s own note.
     if ONNX_PATH="$onnx_path" bash "$PROJECT_DIR/export/build_pe_trt.sh" 2>&1 | tee /tmp/export_pe_trt.log \
         && [[ -f "$plan_path" ]] && [[ -s "$plan_path" ]]; then
         log_success "PE-Core image encoder exported (TensorRT)"
     else
-        log_warn "PE-Core TensorRT build failed or produced no plan -- falling back to ONNX Runtime"
-        if ! ONNX_PATH="$onnx_path" bash "$PROJECT_DIR/export/build_pe_ort_fallback.sh" 2>&1 | tee /tmp/export_pe_ort.log; then
-            log_error "PE-Core export failed (both TensorRT and ONNX Runtime paths)"
-            log_info "Check logs: /tmp/export_pe_trt.log, /tmp/export_pe_ort.log"
-            return 1
-        fi
-        log_success "PE-Core image encoder exported (ONNX Runtime fallback)"
+        log_error "PE-Core TensorRT build failed or produced no plan"
+        log_info "Check log: /tmp/export_pe_trt.log"
+        return 1
     fi
 
-    # The crop encoder (the same weights at a 224 input) is in the same default --load-model list. It has no
-    # ONNX Runtime fallback: export/build_pe_ort_fallback.sh installs the frame encoder only.
+    # The crop encoder (the same weights at a 224 input) is in the same default --load-model list.
     log_step "Exporting PE-Core crop encoder (pe_crop_encoder)..."
     log_info "  Estimated time: ~${EXPORT_TIMES[pe_crop_encoder]} minutes"
     mkdir -p "$MODELS_DIR/pe_crop_encoder/1"
@@ -286,7 +273,7 @@ export_pe() {
     if ! run_in_export_container python /app/export/export_pe_text_encoder.py \
             --install-triton --models-dir /app/models 2>&1 | tee /tmp/export_pe_text.log; then
         log_warn "PE-Core text tower export failed -- semantic-search text queries will fail until it is built"
-        log_info "Check log: /tmp/export_pe_text.log (fallback: --platform onnxruntime_onnx)"
+        log_info "Check log: /tmp/export_pe_text.log"
     fi
 
     return 0

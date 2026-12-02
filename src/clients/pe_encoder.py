@@ -14,12 +14,13 @@ The class serves the text tower; the image encoders run in the frame engine:
   :class:`TextModelNotReady` (before the tokenizer, and so any ``torch`` import, is loaded) and
   semantic search answers 503 naming that model.
 
-Tokenization stays in Python with PE's own ``SimpleTokenizer`` (context length 32). Because the
+Tokenization stays in Python with the Transformers ``CLIPTokenizer`` (the same BPE as PE's
+``SimpleTokenizer``) and PE's text cleaning, at context length 32. Because the
 text tower's attention mask is strictly causal and pooling reads the EOT position, padding after
 a row's EOT can never change its embedding, so the model is fed tokens trimmed to the batch's
 last EOT (:func:`~src.clients.pe_text_backends.trim_text_tokens`).
 
-Heavy imports (the tokenizer's package, tritonclient) live inside the loaders so this module
+Heavy imports (the tokenizer, tritonclient) live inside the loaders so this module
 stays importable without them.
 
 Embedding contract: shape ``(N, 1024)`` for a batch, ``float32``, each row
@@ -53,6 +54,8 @@ from src.utils.search_timing import search_annotate
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from src.clients.triton_pool_core import AsyncTritonPool
 
 logger = get_logger(__name__)
@@ -208,13 +211,21 @@ class PEEncoder:
 
     # -- loaders ---------------------------------------------------------
 
-    def _load_tokenizer(self) -> Any:
-        # The `perception_models` pip distribution installs the top-level
-        # package `core`. Import the tokenizer module directly: going through
-        # core.vision_encoder.transforms would also pull in torchvision.
-        from core.vision_encoder.tokenizer import SimpleTokenizer
+    def _load_tokenizer(self) -> Callable[[list[str]], np.ndarray]:
+        """The torch-free CLIP tokenizer of ``src/utils/cache.py`` at PE's context length.
 
-        return SimpleTokenizer(context_length=PE_TEXT_CONTEXT_LENGTH)
+        ``perception_models``' own ``SimpleTokenizer`` imports torch, which the API image does not
+        carry; ``tests/curation/test_pe_text_tokenizer.py`` pins the ids to it. Loading the
+        tokenizer files here makes a missing file fail at warm-up, not on the first query.
+        """
+        from src.utils.cache import clip_text_tokens, get_clip_tokenizer
+
+        get_clip_tokenizer()
+
+        def tokenize(queries: list[str]) -> np.ndarray:
+            return clip_text_tokens(queries, PE_TEXT_CONTEXT_LENGTH, clean=True)
+
+        return tokenize
 
     def _triton_backend(self) -> TritonTextBackend:
         try:

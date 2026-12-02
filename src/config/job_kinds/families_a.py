@@ -11,12 +11,12 @@ _QUARTER_S = 900
 _DAY_WAIT_S = 24 * _HOUR_S
 
 
-def _own_group(name: str) -> JobKind:
-    """A 3 h kind that is its own exclusive group, project-wide (02b section 2.1)."""
+def _own_group(name: str, queue: str = TaskQueues.JOBS) -> JobKind:
+    """A 3 h kind that is its own exclusive group, project-wide (02b section 2.1), on ``queue``."""
     return JobKind(
         name=name,
         task_name=f'op.jobs_a.{name}',
-        queue=TaskQueues.JOBS,
+        queue=queue,
         project_scope='project',
         max_queue_wait_s=_DAY_WAIT_S,
         exclusive_group=name,
@@ -39,7 +39,8 @@ KINDS: tuple[JobKind, ...] = (
     ),
     _own_group('assist_run'),
     _own_group('item_scores'),
-    _own_group('probe'),
+    # The only kind of this family that runs a PyTorch model: its own queue and worker, on the ML image.
+    _own_group('probe', TaskQueues.GPU_PROBE),
     _own_group('selection'),
     _own_group('embedding_viz'),
     JobKind(

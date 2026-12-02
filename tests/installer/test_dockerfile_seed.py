@@ -67,90 +67,25 @@ def test_dockerfile_copies_config_templates_for_preflight_profile() -> None:
         assert not line.strip().rstrip('/').startswith('config_templates'), line
 
 
-def test_dockerfile_triton_holds_tensorrt_before_upgrade() -> None:
-    """A cold apt layer must not upgrade TensorRT past the pinned lockstep."""
-    text = (REPO_ROOT / 'Dockerfile.triton').read_text()
-    install = text.find('apt-get install -y --no-install-recommends --allow-downgrades $spec')
-    hold = text.find('apt-mark hold')
-    upgrade = text.find('apt-get upgrade')
-    # the base image's stock TensorRT is older than the pin: install the pin, then hold it
-    assert 0 <= install < hold < upgrade
-
-
-def test_dockerfile_triton_drops_unused_dev_packages_before_the_upgrade_rewrites_them() -> None:
-    """The base image's -dev packages (cuBLAS/NCCL/NVSHMEM headers and static libraries, the
-    TensorRT Windows builder resource) are unused at inference. The upgrade layer rewrites every
-    installed package, so removing them first, in the same RUN, keeps ~5 GB out of the image."""
-    text = (REPO_ROOT / 'Dockerfile.triton').read_text()
-    remove = text.find('apt-get remove')
-    install = text.find('apt-get install -y --no-install-recommends --allow-downgrades $spec')
-    upgrade = text.find('apt-get upgrade')
-    assert 0 <= remove < install < upgrade
-    removed = text[remove:install]
-    for package in (
-        'libnvinfer-win-builder-resource11',
-        'tensorrt-dev',
-        'libcublas-dev-13-5',
-        'libnccl-dev',
-        'libnvshmem3-dev-cuda-13',
-    ):
-        assert package in removed
-    # trtexec (libnvinfer-bin) and the runtime libraries stay
-    assert 'libnvinfer-bin' not in removed
-    assert 'libcublas-13-5' not in removed
-
-
-def test_dockerfile_triton_upgrades_the_python_packages_the_scan_flags() -> None:
-    """The NGC image's python env lags its security fixes; the release gate fails on a fixable
-    CRITICAL, so certifi (GHSA-6q48-6c7w-9gw2) is raised with starlette and anyio. filelock
-    carries a fixable HIGH the CI image scan fails on; the exact pins are installed with
-    --upgrade, which keeps what it finds when the pin satisfies it.
-    virtualenv (build tooling, it carried a fixable HIGH) is uninstalled instead: its packaging
-    floor conflicts with the packaging pin DALI needs, and nothing in the image uses it."""
-    dockerfile = (REPO_ROOT / 'Dockerfile.triton').read_text()
-    assert '--upgrade -r /tmp/triton-requirements/requirements-security.txt' in dockerfile
-    pins = (REPO_ROOT / 'docker' / 'triton' / 'requirements-security.txt').read_text()
-    floors = {
-        'starlette': (1, 3, 1),
-        'anyio': (4, 14, 2),
-        'certifi': (2026, 10, 18),
-        'filelock': (4, 2, 1),
-    }
-    for package, floor in floors.items():
-        match = re.search(rf'^{package}==([0-9.]+)\s*$', pins, re.M)
-        assert match, package
-        assert tuple(int(p) for p in match.group(1).split('.')) >= floor, package
-    assert re.search(r'^virtualenv==', pins, re.M) is None
-    assert re.search(r'pip uninstall -y [^\n]*\bvirtualenv\b', dockerfile)
-
-
-def test_dockerfile_segmenter_replaces_the_base_python_packages_the_scan_flags() -> None:
-    """The PyTorch base's system python ships pillow, certifi, filelock, dnspython and uv with
-    fixable findings. The builder installs fixed copies into the user site; the runtime stage runs
-    no pip and deletes the stale system copies so only the fixed ones remain."""
-    text = (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile').read_text()
-    runtime_start = text.rindex('FROM pytorch/pytorch')
-    builder, runtime = text[:runtime_start], text[runtime_start:]
-    assert 'pip install --user --no-warn-script-location -r /tmp/requirements.txt' in builder
-    pins = (REPO_ROOT / 'docker' / 'segmenter' / 'requirements.txt').read_text()
+def test_segmenter_stage_runs_on_the_fixed_runtime_set_and_installs_nothing_at_run_time() -> None:
+    """The segmenter no longer has a PyTorch base whose system python ships stale pillow, certifi,
+    filelock, dnspython and uv: it descends from ml-base on python:slim, so there are no stale system
+    copies to delete. What still has to hold is that the fixed copies come from the one pinned set
+    (the root requirements.txt), the extras install in the builder, and the runtime stage runs no pip."""
+    text = (REPO_ROOT / 'Dockerfile').read_text()
+    assert 'pytorch/pytorch' not in text
+    assert re.search(r'^FROM ml-base AS segmenter$', text, re.M)
+    builder = _stage('builder-segmenter')
+    assert 'pip install --user --no-warn-script-location' in builder
+    assert '-r segmenter-requirements.txt' in builder
+    assert 'pip install' not in _stage('segmenter')
+    pins = (REPO_ROOT / 'requirements.txt').read_text()
     floors = {
         'fastapi': (0, 162, 0),
         'pillow': (13, 0, 0),
-        'certifi': (2026, 10, 18),
-        'filelock': (4, 2, 1),
         'dnspython': (2, 9, 0),
     }
     for package, floor in floors.items():
-        match = re.search(rf'^{package}==([0-9.]+)\s*$', pins, re.M)
+        match = re.search(rf'^{package}==([0-9.]+)', pins, re.M)
         assert match, package
         assert tuple(int(p) for p in match.group(1).split('.')) >= floor, package
-    assert 'pip install' not in runtime
-    for stale in (
-        '"$site"/PIL ',
-        '"$site"/certifi ',
-        '"$site"/filelock ',
-        '"$site"/dns ',
-        '"$site"/uv ',
-        '/usr/local/bin/uv ',
-    ):
-        assert stale in runtime

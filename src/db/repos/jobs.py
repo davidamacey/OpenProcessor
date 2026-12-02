@@ -163,6 +163,16 @@ def active_job_id(
     return None if found is None else uuid.UUID(str(found))
 
 
+def active_param_values(session: Session, kind: str, key: str) -> set[str]:
+    """The ``params[key]`` of every active job of ``kind`` that has one (all projects)."""
+    statement = text(
+        'SELECT params ->> :key FROM jobs WHERE kind = :kind AND status = ANY(:active) '
+        'AND params ->> :key IS NOT NULL'
+    )
+    rows = session.execute(statement, {'key': key, 'kind': kind, 'active': sorted(js.ACTIVE)})
+    return {str(value) for value in rows.scalars()}
+
+
 def _by_idempotency(session: Session, new: NewJob) -> JobRow | None:
     row = (
         session.execute(

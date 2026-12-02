@@ -13,10 +13,18 @@ Triton/OpenSearch stack.
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+
+if TYPE_CHECKING:
+    from types import SimpleNamespace
 
 pytestmark = pytest.mark.integration
 
@@ -125,21 +133,81 @@ def test_health_is_alias_of_ready(client: TestClient, monkeypatch: pytest.Monkey
     assert health.json()['services'].keys() == ready.json()['services'].keys()
 
 
-def test_cuda_block_is_named_for_what_it_measures(
+class _NoCardError(RuntimeError):
+    pass
+
+
+class _NoDriverError(RuntimeError):
+    pass
+
+
+def _fake_nvml(cards: int, *, missing: type | None = None) -> SimpleNamespace:
+    """The NVML calls ``visible_devices`` makes, for ``cards`` cards, or an NVML that is not there."""
+    from tests.tasks.test_gpu_app_inventory import fake_nvml
+
+    nvml = fake_nvml(tuple(f'GPU-{i}' for i in range(cards)))
+    nvml.NVMLError_LibraryNotFound = _NoCardError
+    nvml.NVMLError_DriverNotLoaded = _NoDriverError
+
+    if missing is not None:
+
+        def init() -> None:
+            raise missing('no NVML')
+
+        nvml.nvmlInit = init
+    return nvml
+
+
+def test_ready_carries_no_cuda_context_of_the_api_process(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The API process's own CUDA allocation is not GPU telemetry, so it must
-    not sit under a ``gpu`` key."""
-    from src.routers import health as health_module
-
+    """The API holds no CUDA context, so /ready names no per-process CUDA memory, even where torch sees a card."""
+    torch = pytest.importorskip('torch')
+    monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
+    monkeypatch.setattr(torch.cuda, 'memory_allocated', lambda: 0)
+    monkeypatch.setattr(torch.cuda, 'memory_reserved', lambda: 0)
     _patch_probes(monkeypatch, triton=(True, 'ok'))
-    monkeypatch.setattr(health_module.torch.cuda, 'is_available', lambda: True)
-    monkeypatch.setattr(health_module.torch.cuda, 'memory_allocated', lambda: 3 * 1024 * 1024)
-    monkeypatch.setattr(health_module.torch.cuda, 'memory_reserved', lambda: 5 * 1024 * 1024)
     resources = client.get('/ready').json()['resources']
-    assert 'gpu' not in resources
-    assert resources['process_cuda_allocated_mb'] == 3.0
-    assert resources['process_cuda_reserved_mb'] == 5.0
+    assert set(resources) == {'memory_mb', 'cpu_percent'}
+
+
+@pytest.mark.parametrize(
+    ('nvml_kwargs', 'expected'),
+    [
+        ({'cards': 2}, True),
+        ({'cards': 0}, False),
+        ({'cards': 2, 'missing': _NoCardError}, False),
+        ({'cards': 2, 'missing': _NoDriverError}, False),
+    ],
+)
+def test_root_reports_gpu_available_from_nvml(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    nvml_kwargs: dict,
+    expected: bool,
+) -> None:
+    from src.tasks.runtime import gpu_app
+
+    monkeypatch.setattr(gpu_app, '_import_pynvml', lambda: _fake_nvml(**nvml_kwargs))
+    assert client.get('/').json()['backend']['gpu_available'] is expected
+
+
+def test_the_health_router_imports_without_torch() -> None:
+    """The API process runs no model: importing the router must not need torch."""
+    code = (
+        "import sys; sys.modules['torch'] = None; "
+        'import src.routers.health; '
+        "assert 'torch' not in [m for m, v in sys.modules.items() if v is not None]"
+    )
+    result = subprocess.run(
+        [sys.executable, '-c', code],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
 
 
 _PE_DOWN = [{'name': 'pe_image_encoder', 'state': 'UNAVAILABLE', 'reason': 'no model.plan'}]

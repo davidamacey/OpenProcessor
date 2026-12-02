@@ -1,16 +1,34 @@
 # =============================================================================
-# Triton Inference Server with TensorRT
+# Triton Inference Server with the TensorRT backend only
 # =============================================================================
-# Based on NVIDIA Triton 26.11 (CUDA 13.5, TensorRT 11.5, Ubuntu 24.04; release notes:
-# https://docs.nvidia.com/deeplearning/triton-inference-server/release-notes/rel-26-11.html).
-# Every model is a TensorRT plan, so the image adds no Python backend dependencies.
+# Triton 26.11 (CUDA 13.5, TensorRT 11.5, Ubuntu 24.04; release notes:
+# https://docs.nvidia.com/deeplearning/triton-inference-server/release-notes/rel-26-11.html),
+# composed the way NVIDIA documents in "Customize Triton Container"
+# (https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/customization_guide/compose.html):
+# the server core and the TensorRT backend are copied from the full NGC image onto the CUDA DL
+# inference-runtime base ("min" image). Every model of the product is a TensorRT plan, and no engine
+# is built in this container (they are built in the export image), so there is no Python backend,
+# no repository agent, no trtexec and no Python at all.
+#
+# This file is the output of `python3 compose.py --backend tensorrt --container-version 26.11
+# --dry-run`, run at branch r26.11 of github.com/triton-inference-server/server (compose.py cannot
+# be part of the build: it pulls and runs the 21 GB full image and needs the server repository as
+# context), then edited as the comments below say. To move to another release: re-run it at the new
+# branch, diff its Dockerfile.compose against this file, carry the changes over, and bump the two
+# digests, TRITON_VERSION and TRITON_CONTAINER_VERSION together with the tag in
+# docker-compose.yml (triton-sdk) and scripts/bench/suite_phases.py
+# (tests/test_base_image_pins.py, tests/test_triton_dockerfile_composition.py).
 #
 # NOTE: TensorRT engines (.plan) are bound to the TensorRT version that built them.
 # Moving between Triton releases that change TRT versions requires
-# re-exporting every engine — see docs/MIGRATION_TRITON_26.md.
+# re-exporting every engine; see docs/MIGRATION_TRITON_26.md.
 # =============================================================================
 
-FROM nvcr.io/nvidia/tritonserver:26.11-py3@sha256:cdd351866b6dfbbae6abefee8bab47f2808cd0be33b6fb7825c6f591e5cb11e9
+# The full image: only the files named in the COPY lines below leave it.
+FROM nvcr.io/nvidia/tritonserver:26.11-py3@sha256:cdd351866b6dfbbae6abefee8bab47f2808cd0be33b6fb7825c6f591e5cb11e9 AS full
+
+# The min image (compose.py's `--image min`; build.py of r26.11: cuda_dl_base_version 26.11-cuda13.5).
+FROM nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-inference-runtime-ubuntu24.04@sha256:1346e4bc3c7e3e56f5020a4fc1e739f397db84f111ab5ec2569caf004ecb5109
 
 LABEL org.opencontainers.image.title="OpenProcessor Inference Server" \
       org.opencontainers.image.description="NVIDIA Triton Inference Server with TensorRT models for visual AI" \
@@ -20,78 +38,135 @@ LABEL org.opencontainers.image.title="OpenProcessor Inference Server" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor" \
       org.opencontainers.image.documentation="https://github.com/davidamacey/OpenProcessor/blob/main/README.md"
 
-# Pull in the latest Ubuntu + NVIDIA security updates on every build; the NGC
-# base lags between monthly tags. The base image can ship another TensorRT build than
-# the pinned one (26.11's release notes list 11.5.0.61 under contents; the apt repo and PyPI carry
-# 11.5.0.63), so install exactly TRT_VERSION for every TensorRT package
-# the base carries, then hold them: a cold layer cache can then neither
-# drift past nor fall behind the lockstep check below (reproducible digest).
-# The -dev package names below carry the CUDA minor of the base (13-5 for CUDA 13.5).
-# The pin must stay available in NVIDIA's apt repo (the build fails loudly if
-# it is not).
+# compose.py sets the TensorFlow, UCX, pip and tcmalloc variables of its template; none has a
+# consumer in an image with the TensorRT backend only, so they are not set here.
+ARG TRITON_VERSION=2.75.0
+ARG TRITON_CONTAINER_VERSION=26.11
+ENV TRITON_SERVER_VERSION=${TRITON_VERSION}
+ENV NVIDIA_TRITON_SERVER_VERSION=${TRITON_CONTAINER_VERSION}
+LABEL com.nvidia.tritonserver.version="${TRITON_SERVER_VERSION}"
+ENV PATH=/opt/tritonserver/bin:${PATH}
+ENV TRITON_SERVER_GPU_ENABLED=1
+
+# The user Triton runs as, uid and gid 1000 (compose.py's step: the min image's own uid 1000 user,
+# `ubuntu`, is removed first; the build fails if 1000 is still taken by another name). Server files
+# stay owned by root and are read and executed through the other-permission bits.
+ENV TRITON_SERVER_USER=triton-server
+RUN userdel ubuntu > /dev/null 2>&1 || true \
+      && if ! id -u $TRITON_SERVER_USER > /dev/null 2>&1 ; then \
+          useradd $TRITON_SERVER_USER; \
+        fi \
+      && [ "$(id -u $TRITON_SERVER_USER)" -eq 1000 ] \
+      && [ "$(id -g $TRITON_SERVER_USER)" -eq 1000 ]
+
+# TensorRT: the min image carries 11.5.0.61 and the apt repo 11.5.0.63 (the Triton 26.11 release notes
+# list .61); the product pins .63 (requirements-export.txt builds the engines with it), so install exactly
+# TRT_VERSION for every TensorRT package that stays, then hold them: a cold layer cache can neither
+# drift past nor fall behind the lockstep check below.
 #
-# Size: the apt upgrade below rewrites every package it touches into a new layer (146 packages,
-# ~12 GB, docs/image_size_audit.md). The -dev packages below (headers and static libraries for
-# compiling against cuBLAS, cuSOLVER, cuSPARSE, cuSPARSELt, NPP, NCCL and NVSHMEM, plus the
-# TensorRT Windows builder resource) are unused at inference and at engine build (trtexec is in
-# libnvinfer-bin), so they are removed first, in this RUN, and their rewritten copies never
-# exist. The base layer still holds the old files.
+# Size: the .63 packages bring back 3.3 GB of libnvinfer_builder_resource* that the NGC min image strips
+# and that only an engine build loads, so (1) the packages the TensorRT backend never loads (the
+# Windows builder resource, the lean and dispatch runtimes, the version-compatible plugin and the ONNX
+# parser) are purged, and (2) dpkg is told not to unpack the builder resource of what is installed
+# (dpkg(1) --path-exclude, set in /etc/dpkg/dpkg.cfg.d/ as dpkg.cfg(5) describes; the filter applies when
+# a package is unpacked). NVIDIA's own composition does the same by stripping them from the min image.
+# The base layer still holds the .61 libnvinfer (825 MB): a layer cannot remove it.
+#
+# The other packages of the compose.py template (clang, git, wget, gperf, dirmngr, the -dev packages,
+# the allocator libraries and python3-pip) build or script things this image never does: only
+# libb64-0d and libxml2, runtime libraries of the server (`ldd` showed libxml2 missing in the min
+# image), stay. DCGM stays (the server reads GPU metrics through it:
+# the nv_gpu_* series the monitoring alerts use) without its -dev headers. cuda-keyring is NVIDIA's
+# documented way to reach its apt repository (the DCGM and TensorRT packages come from there).
 ARG TRT_VERSION=11.5.0.63
+ARG DEBIAN_FRONTEND=noninteractive
+ARG DCGM_VERSION=4.7.1-2
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN curl -fsSo /tmp/cuda-keyring.deb \
+          https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \
+      && apt-get install -y --no-install-recommends /tmp/cuda-keyring.deb \
+      && rm /tmp/cuda-keyring.deb \
+      && apt-get update \
+      && V="1:${DCGM_VERSION}" \
+      && DEPS="$(apt-cache show "datacenter-gpu-manager-4-core=$V" \
+                | sed -n 's/^Depends: //p' | tr ',' '\n' \
+                | awk -v v="(= $V)" -v V="$V" 'index($0, v) {print $1"="V}')" \
+      && apt-get install -y --no-install-recommends \
+                libb64-0d \
+                libxml2 \
+                "datacenter-gpu-manager-4-core=$V" \
+                $DEPS \
+      && apt-get remove -y --purge \
+                libnvinfer-win-builder-resource11 \
+                libnvinfer-lean11 \
+                libnvinfer-dispatch11 \
+                libnvinfer-vc-plugin11 \
+                libnvonnxparsers11 \
+      && echo 'path-exclude=/usr/lib/x86_64-linux-gnu/libnvinfer_builder_resource*' \
+                > /etc/dpkg/dpkg.cfg.d/01-no-builder-resource \
+      && pkgs="$({ dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'libnvinfer*' 'libnvonnxparsers*' 'libnvparsers*' 'tensorrt*' 2>/dev/null || true; } | awk '$1 == "ii" {print $2}' | sort -u)" \
+      && spec="" \
+      && for p in $pkgs; do \
+           v="$(apt-cache madison "$p" | awk -v t="$TRT_VERSION" '$3 ~ "^" t "-1\\+cuda13" {print $3; exit}')"; \
+           [ -n "$v" ] || { echo "ERROR: no $p at TensorRT ${TRT_VERSION} in the apt repo" >&2; exit 1; }; \
+           spec="$spec $p=$v"; \
+         done \
+      && apt-get install -y --no-install-recommends --allow-downgrades $spec \
+      && apt-mark hold $pkgs \
+      && apt-get clean \
+      && rm -rf /var/lib/apt/lists/*
+
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
 ARG OS_PACKAGES_REFRESH=initial
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Pull in the Ubuntu security updates on every refresh, with every package NVIDIA maintains held (apt-mark(8):
+# "hold is used to mark a package as held back"; apt will not install, upgrade or remove it). CUDA, cuDNN,
+# NCCL, TensorRT and DCGM are tied to the container release by NVIDIA's support matrix and the engines to
+# the TensorRT build, so only Ubuntu's own packages move: 34 packages (25 MB) instead of the 4.6 GB layer
+# an upgrade of everything writes.
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && apt-get update \
-    && apt-get remove -y --purge \
-         tensorrt-dev \
-         libnvinfer-win-builder-resource11 \
-         libcublas-dev-13-5 \
-         libcusolver-dev-13-5 \
-         libcusparse-dev-13-5 \
-         libcusparselt0-dev-cuda-13 \
-         libnpp-dev-13-5 \
-         libnccl-dev \
-         libnvshmem3-dev-cuda-13 \
-         libnvshmem3-static-cuda-13 \
-    && pkgs="$({ dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'libnvinfer*' 'libnvonnxparsers*' 'libnvparsers*' 'tensorrt*' 2>/dev/null || true; } | awk '$1 == "ii" {print $2}' | sort -u)" \
-    && spec="" \
-    && for p in $pkgs; do \
-         v="$(apt-cache madison "$p" | awk -v t="$TRT_VERSION" '$3 ~ "^" t "-1\\+cuda13" {print $3; exit}')"; \
-         [ -n "$v" ] || { echo "ERROR: no $p at TensorRT ${TRT_VERSION} in the apt repo" >&2; exit 1; }; \
-         spec="$spec $p=$v"; \
-       done \
-    && apt-get install -y --no-install-recommends --allow-downgrades $spec \
-    && apt-mark hold $pkgs \
+    && nv="$(dpkg-query -W -f='${Package}\t${Maintainer}\n' | awk -F'\t' 'tolower($2) ~ /nvidia/ {print $1}')" \
+    && apt-mark hold $nv > /dev/null \
     && apt-get upgrade -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 SHELL ["/bin/sh", "-c"]
 
-# Lockstep assertion: serialized engines are TRT-version-locked, so the
-# server's TRT and the client-side tensorrt-cu13 pip pin (requirements-export.txt)
-# MUST move together. When apt brings a newer
-# TRT, this fails the build until the pip pins and this check are bumped in
-# the same commit — drift can never ship silently.
-RUN actual="$(dpkg-query -W -f='${Version}' libnvinfer-bin)" \
-    && case "$actual" in "${TRT_VERSION}"*) echo "TensorRT ${actual} matches pinned ${TRT_VERSION}";; \
-       *) echo "ERROR: image TensorRT is ${actual}, expected ${TRT_VERSION}." \
-          "Bump tensorrt-cu13 pins in requirements*.txt AND TRT_VERSION here together."; exit 1;; esac
+# Lockstep assertion: serialized engines are TRT-version-locked, so the server's TRT and the client-side
+# tensorrt-cu13 pip pin (requirements-export.txt) MUST move together. When apt brings a newer TRT, this
+# fails the build until the pin and this check are bumped in the same commit; drift can never ship
+# silently. It reads libnvinfer11 and libnvinfer-plugin11 (the runtime packages this image keeps;
+# libnvinfer-bin, which holds trtexec, is not here). It also fails if the builder resource came back.
+RUN for pkg in libnvinfer11 libnvinfer-plugin11; do \
+      actual="$(dpkg-query -W -f='${Version}' "$pkg")"; \
+      case "$actual" in "${TRT_VERSION}"*) echo "$pkg ${actual} matches pinned ${TRT_VERSION}";; \
+         *) echo "ERROR: image $pkg is ${actual}, expected ${TRT_VERSION}." \
+            "Bump tensorrt-cu13 pins in requirements*.txt AND TRT_VERSION here together."; exit 1;; esac; \
+    done \
+    && ! ls /usr/lib/x86_64-linux-gnu/libnvinfer_builder_resource* > /dev/null 2>&1
 
-# CVE hygiene beyond apt:
-# - Nsight Systems profiler CLI ships Go binaries carrying stdlib CVEs and
-#   is dev tooling unused at inference; drop it (also shrinks the image).
-# - the in-process `tritonserver` and `tritonfrontend` wheels (imported by nothing here; tritonserver pins numpy<2) and virtualenv
-#   (build tooling) are uninstalled so `pip check` below passes.
-# - starlette, anyio, certifi, filelock in the image's python env lag their
-#   security fixes; docker/triton/requirements-security.txt carries the exact floors.
-#   The floors file is bind-mounted for this one RUN, so it lands in no layer.
-RUN --mount=type=cache,target=/root/.cache/pip \
-    --mount=type=bind,source=docker/triton,target=/tmp/triton-requirements \
-    rm -rf /usr/local/cuda-*/NsightSystems-cli-* \
-    && pip install --upgrade -r /tmp/triton-requirements/requirements-security.txt \
-    && pip uninstall -y virtualenv tritonfrontend tritonserver \
-    && python3 -m pip check
+# The server: the core and the TensorRT backend only, from the full image (compose.py's COPY lines;
+# the rm is its step too, the doc: all contents of /opt/tritonserver in the min image are removed).
+# No backends/python, no repoagents, no caches. The NGC entrypoint scripts come from the full image
+# (compose.py copies them from the server repository's build context, which this build has not got); the
+# base image's own ENTRYPOINT runs them (banner, driver and shared-memory checks). compose.py's
+# SageMaker `serve` copy and label are dropped: nothing here runs on SageMaker.
+WORKDIR /opt/tritonserver
+RUN rm -fr /opt/tritonserver/*
+ENV NVIDIA_PRODUCT_NAME="Triton Server"
+COPY --from=full /opt/nvidia/entrypoint.d/ /opt/nvidia/entrypoint.d/
+ENV NVIDIA_BUILD_ID=80720975
+LABEL com.nvidia.build.id=80720975
+LABEL com.nvidia.build.ref=d7d9ab9e7c666a127ca160443d3c632f67f885b8
+COPY --from=full /opt/tritonserver/LICENSE .
+COPY --from=full /opt/tritonserver/THIRD-PARTY-NOTICES.txt .
+COPY --from=full /opt/tritonserver/TRITON_VERSION .
+COPY --from=full /opt/tritonserver/NVIDIA_Deep_Learning_Container_License.pdf .
+COPY --from=full /opt/tritonserver/bin bin/
+COPY --from=full /opt/tritonserver/lib lib/
+COPY --from=full /opt/tritonserver/include include/
+COPY --from=full /opt/tritonserver/backends/tensorrt /opt/tritonserver/backends/tensorrt
 
 # Liveness, not model readiness: /v2/health/ready answers only once every --load-model model is
 # loaded (TensorRT engines: tens of minutes on a first start), which would hold `compose up --wait`
@@ -100,10 +175,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
     CMD ["sh", "-c", "curl -f http://localhost:8000/v2/health/live || exit 1"]
 
-# Run as the unprivileged user shipped with the NGC image (uid 1000).
-# Triton's ports (8000-8002) are unprivileged and /models is a bind mount,
-# so root is unnecessary. If the base image drops this user, the build
-# fails loudly here rather than silently reverting to root.
+# Run as the unprivileged user created above (uid 1000). Triton's ports (8000-8002) are
+# unprivileged and /models is a bind mount, so root is unnecessary.
 USER triton-server
 
 CMD ["tritonserver", "--model-store=/models"]

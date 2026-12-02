@@ -39,6 +39,7 @@ APP_ONLY_PROD = (
     'curation-assist-loop-worker',
     'curation-evaluator',
     'curation-trainer',
+    'curation-probe-worker',
 )
 APP_ONLY_HARNESS = (
     'api',
@@ -53,6 +54,7 @@ APP_ONLY_HARNESS = (
     'open-vocab-worker',
     'autolabel-worker',
     'export-worker',
+    'probe-worker',
     'detection-worker',
     'eval-worker',
     'arbiter-worker',

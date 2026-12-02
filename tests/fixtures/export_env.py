@@ -7,7 +7,7 @@ from __future__ import annotations
 import itertools
 import sys
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,8 @@ from src.db.repos import engine_builds, jobs as repo
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
 _NAMES = itertools.count(1)
+# What the restricted load of the stub weights reports: the job takes these from it.
+MODEL_INFO = {'head_kind': 'nms', 'num_classes': 2, 'class_names': ['car', 'bus']}
 STUB_BUILD = textwrap.dedent(
     """
     import pathlib, sys
@@ -57,6 +59,7 @@ class ExportEnv:
     loads: list[tuple[str, bool]]
     plan: Any
     measured: int | None = 900
+    model_info: dict[str, Any] = field(default_factory=lambda: dict(MODEL_INFO))
 
     def start_job(self, *, name: str | None = None, auto_load: bool = True) -> repo.JobRow:
         engine = get_sync_engine()
@@ -68,16 +71,13 @@ class ExportEnv:
             'max_batch': 16,
             'formats': ['trt'],
             'auto_load': auto_load,
-            'head_kind': 'nms',
-            'num_classes': 2,
-            'class_names': ['car', 'bus'],
         }
         (self.models_dir / f'{name}.pt').write_bytes(b'weights')
         with deployment_session(engine) as session:
             engine_builds.add_model_version(
                 session,
                 name=name,
-                labels=['car', 'bus'],
+                labels=[],
                 family='yolo',
                 artifact_storage_key=f'models/pytorch_models/{name}.pt',
                 created_by='test',
@@ -126,6 +126,7 @@ def export_env(
 ) -> ExportEnv:
     import engine_facts
     import export_tasks
+    import export_worker
 
     models_dir = tmp_path / 'models'
     models_dir.mkdir()
@@ -145,6 +146,9 @@ def export_env(
         ],
     )
     monkeypatch.setattr(engine_facts, 'read_plan', lambda _path: env.plan)
+    monkeypatch.setattr(
+        export_worker, 'validate_pytorch_model', lambda _path: (True, 'Valid', dict(env.model_info))
+    )
 
     async def load(name: str, *, keep: bool) -> tuple[bool, int | None]:
         env.loads.append((name, keep))

@@ -61,6 +61,7 @@ TRIVY_BIN="${TRIVY_BIN:-trivy}"
 TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-30m}"
 ALLOWLIST_FILE="${TRIVY_ALLOWLIST_FILE:-$SCRIPT_DIR/trivy-allowlist.txt}"
 LOCK_FILE="${IMAGES_LOCK_FILE:-$REPO_ROOT/images.lock}"
+BUDGETS_FILE="${IMAGE_BUDGETS_FILE:-$SCRIPT_DIR/image_budgets.tsv}"
 LOCK_SUMS_FILE="${IMAGES_LOCK_SUMS_FILE:-${LOCK_FILE}.sha256}"
 if [[ "$(basename "$LOCK_SUMS_FILE")" == release-manifest.txt || "$(basename "$LOCK_FILE")" == release-manifest.txt ]]; then
     err "release-manifest.txt is the installer's file list; the release script never writes it"
@@ -75,11 +76,9 @@ source "$REPO_ROOT/scripts/lib/image_keys.sh"
 # "${OP_IMAGE_NAMESPACE}/${image_name}:${VERSION}".
 declare -A IMAGE_SPECS=()
 for _key in $(image_keys build); do
-    # The segmenter's Dockerfile COPYs from its own directory (compose builds it
-    # with context docker/segmenter); every other image builds from the repo root.
+    # Every image builds from the repo root except the Cropwright frontend, its own build
+    # context (frontend/).
     _ctx="."
-    [[ "$_key" == segmenter ]] && _ctx="docker/segmenter"
-    # The Cropwright frontend is its own build context (frontend/), like the segmenter.
     [[ "$_key" == cropwright ]] && _ctx="frontend"
     IMAGE_SPECS[$_key]="$(image_key_field "$_key" dockerfile)|${_ctx}|$(image_key_field "$_key" image)|$(image_key_field "$_key" target)"
 done
@@ -106,7 +105,7 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
-  --only LIST         comma-separated subset of: api,server,export,evaluator,media,triton,segmenter,frame_engine,trainer,library_render,cropwright
+  --only LIST         comma-separated subset of: api,server,export,ml,media,triton,segmenter,frame_engine,trainer,library_render,cropwright
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
   --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)
@@ -116,6 +115,9 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
+
+A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
+(scripts/release/image_footprint.py --budgets) and fails with exit 1 when an image has regrown past its bar.
 EOF
 }
 
@@ -324,6 +326,16 @@ smoke_cropwright() {
     ok "smoke clean: cropwright"
 }
 
+# smoke_binaries CHECK TAG: a check of scripts/release/smoke_image_binaries.sh on the built image
+# (a shared library the slim base lacks only shows when the binary starts).
+smoke_binaries() {
+    local check="$1" tag="$2"
+    log "smoke-testing $check ($tag)"
+    DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_image_binaries.sh" "$check" "$tag" \
+        || { err "$check failed for $tag; nothing will be pushed"; return 1; }
+    ok "smoke clean: $check"
+}
+
 # ── scan ─────────────────────────────────────────────────────────────────────
 
 scan_image() {
@@ -438,9 +450,24 @@ for svc in "${SERVICES[@]}"; do
     BUILT_TAGS["$svc"]="$tag"
     audit_image "$svc" "$tag" || FAILED=true
     [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
+    [[ "$svc" == triton ]] && { smoke_binaries triton-libs "$tag" || FAILED=true; }
 done
 
 $FAILED && { err "one or more builds failed"; exit "$EXIT_GATE"; }
+
+# size budgets: only a build of every image can be compared (an --only subset lacks the parents)
+check_size_budgets() {
+    local -a refs=()
+    local svc
+    for svc in "${SERVICES[@]}"; do
+        refs+=("${svc}=${BUILT_TAGS[$svc]}")
+    done
+    log "checking image sizes against $BUDGETS_FILE"
+    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
+        || { err "an image is over its size budget (or could not be measured); nothing will be pushed"; return 1; }
+    ok "image sizes within budget"
+}
+[[ -z "$ONLY" ]] && { check_size_budgets || exit "$EXIT_GATE"; }
 
 for svc in "${SERVICES[@]}"; do
     scan_image "$svc" "${BUILT_TAGS[$svc]}" || FAILED=true

@@ -166,9 +166,8 @@ def test_the_render_worker_has_its_own_image_the_media_card_and_a_read_only_stor
     svc = _services()[RENDER]
     assert svc['image'].startswith('${OP_LIBRARY_RENDER_IMAGE:-')
     assert '/openprocessor-library-render:' in svc['image']
-    assert _load_yaml(DEV)['services'][RENDER]['build']['dockerfile'] == (
-        'docker/library-render/Dockerfile'
-    )
+    build = _load_yaml(DEV)['services'][RENDER]['build']
+    assert (build['dockerfile'], build['target']) == ('Dockerfile', 'render')
     assert 'env_file' not in svc
     found = mounts(svc)
     assert found['/data/store']['read_only'], 'the engine writes the crops; the render never does'

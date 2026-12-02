@@ -395,19 +395,11 @@ def convert_to_tensorrt(
     print(f'  Max batch size: {max_batch_size}')
 
     try:
-        import tensorrt as trt  # noqa: F401  # availability probe: absence selects the trtexec fallback below
+        import tensorrt as trt  # noqa: F401  # availability probe: absence is reported below
     except ImportError as e:
         print('\n  ⚠ TensorRT not available in this container')
-        print('  To convert to TensorRT, use the Triton container:')
-        print('    docker compose exec triton-server trtexec \\')
-        print(f'      --onnx={onnx_path} \\')
-        print(f'      --saveEngine={plan_path} \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Bake reduced precision into the ONNX first (onnxconverter-common,
-        # see the "Baking FP16" step above) if you want a non-FP32 engine.
-        print(f'      --minShapes=images:1x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'      --optShapes=images:8x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'      --maxShapes=images:{max_batch_size}x3x{IMAGE_SIZE}x{IMAGE_SIZE}')
+        print('  Run this export in the export image (./openprocessor export): the Triton')
+        print('  image carries no trtexec.')
         raise RuntimeError('TensorRT not available in this container') from e
 
     errors = []
@@ -544,20 +536,8 @@ def main() -> None:
         print('  Plan file: 1/model.plan')
         print('\n  Next: Create config.pbtxt and restart Triton')
     else:
-        print('\nTo convert ONNX to TensorRT plan in Triton container (the plan takes UINT8):')
-        print(
-            f'  python export/uint8_input.py {onnx_output} '
-            f'/models/{checkpoint_name}_image_encoder.u8.onnx'
-        )
-        print('  docker compose exec triton-server trtexec \\')
-        print(f'    --onnx=/models/{checkpoint_name}_image_encoder.u8.onnx \\')
-        print(f'    --saveEngine=/models/{checkpoint_name}_image_encoder/1/model.plan \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Bake reduced precision into the ONNX first (ModelOpt AutoCast)
-        # if you want a non-FP32 engine.
-        print(f'    --minShapes=images:1x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'    --optShapes=images:8x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'    --maxShapes=images:{args.max_batch_size}x3x{IMAGE_SIZE}x{IMAGE_SIZE}')
+        print('\nNo plan was built. Run this export in the export image (./openprocessor export):')
+        print('the Triton image carries no trtexec.')
 
 
 if __name__ == '__main__':

@@ -152,7 +152,7 @@ The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to ser
 - **Model weights:** pulled from HuggingFace at first run (gated; requires `HF_TOKEN`)
 
 ### Usage in This Project
-- `docker/segmenter/Dockerfile` pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
+- the `builder-segmenter` stage of the root `Dockerfile` (the `segmenter` target) pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
 - `docker/segmenter/sam3_backend.py` imports `sam3.model_builder.build_sam3_image_model` and `sam3.model.sam3_image_processor.Sam3Processor`
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
 
@@ -296,18 +296,17 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
-## FFmpeg in the render image (`docker/library-render/`)
+## FFmpeg in the render image (`render` target of the root `Dockerfile`)
 
 ### Repository Information
-- **Package:** the Debian trixie `ffmpeg` package (FFmpeg 7.1), https://packages.debian.org/trixie/ffmpeg ; source https://ffmpeg.org/
-- **License:** the Debian build is configured with `--enable-gpl` (libx264) and never `--enable-nonfree`, so the binary is
-  GPL-2.0-or-later (https://ffmpeg.org/legal.html). `tests/docker/test_render_image_licence.py` fails when the built image
+- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the media image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
+- **License:** GPL-3.0-or-later, built with `--enable-gpl --enable-version3` and never `--enable-nonfree` (https://ffmpeg.org/legal.html). The licence text is shipped at `/usr/share/doc/media/COPYING.GPLv3`. `tests/docker/test_render_image_licence.py` fails when the built image
   reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
 
 ### Usage in This Project
 - A separate program in the image, run as a child process (`src/services/library/video/ffmpeg.py`) and never linked into
   Python. It renders a memory's slideshow (`zoompan`, `xfade`, `overlay`; `libx264`, or `h264_nvenc` on a card) and decodes a
-  music file for the beat analysis. The distribution's copyright files are in the image under `/usr/share/doc/ffmpeg/`.
+  music file for the beat analysis. The licence text is in the image under `/usr/share/doc/media/`.
 
 ---
 
@@ -340,8 +339,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Usage in This Project
 - `src/services/library/render/beats.py` finds the beat and downbeat times of an uploaded or starter music track once
-  (`library_music_analyse`); the render cuts to them. The CPU build of PyTorch (BSD-3-Clause) it needs is installed from the PyTorch
-  CPU wheel index in `docker/library-render/requirements.txt`.
+  (`library_music_analyse`); the render cuts to them. PyTorch (BSD-3-Clause) comes from the ML layer of the image; torchaudio 2.11.1 and Beat This! are pinned in `docker/library-render/requirements.txt`.
 
 ---
 

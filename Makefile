@@ -60,6 +60,9 @@ SEGMENTER_PORT ?= 4611
 # Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
 # own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
 PE_CROP_SIZE ?=
+# The PE plans are built on the card Triton serves from: the build script reads TRITON_GPU_ID, which
+# lives in .env, so the targets pass it on.
+PE_BUILD_ENV = $(if $(TRITON_GPU_ID),TRITON_GPU_ID=$(TRITON_GPU_ID))
 
 # Default target
 .DEFAULT_GOAL := help
@@ -659,8 +662,8 @@ export-mobileclip: ## Download MobileCLIP's weights (research licence, ATTRIBUTI
 
 # PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md
 # "PE-Core Encoders". Steps run in the model-export container (torch +
-# perception_models + the mounted HF cache); the TRT build shells out to
-# the Triton image for trtexec.
+# perception_models + the mounted HF cache); the TRT build runs in the same
+# image (export/build_pe_engine.py), on the card Triton serves from.
 .PHONY: pe-download
 pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into the HF cache
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
@@ -670,8 +673,8 @@ pe-export-image: ## PE-Core: image tower -> pytorch_models/pe_image_encoder.onnx
 	$(EXPORT_RUN) python /app/export/export_pe_image_encoder.py
 
 .PHONY: pe-build-trt
-pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (Path 1)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (built in the export image)
+	$(PE_BUILD_ENV) ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
 
 .PHONY: pe-export-crop
 pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (default) or 336) -> pytorch_models/pe_crop_encoder.onnx (+ config.pbtxt)
@@ -679,11 +682,7 @@ pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (
 
 .PHONY: pe-build-crop-trt
 pe-build-crop-trt: ## PE-Core: crop ONNX -> TensorRT plan in models/pe_crop_encoder
-	PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
-
-.PHONY: pe-build-ort
-pe-build-ort: ## PE-Core: serve the image ONNX via Triton onnxruntime instead (Path 2 fallback)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_ort_fallback.sh
+	$(PE_BUILD_ENV) PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
 
 .PHONY: pe-export-text
 pe-export-text: ## PE-Core: text tower -> pytorch_models/pe_text_encoder.onnx (parity-gated vs PyTorch)
@@ -701,7 +700,6 @@ pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_
 
 .PHONY: export-pe
 export-pe: pe-download pe-export-image pe-build-trt pe-export-crop pe-build-crop-trt pe-export-text-triton ## PE-Core: full chain (weights, frame and crop image ONNX + TRT, text TensorRT plan served via Triton)
-	@echo "If pe-build-trt failed on attention-pool ops: make pe-build-ort"
 	@echo "pe_text_encoder is now installed under models/pe_text_encoder/1/model.plan --"
 	@echo "reload/restart Triton (or 'make reload-promoted') to pick it up if it wasn't already loaded."
 	@$(MAKE) restart-triton

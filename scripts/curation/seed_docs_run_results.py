@@ -8,8 +8,8 @@ on the run's manifest (``training_runs.manifest``) and stores the matrix as
 route then serves.
 
 **The numbers are illustrative, not measured:** no model ran. They come from a
-fixed seed so a re-run writes the same file. Run it inside the API container
-(``docker exec <api> python scripts/curation/seed_docs_run_results.py ...``).
+fixed seed so a re-run writes the same file. Run it inside a container of the ML image
+(``docker exec <ml> python scripts/curation/seed_docs_run_results.py ...``).
 """
 
 from __future__ import annotations

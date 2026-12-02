@@ -21,14 +21,22 @@ Usage:
         cache.set(image_hash, embedding)
 """
 
+from __future__ import annotations
+
+import html
 import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import ftfy
 import numpy as np
 from transformers import CLIPTokenizer
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class EmbeddingCache:
@@ -234,8 +242,22 @@ def get_clip_tokenizer() -> CLIPTokenizer:
 CLIP_CONTEXT_LENGTH = 77
 
 
-def clip_text_tokens(text: str) -> np.ndarray:
-    """``[1, 77]`` int64 token ids for the MobileCLIP text encoder.
+def clean_text(text: str) -> str:
+    """PE's text cleaning before tokenizing: ``ftfy.fix_text``, then two ``html.unescape`` passes.
+
+    The tokenizer of ``perception_models`` does this (its ``basic_clean``) and imports torch, so the
+    cleaning is repeated here with the two maintained libraries; the case and whitespace steps are the
+    ``CLIPTokenizer``'s own normalizers. ``tests/fixtures/pe_text_ids.json`` pins the equality.
+    """
+    return html.unescape(html.unescape(ftfy.fix_text(text))).strip()
+
+
+def clip_text_tokens(
+    texts: str | Sequence[str], context_length: int = CLIP_CONTEXT_LENGTH, *, clean: bool = False
+) -> np.ndarray:
+    """``[n, context_length]`` int64 token ids of one text or a list of texts.
+
+    MobileCLIP uses the default 77; the PE text tower passes its own length (32) and ``clean=True``.
 
     The model was trained on open_clip's tokenizer, which pads with id ``0``
     after the end-of-text token. The HuggingFace tokenizer pads with the
@@ -245,7 +267,12 @@ def clip_text_tokens(text: str) -> np.ndarray:
     explicitly with zeros; longer text is truncated with the end-of-text
     token kept as the last id.
     """
-    ids = get_clip_tokenizer()(text, truncation=True, max_length=CLIP_CONTEXT_LENGTH)['input_ids']
-    tokens = np.zeros((1, CLIP_CONTEXT_LENGTH), dtype=np.int64)
-    tokens[0, : len(ids)] = ids
+    items = [texts] if isinstance(texts, str) else list(texts)
+    tokenizer = get_clip_tokenizer()
+    tokens = np.zeros((len(items), context_length), dtype=np.int64)
+    for row, item in enumerate(items):
+        ids = tokenizer(
+            clean_text(item) if clean else item, truncation=True, max_length=context_length
+        )['input_ids']
+        tokens[row, : len(ids)] = ids
     return tokens

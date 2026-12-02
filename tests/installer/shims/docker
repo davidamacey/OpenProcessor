@@ -154,7 +154,7 @@ cmd_compose() {
                 profiles=",$(env_val "$envfile" COMPOSE_PROFILES),"
                 wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_TRITON_IMAGE:openprocessor-triton OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine OP_MEDIA_IMAGE:openprocessor-media"
                 [[ "$cli_profiles" == *,setup,* ]] && wanted+=" OP_EXPORT_IMAGE:openprocessor-export"
-                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_EVALUATOR_IMAGE:openprocessor-evaluator"
+                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_ML_IMAGE:openprocessor-ml"
                 [[ "$profiles" == *,segmenter,* ]] && wanted+=" OP_SEGMENTER_IMAGE:openprocessor-segmenter"
                 [[ "$profiles" == *,training,* ]] && wanted+=" OP_TRAINER_IMAGE:openprocessor-trainer"
                 [[ "$profiles" == *,cropwright,* ]] && wanted+=" OP_CROPWRIGHT_IMAGE:cropwright"

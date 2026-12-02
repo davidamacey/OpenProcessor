@@ -1,11 +1,13 @@
 """
-Model Export Service (API side): the validation and naming rules of an uploaded model.
+Model Export Service: the validation and naming rules of an uploaded model.
 
-The API image carries no TensorRT, so ``POST /models/upload`` and
-``POST /models/{name}/export`` do not run the export themselves. They validate the model here and
-start a ``model_export`` job (``src/services/models/model_export_jobs.py``) that the ``gpu_export``
-consumer, the export image's ``export/export_tasks.py``, runs. The job row is the task and its
-status; nothing is kept in a process or in a file.
+The API image carries no TensorRT, torch or Ultralytics, so ``POST /models/upload`` and
+``POST /models/{name}/export`` do not run the export themselves. They check the file's structure
+here (``check_pt_structure``, standard library) and start a ``model_export`` job
+(``src/services/models/model_export_jobs.py``) that the ``gpu_export`` consumer, the export
+image's ``export/export_tasks.py``, runs; its first step is the restricted load
+(``validate_pytorch_model``). The job row is the task and its status; nothing is kept in a
+process or in a file.
 """
 
 import logging
@@ -41,9 +43,51 @@ _UNREADABLE_CHECKPOINT = (
 )
 
 
+MIN_PT_BYTES = 1000
+MAX_PT_BYTES = 500 * 1024 * 1024
+_PT_MEMBER = 'data.pkl'
+
+
+def _size_error(file_size: int) -> str | None:
+    if file_size < MIN_PT_BYTES:
+        return 'File too small to be a valid model'
+    if file_size > MAX_PT_BYTES:
+        return 'File too large (max 500MB)'
+    return None
+
+
+def check_pt_structure(file_path: Path) -> str | None:
+    """
+    The route-side check of an uploaded ``.pt``, with the standard library only.
+
+    A file saved by ``torch.save`` is a zip archive with one ``<archive>/data.pkl`` member
+    (https://pytorch.org/docs/stable/notes/serialization.html). Nothing is unpickled here: the
+    restricted load (``validate_pytorch_model``) runs in the export job.
+
+    Returns:
+        ``None`` when the file has the structure, else the reason it was refused.
+    """
+    size_error = _size_error(file_path.stat().st_size)
+    if size_error is not None:
+        return size_error
+    if not zipfile.is_zipfile(file_path):
+        return 'Not a PyTorch checkpoint (not a zip archive)'
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            members = [name for name in archive.namelist() if name.split('/')[-1] == _PT_MEMBER]
+    except zipfile.BadZipFile as e:
+        return f'Not a PyTorch checkpoint (damaged zip archive: {e})'
+    if len(members) != 1 or members[0].count('/') != 1:
+        return f'Not a PyTorch checkpoint (expected exactly one <archive>/{_PT_MEMBER})'
+    return None
+
+
 def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
     """
-    Validate uploaded file is a valid YOLO11 detection model.
+    Validate a ``.pt`` is a YOLO detection model, by the restricted load (runs on ``gpu_export``).
+
+    Imports torch and Ultralytics, which the export image has and the API image does not: only
+    the export job calls it.
 
     Returns:
         Tuple of (is_valid, error_message, model_info)
@@ -57,12 +101,9 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
         if not _SafeLoad.SUPPORTED:
             return False, 'Restricted model loading is unavailable in this build', {}
 
-        # Check file size
-        file_size = file_path.stat().st_size
-        if file_size < 1000:
-            return False, 'File too small to be a valid model', {}
-        if file_size > 500 * 1024 * 1024:
-            return False, 'File too large (max 500MB)', {}
+        size_error = _size_error(file_path.stat().st_size)
+        if size_error is not None:
+            return False, size_error, {}
 
         # Restricted load: torch.load(weights_only=True) plus the Ultralytics
         # allow-list of model classes, requested per call (not via the
@@ -141,7 +182,6 @@ class StagedUpload:
 
     path: Path
     final_path: Path
-    model_info: dict[str, Any]
 
     def place(self) -> None:
         """Atomic: the weights a running build reads are never half-written."""
@@ -153,13 +193,13 @@ class StagedUpload:
 
 async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
     """
-    Validate an uploaded file and keep it next to its final path without replacing anything.
+    Check an uploaded file's structure and keep it next to its final path without replacing anything.
 
-    The caller places it only once the export job exists (the job start is what answers 409
-    for a running build of the same name).
+    The export job places it once the restricted load accepted it (the job start is what answers
+    409 for a running build of the same name), so a refused upload replaces nothing.
 
     Raises:
-        ValueError: If validation fails
+        ValueError: If the structural check fails
     """
     PYTORCH_MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -172,8 +212,8 @@ async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
         tmp_path = Path(tmp.name)
 
     try:
-        is_valid, error_msg, model_info = validate_pytorch_model(tmp_path)
-        if not is_valid:
+        error_msg = check_pt_structure(tmp_path)
+        if error_msg is not None:
             raise ValueError(error_msg)
     except ValueError:
         tmp_path.unlink(missing_ok=True)
@@ -181,4 +221,4 @@ async def stage_uploaded_file(content: bytes, triton_name: str) -> StagedUpload:
     except Exception as e:
         tmp_path.unlink(missing_ok=True)
         raise ValueError(f'Failed to save file: {e}') from e
-    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}.pt', model_info)
+    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}.pt')

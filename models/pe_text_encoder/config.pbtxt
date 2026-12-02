@@ -10,8 +10,7 @@
 # Output: text_embeddings [B, 1024] FP32, L2-normalized
 #
 # Model file: 1/model.plan from export/export_pe_text_encoder.py
-# (--install-triton writes both; the TensorRT FP16 plan is the default, the
-# ONNX Runtime graph is the explicit --platform onnxruntime_onnx fallback). Load it explicitly:
+# (--install-triton builds the TensorRT FP16 plan and writes it). Load it explicitly:
 #   --load-model=pe_text_encoder
 
 name: "pe_text_encoder"

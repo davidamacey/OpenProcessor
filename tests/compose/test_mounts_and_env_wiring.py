@@ -286,6 +286,7 @@ _DERIVED_FILE_SERVICES = (
     'curation-detection-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
+    'curation-probe-worker',
 )
 
 

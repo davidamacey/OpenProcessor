@@ -65,10 +65,8 @@ PE_GPU_MIB_PER_INSTANCE = 1536
 # this one, scripts/lib/cli_gpu.sh and setup-openprocessor.sh (a test keeps them equal).
 PE_CROP_GPU_MIB_PER_INSTANCE = {224: 768, 336: 1024}
 
-# Triton platform identifiers for the two serving paths.
+# The Triton platform the encoder is served with: a TensorRT plan, built by export/build_pe_trt.sh.
 TRT_PLATFORM = 'tensorrt_plan'
-ORT_PLATFORM = 'onnxruntime_onnx'
-PLATFORMS = (TRT_PLATFORM, ORT_PLATFORM)
 
 # Container paths, matching the sibling export scripts. Override on the CLI
 # when running on the host.
