@@ -260,7 +260,9 @@ def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) 
         project=None,
     )
     assert 'uq_users_email' in found, found
-    assert 'Seq Scan' not in found, found
+    assert 'Seq Scan on users' not in found, (
+        found
+    )  # the notices of the role set-up carry catalogue scans
 
 
 def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner) -> None:
@@ -580,15 +582,19 @@ def test_a8_a_passkey_by_the_credential_id_the_authenticator_answered_reads_the_
     assert 'Seq Scan' not in found, found
 
 
-def test_a8_a_persons_own_passkey_by_its_public_id_reads_the_unique_index(planner) -> None:
+def test_a8_a_persons_own_passkey_by_its_public_id_probes_the_id_or_the_persons_index(
+    planner,
+) -> None:
     conn, params = planner
     found = _plan(
         conn,
         'DELETE FROM passkeys WHERE id = %(id)s AND user_key = %(u)s',
         {**params, 'id': uuid.uuid4()},
     )
-    assert 'uq_passkeys_id' in found, found
-    assert 'Seq Scan' not in found, found
+    # ``uq_passkeys_id`` answers the id, ``ix_passkeys_user`` the person (a handful of rows, the id is then a
+    # filter): both are bounded probes and the planner takes the cheaper of two equal ones
+    assert re.search(r'using (uq_passkeys_id|ix_passkeys_user) ', found), found
+    assert 'Seq Scan on passkeys' not in found, found
 
 
 def test_a9_a_ceremony_is_spent_by_its_public_id_in_one_update(planner) -> None:
