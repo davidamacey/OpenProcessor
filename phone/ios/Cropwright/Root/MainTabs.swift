@@ -25,11 +25,8 @@ struct MainTabs: View {
       }
       .tabItem { Label("Backup", systemImage: "icloud.and.arrow.up") }
 
-      NavigationStack {
-        PlaceholderScreen(
-          title: "Settings", symbol: "gearshape", message: "What you set for this iPhone appears here.")
-      }
-      .tabItem { Label("Settings", systemImage: "gearshape") }
+      NavigationStack { SettingsView() }
+        .tabItem { Label("Settings", systemImage: "gearshape") }
     }
   }
 }
