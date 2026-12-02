@@ -157,12 +157,25 @@ def ingest_first(run: Run) -> None:
         raise SystemExit(report_ingest_failures(failed, len(first)))
 
 
-def prepare_run(api: Any, work: Path, root: str, hours: tuple[int, int]) -> Run:
+def prepare_run(
+    api: Any,
+    work: Path,
+    root: str,
+    hours: tuple[int, int],
+    main_boxes: dict[str, list[float] | None] | None = None,
+) -> Run:
     """Ingest the first part of the library with memories off, post the views, group people, exclude, set the
-    profile, add the calendar, switch memories on and build."""
+    profile, add the calendar, switch memories on and build.
+
+    ``main_boxes`` (``memories_placed_truth.identity_main_boxes``) replaces the manifest's centre-face box of each
+    photo it names: the face an identity maps to its person by."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
     life = json.loads((work / LIFE_MANIFEST).read_text())
+    boxes = main_boxes or {}
+    for p in life['photos']:
+        if p['file'] in boxes:
+            p['main_box'] = boxes[p['file']]
     run = Run(
         api,
         work,

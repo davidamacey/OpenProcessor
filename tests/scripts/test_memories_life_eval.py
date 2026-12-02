@@ -381,7 +381,7 @@ def _score_rows(monkeypatch: pytest.MonkeyPatch, funcs: dict[str, Any], row: str
     monkeypatch.setattr(pt, 'write_suspects', lambda *a, **k: None)
     args = argparse.Namespace(
         placed_truth=None, api='x', project='p', work=Path(), ingest_root=None,
-        window='default', row=row,
+        window='default', row=row, faces=None,
     )  # fmt: skip
     return life.run_rows(args, api=object())
 
@@ -1041,6 +1041,73 @@ def test_a_truth_file_that_is_not_valid_is_refused_with_exit_8(
     bad.write_text(json.dumps({'file': 'a.jpg', 'question': 'excluded', 'status': 'maybe'}))
     with pytest.raises(SystemExit) as exit_info:
         life.main(['--project', 'p', '--work', str(work), '--placed-truth', str(bad)], api=fake)
+    assert exit_info.value.code == 8
+
+
+def _capture_exclusion(monkeypatch: pytest.MonkeyPatch) -> list[list[dict[str, Any]]]:
+    seen: list[list[dict[str, Any]]] = []
+
+    def exclude(api: Any, photos: list[dict[str, Any]], *a: Any, **k: Any) -> Any:
+        seen.append(photos)
+        return set(), {}, set()
+
+    monkeypatch.setattr(mem, 'exclude', exclude)
+    return seen
+
+
+def test_the_reference_boxes_replace_the_centre_boxes_the_identities_are_mapped_by(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, work = stack
+    seen = _capture_exclusion(monkeypatch)
+    face = next(p for p in fake.photos if p['identity'] and p['group'] == 'base')
+    other = next(p for p in fake.photos if p['identity'] and p['file'] != face['file'])
+    boxes: dict[str, list[float] | None] = {face['file']: [0.1, 0.2, 0.3, 0.4], other['file']: None}
+    life.prepare_run(fake, work, str(work), (2, 4), boxes)
+    by_file = {p['file']: p for p in seen[0]}
+    assert by_file[face['file']]['main_box'] == [0.1, 0.2, 0.3, 0.4]
+    untouched = next(p for p in seen[0] if p['file'] not in boxes)
+    assert (
+        untouched['main_box'] is None
+    )  # the manifest's own box is kept where no reference box is given
+
+
+def test_scoring_with_the_extraction_maps_identities_by_reference_faces_and_says_so(
+    stack: tuple[Stack, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    fake, work = stack
+    seen = _capture_exclusion(monkeypatch)
+    extraction = tmp_path / 'faces.npz'
+    extraction.write_bytes(b'x')
+    given: list[tuple[Path, list[dict[str, Any]]]] = []
+
+    def reference_boxes(path: Path, photos: list[dict[str, Any]]) -> dict[str, list[float] | None]:
+        given.append((path, photos))
+        return {p['file']: [0.5, 0.5, 0.6, 0.6] for p in photos if p['identity']}
+
+    monkeypatch.setattr(pt, 'identity_main_boxes', reference_boxes)
+    life.main(
+        ['--project', 'p', '--work', str(work), '--row', 'albums', '--faces', str(extraction)],
+        api=fake,
+    )
+    assert given[0][0] == extraction
+    assert {p['main_box'] == [0.5, 0.5, 0.6, 0.6] for p in seen[0] if p['identity']} == {True}
+    assert '"identity_to_person": "reference_faces"' in capsys.readouterr().out
+    life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
+    assert '"identity_to_person": "centre_face"' in capsys.readouterr().out
+
+
+def test_an_extraction_that_is_not_there_is_refused_with_exit_8(
+    stack: tuple[Stack, Path], tmp_path: Path
+) -> None:
+    fake, work = stack
+    with pytest.raises(SystemExit) as exit_info:
+        life.main(
+            ['--project', 'p', '--work', str(work), '--faces', str(tmp_path / 'gone.npz')], api=fake
+        )
     assert exit_info.value.code == 8
 
 

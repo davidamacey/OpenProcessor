@@ -12,7 +12,7 @@
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
         [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
-        [--placed-truth <validated truth file>]
+        [--placed-truth <validated truth file>] [--faces <commons_faces.npz>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -22,6 +22,10 @@ Rows (chapter file ``8_memories.md`` section 5), each with its bar registered be
     twins       no two stored memories of the five calendar-like kinds share half their photos; the traditions
     rediscover  a weekly memory holds no photo shown in the last year, none under two years old
     leaks       no excluded identity and no utility photo in anything the product makes, except what a person added
+
+``--faces`` at scoring maps each excluded or named identity to its person by the face most of its photos hold
+(``memories_placed_truth.identity_main_boxes``), not by the face nearest the photo's centre; without it the
+manifest's centre-face boxes are used and the run says so (``identity_to_person``).
 
 The leak rows (``rediscover``, ``leaks``) follow chapter 5's verified-truth design (``memories_placed_truth``): a placed
 photo of an excluded identity or with a utility label is only a SUSPECT, and it is a leak when ``--placed-truth <file>``
@@ -991,11 +995,31 @@ def score_row(name: str, run: Run) -> list[dict[str, Any]]:
     return scored
 
 
+def identity_boxes(args: argparse.Namespace) -> dict[str, list[float] | None] | None:
+    """The identities' own face boxes by reference (``pt.identity_main_boxes``) when ``--faces`` names the stored
+    extraction; None keeps the manifest's centre-face boxes, which map an identity to the wrong person when a
+    bystander sits at the centre of most of its photos."""
+    if args.faces is None:
+        return None
+    if not args.faces.is_file():
+        refuse(f'--faces {args.faces} is not a file: the identities cannot be mapped to people')
+    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
+    return pt.identity_main_boxes(args.faces, photos)
+
+
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     client = api or LifeApi(args.api, args.project)
     print(json.dumps(registered()))
-    run = prepare_run(client, args.work, args.ingest_root or str(args.work), HOURS[args.window])
+    boxes = identity_boxes(args)
+    print(
+        json.dumps(
+            {'identity_to_person': 'reference_faces' if boxes is not None else 'centre_face'}
+        )
+    )
+    run = prepare_run(
+        client, args.work, args.ingest_root or str(args.work), HOURS[args.window], boxes
+    )
     run.truth = truth
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):
