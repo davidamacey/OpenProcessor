@@ -31,6 +31,8 @@ models/*/1/warmup/
 # PyTorch models (download via scripts)
 pytorch_models/*.pt
 pytorch_models/*.onnx
+# The video engine's exported graphs and manifest (export/video_models.py)
+pytorch_models/video/
 
 # Ultralytics cache and runs
 .ultralytics/
