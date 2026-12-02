@@ -18,6 +18,7 @@ import _near_dup_plan as near_dup
 import _region_text_plan as region_text
 import _research_plan as research
 import _storage_plan as storage
+import _video_plan as video14
 import psycopg
 import pytest
 
@@ -267,6 +268,16 @@ NAMED_CHECKS |= library9.NAMED_CHECKS
 POLICIES |= library9.POLICIES
 UNPROTECTED |= library9.UNPROTECTED
 FOREIGN_KEYS |= library9.FOREIGN_KEYS
+# 0037: chapter 14's tables, indexes and checks
+TABLES |= video14.TABLES
+UNIQUE_CONSTRAINTS |= video14.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= video14.PARTIAL_INDEXES
+PLAIN_INDEXES |= video14.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= video14.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= video14.NAMED_CHECKS
+POLICIES |= video14.POLICIES
+UNPROTECTED |= video14.UNPROTECTED
+FOREIGN_KEYS |= video14.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -237,3 +238,42 @@ def test_is_library_is_one_read_of_the_project_kind() -> None:
     assert run(photo_state.is_library(session, PROJECT)) is True
     assert 'SELECT projects.kind' in session.sql()
     assert run(photo_state.is_library(FakeSession(FakeResult(['workspace'])), PROJECT)) is False
+
+
+def _photo_row(key: int, media_kind: str) -> Row:
+    """What the writer's read of ``photos`` (left-joined to ``photo_capture``) returns for one photo."""
+    return Row(
+        photo_key=key,
+        source_identifier='clip.mp4',
+        width=1920,
+        height=1080,
+        media_kind=media_kind,
+        camera_make=None,
+        camera_model=None,
+        software=None,
+        taken_local=None,
+        taken_utc=None,
+        offset_minutes=None,
+        time_source=None,
+        lat=None,
+        lon=None,
+        title=None,
+        caption=None,
+    )
+
+
+def test_the_writers_input_reads_the_media_kind_of_the_photo_and_a_rebuild_keeps_it() -> None:
+    """A video is a ``photos`` row with ``media_kind = 'video'``; the one writer reads it with the file facts
+    and writes it into ``photo_state``, so refolding every photo (a rebuild) leaves it as it was."""
+    for kind in ('video', 'photo'):
+        session = FakeSession(
+            FakeResult(),
+            FakeResult([_photo_row(1, kind)]),
+            FakeResult(),
+            FakeResult([_written(1, None, (None, None, False, False))]),
+        )
+        run(photo_state.store_photo_states(session, PROJECT, [1]))
+        assert 'photos.media_kind' in session.sql(1)
+        upsert, params = next(c for c in session.calls if 'INSERT INTO photo_state' in str(c[0]))
+        assert 'media_kind' in str(upsert)
+        assert [row['media_kind'] for row in json.loads(params['rows'])] == [kind]

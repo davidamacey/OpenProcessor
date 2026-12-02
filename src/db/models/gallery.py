@@ -28,7 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
-from src.db.models.photos import SOURCE_STATES
+from src.db.models.photos import MEDIA_KINDS, SOURCE_STATES
 from src.db.models.storage_common import fk_index, project_column
 from src.db.search_config import SEARCH_CONFIG
 from src.db.types import NOW, UUIDV7, check, in_list
@@ -40,7 +40,7 @@ EDGE_SUBJECT_KINDS = ('photo', 'face', 'item')
 ALBUM_SORTS = ('position', 'taken_asc', 'taken_desc')
 MEMBERSHIP_SOURCES = ('machine', 'human')
 PERSON_STATES = ('unassigned', 'suggested', 'assigned', 'confirmed')
-FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar')
+FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar', 'subtitle')
 COLLECTION_KINDS = ('event', 'trip', 'album', 'memory')
 # the entity kinds a typed-words search finds as collections (statement N1)
 COLLECTION_WORDS = (
@@ -241,6 +241,7 @@ class PhotoState(Base):
     """Fold of photo and media claims over the capture data: what the timeline and map read."""
 
     __tablename__ = 'photo_state'
+    __table_args__ = (check('media_kind', in_list('media_kind', MEDIA_KINDS)),)
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()
@@ -261,6 +262,11 @@ class PhotoState(Base):
     revision: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime]
     utility_by_metadata: Mapped[bool] = mapped_column(server_default=text('false'))
+    media_kind: Mapped[str] = mapped_column(server_default='photo')
+    """Folded from ``photos.media_kind``, which a claim never changes: ``video`` for a registered video."""
+    trim: Mapped[Any | None] = mapped_column(JSONB)
+    """The span a person kept of a video (``start_s``, ``end_s``), folded from the newest live ``video_trim``
+    claim; ``NULL``: no trim. The fold is lane L-VTR's."""
 
 
 _TAKEN = (
@@ -284,6 +290,8 @@ Index(
 )
 # L-A3: the order "added"
 Index('ix_photo_state_added', PhotoState.project_id, PhotoState.photo_key.desc())
+# V1 (chapter 14): the Videos view and the media-type filter, the timeline order over the videos only
+Index('ix_photo_state_videos', *_TAKEN, postgresql_where=text("media_kind = 'video'"))
 # L-A6: the library map cells and the photos along a track
 Index(
     'ix_photo_state_location',

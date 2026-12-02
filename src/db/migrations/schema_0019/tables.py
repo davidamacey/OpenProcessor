@@ -8,10 +8,8 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
 from src.db.migrations.schema_0011.summaries import BASE_STORAGE
-from src.db.models.gallery import FILE_ROLES
 from src.db.models.library import (
     PLAYABLE_FAILURES,
-    PLAYABLE_MODES,
     PLAYABLE_STATES,
     TRACK_POLICIES,
     TRACK_SOURCE_KINDS,
@@ -20,6 +18,10 @@ from src.db.models.library import (
 )
 from src.db.models.photos import SOURCE_STATES
 
+
+# the closed lists as 0019 made them; ``0037`` widens the model's (the model's lists grow with the chapters)
+FILE_ROLES_0019 = ('motion', 'edited', 'recipe', 'raw', 'sidecar')
+PLAYABLE_MODES_0019 = ('remux', 'transcode')
 
 # the closed list as 0019 made it; ``0026`` widens it (the model's list grows with the chapters)
 SMART_ALBUM_KINDS_0019 = ('smart_album', 'saved_search')
@@ -153,7 +155,7 @@ VIDEO_PLAYABLES = Table(
     (
         pk('playable_key'),
         uq('uq_video_playables_video_mode', 'project_id', 'video_key', 'mode'),
-        ck('mode', closed_set('mode', PLAYABLE_MODES)),
+        ck('mode', closed_set('mode', PLAYABLE_MODES_0019)),
         ck('state', closed_set('state', PLAYABLE_STATES)),
         ck('failure', 'failure IS NULL OR ' + closed_set('failure', PLAYABLE_FAILURES)),
     ),
@@ -173,7 +175,7 @@ ORPHAN_FILES = Table(
     (
         pk('orphan_key'),
         uq('uq_orphan_files_storage_key', 'project_id', 'storage_key'),
-        ck('role', closed_set('role', FILE_ROLES)),
+        ck('role', closed_set('role', FILE_ROLES_0019)),
         ck('source_state', closed_set('source_state', SOURCE_STATES)),
     ),
 )

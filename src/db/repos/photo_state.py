@@ -119,6 +119,7 @@ async def _inputs(
             Photo.source_identifier,
             Photo.width,
             Photo.height,
+            Photo.media_kind,
             PhotoCapture.camera_make,
             PhotoCapture.camera_model,
             PhotoCapture.software,
@@ -133,7 +134,13 @@ async def _inputs(
     for r in rows:
         captures[r.photo_key] = PhotoCaptureView(*(getattr(r, c) for c in _FOLDED))
         files[r.photo_key] = PhotoFileFacts(
-            r.source_identifier, r.width, r.height, r.camera_make, r.camera_model, r.software
+            r.source_identifier,
+            r.width,
+            r.height,
+            r.camera_make,
+            r.camera_model,
+            r.software,
+            r.media_kind,
         )
     return captures, files
 

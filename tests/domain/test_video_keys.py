@@ -18,7 +18,9 @@ VIDEO = uuid.UUID(hex='0123456789abcdef0123456789abcdef')
 
 
 def test_the_modes_are_the_stored_and_the_wire_ones() -> None:
-    assert video_keys.PREPARED_MODES == PLAYABLE_MODES
+    # the playback decision knows the two modes of today; ``preview``, ``clip`` and ``analysis`` are stored modes the
+    # video lanes of chapter 14 (L-TP, L-VTR) teach it
+    assert (*video_keys.PREPARED_MODES, 'preview', 'clip', 'analysis') == PLAYABLE_MODES
     assert get_args(PreparedMode) == video_keys.PREPARED_MODES
 
 

@@ -44,6 +44,8 @@ class PhotoFileFacts:
     camera_make: str | None = None
     camera_model: str | None = None
     software: str | None = None
+    media_kind: str = 'photo'
+    """``photos.media_kind``: a claim never changes it, so the fold only carries it into ``photo_state``."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class PhotoStateRow:
     revision: int = 0
     utility_by_metadata: bool = False
     """The file says it is a screen capture or a scan (kept out of every created output)."""
+    media_kind: str = 'photo'
+    """``photo`` or ``video``, read from ``photos.media_kind`` (a registered video is a ``photos`` row)."""
 
 
 @dataclass(frozen=True)

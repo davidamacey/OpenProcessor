@@ -8,7 +8,6 @@ analyser kinds and the erasure subjects are frozen here: later revisions widen t
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
-from src.db.models.embeddings import SPACE_TARGETS
 from src.db.models.ops import PURGE_KINDS
 from src.db.models.projects import PROJECT_KINDS
 
@@ -29,6 +28,8 @@ PREVIOUS_ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
 # the list 0019 itself sets; 0019h widens it with the purge subjects, so it is not the model's
 ERASURE_SUBJECT_KINDS_0019 = (*PREVIOUS_ERASURE_SUBJECT_KINDS, 'identity_text')
 PREVIOUS_SPACE_TARGETS = ('item', 'box', 'frame', 'item_text')
+# the list 0019 itself sets; 0037 widens the model's with the video frame, so it is not the model's
+SPACE_TARGETS_0019 = (*PREVIOUS_SPACE_TARGETS, 'face')
 
 COLUMN_STATEMENTS: tuple[str, ...] = (
     "ALTER TABLE projects ADD COLUMN kind text NOT NULL DEFAULT 'workspace'",
@@ -72,7 +73,7 @@ _CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...
         ERASURE_SUBJECT_KINDS_0019,
         PREVIOUS_ERASURE_SUBJECT_KINDS,
     ),
-    ('embedding_spaces', 'target', 'target', SPACE_TARGETS, PREVIOUS_SPACE_TARGETS),
+    ('embedding_spaces', 'target', 'target', SPACE_TARGETS_0019, PREVIOUS_SPACE_TARGETS),
 )
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 import _storage_plan as plan
+import _video_plan as video14
 import pytest
 from _storage_render import (
     create_table_columns,
@@ -193,8 +194,8 @@ def test_claim_kinds_are_seeded_from_the_domain_catalogue() -> None:
     }
     assert rows == expected
     assert (
-        len(rows) == len(KINDS) == 51
-    )  # 23 of the item record, 19 of the gallery, 5 of chapter 5, 3 of chapter 8, 1 of chapter 9
+        len(rows) == len(KINDS) == 52
+    )  # 23 of the item record, 19 of the gallery, 5 of chapter 5, 3 of chapter 8, 1 of chapter 9, 1 of 14
 
 
 def test_the_migration_creates_no_schema_extension_or_role_because_its_role_may_not() -> None:
@@ -261,7 +262,10 @@ def test_the_model_foreign_key_indexes_are_the_plans() -> None:
                 and index.name == f'ix_{name}_{next(iter(index.columns)).name}'
             ):
                 names.add(index.name)
-    assert names == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
+    # 0037 adds a foreign key and its index to two of these tables (planned in ``_video_plan.py``)
+    assert (
+        names - video14.PARTIAL_INDEXES == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
+    )
 
 
 def test_the_model_foreign_keys_are_the_plans() -> None:
@@ -271,7 +275,7 @@ def test_the_model_foreign_keys_are_the_plans() -> None:
         for fk in Base.metadata.tables[name].foreign_key_constraints:
             element = fk.elements[0]
             found.add((name, element.parent.name, element.column.table.name, action[fk.ondelete]))
-    assert found == plan.FOREIGN_KEYS | {
+    assert found - video14.FOREIGN_KEYS == plan.FOREIGN_KEYS | {
         fk for fk in plan.FOREIGN_KEYS_0011 if fk[0] in plan.TABLES
     }
 
@@ -338,6 +342,7 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0024.get(table, ()),
             *plan.ADDED_COLUMNS_0027.get(table, ()),
             *plan.ADDED_COLUMNS_0031.get(table, ()),
+            *plan.ADDED_COLUMNS_0037.get(table, ()),
             *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render

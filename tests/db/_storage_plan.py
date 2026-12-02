@@ -12,6 +12,7 @@ import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _video_plan as video14
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -331,6 +332,8 @@ ADDED_COLUMNS_0024 = memories8.ADDED_COLUMNS
 ADDED_COLUMNS_0027 = memory_event.ADDED_COLUMNS
 # revision 0031 (chapter 9, lane B9): the columns it appends; written out in _library9_plan.py
 ADDED_COLUMNS_0031 = library9.ADDED_COLUMNS
+# revision 0037 (chapter 14, lane B14): the columns it appends; written out in _video_plan.py
+ADDED_COLUMNS_0037 = video14.ADDED_COLUMNS
 # revision 0031 also drops NOT NULL on these columns (a drawn or imported face has no detection)
 NULLABLE_SINCE_0031 = {'faces': ('landmarks', 'det_score')}
 
@@ -361,11 +364,16 @@ COLUMNS_NOW = {
             *ADDED_COLUMNS_0024.get(t, ()),
             *ADDED_COLUMNS_0027.get(t, ()),
             *ADDED_COLUMNS_0031.get(t, ()),
+            *ADDED_COLUMNS_0037.get(t, ()),
         )
         for t, c in _COLUMNS_BEFORE_0024.items()
     },
-    **{t: (*c, *ADDED_COLUMNS_0031.get(t, ())) for t, c in memories8.COLUMNS.items()},
+    **{
+        t: (*c, *ADDED_COLUMNS_0031.get(t, ()), *ADDED_COLUMNS_0037.get(t, ()))
+        for t, c in memories8.COLUMNS.items()
+    },
     **library9.COLUMNS,
+    **video14.COLUMNS,
 }
 TABLES_NOW = (
     TABLES
@@ -377,6 +385,7 @@ TABLES_NOW = (
     | advanced.TABLES
     | memories8.TABLES
     | library9.TABLES
+    | video14.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
