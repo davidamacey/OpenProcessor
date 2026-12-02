@@ -160,6 +160,38 @@ local tool meant to run on a trusted machine or private network behind
 your own reverse proxy / auth layer, not to be exposed to a network you
 don't trust.
 
+## Sharing and remote access
+
+A share link is a capability: **anyone who holds it can open it**, forward it and save the
+pictures, from wherever the address it is built from is reachable. A link carries its key in the
+part of the address after `#`, which a browser never sends, and a password and an expiry can
+be added. To take a link back, revoke or rotate it: a revoked link answers "not found", the same
+as one that never existed. Cropwright's nginx sends `Referrer-Policy: no-referrer` and
+`X-Robots-Tag: noindex, nofollow, noarchive` with every share page and answer, and `robots.txt`
+keeps crawlers off `/s/`; a share answer is never cached by a shared cache.
+
+To open links from outside the home network:
+
+- **Tailscale Serve first.** It publishes Cropwright to your tailnet only, with a real certificate;
+  nothing is opened to the internet. Funnel makes it public and is a choice, not a default.
+- **Or one outer proxy with automatic public certificates** (for example Caddy) in front of
+  Cropwright's HTTPS port, on the server host. Never two proxies, and never the API port.
+- **Never forward the API port** (4603) or another backend port, and keep `OP_BIND_ADDRESS` at
+  `127.0.0.1`. Set `OP_PUBLIC_URL` to the one address people open; a link is refused while it is
+  unset or starts with `http` (a loopback address is allowed for this computer only).
+- A proxy you trust is named in `OP_TRUSTED_PROXIES`; only then is its `X-Forwarded-For` believed.
+  Cropwright's nginx otherwise gives the API the connection's own address and drops any
+  `X-Forwarded-For` a visitor wrote, so the sign-in and link limits cannot be dodged with a
+  forged header.
+
+The admin's Remote access page (`GET /curation/server/remote_access`) checks the API port, the
+public address and its scheme, https, the mail account and whether links reach beyond the home
+network, and says in one sentence what is wrong. The step-by-step guide is
+[Remote access and share links](docs-site/docs/deployment/remote-access.mdx).
+
+Photos that show other people are their personal data. Sharing inside your own household is
+outside the GDPR (Recital 18); sharing more widely is not. This is not legal advice.
+
 ## Privacy: face data
 
 Face embeddings, person ids and person names are biometric and personal data. They are
