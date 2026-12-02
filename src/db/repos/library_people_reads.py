@@ -439,6 +439,24 @@ async def visible_photo_counts(
     return {int(r.k): int(r.n) for r in rows}
 
 
+ONLY_IN_LOCKED_SQL = text(
+    'SELECT EXISTS (SELECT 1 FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = :k AND fs.person_state = ANY(:states) AND s.locked) '
+    'AND NOT EXISTS (SELECT 1 FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = :k AND fs.person_state = ANY(:states) AND NOT s.locked)'
+).bindparams(_STATES)
+
+
+async def only_in_locked_photos(session: AsyncSession, person_key: int) -> bool:
+    """Whether the person holds a face in the locked folder and on no photo outside it: such a person is
+    not found by id outside an open folder (``ix_face_state_person_entity_key``, each face's photo by its
+    primary key)."""
+    found = await session.execute(ONLY_IN_LOCKED_SQL, {'k': person_key, 'states': list(OWNING)})
+    return bool(found.scalar_one())
+
+
 def face_counts_statement(view: Sequence[str] = ()) -> Any:
     """The person's faces by ``face_state.person_state`` on the photos ``view`` keeps
     (``ix_face_state_person_entity_key``, then each face's photo by its primary key)."""

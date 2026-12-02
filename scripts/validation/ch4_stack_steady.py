@@ -14,8 +14,7 @@ nothing, and a browser run on it reads as dozens of failing routes. This asks fo
 
     ch4_stack_steady.py --api http://127.0.0.1:4703 [--front http://127.0.0.1:5184] [--project op-c4]
 
-The login of a Cropwright behind basic auth is `OP_CROPWRIGHT_LIVE_USER` plus
-`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`. Exit codes: 0 steady, 3 unsteady (the JSON names why), 2 misuse. Every
+The person's key comes from `--api-key` or `OP_API_KEY` (sent to `--api` only). Exit codes: 0 steady, 3 unsteady (the JSON names why), 2 misuse. Every
 wait is bounded by the options; nothing is written.
 """
 
@@ -33,7 +32,10 @@ from typing import Any, Final
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
+
+from scripts.lib import api_auth
 
 
 HEALTH_PATH: Final = '/curation/health'
@@ -149,6 +151,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--front')
     parser.add_argument('--project', help='the compose project name (explicit, never the default)')
     parser.add_argument('--health-count', type=int, default=3)
@@ -163,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write('ch4_stack_steady: counts and times must not be negative\n')
         return EXIT_MISUSE
     try:
-        api = LiveApi(args.api)
+        api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
         front = LiveApi(args.front) if args.front else None
     except ApiError as exc:  # an address or a login that cannot be used is misuse
         sys.stderr.write(f'ch4_stack_steady: {exc}\n')

@@ -13,9 +13,10 @@ descendants are locked in rank 4 with the keyword before anything is read; the r
 children again before it reads their claims (free when held).
 
 A person's ``member_count`` is the number of distinct photos holding a face ``face_state`` gives it
-(``assigned`` or ``confirmed``): :func:`store_face_states` recounts the persons whose faces moved, an
-erasure of photos recounts the persons it takes faces from, and :func:`rebuild_person_counts` recounts
-the project. A person merged into another, or merged back out (a changed ``merged_into``), has its
+(``assigned`` or ``confirmed``) that a person sees in their library (not locked, hidden or trashed):
+:func:`store_face_states` recounts the persons whose faces moved, an erasure of photos recounts the
+persons it takes faces from, :func:`recount_persons_of_photos` those of a photo whose visibility moved,
+and :func:`rebuild_person_counts` recounts the project. A person merged into another, or merged back out (a changed ``merged_into``), has its
 faces, and those of the persons merged into it, refolded so each face names the end of its chain.
 """
 
@@ -127,18 +128,22 @@ _FACE_EDGES = text(
 FROM entity_edges e JOIN analysers a ON a.analyser_id = e.analyser_id
 WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:face_keys)"""
 ).bindparams(bindparam('face_keys', type_=_KEYS))
-# A person's photo count over its faces (the partial face_state index on person_entity_key, the
-# faces by primary key); :excluded are photos an erasure is about to delete.
+# A person's photo count: the distinct photos of the faces it holds that a person sees in their library (not
+# locked, not hidden, not in the trash; a locked photo is hidden too, the test is spelled out). Over the
+# partial face_state index on person_entity_key, the faces by primary key, the photos' state by primary key;
+# :excluded are photos an erasure is about to delete.
+_SEEN_PHOTO = 'NOT ps.locked AND NOT ps.hidden AND ps.trashed_at IS NULL'
 _RECOUNT = text(
-    """UPDATE entity_state e SET member_count = c.n
+    f"""UPDATE entity_state e SET member_count = c.n
 FROM (
   SELECT u.k, count(DISTINCT f.photo_key) AS n
   FROM unnest(CAST(:persons AS bigint[])) AS u(k)
   LEFT JOIN face_state fs ON fs.person_entity_key = u.k AND fs.person_state = ANY(:states)
-  LEFT JOIN faces f ON f.face_key = fs.face_key AND f.photo_key <> ALL(:excluded)
+  LEFT JOIN (faces f JOIN photo_state ps ON ps.photo_key = f.photo_key AND {_SEEN_PHOTO})
+    ON f.face_key = fs.face_key AND f.photo_key <> ALL(:excluded)
   GROUP BY u.k
 ) c
-WHERE e.entity_key = c.k AND e.kind = 'person' AND e.member_count IS DISTINCT FROM c.n"""
+WHERE e.entity_key = c.k AND e.kind = 'person' AND e.member_count IS DISTINCT FROM c.n"""  # nosec B608  constant fragments; values are bound
 ).bindparams(
     bindparam('persons', type_=_KEYS),
     bindparam('states', type_=ARRAY(Text())),
@@ -146,17 +151,37 @@ WHERE e.entity_key = c.k AND e.kind = 'person' AND e.member_count IS DISTINCT FR
 )
 # The same over every person of the project: the rebuild (face_state by its project foreign-key index).
 _RECOUNT_ALL = text(
-    """WITH c AS (
+    f"""WITH c AS (
   SELECT fs.person_entity_key AS k, count(DISTINCT f.photo_key) AS n
   FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+  JOIN photo_state ps ON ps.photo_key = f.photo_key AND {_SEEN_PHOTO}
   WHERE fs.project_id = :p AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states)
   GROUP BY 1
 )
 UPDATE entity_state e SET member_count = COALESCE(c.n, 0)
 FROM entity_state s LEFT JOIN c ON c.k = s.entity_key
 WHERE s.entity_key = e.entity_key AND e.project_id = :p AND e.kind = 'person'
-  AND e.member_count IS DISTINCT FROM COALESCE(c.n, 0)"""
+  AND e.member_count IS DISTINCT FROM COALESCE(c.n, 0)"""  # nosec B608  constant fragments; values are bound
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
+# The persons holding a face of some photos (ix_faces_photo_key, then the face_state primary key), recounted by
+# the same rule in one statement: what a photo that was locked, hidden, trashed or brought back moves.
+_RECOUNT_OF_PHOTOS = text(
+    f"""WITH persons AS (
+  SELECT DISTINCT fs.person_entity_key AS k FROM faces f
+  JOIN face_state fs ON fs.face_key = f.face_key
+  WHERE f.photo_key = ANY(:photos) AND fs.person_entity_key IS NOT NULL
+)
+UPDATE entity_state e SET member_count = c.n
+FROM (
+  SELECT p.k, count(DISTINCT f.photo_key) AS n
+  FROM persons p
+  LEFT JOIN face_state fs ON fs.person_entity_key = p.k AND fs.person_state = ANY(:states)
+  LEFT JOIN (faces f JOIN photo_state ps ON ps.photo_key = f.photo_key AND {_SEEN_PHOTO})
+    ON f.face_key = fs.face_key
+  GROUP BY p.k
+) c
+WHERE e.entity_key = c.k AND e.kind = 'person' AND e.member_count IS DISTINCT FROM c.n"""  # nosec B608  constant fragments; values are bound
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('states', type_=ARRAY(Text())))
 # The persons that were given to another person (ix_entity_state_list on project and kind).
 _PERSON_MERGES = text(
     'SELECT entity_key, merged_into FROM entity_state '
@@ -609,6 +634,14 @@ async def _recount_moved(session: AsyncSession, written: Sequence[Any]) -> None:
         if before != after:
             moved.update(p for p in (before, after) if p is not None)
     await _recount_persons(session, moved)
+
+
+async def recount_persons_of_photos(session: AsyncSession, photo_keys: Sequence[int]) -> None:
+    """Recount the persons that hold a face on these photos: the photos moved in or out of what a person sees
+    (locked, hidden, trashed or brought back). The entity rows are updated last, as an erasure does."""
+    wanted = sorted(set(photo_keys))
+    if wanted:
+        await session.execute(_RECOUNT_OF_PHOTOS, {'photos': wanted, 'states': list(OWNING)})
 
 
 async def rebuild_person_counts(session: AsyncSession, project: uuid.UUID) -> int:

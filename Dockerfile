@@ -737,6 +737,8 @@ COPY --chown=appuser:appuser scripts/curation/ ./scripts/curation/
 # the Celery pool healthcheck and the Flower config. tests/test_dockerfile_hygiene.py derives
 # this set from docker-compose.yml.
 COPY --chown=appuser:appuser scripts/db/ ./scripts/db/
+# `./openprocessor user service-keys` runs scripts.admin.service_keys in this image: there is no source mount in production.
+COPY --chown=appuser:appuser scripts/admin/ ./scripts/admin/
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini

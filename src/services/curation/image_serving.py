@@ -21,13 +21,14 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
-from src.config.storage import configured_source_roots, storage_root_paths
+from src.config.storage import allowed_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
 from src.db.session import project_tx
 from src.domain.content_ref import ContentRef
 from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.domain.wire_ids import WireIdError, to_uuid
+from src.services.accounts import locked_access
 from src.services.curation.derived_files import DerivedPhoto
 
 
@@ -107,13 +108,13 @@ def _bound_originals_dir() -> Path | None:
 
 def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
     """Every root a photo of the bound project may be served from: the roots of
-    :func:`~src.config.storage.configured_source_roots` plus the project's kept originals.
+    :func:`~src.config.storage.allowed_source_roots` (the person's) plus the project's kept originals.
 
     Consulted by :func:`resolve_safe_path`'s absolute-path branch and by
     :func:`resolve_crop_root` — anything outside this list is rejected / unmatched. The folder
-    a run walks is only ``configured_source_roots``: a run is never pointed at the originals.
+    a run walks is only ``allowed_source_roots``: a run is never pointed at the originals.
     """
-    roots = configured_source_roots(config or get_curation_config())
+    roots = allowed_source_roots(config or get_curation_config())
     kept = _bound_originals_dir()
     return roots if kept is None else (*roots, kept)
 
@@ -257,6 +258,7 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
         storage_key=source.storage_key,
         content=content,
         media_kind=source.media_kind,
+        locked=source.locked,
     )
 
 
@@ -285,9 +287,21 @@ async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.photo_source(session, project_id, wanted)
-    if found is None:
+    if found is None or not await may_read(found):
         raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
     return found
+
+
+async def may_read(photo: PhotoSource) -> bool:
+    """A photo in the locked folder is read only inside a session that unlocked it (a worker, a key and a
+    locked session all find it missing, as a photo of another project is); a read moves the end of the
+    elevation. Every file route and every service that opens a photo by its id passes through here."""
+    if not photo.locked:
+        return True
+    if not locked_access.is_open():
+        return False
+    await locked_access.touch()
+    return True
 
 
 async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) -> CropSource:
@@ -298,7 +312,7 @@ async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) 
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}') from exc
     async with project_tx(session, project_id):
         found = await photo_reads.crop_source(session, project_id, wanted)
-    if found is None:
+    if found is None or not await may_read(found.photo):
         raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}')
     return found
 

@@ -7,6 +7,7 @@ is unit-tested. A report never holds image content or image paths.
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -15,10 +16,25 @@ from prometheus_client.parser import text_string_to_metric_families
 
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Sequence
 
 
 SCHEMA = 1
+
+# The front answers 404 for /metrics on the public port; the API's own metrics are on the Python
+# app, reachable inside the compose network (OP_API_METRICS_URL names it for the stack itself).
+DEFAULT_API_METRICS_URL = 'http://api-py:4613/metrics'
+
+
+def add_api_metrics_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        '--api-metrics-url',
+        default=os.environ.get('OP_API_METRICS_URL', DEFAULT_API_METRICS_URL),
+        help='the API metrics endpoint the stage and VLM series are read from: the Python app '
+        f'inside the stack, never the public port (404 there). Default {DEFAULT_API_METRICS_URL}, '
+        'or $OP_API_METRICS_URL',
+    )
 
 
 def _series_key(name: str, labels: dict[str, str]) -> str:

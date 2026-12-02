@@ -8,6 +8,8 @@ slow one is killed rather than overlapping the next.
 from __future__ import annotations
 
 from src.services.periodic import (
+    accounts as accounts_delete,
+    accounts_prune,
     backup,
     cluster_refresh,
     direct_upload_sweep,
@@ -285,3 +287,15 @@ def phone_sync_prune_tick() -> None:
 def phone_marks_reconcile_tick() -> None:
     """Start the daily phone marks reconcile in every library with an enabled hide rule."""
     run_periodic('phone_marks_reconcile', phone_reconcile.tick())
+
+
+@app.task(name='op.periodic.accounts_delete', **_TICK)
+def accounts_delete_tick() -> None:
+    """Carry out the deletion of people whose grace has ended: their libraries, then the tombstone."""
+    run_periodic('accounts_delete', accounts_delete.tick())
+
+
+@app.task(name='op.periodic.accounts_prune', **_TICK)
+def accounts_prune_tick() -> None:
+    """Delete expired sessions and sign-in flows and the audit rows past 400 days."""
+    run_periodic('accounts_prune', accounts_prune.tick())

@@ -76,6 +76,8 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('suggestions', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.SUGGESTION_SORT, None)),
     ('face crop', 'uq_faces_face_id', ('faces',), _psycopg(reads._FACE_FOR_CROP)),
     ('person recount', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(gs._RECOUNT)),
+    ('person recount over some photos', 'ix_faces_photo_key', ('faces',), _psycopg(gs._RECOUNT_OF_PHOTOS)),
+    ('person only in the locked folder', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(reads.ONLY_IN_LOCKED_SQL)),
     ('persons merged', 'ix_entity_state_list', ('entity_state',), _psycopg(gs._PERSON_MERGES)),
     ('faces of persons', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(gs._FACES_OF_PERSONS)),
     ('persons of erased photos', 'ix_faces_photo_key', ('faces',), _psycopg(gs._PERSONS_OF_PHOTOS)),
@@ -204,7 +206,6 @@ def planner(pg):
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(gs.OWNING)})
         conn.execute(
             'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
             'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
@@ -215,6 +216,8 @@ def planner(pg):
             'UPDATE photo_state SET taken_local = NULL WHERE project_id = %s AND photo_key %% 29 = 0',
             (people.project,),
         )
+        # a person's count is over the photos a person sees: their state rows exist first
+        conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(gs.OWNING)})
         conn.execute('ANALYZE entity_state')
         conn.execute('ANALYZE photo_state')
         conn.execute(

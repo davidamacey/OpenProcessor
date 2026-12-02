@@ -13,14 +13,19 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 
 from src.config.projects import DEFAULT_SLUG
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
-from src.routers.curation._project_deps import bind_path_project
+from src.routers.curation._project_deps import (
+    bind_path_project,
+    require_owned_slug,
+    require_project_member,
+    require_project_owner,
+)
 from src.routers.curation._project_views import encoder_mismatch, resources_wire, summarize
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.projects import (
@@ -44,6 +49,7 @@ from src.services.projects import (
     lifecycle,
     listing as projects_listing,
 )
+from src.services.projects.membership import acting_person
 from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
 from src.services.projects.stats import project_counts, project_stats
@@ -78,6 +84,18 @@ async def _publish_lifecycle_event(event_type: str, record: Any, **extra: Any) -
         revision=record.revision,
         **extra,
     )
+
+
+async def require_clone_source(request: Request, body: CloneSettingsRequest) -> None:
+    """The settings a clone copies belong to a project the person owns: another person's project answers
+    404 ``project_not_found``, as one that does not exist."""
+    await require_owned_slug(request, body.from_)
+
+
+async def require_create_clone_source(request: Request, body: CreateProjectRequest) -> None:
+    """The same rule for ``clone_settings_from`` of a create."""
+    if body.clone_settings_from:
+        await require_owned_slug(request, body.clone_settings_from)
 
 
 IdempotencyKey = Annotated[
@@ -139,6 +157,7 @@ async def list_projects(
             sort=order,
             cursor=cursor,
             limit=limit,
+            member_of=acting_person(),
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
@@ -170,7 +189,11 @@ async def list_projects(
     )
 
 
-@global_router.get('/projects/{project}', response_model=ProjectRecordResponse)
+@global_router.get(
+    '/projects/{project}',
+    response_model=ProjectRecordResponse,
+    dependencies=[Depends(require_project_member)],
+)
 async def get_project(
     project: str,
     session: DbSessionDep,
@@ -206,6 +229,7 @@ async def _summary_response(
     '/projects',
     response_model=ProjectLifecycleResponse,
     status_code=202,
+    dependencies=[Depends(require_create_clone_source)],
     responses={
         200: {'model': ProjectLifecycleResponse, 'description': 'Idempotent repeat of a create'},
         409: {'model': ApiErrorResponse, 'description': 'Refused (see detail.error)'},
@@ -255,13 +279,17 @@ async def create_project(
 async def get_deployment_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
     """One deployment-level job (``project_create``, ``project_delete``), with its parameters: the
     jobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.
-    404 ``job_not_found`` for a project's job."""
+    404 ``job_not_found`` for a project's job and for a job another person started."""
     from src.services.jobs.status import get_job
 
-    return await get_job(session, job_id, project=None)
+    return await get_job(session, job_id, project=None, requested_by=acting_person())
 
 
-@global_router.patch('/projects/{project}', response_model=ProjectLifecycleResponse)
+@global_router.patch(
+    '/projects/{project}',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def patch_project(
     project: str,
     body: PatchProjectRequest,
@@ -277,7 +305,11 @@ async def patch_project(
     return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/archive', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/archive',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def archive_project(
     project: str,
     body: ArchiveRequest,
@@ -288,7 +320,11 @@ async def archive_project(
     return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/unarchive', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/unarchive',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def unarchive_project(
     project: str,
     body: ArchiveRequest,
@@ -301,7 +337,11 @@ async def unarchive_project(
     return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/clone_settings', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/clone_settings',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner), Depends(require_clone_source)],
+)
 async def clone_settings_route(
     project: str,
     body: CloneSettingsRequest,
@@ -320,6 +360,7 @@ async def clone_settings_route(
 @global_router.delete(
     '/projects/{project}',
     response_model=None,
+    dependencies=[Depends(require_project_owner)],
     responses={
         200: {'model': DeleteDryRunResponse, 'description': 'Dry run (writes nothing)'},
         202: {'model': ProjectLifecycleResponse, 'description': 'Delete accepted; finishing'},

@@ -20,6 +20,7 @@ from fixtures.wire import (
     projects_response,
     review_tab,
     review_tabs,
+    session_info,
 )
 from harness.assets import serve_app_through_harness
 from harness.constants import API_PREFIX, TRANSPARENT_GIF
@@ -148,6 +149,10 @@ class Stub:
             rf'^{re.escape(api_prefix)}/projects$',
             projects_response(api_prefix),
         )
+        # The root layout asks who is signed in before anything else, on every route but the
+        # sign-in and setup pages: the default is the install owner, so every existing test runs
+        # signed in. `test_signin_account.py` overrides it (a 401 `not_signed_in` for no session).
+        self.on('GET', rf'^{re.escape(api_prefix)}/auth/session$', session_info())
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
         # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares

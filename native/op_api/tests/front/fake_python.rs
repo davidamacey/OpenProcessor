@@ -1,14 +1,21 @@
-//! A fake of the two Python calls the upload route makes (`INTERFACE.md` sections 4.1 and 4.2),
-//! and a multipart body builder. The project `p<number>` has the project key `<number>`;
-//! `missing` is unknown, and the slugs of [`REFUSED_SLUGS`] get the refusal named with them.
+//! A fake of the two Python calls the upload route makes (`INTERFACE.md` sections 4.1 and 4.2,
+//! chapter 13's section 8), and a multipart body builder. The project `p<number>` has the project
+//! key `<number>`; `missing` is unknown, and the slugs of [`REFUSED_SLUGS`] get the refusal named
+//! with them.
+//!
+//! With [`Control::locked`] set the fake authenticates as Python does for these routes: the cookie
+//! must be [`SESSION`], an `Origin` must be [`ORIGIN_OK`], and a slug that starts with `other` is a
+//! project of another person (404, the answer of a missing one).
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::post;
+use http::HeaderMap;
 use http::StatusCode;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -38,7 +45,22 @@ pub struct Control {
     pub gate: Arc<Semaphore>,
     /// When set, `Mode::Ok` answers this instead of one success per photo.
     pub answer: Arc<Mutex<Option<Value>>>,
+    /// Authenticate the two calls like Python does (see the module comment).
+    pub locked: Arc<AtomicBool>,
+    /// `bytes_left` of every `upload_check` answer.
+    pub bytes_left: Arc<Mutex<Option<u64>>>,
+    /// The session ended after the check: `uploaded` answers 401 `session_expired`.
+    pub revoked_after_check: Arc<AtomicBool>,
+    /// The headers of every `upload_check` call, in arrival order, with the slug.
+    pub checks: Arc<Mutex<Vec<(String, HeaderMap)>>>,
+    /// The headers of every `uploaded` call, in arrival order.
+    pub uploaded_headers: Arc<Mutex<Vec<HeaderMap>>>,
 }
+
+/// The cookie a locked fake accepts.
+pub const SESSION: &str = "__Host-op_session=good";
+/// The one `Origin` a locked fake accepts.
+pub const ORIGIN_OK: &str = "https://photos.example.test";
 
 #[derive(Clone)]
 struct Fake {
@@ -74,20 +96,88 @@ pub fn refusal_body(slug: &str) -> Value {
     json!({"detail": format!("Project '{slug}' is refused"), "code": "project_refused"})
 }
 
-async fn project(Path(slug): Path<String>) -> Response {
+/// What `authenticate` answers a request that is not allowed, or `None` when it is.
+fn unauthenticated(headers: &HeaderMap) -> Option<Response> {
+    let refuse = |status: StatusCode, code: &str| {
+        Some(
+            (
+                status,
+                axum::Json(json!({"detail": {"error": code, "message": "refused"}})),
+            )
+                .into_response(),
+        )
+    };
+    let cookie = headers.get("cookie").and_then(|v| v.to_str().ok());
+    if cookie != Some(SESSION) {
+        return refuse(StatusCode::UNAUTHORIZED, "not_signed_in");
+    }
+    match headers.get("origin").map(|v| v.to_str().unwrap_or("")) {
+        Some(origin) if origin != ORIGIN_OK => {
+            refuse(StatusCode::FORBIDDEN, "csrf_origin_mismatch")
+        }
+        _ => None,
+    }
+}
+
+async fn project(
+    State(fake): State<Fake>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    fake.control
+        .checks
+        .lock()
+        .unwrap()
+        .push((slug.clone(), headers.clone()));
+    let locked = fake.control.locked.load(Ordering::SeqCst);
+    if locked {
+        if let Some(refusal) = unauthenticated(&headers) {
+            return refusal;
+        }
+        if slug.starts_with("other") {
+            return (StatusCode::NOT_FOUND, axum::Json(not_found_body())).into_response();
+        }
+    }
+    let bytes_left = *fake.control.bytes_left.lock().unwrap();
+    let answer = |key: i64| axum::Json(json!({"project_key": key, "bytes_left": bytes_left}));
     if let Some((_, status)) = REFUSED_SLUGS.iter().find(|(name, _)| *name == slug) {
         return (*status, axum::Json(refusal_body(&slug))).into_response();
     }
     if slug == CORE_SLUG {
-        return axum::Json(json!({"project_key": CORE_KEY})).into_response();
+        return answer(CORE_KEY).into_response();
     }
-    match slug.strip_prefix('p').and_then(|n| n.parse::<i64>().ok()) {
-        Some(key) => axum::Json(json!({"project_key": key})).into_response(),
+    match slug
+        .strip_prefix('p')
+        .or_else(|| slug.strip_prefix("other"))
+        .and_then(|n| n.parse::<i64>().ok())
+    {
+        Some(key) => answer(key).into_response(),
         None => (StatusCode::NOT_FOUND, axum::Json(not_found_body())).into_response(),
     }
 }
 
-async fn uploaded(State(fake): State<Fake>, axum::Json(body): axum::Json<Value>) -> Response {
+async fn uploaded(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    fake.control
+        .uploaded_headers
+        .lock()
+        .unwrap()
+        .push(headers.clone());
+    if fake.control.revoked_after_check.load(Ordering::SeqCst) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({"detail": {"error": "session_expired", "message": "ended"}})),
+        )
+            .into_response();
+    }
+    if fake.control.locked.load(Ordering::SeqCst)
+        && let Some(refusal) = unauthenticated(&headers)
+    {
+        return refusal;
+    }
     fake.control.uploaded.lock().unwrap().push(body.clone());
     fake.control.arrived.add_permits(1);
     fake.control.gate.acquire().await.unwrap().forget();
@@ -133,13 +223,21 @@ pub async fn start(mode: Mode) -> (SocketAddr, Arc<Control>) {
         arrived: Arc::new(Semaphore::new(0)),
         gate: Arc::new(Semaphore::new(1 << 20)),
         answer: Arc::default(),
+        locked: Arc::default(),
+        bytes_left: Arc::default(),
+        revoked_after_check: Arc::default(),
+        checks: Arc::default(),
+        uploaded_headers: Arc::default(),
     });
     let fake = Fake {
         mode,
         control: Arc::clone(&control),
     };
     let router = Router::new()
-        .route("/internal/ingest/v1/projects/{slug}", get(project))
+        .route(
+            "/internal/ingest/v1/projects/{slug}/upload_check",
+            post(project),
+        )
         .route("/internal/ingest/v1/uploaded", post(uploaded))
         .with_state(fake);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

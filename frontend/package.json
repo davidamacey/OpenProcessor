@@ -71,6 +71,7 @@
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@lucide/svelte": "1.83.0",
     "@photo-sphere-viewer/core": "5.15.1",
+    "@simplewebauthn/browser": "14.0.0",
     "@videojs/hlsjs-video": "10.7.0",
     "@videojs/html": "10.7.0",
     "justified-layout": "4.1.0",

@@ -57,6 +57,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import HttpApi, paged, refuse, wait_job
+from scripts.lib import api_auth
 from scripts.research.identity_text import score
 from scripts.research.identity_text.read_plates import photo_path
 from src.domain.region_text import normalize
@@ -633,6 +634,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--work', required=True, type=Path, help='folder for the COCO file (outside the tree)'
     )
     p.add_argument('--api', default=DEFAULT_API)
+    api_auth.add_api_key_argument(p)
     p.add_argument(
         '--data', required=True, type=Path, help='the public set folder that holds endtoend/'
     )
@@ -666,7 +668,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f'refused: {exc}', file=sys.stderr)
         return EXIT_UNREGISTERED
     try:
-        report = run(args, HttpApi(args.api, args.project))
+        report = run(
+            args, HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
+        )
     except ProjectRefusedError as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return EXIT_PROJECT

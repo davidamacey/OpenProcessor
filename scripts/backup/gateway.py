@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 import httpx
 
 from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
+from scripts.lib.api_auth_httpx import ApiOnlyAuth
 from src.db.engine import run_with_engine
 from src.db.repos import backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
@@ -26,6 +28,7 @@ from src.services.jobs import status as job_status
 
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Awaitable
 
 API_BASE: Final = 'http://api:8000'
@@ -160,10 +163,17 @@ class DirectGateway:
 
 
 class ApiGateway:
-    """The routes of ``INTERFACE.md`` section 7, called with ``httpx`` (an API with no login: nothing to send)."""
+    """The routes of ``INTERFACE.md`` section 7, called with ``httpx`` and the administrator's API key
+    (``--api-key`` or ``OP_API_KEY``, sent to this address only; the backup routes are admin routes)."""
 
-    def __init__(self, base: str = API_BASE) -> None:
-        self._client = httpx.Client(base_url=base, timeout=HTTP_TIMEOUT_S)
+    def __init__(self, base: str = API_BASE, args: argparse.Namespace | None = None) -> None:
+        # The default address is the compose network inside one host, so the key does not cross a LAN in clear.
+        headers = api_auth.auth_headers(
+            api_auth.api_key(args), base, allow_insecure_http=base == API_BASE
+        )
+        self._client = httpx.Client(
+            base_url=base, timeout=HTTP_TIMEOUT_S, auth=ApiOnlyAuth(base, headers)
+        )
         self._prefix = curation_api_prefix()
 
     def _call(self, method: str, path: str, **kwargs: Any) -> Any:

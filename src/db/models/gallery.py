@@ -241,7 +241,10 @@ class PhotoState(Base):
     """Fold of photo and media claims over the capture data: what the timeline and map read."""
 
     __tablename__ = 'photo_state'
-    __table_args__ = (check('media_kind', in_list('media_kind', MEDIA_KINDS)),)
+    __table_args__ = (
+        check('media_kind', in_list('media_kind', MEDIA_KINDS)),
+        check('locked_hidden', 'NOT locked OR hidden'),
+    )
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()
@@ -267,6 +270,9 @@ class PhotoState(Base):
     trim: Mapped[Any | None] = mapped_column(JSONB)
     """The span a person kept of a video (``start_s``, ``end_s``), folded from the newest live ``video_trim``
     claim; ``NULL``: no trim. The fold is lane L-VTR's."""
+    # a locked photo is hidden too (D13); the fold of ``locked_set`` claims, with the time of the newest lock
+    locked: Mapped[bool] = mapped_column(server_default=text('false'))
+    locked_at: Mapped[dt.datetime | None]
 
 
 _TAKEN = (
@@ -280,6 +286,8 @@ Index('ix_photo_state_taken', *_TAKEN)
 Index('ix_photo_state_favourite', *_TAKEN, postgresql_where=text('favourite'))
 # L-A3, L-F2: the Hidden and Archived lists
 Index('ix_photo_state_hidden_archived', *_TAKEN, postgresql_where=text('hidden OR archived'))
+# A13 (chapter 13): the locked folder of a library, on the timeline order
+Index('ix_photo_state_locked', *_TAKEN, postgresql_where=text('locked'))
 # L-A1: the trash list, newest trashed first, and the daily expiry
 Index(
     'ix_photo_state_trashed',

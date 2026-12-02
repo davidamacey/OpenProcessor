@@ -7,9 +7,8 @@
 
 use axum::body::Bytes;
 use http::header::CONTENT_TYPE;
-use http::{HeaderValue, StatusCode};
+use http::{HeaderMap, HeaderValue, StatusCode};
 use op_ingest::upload::{SinkBatch, SinkError};
-use op_storage::keys::ProjectId;
 use reqwest::Response;
 
 use super::PyCall;
@@ -44,33 +43,41 @@ pub enum ProjectLookup {
 }
 
 impl PyCall {
-    /// The project key of `slug` (`GET /internal/ingest/v1/projects/{slug}`).
+    /// Ask Python whether the caller may upload to `slug`, with the caller's credential and origin
+    /// in `forward` (`POST /internal/ingest/v1/projects/{slug}/upload_check`), and learn the
+    /// project key and how many bytes the caller may still upload.
     ///
     /// # Errors
     ///
-    /// [`ProjectLookup`]: `Refused` for any 4xx of Python, `Unavailable` for its 503 or an
-    /// unreachable service, `Failed` for anything else.
-    pub async fn project_key(&self, slug: &str) -> Result<ProjectId, ProjectLookup> {
-        let url = self.url(&["internal", "ingest", "v1", "projects", slug]);
-        let response = self.client.get(url).send().await.map_err(|e| {
-            if e.is_connect() || e.is_timeout() {
-                tracing::warn!(error = %e, "the project lookup did not reach Python");
-                ProjectLookup::Unavailable {
-                    detail: UNREACHABLE_DETAIL.to_owned(),
-                    code: UNREACHABLE_CODE.to_owned(),
+    /// [`ProjectLookup`]: `Refused` for any 4xx of Python (401, 403 and 404 included), `Unavailable`
+    /// for its 503 or an unreachable service, `Failed` for anything else.
+    pub async fn upload_check(
+        &self,
+        slug: &str,
+        forward: &HeaderMap,
+    ) -> Result<ProjectKeyAnswer, ProjectLookup> {
+        let url = self.url(&["internal", "ingest", "v1", "projects", slug, "upload_check"]);
+        let response = self
+            .client
+            .post(url)
+            .headers(forward.clone())
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    tracing::warn!(error = %e, "the project lookup did not reach Python");
+                    ProjectLookup::Unavailable {
+                        detail: UNREACHABLE_DETAIL.to_owned(),
+                        code: UNREACHABLE_CODE.to_owned(),
+                    }
+                } else {
+                    ProjectLookup::Failed(e.to_string())
                 }
-            } else {
-                ProjectLookup::Failed(e.to_string())
-            }
-        })?;
+            })?;
         match response.status() {
-            StatusCode::OK => response
-                .json::<ProjectKeyAnswer>()
-                .await
-                .map(|answer| ProjectId(answer.project_key))
-                .map_err(|e| {
-                    ProjectLookup::Failed(format!("the project answer is not valid: {e}"))
-                }),
+            StatusCode::OK => response.json::<ProjectKeyAnswer>().await.map_err(|e| {
+                ProjectLookup::Failed(format!("the project answer is not valid: {e}"))
+            }),
             status if status.is_client_error() => {
                 let (body, content_type) = relayed_parts(response)
                     .await
@@ -92,7 +99,8 @@ impl PyCall {
     }
 
     /// Tell Python the photos of one upload have landed
-    /// (`POST /internal/ingest/v1/uploaded`) and return its results.
+    /// (`POST /internal/ingest/v1/uploaded`, with the caller's credential and origin in `forward`,
+    /// so a session that ended during a long upload is refused here) and return its results.
     ///
     /// # Errors
     ///
@@ -100,11 +108,16 @@ impl PyCall {
     /// could not be reached and for a call that timed out; [`SinkError::Refused`] for any 4xx,
     /// relayed as it came; [`SinkError::Failed`] for any other status or an answer that does not
     /// parse.
-    pub async fn uploaded(&self, request: &UploadedRequest) -> Result<SinkBatch, SinkError> {
+    pub async fn uploaded(
+        &self,
+        request: &UploadedRequest,
+        forward: &HeaderMap,
+    ) -> Result<SinkBatch, SinkError> {
         let url = self.url(&["internal", "ingest", "v1", "uploaded"]);
         let response = self
             .client
             .post(url)
+            .headers(forward.clone())
             .json(request)
             .send()
             .await

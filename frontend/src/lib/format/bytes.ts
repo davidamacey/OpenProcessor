@@ -1,6 +1,9 @@
 const UNITS = ['KB', 'MB', 'GB', 'TB'];
 const STEP = 1000;
 
+/** Bytes in one gigabyte as `formatBytes` counts them (decimal), for a quota typed in GB. */
+export const BYTES_PER_GB = STEP ** 3;
+
 /**
  * Bytes as B, KB, MB, GB or TB in thousands (decimal, the SI step), so a size on a card is the
  * size a served sentence writes ("frees 3.0 GB"). `null` (not served) is "—".

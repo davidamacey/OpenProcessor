@@ -8,13 +8,18 @@ clusters and duplicates the inference API answers from the built-in ``core`` lib
 no hide-level rule is enabled, so a statement with no rule is the one it was. Created outputs and
 send to project take :func:`created_photo_keys` (block and hide, failing closed on photos not yet
 checked for faces while any person rule exists). Every read is inside the caller's ``project_tx``.
+
+A locked photo (chapter 13) is left out of every one of these, with or without a rule: :func:`view_filter` adds
+``NOT s.locked`` and the locked keys to what the view leaves out while the library holds one (one probe of the
+partial index ``ix_photo_state_locked``), so a person who is only in a locked photo is on no list, a count is
+over the photos in view and a cover on a locked photo is not served; a library with none reads what it did.
 """
 
 from __future__ import annotations
 
 import hashlib
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
@@ -124,13 +129,55 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
     return ViewFilter(where, b.params, persons, left_out, tracks, albums, classes, texts)
 
 
+LOCKED_PROJECT = 'xlk_project'
+"""The bound name of the project in the statement of the locked keys (apart from the rules' ``xv`` names)."""
+_ANY_LOCKED = text('SELECT EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND locked)')
+_LOCKED_KEYS = (
+    'SELECT xlk.photo_key FROM photo_state xlk '
+    'WHERE xlk.project_id = CAST(:xlk_project AS uuid) AND xlk.locked'
+)
+
+
+def with_locked_out(view: ViewFilter, project: uuid.UUID) -> ViewFilter:
+    """``view`` that also leaves the library's locked photos out: the conjunct over ``photo_state s``, the
+    statement of their keys among the photos the view leaves out, and the bound project."""
+    return replace(
+        view,
+        where=(*view.where, 'NOT s.locked'),
+        params={**view.params, LOCKED_PROJECT: project},
+        left_out=f'{view.left_out} UNION {_LOCKED_KEYS}' if view.left_out else _LOCKED_KEYS,
+    )
+
+
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
-    """The :class:`ViewFilter` of the library's enabled rules, read once."""
-    return view_filter_of(await query.library_scope(session, project, positions=False))
+    """The :class:`ViewFilter` of the library's enabled rules, read once, and of its locked photos while it
+    holds any."""
+    view = view_filter_of(await query.library_scope(session, project, positions=False))
+    found = await session.execute(_ANY_LOCKED, {'p': project})
+    return with_locked_out(view, project) if found.scalar_one() else view
+
+
+_ANY_UNLISTED = text(
+    'SELECT EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND hidden) '
+    'OR EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND trashed_at IS NOT NULL)'
+)
+UNLISTED_OUT: Final = ('NOT s.hidden', 's.trashed_at IS NULL')
+"""The conjuncts over ``photo_state s`` that leave a hidden photo and one in the trash out."""
+
+
+async def people_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
+    """:func:`view_filter` that also leaves out the photos that are hidden or in the trash, for the people
+    surfaces (their stored count already does, :mod:`src.db.repos.gallery_state`): one probe of the two partial
+    indexes, and the view as it was for a library with none."""
+    view = await view_filter(session, project)
+    found = await session.execute(_ANY_UNLISTED, {'p': project})
+    if not found.scalar_one():
+        return view
+    return replace(view, where=(*view.where, *UNLISTED_OUT))
 
 
 NO_VIEW = ''
-"""The digest of a library with no enabled hide-level rule."""
+"""The digest of a library with no enabled hide-level rule and no locked photo."""
 DIGEST_BUDGET_MS: Final = 2_000
 """The budget of the fingerprint of the photos a view leaves out, read on each metadata report
 request while a hide rule is enabled."""
@@ -139,25 +186,26 @@ request while a hide rule is enabled."""
 async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
     """The digest of what the library's enabled hide-level rules cover (a stored result computed
     under the view keeps it: a different digest means the view changed since); :data:`NO_VIEW` while
-    there is none. Per rule its id, revision and last change, which a person's decision under it
+    there is none (and no photo is locked). Per rule its id, revision and last change, which a person's decision under it
     moves (``store_photo_exclusions``); while a person rule hides, the fingerprint of the library's
     person merges, which every merge and every merge undone moves; and the count and largest key of
     the photos the view leaves out (``ViewFilter.left_out``, read at what the rules hide), which a
     face newly given to a hidden person, an album member, new text, a moved capture time or a
-    resolved place moves while no rule changes (audit M5). Over :data:`DIGEST_BUDGET_MS` that last
+    resolved place moves while no rule changes (audit M5); the library's locked photos are among them, so a
+    stored report computed before a photo was locked is stale after it. Over :data:`DIGEST_BUDGET_MS` that last
     part is a value no other read gives, so no stored report is served on a guess."""
     found = (
         await session.execute(
             text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
         )
     ).all()
-    if not found:
+    view = await view_filter(session, project)
+    if not found and not view.left_out:
         return NO_VIEW
     parts = [f'{r.rule_id}:{r.revision}:{r.updated_at.isoformat()}' for r in found]
     if any(r.subject_kind == PERSON_RULE for r in found):
         merges = await session.execute(text(PERSON_MERGES_SQL), {'project': project})
         parts.append(f'merges:{merges.scalar_one()}')
-    view = await view_filter(session, project)
     if view.left_out:
         rows = await rows_in_budget(
             session, text(left_out_fingerprint_sql(view.left_out)), view.params, DIGEST_BUDGET_MS
@@ -202,9 +250,9 @@ async def created_photo_keys(
     session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
 ) -> list[int]:
     """The keys of ``photo_keys`` the created clauses keep (eligible for a created output and for
-    send to project), in the given order, in one set read."""
+    send to project; never a locked photo), in the given order, in one set read."""
     b = Binder(prefix='xc')
-    where = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    where = [*created_clauses(rules_of(scope), ExclusionSql(scope, b)), 'NOT s.locked']
     return await _kept(session, photo_keys, where, b.params)
 
 
@@ -214,8 +262,10 @@ __all__ = [
     'ViewFilter',
     'created_photo_keys',
     'keys_kept_by',
+    'people_filter',
     'view_digest',
     'view_filter',
     'view_filter_of',
     'visible_photo_keys',
+    'with_locked_out',
 ]

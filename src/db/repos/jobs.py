@@ -96,7 +96,7 @@ class JobRow:
     idempotency_key: str | None
     parent_job_id: uuid.UUID | None
     requested_by: str
-    requested_by_user_id: uuid.UUID | None
+    requested_by_user_key: int | None
     created_at: dt.datetime
     queued_at: dt.datetime | None
     started_at: dt.datetime | None
@@ -127,7 +127,6 @@ class NewJob:
     max_attempts: int = 3
     idempotency_key: str | None = None
     parent_job_id: uuid.UUID | None = None
-    requested_by_user_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -211,7 +210,6 @@ def insert_queued(session: Session, new: NewJob) -> Inserted:
         'idempotency_key': new.idempotency_key,
         'parent_job_id': new.parent_job_id,
         'requested_by': new.requested_by,
-        'requested_by_user_id': new.requested_by_user_id,
         'queued_at': text('now()'),
     }
     try:

@@ -5,6 +5,11 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
+from typing import Any
+
+import requests
+
+from scripts.lib import api_auth
 
 
 # =============================================================================
@@ -12,6 +17,15 @@ from pathlib import Path
 # =============================================================================
 
 API_BASE = f'http://localhost:{os.environ.get("API_PORT", "4603")}'
+
+
+def api_post(path: str, *, timeout: float, **kwargs: Any) -> requests.Response:
+    """POST to the API under test with the person's key (`OP_API_KEY`; these checks take no flag)."""
+    return requests.post(
+        f'{API_BASE}{path}', headers=api_auth.headers_for(API_BASE), timeout=timeout, **kwargs
+    )
+
+
 EXPECTED_FILE = Path(__file__).resolve().parents[2] / 'tests' / 'expected_results.json'
 
 # Tolerances — TensorRT rebuilds may shift values slightly

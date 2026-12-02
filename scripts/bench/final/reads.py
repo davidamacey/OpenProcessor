@@ -58,6 +58,7 @@ from ch4_load_library import project_row
 
 from scripts.bench.baseline_report import percentile
 from scripts.bench.library_bench_budgets import BUDGETS
+from scripts.lib import api_auth
 
 
 DEFAULT_API: Final = 'http://127.0.0.1:4603'
@@ -208,7 +209,7 @@ def check_rows(actual: int, expected: int | None) -> None:
 
 
 def run_routes(args: argparse.Namespace) -> int:
-    api = LiveApi(args.api)
+    api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     row = project_row(api, args.project)
     if row is None:
         raise ReadsError(f'no project {args.project!r}')
@@ -297,7 +298,7 @@ def probe_one(
 
 
 def run_findable(args: argparse.Namespace) -> int:
-    api = LiveApi(args.api)
+    api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     row = project_row(api, args.project)
     if row is None:
         raise ReadsError(f'no project {args.project!r}')
@@ -358,6 +359,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument('--api', default=os.environ.get('OP_API', DEFAULT_API))
+    api_auth.add_api_key_argument(parser)
     sub = parser.add_subparsers(dest='command', required=True)
     routes = sub.add_parser('routes', help='time the budgeted library reads over HTTP')
     routes.add_argument('--project', required=True)

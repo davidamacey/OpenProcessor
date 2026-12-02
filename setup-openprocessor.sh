@@ -2933,7 +2933,7 @@ parse_args() {
     local yes=0
 
     while [[ $# -gt 0 ]]; do
-        # shellcheck disable=SC2034 # OP_LOCAL_ONLY is read by choose_cropwright_bind (scripts/lib/cropwright_auth.sh)
+        # shellcheck disable=SC2034 # OP_LOCAL_ONLY is read by choose_cropwright_bind (scripts/lib/cropwright_access.sh)
         case "$1" in
             --dir) need_arg "$@"; OP_INSTALL_DIR="$2"; shift 2 ;;
             --project) need_arg "$@"; _OP_PROJECT_FLAG="$2"; shift 2 ;;
@@ -3496,8 +3496,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
     # shellcheck source=scripts/lib/retired_env.sh
     source "${OP_DIR}/scripts/lib/retired_env.sh"
-    # shellcheck source=scripts/lib/cropwright_auth.sh
-    source "${OP_DIR}/scripts/lib/cropwright_auth.sh"
+    # shellcheck source=scripts/lib/cropwright_access.sh
+    source "${OP_DIR}/scripts/lib/cropwright_access.sh"
     # shellcheck source=scripts/lib/data_dir.sh
     source "${OP_DIR}/scripts/lib/data_dir.sh"
     # shellcheck source=scripts/lib/bind_dirs.sh

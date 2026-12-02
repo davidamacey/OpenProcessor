@@ -112,6 +112,7 @@ from scripts.bench.library_parity_api import (
     read_ingest_failures,
 )
 from scripts.bench.library_picture_check import verified_undecodable
+from scripts.lib import api_auth
 from scripts.validation.ch4_live_api import ApiError, LiveApi
 from src.domain.capture_metadata import local_datetime, parse_location
 from src.domain.raw_formats import RAW_SUFFIXES
@@ -809,10 +810,20 @@ def roundtrip_served(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str
     hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
     wanted = sorted(_load(args.files))
     served_a = ApiSource.connect(
-        args.api_base, args.project, [], hosts, args.root.resolve()
+        args.api_base,
+        args.project,
+        [],
+        hosts,
+        args.root.resolve(),
+        headers=api_auth.headers_for(args.api_base, args),
     ).photos()
     served_b = ApiSource.connect(
-        args.api_base, args.after_project, [], hosts, args.after_root.resolve()
+        args.api_base,
+        args.after_project,
+        [],
+        hosts,
+        args.after_root.resolve(),
+        headers=api_auth.headers_for(args.api_base, args),
     ).photos()
     if gone := [rel for rel in wanted if rel not in served_a]:
         raise ParityError(
@@ -871,7 +882,14 @@ def _served(
                 'give --source-root (or set OP_SOURCE_ROOT_HOST): the host folder of the stack'
             )
         hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
-        source = ApiSource.connect(args.api_base, args.project, local, hosts, root)
+        source = ApiSource.connect(
+            args.api_base,
+            args.project,
+            local,
+            hosts,
+            root,
+            headers=api_auth.headers_for(args.api_base, args),
+        )
         if cases is not None:
             print(f'geotag applied from the library tracks: {apply_cases(source, cases)} placed')
         served = source.videos() if videos else source.photos()
@@ -902,7 +920,11 @@ def ingest_failures(args: argparse.Namespace) -> list[dict[str, Any]]:
     if args.run_id:
         if not (args.api_base and args.project):
             raise ParityError('--run-id needs --api-base and --project')
-        return read_ingest_failures(LiveApi(args.api_base), args.project, args.run_id)
+        return read_ingest_failures(
+            LiveApi(args.api_base, headers=api_auth.headers_for(args.api_base, args)),
+            args.project,
+            args.run_id,
+        )
     return []
 
 
@@ -960,6 +982,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--root', type=Path)
     p.add_argument('--served', type=Path)
     p.add_argument('--api-base')
+    api_auth.add_api_key_argument(p)
     p.add_argument('--project')
     p.add_argument(
         '--source-root',

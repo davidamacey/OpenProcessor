@@ -60,7 +60,10 @@ def test_every_variant_runs_the_entrypoint_then_nginx_t(tmp_path: Path) -> None:
         assert 'nginx -t' in call
         assert call.rstrip().endswith('img:test -c ' + call.split('img:test -c ', 1)[1])
     joined = '\n'.join(calls)
-    assert 'OP_CROPWRIGHT_BASIC_AUTH=true' in joined
+    assert '/run/secrets/op_tls' in joined
+    assert 'OP_TLS_HSTS=true' in joined
+    assert 'OP_TRUSTED_PROXIES=' in joined
+    assert 'BASIC_AUTH' not in joined
     assert 'OP_GATEWAY_SUBPATHS=true' in joined
     assert 'OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=65536' in joined
 

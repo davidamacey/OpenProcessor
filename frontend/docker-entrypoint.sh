@@ -104,6 +104,8 @@ esac
 # explicit refusal of anything else so a typo cannot silently leave it off.
 GATEWAY_DIR=/etc/nginx/gateway.d
 GATEWAY_SNIPPET=/etc/nginx/snippets/gateway-subpaths.conf
+TLS_SNIPPET=/etc/nginx/snippets/tls.conf
+CSP_SNIPPET=/etc/nginx/snippets/csp.conf
 GATEWAY_ON=0
 case "$(printf '%s' "${OP_GATEWAY_SUBPATHS:-}" | tr 'A-Z' 'a-z')" in
   1|true|yes|on) GATEWAY_ON=1 ;;
@@ -138,42 +140,89 @@ else
   GRAFANA_UPSTREAM="$(gateway_upstream GRAFANA_UPSTREAM "${GRAFANA_UPSTREAM:-http://grafana:3000}")"
   PROMETHEUS_UPSTREAM="$(gateway_upstream PROMETHEUS_UPSTREAM "${PROMETHEUS_UPSTREAM:-http://prometheus:9090}")"
   MLFLOW_UPSTREAM="$(gateway_upstream MLFLOW_UPSTREAM "${MLFLOW_UPSTREAM:-http://curation-mlflow:5000}")"
-  sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g" \
+  sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g; s|__API_PREFIX__|${API_PREFIX}|g" \
     "$GATEWAY_SNIPPET" > "$GATEWAY_DIR/gateway-subpaths.conf"
 fi
 
-# Optional HTTP basic auth for the whole origin (the SPA, the API proxy, the docs and the
-# gateway sub-paths; only /nginx-health stays open for the healthcheck). The credential is a
-# htpasswd file mounted read-only at HTPASSWD_SRC, never an env value, so no password or
-# hash passes through the environment or the image. Fail closed: when enabled, a missing,
-# empty or malformed file stops the container rather than serving without a login.
-AUTH_DIR=/etc/nginx/auth.d
-HTPASSWD_SRC=/run/secrets/cropwright_htpasswd
-AUTH_ON=0
-case "$(printf '%s' "${OP_CROPWRIGHT_BASIC_AUTH:-}" | tr 'A-Z' 'a-z')" in
-  1|true|yes|on) AUTH_ON=1 ;;
-  ''|0|false|no|off) ;;
+# --- The edge: TLS listener, trusted proxies, HSTS and the content security policy -------------
+# Everything nginx.conf includes from edge.d is rendered here, in every mode, so `nginx -t` always
+# finds the four files. https://nginx.org/en/docs/http/ngx_http_core_module.html#include
+EDGE_DIR=/etc/nginx/edge.d
+TLS_SRC=/run/secrets/op_tls
+mkdir -p "$EDGE_DIR"
+rm -f "$EDGE_DIR"/listen.conf "$EDGE_DIR"/real-ip.conf "$EDGE_DIR"/hsts.conf "$EDGE_DIR"/csp.conf
+
+# A certificate and its key are both mounted, or neither: half a pair is a mistake, not a plain install.
+TLS_ON=0
+if [ -s "$TLS_SRC/fullchain.pem" ] && [ -s "$TLS_SRC/privkey.pem" ]; then
+  TLS_ON=1
+elif [ -s "$TLS_SRC/fullchain.pem" ] || [ -s "$TLS_SRC/privkey.pem" ]; then
+  echo "[entrypoint] $TLS_SRC needs both fullchain.pem and privkey.pem (or neither, for plain HTTP)" >&2
+  exit 1
+fi
+if [ "$TLS_ON" = 1 ]; then
+  cp "$TLS_SNIPPET" "$EDGE_DIR/listen.conf"
+else
+  printf 'listen 8080;\n' > "$EDGE_DIR/listen.conf"
+fi
+
+# HSTS only with a certificate the person supplied: a browser will not let anyone click through the
+# warning of a certificate it knows only from a host under HSTS (OP_TLS_HSTS is false for a self-signed one).
+case "$(printf '%s' "${OP_TLS_HSTS:-}" | tr 'A-Z' 'a-z')" in
+  1|true|yes|on) HSTS_ON=1 ;;
+  ''|0|false|no|off) HSTS_ON=0 ;;
   *)
-    echo "[entrypoint] OP_CROPWRIGHT_BASIC_AUTH must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_CROPWRIGHT_BASIC_AUTH}" >&2
+    echo "[entrypoint] OP_TLS_HSTS must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_TLS_HSTS}" >&2
     exit 1
     ;;
 esac
-mkdir -p "$AUTH_DIR"
-rm -f "$AUTH_DIR/htpasswd" "$AUTH_DIR/basic-auth.conf"
-if [ "$AUTH_ON" = 1 ]; then
-  if [ ! -f "$HTPASSWD_SRC" ] || ! grep -Eq '[^[:space:]]' "$HTPASSWD_SRC"; then
-    echo "[entrypoint] OP_CROPWRIGHT_BASIC_AUTH is on but no login is set (OP_CROPWRIGHT_BASIC_AUTH_FILE is empty or missing). Run: ./openprocessor cropwright password" >&2
-    exit 1
-  fi
-  # Every non-blank line must be user:<apr1 or bcrypt hash>; never plaintext. The
-  # offending content is not echoed.
-  if grep -Ev '^[[:space:]]*$' "$HTPASSWD_SRC" | grep -Evq '^[^:[:space:]]+:(\$apr1\$[./0-9A-Za-z]{1,8}\$[./0-9A-Za-z]{22}|\$2[aby]\$[0-9]{2}\$[./0-9A-Za-z]{53})$'; then
-    echo "[entrypoint] OP_CROPWRIGHT_BASIC_AUTH_FILE has a line that is not user:<apr1 or bcrypt hash>. Regenerate it: ./openprocessor cropwright password" >&2
-    exit 1
-  fi
-  ( umask 077; grep -Ev '^[[:space:]]*$' "$HTPASSWD_SRC" > "$AUTH_DIR/htpasswd" )
-  printf 'auth_basic "Cropwright";\nauth_basic_user_file %s/htpasswd;\n' "$AUTH_DIR" > "$AUTH_DIR/basic-auth.conf"
+if [ "$HSTS_ON" = 1 ] && [ "$TLS_ON" != 1 ]; then
+  echo "[entrypoint] OP_TLS_HSTS is on but no certificate is mounted at $TLS_SRC: HSTS over plain HTTP would be ignored and would hide the mistake" >&2
+  exit 1
 fi
+: > "$EDGE_DIR/hsts.conf"
+if [ "$HSTS_ON" = 1 ]; then
+  # No includeSubDomains and no preload: this host's other names are not ours to commit.
+  # https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html
+  printf 'add_header Strict-Transport-Security "max-age=31536000" always;\n' > "$EDGE_DIR/hsts.conf"
+fi
+
+# The operator's reverse proxies in front of this nginx (Caddy, Tailscale Serve): the address in their
+# X-Forwarded-For is believed, and only theirs. Every other peer's header is ignored, and nginx sends
+# the API the address it settled on as the one X-Forwarded-For value.
+# https://nginx.org/en/docs/http/ngx_http_realip_module.html
+REAL_IP=""
+proxies="$(printf '%s' "${OP_TRUSTED_PROXIES:-}" | tr ',' ' ')"
+if [ -n "$proxies" ]; then
+  for proxy in $proxies; do
+    # An address, a CIDR range or a host name (nginx 1.13.1 resolves it at start): nothing else may
+    # reach the configuration file.
+    if ! printf '%s' "$proxy" | grep -Eq '^([0-9A-Fa-f:.]+(/[0-9]{1,3})?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$'; then
+      echo "[entrypoint] OP_TRUSTED_PROXIES entries must be an address, a CIDR range or a host name, got: $proxy" >&2
+      exit 1
+    fi
+    REAL_IP="${REAL_IP}set_real_ip_from ${proxy};
+"
+  done
+  REAL_IP="${REAL_IP}real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+"
+fi
+printf '%s' "$REAL_IP" > "$EDGE_DIR/real-ip.conf"
+
+# The map's tile server is the one origin besides this one that the page may fetch from. Relative
+# (served here): none. The default is the API's own default (OP_MAP_TILE_URL in src/config/curation.py).
+TILE_URL="${OP_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}"
+case "$TILE_URL" in
+  /*) TILE_ORIGIN="" ;;
+  http://*|https://*) TILE_ORIGIN="$(printf '%s' "$TILE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
+  *) echo "[entrypoint] OP_MAP_TILE_URL must be a path or an http(s) URL, got: $TILE_URL" >&2; exit 1 ;;
+esac
+if [ -n "$TILE_ORIGIN" ] && ! printf '%s' "$TILE_ORIGIN" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
+  echo "[entrypoint] OP_MAP_TILE_URL has a host this policy cannot name: $TILE_ORIGIN" >&2
+  exit 1
+fi
+sed "s|__MAP_TILE_ORIGIN__|${TILE_ORIGIN}|g" "$CSP_SNIPPET" > "$EDGE_DIR/csp.conf"
 
 find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' -o -name 'robots.txt' \) \
     -exec sed -i "s|__RUNTIME__|${TARGET_URL}|g; s|__API_PREFIX__|${API_PREFIX}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" {} +
@@ -189,5 +238,6 @@ echo "[entrypoint] API_UPSTREAM=${API_UPSTREAM}"
 echo "[entrypoint] DOCS_UPSTREAM=${DOCS_UPSTREAM}"
 echo "[entrypoint] OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=${INGEST_MAX_REQUEST_MB}"
 echo "[entrypoint] OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=${DATASET_UPLOAD_MAX_MB}"
-echo "[entrypoint] OP_CROPWRIGHT_BASIC_AUTH=${AUTH_ON} (1 = every route needs the htpasswd login except /nginx-health)"
 echo "[entrypoint] OP_GATEWAY_SUBPATHS=${GATEWAY_ON} (1 = monitoring UIs proxied under /grafana/, /prometheus/, /mlflow/)"
+echo "[entrypoint] TLS=${TLS_ON} HSTS=${HSTS_ON} (TLS 1 = a certificate is mounted at ${TLS_SRC}; the port then speaks https only)"
+echo "[entrypoint] OP_TRUSTED_PROXIES=${OP_TRUSTED_PROXIES:-<none>}"

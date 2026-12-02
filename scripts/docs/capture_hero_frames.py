@@ -38,6 +38,12 @@ from pathlib import Path
 from typing import Any
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
+
+
 # Public COCO val2017 image from scripts/datasets/manifests/coco_va_200.json
 # (Flickr "Attribution License"), fetched from the COCO image host.
 COCO_FILE = '000000005001.jpg'
@@ -102,12 +108,17 @@ def _round(obj: Any) -> Any:
     return obj
 
 
-def terminal_steps(api: str, image: bytes) -> list[tuple[str, dict]]:
+def terminal_steps(api: str, image: bytes, auth: dict[str, str]) -> list[tuple[str, dict]]:
     """Run the read-only calls; return (shell command, trimmed JSON) pairs."""
     steps: list[tuple[str, dict]] = []
 
+    def call(
+        method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        return _http(method, url, body, {**auth, **(headers or {})})
+
     body, ctype = _multipart('image', COCO_FILE, image)
-    det = _http('POST', f'{api}/detect', body, {'Content-Type': ctype})
+    det = call('POST', f'{api}/detect', body, {'Content-Type': ctype})
     det_view = {
         'num_detections': det.get('num_detections'),
         'detections': _round(
@@ -123,7 +134,7 @@ def terminal_steps(api: str, image: bytes) -> list[tuple[str, dict]]:
     steps.append((f'curl -s -X POST $API/detect -F image=@{COCO_FILE} | jq', det_view))
 
     text = {'text': 'a person riding a bicycle'}
-    emb = _http(
+    emb = call(
         'POST', f'{api}/embed/text', json.dumps(text).encode(), {'Content-Type': 'application/json'}
     )
     emb_view = {
@@ -144,13 +155,13 @@ def terminal_steps(api: str, image: bytes) -> list[tuple[str, dict]]:
 
     cur = f'{api}{API_PREFIX}'
     shown = f'$API{API_PREFIX}'
-    cfg = _http('GET', f'{cur}/ingest/config')
+    cfg = call('GET', f'{cur}/ingest/config')
     upload_keys = ['enabled', 'max_images_per_request', 'accepted_extensions', 'persists_bytes']
     steps.append(
         (f'curl -s {shown}/ingest/config | jq .upload', _pick(cfg.get('upload') or {}, upload_keys))
     )
 
-    status = _http('GET', f'{cur}/ingest/status')
+    status = call('GET', f'{cur}/ingest/status')
     steps.append(
         (f'curl -s {shown}/ingest/status | jq', _pick(status, ['total', 'by_source', 'by_day']))
     )
@@ -162,7 +173,7 @@ def terminal_steps(api: str, image: bytes) -> list[tuple[str, dict]]:
         f"curl -s {shown}/ingest/region_drain | jq 'del(.region_dependencies, .observed_at)'"
     )
     for _ in range(2):
-        drain = _http('GET', f'{cur}/ingest/region_drain')
+        drain = call('GET', f'{cur}/ingest/region_drain')
         steps.append((drain_cmd, {k: v for k, v in drain.items() if k not in hidden}))
     return steps
 
@@ -193,7 +204,9 @@ body {{ margin:0; background:#09090b; font-family:'DejaVu Sans Mono',Menlo,monos
 <div class="term">{''.join(body)}</div></div></body></html>"""
 
 
-def capture(api: str, out: Path, cache: Path, mlflow: str | None = None) -> None:
+def capture(
+    api: str, out: Path, cache: Path, auth: dict[str, str], mlflow: str | None = None
+) -> None:
     from playwright.sync_api import sync_playwright
 
     out.mkdir(parents=True, exist_ok=True)
@@ -203,7 +216,7 @@ def capture(api: str, out: Path, cache: Path, mlflow: str | None = None) -> None
     img_path = cache / COCO_FILE
     if not img_path.exists():
         urllib.request.urlretrieve(COCO_URL, img_path)  # nosec B310  URL is the hardcoded public COCO image
-    steps = terminal_steps(api, img_path.read_bytes())
+    steps = terminal_steps(api, img_path.read_bytes(), auth)
 
     with sync_playwright() as p:
         # Software rendering: a host GPU busy with inference can make headless
@@ -277,13 +290,14 @@ def main() -> int:
         '--cache', type=Path, default=Path('cache/docs-hero'), help='where the COCO image is kept'
     )
     ap.add_argument('--mlflow', help='optional MLflow UI URL on the same public-data stack')
+    api_auth.add_api_key_argument(ap)
     args = ap.parse_args()
     api = args.api.rstrip('/')
     _guard_api(api)
     mlflow = args.mlflow.rstrip('/') if args.mlflow else None
     if mlflow:
         _guard_api(mlflow)
-    capture(api, args.out, args.cache, mlflow)
+    capture(api, args.out, args.cache, api_auth.headers_for(api, args), mlflow)
     return 0
 
 

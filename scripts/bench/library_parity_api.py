@@ -139,9 +139,15 @@ class ApiSource:
 
     @classmethod
     def connect(
-        cls, base: str, project: str, local: Iterable[str], hosts: SourceHosts, root: Path
+        cls,
+        base: str,
+        project: str,
+        local: Iterable[str],
+        hosts: SourceHosts,
+        root: Path,
+        headers: dict[str, str] | None = None,
     ) -> ApiSource:
-        return cls(LiveApi(base), project, local, hosts, root)
+        return cls(LiveApi(base, headers=headers), project, local, hosts, root)
 
     def _get(self, path: str) -> dict[str, Any]:
         answer: dict[str, Any] = self._api.get(path)

@@ -175,6 +175,23 @@ Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through
 
 ---
 
+## SimpleWebAuthn browser package (Cropwright frontend)
+
+Cropwright (`frontend/`) asks the browser for a passkey with the SimpleWebAuthn browser package, which
+does the WebAuthn call and the base64url encoding; the server's options and the credential travel
+through it unchanged.
+
+### Repository Information
+- **Package:** `@simplewebauthn/browser` 14.0.0 (npm dependency)
+- **Repository:** https://github.com/MasterKale/SimpleWebAuthn
+- **License:** MIT (the package `LICENSE.md`).
+
+### Usage in This Project
+- `frontend/src/lib/components/account/passkeyCeremony.ts` calls `startAuthentication`,
+  `startRegistration` and `browserSupportsWebAuthn`; nothing is vendored or modified.
+
+---
+
 ## Photo Sphere Viewer and three.js (Cropwright frontend)
 
 Cropwright (`frontend/`) opens a 360 photo as a sphere with Photo Sphere Viewer, which draws it with
@@ -253,6 +270,57 @@ and played through `<hlsjs-video>`, which runs hls.js.
 ### Usage in This Project
 - `src/services/points_fetch.py` (command line `scripts/library/fetch_points.py`) downloads the file, its manifest and Foursquare's NOTICE.txt and refuses a manifest with any other licence; `src/services/library/points_load.py` loads it into `geo_points`; the place job names the nearest landmark within 100 metres of a photo, only under the location policy `store`, without any network call. Foursquare's rows were transformed to the Overture schema by Overture and are filtered here; the notice travels with the data (the `NOTICE.txt` of the download) as the Apache 2.0 licence asks.
 - Credit: "Places of interest by the Overture Maps Foundation (https://overturemaps.org), from Meta, Microsoft, Foursquare and other sources." Served with the places in the app (`GET .../library/points`, `attribution_sentence`).
+
+---
+
+## Argon2 password hashing and the rate limiter (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `argon2-cffi` 25.1.0 (https://github.com/hynek/argon2-cffi, with `argon2-cffi-bindings`, the reference Argon2 C code) and `limits` 5.8.0 (https://github.com/alisaifee/limits)
+- **Licenses:** both MIT. The Argon2 reference code is CC0 1.0 or Apache 2.0.
+
+### Usage in This Project
+- `src/services/accounts/passwords.py` hashes and verifies passwords with `argon2.PasswordHasher` (Argon2id, its default RFC 9106 low-memory profile); `src/services/accounts/rate_limits.py` counts sign-in attempts with `limits` on the Valkey server. Neither is vendored or modified.
+
+---
+
+## ua-parser (the device label of a session)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `ua-parser` 1.0.2 (https://github.com/ua-parser/uap-python) and `ua-parser-builtins` 202610 (its precompiled rules, from https://github.com/ua-parser/uap-core)
+- **Licenses:** both Apache-2.0.
+
+### Usage in This Project
+- `src/services/accounts/devices.py` turns the stored user agent of a session into "Firefox on Linux" at read time. Neither package is vendored or modified.
+
+## py_webauthn (Python package of passkeys)
+
+### Repository Information
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `webauthn` 3.0.1, py_webauthn (https://github.com/duo-labs/py_webauthn)
+- **License:** BSD-3-Clause
+
+### Usage in This Project
+- `src/services/accounts/passkeys.py` makes the options of a passkey registration, sign-in or confirmation and verifies the browser's answer with `generate_registration_options`, `verify_registration_response`, `generate_authentication_options` and `verify_authentication_response`. It is not vendored or modified. The browser side is the SimpleWebAuthn browser package above.
+
+## Single sign-on libraries (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `Authlib` 1.9.10 (https://github.com/authlib/authlib), `joserfc` 1.8.0 (https://github.com/authlib/joserfc), `httpx2` 2.13.1 with `httpcore2` 2.13.1 (https://github.com/pydantic/httpx2, the HTTP client Authlib 1.9.10 builds on), `truststore` 0.10.4 (https://github.com/sethmlarson/truststore) and `idna` 3.20 (https://github.com/kjd/idna)
+- **Licenses:** Authlib, joserfc, httpx2, httpcore2 and idna are BSD-3-Clause; truststore is MIT.
+
+### Usage in This Project
+- `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when the owner sets `OP_OIDC_ISSUER` and `OP_OIDC_CLIENT_ID` (listed as an opt-in destination in `src/domain/outbound.py`).
+
+---
+
+## Common-password list (accounts)
+
+### Repository Information
+- **Data:** the passwords of 15 to 256 characters of the SecLists common-password files, release 2026.2 (https://github.com/danielmiessler/SecLists, `Passwords/Common-Credentials`)
+- **License:** MIT (SecLists)
+
+### Usage in This Project
+- `src/domain/common_passwords.txt` is read by `src/services/accounts/passwords.py`: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
 
 ---
 
@@ -669,6 +737,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | redis-py 8.1.0 (the Valkey client) | MIT (installed wheel metadata) | ✓ Yes |
 | Flower 2.2.0 (`flower` service, monitoring profile) | BSD 3-Clause (upstream licence; not installed in the offline test environment) | ✓ Yes |
 | asgi-correlation-id 5.0.1 | MIT (installed wheel metadata) | ✓ Yes |
+| py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
 | ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
@@ -679,6 +748,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes (this file + `docker/segmenter/NOTICE`) |
 | Lucide icons (`@lucide/svelte` 1.72.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
 | Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |
+| SimpleWebAuthn browser package (`@simplewebauthn/browser` 14.0.0, Cropwright frontend) | MIT | ✓ Yes (this file) |
 | Inter and JetBrains Mono (`@fontsource-variable/*` 5.3.0, Cropwright frontend) | OFL-1.1 | ✓ Yes (this file) |
 | COCO 2017 (annotations) | CC BY 4.0 (COCO Consortium) | ✓ Yes (this file) |
 | COCO 2017 (images) | Per-image Flickr license, filtered to BY/BY-SA/no-known/US-Gov | ✓ Yes (`ATTRIBUTION.csv` written alongside the fetched sample) |

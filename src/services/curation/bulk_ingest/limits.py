@@ -14,6 +14,8 @@ from src.domain.raw_formats import RAW_SUFFIXES
 
 
 DEFAULT_LOOPBACK_URL = 'http://api:8000'
+# The Python app's own metrics endpoint (the front refuses /metrics on the public port).
+DEFAULT_METRICS_URL = 'http://api-py:4613/metrics'
 
 DEFAULT_BATCH_SIZE = 16
 DEFAULT_CONCURRENCY = 16
@@ -52,3 +54,9 @@ def loopback_url() -> str:
     """Where a run sends its batches: the product's API, the front (``OP_API_LOOPBACK_URL``; the
     ``api`` service name on the compose network)."""
     return env_str('OP_API_LOOPBACK_URL') or DEFAULT_LOOPBACK_URL
+
+
+def metrics_url() -> str:
+    """Where a run reads the pipeline stage timers: the Python app's own ``/metrics`` inside the
+    stack (``OP_API_METRICS_URL``), never the front's public port."""
+    return env_str('OP_API_METRICS_URL') or DEFAULT_METRICS_URL

@@ -1,7 +1,7 @@
 """Library video: a video is a library item (additive; the cut-over is ``0037b_library_video_cutover``).
 
 Revision ID: 0037_library_video
-Revises: 0035_prints_books
+Revises: 0036_accounts
 
 Chapter 14, lane B14. Everything chapter 14 stores, in one additive revision so no later lane writes a
 migration; it drops nothing a reader of the code before it still uses (the project-wide ``mypy`` hook fails
@@ -70,7 +70,7 @@ from src.db.migrations.schema_0037 import apply
 
 
 revision = '0037_library_video'
-down_revision = '0035_prints_books'
+down_revision = '0036_accounts'
 branch_labels = None
 depends_on = None
 

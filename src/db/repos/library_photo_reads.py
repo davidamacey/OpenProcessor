@@ -158,6 +158,10 @@ ROLE_FILES_SQL = text(
 IMAGE_PRESENT_SQL = text(
     'SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'
 )
+IMAGE_PRESENT_UNLOCKED_SQL = text(
+    'SELECT 1 FROM photos p WHERE p.project_id = :project AND p.image_id = :image_id '
+    'AND NOT EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = p.photo_key AND s.locked)'
+)
 
 MERGE_CHAIN_MAX = 16
 """How many ``merged_into`` hops are followed; the writer refuses a cycle, this bounds a damaged one."""
@@ -364,7 +368,11 @@ async def role_file_keys(
     return [r.storage_key for r in rows]
 
 
-async def image_present(session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID) -> bool:
-    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``)."""
-    result = await session.execute(IMAGE_PRESENT_SQL, {'project': project_id, 'image_id': image_id})
+async def image_present(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, include_locked: bool
+) -> bool:
+    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``); a photo in the
+    locked folder only with ``include_locked`` (the request's session has the folder open)."""
+    statement = IMAGE_PRESENT_SQL if include_locked else IMAGE_PRESENT_UNLOCKED_SQL
+    result = await session.execute(statement, {'project': project_id, 'image_id': image_id})
     return result.first() is not None

@@ -19,7 +19,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import FaceCard, Faces, FacesQuery
 from src.services.curation.derived_files import crop_store_key
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
-from src.services.library.exclusion_filters import view_filter
+from src.services.library.exclusion_filters import people_filter
 from src.services.library.people.listing import face_thumbnail_url, require_person
 from src.services.rejections import rejection
 
@@ -65,7 +65,7 @@ async def _page(
     after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
     async with project_tx(session, project):
         person = await require_person(session, project, person_id)
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         total = _carried(q.cursor, sort.sort_id)
         if total is None:
             total = await reads.faces_total(

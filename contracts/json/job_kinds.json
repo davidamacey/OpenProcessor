@@ -1,5 +1,8 @@
 {
   "advisory_locks": {
+    "ACCOUNTS_PRUNE": 95,
+    "ACCOUNT_DELETE": 96,
+    "ACCOUNT_QUOTA": 98,
     "BACKUP_SCHEDULE": 20,
     "BEAT": 1,
     "CLUSTER_REFRESH": 14,
@@ -169,10 +172,12 @@
     "slice_s",
     "gpu_affinity",
     "maintenance",
+    "api_scopes",
     "runtime"
   ],
   "kinds": [
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "assist_loop",
       "exclusive_scope": "",
@@ -191,6 +196,7 @@
       "task_name": "op.assist_loop.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "assist_run",
       "exclusive_scope": "",
@@ -209,6 +215,7 @@
       "task_name": "op.jobs_a.assist_run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "autolabel",
       "exclusive_scope": "",
@@ -227,6 +234,7 @@
       "task_name": "op.autolabel.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "backup",
       "exclusive_scope": "",
@@ -245,6 +253,7 @@
       "task_name": "op.backup.prune"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "backup",
       "exclusive_scope": "",
@@ -263,6 +272,7 @@
       "task_name": "op.backup.restore"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "backup",
       "exclusive_scope": "",
@@ -281,6 +291,7 @@
       "task_name": "op.backup.restore_finish"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "backup",
       "exclusive_scope": "",
@@ -299,6 +310,7 @@
       "task_name": "op.backup.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "backup",
       "exclusive_scope": "",
@@ -317,6 +329,7 @@
       "task_name": "op.backup.verify"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -335,6 +348,9 @@
       "task_name": "op.gpu_eval.bakeoff"
     },
     {
+      "api_scopes": [
+        "curation.write"
+      ],
       "auto_resume": true,
       "exclusive_group": "bulk_ingest",
       "exclusive_scope": "",
@@ -353,6 +369,7 @@
       "task_name": "op.families_c.bulk_ingest_run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "class_registry_write",
       "exclusive_scope": "",
@@ -371,6 +388,7 @@
       "task_name": "op.families_b.class_merge"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "cluster_fill",
       "exclusive_scope": "scope_key",
@@ -389,6 +407,7 @@
       "task_name": "op.clustering.fill"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "cluster_run",
       "exclusive_scope": "scope_key",
@@ -407,6 +426,7 @@
       "task_name": "op.clustering.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "combine",
       "exclusive_scope": "",
@@ -425,6 +445,7 @@
       "task_name": "op.families_b.combine"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "dataset_import",
       "exclusive_scope": "",
@@ -443,6 +464,7 @@
       "task_name": "op.families_b.dataset_import"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "dataset_import",
       "exclusive_scope": "",
@@ -461,6 +483,7 @@
       "task_name": "op.families_b.dataset_import_undo"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "dataset_upload",
       "exclusive_scope": "upload_id",
@@ -479,6 +502,7 @@
       "task_name": "op.families_b.dataset_upload_extract"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "embedding_reindex",
       "exclusive_scope": "space_key",
@@ -497,6 +521,7 @@
       "task_name": "op.jobs.embedding_reindex"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "embedding_viz",
       "exclusive_scope": "",
@@ -515,6 +540,7 @@
       "task_name": "op.jobs_a.embedding_viz"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "fold_rebuild",
       "exclusive_scope": "",
@@ -533,6 +559,7 @@
       "task_name": "op.record_derived.fold_rebuild"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "region_text_write",
       "exclusive_scope": "",
@@ -551,6 +578,7 @@
       "task_name": "op.region_text.purge"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "item_scores",
       "exclusive_scope": "",
@@ -569,6 +597,7 @@
       "task_name": "op.jobs_a.item_scores"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "label_op",
       "exclusive_scope": "op_id",
@@ -587,6 +616,7 @@
       "task_name": "op.jobs_a.label_op"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "label_undo",
       "exclusive_scope": "",
@@ -605,6 +635,7 @@
       "task_name": "op.jobs_a.label_undo"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -623,6 +654,7 @@
       "task_name": "op.library_albums.members"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_automation",
       "exclusive_scope": "",
@@ -641,6 +673,7 @@
       "task_name": "op.library_automation.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -659,6 +692,7 @@
       "task_name": "op.library_organise.bulk_op"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_calendar",
       "exclusive_scope": "account_id",
@@ -677,6 +711,7 @@
       "task_name": "op.library_calendar.sync"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_cleanup_merge",
       "exclusive_scope": "",
@@ -695,6 +730,7 @@
       "task_name": "op.library_cleanup_merge.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_erasure",
       "exclusive_scope": "",
@@ -713,6 +749,7 @@
       "task_name": "op.library_erasure.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_events",
       "exclusive_scope": "",
@@ -731,6 +768,7 @@
       "task_name": "op.library_events.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_exclusion_sweep",
       "exclusive_scope": "rule_id",
@@ -749,6 +787,7 @@
       "task_name": "op.library_exclusion.sweep"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_face_regions",
       "exclusive_scope": "",
@@ -767,6 +806,7 @@
       "task_name": "op.library_metadata.face_regions"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_featured",
       "exclusive_scope": "",
@@ -785,6 +825,7 @@
       "task_name": "op.library_featured.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -803,6 +844,7 @@
       "task_name": "op.library_metadata.gpx_geotag"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_health",
       "exclusive_scope": "",
@@ -821,6 +863,7 @@
       "task_name": "op.library_health.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_keyword_import",
       "exclusive_scope": "",
@@ -839,6 +882,7 @@
       "task_name": "op.library_metadata.keyword_import"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_lookup",
       "exclusive_scope": "image_id",
@@ -857,6 +901,7 @@
       "task_name": "op.library_lookup.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_meanings",
       "exclusive_scope": "",
@@ -875,6 +920,7 @@
       "task_name": "op.library_meanings.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_memories",
       "exclusive_scope": "",
@@ -893,6 +939,7 @@
       "task_name": "op.library_memories.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -911,6 +958,7 @@
       "task_name": "op.library_memory_from_prompt.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_ranking",
       "exclusive_scope": "",
@@ -929,6 +977,7 @@
       "task_name": "op.library_memory_ranking_fit.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_memories",
       "exclusive_scope": "",
@@ -947,6 +996,7 @@
       "task_name": "op.library_memory_refresh.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -965,6 +1015,7 @@
       "task_name": "op.library_metadata.edit"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_metadata_report",
       "exclusive_scope": "",
@@ -983,6 +1034,7 @@
       "task_name": "op.library_metadata.report"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_metadata_scan",
       "exclusive_scope": "",
@@ -1001,6 +1053,7 @@
       "task_name": "op.library_scan.metadata"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_motion_photos",
       "exclusive_scope": "",
@@ -1019,6 +1072,7 @@
       "task_name": "op.library_metadata.motion_photos"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_music_analyse",
       "exclusive_scope": "track_id",
@@ -1037,6 +1091,7 @@
       "task_name": "op.library_music.analyse"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_people",
       "exclusive_scope": "",
@@ -1055,6 +1110,7 @@
       "task_name": "op.library_people.assign"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_people",
       "exclusive_scope": "",
@@ -1073,6 +1129,7 @@
       "task_name": "op.library_people.group"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_places",
       "exclusive_scope": "",
@@ -1091,6 +1148,7 @@
       "task_name": "op.library_places.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_points",
       "exclusive_scope": "",
@@ -1109,6 +1167,7 @@
       "task_name": "op.library_points.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_print_export",
       "exclusive_scope": "",
@@ -1127,6 +1186,7 @@
       "task_name": "op.library_print_export.export"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_print_layout",
       "exclusive_scope": "print_id",
@@ -1145,6 +1205,7 @@
       "task_name": "op.library_print.layout"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_print_sweep",
       "exclusive_scope": "",
@@ -1163,6 +1224,7 @@
       "task_name": "op.library_print_export.sweep"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_render",
       "exclusive_scope": "render_id",
@@ -1181,6 +1243,7 @@
       "task_name": "op.library_render.render"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_render_sweep",
       "exclusive_scope": "",
@@ -1199,6 +1262,7 @@
       "task_name": "op.library_render.sweep"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1217,6 +1281,7 @@
       "task_name": "op.library_send.send"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_sidecar_export",
       "exclusive_scope": "",
@@ -1235,6 +1300,7 @@
       "task_name": "op.library_sidecar.export"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_source_scan",
       "exclusive_scope": "",
@@ -1253,6 +1319,7 @@
       "task_name": "op.library_source_scan.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_stack_rank",
       "exclusive_scope": "",
@@ -1271,6 +1338,7 @@
       "task_name": "op.library_stack_rank.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_statistics",
       "exclusive_scope": "",
@@ -1289,6 +1357,7 @@
       "task_name": "op.library_statistics.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_storage_tree",
       "exclusive_scope": "",
@@ -1307,6 +1376,7 @@
       "task_name": "op.library_storage_tree.build"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_trash",
       "exclusive_scope": "",
@@ -1325,6 +1395,7 @@
       "task_name": "op.library_organise.trash_empty"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_trash",
       "exclusive_scope": "",
@@ -1343,6 +1414,7 @@
       "task_name": "op.library_organise.trash_expire"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_video_analyse",
       "exclusive_scope": "image_id",
@@ -1361,6 +1433,7 @@
       "task_name": "op.library_video.analyse"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_video_cache",
       "exclusive_scope": "",
@@ -1379,6 +1452,7 @@
       "task_name": "op.library_video.cache"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_video_remux",
       "exclusive_scope": "image_id",
@@ -1397,6 +1471,7 @@
       "task_name": "op.library_video.remux"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "library_video_transcode",
       "exclusive_scope": "image_id",
@@ -1415,6 +1490,7 @@
       "task_name": "op.library_video.transcode"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_zip",
       "exclusive_scope": "",
@@ -1433,6 +1509,7 @@
       "task_name": "op.library_zip.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "model_export",
       "exclusive_scope": "triton_name",
@@ -1451,6 +1528,7 @@
       "task_name": "op.export.model_export"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "near_dup",
       "exclusive_scope": "level",
@@ -1469,6 +1547,7 @@
       "task_name": "op.near_dup.group"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "near_dup",
       "exclusive_scope": "level",
@@ -1487,6 +1566,7 @@
       "task_name": "op.near_dup.rescore"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "near_dup",
       "exclusive_scope": "level",
@@ -1505,6 +1585,7 @@
       "task_name": "op.near_dup.score"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1523,6 +1604,7 @@
       "task_name": "op.infra.noop"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "open_vocab_drain",
       "exclusive_scope": "",
@@ -1541,6 +1623,7 @@
       "task_name": "op.families_c.open_vocab_drain"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1559,6 +1642,7 @@
       "task_name": "op.phone.marks_rule"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "probe",
       "exclusive_scope": "",
@@ -1577,6 +1661,7 @@
       "task_name": "op.jobs_a.probe"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "project_create",
       "exclusive_scope": "slug",
@@ -1595,6 +1680,7 @@
       "task_name": "op.b4_project.project_create"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "project_delete",
       "exclusive_scope": "slug",
@@ -1613,6 +1699,7 @@
       "task_name": "op.families_c.project_delete"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "project_size_reconcile",
       "exclusive_scope": "",
@@ -1631,6 +1718,7 @@
       "task_name": "op.record_derived.project_size_reconcile"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "promote",
       "exclusive_scope": "triton_name",
@@ -1649,6 +1737,7 @@
       "task_name": "op.promote.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "region_fp_centroids",
       "exclusive_scope": "",
@@ -1667,6 +1756,7 @@
       "task_name": "op.clustering.region_fp_centroids"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "region_text_write",
       "exclusive_scope": "",
@@ -1685,6 +1775,7 @@
       "task_name": "op.region_text.reread"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "region_text_write",
       "exclusive_scope": "",
@@ -1703,6 +1794,7 @@
       "task_name": "op.region_text.vote"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "region_undo_batch",
       "exclusive_scope": "",
@@ -1721,6 +1813,7 @@
       "task_name": "op.b4_fanout.region_undo_batch"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "reprocess",
       "exclusive_scope": "",
@@ -1739,6 +1832,7 @@
       "task_name": "op.jobs_a.reprocess"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "review_resolve_batch",
       "exclusive_scope": "",
@@ -1757,6 +1851,7 @@
       "task_name": "op.b4_fanout.review_resolve_batch"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "selection",
       "exclusive_scope": "",
@@ -1775,6 +1870,7 @@
       "task_name": "op.jobs_a.selection"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1793,6 +1889,7 @@
       "task_name": "op.infra.sleep_noop"
     },
     {
+      "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "source_backfill",
       "exclusive_scope": "",
@@ -1811,6 +1908,7 @@
       "task_name": "op.source_backfill.run"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "source_poll",
       "exclusive_scope": "source_id",
@@ -1829,6 +1927,7 @@
       "task_name": "op.families_c.source_poll"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": "sum_compact",
       "exclusive_scope": "",
@@ -1847,6 +1946,9 @@
       "task_name": "op.record_derived.sum_compact"
     },
     {
+      "api_scopes": [
+        "curation.write"
+      ],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1865,6 +1967,7 @@
       "task_name": "op.gpu_train.train"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
@@ -1883,6 +1986,7 @@
       "task_name": "op.vlm.label_batch"
     },
     {
+      "api_scopes": [],
       "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",

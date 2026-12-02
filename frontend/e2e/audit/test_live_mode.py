@@ -1,14 +1,13 @@
 """The live mode of the audit tooling and the route table it shares with the live tier.
 
-No stack, no app: a small fake deployment (basic auth, a few list routes, pages that are plain HTML)
+No stack, no app: a small fake deployment (the owner's session cookie, a few list routes, pages that are plain HTML)
 stands where the nginx of a real one would. These tests prove the tools' own behaviour: ids come from
-the API, the login is sent, a write is refused before it leaves, a missing id is a failure. What a
+the API, the owner's session is sent, a write is refused before it leaves, a missing id is a failure. What a
 real deployment says is the gate's to find: pending gate run.
 """
 
 from __future__ import annotations
 
-import base64
 import concurrent.futures
 import http.server
 import importlib
@@ -289,39 +288,49 @@ def test_a_view_has_a_folder_safe_slug_per_route():
 # ---- the login
 
 
-def test_the_login_needs_both_settings_and_a_readable_password_file(tmp_path):
-    assert live_auth.basic_auth({}) is None
-    with pytest.raises(live_auth.LiveAuthError, match='both'):
-        live_auth.basic_auth({'OP_CROPWRIGHT_LIVE_USER': 'u'})
+@pytest.fixture
+def fresh_sessions(monkeypatch):
+    """The module signs in once per address and process; each test starts without one."""
+    monkeypatch.setattr(live_auth, '_SESSIONS', {})
+
+
+def test_no_login_means_no_headers_and_a_key_is_a_bearer_header(fresh_sessions):
+    assert live_auth.sign_in_headers('http://app', {}) == {}
+    assert live_auth.sign_in_headers('http://app', {'OP_API_KEY': 'op_k'}) == {
+        'Authorization': 'Bearer op_k'
+    }
+
+
+def test_the_session_comes_from_its_file_as_a_cookie_with_the_origin_the_server_allows(
+    tmp_path, fresh_sessions
+):
+    session = tmp_path / 'session'
+    session.write_text('tok123\n')
+    env = {'OP_LIVE_SESSION_FILE': str(session)}
+    assert live_auth.sign_in_headers('http://app', env) == {
+        'Cookie': f'{live_auth.SESSION_COOKIE}=tok123',
+        'Origin': 'http://app',
+    }
+    env['OP_LIVE_ORIGIN'] = 'https://front'
+    assert live_auth.sign_in_headers('http://app', env)['Origin'] == 'https://front'
+
+
+def test_a_half_set_or_unreadable_login_is_an_error_not_an_anonymous_run(tmp_path, fresh_sessions):
     with pytest.raises(live_auth.LiveAuthError, match='cannot read'):
-        live_auth.basic_auth(
-            {
-                'OP_CROPWRIGHT_LIVE_USER': 'u',
-                'OP_CROPWRIGHT_LIVE_PASSWORD_FILE': str(tmp_path / 'missing'),
-            }
-        )
+        live_auth.sign_in_headers('http://app', {'OP_LIVE_OWNER_EMAIL': 'o@example.org'})
+    with pytest.raises(live_auth.LiveAuthError, match='cannot read'):
+        live_auth.sign_in_headers('http://app', {'OP_LIVE_SESSION_FILE': str(tmp_path / 'missing')})
     empty = tmp_path / 'empty'
     empty.write_text('\n')
     with pytest.raises(live_auth.LiveAuthError, match='empty'):
-        live_auth.basic_auth(
-            {'OP_CROPWRIGHT_LIVE_USER': 'u', 'OP_CROPWRIGHT_LIVE_PASSWORD_FILE': str(empty)}
-        )
-
-
-def test_the_password_comes_from_the_file_and_is_sent_as_basic_auth(tmp_path):
-    secret = tmp_path / 'pw'
-    secret.write_text('s3cret\n')
-    env = {'OP_CROPWRIGHT_LIVE_USER': 'op', 'OP_CROPWRIGHT_LIVE_PASSWORD_FILE': str(secret)}
-    assert live_auth.basic_auth(env) == ('op', 's3cret')
-    token = base64.b64encode(b'op:s3cret').decode()
-    assert live_auth.auth_headers(env) == {'Authorization': f'Basic {token}'}
+        live_auth.sign_in_headers('http://app', {'OP_LIVE_SESSION_FILE': str(empty)})
 
 
 # ---- a fake deployment
 
 
 class Deployment:
-    """What the live tools talk to: basic auth, JSON under `/curation`, HTML pages elsewhere."""
+    """What the live tools talk to: the owner's session cookie, JSON under `/curation`, HTML pages elsewhere."""
 
     def __init__(self, answers: dict[str, Any], pages: dict[str, str], login: str) -> None:
         self.requests: list[tuple[str, str, bool]] = []
@@ -333,11 +342,10 @@ class Deployment:
 
             def _answer(self) -> None:
                 path = self.path.split('?', 1)[0]
-                authed = self.headers.get('Authorization') == f'Basic {login}'
+                authed = f'{live_auth.SESSION_COOKIE}={login}' in self.headers.get('Cookie', '')
                 outer.requests.append((self.command, path, authed))
                 if not authed:
                     self.send_response(401)
-                    self.send_header('WWW-Authenticate', 'Basic realm="x"')
                     self.end_headers()
                     return
                 if path == '/curation/projects':
@@ -377,11 +385,12 @@ class Deployment:
 
 @pytest.fixture
 def login_env(tmp_path, monkeypatch):
-    secret = tmp_path / 'pw'
-    secret.write_text('s3cret\n')
-    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_USER', 'op')
-    monkeypatch.setenv('OP_CROPWRIGHT_LIVE_PASSWORD_FILE', str(secret))
-    return base64.b64encode(b'op:s3cret').decode()
+    """The owner's session, as the gate's bootstrap row leaves it in a file; the value the fake accepts."""
+    session = tmp_path / 'session'
+    session.write_text('s3cret\n')
+    monkeypatch.delenv('OP_API_KEY', raising=False)
+    monkeypatch.setenv('OP_LIVE_SESSION_FILE', str(session))
+    return 's3cret'
 
 
 def outside_the_event_loop(call):
@@ -399,7 +408,7 @@ def only_routes(monkeypatch, routes: list[str]) -> None:
     )
 
 
-def test_a_live_run_sends_the_login_resolves_ids_from_the_api_and_writes_nothing(
+def test_a_live_run_sends_the_session_resolves_ids_from_the_api_and_writes_nothing(
     tmp_path, monkeypatch, login_env
 ):
     only_routes(monkeypatch, [PHOTO_ROUTE])
@@ -416,9 +425,7 @@ def test_a_live_run_sends_the_login_resolves_ids_from_the_api_and_writes_nothing
     assert report['uncovered_routes'] == []
     assert (out / 'library-photo-photoid' / 'full-1440.png').stat().st_size > 0
     page_loads = [r for r in site.requests if r[1] == '/p/lib/library/photo/img-9']
-    assert any(
-        authed for _m, _p, authed in page_loads
-    )  # the browser answered the 401 with the login
+    assert any(authed for _m, _p, authed in page_loads)  # the browser sent the session cookie
     assert all(authed for _m, p, authed in site.requests if p.startswith('/curation/'))
     assert site.writes() == []
 
@@ -571,10 +578,12 @@ def test_the_guard_reads_the_contract_once_for_all_the_pages_of_a_run(page, monk
     assert calls == [1]
 
 
-def test_the_login_goes_to_the_apps_own_origin_and_to_no_other(page, login_env):
+def test_the_session_goes_to_the_apps_own_host_and_to_no_other(page, login_env):
     elsewhere = '<main><h1>Elsewhere</h1></main>'
     with Deployment({}, {'/p/lib/other': elsewhere}, login_env) as other:
-        framed = f'<main><h1>Home</h1><img src="{other.url}/p/lib/other"></main>'
+        # a cookie belongs to a host (not a port): the other deployment answers under another host name
+        other_url = other.url.replace('127.0.0.1', 'localhost')
+        framed = f'<main><h1>Home</h1><img src="{other_url}/p/lib/other"></main>'
         with Deployment({}, {'/p/lib/booted': framed}, login_env) as site:
             session = live_session(page.context.browser, site)
             try:

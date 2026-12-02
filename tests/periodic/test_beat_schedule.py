@@ -56,6 +56,8 @@ EXPECTED = {
     'region_text_vote',
     'phone_sync_prune',
     'phone_marks_reconcile',
+    'accounts_prune',
+    'accounts_delete',
 }
 EVERY_HOUR = {
     'library_memories',

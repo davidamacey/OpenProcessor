@@ -224,6 +224,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
 
   fake-vlm:
     image: op-local/openprocessor-fake-vlm:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}

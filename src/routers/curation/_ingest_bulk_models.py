@@ -115,6 +115,8 @@ class BulkIngestRun(BaseModel):
     # rest are the pipeline's stage timers over the run (the whole process, so
     # other ingest traffic in the same API worker is included).
     stage_s: dict[str, float] = Field(default_factory=dict)
+    # True when the pipeline stage timers could not be read, so an empty ``stage_s`` is an outage.
+    stage_s_unavailable: bool = False
     # Photos per decode route over the run's attempts (src/domain/decode_route.py): a photo that
     # fell back from the GPU decode to the CPU shows under its ``cpu_<reason>``.
     decode_routes: dict[str, int] = Field(default_factory=dict)

@@ -8,7 +8,7 @@ use op_api::metrics::Metrics;
 use op_api::upload::PyCall;
 use op_api::upload::sink::UploadSink;
 use op_ingest::admission::Admission;
-use op_ingest::upload::{PartSink, ReceivedPart, UploadEnd};
+use op_ingest::upload::{PartSink, ReceivedPart, UploadEnd, UploadGrant};
 use op_storage::keys::{ContentHash, ProjectId, StorageKey};
 use op_storage::landing::{LandedPhoto, Landing};
 use uuid::Uuid;
@@ -75,6 +75,7 @@ impl Rig {
             source: "upload".to_owned(),
             run_id: None,
             options: None,
+            grant: UploadGrant::default(),
         }
     }
 }

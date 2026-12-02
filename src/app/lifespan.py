@@ -20,6 +20,7 @@ from src.config.direct_upload import check_direct_upload_config
 from src.core.dependencies import TritonClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
+from src.db.session import system_actor
 from src.domain.query_language import warm_detector
 from src.domain.query_sentence import warm_dates
 from src.utils.cpu_pool import shutdown_cpu_executor
@@ -340,17 +341,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # =========================================================================
     logger.info('startup_begin', phase='initialization')
 
-    _preflight()
-    await _check_store_versioning()
-    check_direct_upload_config()
-    await startup_gate.require_control_plane(settings)
-    await _start_pools(settings)
-    await _check_core_library()
-    await _start_background_tasks()
-    await _start_event_listener()
-    _warm_pe_encoder(app)
-    await asyncio.to_thread(warm_dates)
-    await asyncio.to_thread(warm_detector)
+    # The startup work and every task it starts (they copy the context) act as the system; the warm-up
+    # request below does not, as no request does: its actor comes from the principal.
+    with system_actor('api startup'):
+        _preflight()
+        await _check_store_versioning()
+        check_direct_upload_config()
+        await startup_gate.require_control_plane(settings)
+        await _start_pools(settings)
+        await _check_core_library()
+        await _start_background_tasks()
+        await _start_event_listener()
+        _warm_pe_encoder(app)
+        await asyncio.to_thread(warm_dates)
+        await asyncio.to_thread(warm_detector)
     await _warm_routes(app)
 
     logger.info(
@@ -365,6 +369,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # =========================================================================
     logger.info('shutdown_begin', phase='cleanup')
 
-    await _run_shutdown()
+    with system_actor('api shutdown'):
+        await _run_shutdown()
 
     logger.info('shutdown_complete')

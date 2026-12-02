@@ -25,3 +25,9 @@ def manifest(tmp_path: Path) -> Path:
     out = tmp_path / 'm.txt'
     sel.write_manifest(out, cands, seed=1, today='2026-10-03')
     return out
+
+
+@pytest.fixture(autouse=True)
+def _person_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts under test send the person's key (`OP_API_KEY`); their fake APIs ignore it."""
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)

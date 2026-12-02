@@ -68,6 +68,7 @@ from scripts.bench.library_eval_utility import (
     collect,
     split_spec,
 )
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -417,6 +418,7 @@ def build_parser() -> argparse.ArgumentParser:
     truth.add_argument('--out', type=Path, required=True)
     score = sub.add_parser('score', help='measure meanings against a truth file')
     score.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(score)
     score.add_argument('--project', required=True)
     score.add_argument('--truth', type=Path, required=True)
     score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
@@ -464,7 +466,7 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
             profiles[name] = load_meanings(Path(file), args.model_key)
         names = args.meaning or sorted({c for p in photos for c in p.classes})
         report = run_score(
-            api or HttpApi(args.api, args.project),
+            api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args)),
             photos,
             profiles,
             names,

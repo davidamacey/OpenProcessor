@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from tests.live.conftest import live_sign_in_headers
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,7 +25,7 @@ class SseCollector:
 
     def __init__(self, url: str, *, last_event_id: str | None = None) -> None:
         self._url = url
-        self._headers = {'Accept': 'text/event-stream'}
+        self._headers = {**live_sign_in_headers(), 'Accept': 'text/event-stream'}
         if last_event_id is not None:
             self._headers['Last-Event-ID'] = last_event_id
         self.events: list[dict[str, Any]] = []

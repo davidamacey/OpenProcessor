@@ -29,7 +29,7 @@ from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeR
 from src.services.core_face_thumbs import stored_thumbnails
 from src.services.core_search import image_path_of
 from src.services.jobs.service import start_job
-from src.services.library.exclusion_filters import view_filter
+from src.services.library.exclusion_filters import people_filter, view_filter
 from src.services.library.people import edits, grouping, listing
 from src.services.library.people.listing import people_view
 from src.services.library.query import library_scope
@@ -104,7 +104,7 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
     project = current_project_id()
     sort = library_reads.PEOPLE_SORTS['photos']
     async with project_tx(session, project):
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         page = await library_reads.people_page(
             session,
             project,
@@ -159,7 +159,7 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
     project = current_project_id()
     async with project_tx(session, project):
         person = await listing.require_person(session, project, person_id)
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         if person.entity_key in view.hidden_persons:
             raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
         counts = await reads.face_counts_of_persons(

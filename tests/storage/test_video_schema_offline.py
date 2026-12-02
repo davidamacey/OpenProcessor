@@ -41,7 +41,7 @@ from src.tasks.queue_liveness import LIVENESS_QUEUES
 
 MODULE = 'src.db.migrations.versions.0037_library_video'
 VERSIONS = Path('src/db/migrations/versions')
-BASE_HEAD = '0035_prints_books'
+BASE_HEAD = '0036_accounts'
 
 
 def _render(module_name: str, name: str) -> str:

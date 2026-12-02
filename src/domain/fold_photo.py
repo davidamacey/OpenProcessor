@@ -3,7 +3,10 @@
 Pure. Per field the newest live claim wins (:attr:`~src.domain.claims.Claim.order`); a withdraw
 removes its target, so the older value comes back. The time and position of a ``capture_corrected``
 claim override the capture row, a ``text_set`` claim overrides the file's title or caption, and the
-flags (favourite, pick, hidden, archived, trashed) default to their column defaults. The newest live
+flags (favourite, pick, hidden, archived, trashed) default to their column defaults. A photo whose newest live
+``locked_set`` claim locks it is ``locked`` (with the claim's time as ``locked_at``) and ``hidden`` too, whatever
+its ``hidden_set`` claims say; moving it out brings the ``hidden_set`` value back, because the two flags are
+separate claims. The newest live
 ``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). ``revision`` is
 the number of the photo's ``photo`` and ``media`` claims plus the withdraws naming them, so it only
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
@@ -60,6 +63,16 @@ def _flag(live: Sequence[Claim], kind: ClaimKind) -> bool:
     return False if found is None else found.value
 
 
+def _locked_at(live: Sequence[Claim]) -> Claim | None:
+    """The newest live ``locked_set`` claim when it locks; ``None`` when the photo is not locked."""
+    newest = deciding(
+        c for c in live if c.kind is ClaimKind.LOCKED_SET and isinstance(c.payload, FlagSet)
+    )
+    if newest is None or not isinstance(newest.payload, FlagSet):
+        return None
+    return newest if newest.payload.value else None
+
+
 def _trashed_at(live: Sequence[Claim]) -> Claim | None:
     newest = deciding(c for c in live if c.kind in (ClaimKind.TRASHED, ClaimKind.UNTRASHED))
     return newest if newest is not None and newest.kind is ClaimKind.TRASHED else None
@@ -105,6 +118,7 @@ def fold_photo(
     pick = _newest(live, ClaimKind.PICK_SET, PickSet, lambda _p: True)
     stack_pick = _newest(live, ClaimKind.STACK_PICK_SET, StackPickSet, lambda _p: True)
     trashed = _trashed_at(live)
+    locked = _locked_at(live)
     return PhotoStateRow(
         taken_local=taken_local,
         taken_utc=taken_utc,
@@ -114,7 +128,7 @@ def fold_photo(
         location_source=location_source,
         favourite=_flag(live, ClaimKind.FAVOURITE_SET),
         pick='none' if pick is None else pick.value,
-        hidden=_flag(live, ClaimKind.HIDDEN_SET),
+        hidden=locked is not None or _flag(live, ClaimKind.HIDDEN_SET),
         archived=_flag(live, ClaimKind.ARCHIVED_SET),
         trashed_at=None if trashed is None else trashed.at,
         title=base.title if title is None else _text(title.title),
@@ -123,4 +137,6 @@ def fold_photo(
         revision=len(claims),
         utility_by_metadata=file is not None and _utility_by_metadata(file),
         media_kind='photo' if file is None else file.media_kind,
+        locked=locked is not None,
+        locked_at=None if locked is None else locked.at,
     )

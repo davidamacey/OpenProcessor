@@ -4162,7 +4162,7 @@ curl -s http://localhost:4603/health | jq .
 
 ### Integration with Prometheus/Grafana
 
-The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request metrics), and
+The Python API serves `GET /metrics` on `api-py:4613` inside the stack (multiprocess: every worker's `op_*` and request metrics; the public port answers 404), and
 `monitoring/prometheus.yml` scrapes it with Triton, the workers and the exporters. Start the stack with
 `make up-monitoring`. See [monitoring/README.md](../monitoring/README.md).
 

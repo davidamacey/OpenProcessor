@@ -1,0 +1,44 @@
+# The single sign-on overlay of the accounts gate: Dex beside the live harness.
+#
+#   export OP_TEST_OIDC_SECRET=$(openssl rand -hex 24)     # the client secret, never written to a file in the tree
+#   export DEX_HASH_A=... DEX_HASH_B=... DEX_HASH_C=...   # bcrypt hashes; `accounts_eval.py --row oidc --print-dex-env` makes them
+#   docker compose -p op-ch13-gate -f docker/test/compose.yml -f docker/test/compose.oidc.yml up -d --wait
+#
+# `OP_TEST_DEX_DIR` names the folder that holds config.yaml (default ./dex). The oidc row rewrites that file to
+# change a user's groups and restarts `dex`, so a gate run points it at a folder under its work directory.
+#
+# Dex is on the compose network only: it publishes no port, and the API reaches it as http://dex:5556/dex.
+services:
+  dex:
+    # v2.46.1, the current release when this overlay was written; pinned by digest.
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    environment:
+      DEX_SESSIONS_ENABLED: "true"
+      DEX_CLIENT_SECRET: ${OP_TEST_OIDC_SECRET:?set OP_TEST_OIDC_SECRET}
+      DEX_HASH_A: ${DEX_HASH_A:?set DEX_HASH_A}
+      DEX_HASH_B: ${DEX_HASH_B:?set DEX_HASH_B}
+      DEX_HASH_C: ${DEX_HASH_C:?set DEX_HASH_C}
+    volumes:
+      - ${OP_TEST_DEX_DIR:-./dex}/config.yaml:/etc/dex/config.yaml:ro
+    networks:
+      - verify_net
+
+  api:
+    environment:
+      OP_OIDC_ISSUER: http://dex:5556/dex
+      OP_OIDC_CLIENT_ID: op-gate
+      OP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      OP_OIDC_SCOPES: openid email profile groups
+      OP_OIDC_ROLE_CLAIM: groups
+      OP_OIDC_AUTO_CREATE: "true"
+      # Dex is http://dex:5556/dex on the compose network; the API refuses a plain-http issuer otherwise.
+      OP_OIDC_ALLOW_HTTP: "true"
+    secrets:
+      - oidc_client_secret
+    depends_on:
+      - dex
+
+secrets:
+  oidc_client_secret:
+    environment: OP_TEST_OIDC_SECRET

@@ -31,7 +31,7 @@ api() {
     shift 2
     BODY="$WORKDIR/body.$RANDOM$RANDOM"
     HTTP_CODE="$(curl -sS -o "$BODY" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" \
-        -X "$method" "$@" "${BASE_URL}${path}" 2>>"$WORKDIR/curl.err")" || HTTP_CODE=000
+        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>>"$WORKDIR/curl.err")" || HTTP_CODE=000
 }
 api_json() { api "$1" "$2" -H 'Content-Type: application/json' --data "${3:-{\}}"; }
 snippet() { head -c 300 "$BODY" 2>/dev/null | tr '\n' ' '; }
@@ -172,6 +172,7 @@ on_exit() {
     local code=$?
     trap - EXIT INT TERM
     cleanup_resources || echo "acceptance_run.sh: WARNING: cleanup of project '${SLUG}' did not complete" >&2
+    rm -f "${AUTH_HEADER_FILE:-}"
     exit "$code"
 }
 CHILD=""

@@ -34,6 +34,7 @@ use op_storage::landing::LandedPhoto;
 use uuid::Uuid;
 
 use super::core::CoreOptions;
+use super::grant::UploadGrant;
 use super::wire::SinkBatch;
 use crate::admission::WorkPermit;
 
@@ -71,6 +72,8 @@ pub struct UploadEnd {
     pub run_id: Option<String>,
     /// The core routes' form fields; `None` for a curation upload.
     pub options: Option<CoreOptions>,
+    /// What the caller was granted before the body was read (the fields to forward on the commit).
+    pub grant: UploadGrant,
 }
 
 /// Why the sink could not take or finish the photos.

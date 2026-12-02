@@ -27,6 +27,7 @@ from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.claims import load_photo_claims
+from src.db.repos.gallery_state import recount_persons_of_photos
 from src.db.repos.library_advanced_state import store_photo_exclusions
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
@@ -54,7 +55,7 @@ SELECT :p, u.kind, u.bucket, u.vis, u.n FROM unnest(:kind, :bucket, :vis, :n) AS
     bindparam('vis', type_=ARRAY(SmallInteger())),
     bindparam('n', type_=ARRAY(BigInteger())),
 )
-_KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived')
+_KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived', 'locked')
 _RETURNING = {
     'k': 'new.photo_key',
     'inserted': 'old.photo_key IS NULL',
@@ -70,6 +71,15 @@ _RETURNING = {
     **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
 }
 _FOLDED = tuple(f.name for f in dataclasses.fields(PhotoCaptureView))
+
+
+def _seen(row: Any, prefix: str) -> bool:
+    """Whether a person sees the photo in their library: not locked, hidden or in the trash (archived stays)."""
+    return not (
+        getattr(row, f'{prefix}locked')
+        or getattr(row, f'{prefix}hidden')
+        or getattr(row, f'{prefix}trashed_at') is not None
+    )
 
 
 async def is_library(session: AsyncSession, project: uuid.UUID) -> bool:
@@ -199,6 +209,10 @@ async def store_photo_states(
     texts = [r.k for r in written if r.text]
     if texts:
         await refresh_search_copy(session, texts)
+    await recount_persons_of_photos(
+        session,
+        [r.k for r in written if not r.inserted and _seen(r, 'o_') != _seen(r, 'n_')],
+    )
     moved = [r.k for r in written if r.moved]
     if moved:
         await _open_place_work(session, project, moved)

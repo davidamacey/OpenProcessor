@@ -23,6 +23,8 @@ use op_storage::durable::{SETTINGS_KEYS, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
 
+use crate::cors::AllowedOrigins;
+use crate::forward::trusted::TrustedSpec;
 use crate::middleware::maintenance::MaintenanceSettings;
 use crate::photo_path::adopt_upload::AdoptSettings;
 use crate::photo_path::land::LandSettings;
@@ -45,6 +47,13 @@ pub const KEEP_ALIVE_S: &str = "OP_API_KEEP_ALIVE_S";
 pub const SHUTDOWN_GRACE_S: &str = "OP_API_SHUTDOWN_GRACE_S";
 /// Seconds to connect to the Python API before the request is answered 503.
 pub const UPSTREAM_CONNECT_TIMEOUT_S: &str = "OP_API_UPSTREAM_CONNECT_TIMEOUT_S";
+
+/// The peers whose `X-Forwarded-For` and `X-Forwarded-Proto` the front believes: address ranges
+/// and service names, comma separated (`cropwright`, the product's own nginx, by default; empty
+/// trusts nobody). Not the operator's `OP_TRUSTED_PROXIES`, which feeds nginx only.
+pub const TRUSTED_FRONTS: &str = "OP_API_TRUSTED_FRONTS";
+/// What [`TRUSTED_FRONTS`] is when it is not set.
+pub const DEFAULT_TRUSTED_FRONTS: &str = "cropwright";
 
 /// The address of the internal listener, the one the photo-path calls and the upload's call to
 /// Python use (`INTERFACE.md` section 3). Required; never published.
@@ -135,6 +144,10 @@ pub struct Upstream {
 pub struct ApiSettings {
     /// The Python API requests are forwarded to.
     pub upstream: Upstream,
+    /// The peers whose forwarded address and scheme are believed.
+    pub trusted_fronts: TrustedSpec,
+    /// The origins CORS allows.
+    pub origins: AllowedOrigins,
     /// The address the front binds.
     pub listen: SocketAddr,
     /// Requests in flight at once before the 503 (the probes are exempt).
@@ -205,8 +218,20 @@ impl ApiSettings {
         if let Some(store_dir) = local_store_dir(&storage_url)? {
             prepare_landing(&store_dir, Path::new(&landing))?;
         }
+        let trusted_list: String = env.get(TRUSTED_FRONTS, DEFAULT_TRUSTED_FRONTS.to_owned())?;
+        let trusted_fronts =
+            TrustedSpec::parse(&trusted_list).map_err(|e| SettingsError::Invalid {
+                key: TRUSTED_FRONTS,
+                reason: e.to_string(),
+            })?;
+        let origins = AllowedOrigins::from_env(env).map_err(|e| SettingsError::Invalid {
+            key: e.key,
+            reason: e.reason,
+        })?;
         Ok(Self {
             upstream,
+            trusted_fronts,
+            origins,
             listen,
             concurrency_limit: count(env, CONCURRENCY_LIMIT, Self::DEFAULT_MAX_CONNECTIONS)?,
             max_connections: count(env, MAX_CONNECTIONS, Self::DEFAULT_MAX_CONNECTIONS)?,

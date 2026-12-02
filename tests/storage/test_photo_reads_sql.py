@@ -207,6 +207,7 @@ _PHOTO_ROW: dict[str, object] = {
     'width': 40,
     'height': 30,
     'media_kind': 'photo',
+    'locked': False,
 }
 
 

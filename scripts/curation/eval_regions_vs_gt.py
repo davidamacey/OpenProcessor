@@ -77,6 +77,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.curation.ingest_upload import map_identifier, parse_path_map
 from scripts.curation.yolo_dataset import DatasetError, discover, label_path_for
+from scripts.lib import api_auth
 from src.config import RegionStatus
 from src.config.project_context import current_project_id
 from src.db.engine import run_with_engine
@@ -149,7 +150,11 @@ IMPORT_ENTRY_PAGE_SIZE = 500
 
 
 def fetch_import_entries(
-    api: str, project: str, import_id: str, splits: list[str] | None
+    api: str,
+    project: str,
+    import_id: str,
+    splits: list[str] | None,
+    headers: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Every ledger entry of one import, paged, optionally limited to ``splits``."""
     import requests
@@ -164,7 +169,7 @@ def fetch_import_entries(
             params: dict[str, Any] = {'page': page, 'page_size': IMPORT_ENTRY_PAGE_SIZE}
             if split is not None:
                 params['split'] = split
-            response = requests.get(url, params=params, timeout=60)
+            response = requests.get(url, params=params, headers=headers, timeout=60)
             if response.status_code != 200:
                 raise DatasetError(f'GET {url} -> {response.status_code}: {response.text[:200]}')
             body = response.json()
@@ -215,7 +220,13 @@ def build_cohort(args: argparse.Namespace) -> list[CohortImage]:
     wanted = [s.strip() for s in args.splits.split(',')] if args.splits else None
 
     if getattr(args, 'import_id', None):
-        entries = fetch_import_entries(args.api, args.project, args.import_id, wanted)
+        entries = fetch_import_entries(
+            args.api,
+            args.project,
+            args.import_id,
+            wanted,
+            api_auth.headers_for(args.api, args),
+        )
         root = args.dataset if args.dataset.is_dir() else args.dataset.parent
         cohort = cohort_from_import(entries, root, **kw)
         if not cohort:
@@ -365,6 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get('OP_API', 'http://localhost:4603'),
         help='API base URL for --import-id (default: $OP_API, else http://localhost:4603)',
     )
+    api_auth.add_api_key_argument(p)
     p.add_argument('--state-dir', type=Path, default=None, help='Import state dir (cohort)')
     p.add_argument('--image-list', type=Path, default=None, help='File of local image paths')
     p.add_argument(

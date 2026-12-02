@@ -1,6 +1,170 @@
 {
   "components": {
     "schemas": {
+      "AccountPageQuery": {
+        "additionalProperties": false,
+        "description": "The paging query of the account and admin lists.",
+        "examples": [
+          {
+            "cursor": null,
+            "limit": 50
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "AccountPageQuery",
+        "type": "object"
+      },
+      "AccountPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /account``: the name, and the email of a password account (step-up).",
+        "examples": [
+          {
+            "display_name": "Anna M"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          }
+        },
+        "title": "AccountPatch",
+        "type": "object"
+      },
+      "AccountView": {
+        "additionalProperties": false,
+        "description": "``GET /account``.",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "email_editable": true,
+            "last_sign_in_at": "2026-12-01T09:30:00Z",
+            "password_changed_at": null,
+            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "sign_in_methods": [
+              {
+                "label": "Email and password",
+                "value": "password"
+              }
+            ],
+            "user": {
+              "display_name": "Anna",
+              "email": "anna@example.test",
+              "has_password": true,
+              "has_pin": false,
+              "is_owner": true,
+              "passkey_count": 1,
+              "require_passkey": false,
+              "role": "admin",
+              "role_label": "Administrator",
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            }
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email_editable": {
+            "description": "A person who signs in through a provider cannot change it.",
+            "title": "Email Editable",
+            "type": "boolean"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "password_changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Changed At"
+          },
+          "password_hint": {
+            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "description": "One line of help under the new-password field.",
+            "title": "Password Hint",
+            "type": "string"
+          },
+          "sign_in_methods": {
+            "description": "The ways this person can sign in now.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Sign In Methods",
+            "type": "array"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSelf"
+          }
+        },
+        "required": [
+          "user",
+          "email_editable",
+          "sign_in_methods",
+          "created_at",
+          "last_sign_in_at",
+          "password_changed_at",
+          "password_hint"
+        ],
+        "title": "AccountView",
+        "type": "object"
+      },
       "AddedBy": {
         "additionalProperties": false,
         "description": "Who added a photo to a shared album.",
@@ -32,6 +196,609 @@
           "kind"
         ],
         "title": "AddedBy",
+        "type": "object"
+      },
+      "AdminUserCreate": {
+        "additionalProperties": false,
+        "description": "``POST /admin/users`` (step-up): the person is `pending` until they use the setup link.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "quota_bytes": 200000000000,
+            "require_passkey": false,
+            "role": "user"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "default": false,
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "default": "user",
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name"
+        ],
+        "title": "AdminUserCreate",
+        "type": "object"
+      },
+      "AdminUserCreated": {
+        "additionalProperties": false,
+        "description": "The one answer that carries a setup link; it is never served again.",
+        "examples": [
+          {
+            "setup_expires_at": "2026-12-04T09:30:00Z",
+            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "user": {
+              "blocked_reason": null,
+              "created_at": "2026-11-20T10:00:00Z",
+              "delete_after": null,
+              "disabled_at": null,
+              "display_name": "Ben",
+              "email": "ben@example.test",
+              "has_password": true,
+              "is_owner": false,
+              "last_sign_in_at": "2026-12-01T08:00:00Z",
+              "library_count": 2,
+              "oidc_linked": false,
+              "owner_protected": false,
+              "passkey_count": 0,
+              "photo_count": 12400,
+              "quota_bytes": 200000000000,
+              "require_passkey": false,
+              "role": "user",
+              "role_label": "Member",
+              "setup_link_allowed": true,
+              "source_roots": [
+                "family"
+              ],
+              "state": "active",
+              "state_label": "Active",
+              "used_bytes": 48000000000,
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            },
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
+          }
+        ],
+        "properties": {
+          "setup_expires_at": {
+            "title": "Setup Expires At",
+            "type": "string"
+          },
+          "setup_link": {
+            "title": "Setup Link",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUserView"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "setup_link",
+          "setup_expires_at",
+          "warning"
+        ],
+        "title": "AdminUserCreated",
+        "type": "object"
+      },
+      "AdminUserPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "role_options": [
+              {
+                "label": "Member",
+                "value": "user"
+              },
+              {
+                "label": "Administrator",
+                "value": "admin"
+              }
+            ],
+            "state_options": [
+              {
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Disabled",
+                "value": "disabled"
+              }
+            ],
+            "users": [
+              {
+                "blocked_reason": null,
+                "created_at": "2026-11-20T10:00:00Z",
+                "delete_after": null,
+                "disabled_at": null,
+                "display_name": "Ben",
+                "email": "ben@example.test",
+                "has_password": true,
+                "is_owner": false,
+                "last_sign_in_at": "2026-12-01T08:00:00Z",
+                "library_count": 2,
+                "oidc_linked": false,
+                "owner_protected": false,
+                "passkey_count": 0,
+                "photo_count": 12400,
+                "quota_bytes": 200000000000,
+                "require_passkey": false,
+                "role": "user",
+                "role_label": "Member",
+                "setup_link_allowed": true,
+                "source_roots": [
+                  "family"
+                ],
+                "state": "active",
+                "state_label": "Active",
+                "used_bytes": 48000000000,
+                "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "role_options": {
+            "description": "The roles a person can be given, with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Role Options",
+            "type": "array"
+          },
+          "state_options": {
+            "description": "The states an administrator can set (`active`, `disabled`), with words.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "State Options",
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserView"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "role_options",
+          "state_options",
+          "next_cursor"
+        ],
+        "title": "AdminUserPage",
+        "type": "object"
+      },
+      "AdminUserPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /admin/users/{user_id}`` (step-up). A field left out is unchanged; `quota_bytes`\nset to null removes the limit. The owner's role and state are refused (409 `owner_protected`).",
+        "examples": [
+          {
+            "quota_bytes": 500000000000,
+            "require_passkey": true
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Display Name"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Require Passkey"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "user"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Role"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          }
+        },
+        "title": "AdminUserPatch",
+        "type": "object"
+      },
+      "AdminUserView": {
+        "additionalProperties": false,
+        "description": "One person as an admin sees them. `owner_protected` tells the screen which acts to leave out.",
+        "examples": [
+          {
+            "blocked_reason": null,
+            "created_at": "2026-11-20T10:00:00Z",
+            "delete_after": null,
+            "disabled_at": null,
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "has_password": true,
+            "is_owner": false,
+            "last_sign_in_at": "2026-12-01T08:00:00Z",
+            "library_count": 2,
+            "oidc_linked": false,
+            "owner_protected": false,
+            "passkey_count": 0,
+            "photo_count": 12400,
+            "quota_bytes": 200000000000,
+            "require_passkey": false,
+            "role": "user",
+            "role_label": "Member",
+            "setup_link_allowed": true,
+            "source_roots": [
+              "family"
+            ],
+            "state": "active",
+            "state_label": "Active",
+            "used_bytes": 48000000000,
+            "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+          }
+        ],
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence naming the libraries a delete is waiting on, once the day has passed and a library is still there (a model it shares with another library, or a running job); null otherwise.",
+            "title": "Blocked Reason"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "delete_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When state is `deleting`: the day it is carried out.",
+            "title": "Delete After"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled At"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "library_count": {
+            "description": "Libraries and workspaces the person owns.",
+            "title": "Library Count",
+            "type": "integer"
+          },
+          "oidc_linked": {
+            "title": "Oidc Linked",
+            "type": "boolean"
+          },
+          "owner_protected": {
+            "description": "The install owner: no role, state, deletion or setup-link change is offered.",
+            "title": "Owner Protected",
+            "type": "boolean"
+          },
+          "passkey_count": {
+            "title": "Passkey Count",
+            "type": "integer"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "require_passkey": {
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
+          "setup_link_allowed": {
+            "title": "Setup Link Allowed",
+            "type": "boolean"
+          },
+          "source_roots": {
+            "description": "Source folders this person may ingest from.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Roots",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "active",
+              "disabled",
+              "deleting",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          },
+          "used_bytes": {
+            "title": "Used Bytes",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "role",
+          "role_label",
+          "state",
+          "state_label",
+          "is_owner",
+          "owner_protected",
+          "setup_link_allowed",
+          "require_passkey",
+          "has_password",
+          "passkey_count",
+          "oidc_linked",
+          "quota_bytes",
+          "used_bytes",
+          "library_count",
+          "photo_count",
+          "source_roots",
+          "created_at",
+          "last_sign_in_at",
+          "disabled_at",
+          "delete_after",
+          "blocked_reason"
+        ],
+        "title": "AdminUserView",
+        "type": "object"
+      },
+      "AdminUsersQuery": {
+        "additionalProperties": false,
+        "description": "``GET /admin/users``.",
+        "examples": [
+          {
+            "limit": 50,
+            "q": "anna",
+            "state": "active"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Part of a name or an email.",
+            "title": "Q"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "active",
+                  "disabled",
+                  "deleting",
+                  "deleted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          }
+        },
+        "title": "AdminUsersQuery",
         "type": "object"
       },
       "Album": {
@@ -985,6 +1752,354 @@
         "title": "AnnualDateSubject",
         "type": "object"
       },
+      "ApiKeyCreate": {
+        "additionalProperties": false,
+        "description": "``POST /account/api_keys`` (step-up).",
+        "examples": [
+          {
+            "expires_at": "2027-12-01T00:00:00Z",
+            "name": "Backup script",
+            "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+            "scopes": [
+              "library.read",
+              "upload"
+            ]
+          }
+        ],
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date-time, UTC; null never expires.",
+            "title": "Expires At"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Limit the key to one library of yours; null is all of them.",
+            "title": "Project Id"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "ApiKeyCreate",
+        "type": "object"
+      },
+      "ApiKeyCreated": {
+        "additionalProperties": false,
+        "description": "The one answer that carries the secret of a key; it is never served again.",
+        "examples": [
+          {
+            "key": {
+              "created_at": "2026-12-01T09:30:00Z",
+              "expires_at": "2027-12-01T00:00:00Z",
+              "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+              "last_used_at": null,
+              "name": "Backup script",
+              "prefix": "k3Jd9fQa",
+              "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+              "project_name": "Holiday",
+              "revoked_at": null,
+              "scopes": [
+                "library.read",
+                "upload"
+              ],
+              "state": "active",
+              "state_label": "In use"
+            },
+            "secret": "op_k3Jd9fQa_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "warning": "Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one."
+          }
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ApiKeyView"
+          },
+          "secret": {
+            "description": "`op_<prefix>_<secret>`; shown once.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "warning": {
+            "default": "Copy this key now. It is shown once and cannot be shown again; if you lose it, make a new one.",
+            "description": "The words that say the secret is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "warning"
+        ],
+        "title": "ApiKeyCreated",
+        "type": "object"
+      },
+      "ApiKeyPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keys": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "expires_at": "2027-12-01T00:00:00Z",
+                "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+                "last_used_at": null,
+                "name": "Backup script",
+                "prefix": "k3Jd9fQa",
+                "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+                "project_name": "Holiday",
+                "revoked_at": null,
+                "scopes": [
+                  "library.read",
+                  "upload"
+                ],
+                "state": "active",
+                "state_label": "In use"
+              }
+            ],
+            "library_options": [
+              {
+                "label": "Holiday",
+                "value": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04"
+              }
+            ],
+            "next_cursor": null,
+            "scope_options": [
+              {
+                "help": "List and open photos, albums and people.",
+                "label": "Read libraries",
+                "scope": "library.read"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyView"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "library_options": {
+            "description": "The libraries this person owns (`value` is the wire id), for the optional limit.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Library Options",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "scope_options": {
+            "description": "The scopes this person may give a key (an admin scope only for an admin).",
+            "items": {
+              "$ref": "#/components/schemas/ScopeOption"
+            },
+            "title": "Scope Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys",
+          "scope_options",
+          "library_options",
+          "next_cursor"
+        ],
+        "title": "ApiKeyPage",
+        "type": "object"
+      },
+      "ApiKeyView": {
+        "additionalProperties": false,
+        "description": "A key as listed: the prefix identifies it, the secret is never served again.",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "expires_at": "2027-12-01T00:00:00Z",
+            "key_id": "0192f3aa-1d77-7b39-8e5a-6f20c4a9d3b2",
+            "last_used_at": null,
+            "name": "Backup script",
+            "prefix": "k3Jd9fQa",
+            "project_id": "0192f3a7-9a02-7c64-b1d8-2e5f7a3c9d04",
+            "project_name": "Holiday",
+            "revoked_at": null,
+            "scopes": [
+              "library.read",
+              "upload"
+            ],
+            "state": "active",
+            "state_label": "In use"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "maxLength": 8,
+            "minLength": 8,
+            "title": "Prefix",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "state": {
+            "description": "`active`, `expired` or `revoked`.",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "name",
+          "prefix",
+          "scopes",
+          "project_id",
+          "project_name",
+          "state",
+          "state_label",
+          "created_at",
+          "last_used_at",
+          "expires_at",
+          "revoked_at"
+        ],
+        "title": "ApiKeyView",
+        "type": "object"
+      },
       "AskAnswer": {
         "additionalProperties": false,
         "description": "``GET {L}/search/ask/{job_id}``.",
@@ -1107,6 +2222,378 @@
         "title": "AskRequest",
         "type": "object"
       },
+      "AuditEventView": {
+        "additionalProperties": false,
+        "description": "One row of the audit log; names are resolved when read, never stored.",
+        "examples": [
+          {
+            "actor_name": "Anna",
+            "actor_user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31",
+            "address": "192.168.1.20",
+            "at": "2026-12-01T09:30:00Z",
+            "detail": {
+              "method": "password"
+            },
+            "device": "Firefox on Linux",
+            "event_id": "0192f3ab-4f10-7e83-9c26-1a7d5b0e8f49",
+            "kind": "sign_in",
+            "kind_label": "Signed in",
+            "outcome": "ok",
+            "outcome_label": "Done",
+            "project_id": null,
+            "subject_name": null,
+            "subject_user_id": null,
+            "summary": "Anna signed in with a password."
+          }
+        ],
+        "properties": {
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "description": "Codes, counts and public ids only.",
+            "title": "Detail",
+            "type": "object"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "sign_in",
+              "sign_in_failed",
+              "sign_out",
+              "session_revoked",
+              "reauth",
+              "setup_link_issued",
+              "setup_completed",
+              "password_changed",
+              "passkey_added",
+              "passkey_removed",
+              "api_key_created",
+              "api_key_revoked",
+              "pin_set",
+              "pin_failed",
+              "locked_unlocked",
+              "locked_moved_in",
+              "locked_moved_out",
+              "user_created",
+              "user_changed",
+              "user_disabled",
+              "user_enabled",
+              "user_delete_scheduled",
+              "user_delete_cancelled",
+              "user_deleted",
+              "source_roots_changed",
+              "oidc_claims_applied",
+              "owner_setup",
+              "rate_limited"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "refused",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "outcome_label": {
+            "title": "Outcome Label",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name"
+          },
+          "subject_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject User Id"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "at",
+          "kind",
+          "kind_label",
+          "outcome",
+          "outcome_label",
+          "actor_user_id",
+          "actor_name",
+          "subject_user_id",
+          "subject_name",
+          "project_id",
+          "address",
+          "device",
+          "summary",
+          "detail"
+        ],
+        "title": "AuditEventView",
+        "type": "object"
+      },
+      "AuditPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "actor_name": "Anna",
+                "actor_user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31",
+                "address": "192.168.1.20",
+                "at": "2026-12-01T09:30:00Z",
+                "detail": {
+                  "method": "password"
+                },
+                "device": "Firefox on Linux",
+                "event_id": "0192f3ab-4f10-7e83-9c26-1a7d5b0e8f49",
+                "kind": "sign_in",
+                "kind_label": "Signed in",
+                "outcome": "ok",
+                "outcome_label": "Done",
+                "project_id": null,
+                "subject_name": null,
+                "subject_user_id": null,
+                "summary": "Anna signed in with a password."
+              }
+            ],
+            "kind_options": [
+              {
+                "label": "Signed in",
+                "value": "sign_in"
+              }
+            ],
+            "next_cursor": null
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventView"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind_options": {
+            "description": "Every kind a row can have, with words, for the kind filter of the log.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "events",
+          "kind_options",
+          "next_cursor"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
+      "AuditQuery": {
+        "additionalProperties": false,
+        "description": "``GET /admin/audit``: filters by kind, person and time.",
+        "examples": [
+          {
+            "cursor": null,
+            "kind": "sign_in_failed",
+            "limit": 50,
+            "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date-time, UTC: rows at or after it.",
+            "title": "From"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sign_in",
+                  "sign_in_failed",
+                  "sign_out",
+                  "session_revoked",
+                  "reauth",
+                  "setup_link_issued",
+                  "setup_completed",
+                  "password_changed",
+                  "passkey_added",
+                  "passkey_removed",
+                  "api_key_created",
+                  "api_key_revoked",
+                  "pin_set",
+                  "pin_failed",
+                  "locked_unlocked",
+                  "locked_moved_in",
+                  "locked_moved_out",
+                  "user_created",
+                  "user_changed",
+                  "user_disabled",
+                  "user_enabled",
+                  "user_delete_scheduled",
+                  "user_delete_cancelled",
+                  "user_deleted",
+                  "source_roots_changed",
+                  "oidc_claims_applied",
+                  "owner_setup",
+                  "rate_limited"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date-time, UTC: rows before it.",
+            "title": "To"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Rows about this person.",
+            "title": "User Id"
+          }
+        },
+        "title": "AuditQuery",
+        "type": "object"
+      },
       "AuditRow": {
         "additionalProperties": false,
         "description": "One sweep or nightly check of a rule: counts only, never ids or names.",
@@ -1176,6 +2663,197 @@
           "sweep_state"
         ],
         "title": "AuditRow",
+        "type": "object"
+      },
+      "AuthMethodOffer": {
+        "additionalProperties": false,
+        "description": "One way to sign in and whether this server offers it now.",
+        "examples": [
+          {
+            "button_text": null,
+            "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
+            "label": "Passkey",
+            "method": "passkey",
+            "offered": false,
+            "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
+            "reason_code": "passkey_unavailable"
+          }
+        ],
+        "properties": {
+          "button_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The provider button text of single sign-on; else null.",
+            "title": "Button Text"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The words to show when the browser step of this method ends without an answer (a passkey prompt dismissed, a provider page closed); null for a password.",
+            "title": "Failure Message"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "password",
+              "passkey",
+              "oidc"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "offered": {
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The served words for a method that is not offered; null when it is.",
+            "title": "Reason"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal code behind `reason`.",
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "method",
+          "label",
+          "offered",
+          "reason_code",
+          "reason",
+          "button_text",
+          "failure_message"
+        ],
+        "title": "AuthMethodOffer",
+        "type": "object"
+      },
+      "AuthStatus": {
+        "additionalProperties": false,
+        "description": "``GET /auth/status``: what the sign-in page needs before anyone is known.",
+        "examples": [
+          {
+            "messages": {
+              "oidc_failed": "Single sign-on did not complete. Try again, or use another way to sign in."
+            },
+            "methods": [
+              {
+                "button_text": null,
+                "failure_message": null,
+                "label": "Email and password",
+                "method": "password",
+                "offered": true,
+                "reason": null,
+                "reason_code": null
+              },
+              {
+                "button_text": null,
+                "failure_message": null,
+                "label": "Passkey",
+                "method": "passkey",
+                "offered": true,
+                "reason": null,
+                "reason_code": null
+              }
+            ],
+            "password_max_length": 256,
+            "password_min_length": 15,
+            "secure_context": true,
+            "setup_message": null,
+            "setup_required": false
+          }
+        ],
+        "properties": {
+          "messages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The sentence of each code that `/login?error=<code>` can carry back from a provider round trip, keyed by the code.",
+            "title": "Messages",
+            "type": "object"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "password_max_length": {
+            "title": "Password Max Length",
+            "type": "integer"
+          },
+          "password_min_length": {
+            "title": "Password Min Length",
+            "type": "integer"
+          },
+          "secure_context": {
+            "description": "False when this request did not arrive over HTTPS or on localhost.",
+            "title": "Secure Context",
+            "type": "boolean"
+          },
+          "setup_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `setup_required`: the sentence naming the command to run on the server.",
+            "title": "Setup Message"
+          },
+          "setup_required": {
+            "description": "The install owner has not been set up yet.",
+            "title": "Setup Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "setup_required",
+          "setup_message",
+          "methods",
+          "password_min_length",
+          "password_max_length",
+          "secure_context",
+          "messages"
+        ],
+        "title": "AuthStatus",
         "type": "object"
       },
       "Automation": {
@@ -7501,6 +9179,60 @@
           "sentence"
         ],
         "title": "DuplicateFiles",
+        "type": "object"
+      },
+      "ElevationView": {
+        "additionalProperties": false,
+        "description": "The locked folder's state after an unlock or a lock; `elevated_until` is the only clock.",
+        "examples": [
+          {
+            "elevated": true,
+            "elevated_until": "2026-12-01T09:40:00Z",
+            "seconds_left": 600,
+            "sentence": null
+          }
+        ],
+        "properties": {
+          "elevated": {
+            "title": "Elevated",
+            "type": "boolean"
+          },
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elevated Until"
+          },
+          "seconds_left": {
+            "minimum": 0,
+            "title": "Seconds Left",
+            "type": "integer"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In words, when the folder is shut; else null.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "elevated",
+          "elevated_until",
+          "seconds_left",
+          "sentence"
+        ],
+        "title": "ElevationView",
         "type": "object"
       },
       "EncoderProgress": {
@@ -14379,6 +16111,32 @@
         "title": "LabelHint",
         "type": "object"
       },
+      "LabelledChoice": {
+        "additionalProperties": false,
+        "description": "One option of a served list: the value the API takes and the words the screen shows.",
+        "examples": [
+          {
+            "label": "Read your libraries",
+            "value": "library.read"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "LabelledChoice",
+        "type": "object"
+      },
       "LabelsHintPayload": {
         "additionalProperties": false,
         "examples": [
@@ -16877,6 +18635,293 @@
           "lon"
         ],
         "title": "LocationRequest",
+        "type": "object"
+      },
+      "LockedMoveAnswer": {
+        "additionalProperties": false,
+        "description": "The photos moved (or that a dry run would move) and the words for the toast.",
+        "examples": [
+          {
+            "count": 3,
+            "dry_run": false,
+            "op_id": null,
+            "sentence": "3 photos moved to the locked folder."
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "dry_run",
+          "op_id",
+          "sentence"
+        ],
+        "title": "LockedMoveAnswer",
+        "type": "object"
+      },
+      "LockedMoveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/locked/move_in`` and ``move_out``.",
+        "examples": [
+          {
+            "dry_run": false,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "LockedMoveRequest",
+        "type": "object"
+      },
+      "LockedPage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/locked/photos``: the library's photo tiles, in the locked folder. `elevated_until`\nis the only clock the screen counts down from.",
+        "examples": [
+          {
+            "elevated_until": "2026-12-01T09:40:00Z",
+            "media": "photo",
+            "next_cursor": null,
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "duration_s": null,
+                "duration_words": null,
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
+                "motion_url": null,
+                "panorama": null,
+                "pick": "none",
+                "preview_url": null,
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folder is open until then.",
+            "title": "Elevated Until"
+          },
+          "media": {
+            "const": "photo",
+            "default": "photo",
+            "title": "Media",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "media",
+          "photos",
+          "elevated_until"
+        ],
+        "title": "LockedPage",
+        "type": "object"
+      },
+      "LockedQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/locked/photos``: the page query and the words searched inside the folder.",
+        "examples": [
+          {
+            "cursor": null,
+            "limit": 100,
+            "q": "beach"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Words searched inside the folder only; global search never returns these photos.",
+            "title": "Q"
+          }
+        },
+        "title": "LockedQuery",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/login``.",
+        "examples": [
+          {
+            "email": "anna@example.test",
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "LogoutAnswer": {
+        "additionalProperties": false,
+        "description": "``POST /auth/logout``: the cookie is cleared; a provider session may need its own end.",
+        "examples": [
+          {
+            "end_session_url": null
+          }
+        ],
+        "properties": {
+          "end_session_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider's end-session address to send the browser to; null when none.",
+            "title": "End Session Url"
+          }
+        },
+        "required": [
+          "end_session_url"
+        ],
+        "title": "LogoutAnswer",
         "type": "object"
       },
       "LookUpAnswer": {
@@ -21785,6 +23830,252 @@
         "title": "PartnerShares",
         "type": "object"
       },
+      "PasskeyOptions": {
+        "additionalProperties": false,
+        "description": "The options of a WebAuthn ceremony (registration, sign-in or step-up).\n\n``options`` is the object the browser gives to ``navigator.credentials`` (parsed by\n``@simplewebauthn/browser``); ``flow_id`` comes back with the answer.",
+        "examples": [
+          {
+            "flow_id": "0192f3ac-2b95-7d41-a6f3-8c1e4d9a7b60",
+            "options": {
+              "challenge": "Zm9v",
+              "rpId": "photos.example.test",
+              "timeout": 300000
+            }
+          }
+        ],
+        "properties": {
+          "flow_id": {
+            "title": "Flow Id",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "required": [
+          "flow_id",
+          "options"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "passkeys": [
+              {
+                "backed_up": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "last_used_at": null,
+                "name": "Anna phone",
+                "passkey_id": "0192f3a9-5e21-7f08-a3c7-9b04d2e8f165",
+                "synced_label": "Synced across your devices",
+                "transports": [
+                  "internal",
+                  "hybrid"
+                ]
+              }
+            ],
+            "sync_help": "A passkey that is synced is kept by your phone or browser account, so it also works on your other devices."
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/PasskeyView"
+            },
+            "title": "Passkeys",
+            "type": "array"
+          },
+          "sync_help": {
+            "description": "What a synced passkey is and why a second one is worth adding.",
+            "title": "Sync Help",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passkeys",
+          "next_cursor",
+          "sync_help"
+        ],
+        "title": "PasskeyPage",
+        "type": "object"
+      },
+      "PasskeyPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /account/passkeys/{passkey_id}``: rename.",
+        "examples": [
+          {
+            "name": "Anna laptop"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyPatch",
+        "type": "object"
+      },
+      "PasskeyVerifyRequest": {
+        "additionalProperties": false,
+        "description": "The browser's answer to a ceremony, with the flow it belongs to.",
+        "examples": [
+          {
+            "credential": {
+              "id": "AQID",
+              "type": "public-key"
+            },
+            "flow_id": "0192f3ac-2b95-7d41-a6f3-8c1e4d9a7b60"
+          }
+        ],
+        "properties": {
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "flow_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Flow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "credential"
+        ],
+        "title": "PasskeyVerifyRequest",
+        "type": "object"
+      },
+      "PasskeyView": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "backed_up": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "last_used_at": null,
+            "name": "Anna phone",
+            "passkey_id": "0192f3a9-5e21-7f08-a3c7-9b04d2e8f165",
+            "synced_label": "Synced across your devices",
+            "transports": [
+              "internal",
+              "hybrid"
+            ]
+          }
+        ],
+        "properties": {
+          "backed_up": {
+            "title": "Backed Up",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passkey_id": {
+            "title": "Passkey Id",
+            "type": "string"
+          },
+          "synced_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In words, when the passkey is synced; else null.",
+            "title": "Synced Label"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passkey_id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "transports",
+          "backed_up",
+          "synced_label"
+        ],
+        "title": "PasskeyView",
+        "type": "object"
+      },
+      "PasswordChange": {
+        "additionalProperties": false,
+        "description": "``POST /account/password``: every other session ends.",
+        "examples": [
+          {
+            "current_password": "an example phrase, not a real one",
+            "new_password": "a much longer example phrase than before"
+          }
+        ],
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChange",
+        "type": "object"
+      },
       "People": {
         "additionalProperties": false,
         "examples": [
@@ -25305,6 +27596,50 @@
           "image_ids"
         ],
         "title": "PhotosViewedRequest",
+        "type": "object"
+      },
+      "PinSet": {
+        "additionalProperties": false,
+        "description": "``PUT /account/pin`` (step-up): set or reset; locked photos stay locked.",
+        "examples": [
+          {
+            "pin": "482913"
+          }
+        ],
+        "properties": {
+          "pin": {
+            "description": "Six digits.",
+            "pattern": "^[0-9]{6}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinSet",
+        "type": "object"
+      },
+      "PinUnlock": {
+        "additionalProperties": false,
+        "description": "``POST /account/locked/unlock``.",
+        "examples": [
+          {
+            "pin": "482913"
+          }
+        ],
+        "properties": {
+          "pin": {
+            "description": "Six digits.",
+            "pattern": "^[0-9]{6}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinUnlock",
         "type": "object"
       },
       "PlaceEntry": {
@@ -30042,6 +32377,28 @@
         "title": "ReasonItem",
         "type": "object"
       },
+      "ReauthRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/reauth`` (a password step-up).",
+        "examples": [
+          {
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "ReauthRequest",
+        "type": "object"
+      },
       "RegionTextRereadRequest": {
         "additionalProperties": false,
         "description": "``POST {P}/region_text/reread``: read the boxes of the items the filter keeps again.\n\nAnswers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.",
@@ -31545,6 +33902,48 @@
         "title": "RuleSchema",
         "type": "object"
       },
+      "ScopeOption": {
+        "additionalProperties": false,
+        "description": "One scope a key may hold, with words.",
+        "examples": [
+          {
+            "help": "List and open photos, albums and people.",
+            "label": "Read libraries",
+            "scope": "library.read"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "library.read",
+              "library.write",
+              "upload",
+              "curation.read",
+              "curation.write",
+              "inference",
+              "admin",
+              "events.publish"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "label",
+          "help"
+        ],
+        "title": "ScopeOption",
+        "type": "object"
+      },
       "ScoreHintPayload": {
         "additionalProperties": false,
         "description": "One number the framework named: the capture quality or the aesthetics score.",
@@ -32625,6 +35024,557 @@
           "job_id"
         ],
         "title": "SendToProjectResponse",
+        "type": "object"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "description": "``GET /auth/session`` and the answer of every sign-in: the person and this session.\n\nA key calls ``GET /auth/session`` too (``kind`` is ``key``): it has no session, so the session part\n(``session_id``, ``auth_method``, the expiries) is null and ``scopes`` are the key's own. ``user`` is\nthe person the key acts for; a service key acts for no person and is refused (403).",
+        "examples": [
+          {
+            "auth_method": "password",
+            "auth_method_label": "Password",
+            "elevated_until": null,
+            "expires_at": "2027-03-01T09:30:00Z",
+            "idle_expires_at": "2026-12-15T09:30:00Z",
+            "kind": "session",
+            "kind_label": "Signed in on this device",
+            "reauth_methods": [
+              {
+                "button_text": null,
+                "failure_message": null,
+                "label": "Password",
+                "method": "password",
+                "offered": true,
+                "reason": null,
+                "reason_code": null
+              }
+            ],
+            "reauth_until": null,
+            "scopes": [
+              "library.read",
+              "library.write",
+              "upload",
+              "curation.read",
+              "admin"
+            ],
+            "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+            "user": {
+              "display_name": "Anna",
+              "email": "anna@example.test",
+              "has_password": true,
+              "has_pin": false,
+              "is_owner": true,
+              "passkey_count": 1,
+              "require_passkey": false,
+              "role": "admin",
+              "role_label": "Administrator",
+              "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+            }
+          }
+        ],
+        "properties": {
+          "auth_method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "password",
+                  "passkey",
+                  "oidc",
+                  "setup"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the session was made; null for a key.",
+            "title": "Auth Method"
+          },
+          "auth_method_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method Label"
+          },
+          "elevated_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The locked folder is open until then; null when it is not.",
+            "title": "Elevated Until"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session ends then regardless; null for a key.",
+            "title": "Expires At"
+          },
+          "idle_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a key.",
+            "title": "Idle Expires At"
+          },
+          "kind": {
+            "default": "session",
+            "description": "`session` for a cookie session, `key` for an API key.",
+            "enum": [
+              "session",
+              "key"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "default": "Signed in on this device",
+            "description": "`kind` in words, for a screen or a script.",
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "reauth_methods": {
+            "description": "The ways this person can confirm who they are again, for the step-up dialog.",
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Reauth Methods",
+            "type": "array"
+          },
+          "reauth_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Step-up is fresh until then; null when it is not, and for a key.",
+            "title": "Reauth Until"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "library.read",
+                "library.write",
+                "upload",
+                "curation.read",
+                "curation.write",
+                "inference",
+                "admin",
+                "events.publish"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session; null for a key.",
+            "title": "Session Id"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSelf"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "user",
+          "session_id",
+          "auth_method",
+          "auth_method_label",
+          "scopes",
+          "expires_at",
+          "idle_expires_at",
+          "reauth_until",
+          "elevated_until",
+          "reauth_methods"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "SessionPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "sessions": [
+              {
+                "address": "192.168.1.20",
+                "auth_method": "password",
+                "auth_method_label": "Password",
+                "created_at": "2026-12-01T09:30:00Z",
+                "current": true,
+                "device": "Firefox on Linux",
+                "expires_at": "2027-03-01T09:30:00Z",
+                "last_seen_at": "2026-12-01T09:30:00Z",
+                "revoked_at": null,
+                "revoked_label": null,
+                "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+                "state": "current",
+                "state_label": "This device"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionView"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions",
+          "next_cursor"
+        ],
+        "title": "SessionPage",
+        "type": "object"
+      },
+      "SessionView": {
+        "additionalProperties": false,
+        "description": "One session in the list of a person's sessions.",
+        "examples": [
+          {
+            "address": "192.168.1.20",
+            "auth_method": "password",
+            "auth_method_label": "Password",
+            "created_at": "2026-12-01T09:30:00Z",
+            "current": true,
+            "device": "Firefox on Linux",
+            "expires_at": "2027-03-01T09:30:00Z",
+            "last_seen_at": "2026-12-01T09:30:00Z",
+            "revoked_at": null,
+            "revoked_label": null,
+            "session_id": "0192f3a9-0c4e-7a15-8b62-3d9f1a6e4c50",
+            "state": "current",
+            "state_label": "This device"
+          }
+        ],
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "auth_method": {
+            "enum": [
+              "password",
+              "passkey",
+              "oidc",
+              "setup"
+            ],
+            "title": "Auth Method",
+            "type": "string"
+          },
+          "auth_method_label": {
+            "title": "Auth Method Label",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "A served label made from the browser and system, not the raw agent.",
+            "title": "Device",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it ended, in words; null while it lasts.",
+            "title": "Revoked Label"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "current",
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "current",
+          "state",
+          "state_label",
+          "auth_method",
+          "auth_method_label",
+          "device",
+          "address",
+          "created_at",
+          "last_seen_at",
+          "expires_at",
+          "revoked_at",
+          "revoked_label"
+        ],
+        "title": "SessionView",
+        "type": "object"
+      },
+      "SetupInfo": {
+        "additionalProperties": false,
+        "description": "``GET /auth/setup/{token}``: what a person sees before choosing a way to sign in.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "email_editable": false,
+            "expires_at": "2026-12-04T09:30:00Z",
+            "methods": [
+              {
+                "button_text": null,
+                "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
+                "label": "Passkey",
+                "method": "passkey",
+                "offered": false,
+                "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
+                "reason_code": "passkey_unavailable"
+              }
+            ],
+            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "password_max_length": 256,
+            "password_min_length": 15,
+            "require_passkey": false
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "email_editable": {
+            "description": "False when the admin who made the account set it.",
+            "title": "Email Editable",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/AuthMethodOffer"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "password_hint": {
+            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "description": "One line of help under the new-password field.",
+            "title": "Password Hint",
+            "type": "string"
+          },
+          "password_max_length": {
+            "title": "Password Max Length",
+            "type": "integer"
+          },
+          "password_min_length": {
+            "title": "Password Min Length",
+            "type": "integer"
+          },
+          "require_passkey": {
+            "description": "This person must set up a passkey, not a password.",
+            "title": "Require Passkey",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "display_name",
+          "email",
+          "email_editable",
+          "methods",
+          "expires_at",
+          "password_min_length",
+          "password_max_length",
+          "require_passkey",
+          "password_hint"
+        ],
+        "title": "SetupInfo",
+        "type": "object"
+      },
+      "SetupLinkAnswer": {
+        "additionalProperties": false,
+        "description": "``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working.",
+        "examples": [
+          {
+            "setup_expires_at": "2026-12-04T09:30:00Z",
+            "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
+          }
+        ],
+        "properties": {
+          "setup_expires_at": {
+            "title": "Setup Expires At",
+            "type": "string"
+          },
+          "setup_link": {
+            "title": "Setup Link",
+            "type": "string"
+          },
+          "warning": {
+            "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
+            "description": "The words that say the link is shown once.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_link",
+          "setup_expires_at",
+          "warning"
+        ],
+        "title": "SetupLinkAnswer",
+        "type": "object"
+      },
+      "SetupPasswordRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/setup/{token}/password``.",
+        "examples": [
+          {
+            "display_name": "Ben",
+            "password": "an example phrase, not a real one"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only when `SetupInfo.email_editable`.",
+            "title": "Email"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "SetupPasswordRequest",
         "type": "object"
       },
       "ShareActivity": {
@@ -35465,6 +38415,94 @@
           "smart_albums"
         ],
         "title": "SmartAlbums",
+        "type": "object"
+      },
+      "SourceRootGrant": {
+        "additionalProperties": false,
+        "description": "``PUT /admin/users/{user_id}/source_roots`` (step-up): the full list this person may use.",
+        "examples": [
+          {
+            "root_names": [
+              "family"
+            ]
+          }
+        ],
+        "properties": {
+          "root_names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Root Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "root_names"
+        ],
+        "title": "SourceRootGrant",
+        "type": "object"
+      },
+      "SourceRootOption": {
+        "additionalProperties": false,
+        "description": "A source folder the server offers, by the name the install gave it.",
+        "examples": [
+          {
+            "granted_count": 2,
+            "label": "family",
+            "root_name": "family"
+          }
+        ],
+        "properties": {
+          "granted_count": {
+            "description": "People who may ingest from it.",
+            "title": "Granted Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "root_name": {
+            "title": "Root Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_name",
+          "label",
+          "granted_count"
+        ],
+        "title": "SourceRootOption",
+        "type": "object"
+      },
+      "SourceRootOptions": {
+        "additionalProperties": false,
+        "description": "``GET /admin/source_roots``.",
+        "examples": [
+          {
+            "roots": [
+              {
+                "granted_count": 2,
+                "label": "family",
+                "root_name": "family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRootOption"
+            },
+            "title": "Roots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roots"
+        ],
+        "title": "SourceRootOptions",
         "type": "object"
       },
       "SourceTrust": {
@@ -41934,6 +44972,74 @@
         "title": "UploadGuest",
         "type": "object"
       },
+      "UsageView": {
+        "additionalProperties": false,
+        "description": "``GET /account/usage``.",
+        "examples": [
+          {
+            "bytes_left": 152000000000,
+            "fraction": 0.24,
+            "quota_bytes": 200000000000,
+            "sentence": "48 GB of 200 GB used",
+            "used_bytes": 48000000000
+          }
+        ],
+        "properties": {
+          "bytes_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes Left"
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used over the quota; null without a limit.",
+            "title": "Fraction"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "used_bytes": {
+            "minimum": 0,
+            "title": "Used Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_bytes",
+          "quota_bytes",
+          "bytes_left",
+          "fraction",
+          "sentence"
+        ],
+        "title": "UsageView",
+        "type": "object"
+      },
       "UserGroup": {
         "additionalProperties": false,
         "description": "One group of accounts a person made (\"Family\").",
@@ -42095,6 +45201,91 @@
           "picks"
         ],
         "title": "UserPicks",
+        "type": "object"
+      },
+      "UserSelf": {
+        "additionalProperties": false,
+        "description": "The signed-in person, as the screens need them.",
+        "examples": [
+          {
+            "display_name": "Anna",
+            "email": "anna@example.test",
+            "has_password": true,
+            "has_pin": false,
+            "is_owner": true,
+            "passkey_count": 1,
+            "require_passkey": false,
+            "role": "admin",
+            "role_label": "Administrator",
+            "user_id": "0192f3a8-6b1c-7d2e-9a40-5c1e8b7f2d31"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "has_pin": {
+            "title": "Has Pin",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "passkey_count": {
+            "title": "Passkey Count",
+            "type": "integer"
+          },
+          "require_passkey": {
+            "title": "Require Passkey",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "role",
+          "role_label",
+          "is_owner",
+          "has_password",
+          "has_pin",
+          "passkey_count",
+          "require_passkey"
+        ],
+        "title": "UserSelf",
         "type": "object"
       },
       "VerifyAnswer": {

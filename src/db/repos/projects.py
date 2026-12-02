@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.db.models.classes import ClassRegistry
 from src.db.models.config import ProjectKeymap, ProjectSettings
 from src.db.models.projects import PRE_DELETE_STATUSES, DeploymentCounter, Project, ProjectSlug
+from src.db.repos.project_members import projects_of
 from src.domain.storage_keys import make_key
 
 
@@ -92,7 +93,6 @@ class ProjectRow:
     created_at: dt.datetime
     updated_at: dt.datetime
     created_by: str
-    created_by_user_id: uuid.UUID | None
     kind: str
     reserved: bool
 
@@ -110,7 +110,6 @@ class NewProject:
     description: str = ''
     origin: Any | None = None
     status: str = 'building'
-    created_by_user_id: uuid.UUID | None = None
     kind: str = 'workspace'
     reserved: bool = False
 
@@ -138,7 +137,6 @@ def _row(project: Project) -> ProjectRow:
         created_at=project.created_at,
         updated_at=project.updated_at,
         created_by=project.created_by,
-        created_by_user_id=project.created_by_user_id,
         kind=project.kind,
         reserved=project.reserved,
     )
@@ -161,8 +159,10 @@ def list_projects_sync(session: Session) -> list[ProjectRow]:
     return [_row(p) for p in projects]
 
 
-def _matching(statuses: Collection[str], q: str | None) -> list[Any]:
+def _matching(statuses: Collection[str], q: str | None, member_of: int | None = None) -> list[Any]:
     clauses: list[Any] = [Project.status.in_(list(statuses)), Project.reserved.is_(False)]
+    if member_of is not None:
+        clauses.append(projects_of(member_of))
     needle = (q or '').strip()
     if needle:
         clauses.append(
@@ -174,8 +174,14 @@ def _matching(statuses: Collection[str], q: str | None) -> list[Any]:
     return clauses
 
 
-async def count_matching(session: AsyncSession, *, statuses: Collection[str], q: str | None) -> int:
-    stmt = select(func.count()).select_from(Project).where(*_matching(statuses, q))
+async def count_matching(
+    session: AsyncSession,
+    *,
+    statuses: Collection[str],
+    q: str | None,
+    member_of: int | None = None,
+) -> int:
+    stmt = select(func.count()).select_from(Project).where(*_matching(statuses, q, member_of))
     return int(await session.scalar(stmt) or 0)
 
 
@@ -186,11 +192,12 @@ def list_page_stmt(
     sort: str,
     after: tuple[Any, str] | None,
     limit: int,
+    member_of: int | None = None,
 ) -> Select[Any]:
     """One keyset page: ``ORDER BY <sort value>, slug`` with the ``(value, slug)`` predicate after the
     cursor and ``LIMIT``. ``name:asc`` orders by slug; ``updated_at:desc`` by recency, slug descending
     within a tie (one row-value comparison, PostgreSQL's documented keyset form) (served by ``ix_projects_updated_at_slug``)."""
-    where = _matching(statuses, q)
+    where = _matching(statuses, q, member_of)
     if sort == 'name:asc':
         if after is not None:
             where.append(Project.slug > after[1])
@@ -214,11 +221,19 @@ async def list_page(
     sort: str,
     after: tuple[Any, str] | None,
     limit: int,
+    member_of: int | None = None,
 ) -> list[ProjectRow]:
     projects = (
         (
             await session.execute(
-                list_page_stmt(statuses=statuses, q=q, sort=sort, after=after, limit=limit)
+                list_page_stmt(
+                    statuses=statuses,
+                    q=q,
+                    sort=sort,
+                    after=after,
+                    limit=limit,
+                    member_of=member_of,
+                )
             )
         )
         .scalars()
@@ -324,7 +339,6 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
         'model_prefix': new.model_prefix,
         'mlflow_experiment': new.mlflow_experiment,
         'created_by': new.created_by,
-        'created_by_user_id': new.created_by_user_id,
         'kind': new.kind,
         'reserved': new.reserved,
     }

@@ -14,11 +14,13 @@ Run the suite with::
 from __future__ import annotations
 
 import fcntl
+import importlib.util
 import json
 import os
 import time
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -459,10 +461,45 @@ def stack_healthy_around_stack_acting_tests(request: pytest.FixtureRequest) -> I
     require_healthy_stack(where=f'after {request.node.nodeid}')
 
 
+_LIVE_AUTH = REPO_ROOT / 'frontend' / 'e2e' / 'fixtures' / 'live_auth.py'
+
+
+@lru_cache(maxsize=1)
+def _live_auth() -> Any:
+    """The one sign-in reader of every live tool (``frontend/e2e/fixtures/live_auth.py``, standard library
+    only), loaded by path: ``frontend/e2e`` is not a package of this suite."""
+    spec = importlib.util.spec_from_file_location('live_auth', _LIVE_AUTH)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@lru_cache(maxsize=1)
+def live_sign_in_headers() -> dict[str, str]:
+    """The credential every live client sends: the owner's key (``OP_API_KEY``), else the session the
+    gate's bootstrap row made (``OP_LIVE_SESSION_FILE``), else a sign-in once with ``OP_LIVE_OWNER_EMAIL`` and
+    the password in ``OP_LIVE_OWNER_PASSWORD_FILE`` (``live_auth.sign_in_headers``). Made once per run;
+    callers copy it. A harness with no login at all stops the run: every route needs a person."""
+    auth = _live_auth()
+    try:
+        headers: dict[str, str] = auth.sign_in_headers(API_URL)
+    except auth.LiveAuthError as exc:
+        pytest.exit(f'the live harness could not sign in as the owner: {exc}', returncode=3)
+    if not headers:
+        pytest.exit(
+            'the live harness signs in as the owner: set OP_API_KEY, OP_LIVE_SESSION_FILE or '
+            'OP_LIVE_OWNER_EMAIL with OP_LIVE_OWNER_PASSWORD_FILE (see docker/test/README.md)',
+            returncode=3,
+        )
+    return headers
+
+
 @pytest.fixture(scope='session')
 def api(harness_safety_guard: None) -> Any:
-    """HTTP client bound to the harness API (synchronous by design)."""
-    with httpx.Client(base_url=API_URL, timeout=180.0) as client:
+    """HTTP client bound to the harness API (synchronous by design), signed in as the owner."""
+    with httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers()) as client:
         try:
             client.get('/live').raise_for_status()
         except Exception as exc:

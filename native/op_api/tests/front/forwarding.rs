@@ -7,7 +7,9 @@ use http::StatusCode;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::support::{bounded, get_path, refusing_address, request, send, start_front, start_stub};
+use crate::support::{
+    bounded, get_internal, get_path, refusing_address, request, send, start_front, start_stub,
+};
 
 #[tokio::test]
 async fn method_path_query_headers_and_body_reach_the_upstream_unchanged() {
@@ -195,6 +197,111 @@ async fn the_upstream_sees_the_host_and_forwarded_fields_the_origin_rule_reads_a
     .await;
 }
 
+/// What the upstream saw of `x-forwarded-for` and `x-forwarded-proto` for a request from the
+/// test client (peer `127.0.0.1`) that sent `sent`, through a front that trusts `trusted`.
+async fn forwarded_seen(trusted: &str, sent: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    let (stub, _control) = start_stub().await;
+    let front = start_front(stub, &[("OP_API_TRUSTED_FRONTS", trusted)]).await;
+    let mut builder = request(&front, "GET", "/echo");
+    for (name, value) in sent {
+        builder = builder.header(*name, *value);
+    }
+    let seen = send(builder.body(Body::empty()).unwrap()).await.json()["headers"].clone();
+    front.stop().await;
+    let list = |name: &str| -> Vec<String> {
+        seen[name]
+            .as_array()
+            .map(|all| all.iter().map(|v| v.as_str().unwrap().to_owned()).collect())
+            .unwrap_or_default()
+    };
+    (list("x-forwarded-for"), list("x-forwarded-proto"))
+}
+
+#[tokio::test]
+async fn a_trusted_peer_keeps_a_one_address_header_and_its_scheme() {
+    bounded(
+        "a_trusted_peer_keeps_a_one_address_header_and_its_scheme",
+        async {
+            let sent = [
+                ("x-forwarded-for", "203.0.113.9"),
+                ("x-forwarded-proto", "https"),
+            ];
+            let (address, proto) = forwarded_seen("127.0.0.0/8", &sent).await;
+            assert_eq!(address, ["203.0.113.9"]);
+            assert_eq!(proto, ["https"]);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_trusted_peer_with_a_chain_or_garbage_gets_the_peers_address() {
+    bounded(
+        "a_trusted_peer_with_a_chain_or_garbage_gets_the_peers_address",
+        async {
+            for bad in [
+                "203.0.113.9, 198.51.100.2",
+                "not an address",
+                "203.0.113.9,",
+            ] {
+                let (address, proto) =
+                    forwarded_seen("127.0.0.1", &[("x-forwarded-for", bad)]).await;
+                assert_eq!(address, ["127.0.0.1"], "{bad}");
+                assert_eq!(proto, ["http"], "{bad}");
+            }
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_untrusted_peers_header_is_overwritten_and_its_https_claim_becomes_http() {
+    bounded("an_untrusted_peers_header_is_overwritten", async {
+        let sent = [
+            ("x-forwarded-for", "203.0.113.9"),
+            ("x-forwarded-proto", "https"),
+        ];
+        for trusted in ["10.0.0.0/8", ""] {
+            let (address, proto) = forwarded_seen(trusted, &sent).await;
+            assert_eq!(address, ["127.0.0.1"], "{trusted:?}");
+            assert_eq!(proto, ["http"], "{trusted:?}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_name_that_resolves_to_the_peer_is_trusted_and_one_that_does_not_is_not() {
+    bounded("a_name_that_resolves_to_the_peer_is_trusted", async {
+        let sent = [("x-forwarded-for", "203.0.113.9")];
+        let (address, _) = forwarded_seen("localhost", &sent).await;
+        assert_eq!(address, ["203.0.113.9"]);
+        let (address, _) = forwarded_seen("no-such-front.invalid", &sent).await;
+        assert_eq!(address, ["127.0.0.1"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_set_cookie_and_a_cache_control_of_pythons_answer_reach_the_browser_unchanged() {
+    bounded(
+        "a_set_cookie_and_a_cache_control_reach_the_browser",
+        async {
+            let (stub, _control) = start_stub().await;
+            let front = start_front(stub, &[]).await;
+            let answer = get_path(&front, "/session-out").await;
+            let cookies: Vec<_> = answer.headers.get_all("set-cookie").iter().collect();
+            assert_eq!(
+                cookies,
+                ["__Host-op_session=t; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=60"]
+            );
+            assert_eq!(answer.headers["cache-control"], "no-store");
+            front.stop().await;
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn a_body_with_a_length_keeps_it_and_one_without_is_sent_chunked() {
     bounded(
@@ -249,7 +356,7 @@ async fn an_upstream_that_cannot_be_reached_is_a_503_with_retry_after_and_is_cou
                 body["request_id"],
                 answer.headers["x-request-id"].to_str().unwrap()
             );
-            let metrics = get_path(&front, "/metrics/front").await;
+            let metrics = get_internal(&front, "/metrics/front").await;
             let text = String::from_utf8_lossy(&metrics.body);
             assert!(
                 text.contains("op_api_forward_failures_total{reason=\"connect\"} 1"),

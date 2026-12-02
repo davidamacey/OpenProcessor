@@ -88,3 +88,29 @@ def test_perf_analyzer_quick_knobs(monkeypatch, tmp_path) -> None:
     )
     assert cmd[cmd.index('--concurrency-range') + 1] == '1:1:1'
     assert cmd[cmd.index('--measurement-interval') + 1] == '2000'
+
+
+def test_metrics_url_is_the_python_app_not_the_public_port() -> None:
+    from scripts.bench import run_baseline
+
+    argv = ['--api-url', 'http://front:4603']
+    suite = bs.build_parser().parse_args(
+        ['--manifest', 'm', '--images', 'i', '--out', 'o', '--project', 'p',
+         '--triton-url', 't', *argv]
+    )  # fmt: skip
+    assert suite.api_metrics_url == 'http://api-py:4613/metrics'
+    base = run_baseline.build_parser().parse_args(
+        [
+            'm',
+            *argv,
+            '--out',
+            'o',
+            '--slug-prefix',
+            's',
+            '--policy',
+            'all',
+            '--api-metrics-url',
+            'http://x/metrics',
+        ]
+    )
+    assert base.api_metrics_url == 'http://x/metrics'

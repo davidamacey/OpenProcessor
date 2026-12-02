@@ -73,12 +73,12 @@ const viewerOf = (d: PhotoDetail) =>
     refresh: vi.fn(),
   }) as unknown as PhotoViewerState;
 
-const mount = (d: PhotoDetail) =>
+const mount = (d: PhotoDetail, onact = vi.fn()) =>
   mountUi(PhotoViewer, {
     viewer: viewerOf(d),
     onclose: vi.fn(),
     onstep: vi.fn(),
-    onact: vi.fn(),
+    onact,
     busy: null,
     onretry: vi.fn(),
   });
@@ -115,6 +115,17 @@ describe('the viewer toolbar', () => {
   it('offers the zoom, faces, draw and text acts on a flat photo', () => {
     mount(detail());
     expect(toolbarOffered()).toEqual({ zoom: true, faces: true, draw: true, text: true });
+  });
+
+  it('the More menu moves the open photo to the locked folder', () => {
+    const onact = vi.fn();
+    mount(detail(), onact);
+    document.querySelector<HTMLButtonElement>('[data-testid=viewer-more]')!.click();
+    flushSync();
+    const item = document.querySelector<HTMLElement>('[data-testid=viewer-lock]')!;
+    expect(item.textContent).toContain('Move to locked folder');
+    item.click();
+    expect(onact).toHaveBeenCalledWith('lock');
   });
 
   it('does not offer them while a sphere is shown', () => {

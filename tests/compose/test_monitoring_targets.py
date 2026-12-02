@@ -42,7 +42,7 @@ def test_api_and_triton_are_scraped_by_dns_so_every_replica_is_a_target() -> Non
     jobs = _prometheus_jobs()
     for name, service, port in (
         ('api', 'api-py', 4613),
-        ('api-front', 'api', 8000),
+        ('api-front', 'api', 8001),
         ('triton', 'triton-server', 8002),
     ):
         dns = jobs[name]['dns_sd_configs']
@@ -52,9 +52,9 @@ def test_api_and_triton_are_scraped_by_dns_so_every_replica_is_a_target() -> Non
 
 
 def test_each_api_job_scrapes_the_path_its_process_serves() -> None:
-    """The Python API's series are on `/metrics`, which the front forwards to it; the front's own
-    registry is on `/metrics/front`. Both jobs must not read the same text (a scrape of `api:8000`
-    on `/metrics` is the Python API's, so `api-front` would count its series twice)."""
+    """The Python API's series are on `/metrics` of `api-py`; the front's own registry is on
+    `/metrics/front` of its internal listener (`api:8001`, never published), because the public API
+    port refuses `/metrics`. The two jobs read different text, so no series is counted twice."""
     jobs = _prometheus_jobs()
     assert jobs['api']['metrics_path'] == '/metrics'
     assert jobs['api-front']['metrics_path'] == '/metrics/front'

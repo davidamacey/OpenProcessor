@@ -61,6 +61,7 @@ from scripts.bench._eval_api import (
     wait_job,
 )
 from scripts.bench._eval_stats import wilson
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -244,6 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--project', required=True)
     ap.add_argument('--manifest', type=Path, required=True, help='near_dup_2000_t2.json')
     ap.add_argument('--work', type=Path, required=True)
@@ -257,7 +259,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     args = build_parser().parse_args(argv)
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     library = args.work / 'library.json'
     if args.score_only:
         photos = json.loads(library.read_text())['photos']

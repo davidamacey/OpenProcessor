@@ -11,7 +11,7 @@ use axum::extract::Request;
 use axum::response::Response;
 use axum::routing::any;
 use http::HeaderValue;
-use op_api::cors;
+use op_api::cors::{self, AllowedOrigins};
 use op_api::errors::FrontAnswer;
 use op_api::middleware;
 use op_api::state::AppState;
@@ -55,13 +55,12 @@ async fn built_vary(_request: Request) -> Response {
 
 /// `/owned*` has the layer of the routes Rust owns, `/built*` is an answer the front builds; the
 /// layer of the front's own answers wraps both, as in `op_api::build`.
-fn router(state: &AppState) -> Router {
-    let pattern = cors::origin_pattern().unwrap();
+fn router(state: &AppState, origins: &AllowedOrigins) -> Router {
     let owned_routes = Router::new()
         .route("/owned", any(owned))
         .route("/owned-vary", any(owned_vary))
         .layer(axum::middleware::from_fn_with_state(
-            pattern.clone(),
+            origins.clone(),
             cors::on_owned_routes,
         ));
     let built_routes = Router::new()
@@ -69,7 +68,7 @@ fn router(state: &AppState) -> Router {
         .route("/built-vary", any(built_vary));
     middleware::common(
         owned_routes.merge(built_routes).with_state(state.clone()),
-        &pattern,
+        origins,
     )
 }
 
@@ -128,9 +127,19 @@ async fn every_answer_equals_what_starlettes_middleware_answered() {
         "every_answer_equals_what_starlettes_middleware_answered",
         async {
             let (stub, _control) = start_stub().await;
-            let settings = settings(stub, &[]);
-            let front = start_front_with(settings.clone(), Some(router(&AppState::new(&settings).await.unwrap()))).await;
             let document = cases();
+            // the settings the cases were generated under: the origin rule reads them as Python did
+            let env: Vec<(String, String)> = document["env"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
+                .filter(|(_, value)| !value.is_empty())
+                .collect();
+            let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let settings = settings(stub, &env);
+            let state = AppState::new(&settings).await.unwrap();
+            let front = start_front_with(settings.clone(), Some(router(&state, &settings.origins))).await;
             let mut failures: Vec<String> = Vec::new();
             let mut replayed = 0_usize;
             for case in document["cases"].as_array().unwrap() {

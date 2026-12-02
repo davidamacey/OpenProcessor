@@ -18,6 +18,7 @@ describe('the library sidebar entries', () => {
       'places',
       'folders',
       'search',
+      'locked',
       'albums',
       'smart-albums',
       'keywords',
@@ -54,6 +55,16 @@ describe('the library sidebar entries', () => {
       expect(e.icon in ICONS, e.id).toBe(true);
       expect(groups, e.id).toContain(e.group);
     }
+  });
+
+  it('lists the locked folder in the library group with the lock icon', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'locked')).toMatchObject({
+      label: 'Locked folder',
+      path: '/library/locked',
+      icon: 'lock',
+      group: 'library',
+    });
+    expect(entryOf('/library/locked')?.id).toBe('locked');
   });
 
   it('lists the chapter 9 screens under their groups, each owning its sub-pages', () => {

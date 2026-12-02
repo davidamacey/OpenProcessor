@@ -58,7 +58,7 @@ class Sender:
         summary = {'crops_indexed': done, 'n_embedded': done, 'n_not_embedded': 0}
         return {'summary': summary | {'n_embed_failed': 0}, 'results': results}
 
-    async def stage_seconds(self) -> dict[str, float]:
+    async def stage_seconds(self) -> dict[str, float] | None:
         return {}
 
     async def aclose(self) -> None:

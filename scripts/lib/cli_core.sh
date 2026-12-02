@@ -179,6 +179,40 @@ cmd_faces() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_face_data "${flags[@]}"
 }
 
+# user service-keys [--rotate] [--service NAME]...: make or rotate the API keys of the services that call
+# the API (the detection worker, the VLM worker). Runs scripts.admin.service_keys in the API image with
+# secrets/service_keys mounted writable; the files are mounted read-only into the services, so restart a
+# service after its key changed. The database must be up (a key is a row).
+cmd_user() {
+    local usage="usage: openprocessor user service-keys [--rotate] [--service NAME]..."
+    if [[ "${1:-}" != service-keys ]]; then
+        log_error "$usage"
+        return 2
+    fi
+    shift
+    local -a flags=()
+    while (( $# )); do
+        case "$1" in
+            --rotate) flags+=("$1"); shift ;;
+            --service)
+                if [[ -z "${2:-}" ]]; then
+                    log_error "--service needs a name; $usage"
+                    return 2
+                fi
+                flags+=("$1" "$2"); shift 2
+                ;;
+            *)
+                log_error "unknown option '$1'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    ensure_service_key_files "$PROJECT_DIR" || return 1
+    dc run --rm --no-deps -T -w /app -v "${PROJECT_DIR}/secrets/service_keys:/out" api-py \
+        python -m scripts.admin.service_keys --out-dir /out "${flags[@]}"
+    log_info "restart the services that read a changed key: ./openprocessor restart <service>"
+}
+
 # ocr purge [--dry-run] [--yes]: forwards exactly the flags given to the purge script, which
 # removes every recognised text line of every project through the erasure runner (one job per
 # project; the queue's workers must be running).
@@ -511,7 +545,6 @@ Deploy:
   sample coco [--full]  Fetch the public COCO sample (inside the API image)
   config show           Print .env with every secret redacted
   gpu plan              Show the GPU placement from .env
-  cropwright password   Set the Cropwright basic-auth login (an empty answer generates one)
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
   train-mode on|off     Stop/start the VLM (and a co-located segmenter) for training
 
@@ -548,31 +581,6 @@ cmd_sample() {
             return 1
             ;;
     esac
-}
-
-# cropwright password: set the basic-auth login in front of Cropwright (an empty answer
-# generates one). The password goes to secrets/cropwright/ only, never to the terminal log.
-cmd_cropwright() {
-    local sub="${1:-}" pw=""
-    if [[ "$sub" != "password" ]]; then
-        log_error "usage: openprocessor cropwright password"
-        return 2
-    fi
-    [[ -f "${PROJECT_DIR}/.env" ]] || { log_error "no .env at ${PROJECT_DIR}/.env"; return 1; }
-    if { : </dev/tty; } 2>/dev/null; then
-        printf "New Cropwright password (input hidden, empty = generate one): " >/dev/tty
-        IFS= read -rs pw </dev/tty || true
-        printf '\n' >/dev/tty
-    fi
-    if [[ -z "$pw" ]]; then
-        pw="$(cropwright_generate_password)" || { log_error "cannot generate a password (is openssl installed?)"; return 1; }
-    fi
-    cropwright_write_login "$PROJECT_DIR" "$pw" || return 1
-    pw=""
-    _vlm_env_set OP_CROPWRIGHT_BASIC_AUTH true \
-        && _vlm_env_set OP_CROPWRIGHT_BASIC_AUTH_FILE ./secrets/cropwright/htpasswd || return 1
-    log_success "Cropwright login '${CROPWRIGHT_AUTH_USER}' stored (password in secrets/cropwright/password, mode 600)"
-    log_info "apply it: ./openprocessor restart cropwright"
 }
 
 # _config_storage_line: the one line that says where the product keeps its own files. It reads the URL

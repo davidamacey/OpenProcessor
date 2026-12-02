@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy.exc import IntegrityError
 
 from scripts.backup import gateway
+from scripts.lib import api_auth
 from src.clients import task_queue
 from src.clients.restic import CREDENTIAL_VARIABLES, RepositoryMissingError, ResticError
 from src.db.engine import run_with_engine
@@ -250,7 +251,7 @@ def cmd_recovery_sheet(_args: argparse.Namespace) -> int:
 
 
 def _gateway(args: argparse.Namespace) -> gateway.Gateway:
-    return gateway.DirectGateway() if args.offline else gateway.ApiGateway()
+    return gateway.DirectGateway() if args.offline else gateway.ApiGateway(args=args)
 
 
 def _choose(gate: gateway.Gateway, name: str | None) -> gateway.Target:
@@ -336,7 +337,7 @@ def pick_point(points: Sequence[gateway.Point], wanted: str) -> gateway.Point:
 
 def cmd_restore(args: argparse.Namespace) -> int:
     """Through the API: the person's own ``--yes`` (or the shell's question) stands for the typed phrase."""
-    gate = gateway.ApiGateway()
+    gate = gateway.ApiGateway(args=args)
     target = _choose(gate, args.target)
     point = pick_point(gate.points(target), args.point)
     say(
@@ -416,6 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         sub = commands.add_parser(name)
         sub.add_argument('--target')
+        api_auth.add_api_key_argument(sub)
         if name != 'restore':
             sub.add_argument('--offline', action='store_true')
         sub.set_defaults(run=run)

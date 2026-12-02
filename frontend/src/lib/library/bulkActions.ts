@@ -8,6 +8,7 @@ import { openSendToProject } from '$components/library/send/openSend';
 import type { AnnotationSet, LibrarySelection } from '$contracts/ts/libraryWire';
 import { postAnnotations, postTrash } from '$lib/api_library';
 import type { Act } from '$lib/library/libraryActs';
+import { LOCK_ACT } from '$lib/library/lockedActs';
 
 export interface BulkAction {
   id: string;
@@ -40,6 +41,7 @@ export const ACT_LABELS = {
   favourite: 'Add to favourites',
   unfavourite: 'Remove from favourites',
   trash: 'Move to trash',
+  lock: 'Move to locked folder',
   hidePerson: 'Hide from people',
   showPerson: 'Show in people',
 } as const;
@@ -55,6 +57,7 @@ export const ACTS = {
     write: (selection) => postTrash({ selection, dry_run: false }),
     done: (n) => `${n} moved to trash`,
   },
+  lock: LOCK_ACT,
 } satisfies Record<string, Act>;
 
 export const BULK_ACTIONS: BulkAction[] = [
@@ -75,4 +78,5 @@ export const BULK_ACTIONS: BulkAction[] = [
     act: annotate({ hidden: true }, (n) => `${n} hidden`),
   },
   { id: 'send', label: 'Send to project', icon: 'send', open: openSendToProject },
+  { id: 'lock', label: ACT_LABELS.lock, icon: 'lock', act: ACTS.lock },
 ];

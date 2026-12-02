@@ -251,6 +251,7 @@ class BulkIngestRun:
         self._window: deque[tuple[float, int]] = deque()
         self._stage_base: dict[str, float] = {}
         self._stage_delta: dict[str, float] = {}
+        self._stage_unavailable = False
         self._last_stage_sample = 0.0
 
     # ------------------------------------------------------------------ control
@@ -306,6 +307,7 @@ class BulkIngestRun:
             if self.discovery_complete and rate and remaining > 0
             else None,
             'elapsed_s': round(now - self._started, 1),
+            'stage_s_unavailable': self._stage_unavailable,
             'stage_s': {
                 **self._stage_delta,
                 'batch_requests': round(self.request_s, 3),
@@ -319,6 +321,9 @@ class BulkIngestRun:
             return
         self._last_stage_sample = now
         totals = await self.sender.stage_seconds()
+        self._stage_unavailable = totals is None
+        if totals is None:
+            return
         if not self._stage_base:
             self._stage_base = totals
             return

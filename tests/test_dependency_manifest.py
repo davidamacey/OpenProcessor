@@ -58,6 +58,7 @@ _IMPORT_TO_DIST = {
     'lingua': 'lingua-language-detector',
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
+    'argon2': 'argon2-cffi',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*

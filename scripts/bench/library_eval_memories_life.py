@@ -105,6 +105,7 @@ from scripts.bench._eval_life_run import (
     today,
 )
 from scripts.bench.library_eval_exclusion import main_face_person
+from scripts.lib import api_auth
 from src.domain.memory_scoring import overlap
 
 
@@ -1045,7 +1046,7 @@ def identity_boxes(args: argparse.Namespace) -> dict[str, list[float] | None] | 
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     identity_truth = load_identity_truth(args)
-    client = api or LifeApi(args.api, args.project)
+    client = api or LifeApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     print(json.dumps(registered()))
     boxes = identity_boxes(args)
     print(

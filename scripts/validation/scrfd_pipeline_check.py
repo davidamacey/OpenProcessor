@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import requests
 
+from scripts.lib import api_auth
 from src.config.settings import TritonModelConfig
 
 
@@ -262,6 +263,7 @@ def check_api_face_recognize(image_path: Path) -> bool:
         try:
             resp = requests.post(
                 f'{API_BASE}/v1/faces/recognize',
+                headers=api_auth.headers_for(API_BASE),
                 files=files,
                 timeout=30,
             )
@@ -352,6 +354,7 @@ def check_api_face_verify(image_path: Path) -> bool:
     try:
         resp = requests.post(
             f'{API_BASE}/v1/faces/verify',
+            headers=api_auth.headers_for(API_BASE),
             files=files,
             timeout=30,
         )
@@ -386,6 +389,7 @@ def check_scrfd_benchmark(image_path: Path, iterations: int = 20) -> bool:
     for _ in range(3):
         requests.post(
             f'{API_BASE}/v1/faces/recognize',
+            headers=api_auth.headers_for(API_BASE),
             files={'file': ('test.jpg', img_bytes, 'image/jpeg')},
             timeout=30,
         )
@@ -396,6 +400,7 @@ def check_scrfd_benchmark(image_path: Path, iterations: int = 20) -> bool:
         start = time.time()
         resp = requests.post(
             f'{API_BASE}/v1/faces/recognize',
+            headers=api_auth.headers_for(API_BASE),
             files={'file': ('test.jpg', img_bytes, 'image/jpeg')},
             timeout=30,
         )

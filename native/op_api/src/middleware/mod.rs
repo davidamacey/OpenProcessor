@@ -35,7 +35,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{BoxError, Extension, Router};
 use futures_util::FutureExt;
 use http::StatusCode;
-use regex::Regex;
 use tower::ServiceBuilder;
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
@@ -43,7 +42,7 @@ use tower::load_shed::error::Overloaded;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
-use crate::cors;
+use crate::cors::{self, AllowedOrigins};
 use crate::errors::ApiError;
 use crate::metrics::Metrics;
 use crate::middleware::request_id::RequestId;
@@ -53,7 +52,7 @@ use crate::state::AppState;
 const SHED_RETRY_AFTER_S: u32 = 1;
 
 /// The layers every request passes, around the whole front: 1 to 4 above.
-pub fn common(router: Router, origins: &Regex) -> Router {
+pub fn common(router: Router, origins: &AllowedOrigins) -> Router {
     router.layer(
         ServiceBuilder::new()
             .layer(axum::middleware::from_fn(request_id::assign))

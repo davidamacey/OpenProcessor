@@ -629,6 +629,8 @@ class PhotoSource:
     height: int
     media_kind: str = 'photo'
     """``video`` for a registered video: its thumbnails are cut from its poster, never from the file."""
+    locked: bool = False
+    """The photo is in the person's locked folder: a file route sends it to an unlocked session only."""
 
 
 @dataclass(frozen=True)
@@ -649,7 +651,8 @@ class CropSource:
 
 _PHOTO_COLUMNS = (
     'p.photo_key, p.image_id, p.storage_key, p.size_bytes, p.imohash, p.content_sha256, '
-    'p.width, p.height, p.media_kind'
+    'p.width, p.height, p.media_kind, '
+    'COALESCE((SELECT ps.locked FROM photo_state ps WHERE ps.photo_key = p.photo_key), false) AS locked'
 )
 
 
@@ -665,6 +668,7 @@ def _photo_source(row: Any) -> PhotoSource:
         width=row['width'],
         height=row['height'],
         media_kind=row['media_kind'],
+        locked=bool(row['locked']),
     )
 
 

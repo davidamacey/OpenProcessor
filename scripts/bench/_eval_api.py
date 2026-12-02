@@ -69,8 +69,11 @@ class HttpApi:
         project: str,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
+        self._client = httpx.Client(
+            base_url=base_url, timeout=timeout, transport=transport, headers=headers
+        )
         self._prefix = f'{API_PREFIX}/projects/{project}'
 
     def _send(self, method: str, path: str, **kwargs: Any) -> Any:

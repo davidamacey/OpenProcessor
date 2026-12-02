@@ -15,6 +15,7 @@ http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "server-graceful", "service", "tokio"] }
+ipnet = { workspace = true }
 object_store = { workspace = true }
 op_config = { path = "../op_config" }
 op_ingest = { path = "../op_ingest" }
@@ -22,7 +23,6 @@ op_local_file = { path = "../op_local_file" }
 op_media = { path = "../op_media" }
 op_storage = { path = "../op_storage" }
 prometheus-client = { workspace = true }
-regex = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
 rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true, features = ["derive"] }

@@ -35,7 +35,7 @@ The compose profile, every monitoring service and its port override are in [Moni
 | Loki | http://localhost:4606 | - |
 | Triton Metrics | http://localhost:4602/metrics | - |
 
-The API job (`api-py:4613/metrics`; the front also forwards `http://localhost:4603/metrics` to it) is scraped once and already aggregates every API worker (multiprocess mode, `PROMETHEUS_MULTIPROC_DIR` on a tmpfs in compose).
+The API job is `api-py:4613/metrics`, scraped once inside the compose network; it already aggregates every API worker (multiprocess mode, `PROMETHEUS_MULTIPROC_DIR` on a tmpfs in compose). The API port refuses `/metrics`, so a person on the network cannot read it. The Rust front's own series (job `api-front`) are on `api:8001/metrics/front`, the internal listener that is never published.
 
 ## Dashboards
 

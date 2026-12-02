@@ -18,9 +18,11 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+from fastapi import Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from src.routers.curation._common import router
+from src.routers.curation._event_streams import stream_guard
 
 
 # The dataset-stats aggregation used to re-run once per SSE client
@@ -83,6 +85,10 @@ async def _cached_stats_payload() -> dict[str, Any]:
     return await asyncio.shield(task)
 
 
+_STREAM_GUARD = Depends(stream_guard)
+"""The guard of the credential the stream opened with (``StreamGuard`` or ``None``)."""
+
+
 @router.get(
     '/pipeline/events',
     response_class=EventSourceResponse,
@@ -95,7 +101,7 @@ async def _cached_stats_payload() -> dict[str, Any]:
         }
     },
 )
-async def pipeline_events() -> AsyncIterator[ServerSentEvent]:
+async def pipeline_events(guard: Any = _STREAM_GUARD) -> AsyncIterator[ServerSentEvent]:
     """Server-sent events stream for the curation dashboard.
 
     Replaces a ``GET /curation/stats/dataset`` polling loop. One open
@@ -155,6 +161,8 @@ async def pipeline_events() -> AsyncIterator[ServerSentEvent]:
     last_stats_at = time.monotonic()
     while True:
         await asyncio.sleep(STATE_POLL_SECONDS)
+        if guard is not None and not await guard.holds():
+            return
         now = time.monotonic()
         state = await _state()
         if _marker(state) != last_marker:

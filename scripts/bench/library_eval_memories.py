@@ -155,6 +155,7 @@ from scripts.bench.library_eval_exclusion import (
     require_main_boxes,
 )
 from scripts.bench.library_eval_framing import MIN_MEMORIES as MIN_FRAMING_MEMORIES
+from scripts.lib import api_auth
 from src.schemas.curation.memories_profile import CandidateMinimums, MemoriesProfileBody
 from src.services.library.memories import periods
 
@@ -932,6 +933,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--work', type=Path)
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument(
         '--score-only', action='store_true', help='skip the grouping, the profile and the builds'
@@ -1061,7 +1063,7 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
             truth = pt.load(args.placed_truth)
         except et.TruthError as bad:
             refuse(bad.sentence())
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
     try:

@@ -22,6 +22,8 @@ from scripts.curation import vlm_cli, vlm_worker
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('vlm_service_key')
+
 
 def _record(slug: str) -> Any:
     return SimpleNamespace(slug=slug)

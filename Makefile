@@ -713,8 +713,9 @@ pe-export-text-triton: ## PE-Core: text export; builds the FP16 TensorRT plan, p
 		--install-triton --models-dir /app/models
 
 .PHONY: pe-text-status
-pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text)
-	@curl -s http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
+pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
+	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
+	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
 
 .PHONY: export-pe

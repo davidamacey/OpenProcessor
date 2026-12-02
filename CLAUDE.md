@@ -110,7 +110,7 @@ connection pooler for PostgreSQL.
 | `vlm` | `vlm` | 4612 | Local vLLM serving a catalog model |
 | `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
 | Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in: `make up-monitoring` |
-| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
+| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), https when a certificate is mounted |
 | `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
 | `s3-local` (with `s3-local-init`, `s3-local-setup`) | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: the local S3 server that holds the product's own files |
 | `triton-sdk` | `benchmark` | | Benchmark client |
@@ -153,7 +153,7 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`,
 `health`, `models [status|install [--only GROUP]|repair]`, `export`,
 `download`, `profile`, `test`, `curation [up|down|logs|status]`, `backup init|now|list|verify|restore|target|recovery-sheet|maintenance`, `faces purge [--dry-run|--yes]`,
-`ocr purge [--dry-run|--yes]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `cropwright password`, `gpu plan`,
+`ocr purge [--dry-run|--yes]`, `user service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
 `vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`
 and `setup` need a checkout. Benchmarks run through the `make bench-*`

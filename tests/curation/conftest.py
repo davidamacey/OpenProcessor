@@ -17,12 +17,14 @@ import src.services.labeling.vlm_url_policy as policy
 from curation.region_profile_app import scripted_impact
 from src.core import logging as app_logging
 from src.core.db_session import get_db
+from src.services.accounts import service_keys
 from src.services.labeling.vlm_endpoint_body import VlmProbeRecord
 from tests.curation.field_coverage_fakes import bind_app
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 
 API = '/curation'
@@ -364,3 +366,12 @@ def _fake_embed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reprocess_embed, 'photo_file_for_key', fx.fake_photo_file_for_key)
     monkeypatch.setattr(reprocess_images, 'gpu_embed_route', route_of)
     monkeypatch.setattr(region_box_refresh, 'app_embed_route', fx.source_route)
+
+
+@pytest.fixture
+def vlm_service_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The VLM worker starts only with its service key mounted: a file holding a key-shaped value
+    stands in for ``/run/secrets/op_service_key``."""
+    held = tmp_path / 'op_service_key'
+    held.write_text(f'op_abcd1234_{"c" * 64}\n')
+    monkeypatch.setattr(service_keys, 'SERVICE_KEY_FILE', held)

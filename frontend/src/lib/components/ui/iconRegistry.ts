@@ -38,6 +38,8 @@ import Info from '@lucide/svelte/icons/info';
 import Layers2 from '@lucide/svelte/icons/layers-2';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 import Lock from '@lucide/svelte/icons/lock';
+import LockOpen from '@lucide/svelte/icons/lock-open';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 import Maximize from '@lucide/svelte/icons/maximize';
 import Menu from '@lucide/svelte/icons/menu';
 import Minus from '@lucide/svelte/icons/minus';
@@ -73,6 +75,7 @@ import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
+import UserCog from '@lucide/svelte/icons/user-cog';
 import Flag from '@lucide/svelte/icons/flag';
 import ScanFace from '@lucide/svelte/icons/scan-face';
 import ScanSearch from '@lucide/svelte/icons/scan-search';
@@ -164,6 +167,9 @@ export const ICONS = {
   'layers-2': Layers2,
   'loader-circle': LoaderCircle,
   lock: Lock,
+  unlock: LockOpen,
+  audit: ScrollText,
+  users: UserCog,
   maximize: Maximize,
   menu: Menu,
   minus: Minus,

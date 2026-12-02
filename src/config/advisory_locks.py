@@ -75,9 +75,21 @@ LIBRARY_ZIP_EXPIRE = 93
 # pg_try_advisory_xact_lock(94, <project lock_key>): the ten-minute tick that starts the print sweep of one library
 # project (chapter 12; the sweep itself is one at a time by its exclusive group).
 LIBRARY_PRINT_SWEEP = 94
+# pg_try_advisory_xact_lock(95, 0): the daily tick that deletes expired sessions and sign-in flows and the audit rows past
+# their 400 days (chapter 13); one tick at a time on the whole deployment.
+# 94 is chapter 12's LIBRARY_PRINT_SWEEP on its own line; the classes stay unique when the chapter lines join.
+ACCOUNTS_PRUNE = 95
+# pg_try_advisory_xact_lock(96, 0): the daily tick that carries out the deletion of people whose seven days have
+# ended (chapter 13); one tick at a time on the whole deployment.
+ACCOUNT_DELETE = 96
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
+# pg_advisory_xact_lock(98, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
+# uploaded originals (chapter 13), so two uploads of one owner never both pass the same bytes. An advisory lock, not a
+# lock of the person's row, because a project transaction of a service key cannot see that row and a row lock would
+# block the person's sign-in for the length of the transaction.
+ACCOUNT_QUOTA = 98
 # pg_try_advisory_lock(110, hashtext(<live database name>)), a session lock on the cluster's ``postgres`` database (the one database a restore never
 # renames, so the lock outlives the swap): one restore executor per install at a time across every worker, host and the command line
 # (chapter 11). It ends with the executor's connection, also when the worker is killed.

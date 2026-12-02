@@ -27,6 +27,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth_httpx
 from src.config.settings import TritonModelConfig
 
 
@@ -119,7 +120,7 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
     files = [args.images / r['file_name'] for r in pin['images']][: args.endpoint_images]
     blobs = [p.read_bytes() for p in files]
     out: dict[str, Any] = {'images': len(blobs)}
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=120.0) as client:
         for name, path in ENDPOINTS:
             for threads in (1, args.concurrency):
                 runs: list[dict[str, Any]] = []
@@ -162,7 +163,9 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
 def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]:
     slug = args.vlm_project or prior['ingest']['upload']['runs'][-1]['slug']
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
-    with httpx.Client(timeout=httpx.Timeout(3600.0)) as client:
+    with httpx.Client(
+        auth=api_auth_httpx.api_only(args.api_url, args), timeout=httpx.Timeout(3600.0)
+    ) as client:
         wanted = args.vlm_crops * args.vlm_reps + 8
         ids: list[str] = []
         cursor: str | None = None
@@ -183,7 +186,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
         runs = []
         for rep in range(args.vlm_reps):
             ids = pool_ids[rep * n : (rep + 1) * n]  # fresh crops each rep: no cache hits
-            before = scrape(client, f'{args.api_url}/metrics')
+            before = scrape(client, args.api_metrics_url)
             with Gauges(args.project, args.vlm_gpu or args.gpu) as gauges:
                 started = time.monotonic()
                 errors = 0
@@ -211,7 +214,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
                     },
                     **gauges.result(),
                     'metrics': metrics_delta(
-                        before, scrape(client, f'{args.api_url}/metrics'), ('op_vlm',)
+                        before, scrape(client, args.api_metrics_url), ('op_vlm',)
                     ),
                 }
             )

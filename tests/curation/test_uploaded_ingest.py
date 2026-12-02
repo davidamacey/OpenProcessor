@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +100,11 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def service(_r: Any, _recipe: Any = None) -> object:
         return object()
 
+    async def reserve(_project: Any, _incoming: int) -> None:
+        return None  # the quota is tests/auth/test_quota.py's
+
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', reserve)
+    monkeypatch.setattr(uploaded_ingest, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
     monkeypatch.setattr(uploaded_ingest.photo_path_keys, 'key_path', lambda k: Path('/s') / k)
     monkeypatch.setattr(uploaded_ingest, 'ingest_landed', ingest_landed)

@@ -157,7 +157,7 @@ async fn the_500_of_a_panicking_handler_is_readable_by_an_allowed_origin() {
                 Router::new()
                     .route("/boom", get(boom))
                     .with_state(state.clone()),
-                &op_api::cors::origin_pattern().unwrap(),
+                &settings.origins,
             );
             let front = start_front_with(settings, Some(router)).await;
             let answer = with_origin(&front, "GET", "/boom", ORIGIN).await;

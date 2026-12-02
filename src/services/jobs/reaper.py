@@ -10,8 +10,8 @@ message is sent. Valkey down: rules a, b, d, f, g still run; the marker of rule 
 ``UNKNOWN`` and nothing acts on it; an enqueue that raises leaves the row ``queued`` for rule c.
 
 ====  =========================================================================================
-a     lease expired: ``running -> interrupted`` (``cancelling -> cancelled``), attempt ``lost``
-b     interrupted and ``auto_resume``: requeue (a savepoint per row) or ``failed`` exhausted
+a     lease expired: ``running -> interrupted`` (``cancelling -> cancelled``), attempt ``lost``; its API keys revoked
+b     interrupted and ``auto_resume``: requeue (a savepoint per row) or ``failed`` exhausted (keys revoked)
 c     ``queued`` with no recent dispatch and no marker: send the message again (not a held queue's)
 d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``; not a held queue's)
 f     retention (and the result of a short-lived kind, e.g. a look-up answer, cleared after an hour)
@@ -36,6 +36,7 @@ from src.db.engine import get_sync_engine
 from src.db.repos import events as events_repo, job_events, jobs as repo, jobs_reaper as q
 from src.db.session import sync_deployment_tx
 from src.services.jobs import blockers, dispatch as dispatching
+from src.tasks.runtime import job_keys
 from src.tasks.runtime.event_wakeup import wake
 
 
@@ -169,6 +170,9 @@ class Reaper:
             rows = q.lose_expired(s)
             for row in rows:
                 job_events.emit_state(s, row)
+            job_keys.revoke_for_job(
+                s, [row.id for row in rows]
+            )  # the handler that held them is gone
             return rows
 
         rows = self._in_tx('a lost leases', work)
@@ -182,6 +186,7 @@ class Reaper:
             for candidate in q.select_resumable(s):
                 if candidate.exhausted:
                     row = q.fail_exhausted(s, candidate.id)
+                    job_keys.revoke_for_job(s, [candidate.id])
                     target = exhausted
                 else:
                     row = q.requeue(s, candidate.id, 'interrupted')

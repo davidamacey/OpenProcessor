@@ -1,7 +1,8 @@
 """The visibility family: which list a photo shows in, and its favourite and pick flags.
 
-The list rule is the one of :mod:`src.domain.library_visibility` (trashed beats hidden beats
-archived beats shown), written so each list's partial index applies: ``favourite`` implies the
+The list rule is the one of :mod:`src.domain.library_visibility` (locked beats trashed beats hidden beats
+archived beats shown; a locked photo is hidden too, so every list that leaves hidden photos out leaves it out,
+and the Hidden and Trash lists name ``NOT s.locked``), written so each list's partial index applies: ``favourite`` implies the
 predicate of ``ix_photo_state_favourite``, ``hidden`` or ``archived`` that of
 ``ix_photo_state_hidden_archived``, ``trashed_at IS NOT NULL`` that of ``ix_photo_state_trashed``
 (a partial index is used when the query's WHERE implies its predicate,
@@ -14,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.domain.library_rules_schema import RuleFieldSpecRow
-from src.domain.library_visibility import ARCHIVED, HIDDEN, SHOWN, TRASHED
+from src.domain.library_visibility import ARCHIVED, HIDDEN, LOCKED, SHOWN, TRASHED
 
 
 if TYPE_CHECKING:
@@ -34,8 +35,11 @@ _LISTS: dict[str, str] = {
     'default': f'{_NOT_TRASHED} AND NOT s.hidden AND NOT s.archived',
     'favourites': f's.favourite AND {_NOT_TRASHED} AND NOT s.hidden',
     'archived': f's.archived AND {_NOT_TRASHED} AND NOT s.hidden',
-    'hidden': f's.hidden AND {_NOT_TRASHED}',
-    'trash': 's.trashed_at IS NOT NULL',
+    'hidden': f's.hidden AND NOT s.locked AND {_NOT_TRASHED}',
+    'trash': 's.trashed_at IS NOT NULL AND NOT s.locked',
+    # the locked folder (``ix_photo_state_locked``): never named by the wire's list choice, only by the
+    # locked list's own route, which opens it for an elevated session
+    'locked': f's.locked AND {_NOT_TRASHED}',
 }
 # The ``vis`` values of ``sum_timeline`` each list counts; ``favourites`` is not a summary key.
 _SUMMARY_VIS: dict[str, tuple[int, ...]] = {
@@ -43,6 +47,7 @@ _SUMMARY_VIS: dict[str, tuple[int, ...]] = {
     'archived': (ARCHIVED,),
     'hidden': (HIDDEN,),
     'trash': (TRASHED,),
+    'locked': (LOCKED,),
 }
 
 

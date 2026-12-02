@@ -58,6 +58,7 @@ from scripts.bench.library_eval_memories import (
     SOURCE,
     taken,
 )
+from scripts.lib import api_auth
 from scripts.research.event_keep_out import rules
 from src.domain.person_identity import GATE_MIN_DET_SCORE, GATE_MIN_SIDE_PX
 
@@ -514,7 +515,7 @@ def _leak_ingest(args: argparse.Namespace) -> int:
     from scripts.bench._eval_api import HttpApi, group_people, ingest
 
     manifest = json.loads(args.manifest.read_text())
-    api = HttpApi(args.api, args.project)
+    api = HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     failed = ingest(api, manifest['photos'], args.root, SOURCE)
     args.manifest.write_text(json.dumps(manifest))
     if failed:
@@ -559,7 +560,7 @@ def _apply(args: argparse.Namespace) -> int:
     # floor is the set's own size, capped at the stress floor.
     registered = len(rule_set.identities)
     report, not_grouped = exclude_identities(
-        HttpApi(args.api, args.project),
+        HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args)),
         attach_truth(marked, truth),
         3600.0,
         ids,
@@ -700,6 +701,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add(name: str, func: Any, help_: str, **args: Any) -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=help_)
+        if 'api' in args:
+            api_auth.add_api_key_argument(p)
         for flag, kw in args.items():
             p.add_argument('--' + flag.replace('_', '-'), **kw)
         p.set_defaults(func=func)

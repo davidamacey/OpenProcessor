@@ -1,14 +1,17 @@
-//! The bodies of the two calls to the Python API (`INTERFACE.md` sections 4.1 and 4.2). The
+//! The bodies of the two calls to the Python API (`INTERFACE.md` sections 4.1 and 4.2, chapter 13's section 8). The
 //! answer of `uploaded` is [`op_ingest::upload::SinkBatch`], the receiver's own type.
 
 use op_ingest::upload::CoreOptions;
 use serde::{Deserialize, Serialize};
 
-/// The answer of `GET /internal/ingest/v1/projects/{slug}`.
+/// The answer of `POST /internal/ingest/v1/projects/{slug}/upload_check`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct ProjectKeyAnswer {
     /// `projects.lock_key`.
     pub project_key: i64,
+    /// Bytes the person may still upload; absent or `null` is no limit.
+    #[serde(default)]
+    pub bytes_left: Option<u64>,
 }
 
 /// One landed photo as `uploaded` lists it.

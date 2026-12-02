@@ -1,4 +1,5 @@
-//! The internal photo-path calls (`INTERFACE.md` section 3), served on the internal listener only:
+//! The internal photo-path calls (`INTERFACE.md` section 3) and the front's own metrics, served on
+//! the internal listener only:
 //! Python sends keys and Rust reads, hashes and keeps the files. One module per call, each adding
 //! its own route to [`router`]. [`items`] holds what every call shares and [`wire`] the item error.
 
@@ -21,6 +22,8 @@ pub mod wire;
 
 use axum::Router;
 
+use crate::health;
+use crate::routes::get_only;
 use crate::state::AppState;
 
 /// The routes of the internal listener. Each call adds one `.merge(...)` line here.
@@ -40,5 +43,6 @@ pub fn router(state: &AppState) -> Router {
         .merge(raw_preview::routes())
         .merge(sidecar::routes())
         .merge(tracks::routes())
+        .route(health::FRONT_METRICS_PATH, get_only(health::metrics))
         .with_state(state.clone())
 }

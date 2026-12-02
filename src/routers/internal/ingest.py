@@ -1,16 +1,19 @@
 """``/internal/ingest/v1``: the two calls the Rust front makes to ``api-py`` for an upload.
 
-``api-py`` is not published and the front never forwards a public path that starts with
-``/internal/``, so these routes carry no authentication of their own (the API has none). They are
-left out of the OpenAPI contract (``include_in_schema=False``): the interface file of chapter 1
-(section 4) is their contract.
+``api-py`` is reachable from every container of the compose network, so these routes are
+authenticated like any other: the front forwards the person's ``Cookie``, ``Authorization``,
+``Origin`` and ``Sec-Fetch-Site`` and ``authenticate`` reads them as the request's own (route class
+``internal``, scope ``upload``, the cross-site rule included), and ``bind_path_project`` checks
+membership. The front never forwards a public path that starts with ``/internal/``. They are left out
+of the OpenAPI contract (``include_in_schema=False``): the interface file of chapter 1 (section 4)
+and chapter 13's section 8 are their contract.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
-from src.config.project_context import current_project, current_project_key
+from src.config.project_context import current_project, current_project_id, current_project_key
 from src.config.projects import CORE_SLUG
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
@@ -20,6 +23,7 @@ from src.routers.curation._common_models import CurationBatchIngestResponse, bat
 from src.routers.curation._project_deps import bind_path_project
 from src.schemas.curation.internal_ingest import CoreBatch, ProjectKeyAnswer, UploadedRequest
 from src.services import core_ingest_adapter as core
+from src.services.accounts import quota
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.projects.store import slug_for_key
 
@@ -27,15 +31,21 @@ from src.services.projects.store import slug_for_key
 router = APIRouter(prefix='/internal/ingest/v1', include_in_schema=False)
 
 
-@router.get(
-    '/projects/{project}',
+@router.post(
+    '/projects/{project}/upload_check',
     dependencies=[Depends(bind_path_project)],
     response_model=ProjectKeyAnswer,
 )
-async def project_key_of() -> ProjectKeyAnswer:
-    """The project key of a slug (404 ``project_not_found`` and the 409 bodies come from the
-    binding, as for every project route)."""
-    return ProjectKeyAnswer(project_key=current_project_key())
+async def upload_check() -> ProjectKeyAnswer:
+    """The front's call before it reads an upload's body: the project key of a slug, for a person
+    who may upload to it. 401, 403 and 404 ``project_not_found`` come from ``authenticate`` and the
+    binding, as for every project route, and the front relays them before a byte is stored.
+    ``bytes_left`` is what the project's owner may still upload (``None``: no limit); the front stops a
+    body at it and the keep of ``uploaded`` is the authority."""
+    return ProjectKeyAnswer(
+        project_key=current_project_key(),
+        bytes_left=await quota.project_bytes_left(current_project_id()),
+    )
 
 
 async def bind_uploaded_project(request: Request, body: UploadedRequest) -> None:

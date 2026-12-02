@@ -71,7 +71,6 @@ tests/curation/test_probe_predictions.py	2	suppressions recorded when the ratche
 tests/curation/test_resolve_effective_default.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_config_repo.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/fixtures/postgres.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/installer/test_cli_cropwright.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/installer/test_tty_prompts.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/projects/test_no_frozen_project_config.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/projects/test_project_delete_batched.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

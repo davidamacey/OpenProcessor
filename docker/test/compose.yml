@@ -125,15 +125,17 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
+        # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
+        for n in detection-worker vlm-worker; do : > /verify-data/secrets/service_keys/$${n}; done
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-scratch-password' > /verify-data/secrets/backup/verify_db_password
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
-        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/backup/*
+        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/*
         chown -R 1000:1000 /verify-data
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -325,6 +327,9 @@ services:
       # Only the API sets this: it sizes the API pool (src/config/api_pools.py). The workers and
       # the Celery children do not, so a service that reaches the API pool there fails here too.
       WEB_CONCURRENCY: '1'
+      # The live clients sign in from http://localhost:${VERIFY_API_PORT}; only the ports named here
+      # pass the CSRF and CORS origin rule, so the product's two ports stay and the harness's is added.
+      OP_LOOPBACK_PORTS: 4603,5184,${VERIFY_API_PORT:-14701}
     command:
       - uvicorn
       - src.main:app
@@ -837,6 +842,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
     environment:
       <<: *process-env
       OP_EVENT_API_URL: http://api:8000

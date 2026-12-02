@@ -40,6 +40,10 @@ COVERED_PHOTO_LISTS = frozenset({'ExclusionCandidates'})
 # against a database by the memory candidates test the surface table names, and the unit test of the print
 # candidates proves the rule reaches the statement.
 ELIGIBILITY_LISTS = frozenset({'PrintCandidates'})
+# The locked folder's own list is the opposite of a view: it holds the photos every other list leaves out
+# and answers only an unlocked session, so it is not asked to apply the view clauses. Its case is
+# ``tests/library/test_locked_surfaces.py``.
+LOCKED_PHOTO_LISTS = frozenset({'LockedPage'})
 
 
 def list_routes() -> list[Any]:
@@ -48,8 +52,19 @@ def list_routes() -> list[Any]:
         if not route.path.startswith(LIBRARY):
             continue
         model = route.response_model
-        if isinstance(model, type) and model.__name__ in COVERED_PHOTO_LISTS:
+        if isinstance(model, type) and model.__name__ in COVERED_PHOTO_LISTS | LOCKED_PHOTO_LISTS:
             continue
         if isinstance(model, type) and (_tiles(model) or model.__name__ in PHOTO_LIST_ANSWERS):
             found.append(route)
     return found
+
+
+def locked_list_routes() -> list[Any]:
+    """The routes that serve the locked folder's photos (the folder's own list)."""
+    return [
+        route
+        for route in api_routes(app)
+        if route.path.startswith(LIBRARY)
+        and isinstance(route.response_model, type)
+        and route.response_model.__name__ in LOCKED_PHOTO_LISTS
+    ]

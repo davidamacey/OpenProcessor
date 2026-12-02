@@ -61,10 +61,12 @@ from src.db.repos.results import ResultWrite
 from src.db.repos.state import tally_placements
 from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
 from src.db.session import async_session_factory, project_tx
+from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
-from src.domain.storage_keys import original_sha
+from src.domain.storage_keys import STORE_ROOT, original_sha
 from src.domain.tallies import Membership
+from src.services.accounts import quota
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
@@ -79,6 +81,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
     ERROR_KIND_DETECTOR_INFER,
+    ERROR_KIND_QUOTA_EXCEEDED,
     DetectorError,
     IngestResult,
 )
@@ -410,6 +413,8 @@ class PhotoStore:
     """Not stored, the kept original was erased between its ``keep`` and the original's lock."""
     unframed: set[str]
     """The ``unframed`` photos of the call that are neither duplicate nor taken."""
+    over_quota: set[str] = field(default_factory=set)
+    """Not stored, the owner's quota has no room for the stored original (only when the caller asked)."""
 
 
 async def _originals_gone(lock_key: int, rows: Sequence[NewPhoto]) -> set[str]:
@@ -433,18 +438,35 @@ async def _originals_gone(lock_key: int, rows: Sequence[NewPhoto]) -> set[str]:
     return gone
 
 
+async def _over_quota(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[NewPhoto]
+) -> set[str]:
+    """The image ids of the rows the owner's quota has no room for. A folder photo is read in place and
+    costs no space: only a row that names a stored original (the rows the counter counts) is asked."""
+    counted = [r for r in rows if r.storage_key.startswith(f'{STORE_ROOT}/')]
+    if not counted:
+        return set()
+    admitted = await quota.admit(session, project, [r.size_bytes for r in counted])
+    return {r.image_id for r, fits in zip(counted, admitted, strict=True) if not fits}
+
+
 async def store_new_photos(
     session: AsyncSession,
     project: uuid.UUID,
     lock_key: int,
     rows: Sequence[NewPhoto],
     unframed: Sequence[PhotoIdentity] = (),
+    *,
+    owner_quota: bool = False,
 ) -> PhotoStore:
     """Steps 2 to 4 of the module text: the imohash locks, the SHA-256 duplicate check, the taken-id
     check, the original-hash locks and the insert. A row whose image id an earlier row of the call
     already has is left out of every answer: the caller decides that repeat. An ``unframed``
     photo (the engine gave no row to store) goes through the duplicate and taken checks only, so a
     duplicate or taken one is reported as that before it is refused for its missing frame.
+
+    ``owner_quota`` (the ingest of a batch, not a combine) admits the rows that name a stored original against
+    the owner's quota in this transaction, just before the insert, and leaves the rest in ``over_quota``.
 
     On a bound library each stored photo gets its ``face_detector`` and ``face_grouping`` ledger
     rows ``pending`` here, in the caller's transaction: this is the one product path that adds a
@@ -470,6 +492,8 @@ async def store_new_photos(
     await lock_original_hashes(session, lock_key, [r.content_sha256.hex() for r in fresh])
     lost = await _originals_gone(lock_key, fresh)
     fresh = [r for r in fresh if r.image_id not in lost]
+    over_quota = await _over_quota(session, project, fresh) if owner_quota else set()
+    fresh = [r for r in fresh if r.image_id not in over_quota]
     stored = await insert_photos(session, project, fresh)
     if stored and is_library():
         await record_ledger(session, project, await pending_face_work(session, stored.values()))
@@ -480,6 +504,7 @@ async def store_new_photos(
         taken=taken,
         raced=raced,
         lost=lost,
+        over_quota=over_quota,
         unframed={
             r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
         },
@@ -504,6 +529,7 @@ async def _insert_new(
         lock_key,
         [r for r in asked.values() if isinstance(r, NewPhoto)],
         [r for r in asked.values() if not isinstance(r, NewPhoto)],
+        owner_quota=True,
     )
     seen: set[str] = set()
     for i, row in asked.items():
@@ -521,6 +547,10 @@ async def _insert_new(
         elif row.image_id in answer.raced:
             msg = f'image {row.image_id} was stored meanwhile; retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        elif row.image_id in answer.over_quota:
+            group.outcomes[i] = _failed(
+                ctx, ACCOUNT_REFUSALS['quota_exceeded'], ERROR_KIND_QUOTA_EXCEEDED
+            )
         elif row.image_id in answer.lost:
             msg = f'the kept original of image {row.image_id} was erased meanwhile; upload it again'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)

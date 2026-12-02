@@ -103,6 +103,7 @@ const SCANNED_FILES = [
   'lib/api_libraryViewer.ts',
   'lib/api_libraryLookup.ts',
   'lib/api_sharing.ts',
+  'lib/api_libraryLocked.ts',
   'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
@@ -729,6 +730,9 @@ const PENDING_ROUTES: Array<{
   { route: 'GET /s/*/photos/*', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/zip', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'GET /s/*/zip/*', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'GET /library/locked/photos', lane: 'L-LK', chapter: 13 },
+  { route: 'POST /library/locked/move_in', lane: 'L-LK', chapter: 13 },
+  { route: 'POST /library/locked/move_out', lane: 'L-LK', chapter: 13 },
 ];
 const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
   `${scope}:${route}`;

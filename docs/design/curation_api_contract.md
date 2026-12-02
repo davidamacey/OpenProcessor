@@ -3552,3 +3552,25 @@ forgets the ladder-size crops it cut. The sweep job `library_print_sweep` (exclu
 started by `op.periodic.library_print_sweep` (every ten minutes, advisory class `LIBRARY_PRINT_SWEEP` = 94), by an export when it
 ends and by the file route's 410.
 
+
+## Sign-in and sessions, chapter 13 (lane L-AU)
+
+Every route has an access class (`src/routers/_access.py`); a request with no credential gets 401 `not_signed_in`, or 401
+`setup_required` while the install owner has not set up. A cookie request that is not a GET, HEAD or OPTIONS, and every public
+sign-in POST, must carry an `Origin` the server allows (`OP_PUBLIC_URL` and the loopback ports of `OP_LOOPBACK_PORTS`) or
+`Sec-Fetch-Site: same-origin`; otherwise 403 `csrf_origin_mismatch` (`contracts/json/csrf_cases.json` holds the cases). A request
+with both the cookie and an `Authorization` header is 400 `two_credentials`.
+
+| Route | Class | Answer |
+|---|---|---|
+| `GET /curation/auth/status` | public | `AuthStatus` |
+| `POST /curation/auth/login` | public | `SessionInfo` and the cookie; 401 `login_failed`; 429 `too_many_attempts` with `Retry-After`; 503 `rate_limiter_unavailable`, `sign_in_busy` |
+| `POST /curation/auth/logout` | session | `LogoutAnswer`; the cookie is cleared |
+| `GET /curation/auth/session` | user | `SessionInfo` |
+| `POST /curation/auth/reauth` | session | 204 and a new cookie; the step-up window is ten minutes |
+| `GET /curation/auth/admin_check` | admin | 204 (nginx `auth_request`) |
+| `GET /curation/auth/setup/{token}`, `POST /curation/auth/setup/{token}/password` | public | `SetupInfo`; `SessionInfo` and the cookie; 404 `setup_link_invalid` |
+
+The cookie is `__Host-op_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`) everywhere. Safari does not store a `Secure` cookie
+on `http://localhost`, so Safari on a development server needs HTTPS. A password is 15 to 256 characters and is checked against
+`src/domain/common_passwords.txt`; with no list on the server a new password is refused with 503 `password_list_unavailable`.

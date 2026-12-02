@@ -91,6 +91,8 @@ class DerivedPhoto:
     content: ContentRef | None = None
     media_kind: str = 'photo'
     """``video`` for a registered video: the engine cuts its files from the poster, never from the video."""
+    locked: bool = False
+    """The photo is in the locked folder: every answer that carries its bytes is ``no-store``."""
 
 
 @dataclass(frozen=True)
