@@ -149,7 +149,12 @@ REGISTRY_RULE_FIELDS = (
 
 # family -> the filter fields it will answer; the lane named beside each fills it and deletes its
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        # the media-kind term of the videos list (lane L-VI1c)
+        'video_kind': ('media_kind',),
+    }
+)
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)

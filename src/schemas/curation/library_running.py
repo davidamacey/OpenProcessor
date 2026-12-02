@@ -141,6 +141,30 @@ class QueueStage(LibraryResponse):
     )
 
 
+class VideoBacklog(LibraryResponse):
+    """How far the analysis of this library's videos has got, for the jobs page."""
+
+    model_config = example(
+        videos_done=1240,
+        videos_total=9800,
+        eta_s=21600,
+        words='1,240 of 9,800 videos, about 6 hours left',
+    )
+
+    videos_done: int = Field(ge=0)
+    videos_total: int = Field(ge=0)
+    eta_s: int | None = Field(
+        ge=0, description='Seconds left at the recent rate; null while no rate is known.'
+    )
+    words: str = Field(description='The served backlog line the page shows.')
+
+    @model_validator(mode='after')
+    def _done_is_part_of_total(self) -> Self:
+        if self.videos_done > self.videos_total:
+            raise ValueError('videos_done is above videos_total')
+        return self
+
+
 class Queues(LibraryResponse):
     """``GET {L}/queues`` (also the answer of pause, resume and clear failed)."""
 
@@ -154,6 +178,7 @@ class Queues(LibraryResponse):
             'failed': 'Failed',
         },
         sentence='Pausing a queue holds it for every library on this server.',
+        video_backlog=sample(VideoBacklog),
     )
 
     queues: list[QueueState]
@@ -162,6 +187,10 @@ class Queues(LibraryResponse):
         description="The word for each key of a queue's `counts`; the screen shows these, never its own."
     )
     sentence: str
+    video_backlog: VideoBacklog | None = Field(
+        default=None,
+        description='The video analysis backlog; null when there are no videos to analyse.',
+    )
 
 
 class ClearFailedRequest(LibraryWire):

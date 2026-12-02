@@ -19,6 +19,7 @@ from src.db.queries.library_filter import PENDING
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation import (
+    library_browse,
     library_organise as wire,
     library_rules,
     library_search,
@@ -50,6 +51,7 @@ from src.services.library import query
 # (library_search) included
 ORGANISE = (
     *WIRE_MODELS,
+    *library_browse.WIRE_MODELS,
     *library_rules.WIRE_MODELS,
     *library_trash.WIRE_MODELS,
     *library_search.WIRE_MODELS,
@@ -333,7 +335,8 @@ def test_a_filter_that_sends_none_of_the_chapter_9_terms_sends_none() -> None:
 
 
 def test_no_filter_term_is_pending_so_every_chapter_9_term_compiles() -> None:
-    assert dict(PENDING) == {}
+    # the video kind term refuses until the query compiles it; every chapter 9 term compiles
+    assert dict(PENDING) == {'video_kind': ('media_kind',)}
     terms: list[dict[str, Any]] = [
         {'folder': 'source/nas/Trips/'},
         {'size_min_bytes': 1_000_000},
@@ -416,8 +419,8 @@ def test_old_settings_answers_and_patches_validate_with_the_chapter_9_keys_at_th
 
 
 def test_a_folder_answer_is_a_counted_page_of_named_nodes() -> None:
-    assert issubclass(wire.Folders, CountedPage)
-    node = sample(wire.FolderNode)
+    assert issubclass(library_browse.Folders, CountedPage)
+    node = sample(library_browse.FolderNode)
     assert {'name', 'path', 'count', 'count_capped', 'has_children'} <= set(node)
 
 

@@ -13,13 +13,9 @@ import pytest
 from _exclusion_worlds import _analyser, _june_first, _listed, _sql, create_person_rule
 
 from src.db.session import async_session_factory, project_tx
+from src.schemas.curation.library_browse import AlbumCreate
 from src.schemas.curation.library_curate import ExclusionRuleCreate, ExclusionRulePatch
-from src.schemas.curation.library_organise import (
-    AlbumCreate,
-    LibrarySelection,
-    PageQuery,
-    TrashRequest,
-)
+from src.schemas.curation.library_organise import LibrarySelection, PageQuery, TrashRequest
 from src.schemas.curation.library_people import ForgetRequest, PeopleQuery
 from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import album_members, albums, exclusions, photo_detail, search

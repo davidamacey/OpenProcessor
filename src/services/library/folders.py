@@ -26,7 +26,7 @@ from src.db.repos import library_folders as reads
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
-from src.schemas.curation.library_organise import FolderNode, Folders
+from src.schemas.curation.library_browse import FolderNode, Folders
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, source_scan, timeline

@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
+from src.domain.video_words import TRANSCRIPT_STATE_WORDS
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     CountedPage,
@@ -25,9 +26,12 @@ from src.schemas.curation.library_organise import (
 )
 from src.schemas.curation.library_video_analysis import (
     MAX_CAPTION_TRACKS,
+    MAX_OBJECTS_PER_VIDEO,
     CaptionTrack,
     VideoAnalysis,
     VideoHighlight,
+    VideoObject,
+    VideoTranscript,
     VideoTrim,
 )
 
@@ -134,6 +138,8 @@ class VideoDetail(LibraryResponse):
         poster_url=f'/curation/projects/demo/images/{IMAGE_ID}/thumbnail',
         storyboard_url=f'/curation/projects/demo/library/videos/{IMAGE_ID}/storyboard.vtt',
         captions=[sample(CaptionTrack)],
+        objects=[sample(VideoObject)],
+        transcript=sample(VideoTranscript),
         trim=sample(VideoTrim),
         highlight=sample(VideoHighlight),
     )
@@ -173,6 +179,15 @@ class VideoDetail(LibraryResponse):
     )
     captions: list[CaptionTrack] = Field(
         default_factory=list, max_length=MAX_CAPTION_TRACKS, description='Caption tracks, if any.'
+    )
+    objects: list[VideoObject] = Field(
+        default_factory=list,
+        max_length=MAX_OBJECTS_PER_VIDEO,
+        description='The object classes found in the video, most seen first; at most 50.',
+    )
+    transcript: VideoTranscript = Field(
+        default_factory=lambda: VideoTranscript(state='off', words=TRANSCRIPT_STATE_WORDS['off']),
+        description='Where the speech transcript stands; its cues are the `speech` caption track.',
     )
     trim: VideoTrim | None = Field(
         default=None, description='The span the person kept; null when never trimmed.'

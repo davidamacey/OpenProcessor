@@ -14,6 +14,7 @@ from src.schemas.curation.library_running import WIRE_MODELS
 
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
+    'VideoBacklog',
     'HealthReport',
     'HealthFinding',
     'Queues',

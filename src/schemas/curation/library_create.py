@@ -251,6 +251,7 @@ class LibrarySettings(LibraryResponse):
         storage_tree_template=DEFAULT_TREE_TEMPLATE,
         health_check_minutes=60,
         health_check_share=0.05,
+        video_transcript=False,
         revision=3,
     )
 
@@ -337,6 +338,10 @@ class LibrarySettings(LibraryResponse):
     health_check_share: float = Field(
         default=0.05, gt=0, le=1, description='The share of photos checked per night.'
     )
+    video_transcript: bool = Field(
+        default=False,
+        description="Send the speech of this library's videos to OpenTranscribe for a transcript.",
+    )
     revision: int
 
 
@@ -374,6 +379,7 @@ class LibrarySettingsPatch(LibraryWire):
     storage_tree_template: str | None = Field(default=None, min_length=1, max_length=200)
     health_check_minutes: int | None = Field(default=None, ge=1)
     health_check_share: float | None = Field(default=None, gt=0, le=1)
+    video_transcript: bool | None = None
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')

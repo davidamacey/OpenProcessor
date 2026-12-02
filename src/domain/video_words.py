@@ -32,6 +32,16 @@ MOMENT_WHY_WORDS: Final[dict[str, str]] = {
     'picture': 'What is in the picture matches.',
     'text': 'Words shown in the picture match.',
     'caption': 'Words in the captions match.',
+    'object': 'An object in the picture matches.',
+}
+
+TRANSCRIPT_STATE_WORDS: Final[dict[str, str]] = {
+    'off': 'Transcripts are off for this library.',
+    'not_connected': 'Transcripts: not connected.',
+    'waiting': 'Waiting to be transcribed.',
+    'transcribing': 'Transcribing the speech.',
+    'done': 'Transcribed.',
+    'failed': 'The speech could not be transcribed.',
 }
 
 CAPTION_SOURCE_WORDS: Final[dict[str, str]] = {

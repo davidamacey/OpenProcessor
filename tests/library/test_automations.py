@@ -599,7 +599,7 @@ def test_a_mark_acts_once_on_a_thousand_photos_and_a_second_run_reads_none(
 
 
 def _album(project: uuid.UUID, title: str) -> str:
-    from src.schemas.curation.library_organise import AlbumCreate
+    from src.schemas.curation.library_browse import AlbumCreate
     from src.services.library import albums
 
     return asyncio.run(
