@@ -71,12 +71,14 @@ SCREENSHOT_MOBILE_PHOTO = (
     0.25  # precision 0.95 on both halves of the labelled photos, 25/26 held out
 )
 SCREENSHOT_MOBILE_KEEP_OUT = 0.178  # recall 0.98 of the screenshots of the tuning half
-# name -> (photo, keep_out) measured on the labelled utility photos, MobileCLIP2-S2 version 2
+# name -> (photo, keep_out) measured on the labelled utility photos, MobileCLIP2-S2 version 2; the
+# photo numbers are RQ7 Part P's (fitted on the tune half at precision 0.90 on the product's stored
+# vectors, held out at least 0.905 on at least 29 positives); the keep-out numbers are the earlier ones
 UTILITY_MOBILE = {
-    'receipt': (0.2447, 0.229),  # photo: the phrase floor, no cosine reached precision 0.95
-    'document': (0.29, 0.167),
+    'receipt': (0.3144, 0.229),
+    'document': (0.2888, 0.167),
     'whiteboard': (
-        0.33,
+        0.2991,
         None,
     ),  # keep-out at recall 0.98 (0.0623) would keep out 71 % of other photos
 }

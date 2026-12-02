@@ -408,7 +408,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.165, "keep_out_text_min": 0.01},
-        "mobileclip2_s2@2": {"photo": 0.2447, "keep_out": 0.229}
+        "mobileclip2_s2@2": {"photo": 0.3144, "keep_out": 0.229}
       }
     },
     {
@@ -424,7 +424,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1665},
-        "mobileclip2_s2@2": {"photo": 0.29, "keep_out": 0.167}
+        "mobileclip2_s2@2": {"photo": 0.2888, "keep_out": 0.167}
       }
     },
     {
@@ -437,7 +437,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1665},
-        "mobileclip2_s2@2": {"photo": 0.33}
+        "mobileclip2_s2@2": {"photo": 0.2991}
       }
     },
     {
