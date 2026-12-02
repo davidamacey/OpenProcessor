@@ -1,0 +1,163 @@
+"""The tables of the phone app (chapter 16): devices, their checkpoints, the sync marks, connect codes, floors.
+
+Created by ``0039_phone_sync``. Every table carries ``project_id`` and the forced row-level-security policy
+of ``schema_0010``. ``phone_sync_marks`` is kept by the statement-level triggers of ``src/db/phone_marks.py``
+(every later lane reads marks; only the triggers, the rule-change job and the prune write them) and has no
+foreign key to its subject: a deleted photo's or album's mark outlives it as a tombstone that holds only
+wire ids. A mark's kind and keys: photo ``key1 = photo_key``, ``wire1 = image_id``; album
+``key1 = entity_key``, ``wire1 = entity_id``; album member ``key1 = entity_key``, ``key2 = photo_key``,
+``wire1 = entity_id``, ``wire2 = image_id``.
+
+Assumed until chapter 13 joins this line: ``phone_connect_codes.user_key`` gains its foreign key to
+``users.user_key`` and the table its own-row policy (chapter 13's user tables); until then the column is a
+plain key and the table has the project policy every table of this revision has.
+"""
+
+import datetime as dt
+import uuid
+from typing import Any, Final, get_args
+
+from sqlalchemy import (
+    BigInteger,
+    ForeignKey,
+    Identity,
+    Integer,
+    LargeBinary,
+    SmallInteger,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.db.base import Base
+from src.db.models.storage_common import fk_index, project_column
+from src.db.types import EMPTY_OBJECT, NOW, Xid8, check, in_list
+from src.schemas.curation.phone import MAX_DEVICE_NAME, MAX_LAST_ERROR, Platform
+
+
+PLATFORMS: Final[tuple[str, ...]] = get_args(Platform)
+MARK_PHOTO: Final = 1
+MARK_ALBUM: Final = 2
+MARK_ALBUM_MEMBER: Final = 3
+MARK_KINDS: Final = (MARK_PHOTO, MARK_ALBUM, MARK_ALBUM_MEMBER)
+"""The kinds of a mark and of a checkpoint (``kind smallint``): 1 photo, 2 album, 3 album member."""
+CODE_HASH_BYTES: Final = 32
+"""A connect code is kept only as its SHA-256."""
+CHALLENGE_CHARS: Final = 43
+"""A PKCE S256 challenge: base64url of 32 bytes without padding (RFC 7636 section 4.2)."""
+
+_KINDS_SQL = f'kind IN ({", ".join(str(k) for k in MARK_KINDS)})'
+
+
+class PhoneDevice(Base):
+    """One phone connected to a library. S6 (the Phones list, keyset on ``(last_seen_at, device_key)``)
+    reads ``ix_phone_devices_seen``; a device is found by its wire id through ``uq_phone_devices_device_id``,
+    which leads with ``project_id`` and so also serves the project's foreign key."""
+
+    __tablename__ = 'phone_devices'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'device_id', name='uq_phone_devices_device_id'),
+        check('platform', in_list('platform', PLATFORMS)),
+        check('last_error', f'last_error IS NULL OR char_length(last_error) <= {MAX_LAST_ERROR}'),
+    )
+
+    device_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    device_id: Mapped[uuid.UUID]
+    credential_ref: Mapped[uuid.UUID]
+    """The ``api_keys.id`` of the device's key (chapter 13)."""
+    name: Mapped[str]
+    platform: Mapped[str]
+    os_version: Mapped[str]
+    app_version: Mapped[str]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    last_seen_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    last_backup_at: Mapped[dt.datetime | None]
+    backed_up: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    waiting: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    failed: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    last_error: Mapped[str | None]
+    settings: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
+    """The switches the app reports."""
+
+
+class PhoneSyncCheckpoint(Base):
+    """Where a device's feed of one kind stands: ``(ack_xid, ack_key1, ack_key2)``. S5 reads and upserts
+    it by the primary key; it goes with its device."""
+
+    __tablename__ = 'phone_sync_checkpoints'
+    __table_args__ = (
+        fk_index('phone_sync_checkpoints', 'project_id'),
+        check('kind', _KINDS_SQL),
+    )
+
+    device_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('phone_devices.device_key', ondelete='CASCADE'), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    kind: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    ack_xid: Mapped[int] = mapped_column(Xid8())
+    ack_key1: Mapped[int] = mapped_column(BigInteger)
+    ack_key2: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class PhoneSyncMark(Base):
+    """One subject a phone must hear of, at the transaction that last changed it (``sync_xid``). Written
+    only by the triggers of ``src/db/phone_marks.py``, the rule-change job and the prune."""
+
+    __tablename__ = 'phone_sync_marks'
+    __table_args__ = (
+        check('kind', _KINDS_SQL),
+        check('member', f'(kind = {MARK_ALBUM_MEMBER}) = (wire2 IS NOT NULL)'),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    kind: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    key1: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key2: Mapped[int] = mapped_column(BigInteger, primary_key=True, server_default=text('0'))
+    wire1: Mapped[uuid.UUID]
+    wire2: Mapped[uuid.UUID | None]
+    deleted: Mapped[bool]
+    sync_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
+
+
+class PhoneConnectCode(Base):
+    """A one-time device connect code (RFC 8252 with PKCE, RFC 7636), kept as its SHA-256; found by the
+    primary key, single use (``used_at``), short-lived (``expires_at``)."""
+
+    __tablename__ = 'phone_connect_codes'
+    __table_args__ = (
+        fk_index('phone_connect_codes', 'project_id'),
+        check('code_sha256', f'octet_length(code_sha256) = {CODE_HASH_BYTES}'),
+        check('device_name', f'char_length(device_name) BETWEEN 1 AND {MAX_DEVICE_NAME}'),
+        check('platform', in_list('platform', PLATFORMS)),
+        check('challenge', f'char_length(challenge) = {CHALLENGE_CHARS}'),
+    )
+
+    code_sha256: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    user_key: Mapped[int] = mapped_column(BigInteger)
+    """The person who asked for the code (``users.user_key`` once chapter 13 joins)."""
+    project_id: Mapped[uuid.UUID] = project_column()
+    device_name: Mapped[str]
+    platform: Mapped[str]
+    challenge: Mapped[str]
+    state: Mapped[str]
+    """The app's own opaque value, returned with the code."""
+    expires_at: Mapped[dt.datetime]
+    used_at: Mapped[dt.datetime | None]
+
+
+class PhoneSyncFloor(Base):
+    """Below which transaction a library's tombstones were pruned (S8) or a restore settled every ``xid8``:
+    a checkpoint under it is reset. One row per library."""
+
+    __tablename__ = 'phone_sync_floors'
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    pruned_below: Mapped[int] = mapped_column(Xid8())

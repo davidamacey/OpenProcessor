@@ -1,0 +1,183 @@
+"""Revision 0039_phone_sync rendered to SQL with no database, against chapter 16 INTERFACE section 4.
+
+The expectations are written here from the interface, never read from the migration or the models. What
+only a server can answer (that the SQL runs, that the triggers mark what they should, that the policies
+refuse, that the models equal the database) is in ``tests/phone/test_sync_marks.py``,
+``tests/db/test_migrations.py`` and ``tests/db/test_phone_plans.py`` (pending the wave run).
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+from functools import cache
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from _storage_render import _render, create_table_columns, create_tables, statements
+from alembic.script import ScriptDirectory
+
+from scripts.db import migrate
+from src.db.base import Base
+from src.db.schema_check import code_head
+
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+
+MODULE = 'src.db.migrations.versions.0039_phone_sync'
+VERSIONS = Path('src/db/migrations/versions')
+BASE_HEAD = '0032_understanding_indexes'
+"""The head of ``int/ch16`` when lane B16 started; the plan's ``0038_sharing`` joins later."""
+
+COLUMNS: dict[str, tuple[str, ...]] = {
+    'phone_devices': (
+        'device_key', 'project_id', 'device_id', 'credential_ref', 'name', 'platform', 'os_version',
+        'app_version', 'created_at', 'last_seen_at', 'last_backup_at', 'backed_up', 'waiting', 'failed',
+        'last_error', 'settings',
+    ),
+    'phone_sync_checkpoints': (
+        'device_key', 'project_id', 'kind', 'ack_xid', 'ack_key1', 'ack_key2', 'updated_at',
+    ),
+    'phone_sync_marks': (
+        'project_id', 'kind', 'key1', 'key2', 'wire1', 'wire2', 'deleted', 'sync_xid',
+    ),
+    'phone_connect_codes': (
+        'code_sha256', 'user_key', 'project_id', 'device_name', 'platform', 'challenge', 'state',
+        'expires_at', 'used_at',
+    ),
+    'phone_sync_floors': ('project_id', 'pruned_below'),
+}  # fmt: skip
+CREATION_ORDER = (
+    'phone_devices',
+    'phone_sync_checkpoints',
+    'phone_sync_marks',
+    'phone_connect_codes',
+    'phone_sync_floors',
+)
+PRIMARY_KEYS = {
+    'phone_devices': 'device_key',
+    'phone_sync_checkpoints': 'device_key, kind',
+    'phone_sync_marks': 'project_id, kind, key1, key2',
+    'phone_connect_codes': 'code_sha256',
+    'phone_sync_floors': 'project_id',
+}
+POLICY = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'
+
+
+def _module() -> ModuleType:
+    return importlib.import_module(MODULE)
+
+
+@cache
+def upgrade_sql() -> str:
+    return _render(_module().upgrade)
+
+
+@cache
+def downgrade_sql() -> str:
+    return _render(_module().downgrade)
+
+
+def test_the_revision_chains_on_the_head_it_was_read_against_and_is_the_one_head() -> None:
+    module = _module()
+    assert module.revision == '0039_phone_sync'
+    assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
+    named = {
+        m.group(1)
+        for f in VERSIONS.glob('*.py')
+        if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
+    }
+    assert module.down_revision == BASE_HEAD
+    assert module.down_revision in named
+    assert code_head() == module.revision
+    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
+
+
+def test_the_five_tables_are_created_in_order_with_the_planned_columns_and_keys() -> None:
+    created = create_tables(upgrade_sql())
+    assert list(created) == list(CREATION_ORDER)
+    for table, columns in COLUMNS.items():
+        assert create_table_columns(created[table]) == list(columns), table
+        assert f'CONSTRAINT pk_{table} PRIMARY KEY ({PRIMARY_KEYS[table]})' in created[table]
+
+
+def test_the_models_have_the_planned_tables_and_columns() -> None:
+    for table, columns in COLUMNS.items():
+        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+
+
+def test_a_device_is_one_per_library_and_device_id_and_names_a_closed_platform() -> None:
+    devices = create_tables(upgrade_sql())['phone_devices']
+    assert 'CONSTRAINT uq_phone_devices_device_id UNIQUE (project_id, device_id)' in devices
+    assert "CHECK (platform IN ('ios', 'android'))" in devices
+    assert 'CHECK (last_error IS NULL OR char_length(last_error) <= 500)' in devices
+    assert 'device_key bigint GENERATED ALWAYS AS IDENTITY' in devices
+
+
+def test_a_mark_has_no_foreign_key_to_its_subject_and_takes_its_transaction_id() -> None:
+    marks = create_tables(upgrade_sql())['phone_sync_marks']
+    assert 'sync_xid xid8 NOT NULL DEFAULT pg_current_xact_id()' in marks
+    assert 'key2 bigint NOT NULL DEFAULT 0' in marks
+    references = re.findall(r'REFERENCES (\w+)', marks)
+    assert references == ['projects'], 'a mark outlives its photo, album or membership'
+    assert 'CHECK (kind IN (1, 2, 3))' in marks
+
+
+def test_a_checkpoint_follows_its_device_and_a_code_holds_only_a_hash() -> None:
+    created = create_tables(upgrade_sql())
+    assert re.search(
+        r'FOREIGN KEY \(device_key\) REFERENCES phone_devices\(device_key\) ON DELETE CASCADE',
+        created['phone_sync_checkpoints'],
+    )
+    assert 'ack_xid xid8 NOT NULL' in created['phone_sync_checkpoints']
+    codes = created['phone_connect_codes']
+    assert 'CHECK (octet_length(code_sha256) = 32)' in codes
+    assert 'CHECK (char_length(challenge) = 43)' in codes
+    assert 'CHECK (char_length(device_name) BETWEEN 1 AND 80)' in codes
+    assert 'pruned_below xid8 NOT NULL' in created['phone_sync_floors']
+
+
+@pytest.mark.parametrize('table', CREATION_ORDER)
+def test_each_table_is_closed_by_forced_row_level_security(table: str) -> None:
+    sql = upgrade_sql()
+    assert f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;' in sql
+    assert f'ALTER TABLE {table} FORCE ROW LEVEL SECURITY;' in sql
+    policy = re.search(
+        rf'CREATE POLICY p_{table}_project ON {table} FOR ALL USING \((.*?)\) WITH CHECK \((.*?)\);',
+        sql,
+    )
+    assert policy
+    assert policy.group(1) == policy.group(2) == POLICY
+
+
+def test_the_import_kinds_gain_phone_and_the_downgrade_restores_the_old_list_not_valid() -> None:
+    up = [s for s in statements(upgrade_sql()) if 'ck_library_import_items_source_kind' in s]
+    assert up == [
+        'ALTER TABLE library_import_items DROP CONSTRAINT ck_library_import_items_source_kind;',
+        (
+            'ALTER TABLE library_import_items ADD CONSTRAINT ck_library_import_items_source_kind '
+            "CHECK (source_kind IN ('takeout', 'immich', 'phone'));"
+        ),
+    ]
+    down = [s for s in statements(downgrade_sql()) if 'ck_library_import_items_source_kind' in s]
+    assert down == [
+        'ALTER TABLE library_import_items DROP CONSTRAINT ck_library_import_items_source_kind;',
+        (
+            'ALTER TABLE library_import_items ADD CONSTRAINT ck_library_import_items_source_kind '
+            "CHECK (source_kind IN ('takeout', 'immich')) NOT VALID;"
+        ),
+    ]
+
+
+def test_the_model_import_kinds_end_with_phone() -> None:
+    from src.db.models.library_complete import IMPORT_SOURCE_KINDS
+
+    assert IMPORT_SOURCE_KINDS == ('takeout', 'immich', 'phone')
+
+
+def test_the_downgrade_drops_the_five_tables_in_reverse_order() -> None:
+    dropped = re.findall(r'^DROP TABLE (\w+);', downgrade_sql(), flags=re.M)
+    assert dropped == list(reversed(CREATION_ORDER))
