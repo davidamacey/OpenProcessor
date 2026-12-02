@@ -335,8 +335,7 @@ def test_a_filter_that_sends_none_of_the_chapter_9_terms_sends_none() -> None:
 
 
 def test_no_filter_term_is_pending_so_every_chapter_9_term_compiles() -> None:
-    # the video kind term refuses until the query compiles it; every chapter 9 term compiles
-    assert dict(PENDING) == {'video_kind': ('media_kind',)}
+    assert dict(PENDING) == {}
     terms: list[dict[str, Any]] = [
         {'folder': 'source/nas/Trips/'},
         {'size_min_bytes': 1_000_000},
