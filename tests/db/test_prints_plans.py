@@ -53,13 +53,20 @@ def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Call
     return register
 
 
+def _print_key(g: str) -> str:
+    """The key of document ``g`` of a project: the project's documents take the even keys and its neighbour's the
+    odd ones, as the keys of a deployment's documents interleave (a walk of the primary key meets the neighbour's
+    rows as often as its own)."""
+    return f'(2 * {g} + least(%(base)s, 1))'
+
+
 @seeded('print_documents')
 def _documents(conn: Any, project: uuid.UUID, base: int) -> None:
     """Documents of the five kinds, one in ten failed, the rest drafts."""
     conn.execute(
         'INSERT INTO print_documents (print_key, project_id, kind, title, source_kind, source_body, '
         'profile_id, page_size_id, options, layout, state, n_photos) OVERRIDING SYSTEM VALUE '
-        "SELECT %(base)s + g, %(p)s, (ARRAY['book', 'calendar', 'prints', 'collage', 'contact_sheet'])[1 + mod(g, 5)], "
+        f"SELECT {_print_key('g')}, %(p)s, (ARRAY['book', 'calendar', 'prints', 'collage', 'contact_sheet'])[1 + mod(g, 5)], "
         "'Title ' || g, 'album', '{}', 'office', 'a4', '{}', '{}', "
         "CASE WHEN mod(g, 10) = 0 THEN 'failed' ELSE 'draft' END, %(per)s "
         'FROM generate_series(1, %(n)s) g',
@@ -72,7 +79,7 @@ def _members(conn: Any, project: uuid.UUID, base: int) -> None:
     """Eight photos in each of the first 20,000 documents."""
     conn.execute(
         'INSERT INTO print_members (print_key, photo_key, project_id) '
-        'SELECT %(base)s + d, %(base)s + d * 100 + j, %(p)s '
+        f'SELECT {_print_key("d")}, %(base)s + d * 100 + j, %(p)s '
         'FROM generate_series(1, %(docs)s) d CROSS JOIN generate_series(1, %(per)s) j',
         {'p': project, 'base': base, 'docs': WITH_PHOTOS, 'per': PHOTOS_PER_DOCUMENT},
     )
@@ -84,7 +91,7 @@ def _outputs(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
         'INSERT INTO print_outputs (output_key, project_id, print_key, layout_revision, media, status, '
         'created_at) OVERRIDING SYSTEM VALUE '
-        "SELECT %(base)s + (d - 1) * %(per)s + j, %(p)s, %(base)s + d, j, CASE WHEN j = 3 THEN 'zip' ELSE 'pdf' END, "
+        f"SELECT %(base)s + (d - 1) * %(per)s + j, %(p)s, {_print_key('d')}, j, CASE WHEN j = 3 THEN 'zip' ELSE 'pdf' END, "
         "'done', now() - (%(per)s - j) * interval '1 hour' "
         'FROM generate_series(1, %(docs)s) d CROSS JOIN generate_series(1, %(per)s) j',
         {'p': project, 'base': base, 'docs': WITH_OUTPUTS, 'per': OUTPUTS_PER_DOCUMENT},
@@ -107,10 +114,12 @@ def planner(pg):
         analyse(conn, *sorted({table for table, _ in SEEDED}))
         wire_id = scalar(
             conn,
-            'SELECT print_id FROM print_documents WHERE project_id = %s AND print_key = 777',
+            'SELECT print_id FROM print_documents WHERE project_id = %s AND print_key = 1554',
             (project,),
         )
-        yield conn, {'p': project, 'print_id': wire_id, 'key': 777, 'keys': list(range(1, 25))}
+        yield conn, {
+            'p': project, 'print_id': wire_id, 'key': 1554, 'keys': list(range(2, 50, 2)),
+        }  # fmt: skip
 
 
 def test_p1_the_list_of_documents_uses_the_recent_index(planner) -> None:
@@ -262,8 +271,9 @@ PEOPLE_OF_OTHERS = 60_000
 
 @pytest.fixture(scope='module')
 def birthday_library(pg):
-    """A library of 300 people with a birth date beside other libraries' 60,000: the table is large, the
-    project's part of it is small, as in a deployment."""
+    """A library of 300 people with a birth date beside other libraries' 60,000, every one a named, shown person
+    (the statement joins ``entity_state``, and a planner that sees no row there drives from it): the table is
+    large, the project's part of it is small, as in a deployment."""
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -281,8 +291,18 @@ def birthday_library(pg):
                 "EXTRACT(day FROM DATE '2024-01-01' + mod(g, 366))::int AS d) AS day",
                 {'p': project, 'base': base, 'n': n},
             )
+            conn.execute(
+                'INSERT INTO entities (entity_key, project_id, kind) OVERRIDING SYSTEM VALUE '
+                "SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
+                {'p': project, 'base': base, 'n': n},
+            )
+            conn.execute(
+                'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+                "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
+                {'p': project, 'base': base, 'n': n},
+            )
         conn.execute('RESET session_replication_role')
-        analyse(conn, 'person_details')
+        analyse(conn, 'person_details', 'entities', 'entity_state')
         yield conn, mine
 
 
