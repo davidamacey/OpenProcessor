@@ -74,7 +74,8 @@ RUN userdel ubuntu > /dev/null 2>&1 || true \
 #
 # The other packages of the compose.py template (clang, git, wget, gperf, dirmngr, the -dev packages,
 # the allocator libraries and python3-pip) build or script things this image never does: only
-# libb64-0d, a runtime library of the server, stays. DCGM stays (the server reads GPU metrics through it:
+# libb64-0d and libxml2, runtime libraries of the server (`ldd` showed libxml2 missing in the min
+# image), stay. DCGM stays (the server reads GPU metrics through it:
 # the nv_gpu_* series the monitoring alerts use) without its -dev headers. cuda-keyring is NVIDIA's
 # documented way to reach its apt repository (the DCGM and TensorRT packages come from there).
 ARG TRT_VERSION=11.5.0.63
@@ -92,6 +93,7 @@ RUN curl -fsSo /tmp/cuda-keyring.deb \
                 | awk -v v="(= $V)" -v V="$V" 'index($0, v) {print $1"="V}')" \
       && apt-get install -y --no-install-recommends \
                 libb64-0d \
+                libxml2 \
                 "datacenter-gpu-manager-4-core=$V" \
                 $DEPS \
       && apt-get remove -y --purge \

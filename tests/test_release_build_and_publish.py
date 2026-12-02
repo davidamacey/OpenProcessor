@@ -77,6 +77,7 @@ def sandbox(tmp_path: Path) -> Path:
         'audit_image_files.py',
         'image_audit_allowlist.txt',
         'smoke_cropwright_nginx.sh',
+        'smoke_image_binaries.sh',
         'image_footprint.py',
         'image_budgets.tsv',
     ):
@@ -104,6 +105,11 @@ echo "$@" >> "{calls_log}"
 case "$1" in
     build) exit 0 ;;
     push) exit 0 ;;
+    run)
+        # the Triton shared-library check lists libraries; every other run (nginx -t ...) just succeeds
+        case "$*" in *" ldd "*) echo "/opt/tritonserver/bin/tritonserver:"; echo "    libtritonserver.so => /opt/x (0x1)" ;; esac
+        exit 0
+        ;;
     save) cat "{bindir}/save.tar" ;;
     image)
         case "$2" in
@@ -435,6 +441,33 @@ def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
     tests = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and c.endswith('nginx -t')]
     assert len(tests) >= 2
     assert all(' davidamacey/cropwright:1.2.3 -c ' in c for c in tests), tests
+
+
+def test_the_triton_image_is_checked_for_missing_shared_libraries_before_anything_is_pushed(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'triton'])
+    assert result.returncode == 0, result.stderr
+    lines = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and ' ldd ' in c]
+    assert len(lines) == 1, lines
+    assert ' davidamacey/openprocessor-triton:1.2.3 -c ' in lines[0]
+
+
+def test_a_triton_image_with_a_missing_library_fails_the_release(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    docker = fake_bin / 'docker'
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$1" in',
+            'case "$1" in\n    run) echo "libtritonserver"; echo "libxml2.so.2 => not found"; exit 0 ;;',
+            1,
+        )
+    )
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'triton'])
+    assert result.returncode != 0
+    assert 'libxml2.so.2' in result.stderr
+    assert not any(c.startswith('push') for c in _docker_calls(fake_bin))
 
 
 def test_stable_release_pushes_latest(sandbox: Path, fake_bin: Path) -> None:

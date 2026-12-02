@@ -326,6 +326,16 @@ smoke_cropwright() {
     ok "smoke clean: cropwright"
 }
 
+# smoke_binaries CHECK TAG: a check of scripts/release/smoke_image_binaries.sh on the built image
+# (a shared library the slim base lacks only shows when the binary starts).
+smoke_binaries() {
+    local check="$1" tag="$2"
+    log "smoke-testing $check ($tag)"
+    DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_image_binaries.sh" "$check" "$tag" \
+        || { err "$check failed for $tag; nothing will be pushed"; return 1; }
+    ok "smoke clean: $check"
+}
+
 # ── scan ─────────────────────────────────────────────────────────────────────
 
 scan_image() {
@@ -440,6 +450,7 @@ for svc in "${SERVICES[@]}"; do
     BUILT_TAGS["$svc"]="$tag"
     audit_image "$svc" "$tag" || FAILED=true
     [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
+    [[ "$svc" == triton ]] && { smoke_binaries triton-libs "$tag" || FAILED=true; }
 done
 
 $FAILED && { err "one or more builds failed"; exit "$EXIT_GATE"; }
