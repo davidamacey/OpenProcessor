@@ -1,6 +1,8 @@
 """Curation router sub-module: the phone app's server side (the change feed, devices, backup checks and
 the phone's media).
 
+- ``GET    {L}/phone/config``               the upload address, limits, feed kinds and refusal sentences
+- ``GET    {L}/phone/connect``              the address and library slug the web page draws as a QR code
 - ``PUT    {L}/phone/devices/{device_id}``   a phone registers or reports (only its own key)
 - ``GET    {L}/phone/devices``               the Phones list, most recently seen first
 - ``DELETE {L}/phone/devices/{device_id}``   forget a phone: its key is ended, its rows deleted
@@ -29,7 +31,8 @@ from fastapi.responses import FileResponse
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
-from src.config.project_context import current_project_id, current_project_key
+from src.config.phone import PhoneSettings
+from src.config.project_context import current_project, current_project_id, current_project_key
 from src.core.db_session import DbSessionDep
 from src.domain import phone_words as words
 from src.routers.curation import images, library_photos
@@ -42,6 +45,8 @@ from src.schemas.curation.phone import (
     BackupCheckRequest,
     DeviceId,
     DeviceReport,
+    PhoneConfig,
+    PhoneConnect,
     PhoneDevice,
     PhoneDevices,
     VerifyAnswer,
@@ -49,7 +54,7 @@ from src.schemas.curation.phone import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import backup, devices, media
+from src.services.phone import backup, config as phone_config, devices, media
 
 
 if TYPE_CHECKING:
@@ -115,6 +120,23 @@ PortDep = Annotated[devices.CredentialPort, Depends(credential_port)]
 
 def _now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
+
+
+@router.get('/library/phone/config', response_model=PhoneConfig, dependencies=_LIBRARY, tags=[TAG])
+async def get_phone_config() -> PhoneConfig:
+    """What the app needs once it is connected: the upload address (from the server's settings, never the
+    request's `Host`), the size limits, the feed kinds and page size, the default cache cap and the
+    served sentence of every refusal it may show."""
+    return phone_config.phone_config(PhoneSettings.from_env())
+
+
+@router.get(
+    '/library/phone/connect', response_model=PhoneConnect, dependencies=_LIBRARY, tags=[TAG]
+)
+async def get_phone_connect() -> PhoneConnect:
+    """The server address and the library slug, the payload of the QR code the web page draws. It holds no
+    credential: the app connects through the sign-in flow."""
+    return phone_config.phone_connect(PhoneSettings.from_env(), current_project().record.slug)
 
 
 @router.put(

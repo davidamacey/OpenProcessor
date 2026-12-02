@@ -20,6 +20,8 @@ from fastapi.responses import FileResponse
 from fastapi.testclient import TestClient
 
 from src.clients.photo_path_errors import PhotoPathError
+from src.config.env import EnvError
+from src.config.phone import PhoneSettings
 from src.core.db_session import get_db
 from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
@@ -45,6 +47,75 @@ PROJECT = uuid.uuid4()
 DEVICE = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 KEY = uuid.uuid4()
 NOW = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.UTC)
+
+
+# --- settings ---------------------------------------------------------------------------------------
+
+
+def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> PhoneSettings:
+    for name in (
+        'OP_PUBLIC_URL',
+        'OP_PHONE_UPLOAD_PUBLIC_URL',
+        'PHONE_UPLOAD_PORT',
+        'OP_PHONE_SYNC_PAGE',
+        'OP_PHONE_TOMBSTONE_DAYS',
+        'OP_PHONE_UPLOAD_MAX_BYTES',
+        'OP_PHONE_UPLOAD_EXPIRE_H',
+        'OP_PHONE_UPLOAD_ROOT',
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return PhoneSettings.from_env()
+
+
+def test_the_defaults_are_the_interface_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch)
+    assert (s.sync_page, s.tombstone_days, s.upload_expire_hours) == (1_000, 60, 72)
+    assert str(s.upload_root) == '/data/store/phone-uploads'
+    assert s.upload_max_bytes == 50 * 1024 * 1024  # the served ingest upload limit
+
+
+def test_the_upload_address_is_the_public_host_with_https_and_the_upload_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = _settings(monkeypatch, OP_PUBLIC_URL='https://photos.example.org/some/path')
+    assert s.server_url == 'https://photos.example.org'
+    assert s.upload_base_url == 'https://photos.example.org:4617/phone/v1/uploads/'
+    again = _settings(
+        monkeypatch, OP_PUBLIC_URL='https://photos.example.org:8443', PHONE_UPLOAD_PORT='9000'
+    )
+    assert again.upload_base_url == 'https://photos.example.org:9000/phone/v1/uploads/'
+
+
+def test_an_upload_address_set_by_the_person_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(
+        monkeypatch,
+        OP_PUBLIC_URL='https://photos.example.org',
+        OP_PHONE_UPLOAD_PUBLIC_URL='https://up.example.org:4617/',
+    )
+    assert s.upload_base_url == 'https://up.example.org:4617/phone/v1/uploads/'
+
+
+def test_an_ipv6_host_keeps_its_brackets(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch, OP_PUBLIC_URL='https://[2001:db8::7]:8443')
+    assert s.upload_base_url == 'https://[2001:db8::7]:4617/phone/v1/uploads/'
+
+
+def test_with_no_public_address_both_addresses_are_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = _settings(monkeypatch)
+    assert s.server_url == 'http://127.0.0.1:5184'
+    assert s.upload_base_url == 'http://127.0.0.1:4617/phone/v1/uploads/'
+
+
+@pytest.mark.parametrize('bad', ['photos.example.org', 'ftp://photos.example.org', 'https://'])
+def test_an_address_that_is_not_http_refuses_the_start(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    with pytest.raises(EnvError, match='OP_PUBLIC_URL'):
+        _settings(monkeypatch, OP_PUBLIC_URL=bad)
 
 
 # --- the served state of a device ------------------------------------------------------------------
@@ -663,3 +734,65 @@ def test_no_range_header_sends_the_whole_file(client: TestClient) -> None:
     answered = client.get(_url(_wire(1), 'original'))
     assert (answered.status_code, answered.content) == (200, BODY)
     assert answered.headers['accept-ranges'] == 'bytes'
+
+
+# --- the phone's configuration, the connect code and the import kind ---------------------------------------
+
+
+@pytest.fixture
+def served(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setattr(
+        phone_router,
+        'current_project',
+        lambda: SimpleNamespace(record=SimpleNamespace(slug='holiday')),
+    )
+    return client
+
+
+def test_the_config_names_the_upload_address_from_settings_never_from_the_host_header(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.org')
+    monkeypatch.delenv('OP_PHONE_UPLOAD_PUBLIC_URL', raising=False)
+    monkeypatch.delenv('PHONE_UPLOAD_PORT', raising=False)
+    answered = served.get('/library/phone/config', headers={'Host': 'proxy.internal:8080'})
+    assert answered.status_code == 200
+    assert answered.json()['upload_base_url'] == 'https://photos.example.org:4617/phone/v1/uploads/'
+
+
+def test_the_config_serves_the_limits_the_kinds_and_every_refusal_sentence(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PHONE_SYNC_PAGE', '250')
+    monkeypatch.setenv('OP_PHONE_UPLOAD_MAX_BYTES', '1000000')
+    body = served.get('/library/phone/config').json()
+    assert body['page_size'] == 250
+    assert body['upload_max_bytes'] == 1_000_000
+    assert (body['check_max_items'], body['verify_max_items']) == (1000, 500)
+    assert body['feed_kinds'] == ['photo.v1', 'album.v1', 'album_member.v1']
+    assert body['refusals'] == words.REFUSAL_WORDS
+    assert body['cache_cap_default_bytes'] > 0
+
+
+def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.org:8443/ignored/path')
+    body = served.get('/library/phone/connect', headers={'Host': 'proxy.internal'}).json()
+    assert body == {'server_url': 'https://photos.example.org:8443', 'library': 'holiday'}
+
+
+def test_every_import_source_the_wire_accepts_has_a_served_label() -> None:
+    from typing import get_args
+
+    from src.domain import import_words
+    from src.schemas.curation.library_tidy import ImportSource
+
+    assert set(get_args(ImportSource)) == set(import_words.SOURCE_LABELS)
+    assert import_words.SOURCE_LABELS['phone'] == 'Phone'
+
+
+def test_a_phone_batch_claims_as_the_phone_import_actor() -> None:
+    from src.domain import claim_builders_library_import as build
+
+    assert build.import_actor('phone') == 'import:phone'

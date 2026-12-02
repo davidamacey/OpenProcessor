@@ -41172,6 +41172,121 @@
         "title": "PersonSubject",
         "type": "object"
       },
+      "PhoneConfig": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/config``: what the app needs after it is connected.",
+        "examples": [
+          {
+            "cache_cap_default_bytes": 2000000000,
+            "check_max_items": 1000,
+            "feed_kinds": [
+              "photo.v1",
+              "album.v1",
+              "album_member.v1"
+            ],
+            "page_size": 1000,
+            "refusals": {
+              "photo_withheld": "This photo is not available to phones."
+            },
+            "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
+            "upload_max_bytes": 419430400,
+            "verify_max_items": 500
+          }
+        ],
+        "properties": {
+          "cache_cap_default_bytes": {
+            "description": "The default cap of the phone's picture cache.",
+            "minimum": 0.0,
+            "title": "Cache Cap Default Bytes",
+            "type": "integer"
+          },
+          "check_max_items": {
+            "minimum": 1.0,
+            "title": "Check Max Items",
+            "type": "integer"
+          },
+          "feed_kinds": {
+            "items": {
+              "enum": [
+                "photo.v1",
+                "album.v1",
+                "album_member.v1"
+              ],
+              "type": "string"
+            },
+            "title": "Feed Kinds",
+            "type": "array"
+          },
+          "page_size": {
+            "description": "Marks of one kind in a page of the feed.",
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The served sentence of each refusal code the app shows.",
+            "title": "Refusals",
+            "type": "object"
+          },
+          "upload_base_url": {
+            "description": "Where the app sends uploads; never the request host.",
+            "title": "Upload Base Url",
+            "type": "string"
+          },
+          "upload_max_bytes": {
+            "minimum": 1.0,
+            "title": "Upload Max Bytes",
+            "type": "integer"
+          },
+          "verify_max_items": {
+            "minimum": 1.0,
+            "title": "Verify Max Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upload_base_url",
+          "upload_max_bytes",
+          "check_max_items",
+          "verify_max_items",
+          "feed_kinds",
+          "page_size",
+          "cache_cap_default_bytes",
+          "refusals"
+        ],
+        "title": "PhoneConfig",
+        "type": "object"
+      },
+      "PhoneConnect": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it.",
+        "examples": [
+          {
+            "library": "holiday",
+            "server_url": "https://photos.example.org"
+          }
+        ],
+        "properties": {
+          "library": {
+            "description": "The library slug.",
+            "title": "Library",
+            "type": "string"
+          },
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "library"
+        ],
+        "title": "PhoneConnect",
+        "type": "object"
+      },
       "PhoneDevice": {
         "additionalProperties": false,
         "description": "One phone of the library, as the Phones page and the app list it.",
@@ -97660,6 +97775,94 @@
           }
         },
         "summary": "Post Backup Verify",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/config": {
+      "get": {
+        "description": "What the app needs once it is connected: the upload address (from the server's settings, never the\nrequest's `Host`), the size limits, the feed kinds and page size, the default cache cap and the\nserved sentence of every refusal it may show.",
+        "operationId": "get_phone_config_curation_projects__project__library_phone_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Config",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/connect": {
+      "get": {
+        "description": "The server address and the library slug, the payload of the QR code the web page draws. It holds no\ncredential: the app connects through the sign-in flow.",
+        "operationId": "get_phone_connect_curation_projects__project__library_phone_connect_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneConnect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Connect",
         "tags": [
           "Curation",
           "Phone"
