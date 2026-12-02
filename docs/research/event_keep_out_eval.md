@@ -1,7 +1,13 @@
 # Event keep-out evaluation (run RQ11, chapter 10)
 
-Status: registered 2026-11-29 on lane `lane/c10-rq11`, before any scoring. The scripts are written and tested on small
-hand-made tables; the stack window has not run. No number below comes from a run.
+Decision: not adopted on either encoder. The registered bar adopts a variant only on a public leak set where today's code is
+above the owner's tolerance (point at most 0.5 percent, one-sided 95 percent upper bound at most 1.0 percent of placed photos).
+Today's code is inside it on both encoders (PE 8 of 1,832 = 0.437 percent, upper 0.787 percent; MobileCLIP 7 of 1,839 = 0.381
+percent, upper 0.714 percent), so the outcome is "not measurable" and neither variant a nor variant b is adopted. Lane L-XK
+steps 1 to 8 do not run; step 0 (the kit's rule-making) stays.
+
+Registered 2026-11-29 on lane `lane/c10-rq11`, before any scoring. Run 2026-12-02 on the stack window (libraries
+`c10-mem-pe` and `c10-mem-mc`, 4,603 kit photos plus 643 leak photos each, code under test at 911759420).
 
 ## Question
 
@@ -76,4 +82,52 @@ Cost shares: two-sided Wilson 95 percent (`scripts/bench/_eval_stats.wilson`).
 
 ## Results
 
-Pending stack window.
+Raw outputs (not committed): `artifacts_local/research/ch10_RQ11/` (`pe/RESULTS_PE.md`, `mc/RESULTS_MC.md`, `combined_bar.json`,
+per-leg `rq11_result.json`, `bar.json`, `analysis.json`).
+
+**Bar part 1 fails on both encoders, so the leak set is not measurable** (`combined_bar.json`: outcome `not_measurable`,
+`part1_leaks_today` false for PE and MobileCLIP, `adoptable` false for a and b).
+
+| Encoder | Leak-set leaks / placements | Rate | Upper 95 |
+|---|---|---|---|
+| PE | 8 / 1,832 | 0.437% | 0.787% |
+| MobileCLIP | 7 / 1,839 | 0.381% | 0.714% |
+
+Most of those rest on weak evidence: 5 of 8 (PE) and 4 of 7 (MobileCLIP) placements rest on low-confidence judge verdicts.
+Three leaks per encoder have no unassigned face at all (the face is assigned to another person, or the verdict is wrong), so no
+keep-out over unassigned faces can catch them. Only 33 (PE) and 27 (MobileCLIP) of the 643 leak photos are placed.
+
+Variants, for the record (leaks / placements, upper 95; share of eligible photos kept out):
+
+| Set | PE a | PE b | MC a | MC b |
+|---|---|---|---|---|
+| leak | 5/1,785, 0.588%; 2.84% | 4/1,748, 0.523%; 5.22% | 4/1,795, 0.509%; 2.96% | 3/1,759, 0.440%; 5.53% |
+| stress (39-46 excluded people) | 11/1,720, 1.056% (fails); 6.79% | 5/1,625, 0.646%; 12.66% | 12/1,741, 1.114% (fails); 6.98% | 7/1,654, 0.793%; 12.98% |
+| mean realistic cost (5 seeds) | 0.674% | 1.142% | 0.681% | 1.178% |
+
+- The stress set is the one place today's code is above tolerance (PE 23/1,837 = 1.252 percent, upper 1.769; MobileCLIP
+  26/1,855 = 1.40 percent, upper 1.940). Variant b brings it inside at about 12.7 to 13 percent of eligible photos kept out;
+  variant a does not. The stress set is reported, not barred.
+- Realistic costs pass the 2 percent bar for both variants; the worst seed is s14 (a 1.64 percent, b 2.40 percent on PE;
+  b 2.42 percent on MobileCLIP). Every realistic seed's own leak row stays within tolerance with or without a variant.
+- Parts 2 and 3 were met by both variants on both encoders, but part 2 was already met without a variant.
+- `body_link` on was not measured: there is no fitted body cut for the crop model (the sweep fails with `body_cut_missing`).
+  Another lane is fitting one.
+- Featured photos held no excluded photo in any set; today's covers showed an excluded person in 1 of 3 (PE leak set) and 0
+  elsewhere.
+
+## Deviations
+
+- Leak photos have no truth box, so identity-to-person votes also use leak photos judged "face" at high confidence that hold
+  exactly one served face (52 votes in the leak set).
+- Identities with fewer than 3 votes for any person get no rule and are scored as ordinary (chapter 7's convention); the
+  stress set ruled 39 of 46.
+- Identities with unusable references were dropped from the rule sets (six kit identities; two leak identities); realistic set
+  s13 therefore has 1 identity, not 3, and was not redrawn.
+- The variants are a replay on the stored state, not a rebuild: a photo that would replace a removed one is not modelled.
+- Neither library had a memories profile; the first build set one profile (24 photos per memory) for all sets.
+
+## Follow-ups
+
+- Fit and measure `body_link` once a body cut exists for the crop model.
+- Revisit the event keep-out if a real library (the owner's workload) shows leaks above tolerance.
