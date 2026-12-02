@@ -25,6 +25,7 @@ from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.backup import BackupVerifyRequest
 from src.services.backup import targets, verify
 from src.services.jobs import status as job_status
+from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
@@ -117,6 +118,7 @@ class DirectGateway:
 
     @staticmethod
     def _run[T](work: Awaitable[T]) -> T:
+        bind_script_actor(_REASON)  # every direct call is one transaction of the system's
         return asyncio.run(run_with_engine(work, APPLICATION, one_shot=True))
 
     def targets(self) -> list[Target]:

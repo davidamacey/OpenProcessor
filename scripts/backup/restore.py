@@ -39,6 +39,7 @@ from src.db.repos import backup_runs as runs_repo, backup_targets as targets_rep
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_words as words
 from src.services.backup import reconcile, restore, swap, targets
+from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
@@ -177,6 +178,7 @@ def run(args: argparse.Namespace) -> swap.Outcome:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    bind_script_actor(_REASON)
     try:
         outcome = run(args)
     except RestoreRefusedError as exc:

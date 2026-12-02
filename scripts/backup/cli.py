@@ -37,6 +37,7 @@ from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy
 from src.domain.maintenance import STEPS_TOTAL
 from src.services.backup import maintenance_writer, swap, targets
+from src.services.projects.script_binding import bind_script_actor
 from src.utils import maintenance_state
 
 
@@ -434,6 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    bind_script_actor(_REASON)
     try:
         return int(args.run(args))
     except CliError as exc:
