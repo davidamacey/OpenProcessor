@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use crate::client::{ByteStream, Request, Response, Route, TransportError};
-use crate::wire::{BackupCheckRequest, VerifyRequest};
+use crate::wire::{BackupCheckRequest, SyncStreamRequest, VerifyRequest};
 
 const EXAMPLES: &str = include_str!(concat!(env!("OUT_DIR"), "/stub_examples.json"));
 
@@ -131,6 +131,27 @@ impl StubTransport {
         json!({"projects": projects, "next_cursor": null})
     }
 
+    /// The last line of a stream: the example's horizon with one checkpoint per kind asked for, in
+    /// the order asked, as the server writes it (the example names the kinds of the day it was made).
+    fn complete_line(&self, request: &Request<'_>) -> Value {
+        let mut line = self.example("CompleteLine");
+        let asked: Option<SyncStreamRequest> = request
+            .body
+            .as_deref()
+            .and_then(|body| serde_json::from_slice(body).ok());
+        let horizon = line["data"]["horizon"].as_str().unwrap_or("0").to_owned();
+        if let Some(asked) = asked.filter(|asked| !asked.kinds.is_empty()) {
+            let acks: Vec<String> = asked
+                .kinds
+                .iter()
+                .map(|kind| format!("{kind}:{horizon}:0:0"))
+                .collect();
+            line["ack"] = json!(acks[0]);
+            line["data"]["acks"] = json!(acks);
+        }
+        line
+    }
+
     /// Answer a buffered call.
     ///
     /// # Errors
@@ -194,7 +215,7 @@ impl StubTransport {
     /// [`TransportError`] in the offline scenario.
     pub fn open(
         &self,
-        _request: &Request<'_>,
+        request: &Request<'_>,
     ) -> Result<(u16, Option<u64>, ByteStream), TransportError> {
         let response = match self.scenario {
             Scenario::Offline => return Err(TransportError("the stub server is offline".into())),
@@ -202,11 +223,11 @@ impl StubTransport {
             Scenario::Full | Scenario::Empty => {
                 let mut lines: Vec<Value> = Vec::new();
                 if self.scenario == Scenario::Full {
-                    for name in ["PhotoLine", "AlbumLine", "AlbumMemberLine"] {
+                    for name in ["PhotoV2Line", "AlbumLine", "AlbumMemberLine"] {
                         lines.push(self.example(name));
                     }
                 }
-                lines.push(self.example("CompleteLine"));
+                lines.push(self.complete_line(request));
                 let chunks: VecDeque<Vec<u8>> = lines
                     .iter()
                     .map(|line| format!("{line}\n").into_bytes())

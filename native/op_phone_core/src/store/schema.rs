@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 2;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1];
+pub const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints.
 pub const SYNCED_TABLES: &[&str] = &["album_members", "albums", "photos", "checkpoints"];
@@ -91,4 +91,15 @@ CREATE TABLE uploads (
         REFERENCES local_assets (local_ref, resource_kind) ON DELETE CASCADE
 ) WITHOUT ROWID;
 CREATE INDEX uploads_due ON uploads (state, next_attempt_at);
+";
+
+// Chapter 17. `photo.v2` rows carry `hdr_kind`: a store of `photo.v1` rows is emptied here and filled
+// again by the next sync (the server answers a `photo.v1` checkpoint with a reset anyway), so no
+// row is converted.
+const V2: &str = "
+DELETE FROM album_members;
+DELETE FROM albums;
+DELETE FROM photos;
+DELETE FROM checkpoints;
+ALTER TABLE photos ADD COLUMN hdr_kind TEXT CHECK (hdr_kind IN ('none', 'gain_map', 'pq', 'hlg'));
 ";

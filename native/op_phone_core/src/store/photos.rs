@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::StoreError;
-use crate::wire::{Media, PhotoRow};
+use crate::wire::{HdrKind, Media, PhotoRow};
 
 /// Insert or replace one photo.
 ///
@@ -18,15 +18,16 @@ pub fn upsert(conn: &Connection, photo: &PhotoRow) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO photos (image_id, aspect, thumbhash, taken_local, taken_utc, favourite,
                              in_timeline, media, duration_s, stack_id, stack_pick, badges, alt,
-                             updated)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                             updated, hdr_kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (image_id) DO UPDATE SET
              aspect = excluded.aspect, thumbhash = excluded.thumbhash,
              taken_local = excluded.taken_local, taken_utc = excluded.taken_utc,
              favourite = excluded.favourite, in_timeline = excluded.in_timeline,
              media = excluded.media, duration_s = excluded.duration_s,
              stack_id = excluded.stack_id, stack_pick = excluded.stack_pick,
-             badges = excluded.badges, alt = excluded.alt, updated = excluded.updated",
+             badges = excluded.badges, alt = excluded.alt, updated = excluded.updated,
+             hdr_kind = excluded.hdr_kind",
         params![
             photo.image_id,
             photo.aspect,
@@ -42,6 +43,7 @@ pub fn upsert(conn: &Connection, photo: &PhotoRow) -> Result<(), StoreError> {
             badges,
             photo.alt,
             photo.updated,
+            photo.hdr_kind.map(HdrKind::as_str),
         ],
     )?;
     Ok(())
@@ -64,7 +66,7 @@ pub fn delete(conn: &Connection, image_id: &str) -> Result<bool, StoreError> {
 pub fn get(conn: &Connection, image_id: &str) -> Result<Option<PhotoRow>, StoreError> {
     conn.query_row(
         "SELECT image_id, aspect, thumbhash, taken_local, taken_utc, favourite, in_timeline,
-                media, duration_s, stack_id, stack_pick, badges, alt, updated
+                media, duration_s, stack_id, stack_pick, badges, alt, updated, hdr_kind
          FROM photos WHERE image_id = ?1",
         [image_id],
         from_row,
@@ -97,6 +99,20 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, StoreError>> {
             }));
         }
     };
+    let hdr_kind: Option<String> = row.get(14)?;
+    let hdr_kind = match hdr_kind.as_deref() {
+        None => None,
+        Some("none") => Some(HdrKind::Sdr),
+        Some("gain_map") => Some(HdrKind::GainMap),
+        Some("pq") => Some(HdrKind::Pq),
+        Some("hlg") => Some(HdrKind::Hlg),
+        Some(other) => {
+            return Ok(Err(StoreError::Unknown {
+                what: "hdr_kind",
+                value: other.to_owned(),
+            }));
+        }
+    };
     let Ok(badges) = serde_json::from_str(&badges) else {
         return Ok(Err(StoreError::Unknown {
             what: "badges",
@@ -118,5 +134,6 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, StoreError>> {
         badges,
         alt: row.get(12)?,
         updated: row.get(13)?,
+        hdr_kind,
     }))
 }

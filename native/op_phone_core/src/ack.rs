@@ -15,7 +15,7 @@ pub struct AckError(pub String);
 /// A position in one kind of the feed.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ack {
-    /// The kind, such as `photo.v1`.
+    /// The kind, such as `photo.v2`.
     pub kind: String,
     /// The transaction id of the mark.
     pub xid: u64,

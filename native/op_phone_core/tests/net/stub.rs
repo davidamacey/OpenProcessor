@@ -164,7 +164,7 @@ async fn the_acks_the_code_exchange_and_the_pictures_are_served_too() {
     let none = CancelToken::new();
     client
         .post_acks(
-            &[op_phone_core::ack::Ack::parse("photo.v1:1:2:3").unwrap()],
+            &[op_phone_core::ack::Ack::parse("photo.v2:1:2:3").unwrap()],
             &none,
         )
         .await
@@ -205,7 +205,7 @@ async fn the_full_scenario_fills_the_store_with_the_examples_and_ends_at_the_hor
     assert_eq!(report.horizon.as_deref(), Some("7330300"));
     let store = store.lock().unwrap();
     assert_eq!(photos::count(store.conn()).unwrap(), 1);
-    let photo = &contract("contracts/json/phone_lines.json")["$defs"]["PhotoLine"]["examples"][0];
+    let photo = &contract("contracts/json/phone_lines.json")["$defs"]["PhotoV2Line"]["examples"][0];
     let id = photo["data"]["image_id"].as_str().unwrap();
     assert!(photos::get(store.conn(), id).unwrap().is_some());
     let album_id = contract("contracts/json/phone_lines.json")["$defs"]["AlbumLine"]["examples"][0]

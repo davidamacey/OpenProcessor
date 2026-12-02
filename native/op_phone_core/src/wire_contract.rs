@@ -26,6 +26,29 @@ use crate::wire::{
     SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
 
+/// Lines of the contract's feed that the phone does not read, each with why. The phone asks only
+/// for the kinds it reads (`APP_KINDS`), so the server never sends it these; a line the phone
+/// reads must not be listed (a test), and a line of the contract that is neither read nor listed
+/// fails the comparison.
+const LINES_NOT_READ: &[(&str, &str)] = &[
+    (
+        "photo.v1",
+        "the phone asks for photo.v2; the server deletes photo.v1 when it switches the feed",
+    ),
+    (
+        "photo.delete.v1",
+        "the phone asks for photo.v2; the server deletes photo.v1 when it switches the feed",
+    ),
+    (
+        "shared_album.v1",
+        "shared albums are read by the lane that builds their section, not by this core yet",
+    ),
+    ("shared_album.delete.v1", "as shared_album.v1"),
+    ("shared_album.set.v1", "as shared_album.v1"),
+    ("shared_album_member.v1", "as shared_album.v1"),
+    ("shared_album_member.delete.v1", "as shared_album.v1"),
+];
+
 /// One side of the comparison: a schema document and the table its `$ref`s name.
 struct Side {
     defs: Map<String, Value>,
@@ -185,6 +208,7 @@ fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut
                 (Some(r), Some(c)) => {
                     compare_object((rust.0, r), (contract.0, c), &format!("{at}[{tag}]"), out);
                 }
+                (None, _) if LINES_NOT_READ.iter().any(|(word, _)| word == tag) => {}
                 (None, _) => out.push(format!(
                     "{at}: the contract has a `{tag}` line the phone lacks"
                 )),
@@ -412,4 +436,37 @@ fn a_free_string_may_stand_for_a_closed_list_but_a_wrong_closed_list_may_not() {
     media.remove("oneOf");
     let problems = differences(&planted).join("\n");
     assert!(problems.contains("enum values differ"), "{problems}");
+}
+
+#[test]
+fn a_line_the_phone_reads_is_not_listed_as_unread() {
+    let read: BTreeSet<String> =
+        union_variants(&rust_schema::<SyncLine>().0, &rust_schema::<SyncLine>().1)
+            .expect("a union")
+            .into_keys()
+            .collect();
+    for (tag, _) in LINES_NOT_READ {
+        assert!(!read.contains(*tag), "{tag} is read, so it is not unread");
+    }
+}
+
+#[test]
+fn a_line_of_the_contract_that_is_neither_read_nor_listed_fails() {
+    let mut planted = contract_components();
+    let line = planted
+        .get_mut("SyncLine")
+        .and_then(Value::as_object_mut)
+        .expect("SyncLine");
+    line.get_mut("oneOf")
+        .and_then(Value::as_array_mut)
+        .expect("oneOf")
+        .push(serde_json::json!({
+            "type": "object",
+            "properties": {"type": {"const": "photo.v3"}},
+        }));
+    let problems = differences(&planted).join("\n");
+    assert!(
+        problems.contains("the contract has a `photo.v3` line the phone lacks"),
+        "{problems}"
+    );
 }
