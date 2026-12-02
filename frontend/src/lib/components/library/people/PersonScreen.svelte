@@ -21,6 +21,7 @@
   import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import BirthDateDialog from '$lib/components/library/people/BirthDateDialog.svelte';
   import ForgetPersonDialog from '$lib/components/library/people/ForgetPersonDialog.svelte';
+  import PersonLinksPanel from '$lib/components/sharing/owner/PersonLinksPanel.svelte';
   import PersonFaces from '$lib/components/library/people/PersonFaces.svelte';
   import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
   import PersonPhotos from '$lib/components/library/people/PersonPhotos.svelte';
@@ -209,6 +210,7 @@
       <PhotoGridSkeleton />
     </div>
   {:else if person}
+    <PersonLinksPanel {personId} />
     <div class="px-4 md:px-gutter">
       <Tabs
         label="Photos or faces"
