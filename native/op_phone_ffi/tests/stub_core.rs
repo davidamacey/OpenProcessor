@@ -7,8 +7,8 @@
 )]
 
 use op_phone_ffi::{
-    AssetDescription, CancelToken, Core, Directory, LocalResource, PhoneError, PictureKind,
-    ResourceKind, StubScenario,
+    AssetDescription, CancelToken, Core, Directory, HintKind, HintPayload, HintReading, LabelScore,
+    LocalResource, PhoneError, PictureKind, ResourceKind, StubScenario, TitleDraft,
 };
 use tempfile::TempDir;
 
@@ -206,4 +206,80 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
 #[test]
 fn a_directory_for_a_server_address_that_is_not_one_is_a_local_failure() {
     assert!(Directory::open("not a url".into(), None).is_err());
+}
+
+fn labels(image_id: &str) -> HintReading {
+    HintReading {
+        image_id: image_id.into(),
+        kind: HintKind::Labels,
+        model: "Vision, iOS 26.1".into(),
+        payload: HintPayload::Labels {
+            labels: vec![LabelScore {
+                label: "beach".into(),
+                confidence: 0.9,
+            }],
+        },
+    }
+}
+
+#[tokio::test]
+async fn the_hint_queue_and_the_title_calls_run_end_to_end_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let hints = core.hints();
+    assert_eq!(hints.enqueue(vec![labels("p1"), labels("p2")]).unwrap(), 2);
+    assert_eq!(hints.pending().unwrap(), 2);
+
+    let flush = hints.flush(CancelToken::new()).await.unwrap();
+
+    assert_eq!((flush.sent, flush.remaining), (2, 0));
+    assert_eq!(hints.pending().unwrap(), 0);
+
+    let titles = core.titles();
+    let requests = titles.requests(CancelToken::new()).await.unwrap();
+    assert!(!requests.is_empty());
+    assert!(!requests[0].facts.places.is_empty());
+    let drafts: Vec<TitleDraft> = requests
+        .iter()
+        .map(|r| TitleDraft {
+            memory_id: r.memory_id.clone(),
+            facts_revision: r.facts_revision,
+            draft: "Five days in Lisbon".into(),
+        })
+        .collect();
+    let result = titles
+        .send_drafts(drafts, CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(result.stored, 0);
+    assert_eq!(result.refused[0].code, "title_facts_changed");
+    assert!(!result.refused[0].sentence.is_empty());
+}
+
+#[tokio::test]
+async fn a_reading_the_server_would_refuse_and_a_draft_of_two_lines_are_refused_in_the_core() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let mut bad = labels("p1");
+    bad.payload = HintPayload::Score {
+        name: "overallScore".into(),
+        value: 0.5,
+    };
+    let error = core.hints().enqueue(vec![bad]).unwrap_err();
+    assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
+    assert_eq!(core.hints().pending().unwrap(), 0);
+
+    let error = core
+        .titles()
+        .send_drafts(
+            vec![TitleDraft {
+                memory_id: "m".into(),
+                facts_revision: 1,
+                draft: "one\ntwo".into(),
+            }],
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
 }

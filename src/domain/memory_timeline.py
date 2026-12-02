@@ -1,6 +1,6 @@
 """The slideshow timeline of a memory (``memory_timeline/1``): its document and the pure builder.
 
-The document is the wire model ``TimelineDocument`` of ``src/schemas/curation/library_create.py``;
+The document is the wire model ``TimelineDocument`` of ``src/schemas/curation/library_timeline.py``;
 this module builds the same keys from a list of shots, a preset and a beat grid, with no picture and
 no clock. ``src/domain/framing.py`` gives each shot its pan and zoom.
 

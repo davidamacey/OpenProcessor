@@ -29,8 +29,6 @@ from src.schemas.curation.library_create import (
     MemoryFromPromptRequest,
     MemoryPatch,
     MemoryPhotosRemoveRequest,
-    MemoryTimeline,
-    MemoryTimelineWrite,
     MusicSuggested,
     MusicTrack,
     MusicTracks,
@@ -39,6 +37,7 @@ from src.schemas.curation.library_create import (
     RenderRequest,
     RenderStarted,
 )
+from src.schemas.curation.library_timeline import MemoryTimeline, MemoryTimelineWrite
 from src.schemas.curation.library_today import (
     MemoryCandidates,
     MemoryCandidatesQuery,

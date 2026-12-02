@@ -27,7 +27,7 @@ fn config(check: u32, verify: u32) -> PhoneConfig {
         upload_max_bytes: 1 << 30,
         check_max_items: check,
         verify_max_items: verify,
-        feed_kinds: vec!["photo.v1".into()],
+        feed_kinds: vec!["photo.v2".into()],
         page_size: 1000,
         cache_cap_default_bytes: 1 << 30,
         refusals: BTreeMap::new(),

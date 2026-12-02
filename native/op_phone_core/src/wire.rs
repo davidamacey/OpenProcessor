@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The line type and feed kind of a photo row.
-pub const KIND_PHOTO: &str = "photo.v1";
+pub const KIND_PHOTO: &str = "photo.v2";
 /// The feed kind of an album row.
 pub const KIND_ALBUM: &str = "album.v1";
 /// The feed kind of an album member row.
@@ -67,6 +67,35 @@ pub enum Media {
     Live,
 }
 
+/// How a photo file carries HDR, as the server read it (`none` when it does not).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum HdrKind {
+    /// Standard dynamic range.
+    #[serde(rename = "none")]
+    Sdr,
+    /// An SDR picture with a gain map (Apple, Ultra HDR, ISO 21496-1).
+    GainMap,
+    /// A PQ transfer characteristic (HDR10 stills).
+    Pq,
+    /// An HLG transfer characteristic.
+    Hlg,
+}
+
+impl HdrKind {
+    /// The word stored and sent.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sdr => "none",
+            Self::GainMap => "gain_map",
+            Self::Pq => "pq",
+            Self::Hlg => "hlg",
+        }
+    }
+}
+
 impl Media {
     /// The word stored and sent.
     #[must_use]
@@ -79,7 +108,7 @@ impl Media {
     }
 }
 
-/// One photo the person may see (the feed's `photo.v1` data).
+/// One photo the person may see (the feed's `photo.v2` data).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PhotoRow {
@@ -111,6 +140,8 @@ pub struct PhotoRow {
     pub alt: String,
     /// When the row last changed.
     pub updated: String,
+    /// `none`, or how the file carries HDR; null until the server has read the file.
+    pub hdr_kind: Option<HdrKind>,
 }
 
 /// One album (the feed's `album.v1` data).
@@ -143,7 +174,7 @@ pub struct AlbumMemberRow {
     pub position: f64,
 }
 
-/// The data of `photo.delete.v1`.
+/// The data of `photo.delete.v2`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PhotoGone {
@@ -194,7 +225,7 @@ pub struct CompleteData {
 #[serde(tag = "type")]
 pub enum SyncLine {
     /// A photo to store.
-    #[serde(rename = "photo.v1")]
+    #[serde(rename = "photo.v2")]
     Photo {
         /// The row.
         data: PhotoRow,
@@ -202,7 +233,7 @@ pub enum SyncLine {
         ack: String,
     },
     /// A photo to remove.
-    #[serde(rename = "photo.delete.v1")]
+    #[serde(rename = "photo.delete.v2")]
     PhotoDelete {
         /// What to remove.
         data: PhotoGone,

@@ -8,7 +8,7 @@ import pytest
 
 from src.domain import memory_timeline as mt
 from src.domain.memory_timeline import MusicSeed, ShotSeed, build_timeline, music_credit
-from src.schemas.curation.library_create import TimelineDocument
+from src.schemas.curation.library_timeline import TimelineDocument
 
 
 FRAME = 1 / mt.FPS

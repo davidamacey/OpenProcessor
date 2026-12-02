@@ -15,9 +15,9 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.domain import video_words
 from src.schemas.curation import library_storage as storage_wire, library_video_analysis as wire
-from src.schemas.curation.library_create import TimelineClip, TimelineShot
 from src.schemas.curation.library_organise import LibraryResponse, MediaKind, PhotoTile, sample
 from src.schemas.curation.library_search import SearchTile
+from src.schemas.curation.library_timeline import TimelineClip, TimelineShot
 from src.schemas.curation.library_video import MotionPlayback, PlaybackPlan, VideoDetail
 
 

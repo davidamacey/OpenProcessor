@@ -1369,6 +1369,24 @@ export interface HealthReport {
   sentence: string;
 }
 
+export interface HintBatch {
+  device_id: string;
+  items: HintItem[];
+}
+
+export interface HintBatchAnswer {
+  stored: number;
+  dropped: number;
+  dropped_sentence: string | null;
+}
+
+export interface HintItem {
+  image_id: string;
+  kind: string;
+  model: string;
+  payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
+}
+
 export interface Holiday {
   date: string;
   name: string;
@@ -1614,6 +1632,15 @@ export interface KindWord {
   value: string;
   label: string;
   help: string;
+}
+
+export interface LabelHint {
+  label: string;
+  confidence: number;
+}
+
+export interface LabelsHintPayload {
+  labels: LabelHint[];
 }
 
 export interface LevelWord {
@@ -2016,6 +2043,7 @@ export interface Memory {
   facts: FactItem[];
   n_added: number;
   score_terms: Record<string, number> | null;
+  title_draft: TitleDraftView | null;
 }
 
 export interface MemoryCandidate {
@@ -2618,6 +2646,9 @@ export interface PhotoDetail {
   panorama: string | null;
   media_kind: string;
   motion_note: string | null;
+  hdr_kind: string | null;
+  hdr_label: string | null;
+  phone_hints: PhotoHint[];
 }
 
 export interface PhotoFaceDrawRequest {
@@ -2651,6 +2682,15 @@ export interface PhotoFileWire {
 
 export interface PhotoGone {
   image_id: string;
+}
+
+export interface PhotoHint {
+  kind: string;
+  label: string;
+  device: string | null;
+  model: string;
+  at: string;
+  payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
 }
 
 export interface PhotoLine {
@@ -2706,6 +2746,7 @@ export interface PhotoRow {
   stack_pick: string;
   badges: string[];
   alt: string;
+  hdr_kind: string | null;
   updated: string;
 }
 
@@ -2751,6 +2792,18 @@ export interface PhotoTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+}
+
+export interface PhotoV2DeleteLine {
+  type: string;
+  data: PhotoGone;
+  ack: string;
+}
+
+export interface PhotoV2Line {
+  type: string;
+  data: PhotoRow;
+  ack: string;
 }
 
 export interface PhotosViewedRequest {
@@ -3422,6 +3475,11 @@ export interface RuleSchema {
   max_conditions: number;
 }
 
+export interface ScoreHintPayload {
+  name: string;
+  value: number;
+}
+
 export interface SearchQuery {
   cursor: string | null;
   limit: number;
@@ -3633,11 +3691,82 @@ export interface SharedAlbum {
   can_leave: boolean;
 }
 
+export interface SharedAlbumDeleteLine {
+  type: string;
+  data: SharedAlbumGone;
+  ack: string;
+}
+
 export interface SharedAlbumEdit {
   title: string | null;
   description: string | null;
   cover_image_id: string | null;
   expected_revision: number;
+}
+
+export interface SharedAlbumGone {
+  share_id: string;
+  album_id: string;
+}
+
+export interface SharedAlbumLine {
+  type: string;
+  data: SharedAlbumRow;
+  ack: string;
+}
+
+export interface SharedAlbumMemberDeleteLine {
+  type: string;
+  data: SharedAlbumMemberGone;
+  ack: string;
+}
+
+export interface SharedAlbumMemberGone {
+  share_id: string;
+  album_id: string;
+  image_id: string;
+}
+
+export interface SharedAlbumMemberLine {
+  type: string;
+  data: SharedAlbumMemberRow;
+  ack: string;
+}
+
+export interface SharedAlbumMemberRow {
+  share_id: string;
+  album_id: string;
+  image_id: string;
+  position: number;
+  aspect: number;
+  thumbhash: string | null;
+  taken_local: string | null;
+  taken_utc: string | null;
+  place: string | null;
+  file_name: string | null;
+  alt: string;
+}
+
+export interface SharedAlbumRow {
+  share_id: string;
+  album_id: string;
+  name: string;
+  cover_image_id: string | null;
+  count: number;
+  sort: string;
+  shared_by: string | null;
+  details: string;
+  allow_download: boolean;
+  updated: string;
+}
+
+export interface SharedAlbumSet {
+  share_ids: string[];
+}
+
+export interface SharedAlbumSetLine {
+  type: string;
+  data: SharedAlbumSet;
 }
 
 export interface SharedCopy {
@@ -3989,6 +4118,16 @@ export interface TextEdit {
   text: string;
 }
 
+export interface TextHintLine {
+  text: string;
+  box: number[];
+  confidence: number;
+}
+
+export interface TextHintPayload {
+  lines: TextHintLine[];
+}
+
 export interface TextRequest {
   selection: MediaSelection;
   title: string | null;
@@ -4185,6 +4324,55 @@ export interface TimelineTitleCard {
   title: string;
   subtitle: string | null;
   duration_s: number;
+}
+
+export interface TitleDraftAnswer {
+  stored: number;
+  refused: TitleDraftRefusal[];
+}
+
+export interface TitleDraftBatch {
+  device_id: string;
+  items: TitleDraftItem[];
+}
+
+export interface TitleDraftItem {
+  memory_id: string;
+  facts_revision: number;
+  draft: string;
+}
+
+export interface TitleDraftRefusal {
+  memory_id: string;
+  code: string;
+  sentence: string;
+}
+
+export interface TitleDraftView {
+  text: string;
+  device: string | null;
+  state: string;
+}
+
+export interface TitleFacts {
+  kind: string;
+  period: string;
+  days: number;
+  places: string[];
+  people: string[];
+  season: string | null;
+  events: string[];
+}
+
+export interface TitleRequest {
+  memory_id: string;
+  facts_revision: number;
+  facts: TitleFacts;
+}
+
+export interface TitleRequests {
+  items: TitleRequest[];
+  next_cursor: string | null;
 }
 
 export interface Today {

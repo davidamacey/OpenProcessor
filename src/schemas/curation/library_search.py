@@ -20,12 +20,12 @@ from src.schemas.curation.library_organise import (
     SearchTerms,
     collect_wire_models,
     example,
-    examples,
     page_example,
     sample,
 )
 from src.schemas.curation.library_today import CollectionHit
 from src.schemas.curation.library_video_analysis import VideoMoment
+from src.schemas.curation.wire_base import examples
 
 
 SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']

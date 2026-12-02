@@ -86,6 +86,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_video_analysis',
     'src.schemas.curation.library_storage',
     'src.schemas.curation.library_create',
+    'src.schemas.curation.library_timeline',
     'src.schemas.curation.library_calendar',
     'src.schemas.curation.library_identity_text',
     'src.schemas.curation.library_curate',
@@ -101,6 +102,8 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.sharing_account',
     'src.schemas.curation.sharing_reads',
     'src.schemas.curation.phone',
+    'src.schemas.curation.phone_titles',
+    'src.schemas.curation.phone_shared',
 )
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')

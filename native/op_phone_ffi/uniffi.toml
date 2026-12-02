@@ -7,7 +7,21 @@ ffi_module_name = "OPPhoneCoreFFI"
 ffi_module_filename = "OPPhoneCoreFFI"
 generate_immutable_records = true
 
-# The Kotlin package of chapter 17's Android app.
+# The Kotlin package of chapter 17's Android app
+# (https://mozilla.github.io/uniffi-rs/latest/kotlin/configuration.html). `android` turns on the
+# Android optimisations; `android_cleaner` is off because `android.system.SystemCleaner` is API 33
+# and the app's minSdk is 30, so JNA's own cleaner frees the objects.
 [bindings.kotlin]
 package_name = "io.github.davidamacey.cropwright.core"
 cdylib_name = "op_phone_ffi"
+android = true
+android_cleaner = false
+
+# Kotlin renames (https://mozilla.github.io/uniffi-rs/latest/renaming.html): a `message` field of an
+# exception clashes with `Throwable.message`, and `Library` with `com.sun.jna.Library`, which the
+# generated file star-imports. The Swift bindings keep the Rust names.
+[bindings.kotlin.rename]
+Library = "ServerLibrary"
+"PhoneError.Offline.message" = "detail"
+"PhoneError.Refused.message" = "detail"
+"PhoneError.Failed.message" = "detail"

@@ -1,6 +1,6 @@
-"""Wire models of the gallery's "create" phase: events, library settings, memories and their
-slideshow timeline, featured photos, music, renders, and things (meanings). The calendar and the
-holidays are in ``library_calendar``.
+"""Wire models of the gallery's "create" phase: events, library settings, memories, featured photos,
+music, renders, and things (meanings). The calendar and the holidays are in ``library_calendar``; a
+memory's slideshow timeline is in ``library_timeline``.
 
 Spec: ``30_p2c_create.md`` section 7, with chapter 5's ``INTERFACE.md`` winning where they differ
 (sections 7, 8, 12 and 13): ids are wire ids, never integer keys; a memory carries a ``mood`` and
@@ -9,16 +9,14 @@ holds a secret or a token. A job route answers ``JobRefWire`` (``config_common``
 and example helpers come from ``library_organise`` (one copy).
 
 Pydantic v2 models, one example each (``json_schema_extra``), exported to
-``contracts/openapi/library_models.json``. The timeline document is one model shared by the
-request and the answer, so it has no field with a default (the exporter refuses a model whose
-request and answer shapes differ).
+``contracts/openapi/library_models.json``.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
@@ -55,6 +53,7 @@ MemoryKind = Literal[
 ]
 MemoryState = Literal['suggested', 'saved', 'dismissed']
 MemoryLifecycleStage = Literal['draft', 'ready']
+TitleDraftState = Literal['offered', 'used', 'dismissed']
 TitleSource = Literal['calendar', 'holiday', 'birthday', 'vlm', 'template', 'user']
 Mood = Literal['calm', 'warm', 'upbeat']
 MemoryRole = Literal['cover', 'key', 'member']
@@ -62,7 +61,6 @@ PromptLength = Literal['short', 'standard', 'long']
 RenderPreset = Literal['landscape_1080p', 'portrait_1080p', 'square_1080p']
 RenderStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
 RenderEncoder = Literal['hardware', 'cpu']
-Transition = Literal['cut', 'dissolve']
 VlmTitles = Literal['off', 'hosted_text_only']
 QuestionsSetting = Literal['off', 'local', 'hosted_text_only']
 SearchTranslation = QuestionsSetting
@@ -74,7 +72,6 @@ NOTE_MAX = 2_000
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
 MAX_DETAIL_MEANINGS = 10
 MAX_BUILD_PHOTOS = 1_000
-MAX_TIMELINE_SHOTS = 500
 
 EVENT_ID = '7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21'
 MEMORY_ID = '2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32'
@@ -84,7 +81,6 @@ RENDER_ID = 'e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9'
 JOB_ID = 'f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba'
 DEFAULT_TREE_TEMPLATE = '{yyyy}/{yyyy}-{MM}-{dd}/{filename}'
 _LIB = '/curation/projects/holiday/library'
-_RECT = Annotated[list[float], Field(min_length=4, max_length=4)]
 
 
 # --- the things (meanings): rows of the detail answers and of the things routes -----
@@ -495,6 +491,18 @@ class MemoryChapter(LibraryResponse):
     photos: list[MemoryPhoto]
 
 
+class TitleDraftView(LibraryResponse):
+    """A title a phone drafted: a suggestion that becomes the title only when the person uses it."""
+
+    model_config = example(text='Five days in Lisbon', device="Anna's iPhone", state='offered')
+
+    text: str
+    device: str | None = Field(
+        description='The phone that drafted it; null when that phone is gone.'
+    )
+    state: TitleDraftState
+
+
 class Memory(MemoryCard):
     """``GET {L}/memories/{memory_id}``."""
 
@@ -509,6 +517,7 @@ class Memory(MemoryCard):
         facts=[],
         n_added=0,
         score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
+        title_draft=None,
     )
 
     chapters: list[MemoryChapter]
@@ -528,6 +537,9 @@ class Memory(MemoryCard):
         default=None,
         description='The named terms of the memory`s score as the build stored them (numbers only); '
         'null for a memory built before the terms were stored.',
+    )
+    title_draft: TitleDraftView | None = Field(
+        default=None, description='The draft a phone offered for the title; null when none is live.'
     )
 
 
@@ -596,153 +608,6 @@ class MemoryFromPromptRequest(LibraryWire):
 
     prompt: str = Field(min_length=1, max_length=500)
     length: PromptLength
-
-
-# --- the slideshow timeline (`memory_timeline/1`) --------------------------------------
-
-
-class TimelineMotion(LibraryWire):
-    """Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised."""
-
-    model_config = ConfigDict(
-        extra='forbid',
-        json_schema_extra={
-            'examples': [{'from': [0.0, 0.05, 1.0, 0.95], 'to': [0.08, 0.1, 0.92, 0.9]}]
-        },
-    )
-
-    from_: _RECT = Field(alias='from')
-    to: _RECT
-
-    @model_validator(mode='after')
-    def _inside_the_frame(self) -> Self:
-        for x0, y0, x1, y1 in (self.from_, self.to):
-            if not (0.0 <= x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0):
-                raise ValueError(
-                    'a rectangle is [x0, y0, x1, y1] with 0 <= x0 < x1 <= 1, same for y'
-                )
-        return self
-
-
-class TimelineMusic(LibraryWire):
-    model_config = example(
-        track_id=TRACK_ID, start_s=0.0, gain_db=-3.0, fade_in_s=1.0, fade_out_s=2.5
-    )
-
-    track_id: str
-    start_s: float = Field(ge=0)
-    gain_db: float
-    fade_in_s: float = Field(ge=0)
-    fade_out_s: float = Field(ge=0)
-
-
-class TimelineTitleCard(LibraryWire):
-    model_config = example(title='Lisbon, June 2026', subtitle='5 days', duration_s=3.0)
-
-    title: str
-    subtitle: str | None
-    duration_s: float = Field(gt=0)
-
-
-class TimelineEndCard(LibraryWire):
-    model_config = example(lines=['Music: Dawn by A. Artist, CC0'], duration_s=3.0)
-
-    lines: list[str] = Field(max_length=10)
-    duration_s: float = Field(gt=0)
-
-
-class TimelineClip(LibraryWire):
-    """A shot that plays a span of a video instead of showing a still."""
-
-    model_config = example(image_id=IMAGE_ID, start_s=71.0, end_s=79.0, with_sound=True)
-
-    image_id: str = Field(description='The video, by its image id.')
-    start_s: float = Field(ge=0, description='Where in the video the clip starts.')
-    end_s: float
-    with_sound: bool = Field(description='Its own sound plays and the music is ducked under it.')
-
-    @model_validator(mode='after')
-    def _span(self) -> Self:
-        if self.end_s <= self.start_s:
-            raise ValueError('a clip ends after it starts')
-        return self
-
-
-class TimelineShot(LibraryWire):
-    model_config = example(
-        image_id=IMAGE_ID,
-        start_s=3.0,
-        duration_s=2.4,
-        transition='dissolve',
-        transition_s=0.5,
-        motion=TimelineMotion.model_config['json_schema_extra']['examples'][0],  # type: ignore[index]
-        chapter_title=None,
-        caption=None,
-        clip=None,
-    )
-
-    image_id: str
-    start_s: float = Field(ge=0)
-    duration_s: float = Field(gt=0)
-    transition: Transition
-    transition_s: float = Field(ge=0)
-    motion: TimelineMotion
-    chapter_title: str | None
-    caption: str | None
-    clip: TimelineClip | None = Field(
-        default=None,
-        description='Set when the shot plays a video span; `image_id` is then the video.',
-    )
-
-
-class TimelineDocument(LibraryWire):
-    """The stored edit: title card, shots, end card, music, preset."""
-
-    model_config = example(
-        version=1,
-        preset='landscape_1080p',
-        fps=30,
-        music=sample(TimelineMusic),
-        title_card=sample(TimelineTitleCard),
-        items=[sample(TimelineShot)],
-        end_card=sample(TimelineEndCard),
-    )
-
-    version: Literal[1]
-    preset: RenderPreset
-    fps: int = Field(ge=1, le=120)
-    music: TimelineMusic | None
-    title_card: TimelineTitleCard | None
-    items: list[TimelineShot] = Field(max_length=MAX_TIMELINE_SHOTS)
-    end_card: TimelineEndCard | None
-
-
-class MemoryTimeline(LibraryResponse):
-    """``GET {L}/memories/{memory_id}/timeline`` (and the answer of the `PUT`)."""
-
-    model_config = example(
-        timeline=sample(TimelineDocument),
-        beats=[0.0, 0.5, 1.0, 1.5],
-        preview_urls={IMAGE_ID: f'{_LIB}/photos/{IMAGE_ID}/preview'},
-        revision=2,
-    )
-
-    timeline: TimelineDocument = Field(
-        description='Shots of photos no longer eligible are left out when served.'
-    )
-    beats: list[float] = Field(description='Beat times of the chosen track, in seconds.')
-    preview_urls: dict[str, str] = Field(description='A served preview per `image_id`.')
-    revision: int
-
-
-class MemoryTimelineWrite(LibraryWire):
-    """``PUT {L}/memories/{memory_id}/timeline``: 409 on a stale revision, 422 on a photo that is
-    no longer eligible."""
-
-    model_config = example(timeline=sample(TimelineDocument), expected_revision=2)
-
-    timeline: TimelineDocument
-    expected_revision: int = Field(ge=0)
 
 
 # --- featured photos -----------------------------------------------------------------------

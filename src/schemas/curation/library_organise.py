@@ -11,10 +11,10 @@ field. Each model carries one example in ``json_schema_extra``; the frontend stu
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into
 ``contracts/openapi/library_models.json``.
 
-What stays here: the shared bases and examples, the filter and the selection, the photo tile and
+What stays here: the filter and the selection, the photo tile and
 detail, the summary, the timeline, the acts, albums, places and facets. The trash is
 ``library_trash``; the saved rules and smart albums are ``library_rules``; the search and its
-suggestions are ``library_search``.
+suggestions are ``library_search``. The bases and example helpers are in ``wire_base``.
 """
 
 from __future__ import annotations
@@ -23,9 +23,12 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.domain import phone_words
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.colours import index_of
 from src.domain.library_filter import Quality
+from src.schemas.curation.phone_hints import PhotoHint
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
@@ -49,37 +52,6 @@ PERSON_ID = '5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11'
 ALBUM_ID = '0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa'
 FACE_ID = '9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001'
 BOX = [0.3, 0.1, 0.5, 0.4]
-
-
-def examples(*items: dict[str, Any]) -> ConfigDict:
-    """The examples of a model, as the config that carries them."""
-    return ConfigDict(json_schema_extra={'examples': list(items)})
-
-
-def example(**data: Any) -> ConfigDict:
-    """The one example of a model, as the config that carries it."""
-    return examples(data)
-
-
-def sample(model: type[BaseModel], index: int = 0) -> dict[str, Any]:
-    """An example of ``model`` (made by ``example``), to nest in another example."""
-    extra = model.model_config.get('json_schema_extra')
-    if not isinstance(extra, dict):
-        raise TypeError(f'{model.__name__} has no example')
-    found: list[dict[str, Any]] = extra['examples']  # type: ignore[assignment]
-    return found[index]
-
-
-class LibraryWire(BaseModel):
-    """A request model: unknown fields are refused."""
-
-    model_config = ConfigDict(extra='forbid')
-
-
-class LibraryResponse(LibraryWire):
-    """An answer model: every field is required in the exported schema, defaults included."""
-
-    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class CountedPage(LibraryResponse):
@@ -532,6 +504,9 @@ class PhotoDetail(LibraryResponse):
         panorama=None,
         motion_note=None,
         media_kind='photo',
+        hdr_kind='gain_map',
+        hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
+        phone_hints=[sample(PhotoHint)],
     )
 
     image_id: str
@@ -580,6 +555,18 @@ class PhotoDetail(LibraryResponse):
         description='A sentence saying why the clip of a motion photo was not taken out of the file '
         '(a clip that lies outside the file, is not a video, is too large or is in a form not '
         'supported yet); null for every other photo.',
+    )
+
+    hdr_kind: phone_words.HdrKind | None = Field(
+        default=None, description="Read from the file's tags; null until the photo has been read."
+    )
+    hdr_label: str | None = Field(
+        default=None, description='Served words for `hdr_kind`; else null.'
+    )
+    phone_hints: list[PhotoHint] = Field(
+        default_factory=list,
+        description="What phones read in the photo, after the server's own values and never merged "
+        'into them; empty when none.',
     )
 
 

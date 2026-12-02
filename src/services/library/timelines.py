@@ -46,7 +46,7 @@ from src.domain.library_operations import MEMORY_TIMELINE_EDIT
 from src.domain.memory_timeline import ShotSeed, Timeline, build_timeline
 from src.domain.music_pick import LENGTH_S
 from src.domain.wire_ids import WireIdError, to_wire
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_timeline import (
     MAX_TIMELINE_SHOTS,
     MemoryTimeline,
     MemoryTimelineWrite,

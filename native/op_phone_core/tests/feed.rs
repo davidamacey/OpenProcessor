@@ -7,7 +7,7 @@ use op_phone_core::store::{Store, albums, assets, checkpoints, photos};
 
 fn photo(id: &str, ack: &str) -> String {
     format!(
-        r#"{{"type":"photo.v1","data":{{"image_id":"{id}","aspect":1.5,"thumbhash":null,"taken_local":null,"taken_utc":null,"favourite":false,"in_timeline":true,"media":"photo","duration_s":null,"stack_id":null,"stack_pick":null,"badges":[],"alt":"a","updated":"u"}},"ack":"{ack}"}}"#
+        r#"{{"type":"photo.v2","data":{{"image_id":"{id}","aspect":1.5,"thumbhash":null,"taken_local":null,"taken_utc":null,"favourite":false,"in_timeline":true,"media":"photo","duration_s":null,"stack_id":null,"stack_pick":null,"badges":[],"alt":"a","updated":"u"}},"ack":"{ack}"}}"#
     )
 }
 
@@ -24,7 +24,7 @@ fn member(album_id: &str, image_id: &str, ack: &str) -> String {
 }
 
 fn delete_photo(id: &str, ack: &str) -> String {
-    format!(r#"{{"type":"photo.delete.v1","data":{{"image_id":"{id}"}},"ack":"{ack}"}}"#)
+    format!(r#"{{"type":"photo.delete.v2","data":{{"image_id":"{id}"}},"ack":"{ack}"}}"#)
 }
 
 const RESET: &str = r#"{"type":"sync.reset.v1","data":{"reason":"pruned"}}"#;
@@ -34,11 +34,22 @@ fn ack(text: &str) -> Ack {
 }
 
 #[test]
+fn a_photos_hdr_kind_is_stored_and_read_back() {
+    let mut store = Store::open_in_memory().unwrap();
+    let line = photo("p1", "photo.v2:10:1:0")
+        .replace(r#""updated":"u""#, r#""updated":"u","hdr_kind":"hlg""#);
+    apply_page(&mut store, &[line, photo("p2", "photo.v2:10:2:0")]).unwrap();
+    let kind = |id: &str| photos::get(store.conn(), id).unwrap().unwrap().hdr_kind;
+    assert_eq!(kind("p1"), Some(op_phone_core::wire::HdrKind::Hlg));
+    assert_eq!(kind("p2"), None, "a row the server has not read stays null");
+}
+
+#[test]
 fn a_page_is_stored_and_its_last_ack_per_kind_is_returned() {
     let mut store = Store::open_in_memory().unwrap();
     let page = [
-        photo("p1", "photo.v1:10:1:0"),
-        photo("p2", "photo.v1:10:2:0"),
+        photo("p1", "photo.v2:10:1:0"),
+        photo("p2", "photo.v2:10:2:0"),
         album("a1", "album.v1:11:1:0"),
         member("a1", "p1", "album_member.v1:12:1:1"),
     ];
@@ -48,22 +59,22 @@ fn a_page_is_stored_and_its_last_ack_per_kind_is_returned() {
         [
             ack("album.v1:11:1:0"),
             ack("album_member.v1:12:1:1"),
-            ack("photo.v1:10:2:0")
+            ack("photo.v2:10:2:0")
         ]
     );
     assert!(!outcome.reset && outcome.withdrawn.is_empty());
     assert_eq!(photos::count(store.conn()).unwrap(), 2);
     assert_eq!(albums::members(store.conn(), "a1").unwrap().len(), 1);
     assert_eq!(
-        checkpoints::get(store.conn(), "photo.v1").unwrap(),
-        Some(ack("photo.v1:10:2:0"))
+        checkpoints::get(store.conn(), "photo.v2").unwrap(),
+        Some(ack("photo.v2:10:2:0"))
     );
 }
 
 #[test]
 fn a_line_cut_by_the_connection_waits_for_its_rest() {
-    let first = photo("p1", "photo.v1:10:1:0");
-    let second = photo("p2", "photo.v1:10:2:0");
+    let first = photo("p1", "photo.v2:10:1:0");
+    let second = photo("p2", "photo.v2:10:2:0");
     let stream = format!("{first}\n{second}\n");
     let bytes = stream.as_bytes();
     let cut = first.len() + 1 + 20; // inside the second line
@@ -89,7 +100,7 @@ fn a_line_cut_by_the_connection_waits_for_its_rest() {
 fn a_cut_at_every_byte_gives_the_same_lines() {
     let stream = format!(
         "{}\n\r\n{}\n",
-        photo("p1", "photo.v1:1:1:0"),
+        photo("p1", "photo.v2:1:1:0"),
         album("a1", "album.v1:2:1:0")
     );
     let whole = LineSplitter::new().push(stream.as_bytes()).unwrap();
@@ -105,8 +116,8 @@ fn a_cut_at_every_byte_gives_the_same_lines() {
 #[test]
 fn a_replayed_page_changes_nothing_and_never_moves_a_checkpoint_back() {
     let mut store = Store::open_in_memory().unwrap();
-    let old = [photo("p1", "photo.v1:10:1:0")];
-    let new = [photo("p2", "photo.v1:20:1:0")];
+    let old = [photo("p1", "photo.v2:10:1:0")];
+    let new = [photo("p2", "photo.v2:20:1:0")];
     apply_page(&mut store, &old).unwrap();
     apply_page(&mut store, &new).unwrap();
     let before = photos::count(store.conn()).unwrap();
@@ -114,12 +125,12 @@ fn a_replayed_page_changes_nothing_and_never_moves_a_checkpoint_back() {
     assert_eq!(photos::count(store.conn()).unwrap(), before);
     assert_eq!(
         replay.acks,
-        [ack("photo.v1:20:1:0")],
+        [ack("photo.v2:20:1:0")],
         "the stored, newer checkpoint is returned"
     );
     assert_eq!(
-        checkpoints::get(store.conn(), "photo.v1").unwrap(),
-        Some(ack("photo.v1:20:1:0"))
+        checkpoints::get(store.conn(), "photo.v2").unwrap(),
+        Some(ack("photo.v2:20:1:0"))
     );
 }
 
@@ -127,14 +138,14 @@ fn a_replayed_page_changes_nothing_and_never_moves_a_checkpoint_back() {
 fn a_page_with_a_bad_line_is_stored_as_nothing() {
     let mut store = Store::open_in_memory().unwrap();
     let page = [
-        photo("p1", "photo.v1:10:1:0"),
+        photo("p1", "photo.v2:10:1:0"),
         r#"{"type":"photo.v9","data":{},"ack":"x"}"#.to_owned(),
     ];
     match apply_page(&mut store, &page) {
         Err(FeedError::Line { index: 1, .. }) => {}
         other => panic!("{other:?}"),
     }
-    let bad_ack = [photo("p1", "photo.v1:10:1:0"), photo("p2", "not an ack")];
+    let bad_ack = [photo("p1", "photo.v2:10:1:0"), photo("p2", "not an ack")];
     assert!(matches!(
         apply_page(&mut store, &bad_ack),
         Err(FeedError::Ack(_))
@@ -149,7 +160,7 @@ fn a_reset_empties_the_synced_tables_and_the_checkpoints_and_keeps_the_rest() {
     apply_page(
         &mut store,
         &[
-            photo("p1", "photo.v1:10:1:0"),
+            photo("p1", "photo.v2:10:1:0"),
             album("a1", "album.v1:11:1:0"),
             member("a1", "p1", "album_member.v1:12:1:1"),
         ],
@@ -183,7 +194,7 @@ fn a_reset_empties_the_synced_tables_and_the_checkpoints_and_keeps_the_rest() {
     );
 
     // The re-sync after a reset stores again from the start.
-    apply_page(&mut store, &[photo("p1", "photo.v1:5:1:0")]).unwrap();
+    apply_page(&mut store, &[photo("p1", "photo.v2:5:1:0")]).unwrap();
     assert_eq!(photos::count(store.conn()).unwrap(), 1);
 }
 
@@ -193,15 +204,15 @@ fn a_delete_line_removes_the_photo_its_memberships_and_names_it_for_the_cache() 
     apply_page(
         &mut store,
         &[
-            photo("p1", "photo.v1:10:1:0"),
-            photo("p2", "photo.v1:10:2:0"),
+            photo("p1", "photo.v2:10:1:0"),
+            photo("p2", "photo.v2:10:2:0"),
             album("a1", "album.v1:11:1:0"),
             member("a1", "p1", "album_member.v1:12:1:1"),
             member("a1", "p2", "album_member.v1:12:1:2"),
         ],
     )
     .unwrap();
-    let outcome = apply_page(&mut store, &[delete_photo("p1", "photo.v1:20:1:0")]).unwrap();
+    let outcome = apply_page(&mut store, &[delete_photo("p1", "photo.v2:20:1:0")]).unwrap();
     assert_eq!(outcome.withdrawn, ["p1"]);
     assert!(photos::get(store.conn(), "p1").unwrap().is_none());
     assert!(photos::get(store.conn(), "p2").unwrap().is_some());
@@ -220,7 +231,7 @@ fn album_and_membership_deletes_apply() {
         &mut store,
         &[
             album("a1", "album.v1:1:1:0"),
-            photo("p1", "photo.v1:1:1:0"),
+            photo("p1", "photo.v2:1:1:0"),
             member("a1", "p1", "album_member.v1:1:1:1"),
         ],
     )
@@ -270,7 +281,7 @@ fn a_delete_line_marks_the_local_asset_server_deleted() {
         };
         assets::record_hashes(store.conn(), key, &hashes).unwrap();
     }
-    apply_page(&mut store, &[delete_photo("p1", "photo.v1:20:1:0")]).unwrap();
+    apply_page(&mut store, &[delete_photo("p1", "photo.v2:20:1:0")]).unwrap();
     let state = |key: &AssetKey| assets::get(store.conn(), key).unwrap().unwrap().state;
     assert_eq!(state(&photo_key), AssetState::ServerDeleted);
     assert_eq!(
@@ -284,8 +295,8 @@ fn a_delete_line_marks_the_local_asset_server_deleted() {
 #[test]
 fn sync_complete_moves_every_kind_to_the_horizon() {
     let mut store = Store::open_in_memory().unwrap();
-    apply_page(&mut store, &[photo("p1", "photo.v1:10:1:0")]).unwrap();
-    let complete = r#"{"type":"sync.complete.v1","data":{"horizon":"300","acks":["photo.v1:300:0:0","album.v1:300:0:0","album_member.v1:300:0:0"]},"ack":"photo.v1:300:0:0"}"#;
+    apply_page(&mut store, &[photo("p1", "photo.v2:10:1:0")]).unwrap();
+    let complete = r#"{"type":"sync.complete.v1","data":{"horizon":"300","acks":["photo.v2:300:0:0","album.v1:300:0:0","album_member.v1:300:0:0"]},"ack":"photo.v2:300:0:0"}"#;
     let outcome = apply_page(&mut store, &[complete.to_owned()]).unwrap();
     assert_eq!(outcome.horizon.as_deref(), Some("300"));
     assert_eq!(
@@ -293,7 +304,7 @@ fn sync_complete_moves_every_kind_to_the_horizon() {
         [
             ack("album.v1:300:0:0"),
             ack("album_member.v1:300:0:0"),
-            ack("photo.v1:300:0:0")
+            ack("photo.v2:300:0:0")
         ]
     );
 }

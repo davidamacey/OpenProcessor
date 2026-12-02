@@ -4,6 +4,7 @@ use op_phone_core::backup::BackupError;
 use op_phone_core::cache::CacheError;
 use op_phone_core::client::ClientError;
 use op_phone_core::engine::SyncError;
+use op_phone_core::hints::HintError;
 use op_phone_core::store::StoreError;
 
 /// Why a call failed. A shell shows `Refused`'s sentence as the server served it, offers a retry
@@ -97,6 +98,17 @@ impl From<CacheError> for PhoneError {
     fn from(error: CacheError) -> Self {
         Self::Failed {
             message: error.to_string(),
+        }
+    }
+}
+
+impl From<HintError> for PhoneError {
+    fn from(error: HintError) -> Self {
+        match error {
+            HintError::Client(error) => error.into(),
+            other => Self::Failed {
+                message: other.to_string(),
+            },
         }
     }
 }

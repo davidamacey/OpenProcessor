@@ -1,5 +1,5 @@
-"""The served words of the phone app's server side: the sentence of every refusal and the words of a
-phone's state (UX rule 3.9: the app and the web page show these, they decide none).
+"""The served words of the phone app's server side: the sentence of every refusal, the words of a
+phone's state and, from chapter 17, the words of a photo's HDR kind and of a phone's hints (UX rule 3.9: the app and the web page show these, they decide none).
 
 Pure words, no logic beyond picking one. Each refusal code is also a member of ``ErrorCode``
 (``src/schemas/curation/config_common.py``); ``quota_exceeded`` is the code chapter 13 gives the quota,
@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import Final, Literal
 
 
+HdrKind = Literal['none', 'gain_map', 'pq', 'hlg']
+HintKind = Literal['text', 'labels', 'quality', 'aesthetics']
 DeviceState = Literal['backed_up', 'waiting', 'failing', 'not_seen']
 DEVICE_STATES: Final[tuple[DeviceState, ...]] = ('backed_up', 'waiting', 'failing', 'not_seen')
 
@@ -83,3 +85,30 @@ UPLOAD_BUSY_WORDS: Final = 'The server cannot take this file just now. The phone
 def upload_request_words(what: str) -> str:
     """The sentence for an upload whose description is missing or malformed; ``what`` names the part."""
     return UPLOAD_REQUEST_WORDS.format(what=what)
+
+
+HDR_KIND_WORDS: Final[dict[HdrKind, str]] = {
+    'none': 'Standard range',
+    'gain_map': 'HDR (gain map)',
+    'pq': 'HDR (PQ)',
+    'hlg': 'HDR (HLG)',
+}
+HINT_KIND_WORDS: Final[dict[HintKind, str]] = {
+    'text': 'Text read on the phone',
+    'labels': 'Labels from the phone',
+    'quality': 'Capture quality from the phone',
+    'aesthetics': 'Aesthetics score from the phone',
+}
+# Title drafts: each code is also a member of ``ErrorCode`` once the route that refuses with it is built.
+FEATURE_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'title_drafts_off': 'This server does not take title drafts from phones.',
+    'title_facts_changed': (
+        'This memory changed after the phone read it, so the draft was not kept. '
+        'The phone will draft it again.'
+    ),
+}
+HINT_WORDS: Final[dict[str, str]] = {
+    'hint_photo_not_in_view': (
+        'Some photos are not ones this phone may send readings for, so their readings were not kept.'
+    ),
+}

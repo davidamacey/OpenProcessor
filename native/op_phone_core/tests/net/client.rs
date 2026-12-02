@@ -15,7 +15,7 @@ use op_phone_core::wire::{DeviceTokenRequest, PhoneConfig};
 
 use super::common::{SECRET, client_for, route, serve};
 
-const CONFIG: &str = r#"{"upload_base_url":"https://h.example/phone/v1/uploads/","upload_max_bytes":10,"check_max_items":1000,"verify_max_items":500,"feed_kinds":["photo.v1"],"page_size":1000,"cache_cap_default_bytes":2000000000,"refusals":{}}"#;
+const CONFIG: &str = r#"{"upload_base_url":"https://h.example/phone/v1/uploads/","upload_max_bytes":10,"check_max_items":1000,"verify_max_items":500,"feed_kinds":["photo.v2"],"page_size":1000,"cache_cap_default_bytes":2000000000,"refusals":{}}"#;
 
 #[derive(Default)]
 struct Hits(AtomicUsize);

@@ -19,7 +19,7 @@ from db._library_people_seed import PeopleWorld, new_people_world
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
-from src.schemas.curation.library_create import MemoryTimeline, MemoryTimelineWrite
+from src.schemas.curation.library_timeline import MemoryTimeline, MemoryTimelineWrite
 from src.services.library import operations, timelines
 from src.services.record.human import RevisionConflictError
 

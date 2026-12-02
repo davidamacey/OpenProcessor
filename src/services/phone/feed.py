@@ -267,6 +267,7 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         stack_pick=tile.pick,
         badges=tile.badges,
         alt=tile.alt,
+        hdr_kind=None,
         updated=_instant(extra.updated_at) or '',
     )
 

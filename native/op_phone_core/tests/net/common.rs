@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 pub const DEVICE: &str = "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 pub const SECRET: &str = "op_test_0000_secret";
 pub const LIBRARY: &str = "lib";
-pub const KINDS: [&str; 3] = ["photo.v1", "album.v1", "album_member.v1"];
+pub const KINDS: [&str; 3] = ["photo.v2", "album.v1", "album_member.v1"];
 
 /// A running server, stopped when dropped.
 pub struct Server {
@@ -70,13 +70,13 @@ pub fn kinds() -> Vec<String> {
     KINDS.iter().map(|k| (*k).to_owned()).collect()
 }
 
-/// The feed line of photo number `n`; its ack is `photo.v1:<100 + n>:<n>:0`.
+/// The feed line of photo number `n`; its ack is `photo.v2:<100 + n>:<n>:0`.
 pub fn photo_line(n: u64) -> String {
     format!(
-        r#"{{"type":"photo.v1","data":{{"image_id":"p{n}","aspect":1.5,"thumbhash":null,"taken_local":null,"taken_utc":null,"favourite":false,"in_timeline":true,"media":"photo","duration_s":null,"stack_id":null,"stack_pick":"none","badges":[],"alt":"Photo","updated":"2026-12-01T10:00:00Z"}},"ack":"photo.v1:{}:{n}:0"}}"#,
+        r#"{{"type":"photo.v2","data":{{"image_id":"p{n}","aspect":1.5,"thumbhash":null,"taken_local":null,"taken_utc":null,"favourite":false,"in_timeline":true,"media":"photo","duration_s":null,"stack_id":null,"stack_pick":"none","badges":[],"alt":"Photo","updated":"2026-12-01T10:00:00Z"}},"ack":"photo.v2:{}:{n}:0"}}"#,
         100 + n
     )
 }
 
 /// The last line of a stream: every kind at horizon 200.
-pub const COMPLETE: &str = r#"{"type":"sync.complete.v1","data":{"horizon":"200","acks":["photo.v1:200:0:0","album.v1:200:0:0","album_member.v1:200:0:0"]},"ack":"photo.v1:200:0:0"}"#;
+pub const COMPLETE: &str = r#"{"type":"sync.complete.v1","data":{"horizon":"200","acks":["photo.v2:200:0:0","album.v1:200:0:0","album_member.v1:200:0:0"]},"ack":"photo.v2:200:0:0"}"#;

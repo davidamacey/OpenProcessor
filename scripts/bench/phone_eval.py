@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Chapter 16 evaluation kit: a scripted phone against a live install (lane EK16).
+"""Chapter 16 and 17 evaluation kit: a scripted phone against a live install (lanes EK16 and EK17).
 
     # the rows of the gate (chapter file section 5), one library per run
     .venv/bin/python scripts/bench/phone_eval.py --project <slug> --work <dir> \\
-        --row feed|exclusion|upload|trigger_cost|compare|restore|connect|all [--timing] [--key-file <file>]
+        --row feed|exclusion|upload|trigger_cost|compare|restore|connect|hdr|hints|shared|all [--timing] \\
+        [--key-file <file>]
 
     # once: the public files the simulator's backup and the upload row use (each with a manifest)
     .venv/bin/python scripts/bench/phone_eval.py --prepare live|upload --work <dir> --data-root <public sets>
+
+    # once: the public HDR samples (pinned by SHA-256, fetched into <work>/hdr_set, never committed)
+    .venv/bin/python scripts/bench/phone_eval.py --prepare hdr --work <dir>
 
     # every registered bar, then stop
     .venv/bin/python scripts/bench/phone_eval.py --bars
@@ -21,9 +25,11 @@ Rows that need something the run cannot make are ``not_measured`` with the one t
 ``feed`` the floor case needs ``--prune-cmd``; ``upload`` needs ``--data-root`` and the served upload URL (or
 ``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
-the simulator's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
-``--restore-target``); ``connect`` needs ``--email``, ``--origin`` and the password in the environment variable named
-by ``--password-env`` (never on the command line).
+the simulator's or, with ``--platform android``, the Android app's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
+``--restore-target``); ``connect`` and ``shared`` need ``--email``, ``--origin`` and the password in the environment variable named
+by ``--password-env`` (never on the command line; for ``shared`` the owner, an admin, of an install with chapters 13 and 15); ``hdr`` needs ``--prepare hdr`` first, ``--data-root`` (the 200
+SDR photos) and the served upload URL; ``hints`` needs a library with photos that have server text and labels and the memories
+of chapter 8 (``--drafts`` says what the install runs).
 
 Exit codes: 0 all pass, 1 a bar missed, 3 too few to judge, 8 a precondition that waits for something.
 """
@@ -47,7 +53,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import (
     _eval_sets_ch9 as sets,
+    _phone_hdr_set as hdr_set,
+    _phone_rows_android as android_rows,
     _phone_rows_device as device_rows,
+    _phone_rows_hdr as hdr_rows,
+    _phone_rows_hints as hints_rows,
+    _phone_rows_shared as shared_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
 )
@@ -59,7 +70,18 @@ from scripts.bench._phone_kit import BarTable, Kit, SetupError
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-ROWS = ('feed', 'exclusion', 'upload', 'trigger_cost', 'compare', 'restore', 'connect')
+ROWS = (
+    'feed',
+    'exclusion',
+    'upload',
+    'trigger_cost',
+    'compare',
+    'restore',
+    'connect',
+    'hdr',
+    'hints',
+    'shared',
+)
 # Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
 # "1 of 1" bars are single events (a refusal, a reset) that must happen.
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
@@ -108,6 +130,14 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('compare_members_wrong', 0.0, 1.0, 'upper', 40),
         Bar('compare_favourites_differ', 0.0, 1.0, 'upper', 2_000),
         Bar('compare_album_memberships_differ', 0.0, 1.0, 'upper', 1),
+        # --platform android (the list gate_backup.sh of the Android app exports): motion photos read as motion,
+        # edits stacked with their originals, the periodic work and the user-initiated job each ran, the run was
+        # killed 3 times with the upload service paused 60 s, and a second run uploaded 0 bytes
+        Bar('compare_android_motion_not_live', 0.0, 1.0, 'upper', 20),
+        Bar('compare_android_edits_not_stacked', 0.0, 1.0, 'upper', 20),
+        Bar('compare_android_jobs_not_run', 0.0, 1.0, 'upper', 2),
+        Bar('compare_android_run_too_gentle', 0.0, 1.0, 'upper', 2),
+        Bar('compare_android_second_run_bytes', 0.0, 1.0, 'upper', 1),
     ),
     # a restore (same cluster, then fresh cluster) resets every phone once; the re-sync equals the restored view;
     # the next stream is not a reset
@@ -124,15 +154,74 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('connect_refusals_not_one_401', 0.0, 1.0, 'upper', 2),
         Bar('connect_revoked_key_accepted', 0.0, 1.0, 'upper', 3),
     ),
+    # chapter 17: every public HDR sample reads as its expected kind and none of the 203 SDR files reads as HDR; the
+    # info and the feed agree; the served word is the same for every file of a kind
+    'hdr': (
+        Bar('hdr_misses', 0.0, 1.0, 'upper', hdr_set.HDR_COUNT),
+        Bar('hdr_false', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + hdr_set.CONTROL_COUNT),
+        Bar('hdr_unread', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + len(hdr_set.SAMPLES)),
+        Bar('hdr_feed_differs', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + len(hdr_set.SAMPLES)),
+        Bar('hdr_label_missing', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + len(hdr_set.SAMPLES)),
+    ),
+    # chapter 17: 100 photos with server text and labels receive phone hints of the four kinds: every server value is
+    # unchanged, the hints are served beside them, a hint of a photo outside the view is dropped and counted, and a
+    # search never finds a photo by a hint; a draft stays a suggestion until "Use this title", a stale one is refused,
+    # undo brings the template title back, dismiss changes nothing; with drafts off nothing is stored
+    'hints': (
+        Bar('hints_server_values_changed', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('hints_not_served_beside', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('hints_not_stored', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS * len(hints_rows.KINDS)),
+        Bar('hints_outside_view_not_dropped', 0.0, 1.0, 'upper', hints_rows.OUTSIDE_PHOTOS),
+        Bar('hints_found_by_search', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('drafts_title_changed_before_use', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_stale_stored', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_use_not_applied', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_undo_not_restoring', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_dismiss_changed_title', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_off_stored', 0.0, 1.0, 'upper', 1),
+    ),
+    # chapter 17: an album shared with a second person (details strip, no download) reaches that person's phone
+    # read-only with the choice's fields only; nothing the owner hides, blocks, archives or trashes is held; the
+    # download is refused and, when allowed, stripped; each of the five withdrawals removes the share at the next sync;
+    # a key limited to one library is refused
+    'shared': (
+        Bar('shared_album_wrong', 0.0, 1.0, 'upper', 1),
+        Bar(
+            'shared_withheld_served',
+            0.0,
+            1.0,
+            'upper',
+            shared_rows.EACH_WITHHELD * len(shared_rows.WITHHELD_KINDS),
+        ),
+        Bar('shared_visible_missing', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_strip_fields_served', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_download_not_stripped', 0.0, 1.0, 'upper', 1),
+        Bar('shared_download_not_refused', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_pictures_unavailable', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_limited_key_accepted', 0.0, 1.0, 'upper', 1),
+        Bar('shared_withdrawal_missed', 0.0, 1.0, 'upper', len(shared_rows.WITHDRAWALS)),
+    ),
 }
+
+
+def compare_row(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """``compare`` for the simulator (default) or, with ``--platform android``, for the Android backup."""
+    if kit.option('platform') == 'android':
+        return android_rows.row_compare_android(kit, bars)
+    return device_rows.row_compare(kit, bars)
+
+
 ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
     'feed': sync_rows.row_feed,
     'exclusion': sync_rows.row_exclusion,
     'upload': upload_rows.row_upload,
     'trigger_cost': upload_rows.row_trigger_cost,
-    'compare': device_rows.row_compare,
+    'compare': compare_row,
     'restore': device_rows.row_restore,
     'connect': device_rows.row_connect,
+    'hdr': hdr_rows.row_hdr,
+    'hints': hints_rows.row_hints,
+    'shared': shared_rows.row_shared,
 }
 DEFAULT_API = 'http://localhost:4603'
 DEFAULT_TIMEOUT = 600.0
@@ -150,7 +239,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawTextHelpFormatter,
     )
     parser.add_argument(
-        '--prepare', choices=['live', 'upload'], help='make the public files in --work and stop'
+        '--prepare',
+        choices=['live', 'upload', 'hdr'],
+        help='make (or, for hdr, fetch) the public files in --work and stop',
     )
     parser.add_argument('--bars', action='store_true', help='print every registered bar and stop')
     parser.add_argument('--project', help='the library slug')
@@ -208,7 +299,13 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         '--assets', type=Path, help="the asset list the simulator's backup script exports"
     )
-    compare.add_argument('--device', help='the simulator device id')
+    compare.add_argument('--device', help='the simulator or emulator device id')
+    compare.add_argument(
+        '--platform',
+        choices=('ios', 'android'),
+        default='ios',
+        help='whose backup the asset list is (android: no member roles; motion, edits, jobs and the run facts)',
+    )
     compare.add_argument(
         '--baseline-photos', type=int, help='photos in the library before the backup'
     )
@@ -226,6 +323,17 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='leave out the five-minute wait of the expired code',
     )
+    hints = parser.add_argument_group('hints')
+    hints.add_argument(
+        '--drafts',
+        choices=hints_rows.DRAFT_MODES,
+        default='on',
+        help="the install's OP_PHONE_TITLE_DRAFTS: on (judge the draft flow), off (nothing may be stored), skip",
+    )
+    hdr = parser.add_argument_group('hdr')
+    hdr.add_argument(
+        '--hdr-dir', type=Path, help='the folder of the pinned HDR samples (default <work>/hdr_set)'
+    )
     return parser
 
 
@@ -235,6 +343,10 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
     from scripts.bench.library_eval_completeness import Inputs, cut_clip
 
     tree = sets.WorkTree(args.work)
+    if args.prepare == 'hdr':
+        folder = args.hdr_dir or tree.under('hdr_set')
+        fetched = hdr_set.fetch_samples(folder)
+        return {'set': 'hdr', 'files': len(hdr_set.SAMPLES), 'fetched': len(fetched)}
     inputs = Inputs(args.data_root)
     pool = inputs.val_pool()
     if args.prepare == 'upload':
@@ -307,8 +419,8 @@ def main(argv: Sequence[str] | None = None, http: PhoneHttp | None = None) -> in
         print(json.dumps(BARS.as_json()))
         return 0
     if args.prepare:
-        if not (args.work and args.data_root):
-            parser.error('--prepare needs --work and --data-root')
+        if not (args.work and (args.data_root or args.prepare == 'hdr')):
+            parser.error('--prepare needs --work, and --data-root except for hdr')
         print(json.dumps(prepare(args)))
         return 0
     if not (args.project and args.work and args.row):
