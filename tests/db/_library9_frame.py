@@ -15,7 +15,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 from _app_plan import app_explain
-from _plan_seed import analyse
+from _library_seed import vacuum
 from _research_seed import make_project
 from sqlalchemy import ARRAY
 from sqlalchemy.dialects import postgresql
@@ -90,7 +90,9 @@ def make_planner(
                 loader(conn, other, 1_000_000)
             conn.execute('RESET session_replication_role')
             _advance_identities(conn, {table for table, _ in loaders})
-            analyse(conn, *sorted({table for table, _ in loaders}))
+            # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
+            # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
+            vacuum(conn, *sorted({table for table, _ in loaders}))
             yield conn, {'p': project}
 
     return planner
