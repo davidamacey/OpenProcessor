@@ -167,6 +167,26 @@
    "dependencies": []
   },
   {
+   "name": "op_phone_core",
+   "dependencies": [
+    {
+     "name": "op_local_file",
+     "kind": null,
+     "path": "/w/native/op_local_file"
+    }
+   ]
+  },
+  {
+   "name": "op_phone_ffi",
+   "dependencies": [
+    {
+     "name": "op_phone_core",
+     "kind": null,
+     "path": "/w/native/op_phone_core"
+    }
+   ]
+  },
+  {
    "name": "op_server",
    "dependencies": [
     {
