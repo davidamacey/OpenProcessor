@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -20,9 +21,13 @@ from scripts.bench import (
     _phone_hdr_set as hdr_set,
     _phone_kit as kit_mod,
     _phone_rows_hdr as hdr_rows,
+    _phone_rows_hints as hints_rows,
+    _phone_rows_shared as shared_rows,
     _phone_upload as up,
     phone_eval,
 )
+from tests.scripts._phone_fakes import FakePhoneServer
+from tests.scripts._phone_fakes_library import FakeLibrary
 
 
 if TYPE_CHECKING:
@@ -322,3 +327,455 @@ def test_the_cli_lists_the_hdr_row_with_its_bars() -> None:
         assert name in text
     assert 'hdr' in phone_eval.ROWS
     assert phone_eval.build_parser().parse_args(['--row', 'hdr']).row == ['hdr']
+
+
+# ------------------------------------------------------------------ hints: the pure parts
+
+
+def detail(**over: Any) -> dict[str, Any]:
+    return {
+        'image_id': 'a',
+        'title': None,
+        'text': {'ocr': 'TAP', 'available': True},
+        'objects': [{'label': 'car', 'count': 1}],
+        'phone_hints': [],
+    } | over
+
+
+def hinted(device: str = hints_rows.DEVICE_NAME, index: int = 0) -> dict[str, Any]:
+    served = [
+        {'kind': k, 'device': device, 'model': hints_rows.MODEL, 'payload': p}
+        for k, p in hints_rows.hint_payloads(index).items()
+    ]
+    return detail(phone_hints=served)
+
+
+def test_a_photo_with_server_text_and_labels_is_chosen_and_one_without_either_is_not() -> None:
+    assert hints_rows.has_server_values(detail())
+    assert not hints_rows.has_server_values(detail(text={'ocr': '', 'available': True}))
+    assert not hints_rows.has_server_values(detail(objects=[]))
+
+
+def test_hints_added_beside_do_not_change_the_server_values_but_an_override_does() -> None:
+    assert hints_rows.changed_server_values({'a': detail()}, {'a': hinted()}) == 0
+    assert hints_rows.changed_server_values({'a': detail()}, {'a': hinted() | {'objects': []}}) == 1
+    assert hints_rows.changed_server_values({'a': detail()}, {'a': hinted() | {'title': 'x'}}) == 1
+    assert hints_rows.changed_server_values({'a': detail()}, {}) == 1
+
+
+def test_hints_are_beside_only_when_all_four_are_served_with_device_model_and_payload() -> None:
+    assert hints_rows.hints_not_beside({'a': hinted()}, ['a'], hints_rows.DEVICE_NAME) == 0
+    assert (
+        hints_rows.hints_not_beside({'a': hinted('Other phone')}, ['a'], hints_rows.DEVICE_NAME)
+        == 1
+    )
+    assert hints_rows.hints_not_beside({'a': detail()}, ['a'], hints_rows.DEVICE_NAME) == 1
+    short = hinted()
+    short['phone_hints'] = short['phone_hints'][:3]
+    assert hints_rows.hints_not_beside({'a': short}, ['a'], hints_rows.DEVICE_NAME) == 1
+    short = hinted()
+    short['phone_hints'][0]['payload'] = {'lines': []}
+    assert hints_rows.hints_not_beside({'a': short}, ['a'], hints_rows.DEVICE_NAME) == 1
+
+
+def test_a_search_that_finds_a_hinted_photo_by_its_hint_text_is_counted() -> None:
+    assert hints_rows.found_by_hint([{'image_id': 'a'}, {'image_id': 'z'}], ['a', 'b']) == 1
+    assert hints_rows.found_by_hint([], ['a']) == 0
+
+
+def test_ids_outside_the_view_are_unique_shaped_like_a_real_one_and_never_held() -> None:
+    real = 'abcdef0123456789'
+    held = {real, real[:-4] + '0000'}
+    made = hints_rows.outside_ids(real, held, 5)
+    assert len(set(made)) == 5
+    assert not set(made) & held
+    assert all(len(m) == len(real) for m in made)
+
+
+def observed(**over: Any) -> hints_rows.DraftObservations:
+    good = {
+        'title_before': 'Lisbon, June 2026',
+        'title_after_offer': 'Lisbon, June 2026',
+        'draft_after_offer': {'text': hints_rows.DRAFT_TITLE, 'state': 'offered'},
+        'stale_refused_codes': ['title_facts_changed'],
+        'title_after_use': hints_rows.DRAFT_TITLE,
+        'draft_after_use': {'state': 'used'},
+        'title_after_undo': 'Lisbon, June 2026',
+        'title_after_dismiss': 'Lisbon, June 2026',
+        'draft_after_dismiss': {'state': 'dismissed'},
+    }
+    return hints_rows.DraftObservations(**(good | over))
+
+
+@pytest.mark.parametrize(
+    ('over', 'bar'),
+    [
+        ({'title_after_offer': hints_rows.DRAFT_TITLE}, 'drafts_title_changed_before_use'),
+        ({'draft_after_offer': None}, 'drafts_title_changed_before_use'),
+        ({'stale_refused_codes': []}, 'drafts_stale_stored'),
+        ({'title_after_use': 'Lisbon, June 2026'}, 'drafts_use_not_applied'),
+        ({'draft_after_use': {'state': 'offered'}}, 'drafts_use_not_applied'),
+        ({'title_after_undo': hints_rows.DRAFT_TITLE}, 'drafts_undo_not_restoring'),
+        ({'title_after_dismiss': hints_rows.DRAFT_TITLE}, 'drafts_dismiss_changed_title'),
+        ({'draft_after_dismiss': {'state': 'offered'}}, 'drafts_dismiss_changed_title'),
+    ],
+)
+def test_each_draft_failure_is_flagged_on_its_own_bar_and_a_good_run_flags_none(
+    over: dict[str, Any], bar: str
+) -> None:
+    assert sum(hints_rows.draft_failures(observed()).values()) == 0
+    flagged = hints_rows.draft_failures(observed(**over))
+    assert flagged[bar] == 1
+    assert sum(flagged.values()) == 1
+
+
+# ------------------------------------------------------------------ hints: the row against a stand-in server
+
+
+class HintsLibrary(FakePhoneServer):
+    """Photos with server values, hints stored beside them and one memory with title drafts; bugs are switches."""
+
+    def __init__(self, photos: int = 6) -> None:
+        super().__init__()
+        self.names: dict[str, str] = {}
+        self.details: dict[str, dict[str, Any]] = {}
+        for i in range(photos):
+            image_id = f'img{i:08d}'
+            self.add_photo(image_id)
+            self.details[image_id] = detail(image_id=image_id)
+        self.memory: dict[str, Any] = {
+            'memory_id': 'm1', 'title': 'Lisbon, June 2026', 'title_draft': None, 'revision': 1,
+        }  # fmt: skip
+        self.ops: list[dict[str, Any]] = []
+        self.undo_titles: dict[str, str] = {}
+        self.drafts_off = False
+        self.override_server_values = False
+        self.search_finds_hints = False
+        self.title_set_on_offer = False
+        self.store_stale = False
+        self.undo_does_nothing = False
+        self.keep_outside = False
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix(hints_lib)
+        body = json.loads(request.content) if request.content else {}
+        if request.method == 'PUT' and path.startswith('/phone/devices/'):
+            self.names[path.rsplit('/', 1)[-1]] = body['name']
+        for route in (self.photo, self.hint_routes, self.memory_routes):
+            answer = route(path, request.method, body, dict(request.url.params))
+            if answer is not None:
+                return answer
+        return super().handler(request)
+
+    def photo(
+        self, path: str, method: str, body: dict[str, Any], params: dict[str, str]
+    ) -> httpx.Response | None:
+        if method == 'GET' and (m := re.fullmatch(r'/photos/(img\d+)', path)):
+            return httpx.Response(200, json=self.details[m.group(1)])
+        return None
+
+    def hint_routes(
+        self, path: str, method: str, body: dict[str, Any], params: dict[str, str]
+    ) -> httpx.Response | None:
+        if path == '/phone/hints':
+            stored = dropped = 0
+            for item in body['items']:
+                target = self.details.get(item['image_id'])
+                if target is None and not self.keep_outside:
+                    dropped += 1
+                    continue
+                target = target or {'phone_hints': []}
+                target['phone_hints'].append(
+                    {
+                        'kind': item['kind'],
+                        'device': self.names[body['device_id']],
+                        'model': item['model'],
+                        'payload': item['payload'],
+                    }
+                )
+                if self.override_server_values:
+                    target['objects'] = []
+                stored += 1
+            sentence = (
+                'Some photos are not ones this phone may send readings for.' if dropped else None
+            )
+            return httpx.Response(
+                200, json={'stored': stored, 'dropped': dropped, 'dropped_sentence': sentence}
+            )
+        if path == '/search':
+            hits = [{'image_id': i} for i in self.details] if self.search_finds_hints else []
+            return httpx.Response(200, json={'photos': hits})
+        return None
+
+    def memory_routes(
+        self, path: str, method: str, body: dict[str, Any], params: dict[str, str]
+    ) -> httpx.Response | None:
+        m = self.memory
+        if path == '/memories':
+            return httpx.Response(200, json={'memories': [{'memory_id': 'm1'}]})
+        if path == '/phone/title_requests':
+            return httpx.Response(
+                200,
+                json={
+                    'items': [{'memory_id': 'm1', 'facts_revision': m['revision']}],
+                    'next_cursor': None,
+                },
+            )
+        if path == '/phone/title_drafts':
+            return self.draft(body['items'][0])
+        if path == '/memories/m1' and method == 'GET':
+            return httpx.Response(200, json=m)
+        return self.draft_actions(path, m)
+
+    def draft_actions(self, path: str, m: dict[str, Any]) -> httpx.Response | None:
+        if path == '/memories/m1/title_draft/use':
+            m['title_draft']['state'] = 'used'
+            self.edit_title(m['title_draft']['text'])
+            return httpx.Response(200, json=m)
+        if path == '/memories/m1/title_draft/dismiss':
+            m['title_draft']['state'] = 'dismissed'
+            return httpx.Response(200, json=m)
+        if path == '/operations':
+            return httpx.Response(200, json={'operations': self.ops[::-1]})
+        if m_ := re.fullmatch(r'/operations/(.+)/undo', path):
+            if not self.undo_does_nothing:
+                m['title'] = self.undo_titles[m_.group(1)]
+            next(o for o in self.ops if o['op_id'] == m_.group(1))['undone'] = True
+            return httpx.Response(200, json={'n_media': 1})
+        return None
+
+    def edit_title(self, text: str) -> None:
+        op_id = f'op{len(self.ops)}'
+        self.undo_titles[op_id] = self.memory['title']
+        self.ops.append({'op_id': op_id, 'kind': 'memory_edit', 'undone': False})
+        self.memory['title'] = text
+        self.memory['revision'] += 1
+
+    def draft(self, item: dict[str, Any]) -> httpx.Response:
+        if self.drafts_off:
+            return httpx.Response(409, json={'detail': {'error': 'title_drafts_off'}})
+        if item['facts_revision'] != self.memory['revision'] and not self.store_stale:
+            return httpx.Response(
+                200,
+                json={'stored': 0, 'refused': [{'memory_id': 'm1', 'code': 'title_facts_changed'}]},
+            )
+        self.memory['title_draft'] = {'text': item['draft'], 'device': 'x', 'state': 'offered'}
+        if self.title_set_on_offer:
+            self.memory['title'] = item['draft']
+        return httpx.Response(200, json={'stored': 1, 'refused': []})
+
+
+hints_lib = '/curation/projects/p/library'
+
+
+def make_hints_kit(
+    server: HintsLibrary, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **options: Any
+) -> kit_mod.Kit:
+    monkeypatch.setattr(hints_rows, 'HINT_PHOTOS', 4)
+    http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
+    return kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, options, timeout=5)
+
+
+def run_hints(
+    server: HintsLibrary, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **options: Any
+) -> dict[str, str]:
+    kit = make_hints_kit(server, tmp_path, monkeypatch, **options)
+    return by_bar(hints_rows.row_hints(kit, relaxed('hints')))
+
+
+def test_the_hints_row_passes_a_server_that_keeps_hints_beside_and_drafts_as_suggestions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verdicts = run_hints(HintsLibrary(), tmp_path, monkeypatch)
+    assert set(verdicts.values()) == {'pass'}, verdicts
+    assert 'drafts_undo_not_restoring' in verdicts
+    assert 'drafts_off_stored' not in verdicts
+
+
+@pytest.mark.parametrize(
+    ('switch', 'bar'),
+    [
+        ('override_server_values', 'hints_server_values_changed'),
+        ('search_finds_hints', 'hints_found_by_search'),
+        ('keep_outside', 'hints_outside_view_not_dropped'),
+        ('title_set_on_offer', 'drafts_title_changed_before_use'),
+        ('store_stale', 'drafts_stale_stored'),
+        ('undo_does_nothing', 'drafts_undo_not_restoring'),
+    ],
+)
+def test_the_hints_row_fails_each_planted_bug_on_its_own_bar(
+    switch: str, bar: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = HintsLibrary()
+    setattr(server, switch, True)
+    verdicts = run_hints(server, tmp_path, monkeypatch)
+    assert verdicts[bar] == 'fail', verdicts
+
+
+def test_with_drafts_off_the_row_passes_a_server_that_refuses_and_fails_one_that_stores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = HintsLibrary()
+    server.drafts_off = True
+    assert run_hints(server, tmp_path, monkeypatch, drafts='off')['drafts_off_stored'] == 'pass'
+    storing = HintsLibrary()
+    assert run_hints(storing, tmp_path, monkeypatch, drafts='off')['drafts_off_stored'] == 'fail'
+
+
+def test_the_drafts_mode_skip_scores_only_the_hints_and_a_bad_mode_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verdicts = run_hints(HintsLibrary(), tmp_path, monkeypatch, drafts='skip')
+    assert not [b for b in verdicts if b.startswith('drafts_')]
+    with pytest.raises(kit_mod.SetupError):
+        run_hints(HintsLibrary(), tmp_path, monkeypatch, drafts='maybe')
+
+
+def test_a_library_with_too_few_hinted_photos_is_too_few_and_not_a_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit = make_hints_kit(HintsLibrary(photos=2), tmp_path, monkeypatch)
+    bars = {b.name: b for b in phone_eval.ROW_BARS['hints']}
+    verdicts = by_bar(hints_rows.row_hints(kit, bars))
+    assert verdicts['hints_server_values_changed'] == 'too_few'
+
+
+# ------------------------------------------------------------------ shared: what the second phone holds
+
+
+SID = 'share-1'
+
+
+def line(kind: str, **data: Any) -> dict[str, Any]:
+    return {'type': kind, 'data': data}
+
+
+def member(image_id: str, **over: Any) -> dict[str, Any]:
+    row = {
+        'share_id': SID, 'album_id': 'al', 'image_id': image_id, 'position': 1.0, 'aspect': 1.5,
+        'thumbhash': None, 'taken_local': None, 'taken_utc': None, 'place': None, 'file_name': None,
+        'alt': 'Photo',
+    }  # fmt: skip
+    return row | over
+
+
+def stream(
+    *members: dict[str, Any], details: str = 'strip', allow_download: bool = False
+) -> list[dict[str, Any]]:
+    album = {
+        'share_id': SID,
+        'album_id': 'al',
+        'details': details,
+        'allow_download': allow_download,
+    }
+    return [
+        line(shared_rows.SET_LINE, share_ids=[SID]),
+        line(shared_rows.ALBUM_LINE, **album),
+        *(line(shared_rows.MEMBER_LINE, **m) for m in members),
+    ]
+
+
+def test_the_replay_keeps_what_the_set_line_names_and_drops_the_rest() -> None:
+    lines = [
+        *stream(member('a'), member('b')),
+        line(shared_rows.SET_LINE, share_ids=[]),
+    ]
+    held = shared_rows.replay(lines)
+    assert not held.albums
+    assert not held.members
+    assert not shared_rows.still_served(held, SID)
+
+
+def test_a_delete_line_removes_a_member_and_a_withheld_photo_that_is_held_is_counted() -> None:
+    held = shared_rows.replay(
+        [
+            *stream(member('a'), member('b')),
+            line(shared_rows.MEMBER_GONE, share_id=SID, album_id='al', image_id='b'),
+        ]
+    )
+    assert set(held.members_of(SID)) == {'a'}
+    assert shared_rows.withheld_served(held, SID, ['b', 'c']) == 0
+    assert shared_rows.withheld_served(held, SID, ['a', 'c']) == 1
+    assert shared_rows.visible_missing(held, SID, ['a', 'z']) == 1
+
+
+def test_a_strip_row_with_a_date_a_place_a_file_name_or_a_favourite_is_a_violation() -> None:
+    clean = shared_rows.replay(stream(member('a')))
+    assert shared_rows.strip_violations(clean, SID) == 0
+    for over in (
+        {'taken_local': '2020-01-01T10:00:00'},
+        {'taken_utc': 'x'},
+        {'place': 'Lisbon'},
+        {'file_name': 'a.jpg'},
+        {'favourite': False},
+    ):
+        assert (
+            shared_rows.strip_violations(shared_rows.replay(stream(member('a', **over))), SID) == 1
+        )
+
+
+def test_the_shared_album_is_wrong_unless_listed_with_the_shares_own_choices() -> None:
+    held = shared_rows.replay(stream(member('a')))
+    assert shared_rows.album_wrong(held, SID, 'strip', False) == 0
+    assert shared_rows.album_wrong(held, SID, 'keep', False) == 1
+    assert shared_rows.album_wrong(held, SID, 'strip', True) == 1
+    assert shared_rows.album_wrong(shared_rows.replay([]), SID, 'strip', False) == 1
+
+
+def jpeg_with(exif: dict[int, Any] | None = None) -> bytes:
+    import io
+
+    from PIL import Image
+
+    image = Image.new('RGB', (8, 8), 'red')
+    out = io.BytesIO()
+    if exif:
+        data = Image.Exif()
+        for tag, value in exif.items():
+            data[tag] = value
+        image.save(out, 'JPEG', exif=data)
+    else:
+        image.save(out, 'JPEG')
+    return out.getvalue()
+
+
+def test_a_copy_that_still_carries_its_date_is_found_and_a_bare_picture_and_a_non_image_are_told_apart() -> (
+    None
+):
+    assert shared_rows.exif_found(jpeg_with()) == []
+    assert shared_rows.exif_found(jpeg_with({306: '2020:01:01 10:00:00'})) == ['tag 306']
+    assert shared_rows.exif_found(b'<html>not a picture</html>') == ['not an image']
+
+
+def test_the_sixteen_photos_are_split_by_what_happens_to_them_and_a_small_library_is_refused(
+    tmp_path: Path,
+) -> None:
+    server = FakeLibrary(n_photos=40)
+    http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
+    kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
+    plan = shared_rows.choose_photos(kit)
+    assert [len(plan[k]) for k in ('plain', *shared_rows.WITHHELD_KINDS)] == [6, 2, 2, 2, 2, 2]
+    assert len({i for ids in plan.values() for i in ids}) == shared_rows.PHOTOS_NEEDED
+    small = kit_mod.Kit(
+        api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(FakeLibrary(n_photos=5).handler)),
+        'p', sets.WorkTree(tmp_path), 0, {}, timeout=5,
+    )  # fmt: skip
+    with pytest.raises(kit_mod.SetupError):
+        shared_rows.choose_photos(small)
+
+
+def test_the_shared_row_names_what_it_waits_for_and_every_withdrawal_of_the_gate_is_a_case(
+    tmp_path: Path,
+) -> None:
+    http = api.PhoneHttp(
+        'http://t', 'p', transport=httpx.MockTransport(lambda r: httpx.Response(500))
+    )
+    kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {'api': 'http://t'}, timeout=5)
+    out = shared_rows.row_shared(kit, relaxed('shared'))
+    assert [v['verdict'] for v in out] == ['not_measured']
+    assert '--email' in out[0]['reason']
+    # unsharing, leaving, a revoked grant, a removed group member and a disabled person
+    assert len(shared_rows.WITHDRAWALS) == 5
+    bars = {b.name for b in phone_eval.ROW_BARS['shared']}
+    assert 'shared_withdrawal_missed' in bars
+    assert 'shared_limited_key_accepted' in bars

@@ -3,7 +3,7 @@
 
     # the rows of the gate (chapter file section 5), one library per run
     .venv/bin/python scripts/bench/phone_eval.py --project <slug> --work <dir> \\
-        --row feed|exclusion|upload|trigger_cost|compare|restore|connect|hdr|all [--timing] \\
+        --row feed|exclusion|upload|trigger_cost|compare|restore|connect|hdr|hints|shared|all [--timing] \\
         [--key-file <file>]
 
     # once: the public files the simulator's backup and the upload row use (each with a manifest)
@@ -26,9 +26,10 @@ Rows that need something the run cannot make are ``not_measured`` with the one t
 ``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
 the simulator's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
-``--restore-target``); ``connect`` needs ``--email``, ``--origin`` and the password in the environment variable named
-by ``--password-env`` (never on the command line); ``hdr`` needs ``--prepare hdr`` first, ``--data-root`` (the 200
-SDR photos) and the served upload URL.
+``--restore-target``); ``connect`` and ``shared`` need ``--email``, ``--origin`` and the password in the environment variable named
+by ``--password-env`` (never on the command line; for ``shared`` the owner, an admin, of an install with chapters 13 and 15); ``hdr`` needs ``--prepare hdr`` first, ``--data-root`` (the 200
+SDR photos) and the served upload URL; ``hints`` needs a library with photos that have server text and labels and the memories
+of chapter 8 (``--drafts`` says what the install runs).
 
 Exit codes: 0 all pass, 1 a bar missed, 3 too few to judge, 8 a precondition that waits for something.
 """
@@ -55,6 +56,8 @@ from scripts.bench import (
     _phone_hdr_set as hdr_set,
     _phone_rows_device as device_rows,
     _phone_rows_hdr as hdr_rows,
+    _phone_rows_hints as hints_rows,
+    _phone_rows_shared as shared_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
 )
@@ -66,7 +69,18 @@ from scripts.bench._phone_kit import BarTable, Kit, SetupError
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-ROWS = ('feed', 'exclusion', 'upload', 'trigger_cost', 'compare', 'restore', 'connect', 'hdr')
+ROWS = (
+    'feed',
+    'exclusion',
+    'upload',
+    'trigger_cost',
+    'compare',
+    'restore',
+    'connect',
+    'hdr',
+    'hints',
+    'shared',
+)
 # Bars of the gate rows (chapter file section 5). "0" bars are counts that must be zero (rate 0, any bound);
 # "1 of 1" bars are single events (a refusal, a reset) that must happen.
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
@@ -140,6 +154,44 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('hdr_feed_differs', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + len(hdr_set.SAMPLES)),
         Bar('hdr_label_missing', 0.0, 1.0, 'upper', hdr_rows.SDR_PHOTOS + len(hdr_set.SAMPLES)),
     ),
+    # chapter 17: 100 photos with server text and labels receive phone hints of the four kinds: every server value is
+    # unchanged, the hints are served beside them, a hint of a photo outside the view is dropped and counted, and a
+    # search never finds a photo by a hint; a draft stays a suggestion until "Use this title", a stale one is refused,
+    # undo brings the template title back, dismiss changes nothing; with drafts off nothing is stored
+    'hints': (
+        Bar('hints_server_values_changed', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('hints_not_served_beside', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('hints_not_stored', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS * len(hints_rows.KINDS)),
+        Bar('hints_outside_view_not_dropped', 0.0, 1.0, 'upper', hints_rows.OUTSIDE_PHOTOS),
+        Bar('hints_found_by_search', 0.0, 1.0, 'upper', hints_rows.HINT_PHOTOS),
+        Bar('drafts_title_changed_before_use', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_stale_stored', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_use_not_applied', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_undo_not_restoring', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_dismiss_changed_title', 0.0, 1.0, 'upper', 1),
+        Bar('drafts_off_stored', 0.0, 1.0, 'upper', 1),
+    ),
+    # chapter 17: an album shared with a second person (details strip, no download) reaches that person's phone
+    # read-only with the choice's fields only; nothing the owner hides, blocks, archives or trashes is held; the
+    # download is refused and, when allowed, stripped; each of the five withdrawals removes the share at the next sync;
+    # a key limited to one library is refused
+    'shared': (
+        Bar('shared_album_wrong', 0.0, 1.0, 'upper', 1),
+        Bar(
+            'shared_withheld_served',
+            0.0,
+            1.0,
+            'upper',
+            shared_rows.EACH_WITHHELD * len(shared_rows.WITHHELD_KINDS),
+        ),
+        Bar('shared_visible_missing', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_strip_fields_served', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_download_not_stripped', 0.0, 1.0, 'upper', 1),
+        Bar('shared_download_not_refused', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_pictures_unavailable', 0.0, 1.0, 'upper', shared_rows.PLAIN),
+        Bar('shared_limited_key_accepted', 0.0, 1.0, 'upper', 1),
+        Bar('shared_withdrawal_missed', 0.0, 1.0, 'upper', len(shared_rows.WITHDRAWALS)),
+    ),
 }
 ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
     'feed': sync_rows.row_feed,
@@ -150,6 +202,8 @@ ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] =
     'restore': device_rows.row_restore,
     'connect': device_rows.row_connect,
     'hdr': hdr_rows.row_hdr,
+    'hints': hints_rows.row_hints,
+    'shared': shared_rows.row_shared,
 }
 DEFAULT_API = 'http://localhost:4603'
 DEFAULT_TIMEOUT = 600.0
@@ -244,6 +298,13 @@ def build_parser() -> argparse.ArgumentParser:
         '--skip-expiry',
         action='store_true',
         help='leave out the five-minute wait of the expired code',
+    )
+    hints = parser.add_argument_group('hints')
+    hints.add_argument(
+        '--drafts',
+        choices=hints_rows.DRAFT_MODES,
+        default='on',
+        help="the install's OP_PHONE_TITLE_DRAFTS: on (judge the draft flow), off (nothing may be stored), skip",
     )
     hdr = parser.add_argument_group('hdr')
     hdr.add_argument(
