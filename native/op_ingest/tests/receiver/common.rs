@@ -173,15 +173,21 @@ pub struct Rig {
     pub app: Router,
 }
 
-/// A rig whose settings are the defaults with `env` applied on top.
+/// A rig whose settings are the defaults with `env` applied on top. The disk guard thresholds
+/// default to 0 so the host disk, which the guard measures under the temp folder, cannot refuse an
+/// upload; a test of the guard sets them in `env`.
 pub fn rig(env: &[(&str, &str)]) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     std::fs::create_dir(base.join("landing")).unwrap();
     std::fs::create_dir(base.join("sources")).unwrap();
     let roots = LocalRoots::new(&base.join("landing"), &base.join("sources")).unwrap();
+    let never_trips = [("OP_DISK_LOW_PCT", "0"), ("OP_DISK_CRITICAL_PCT", "0")];
     let settings = UploadSettings::from_env(&Env::from_pairs(
-        env.iter().map(|(k, v)| (k.to_string(), v.to_string())),
+        never_trips
+            .iter()
+            .chain(env)
+            .map(|(k, v)| (k.to_string(), v.to_string())),
     ))
     .unwrap();
     let landing = Landing::new(&roots);

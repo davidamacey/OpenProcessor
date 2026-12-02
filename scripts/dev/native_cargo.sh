@@ -12,10 +12,12 @@
 # Build output: CARGO_TARGET_DIR when set; else $NATIVE_CARGO_SCRATCH/<checkout folder name>; else
 # <git common dir>/native-target/<checkout folder name>, which lies outside every worktree (git's
 # common dir is the main checkout's .git), so a hook run leaves no multi-GB native/target behind.
+# Debug info: line tables only unless the caller set CARGO_PROFILE_{DEV,TEST}_DEBUG (backtraces keep file
+# and line; full debug info made each checkout's build folder about 8 GB).
 set -euo pipefail
 
 if [[ $# -eq 0 || ${1:-} == --help || ${1:-} == -h ]]; then
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   [[ $# -eq 0 ]] && exit 2
   exit 0
 fi
@@ -27,5 +29,7 @@ if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
   CARGO_TARGET_DIR="$SCRATCH/$(basename "$ROOT")"
   export CARGO_TARGET_DIR
 fi
+export CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}
+export CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-line-tables-only}
 cd "$ROOT/native"
 exec "$@"
