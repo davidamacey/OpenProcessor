@@ -47,6 +47,14 @@ TEST(Flags, ServeWithItsDefaults) {
   EXPECT_EQ(flags.pipeline.detector_precision, "fp16");
 }
 
+TEST(Flags, TheFacePathIsPFFOrNone) {
+  EXPECT_EQ(flags_of(parse_flags(serving_args())).pipeline.face_path, "P");
+  EXPECT_EQ(flags_of(parse_flags(serving_args({"--face-path=F"}))).pipeline.face_path, "F");
+  EXPECT_EQ(flags_of(parse_flags(serving_args({"--face-path=none"}))).pipeline.face_path, "none");
+  EXPECT_NE(refusal_of(parse_flags(serving_args({"--face-path=X"}))).find("--face-path"),
+            std::string::npos);
+}
+
 TEST(Flags, TheNumbersAreRead) {
   const Flags flags =
       flags_of(parse_flags(serving_args({"--slots=8", "--fresh-slots", "1", "--drain-seconds=5"})));

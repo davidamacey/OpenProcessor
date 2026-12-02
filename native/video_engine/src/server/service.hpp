@@ -22,6 +22,9 @@ class EventQueue;
 struct ServiceOptions {
   // A request's path must lie under one of these absolute folders (the engine's read-only mounts).
   std::vector<std::string> media_roots;
+  // The pipeline frees a slot shortly after a video's last event, so a job admitted at once can
+  // meet kNoFreeSlot; it is offered again for this long before the call answers UNAVAILABLE.
+  std::chrono::milliseconds slot_wait{10'000};
 };
 
 class EngineService final : public v1::VideoEngine::Service {

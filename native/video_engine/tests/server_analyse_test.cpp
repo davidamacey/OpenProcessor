@@ -120,6 +120,24 @@ TEST(Analyse, APipelineThatRefusesTheJobGivesTheSlotBack) {
   EXPECT_EQ(fixture.status().slots_free(), 4U);
 }
 
+TEST(Analyse, ASlotThatFreesShortlyAfterTheLastEventIsOfferedAgain) {
+  ServerFixture fixture;
+  fixture.pipeline.no_free_slot_answers = 3;
+  StreamCall call(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s))
+      << "the job was dropped at the first kNoFreeSlot";
+  EXPECT_EQ(fixture.pipeline.submitted().size(), 4U);
+}
+
+TEST(Analyse, APipelineWithNoSlotForGoodAnswersUnavailableAndFreesTheAdmission) {
+  ServerFixture fixture;
+  fixture.pipeline.no_free_slot_answers = 1000;
+  StreamCall call(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(call.ended_within(5s));
+  EXPECT_EQ(call.status().error_code(), ::grpc::StatusCode::UNAVAILABLE);
+  EXPECT_EQ(fixture.status().slots_free(), 4U);
+}
+
 TEST(Analyse, TheSameVideoTwiceIsRefused) {
   ServerFixture fixture;
   StreamCall first(*fixture.stub, valid_request("v1"));

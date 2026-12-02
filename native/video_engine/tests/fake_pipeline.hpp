@@ -19,6 +19,10 @@ class FakePipeline final : public VideoPipeline {
   SubmitResult submit(SlotJob job, EventSink& sink) override {
     const std::lock_guard<std::mutex> lock(mu_);
     submitted_.push_back(job.request.video_ref());
+    if (no_free_slot_answers > 0) {
+      --no_free_slot_answers;
+      return SubmitResult::kNoFreeSlot;
+    }
     if (submit_result != SubmitResult::kStarted) {
       return submit_result;
     }
@@ -102,6 +106,8 @@ class FakePipeline final : public VideoPipeline {
   }
 
   SubmitResult submit_result = SubmitResult::kStarted;
+  // The next submits answer kNoFreeSlot (a slot that frees shortly after a video's last event).
+  int no_free_slot_answers = 0;
 
  private:
   mutable std::mutex mu_;

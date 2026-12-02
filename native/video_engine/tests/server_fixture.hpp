@@ -108,6 +108,7 @@ struct ServerFixture {
     options.slots = slots;
     options.fresh_slots = fresh_slots;
     options.service.media_roots = {"/data/store", "/data/source/"};
+    options.service.slot_wait = 400ms;
     server = std::make_unique<EngineServer>(pipeline, options);
     ::grpc::ChannelArguments args;
     args.SetMaxReceiveMessageSize(kMaxMessageBytes);

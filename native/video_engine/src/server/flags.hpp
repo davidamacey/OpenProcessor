@@ -16,14 +16,15 @@ enum class Mode : std::uint8_t {
   kProbe,         // ask a running engine's Status; exit 0 when it is ready
 };
 
-// What the pipeline needs to start (its factory is pipeline/, lane L-VE1a).
-struct PipelineOptions {
+// What the pipeline factory needs to start (server/pipeline_factory.hpp).
+struct StartOptions {
   std::uint32_t slots = 16;
   std::string config_dir;          // the nvinfer, mux and tracker configs
   std::string models_dir;          // the model files and their manifest
   std::string engine_dir;          // built TensorRT engines, one folder per engine key
   std::string parser_lib;          // the custom box parser nvinfer loads
   std::string detector_precision;  // "fp16" or "int8"
+  std::string face_path = "P";     // "P" (secondary detector on persons), "F" (primary) or "none"
 };
 
 struct Flags {
@@ -34,7 +35,7 @@ struct Flags {
   std::uint32_t fresh_slots = 2;
   std::vector<std::string> media_roots;
   std::chrono::seconds drain{30};
-  PipelineOptions pipeline;
+  StartOptions pipeline;
   std::string probe_address = "127.0.0.1:50051";
   std::chrono::milliseconds probe_timeout{3000};
 };

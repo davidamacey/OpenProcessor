@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "server/event_queue.hpp"
@@ -87,7 +88,14 @@ v1::EngineStatus EngineService::status() const {
     return refused(::grpc::StatusCode::CANCELLED, "cancelled before the video started");
   }
   EventQueue queue;
-  switch (pipeline_.submit(SlotJob{*request}, queue)) {
+  SubmitResult submitted = pipeline_.submit(SlotJob{*request}, queue);
+  const auto give_up = std::chrono::steady_clock::now() + options_.slot_wait;
+  while (submitted == SubmitResult::kNoFreeSlot && std::chrono::steady_clock::now() < give_up &&
+         !admission_.cancelled(ref) && !context->IsCancelled()) {
+    std::this_thread::sleep_for(kTick);
+    submitted = pipeline_.submit(SlotJob{*request}, queue);
+  }
+  switch (submitted) {
     case SubmitResult::kStarted:
       break;
     case SubmitResult::kNoFreeSlot:

@@ -144,18 +144,11 @@ if(OP_VE_PIPELINE)
                         prometheus-cpp::pull prometheus-cpp::core)
   op_ve_strict(op_video_server)
 
-  # The service binary links the pipeline of lane L-VE1a (the target that defines make_pipeline,
-  # server/pipeline_factory.hpp); without it only the server library and its tests build.
-  add_library(op_video_main OBJECT src/main.cpp)
-  target_link_libraries(op_video_main PRIVATE op_video_server)
-  op_ve_strict(op_video_main)
-  if(TARGET op_video_pipeline)
-    add_executable(video_engine $<TARGET_OBJECTS:op_video_main>)
-    target_link_libraries(video_engine PRIVATE op_video_server op_video_pipeline)
-    install(TARGETS video_engine RUNTIME DESTINATION bin)
-  else()
-    message(STATUS "video_engine: no op_video_pipeline target, the service binary is not built")
-  endif()
+  # The service binary: the server around the DeepStream pipeline (server/pipeline_factory.cpp).
+  add_executable(video_engine src/main.cpp src/server/pipeline_factory.cpp)
+  target_link_libraries(video_engine PRIVATE op_video_server op_video_pipeline)
+  op_ve_strict(video_engine)
+  install(TARGETS video_engine RUNTIME DESTINATION bin)
 endif()
 
 # -- tests (GoogleTest from Ubuntu's libgtest-dev; build stage only) ------------------------------

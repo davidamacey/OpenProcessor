@@ -38,7 +38,8 @@ sigset_t block_stop_signals() {
 }
 
 int build_engines(const Flags& flags) {
-  const std::unique_ptr<VideoPipeline> pipeline = make_pipeline(flags.pipeline);
+  const std::unique_ptr<VideoPipeline> pipeline =
+      make_pipeline(flags.pipeline, PipelineUse::kBuildEngines);
   const BuildReport report = pipeline->build_engines();
   for (const std::string& name : report.built) {
     std::cerr << "video_engine: built engine " << name << '\n';
@@ -51,7 +52,8 @@ int build_engines(const Flags& flags) {
 
 int serve(const Flags& flags) {
   const sigset_t stop = block_stop_signals();
-  const std::unique_ptr<VideoPipeline> pipeline = make_pipeline(flags.pipeline);
+  const std::unique_ptr<VideoPipeline> pipeline =
+      make_pipeline(flags.pipeline, PipelineUse::kServe);
   const MetricsEndpoint metrics(*pipeline, flags.metrics_listen);
   ServerOptions options;
   options.listen = flags.listen;

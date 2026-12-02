@@ -21,6 +21,7 @@ enum Opt : int {
   kEngineDir,
   kParserLib,
   kDetectorPrecision,
+  kFacePath,
   kBuildEngines,
   kProbe,
   kProbeAddress,
@@ -41,6 +42,7 @@ const option kOptions[] = {
     {"engine-dir", required_argument, nullptr, kEngineDir},
     {"parser-lib", required_argument, nullptr, kParserLib},
     {"detector-precision", required_argument, nullptr, kDetectorPrecision},
+    {"face-path", required_argument, nullptr, kFacePath},
     {"build-engines", no_argument, nullptr, kBuildEngines},
     {"probe", no_argument, nullptr, kProbe},
     {"probe-address", required_argument, nullptr, kProbeAddress},
@@ -66,7 +68,7 @@ std::string usage() {
          "  --media-root DIR          a folder requests may read from (repeat; at least one)\n"
          "  --drain-seconds N         grace for running videos on SIGTERM (30)\n"
          "  --config-dir DIR --models-dir DIR --engine-dir DIR --parser-lib FILE\n"
-         "  --detector-precision fp16|int8\n"
+         "  --detector-precision fp16|int8   --face-path P|F|none (P)\n"
          "  --probe-address ADDR --probe-timeout-ms N   for --probe\n";
 }
 
@@ -114,6 +116,9 @@ std::variant<Flags, std::string> parse_flags(const std::vector<std::string>& arg
       case kDetectorPrecision:
         flags.pipeline.detector_precision = value;
         break;
+      case kFacePath:
+        flags.pipeline.face_path = value;
+        break;
       case kProbeAddress:
         flags.probe_address = value;
         break;
@@ -159,6 +164,10 @@ std::variant<Flags, std::string> parse_flags(const std::vector<std::string>& arg
   }
   if (flags.pipeline.slots == 0 || flags.fresh_slots > flags.pipeline.slots) {
     return "--slots must be at least 1 and not below --fresh-slots";
+  }
+  if (flags.pipeline.face_path != "P" && flags.pipeline.face_path != "F" &&
+      flags.pipeline.face_path != "none") {
+    return "--face-path must be P, F or none";
   }
   for (const auto& [name, value] :
        {std::pair<const char*, const std::string&>{"--config-dir", flags.pipeline.config_dir},
