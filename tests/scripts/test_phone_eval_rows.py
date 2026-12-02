@@ -18,6 +18,7 @@ from scripts.bench import (
     _eval_sets_ch9 as sets,
     _phone_api as api,
     _phone_kit as kit_mod,
+    _phone_rows_android as android_rows,
     _phone_rows_device as device_rows,
     _phone_rows_hdr as hdr_rows,
     _phone_rows_hints as hints_rows,
@@ -57,7 +58,15 @@ def library(**kw: Any) -> FakeLibrary:
 
 
 def test_every_bar_a_row_scores_is_registered_and_every_registered_bar_is_scored() -> None:
-    modules = (sync_rows, upload_rows, device_rows, hdr_rows, hints_rows, shared_rows)
+    modules = (
+        sync_rows,
+        upload_rows,
+        device_rows,
+        android_rows,
+        hdr_rows,
+        hints_rows,
+        shared_rows,
+    )
     text = ''.join(Path(str(m.__file__)).read_text() for m in modules)
     used = set(re.findall(r"(?:score|not_measured|score_value)\(\s*bars,\s*'(\w+)'", text))
     registered = {b.name for bars in phone_eval.ROW_BARS.values() for b in bars}

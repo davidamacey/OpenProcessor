@@ -161,15 +161,20 @@ def wait_read(
     return out
 
 
-def feed_kinds(http: PhoneHttp, device_id: str) -> dict[str, str | None]:
-    """``hdr_kind`` of every ``photo.v2`` line of one stream (no acks are posted: the device is the row's own)."""
-    out: dict[str, str | None] = {}
+def feed_rows(http: PhoneHttp, device_id: str) -> dict[str, dict[str, Any]]:
+    """Every ``photo.v2`` row of one stream by image id (no acks are posted: the device is the row's own)."""
+    out: dict[str, dict[str, Any]] = {}
     for line in http.lines(request_body(device_id, (FEED_KIND,))):
         if line['type'] == FEED_KIND:
-            out[line['data']['image_id']] = line['data'].get('hdr_kind')
+            out[line['data']['image_id']] = line['data']
         elif line['type'] == COMPLETE_LINE:
             break
     return out
+
+
+def feed_kinds(http: PhoneHttp, device_id: str) -> dict[str, str | None]:
+    """``hdr_kind`` of every ``photo.v2`` row."""
+    return {i: row.get('hdr_kind') for i, row in feed_rows(http, device_id).items()}
 
 
 def upload_all(

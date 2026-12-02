@@ -20,6 +20,7 @@ from scripts.bench import (
     _phone_api as api,
     _phone_hdr_set as hdr_set,
     _phone_kit as kit_mod,
+    _phone_rows_android as android_rows,
     _phone_rows_hdr as hdr_rows,
     _phone_rows_hints as hints_rows,
     _phone_rows_shared as shared_rows,
@@ -779,3 +780,159 @@ def test_the_shared_row_names_what_it_waits_for_and_every_withdrawal_of_the_gate
     bars = {b.name for b in phone_eval.ROW_BARS['shared']}
     assert 'shared_withdrawal_missed' in bars
     assert 'shared_limited_key_accepted' in bars
+
+
+# ------------------------------------------------------------------ compare --platform android
+
+
+def asset(ref: str, **over: Any) -> dict[str, Any]:
+    return {
+        'ref': ref,
+        'role': 'original',
+        'image_id': 'id-' + ref,
+        'sha256': 'x',
+        'favourite': False,
+        'albums': [],
+    } | over
+
+
+def test_a_motion_photo_that_the_server_does_not_serve_as_live_is_wrong_and_a_missing_one_too() -> (
+    None
+):
+    assets = [
+        asset('m1', motion=True),
+        asset('m2', motion=True),
+        asset('m3', motion=True),
+        asset('p'),
+    ]
+    served = {'id-m1': {'media': 'live'}, 'id-m2': {'media': 'photo'}}
+    assert android_rows.motion_not_motion(assets, served) == (2, 3)
+
+
+def test_an_edit_is_stacked_only_when_it_shares_a_stack_with_its_original() -> None:
+    assets = [
+        asset('o1'),
+        asset('e1', edited_of='o1'),
+        asset('o2'),
+        asset('e2', edited_of='o2'),
+        asset('o3'),
+        asset('e3', edited_of='o3'),
+    ]
+    served: dict[str, dict[str, Any]] = {
+        'id-o1': {'stack_id': 's1'}, 'id-e1': {'stack_id': 's1'},
+        'id-o2': {'stack_id': 's2'}, 'id-e2': {'stack_id': 's9'},
+        'id-o3': {'stack_id': None}, 'id-e3': {'stack_id': None},
+    }  # fmt: skip
+    assert android_rows.edited_not_stacked(assets, served) == (2, 3)
+
+
+def test_both_background_jobs_must_have_run_and_the_run_must_have_been_hard_enough() -> None:
+    assert android_rows.jobs_missing({'periodic_runs': 2, 'user_initiated_runs': 1}) == (0, 2)
+    assert android_rows.jobs_missing({'periodic_runs': 2, 'user_initiated_runs': 0}) == (1, 2)
+    assert android_rows.jobs_missing({}) == (2, 2)
+    assert android_rows.survived_short({'kills': 3, 'upload_paused_seconds': 60}) == (0, 2)
+    assert android_rows.survived_short({'kills': 2, 'upload_paused_seconds': 10}) == (2, 2)
+
+
+class AndroidLibrary(FakeLibrary):
+    """The iOS stand-in plus a ``photo.v2`` feed carrying the media kind and the stack of each photo."""
+
+    def __init__(self, stack_wrong: bool = False) -> None:
+        super().__init__(n_photos=4)
+        self.stack_wrong = stack_wrong
+
+    def stream(self, body: dict[str, Any]) -> httpx.Response:
+        if body['kinds'] != ['photo.v2']:
+            return super().stream(body)
+        rows: dict[str, dict[str, Any]] = {
+            'img000': {'media': 'live', 'stack_id': None},
+            'img001': {'media': 'photo', 'stack_id': 's1'},
+            'img002': {'media': 'photo', 'stack_id': 's2' if self.stack_wrong else 's1'},
+        }
+        lines = [{'type': 'photo.v2', 'data': {'image_id': i, **r}} for i, r in rows.items()]
+        lines.append({'type': 'sync.complete.v1', 'data': {}})
+        return httpx.Response(200, content=''.join(json.dumps(x) + '\n' for x in lines))
+
+
+def write_android_assets(tmp_path: Path, **run: Any) -> Path:
+    path = tmp_path / 'assets.json'
+    assets = [
+        asset('a0', image_id='img000', motion=True),
+        asset('a1', image_id='img001'),
+        asset('a2', image_id='img002', edited_of='a1'),
+    ]
+    facts = {
+        'kills': 3,
+        'upload_paused_seconds': 60,
+        'second_run_bytes': 0,
+        'periodic_runs': 2,
+        'user_initiated_runs': 1,
+        'media_access': 'selected',
+    } | run
+    path.write_text(json.dumps({'assets': assets, 'run': facts}))
+    return path
+
+
+def android_kit(
+    server: AndroidLibrary, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **run: Any
+) -> kit_mod.Kit:
+    monkeypatch.setattr(
+        android_rows,
+        'row_compare',
+        lambda kit, bars: [
+            {'bar': 'compare_originals_not_kept', 'verdict': 'pass'},
+            {'bar': 'compare_members_wrong', 'verdict': 'too_few'},
+        ],
+    )
+    http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
+    options = {'assets': str(write_android_assets(tmp_path, **run)), 'device': 'dev'}
+    return kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, options, timeout=5)
+
+
+def test_the_android_compare_passes_a_good_run_and_records_the_permission_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit = android_kit(AndroidLibrary(), tmp_path, monkeypatch)
+    out = android_rows.row_compare_android(kit, relaxed('compare'))
+    verdicts = by_bar(out)
+    assert verdicts['compare_android_motion_not_live'] == 'pass'
+    assert verdicts['compare_android_edits_not_stacked'] == 'pass'
+    assert verdicts['compare_android_jobs_not_run'] == 'pass'
+    assert verdicts['compare_android_run_too_gentle'] == 'pass'
+    assert verdicts['compare_android_second_run_bytes'] == 'pass'
+    assert verdicts['compare_members_wrong'] == 'recorded'
+    assert next(v for v in out if v['bar'] == 'compare_android_media_access')['measured'] == {
+        'media_access': 'selected'
+    }
+
+
+@pytest.mark.parametrize(
+    ('bug', 'run', 'bar'),
+    [
+        (True, {}, 'compare_android_edits_not_stacked'),
+        (False, {'periodic_runs': 0}, 'compare_android_jobs_not_run'),
+        (False, {'kills': 1}, 'compare_android_run_too_gentle'),
+        (False, {'second_run_bytes': 1_000_000}, 'compare_android_second_run_bytes'),
+    ],
+)
+def test_the_android_compare_fails_each_planted_bad_run_on_its_own_bar(
+    bug: bool, run: dict[str, Any], bar: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit = android_kit(AndroidLibrary(stack_wrong=bug), tmp_path, monkeypatch, **run)
+    assert by_bar(android_rows.row_compare_android(kit, relaxed('compare')))[bar] == 'fail'
+
+
+def test_the_android_compare_waits_for_the_asset_list_and_the_cli_takes_the_platform(
+    tmp_path: Path,
+) -> None:
+    http = api.PhoneHttp(
+        'http://t', 'p', transport=httpx.MockTransport(lambda r: httpx.Response(500))
+    )
+    kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
+    assert by_bar(android_rows.row_compare_android(kit, relaxed('compare'))) == {
+        'compare_originals_not_kept': 'not_measured'
+    }
+    args = phone_eval.build_parser().parse_args(['--row', 'compare', '--platform', 'android'])
+    assert args.platform == 'android'
+    assert phone_eval.build_parser().parse_args(['--row', 'compare']).platform == 'ios'
+    assert phone_eval.compare_row.__name__ == 'compare_row'

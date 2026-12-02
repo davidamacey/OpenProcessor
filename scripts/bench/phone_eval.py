@@ -25,7 +25,7 @@ Rows that need something the run cannot make are ``not_measured`` with the one t
 ``feed`` the floor case needs ``--prune-cmd``; ``upload`` needs ``--data-root`` and the served upload URL (or
 ``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
-the simulator's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
+the simulator's or, with ``--platform android``, the Android app's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
 ``--restore-target``); ``connect`` and ``shared`` need ``--email``, ``--origin`` and the password in the environment variable named
 by ``--password-env`` (never on the command line; for ``shared`` the owner, an admin, of an install with chapters 13 and 15); ``hdr`` needs ``--prepare hdr`` first, ``--data-root`` (the 200
 SDR photos) and the served upload URL; ``hints`` needs a library with photos that have server text and labels and the memories
@@ -54,6 +54,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench import (
     _eval_sets_ch9 as sets,
     _phone_hdr_set as hdr_set,
+    _phone_rows_android as android_rows,
     _phone_rows_device as device_rows,
     _phone_rows_hdr as hdr_rows,
     _phone_rows_hints as hints_rows,
@@ -129,6 +130,14 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('compare_members_wrong', 0.0, 1.0, 'upper', 40),
         Bar('compare_favourites_differ', 0.0, 1.0, 'upper', 2_000),
         Bar('compare_album_memberships_differ', 0.0, 1.0, 'upper', 1),
+        # --platform android (the list gate_backup.sh of the Android app exports): motion photos read as motion,
+        # edits stacked with their originals, the periodic work and the user-initiated job each ran, the run was
+        # killed 3 times with the upload service paused 60 s, and a second run uploaded 0 bytes
+        Bar('compare_android_motion_not_live', 0.0, 1.0, 'upper', 20),
+        Bar('compare_android_edits_not_stacked', 0.0, 1.0, 'upper', 20),
+        Bar('compare_android_jobs_not_run', 0.0, 1.0, 'upper', 2),
+        Bar('compare_android_run_too_gentle', 0.0, 1.0, 'upper', 2),
+        Bar('compare_android_second_run_bytes', 0.0, 1.0, 'upper', 1),
     ),
     # a restore (same cluster, then fresh cluster) resets every phone once; the re-sync equals the restored view;
     # the next stream is not a reset
@@ -193,12 +202,21 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('shared_withdrawal_missed', 0.0, 1.0, 'upper', len(shared_rows.WITHDRAWALS)),
     ),
 }
+
+
+def compare_row(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """``compare`` for the simulator (default) or, with ``--platform android``, for the Android backup."""
+    if kit.option('platform') == 'android':
+        return android_rows.row_compare_android(kit, bars)
+    return device_rows.row_compare(kit, bars)
+
+
 ROW_FUNCS: dict[str, Callable[[Kit, Mapping[str, Bar]], list[dict[str, Any]]]] = {
     'feed': sync_rows.row_feed,
     'exclusion': sync_rows.row_exclusion,
     'upload': upload_rows.row_upload,
     'trigger_cost': upload_rows.row_trigger_cost,
-    'compare': device_rows.row_compare,
+    'compare': compare_row,
     'restore': device_rows.row_restore,
     'connect': device_rows.row_connect,
     'hdr': hdr_rows.row_hdr,
@@ -281,7 +299,13 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         '--assets', type=Path, help="the asset list the simulator's backup script exports"
     )
-    compare.add_argument('--device', help='the simulator device id')
+    compare.add_argument('--device', help='the simulator or emulator device id')
+    compare.add_argument(
+        '--platform',
+        choices=('ios', 'android'),
+        default='ios',
+        help='whose backup the asset list is (android: no member roles; motion, edits, jobs and the run facts)',
+    )
     compare.add_argument(
         '--baseline-photos', type=int, help='photos in the library before the backup'
     )
