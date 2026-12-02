@@ -12,27 +12,29 @@ import httpx
 import pytest
 from tenacity import wait_none
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_answers
 from src.clients.photo_path import (
-    Fingerprint,
     KeptFile,
     MotionAnswer,
     MotionItem,
-    PhotoPathCallError,
     PhotoPathClient,
+    SidecarItem,
+    SidecarWritten,
+    get_photo_path_client,
+)
+from src.clients.photo_path_answers import Fingerprint, RawPreview, tracks_read_timeout
+from src.clients.photo_path_errors import (
+    PhotoPathCallError,
     PhotoPathError,
     PhotoPathRefusedError,
     PhotoPathUnavailableError,
-    RawPreview,
-    SidecarItem,
-    SidecarWritten,
+)
+from src.clients.photo_path_keys import (
     UnservablePathError,
     file_key,
-    get_photo_path_client,
     kept_location,
     key_path,
     originals_dir,
-    tracks_read_timeout,
 )
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config import curation_accessors
@@ -756,7 +758,7 @@ async def test_a_front_that_reads_tracks_another_way_than_this_code_expects_is_a
 def test_the_tracks_read_timeout_follows_the_size(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S', raising=False)
     monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S', raising=False)
-    margin = photo_path.TRACKS_READ_MARGIN_SECONDS
+    margin = photo_path_answers.TRACKS_READ_MARGIN_SECONDS
     assert tracks_read_timeout(0) == 30 + margin
     assert tracks_read_timeout(2 * 1024**3) == 150 + margin
     assert tracks_read_timeout(10**15) == 4 * 3600 + margin

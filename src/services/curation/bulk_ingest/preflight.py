@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.clients.storage.roots import RootNotConfiguredError
 from src.core.exceptions import EngineUnavailableError
 from src.services.curation.bulk_ingest import preflight_rates
@@ -152,8 +152,8 @@ def _sample_keys(paths: Iterable[str]) -> list[str | None]:
     keys: list[str | None] = []
     for path in paths:
         try:
-            keys.append(photo_path.file_key(path))
-        except (photo_path.UnservablePathError, RootNotConfiguredError):
+            keys.append(photo_path_keys.file_key(path))
+        except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
             keys.append(None)
     return keys
 
@@ -181,10 +181,10 @@ async def _sample_headers(
             answers = await client.fingerprint(
                 ready[start : start + _HEADER_BATCH], dimensions=True
             )
-        except photo_path.PhotoPathUnavailableError as exc:
+        except photo_path_errors.PhotoPathUnavailableError as exc:
             raise EngineUnavailableError(str(exc)) from exc
         for answer in answers:
-            if isinstance(answer, photo_path.PhotoPathError):
+            if isinstance(answer, photo_path_errors.PhotoPathError):
                 unreadable += 1
                 continue
             megapixels = answer.width * answer.height / 1e6

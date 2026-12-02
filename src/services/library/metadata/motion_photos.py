@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.clients import photo_path
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,

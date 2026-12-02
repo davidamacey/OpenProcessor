@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import MotionAnswer, PhotoPathError
+from src.clients.photo_path import MotionAnswer
+from src.clients.photo_path_errors import PhotoPathError
 from src.services.library.metadata import motion_photos
 
 

@@ -22,7 +22,7 @@ from fixtures.job_rows import sql
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
 from PIL import Image
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_keys
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport
@@ -247,7 +247,7 @@ class Harness:
         """The stored file at ``path`` as the front describes it, for ``ingest_one``."""
         resolved = path.resolve()
         return PhotoFile(
-            photo_path.file_key(str(resolved)), ContentRef.of_bytes(resolved.read_bytes())
+            photo_path_keys.file_key(str(resolved)), ContentRef.of_bytes(resolved.read_bytes())
         )
 
     def sync_classes(self) -> None:

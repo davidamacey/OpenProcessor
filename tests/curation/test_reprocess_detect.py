@@ -21,7 +21,7 @@ from src.services.curation.ingest_rerun import Replaces
 
 
 PHOTO = StoredPhoto(5, 'a' * 32, 'source/photos/a.jpg')
-REAL_KEY_PATH = svc.photo_path.key_path
+REAL_KEY_PATH = svc.photo_path_keys.key_path
 
 
 class Seams:
@@ -32,7 +32,7 @@ class Seams:
         self.status = 'success'
         self.items = [SimpleNamespace(name='one'), SimpleNamespace(name='two')]
         self.file = file
-        monkeypatch.setattr(svc.photo_path, 'key_path', lambda key: f'/lib/{key}')
+        monkeypatch.setattr(svc.photo_path_keys, 'key_path', lambda key: f'/lib/{key}')
         monkeypatch.setattr(svc, 'photo_file_for_key', self.photo_file)
         monkeypatch.setattr(svc, 'detect_file', self.detect)
         monkeypatch.setattr(svc, 'reprocess_context', self.context)
@@ -105,7 +105,7 @@ async def test_a_photo_kept_in_a_bucket_store_is_read_by_its_key_and_named_by_it
 ) -> None:
     """A bucket object has no file path: the photo is read by its key and the key names it."""
     seams = Seams(monkeypatch)
-    monkeypatch.setattr(svc.photo_path, 'key_path', REAL_KEY_PATH)
+    monkeypatch.setattr(svc.photo_path_keys, 'key_path', REAL_KEY_PATH)
     monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
     kept = StoredPhoto(6, 'b' * 32, f'store/projects/3/originals/ab/{"ab" * 32}')
 

@@ -75,7 +75,7 @@ async def test_the_job_entry_point_never_writes_a_locked_item_either(
         [outcome] = await commit_group(service, [empty])
         return outcome
 
-    monkeypatch.setattr(reprocess_detect.photo_path, 'key_path', lambda key: f'/lib/{key}')
+    monkeypatch.setattr(reprocess_detect.photo_path_keys, 'key_path', lambda key: f'/lib/{key}')
     monkeypatch.setattr(reprocess_detect, 'photo_file_for_key', file)
     monkeypatch.setattr(reprocess_detect, 'detect_file', nothing_found)
     monkeypatch.setattr(reprocess_detect, 'reprocess_context', context)

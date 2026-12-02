@@ -10,7 +10,7 @@ from _content_fake import offline_file, offline_files
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.domain import frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef, PhotoFile, imohash_hex, sha256_hex

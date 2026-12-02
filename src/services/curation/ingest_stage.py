@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.core.logging import get_logger
 from src.domain.capture_metadata import CaptureMetadata, unknown_capture
 from src.services.curation.ingest_gpu_decode import (
@@ -103,10 +103,10 @@ async def read_capture(job: PhotoJob, *, new_photo: bool) -> CaptureMetadata | I
     with stage_timer('capture'):
         try:
             [answer] = await photo_path.get_photo_path_client().capture([job.file.key])
-        except photo_path.PhotoPathUnavailableError as exc:
+        except photo_path_errors.PhotoPathUnavailableError as exc:
             logger.warning('ingest_capture_unavailable', path=job.image_path, error=str(exc))
             return unknown_capture()
-    if not isinstance(answer, photo_path.PhotoPathError):
+    if not isinstance(answer, photo_path_errors.PhotoPathError):
         return answer
     if answer.kind == _CAPTURE_OUTAGE:
         logger.warning('ingest_capture_failed', path=job.image_path, detail=answer.detail)

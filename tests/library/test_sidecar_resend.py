@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
 from src.domain.capture_metadata import CaptureMetadata, unknown_capture
 from src.services.library.metadata import sidecar_import
 

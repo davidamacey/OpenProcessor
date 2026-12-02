@@ -35,13 +35,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import (
-    PhotoPathError,
-    UnservablePathError,
-    file_key,
-    get_photo_path_client,
-    key_path,
-)
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import UnservablePathError, file_key, key_path
 from src.db.repos.library_files import photos_after
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states

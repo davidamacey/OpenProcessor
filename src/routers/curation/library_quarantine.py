@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import Depends, Query
 
-from src.clients.photo_path import PhotoPathCallError, PhotoPathUnavailableError
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error

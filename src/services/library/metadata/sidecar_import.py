@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.core.logging import get_logger
 from src.db.repos.analysers import (
     LedgerEntry,
@@ -261,13 +261,13 @@ async def finish_pending(project: uuid.UUID, image_ids: Sequence[str]) -> Import
         return ImportOutcome(0, 0)
     try:
         answers = await photo_path.get_photo_path_client().capture([key for _, key in marks])
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         logger.warning('sidecar_resend_unavailable', n_photos=len(marks), error=str(exc))
         return ImportOutcome(0, 0)
     edits: dict[int, Mapping[str, Any]] = {}
     nothing: list[int] = []
     for (photo_key, _), answer in zip(marks, answers, strict=True):
-        if isinstance(answer, photo_path.PhotoPathError):
+        if isinstance(answer, photo_path_errors.PhotoPathError):
             if answer.kind != _READ_OUTAGE:
                 nothing.append(photo_key)
         elif answer.parser is None:  # an unknown capture: the read failed, not the file

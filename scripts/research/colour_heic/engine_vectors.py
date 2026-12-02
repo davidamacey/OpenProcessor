@@ -16,7 +16,9 @@ import numpy as np
 
 from src.clients import frame_engine
 from src.clients.pe_encoder import PE_IMAGE_MODEL, PE_SIZE
-from src.clients.photo_path import PhotoPathClient, PhotoPathError, file_key
+from src.clients.photo_path import PhotoPathClient
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import file_key
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.utils.task_group import run_all

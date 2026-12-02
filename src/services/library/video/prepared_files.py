@@ -14,7 +14,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients.photo_path import in_bucket
+from src.clients.photo_path_keys import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths

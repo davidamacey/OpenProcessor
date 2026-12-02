@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from src.clients.photo_path import UnservablePathError
+from src.clients.photo_path_keys import UnservablePathError
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library.metadata import scan
 from src.services.library.metadata.scan import ScanCounts, _scan_source, _State

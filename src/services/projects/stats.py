@@ -9,7 +9,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.clients.photo_path import originals_dir
+from src.clients.photo_path_keys import originals_dir
 from src.config.project_context import current_project, current_project_id
 from src.db.repos import embedding_spaces, vector_state_counts
 from src.db.repos.project_counts import project_totals

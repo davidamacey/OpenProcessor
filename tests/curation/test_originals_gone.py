@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathCallError, PhotoPathError
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.db.repos.photos import NewPhoto
 from src.services.curation import ingest_index
 

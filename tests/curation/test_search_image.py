@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.db.repos.photo_reads import PhotoSource
 from src.db.repos.vector_search import Hit

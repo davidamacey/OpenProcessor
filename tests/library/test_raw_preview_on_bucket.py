@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fixtures.fake_bucket import rooted_bucket_store
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_answers
 from src.core.store_response import store_response
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.storage_keys import raw_preview_key
@@ -41,10 +41,12 @@ class Front:
         self.client = client
         self.asked: list[tuple[int, list[str]]] = []
 
-    async def raw_preview(self, project: int, keys: list[str]) -> list[photo_path.RawPreview]:
+    async def raw_preview(
+        self, project: int, keys: list[str]
+    ) -> list[photo_path_answers.RawPreview]:
         self.asked.append((project, list(keys)))
         self.client.put(PREVIEW.removeprefix('store/'), JPEG)  # the front writes it into the bucket
-        return [photo_path.RawPreview(key=PREVIEW, size=len(JPEG), created=True)]
+        return [photo_path_answers.RawPreview(key=PREVIEW, size=len(JPEG), created=True)]
 
 
 @pytest.fixture

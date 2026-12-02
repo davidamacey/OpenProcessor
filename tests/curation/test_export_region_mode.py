@@ -13,7 +13,7 @@ from PIL import Image
 
 from curation.export_fakes import make_region_item, single_class_service
 from curation.open_vocab_fixtures import install_cutting_engine
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class_rows import ImageMode, RowCollector
