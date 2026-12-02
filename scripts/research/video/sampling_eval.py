@@ -64,7 +64,13 @@ SCENE_SHARES: Final = (
     0.10,
     0.20,
 )  # share of 2 s intervals the three scene thresholds fire on
-CAPS: Final = (100, 200, 400, 800)  # MAX_FRAMES_PER_VIDEO candidates
+CAPS: Final = (
+    50,
+    100,
+    200,
+    400,
+)  # MAX_FRAMES_PER_VIDEO candidates, on the uniform arm the bar picks
+CAP_BASE_S: Final = 4.0
 UNIFORM_STEPS_S: Final = (0.5, 1.0, 2.0, 4.0)  # the card's arms
 EXTRA_STEPS_S: Final = (8.0, 16.0)  # beyond the card: where the recall curve falls
 OFFSET_STEPS_S: Final = (2.0, 4.0)  # sampled OFFSET_S late, off the judged grid
@@ -630,8 +636,8 @@ def build_arms(tag: str) -> tuple[dict[str, dict[str, set[int]]], dict[str, floa
     else:
         print(f'TransNetV2 arm skipped: shots for {len(shots)} of {len(clips)} clips', flush=True)
     for cap in CAPS:
-        arms[f'uniform 2 s, cap {cap}'] = {
-            c: capped_uniform_frames(m['n_frames'], m['duration_s'], 2.0, cap)
+        arms[f'uniform {CAP_BASE_S:g} s, cap {cap}'] = {
+            c: capped_uniform_frames(m['n_frames'], m['duration_s'], CAP_BASE_S, cap)
             for c, m in clips.items()
         }
     return arms, taus
