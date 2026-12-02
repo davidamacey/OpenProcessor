@@ -74,3 +74,7 @@ LIBRARY_ZIP_EXPIRE = 93
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
+# pg_advisory_xact_lock(99, hashtext(<project id>:<parent key>:<name key>)): a keyword's rename or move, taken
+# before its name check, so of two writers that give one name under one parent the second reads the first's
+# committed keyword and is told which keyword holds the name (chapter 9).
+LIBRARY_KEYWORD_NAME = 99
