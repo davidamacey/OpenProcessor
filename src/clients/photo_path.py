@@ -52,6 +52,7 @@ from src.domain.gps_track import (
     VideoStreamFacts,
 )
 from src.domain.storage_keys import STORE_ROOT, make_key, parse_key, python_key, rust_key
+from src.schemas.curation.phone import AdoptAnswer, AdoptRequest
 
 
 if TYPE_CHECKING:
@@ -930,6 +931,15 @@ class PhotoPathClient:
             )
             for e, o in zip(entries, objects, strict=True)
         ]
+
+    async def adopt_upload(self, project_key: int, path: str, expect_sha256: str) -> AdoptAnswer:
+        """Take a finished phone upload into landing, read once; a refusal is a ``PhotoPathRefusedError``
+        coded ``digest_mismatch``, ``not_allowed``, ``cross_device`` or ``not_found``."""
+        request = AdoptRequest(project_key=project_key, path=path, expect_sha256=expect_sha256)
+        wire = request.model_dump()
+        # a finished upload is read once in software SHA-256: as long as a fetch of objects
+        body = await self._post('adopt_upload', wire, read_timeout=LAND_READ_TIMEOUT_SECONDS)
+        return AdoptAnswer.model_validate(body)
 
     async def quarantine_files(
         self, moves: Sequence[QuarantineMove]

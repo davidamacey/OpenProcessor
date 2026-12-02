@@ -31,6 +31,8 @@ mod land_store;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
+mod photo_adopt_upload;
+#[cfg(test)]
 mod photo_bucket;
 #[cfg(test)]
 mod photo_capture;
