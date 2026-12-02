@@ -11,7 +11,8 @@
 //! * Swift output, the xcframework's modulemap and `uniffi-bindgen-swift`:
 //!   <https://mozilla.github.io/uniffi-rs/latest/swift/uniffi-bindgen-swift.html>.
 //!
-//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Backup`] and [`Cache`];
+//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Backup`], [`Hints`],
+//! [`Titles`] and [`Cache`];
 //! [`Directory`] makes the calls that come before a library is chosen or after a device is
 //! forgotten; [`CancelToken`] stops a call.
 #![forbid(unsafe_code)]
@@ -21,6 +22,7 @@
 )]
 
 mod error;
+mod hints;
 mod records;
 
 use std::path::Path;
@@ -31,12 +33,18 @@ use op_phone_core::cache::{Cache as CoreCache, Variant};
 use op_phone_core::client::http::HttpTransport;
 use op_phone_core::client::{ApiClient, CancelToken as CoreCancel, Credential, Transport};
 use op_phone_core::engine::SyncEngine as CoreEngine;
+use op_phone_core::hints::Hints as CoreHints;
 use op_phone_core::store::assets::AssetKey;
 use op_phone_core::store::{Store, photos};
 use op_phone_core::stub::StubTransport;
+use op_phone_core::titles::Titles as CoreTitles;
 use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConfig};
 
 pub use error::PhoneError;
+pub use hints::{
+    HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
+    TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles,
+};
 pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig,
     DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library, ListSummary,
@@ -193,6 +201,20 @@ impl Core {
         Arc::new(Backup {
             shared: Arc::clone(&self.shared),
             inner: CoreBackup::new(Arc::clone(&self.shared.store), self.shared.client.clone()),
+        })
+    }
+
+    /// The readings the phone made of its photos, waiting to be sent.
+    pub fn hints(&self) -> Arc<Hints> {
+        Arc::new(Hints {
+            inner: CoreHints::new(Arc::clone(&self.shared.store), self.shared.client.clone()),
+        })
+    }
+
+    /// The title drafts.
+    pub fn titles(&self) -> Arc<Titles> {
+        Arc::new(Titles {
+            inner: CoreTitles::new(self.shared.client.clone()),
         })
     }
 

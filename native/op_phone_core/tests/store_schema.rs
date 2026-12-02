@@ -28,8 +28,10 @@ fn a_new_store_has_the_tables_and_the_current_version() {
             "album_members",
             "albums",
             "checkpoints",
+            "hint_queue",
             "local_assets",
             "photos",
+            "sqlite_sequence",
             "uploads"
         ]
     );

@@ -131,6 +131,14 @@ impl StubTransport {
         json!({"projects": projects, "next_cursor": null})
     }
 
+    /// The memories that want a draft: the example's page, and none in the empty library.
+    fn title_requests(&self) -> Value {
+        if self.scenario == Scenario::Empty {
+            return json!({"items": [], "next_cursor": null});
+        }
+        self.example("TitleRequests")
+    }
+
     /// The last line of a stream: the example's horizon with one checkpoint per kind asked for, in
     /// the order asked, as the server writes it (the example names the kinds of the day it was made).
     fn complete_line(&self, request: &Request<'_>) -> Value {
@@ -205,6 +213,9 @@ impl StubTransport {
             Route::AuthStatus => Self::json(200, &self.auth_status()),
             Route::ListProjects(_) => Self::json(200, &self.projects()),
             Route::ForgetDevice => Self::json(200, &self.example("PhoneDevice")),
+            Route::Hints => Self::json(200, &self.example("HintBatchAnswer")),
+            Route::TitleRequests { .. } => Self::json(200, &self.title_requests()),
+            Route::TitleDrafts => Self::json(200, &self.example("TitleDraftAnswer")),
         })
     }
 

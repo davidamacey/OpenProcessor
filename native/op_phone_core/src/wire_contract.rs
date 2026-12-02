@@ -25,6 +25,10 @@ use crate::wire::{
     PhoneConfig, PhoneConnect, PhoneDevice, PhoneDevices, PhotoRow, SyncAckRequest, SyncLine,
     SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
+use crate::wire_hints::{
+    HintBatch, HintBatchAnswer, HintItem, LabelsHintPayload, ScoreHintPayload, TextHintPayload,
+    TitleDraftAnswer, TitleDraftBatch, TitleRequests,
+};
 
 /// Lines of the contract's feed that the phone does not read, each with why. The phone asks only
 /// for the kinds it reads (`APP_KINDS`), so the server never sends it these; a line the phone
@@ -281,6 +285,15 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("PhoneDevices", rust_schema::<PhoneDevices>()),
         ("ImportBatchRequest", rust_schema::<ImportBatchRequest>()),
         ("ImportBatchResult", rust_schema::<ImportBatchResult>()),
+        ("HintItem", rust_schema::<HintItem>()),
+        ("HintBatch", rust_schema::<HintBatch>()),
+        ("HintBatchAnswer", rust_schema::<HintBatchAnswer>()),
+        ("TextHintPayload", rust_schema::<TextHintPayload>()),
+        ("LabelsHintPayload", rust_schema::<LabelsHintPayload>()),
+        ("ScoreHintPayload", rust_schema::<ScoreHintPayload>()),
+        ("TitleRequests", rust_schema::<TitleRequests>()),
+        ("TitleDraftBatch", rust_schema::<TitleDraftBatch>()),
+        ("TitleDraftAnswer", rust_schema::<TitleDraftAnswer>()),
     ]
 }
 

@@ -62,7 +62,10 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::DeviceToken
         | Route::AuthStatus
         | Route::ListProjects(_)
-        | Route::ForgetDevice => true,
+        | Route::ForgetDevice
+        | Route::Hints
+        | Route::TitleRequests { .. }
+        | Route::TitleDrafts => true,
     }
 }
 
@@ -321,4 +324,31 @@ async fn the_directory_calls_answer_in_every_scenario() {
         offline.forget_device(LIBRARY, DEVICE, &none).await,
         Err(ClientError::Offline(_))
     ));
+}
+
+#[tokio::test]
+async fn the_hint_and_title_routes_answer_with_their_examples() {
+    use op_phone_core::wire_hints::{HintItem, TitleDraftItem};
+    let client = stub(Scenario::Full);
+    let none = CancelToken::new();
+
+    let item: HintItem = serde_json::from_value(example("HintItem")).unwrap();
+    let answer = client.send_hints(&[item], &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&answer).unwrap(),
+        example("HintBatchAnswer")
+    );
+
+    let requests = client.title_requests(None, &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&requests).unwrap(),
+        example("TitleRequests")
+    );
+
+    let draft: TitleDraftItem = serde_json::from_value(example("TitleDraftItem")).unwrap();
+    let stored = client.send_title_drafts(&[draft], &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&stored).unwrap(),
+        example("TitleDraftAnswer")
+    );
 }

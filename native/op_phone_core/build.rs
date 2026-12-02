@@ -16,6 +16,11 @@ const MODELS: &[&str] = &[
     "CheckResult",
     "VerifyOutcome",
     "ImportBatchResult",
+    "HintItem",
+    "HintBatchAnswer",
+    "TitleRequests",
+    "TitleDraftItem",
+    "TitleDraftAnswer",
 ];
 const LINES: &[&str] = &[
     "PhotoV2Line",
