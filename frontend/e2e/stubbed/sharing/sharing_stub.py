@@ -51,7 +51,8 @@ def details_choices(*, refuse_keep: bool = False) -> list[dict[str, Any]]:
 
 def link(link_id: str, title: str, **over: Any) -> dict[str, Any]:
     return library_model(
-        'ShareLink', link_id=link_id, title=title, album_title=title, slug=None, **over
+        'ShareLink',
+        **{'link_id': link_id, 'title': title, 'album_title': title, 'slug': None, **over},
     )
 
 
