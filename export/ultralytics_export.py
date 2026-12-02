@@ -118,9 +118,12 @@ def inspect_fused_output(onnx_path: Path) -> tuple[str, list[int]]:
 
 
 def export_fused_onnx(
-    model: YOLO, triton_name: str, max_batch: int
+    model: YOLO, triton_name: str, max_batch: int, out_dir: Path | None = None
 ) -> tuple[Path, str, tuple[str, list[int]]]:
-    """Export the fused ONNX to ``{triton_name}_end2end/1/model.onnx``.
+    """Export the fused ONNX to ``{out_dir}/{triton_name}_end2end/1/model.onnx``.
+
+    ``out_dir`` is the photo stack's ``MODELS_DIR`` unless a caller names another folder (the
+    video engine's export, which must never write over the photo stack's graph).
 
     Returns the path, the model's head kind and the checked output (name, per-item dims). The
     export ``batch`` is ``max_batch``: with NMS in the graph it is a hard cap on the images
@@ -138,7 +141,7 @@ def export_fused_onnx(
             **export_kwargs(kind, max_batch),
         )
     )
-    target = MODELS_DIR / f'{triton_name}{ONNX_SUFFIX}' / '1' / 'model.onnx'
+    target = (out_dir or MODELS_DIR) / f'{triton_name}{ONNX_SUFFIX}' / '1' / 'model.onnx'
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(exported, target)
     logger.info(f'ONNX saved: {target}')

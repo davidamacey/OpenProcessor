@@ -97,27 +97,19 @@ def mean_of(values: list[float | None]) -> float | None:
     return sum(known) / len(known) if known else None
 
 
-def purity_counts(groups: dict[str, list[str | None]]) -> tuple[int, int]:
-    """(spans of each person's majority judged label, labelled spans): purity is the first over the second.
-
-    A span no judged appearance overlaps (``None``) is not counted: purity asks whether one person holds
-    two judged people, not whether every span was judged."""
-    majority = labelled = 0
-    for labels in groups.values():
-        known = [x for x in labels if x is not None]
-        labelled += len(known)
-        majority += max((known.count(x) for x in set(known)), default=0)
-    return majority, labelled
-
-
-def label_of_span(start: float, end: float, judged: list[dict[str, Any]]) -> str | None:
-    """The judged person that shares most time with ``[start, end]`` (``None`` when none shares any)."""
-    best, best_s = None, 0.0
-    for row in judged:
-        shared = overlap_s(start, end, row['start_s'], row['end_s'])
-        if shared > best_s:
-            best, best_s = row['label'], shared
-    return best
+def track_purity(
+    start: float, end: float, frames: list[dict[str, Any]]
+) -> tuple[float, int] | None:
+    """(share of the track's judged frames that carry its majority letter, judged frames) for a tracker track
+    ``[start, end)``; ``None`` when no judged frame with a person falls in it (RV6's per-track purity)."""
+    letters = [f['people'] for f in frames if start <= f['t_s'] < end and f['people']]
+    if not letters:
+        return None
+    counts: dict[str, int] = {}
+    for people in letters:
+        for letter in set(people):
+            counts[letter] = counts.get(letter, 0) + 1
+    return max(counts.values()) / len(letters), len(letters)
 
 
 def appearance_found(
@@ -291,8 +283,12 @@ def persons_of_stills(
 
 
 def row_people(ctx: Ctx) -> list[dict[str, Any]]:
-    """Purity of persons over their video spans, judged appearances found, tracks joining the person of
-    the same actor's stills, and each such person's face count equal to stills plus exemplars."""
+    """Purity of the tracker's tracks, judged appearances found, tracks joining the person of the same actor's
+    stills, and each such person's face count equal to stills plus exemplars.
+
+    The source is the tracks the video engine's tracker made: each span a video's people route serves is one
+    track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
+    letter); the bar is judged on the mean over tracks and the minimum over tracks is reported beside it."""
     judged = truth_rows(ctx.truth, ctx.set_v, 'people')
     items = library_items(ctx.api, library_tiles(ctx.api))
     person_of = persons_of_stills(ctx.api, items, judged)
@@ -301,19 +297,23 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
         for v in {r['video'] for r in judged}
         if v in items
     }
-    groups: dict[str, list[str | None]] = {}
-    for video, spans in served.items():
-        rows = [r for r in judged if r['video'] == video]
-        for pid, start, end in spans:
-            groups.setdefault(pid, []).append(label_of_span(start, end, rows))
+    frames = truth_rows(ctx.truth, ctx.set_v, 'people_frames')
+    purities = [
+        p
+        for video, spans in served.items()
+        for _, start, end in spans
+        if (p := track_purity(start, end, [f for f in frames if f['video'] == video])) is not None
+    ]
     live = [r for r in judged if r['live_action'] and r['video'] in served]
     found = sum(appearance_found(r, served[r['video']]) for r in live)
     joinable = [r for r in live if r['label'] in person_of]
     joined = sum(appearance_found(r, served[r['video']], person_of[r['label']]) for r in joinable)
-    majority, labelled = purity_counts(groups)
     mismatched = _face_count_mismatches(ctx.api, person_of, served)
     return [
-        judge_threshold(PEOPLE_PURITY, majority / labelled if labelled else None, labelled),
+        judge_threshold(
+            PEOPLE_PURITY, sum(p for p, _ in purities) / len(purities) if purities else None, len(purities),
+            min_track_purity=min((p for p, _ in purities), default=None),
+        ),
         judge_rate(PEOPLE_APPEARANCES, found, len(live)),
         judge_rate(PEOPLE_JOIN, joined, len(joinable)),
         judge_threshold(PEOPLE_COUNT_MISMATCH, len(mismatched), len(person_of), persons=mismatched[:10]),
