@@ -387,13 +387,15 @@ def test_undo_removes_the_face_its_vector_and_the_person_it_made(
     assert _vectors(world, key) == 0
     assert world.sql('SELECT count(*) FROM face_state WHERE face_key = %s', key)[0][0] == 0
     live = world.sql(
-        'SELECT count(*) FROM claims c WHERE c.op_id = %s::uuid AND NOT EXISTS '
-        '(SELECT 1 FROM claims w WHERE w.withdraws = c.claim_id)',
+        "SELECT count(*) FROM claims c WHERE c.op_id = %s::uuid AND c.kind <> 'withdraw' AND NOT EXISTS "
+        '(SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)',
         drawn.op_id,
     )
     assert live[0][0] == 0
-    with world.bound(), pytest.raises(Exception, match=r'already.undone'):
-        asyncio.run(operations.undo_operation(world.project, drawn.op_id))
+    # an operation already undone answers n_media = 0 (operations.undo_operation): the undo is repeatable
+    with world.bound():
+        again = asyncio.run(operations.undo_operation(world.project, drawn.op_id))
+    assert again.n_media == 0
 
 
 @pytest.mark.db
