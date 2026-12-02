@@ -3,9 +3,10 @@
 
 The coordinator runs a Haiku judge over the sheets; nothing here opens a model.
 
-    # review sheets for the identities of a prepared work folder that the curated file does not hold yet
-    python -I scripts/bench/identity_references_review.py sheets --work <dir> --faces <commons_faces.npz> \
-        --images <commons_faces folder> --references <identity_references.json> --out <sheets dir>
+    # review sheets for the identities the curated file does not hold yet: those of a prepared work folder
+    # (--work), or every identity of the extraction without it; --batches N also splits the judge jobs
+    python -I scripts/bench/identity_references_review.py sheets [--work <dir>] --faces <commons_faces.npz> \
+        --images <commons_faces folder> --references <identity_references.json> --out <sheets dir> [--batches 6]
 
 ``sheets`` writes ``NN_<identity>.jpg`` per identity (the proposed REFERENCE face first, then the faces linked to it,
 each under its Commons file title), ``template.jsonl`` (one line per identity: the proposed ``path`` and ``box``, the
@@ -18,7 +19,8 @@ template line.
         --filled <sheets dir>/template.jsonl --images <commons_faces folder> \
         --references <identity_references.json> --verified-by "<who or which workflow judged>"
 
-adds the ``verified`` lines to the curated file (created when absent). A weak proposal (see
+adds the ``verified`` lines to the curated file (created when absent). ``--judged <file.jsonl> ...`` lays judge
+answers (``identity``, ``verdict``, ``reason``, ``override``) over the template first. A weak proposal (see
 ``identity_references.propose``) is added only when its line carries an ``override`` sentence that says why the face is
 right anyway. ``not_shown`` (the photos do not show the person: buildings, artworks, memorabilia) is written with
 its reason as a deliberate refusal: the gate lists the identity under ``identities_refused`` with that reason. Then stamp a prepared work folder (its manifests get the verified boxes and ``references``):
@@ -61,8 +63,11 @@ def _tile(images: Path, path: str, box: list[float], label: str, mark: bool) -> 
     return tile
 
 
-def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dict[str, int]:
-    """One sheet per proposal, ``template.jsonl``, ``rules.txt`` and ``judge_jobs.json`` in ``out``."""
+def write_sheets(
+    proposals: list[refs.Proposal], images: Path, out: Path, batches: int = 0
+) -> dict[str, int]:
+    """One sheet per proposal, ``template.jsonl``, ``rules.txt`` and ``judge_jobs.json`` in ``out``, and the
+    jobs in ``batches`` ``batch_<k>.json`` files when asked."""
     out.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     jobs: list[dict[str, str]] = []
@@ -103,12 +108,43 @@ def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dic
         jobs.append({'identity': p.identity, 'sheet': name, 'question': refs.QUESTION})
     (out / 'template.jsonl').write_text('\n'.join(lines))
     (out / 'judge_jobs.json').write_text(json.dumps(jobs, indent=2))
+    if batches and jobs:
+        write_batches(jobs, min(batches, len(jobs)), out)
     (out / 'rules.txt').write_text(
         f'verdict: {", ".join(refs.VERDICTS)}\n{refs.QUESTION}\n'
         'override: a sentence, only for a proposal marked weak that is right anyway\n'
         'reason: a sentence, required with not_shown (the identity is then refused with it)\n'
     )
     return {'sheets': len(proposals)}
+
+
+def write_batches(jobs: list[dict[str, str]], batches: int, out: Path) -> None:
+    """``batch_1.json`` .. ``batch_N.json``: the jobs in order, in parts that differ by at most one job."""
+    size, extra = divmod(len(jobs), batches)
+    start = 0
+    for k in range(batches):
+        end = start + size + (k < extra)
+        (out / f'batch_{k + 1}.json').write_text(json.dumps(jobs[start:end], indent=2))
+        start = end
+
+
+def overlay(
+    template: list[dict[str, Any]], judged: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The template with each judged ``verdict``, ``reason`` and ``override`` laid over its identity's line."""
+    by_identity = {row['identity']: row for row in template}
+    problems = [
+        f'judged identity {row.get("identity")} is not in the template'
+        for row in judged
+        if row.get('identity') not in by_identity
+    ]
+    laid = {row['identity']: dict(row) for row in template}
+    for row in judged:
+        if row.get('identity') in laid:
+            laid[row['identity']].update(
+                {k: row[k] for k in ('verdict', 'reason', 'override') if k in row}
+            )
+    return list(laid.values()), problems
 
 
 def validate(
@@ -208,11 +244,28 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name)
         p.add_argument('--faces', type=Path, required=True, help='the stored face extraction')
         p.add_argument('--references', type=Path, required=True, help='identity_references.json')
-    sub.choices['sheets'].add_argument('--work', type=Path, required=True)
+    sub.choices['sheets'].add_argument(
+        '--work',
+        type=Path,
+        help='only the identities of this work folder (default: every identity)',
+    )
+    sub.choices['sheets'].add_argument(
+        '--batches',
+        type=int,
+        default=0,
+        help='also split the judge jobs into this many batch files',
+    )
     sub.choices['sheets'].add_argument('--images', type=Path, required=True)
     sub.choices['sheets'].add_argument('--out', type=Path, required=True)
     sub.choices['validate'].add_argument('--filled', type=Path, required=True)
     sub.choices['validate'].add_argument('--images', type=Path, required=True)
+    sub.choices['validate'].add_argument(
+        '--judged',
+        type=Path,
+        nargs='*',
+        default=[],
+        help='JSONL files of judge answers (identity, verdict, reason, override) laid over --filled',
+    )
     sub.choices['validate'].add_argument('--verified-by', required=True)
     sub.choices['apply'].add_argument('--work', type=Path, required=True)
     return ap
@@ -220,6 +273,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _load_if_present(path: Path) -> dict[str, refs.Reference]:
     return refs.load(path) if path.is_file() else {}
+
+
+def _read_lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _sheets_step(args: argparse.Namespace, existing: dict[str, refs.Reference]) -> int:
+    if args.work:
+        manifest = json.loads((args.work / 'manifest.json').read_text())
+        everyone = {p['identity'] for p in manifest['photos'] if p.get('identity')}
+    else:
+        everyone = set(refs.read_extraction(args.faces).identity_of.values())
+    wanted = everyone - set(existing)
+    proposals = refs.propose(args.faces, wanted, refs.commons_titles(args.images / LABELS))
+    counts: dict[str, Any] = write_sheets(proposals, args.images, args.out, args.batches)
+    counts['identities_without_a_face'] = sorted(wanted - {p.identity for p in proposals})
+    print(json.dumps(counts))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -230,14 +301,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         existing = _load_if_present(args.references)
         if args.command == 'sheets':
-            manifest = json.loads((args.work / 'manifest.json').read_text())
-            wanted = {p['identity'] for p in manifest['photos'] if p.get('identity')} - set(
-                existing
-            )
-            proposals = refs.propose(args.faces, wanted, refs.commons_titles(args.images / LABELS))
-            print(json.dumps(write_sheets(proposals, args.images, args.out)))
-            return 0
-        filled = [json.loads(line) for line in args.filled.read_text().splitlines() if line]
+            return _sheets_step(args, existing)
+        filled = _read_lines(args.filled)
+        judged = [row for path in args.judged for row in _read_lines(path)]
+        filled, laid_problems = overlay(filled, judged)
         merged, problems = validate(
             args.faces,
             filled,
@@ -246,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             datetime.now(UTC).date(),
             refs.commons_titles(args.images / LABELS),
         )
+        problems = laid_problems + problems
         if problems:
             print(f'{len(problems)} problems; first {PROBLEMS_SHOWN}:', file=sys.stderr)
             print('\n'.join(f'  {x}' for x in problems[:PROBLEMS_SHOWN]), file=sys.stderr)

@@ -197,7 +197,7 @@ def test_the_sheets_command_skips_identities_the_curated_file_holds(
         str(out),
     ]
     assert review.main(argv) == 0
-    assert json.loads(capsys.readouterr().out) == {'sheets': 0}
+    assert json.loads(capsys.readouterr().out) == {'sheets': 0, 'identities_without_a_face': []}
 
 
 # ------------------------------------------------------------------ stamping a work folder
@@ -276,3 +276,57 @@ def test_the_judge_question_and_the_rules_offer_not_shown(tmp_path: Path) -> Non
     assert row['reason'] is None
     assert 'not_shown' in (out / 'rules.txt').read_text()
     assert 'not_shown' in json.loads((out / 'judge_jobs.json').read_text())[0]['question']
+
+
+# ------------------------------------------------------------------ all identities, batches, judged results
+
+
+def test_sheets_without_a_work_folder_cover_every_identity_the_curated_file_lacks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    faces = anna_and_prabowo(tmp_path)
+    images, out = tmp_path / 'img', tmp_path / 'out'
+    commons_images(images, faces)
+    curated = tmp_path / 'refs.json'
+    refs.dump(
+        [refs.Reference('Anna Berg', None, None, 'me', '2026-12-01', None, 'not a face')], curated
+    )
+    argv = ['sheets', '--faces', str(faces), '--images', str(images), '--references', str(curated)]
+    assert review.main([*argv, '--out', str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)['sheets'] == 1
+    rows = [json.loads(line) for line in (out / 'template.jsonl').read_text().splitlines()]
+    assert [r['identity'] for r in rows] == ['Prabowo Subianto']
+
+
+def test_the_jobs_are_split_into_batches_of_about_equal_size(tmp_path: Path) -> None:
+    jobs = [{'identity': f'p{i}', 'sheet': f'{i}.jpg', 'question': 'q'} for i in range(14)]
+    review.write_batches(jobs, 6, tmp_path)
+    batches = [json.loads((tmp_path / f'batch_{k}.json').read_text()) for k in range(1, 7)]
+    assert sorted(len(b) for b in batches) == [2, 2, 2, 2, 3, 3]
+    assert [j for b in batches for j in b] == jobs  # disjoint, in order, none lost
+    assert not (tmp_path / 'batch_7.json').exists()
+
+
+def test_judged_results_are_laid_over_the_template_by_identity(tmp_path: Path) -> None:
+    template = [
+        {'identity': 'Anna Berg', 'verdict': None, 'override': None, 'reason': None},
+        {'identity': 'Frei Otto', 'verdict': None, 'override': None, 'reason': None},
+    ]
+    judged_rows = [
+        {'identity': 'Frei Otto', 'verdict': 'not_shown', 'reason': 'buildings'},
+        {'identity': 'Anna Berg', 'verdict': 'verified'},
+    ]
+    merged, problems = review.overlay(template, judged_rows)
+    assert problems == []
+    assert [(r['identity'], r['verdict'], r['reason']) for r in merged] == [
+        ('Anna Berg', 'verified', None),
+        ('Frei Otto', 'not_shown', 'buildings'),
+    ]
+
+
+def test_a_judged_identity_that_is_not_in_the_template_is_a_problem() -> None:
+    _, problems = review.overlay(
+        [{'identity': 'Anna Berg', 'verdict': None}],
+        [{'identity': 'Nobody', 'verdict': 'verified'}],
+    )
+    assert 'Nobody' in problems[0]
