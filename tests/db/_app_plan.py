@@ -46,7 +46,14 @@ if TYPE_CHECKING:
     import psycopg
 
 APP_ROLE = DatabaseSettings.from_env().app_user
-__all__ = ['APP_ROLE', 'TEXT_OWNER', 'app_explain', 'app_plan_with_bodies', 'as_app']
+__all__ = [
+    'APP_ROLE',
+    'TEXT_OWNER',
+    'app_explain',
+    'app_plan_with_bodies',
+    'as_app',
+    'binds_settings',
+]
 _ROLE_SETTINGS = (
     'SELECT unnest(s.setconfig) FROM pg_db_role_setting s '
     'LEFT JOIN pg_database d ON d.oid = s.setdatabase AND d.datname = current_database() '
@@ -55,6 +62,13 @@ _ROLE_SETTINGS = (
     'ORDER BY s.setrole = 0 DESC, s.setdatabase = 0 DESC'
 )
 _BIND = 'SELECT op_bind_scope(%s, %s::uuid, %s, %s::bigint)'
+
+
+def binds_settings(statement: str) -> bool:
+    """Whether a captured statement only binds the transaction's settings (``op_bind_scope``, which every
+    scoped transaction begins with since chapter 13, or a ``set_config``) rather than reading a table: a
+    test that explains the statements a service ran leaves these out."""
+    return 'op_bind_scope(' in statement or 'set_config' in statement
 
 
 class JitInPlanError(AssertionError):

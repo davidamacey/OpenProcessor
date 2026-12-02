@@ -15,8 +15,10 @@ _HASH = "sha256(convert_to(gen_random_uuid()::text, 'UTF8'))"
 def person(
     conn: Any, *, email: str | None = None, state: str = 'active', role: str = 'user'
 ) -> int:
-    """A person; returns ``user_key``. The email is made unique when none is given."""
-    email = email if email is not None else f'{uuid.uuid4().hex[:12]}@example.test'
+    """A person; returns ``user_key``. The email is made unique when none is given, except for a deleted
+    person, who keeps none (``ck_users_deleted_clean``)."""
+    if email is None and state != 'deleted':
+        email = f'{uuid.uuid4().hex[:12]}@example.test'
     return conn.execute(
         'INSERT INTO users (email, role, state) VALUES (%s, %s, %s) RETURNING user_key',
         (email, role, state),

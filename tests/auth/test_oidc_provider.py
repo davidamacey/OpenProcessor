@@ -70,6 +70,10 @@ CONFIG = ProviderConfig(
 )
 
 
+AN_HOUR_AGO = 'an hour ago'
+IN_AN_HOUR = 'in an hour'
+
+
 async def _grant(
     provider: FakeProvider, claims: dict[str, Any] | None = None, **kwargs: Any
 ) -> str:
@@ -180,8 +184,8 @@ async def test_the_document_and_the_keys_are_fetched_once_for_an_hour(
         {'iss': 'https://other.example.test'},
         {'aud': 'someone-else'},
         {'aud': ['someone-else', 'another']},
-        {'exp': int(time.time()) - 3600},
-        {'iat': int(time.time()) + 3600},
+        {'exp': AN_HOUR_AGO},
+        {'iat': IN_AN_HOUR},
         {'nonce': 'not-the-nonce'},
         {'nonce': None},
         {'sub': None},
@@ -199,6 +203,12 @@ async def test_the_document_and_the_keys_are_fetched_once_for_an_hour(
 async def test_a_token_that_breaks_a_claim_rule_is_refused(
     provider: FakeProvider, claims: dict[str, Any]
 ) -> None:
+    # The clock is read here, not at collection: every xdist worker must collect the same ids.
+    offsets = {AN_HOUR_AGO: -3600, IN_AN_HOUR: 3600}
+    now = int(time.time())
+    claims = {
+        k: now + offsets[v] if isinstance(v, str) and v in offsets else v for k, v in claims.items()
+    }
     with pytest.raises(ProviderError):
         await _exchange(await _grant(provider, claims))
 

@@ -18,7 +18,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -104,9 +104,8 @@ async def test_the_paging_finds_every_edited_photo_once_and_each_statement_uses_
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
-        if (
-            statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-            and 'set_config' not in statement
+        if statement.lstrip().upper().startswith(('SELECT', 'WITH')) and not binds_settings(
+            statement
         ):
             captured.append((label['name'], statement, parameters))
 

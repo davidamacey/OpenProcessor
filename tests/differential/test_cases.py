@@ -160,11 +160,20 @@ def test_json_bodies_are_kept_as_data_and_summarised_for_a_report() -> None:
     json.dumps(case.summary(), default=str)
 
 
+@pytest.mark.parametrize(
+    'refusal',
+    [
+        UnicodeEncodeError('utf-8', '\ud800', 0, 1, 'surrogates not allowed'),
+        # httpx's own error for a generated query longer than a URL may be; not a ValueError
+        httpx.InvalidURL("URL component 'query' too long"),
+    ],
+    ids=['unicode', 'url_too_long'],
+)
 def test_an_unsendable_request_is_dropped_with_a_note_not_sent_half_built(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception
 ) -> None:
     def refuse(*_a: object, **_k: object) -> None:
-        raise UnicodeEncodeError('utf-8', '\ud800', 0, 1, 'surrogates not allowed')
+        raise refusal
 
     monkeypatch.setattr(cases.httpx, 'Request', refuse)
     generated = build('GET /curation/health')

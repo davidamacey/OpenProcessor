@@ -61,8 +61,11 @@ async def test_a_steady_snapshot_does_one_indexed_read_per_poll(pg_registry: Any
         await registry.ensure_fresh()
     finally:
         event.remove(engine, 'before_cursor_execute', record)
+    # the scope binding each transaction begins with (``op_bind_scope``, chapter 13) is not a read
     selects = [
-        s for s in statements if s.lstrip().upper().startswith('SELECT') and 'set_config' not in s
+        s
+        for s in statements
+        if s.lstrip().upper().startswith('SELECT') and 'op_bind_scope(' not in s
     ]
     assert len(selects) == 1
     assert 'deployment_counters' in selects[0]

@@ -18,7 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, as_app
+from _app_plan import app_explain, as_app, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
 from _storage_seed import analyser
@@ -146,7 +146,7 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
         if (
             label['name']
             and statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-            and 'set_config' not in statement
+            and not binds_settings(statement)
         ):
             captured.append((label['name'], statement, parameters))
 

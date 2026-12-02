@@ -132,6 +132,8 @@ async def test_db_a_send_to_another_persons_project_is_refused_and_writes_nothin
 
     with bind_user_actor(w['alice']):
         async with async_session_factory()() as session, project_tx(session, w['mine']):
+            # a session begins at its first statement; a send rebinds inside a begun transaction
+            await session.execute(text('SELECT 1'))
             with pytest.raises(DBAPIError) as caught:
                 await send(session, w['theirs'])
     assert actor_refusal(caught.value) == 'not_a_member'

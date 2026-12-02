@@ -31,6 +31,8 @@ TABLES = (
     'user_source_roots', 'audit_events',
 )  # fmt: skip
 PREVIOUS_HEAD = '0035_prints_books'
+ACCOUNTS = '0036_accounts'
+HEAD = '0039_phone_sync'  # chapters 14 and 16 chain after 0036
 _FLOW = (
     "INSERT INTO auth_flows (kind, expires_at, return_to) VALUES ('passkey_sign_in', "
     "now() + interval '5 minutes', %s)"
@@ -275,16 +277,19 @@ def test_an_api_key_that_breaks_a_rule_is_refused(
         )
 
 
-def test_a_service_key_and_a_job_key_are_valid_shapes(super_conn) -> None:
+def test_a_service_key_and_a_job_key_are_valid_shapes(super_conn, world) -> None:
     secret = "sha256(convert_to(gen_random_uuid()::text, 'UTF8'))"
     super_conn.execute(
         'INSERT INTO api_keys (kind, service_name, name, prefix, secret_sha256, scopes) '
         f"VALUES ('service', 'jobs-worker', 'svc', 'svc12345', {secret}, ARRAY['events.publish'])"
     )
+    # a job key acts for a person: its starter, or the project's owner when a tick started the job
+    # (``ck_api_keys_service_no_user``: only a service key has no person)
     super_conn.execute(
-        'INSERT INTO api_keys (kind, job_id, name, prefix, secret_sha256, scopes, expires_at) '
-        f"VALUES ('job', gen_random_uuid(), 'job', 'job12345', {secret}, ARRAY['library.write'], "
-        "now() + interval '1 hour')"
+        'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, '
+        f"expires_at) VALUES ('job', %s, gen_random_uuid(), 'job', 'job12345', {secret}, "
+        "ARRAY['library.write'], now() + interval '1 hour')",
+        (world['alice'],),
     )
 
 
@@ -739,9 +744,7 @@ def test_the_upgrade_makes_the_owner_and_a_membership_of_every_project_and_the_d
     assert super_conn.execute(
         "SELECT convalidated FROM pg_constraint WHERE conname = 'fk_claims_actor_user_key_users'"
     ).fetchone() == (True,)
-    assert (
-        migrate.current(pg.settings) == '0039_phone_sync'
-    )  # the head; chapters 14 and 16 chain after 0036
+    assert migrate.current(pg.settings) == HEAD
     assert super_conn.execute(
         'SELECT role, is_owner, state, email, password_hash, pin_hash, oidc_subject FROM users '
         'WHERE is_owner'
@@ -773,20 +776,25 @@ def test_the_downgrade_refuses_while_a_locked_set_claim_exists_and_changes_nothi
     pg, super_conn, world
 ) -> None:
     """Claims are never deleted, so a lock cannot be removed: the way back is the backup taken before the
-    upgrade. The refusal names the count and leaves the schema at head."""
+    upgrade. The refusal names the count and changes nothing of 0036. The revisions that chain after it
+    (chapters 14 and 16) step back first, each in its own transaction (``transaction_per_migration`` in
+    ``src/db/migrations/env.py``), so the refusal leaves the schema at 0036_accounts; the test upgrades to
+    the head again, so the tests after it on this database find every table."""
     key = photo(super_conn, world['project'], f'locked-{uuid.uuid4().hex[:6]}')
     super_conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload) '
         "VALUES (%s, 'human', 'api', 'locked_set', 'photo', %s, '{\"value\": true}'::jsonb)",
         (world['project'], key),
     )
-    with pytest.raises(Exception, match=r'downgrade refused: 1 locked_set claims exist'):
-        _downgrade(pg, PREVIOUS_HEAD)
-    assert (
-        migrate.current(pg.settings) == '0039_phone_sync'
-    )  # the head; chapters 14 and 16 chain after 0036
-    assert super_conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone() == (True,)
-    assert super_conn.execute(
-        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'photo_state' "
-        "AND column_name = 'locked'"
-    ).fetchone() == (1,)
+    try:
+        with pytest.raises(Exception, match=r'downgrade refused: 1 locked_set claims exist'):
+            _downgrade(pg, PREVIOUS_HEAD)
+        assert migrate.current(pg.settings) == ACCOUNTS
+        assert super_conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone() == (True,)
+        assert super_conn.execute(
+            "SELECT count(*) FROM information_schema.columns WHERE table_name = 'photo_state' "
+            "AND column_name = 'locked'"
+        ).fetchone() == (1,)
+    finally:
+        _upgrade(pg)
+    assert migrate.current(pg.settings) == HEAD

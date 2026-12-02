@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from contextvars import copy_context
 from typing import TYPE_CHECKING
 
 import pytest
@@ -64,7 +65,8 @@ def test_two_runners_claim_disjoint_batches_without_waiting(pg, source) -> None:
                 held.set()
                 release.wait(10)
 
-    a = threading.Thread(target=runner, args=('a', first, True))
+    # a thread starts with an empty context: it runs in a copy of the test's, actor included
+    a = threading.Thread(target=copy_context().run, args=(runner, 'a', first, True))
     a.start()
     assert held.wait(10)
     runner('b', second, False)  # the rows a holds locked are skipped, not waited for

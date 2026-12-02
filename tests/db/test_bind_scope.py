@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 _BIND = 'SELECT op_bind_scope(%s, %s, %s, %s)'
+WHO = ('disabled', 'pending')
 _SETTINGS = (
     "SELECT current_setting('op.scope', true), current_setting('op.project_id', true), "
     "current_setting('op.actor_kind', true), current_setting('op.user_key', true)"
@@ -43,11 +44,14 @@ def world(pg: PgDatabase) -> dict[str, Any]:
         pending = person(conn, state='pending')
         member(conn, a, alice)
         member(conn, b, bob)
-        member(conn, a, disabled)
-        member(conn, a, pending)
+        # A project has one member, its owner (``uq_project_members_owner``; MEMBER_ROLES is ('owner',)
+        # until chapter 15), so each person who is not active owns a project of their own.
+        owned = {who: make_project(conn, f'bind-{who}-{uuid.uuid4().hex[:6]}') for who in WHO}
+        member(conn, owned['disabled'], disabled)
+        member(conn, owned['pending'], pending)
         return {
             'a': a, 'b': b, 'reserved': reserved, 'alice': alice, 'bob': bob,
-            'disabled': disabled, 'pending': pending, 'owner': owner_key(conn),
+            'disabled': disabled, 'pending': pending, 'owner': owner_key(conn), 'owned': owned,
         }  # fmt: skip
 
 
@@ -88,13 +92,13 @@ def test_an_unknown_project_is_not_a_membership(pg, world) -> None:
         conn.execute(_BIND, ('project', uuid.uuid4(), 'user', world['alice']))
 
 
-@pytest.mark.parametrize('who', ['disabled', 'pending'])
+@pytest.mark.parametrize('who', WHO)
 def test_a_person_who_is_not_active_is_refused_even_as_a_member(pg, world, who: str) -> None:
     with (
         _app(pg) as conn,
         pytest.raises(errors.InsufficientPrivilege, match='user_not_active') as caught,
     ):
-        conn.execute(_BIND, ('project', world['a'], 'user', world[who]))
+        conn.execute(_BIND, ('project', world['owned'][who], 'user', world[who]))
     assert caught.value.sqlstate == '42501'
 
 

@@ -17,7 +17,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -97,7 +97,7 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and 'set_config' not in statement:
+        if statement.lstrip().upper().startswith('SELECT') and not binds_settings(statement):
             captured.append((label['name'], statement, parameters))
 
     event.listen(Engine, 'before_cursor_execute', capture)

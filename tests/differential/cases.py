@@ -237,7 +237,7 @@ def to_diff_case(
             params=params,
             **_as_httpx(body),
         )
-    except (UnicodeError, ValueError, TypeError):
+    except (UnicodeError, ValueError, TypeError, httpx.InvalidURL):
         return None
     case_id = f'{operation_id}:{mode}:{number}'
     ordered = tuple(sorted((k.lower(), v) for k, v in headers.items()))

@@ -16,6 +16,7 @@ listing that is too slow.
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -186,7 +187,12 @@ def scan_s3(
     )
     children = run.list_root(prefix)
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(run.list_partition, child, child) for child in children]
+        # A pool thread starts with an empty context: each partition runs in a copy of this one, so its
+        # writes bind the actor and project of the job that started the pass.
+        futures = [
+            pool.submit(contextvars.copy_context().run, run.list_partition, child, child)
+            for child in children
+        ]
         error: BaseException | None = None
         for future in futures:
             try:

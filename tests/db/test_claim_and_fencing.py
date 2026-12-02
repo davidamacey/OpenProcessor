@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 import pytest
 from fixtures.job_rows import make_project, project_session, sql, start
@@ -74,7 +75,9 @@ def test_twenty_concurrent_deliveries_claim_once(pg, engine) -> None:
         return claim(engine, project, job.id, f'w:{n}')
 
     with ThreadPoolExecutor(12) as pool:
-        results = [f.result(30) for f in [pool.submit(deliver, n) for n in range(12)]]
+        results = [
+            f.result(30) for f in [pool.submit(copy_context().run, deliver, n) for n in range(12)]
+        ]
     assert sum(isinstance(r, repo.Claimed) for r in results) == 1
     refused = [r for r in results if isinstance(r, repo.ClaimRefused)]
     assert {(r.reason, r.status) for r in refused} == {('not_queued', 'running')}

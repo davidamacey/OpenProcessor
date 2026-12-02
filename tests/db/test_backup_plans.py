@@ -309,7 +309,8 @@ def _jobs(conn: Any, project: uuid.UUID, base: int) -> None:
         "CASE WHEN mod(g, 5000) = 0 THEN 'running' ELSE 'completed' END, interval '1 hour', 'api', "
         "CASE WHEN mod(g, 5000) = 0 THEN 'worker' END, "
         "CASE WHEN mod(g, 5000) = 0 THEN now() + interval '1 minute' END, "
-        "CASE WHEN mod(g, 10000) = 0 THEN 'backup' END, "
+        # one running backup: ``uq_jobs_one_active`` holds one active job per exclusive group
+        "CASE WHEN g = 20000 THEN 'backup' END, "
         "CASE WHEN mod(g, 5000) <> 0 THEN now() - g * interval '1 minute' END, "
         "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
         {'p': project, 'n': LIVE_JOBS},

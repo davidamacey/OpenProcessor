@@ -17,7 +17,7 @@ from typing import Any
 import _library_media_trash_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -87,9 +87,8 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
-        if (
-            statement.lstrip().upper().startswith(('SELECT', 'UPDATE'))
-            and 'set_config' not in statement
+        if statement.lstrip().upper().startswith(('SELECT', 'UPDATE')) and not binds_settings(
+            statement
         ):
             captured.append((label['name'], statement, parameters))
 

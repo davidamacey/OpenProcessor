@@ -711,8 +711,13 @@ def test_another_providers_person_cannot_confirm_someone_elses_session(sso: Sso)
     assert sso.world.audit[-1]['outcome'] == 'refused'
 
 
-@pytest.mark.parametrize('auth_time', [int(time.time()) - 3600, None, 'now', True])
+@pytest.mark.parametrize(
+    'auth_time', ['an_hour_ago', None, 'now', True], ids=['an_hour_ago', 'none', 'text', 'bool']
+)
 def test_a_confirmation_needs_a_recent_authentication_time(sso: Sso, auth_time: Any) -> None:
+    # The time is read here, not at collection: every xdist worker must collect the same ids.
+    if auth_time == 'an_hour_ago':
+        auth_time = int(time.time()) - 3600
     headers = _session_cookie(sso.sign_in(subject='ann'))
     done = _reauth_round_trip(sso, headers, claims={'auth_time': auth_time})
     assert _error(done) == 'oidc_failed'

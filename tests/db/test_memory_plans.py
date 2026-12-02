@@ -19,7 +19,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -215,7 +215,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
         if (
             label['name']
             and verb in ('SELECT', 'WITH', 'UPDATE', 'DELETE')
-            and 'set_config' not in statement
+            and not binds_settings(statement)
         ):
             captured.append((label['name'], statement, parameters))
 

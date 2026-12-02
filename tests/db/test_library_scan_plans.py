@@ -16,7 +16,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, binds_settings
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -73,7 +73,7 @@ async def test_every_statement_names_its_index_and_never_scans_photos(library) -
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
         head = statement.lstrip().upper()
-        if head.startswith(('SELECT', 'UPDATE')) and 'set_config' not in statement:
+        if head.startswith(('SELECT', 'UPDATE')) and not binds_settings(statement):
             captured.append((label['name'], statement, parameters))
 
     def sha(i: int) -> bytes:

@@ -8,6 +8,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _signed_in import sign_in
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -34,7 +35,7 @@ def _fresh_registry() -> None:
 
 
 def _app() -> FastAPI:
-    app = FastAPI()
+    app: FastAPI = sign_in(FastAPI())
     app.include_router(projects_router.global_router, prefix='/curation')
     install_project_exception_handlers(app)
     return app
