@@ -366,13 +366,14 @@ def switching(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(switch, '_all_built', built)
 
 
-async def _library_ready_to_flip(pg_env: Any) -> uuid.UUID:
-    project, _slug = make_project(pg_env.conninfo('super'))
+async def _library_ready_to_flip(pg_env: Any) -> tuple[uuid.UUID, str]:
+    """The project and its slug (the bound record names the project by slug)."""
+    project, slug = make_project(pg_env.conninfo('super'))
     async with async_session_factory()() as session:
         await _pe_primaries(session, project)
         for target in TARGETS:
             await _ready(session, project, target)
-    return project
+    return project, slug
 
 
 def _job_kinds(pg: Any, project: uuid.UUID) -> list[str]:
@@ -394,7 +395,7 @@ async def test_a_failure_after_the_flip_leaves_nothing_flipped_and_nothing_queue
 ) -> None:
     """The flip and every job row are one transaction: an error after the flip but before the
     commit undoes the flip, queues nothing and sends nothing; the rerun does all of it."""
-    project = await _library_ready_to_flip(pg_env)
+    project, slug = await _library_ready_to_flip(pg_env)
     async with async_session_factory()() as session:
         epoch = await _epoch(session, project)
     real = promotion.queue_dependents
@@ -406,7 +407,7 @@ async def test_a_failure_after_the_flip_leaves_nothing_flipped_and_nothing_queue
             raise _InjectedError
         return await real(*args, **kwargs)
 
-    record = record_for(project, 'outbox-lib')
+    record = record_for(project, slug)
     with monkeypatch.context() as patch, bind_project(record):
         patch.setattr(promotion, 'queue_dependents', fail_on_the_second)
         with pytest.raises(_InjectedError):
@@ -449,8 +450,8 @@ async def test_a_failure_after_the_flip_leaves_nothing_flipped_and_nothing_queue
 async def test_a_second_promote_after_the_flip_queues_nothing_more(
     pg, pg_env, catalog, job_env, producer, wakes, switching
 ) -> None:
-    project = await _library_ready_to_flip(pg_env)
-    with bind_project(record_for(project, 'outbox-twice')):
+    project, slug = await _library_ready_to_flip(pg_env)
+    with bind_project(record_for(project, slug)):
         assert await switch.promote_when_built(project) is True
         before = _job_kinds(pg, project)
         assert await switch.promote_when_built(project) is False
@@ -461,7 +462,7 @@ async def test_a_second_promote_after_the_flip_queues_nothing_more(
 async def test_promote_when_built_with_no_bound_project_refuses_and_changes_nothing(
     pg, pg_env, catalog, job_env, producer, wakes, switching
 ) -> None:
-    project = await _library_ready_to_flip(pg_env)
+    project, _slug = await _library_ready_to_flip(pg_env)
     with pytest.raises(ProjectNotBound):
         await switch.promote_when_built(project)
     async with async_session_factory()() as session:
@@ -473,7 +474,7 @@ async def test_promote_when_built_with_no_bound_project_refuses_and_changes_noth
 async def test_promote_when_built_bound_to_another_project_refuses_and_changes_nothing(
     pg, pg_env, catalog, job_env, producer, wakes, switching
 ) -> None:
-    project = await _library_ready_to_flip(pg_env)
+    project, _slug = await _library_ready_to_flip(pg_env)
     other, other_slug = make_project(pg_env.conninfo('super'))
     with (
         bind_project(record_for(other, other_slug)),
@@ -490,9 +491,9 @@ async def test_a_lost_message_leaves_committed_queued_rows_for_the_reaper(
 ) -> None:
     """The broker refuses every message after the commit: the flip stays, nothing raises, and each
     job is a ``queued`` row with no dispatch, which reaper rule c sends."""
-    project = await _library_ready_to_flip(pg_env)
+    project, slug = await _library_ready_to_flip(pg_env)
     producer.fail_send = True
-    with bind_project(record_for(project, 'outbox-lost')):
+    with bind_project(record_for(project, slug)):
         assert await switch.promote_when_built(project) is True
     async with async_session_factory()() as session:
         assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
