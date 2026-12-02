@@ -12,6 +12,12 @@ of ``schema_0010``: ``phone_devices``, ``phone_sync_checkpoints``, ``phone_sync_
 ``phone_connect_codes`` and ``phone_sync_floors``. ``library_import_items.source_kind`` gains ``phone``
 (``schema_0039/changes.py``); the downgrade restores the old list ``NOT VALID``.
 
+The marks (``src/db/phone_marks.py``, triggers T1 to T10): one ``SECURITY DEFINER`` function per watched table
+and one statement-level ``AFTER`` trigger per table and event, with transition tables; then, in the same
+transaction, the marks of every existing photo, album and album member of a library (``CREATE TRIGGER``
+holds off each table's writers until the commit, so nothing is missed or marked twice: the rule of
+``0019g_project_data_sizes``). The downgrade drops the triggers and functions before the tables.
+
 Assumed until chapter 13 joins this line (its ``users``, ``audit_events`` and own-row policy are not on
 ``int/ch16``): ``phone_connect_codes.user_key`` gains its foreign key to ``users(user_key)`` and its index,
 the table's policy becomes chapter 13's own-row policy
@@ -22,7 +28,11 @@ Official documentation read: PostgreSQL 18 CREATE TABLE, ALTER TABLE (``ADD CONS
 https://www.postgresql.org/docs/18/sql-altertable.html), Row Security Policies
 (https://www.postgresql.org/docs/18/ddl-rowsecurity.html), CREATE POLICY
 (https://www.postgresql.org/docs/18/sql-createpolicy.html), ``xid8`` and ``pg_current_xact_id``
-(https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT); Alembic operations
+(https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT), CREATE TRIGGER
+(https://www.postgresql.org/docs/18/sql-createtrigger.html), trigger functions in PL/pgSQL
+(https://www.postgresql.org/docs/18/plpgsql-trigger.html), CREATE FUNCTION
+(https://www.postgresql.org/docs/18/sql-createfunction.html), INSERT ... ON CONFLICT
+(https://www.postgresql.org/docs/18/sql-insert.html); Alembic operations
 (https://alembic.sqlalchemy.org/en/latest/ops.html).
 """
 

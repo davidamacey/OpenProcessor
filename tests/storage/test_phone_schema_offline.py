@@ -181,3 +181,110 @@ def test_the_model_import_kinds_end_with_phone() -> None:
 def test_the_downgrade_drops_the_five_tables_in_reverse_order() -> None:
     dropped = re.findall(r'^DROP TABLE (\w+);', downgrade_sql(), flags=re.M)
     assert dropped == list(reversed(CREATION_ORDER))
+
+
+# --- step 2: the marking triggers and their backfill (INTERFACE section 4, T1 to T10) ----------------
+
+TRIGGERS: set[tuple[str, str]] = {
+    # T1
+    ('photo_state', 'INSERT'), ('photo_state', 'UPDATE'),
+    # T2
+    ('photos', 'DELETE'),
+    # T3
+    ('photo_exclusions', 'INSERT'), ('photo_exclusions', 'UPDATE'), ('photo_exclusions', 'DELETE'),
+    # T4 (and the faces a face_state DELETE can no longer join to)
+    ('face_state', 'INSERT'), ('face_state', 'UPDATE'), ('face_state', 'DELETE'),
+    ('faces', 'INSERT'), ('faces', 'DELETE'),
+    # T5
+    ('entity_state', 'INSERT'), ('entity_state', 'UPDATE'), ('entities', 'DELETE'),
+    # T6
+    ('membership_state', 'INSERT'), ('membership_state', 'UPDATE'), ('membership_state', 'DELETE'),
+    # T7
+    ('photo_derivatives', 'INSERT'), ('photo_derivatives', 'UPDATE'),
+    # T8
+    ('photo_capture', 'INSERT'), ('photo_capture', 'UPDATE'),
+    ('photo_places', 'INSERT'), ('photo_places', 'UPDATE'), ('photo_places', 'DELETE'),
+    ('photo_files', 'INSERT'), ('photo_files', 'UPDATE'), ('photo_files', 'DELETE'),
+    # T9
+    ('analysis_ledger', 'INSERT'), ('analysis_ledger', 'UPDATE'),
+    # T10
+    ('exclusion_candidates', 'INSERT'), ('exclusion_candidates', 'UPDATE'),
+    ('exclusion_candidates', 'DELETE'),
+    ('item_state', 'INSERT'), ('item_state', 'UPDATE'), ('item_state', 'DELETE'),
+    ('photo_search', 'INSERT'), ('photo_search', 'UPDATE'), ('photo_search', 'DELETE'),
+}  # fmt: skip
+_TRIGGER = re.compile(
+    r'CREATE TRIGGER (\w+) AFTER (INSERT|UPDATE|DELETE) ON (\w+) (REFERENCING .+?) '
+    r'FOR EACH STATEMENT EXECUTE FUNCTION public\.(\w+)\(\);'
+)
+_REFERENCING = {
+    'INSERT': 'REFERENCING NEW TABLE AS new_rows',
+    'UPDATE': 'REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows',
+    'DELETE': 'REFERENCING OLD TABLE AS old_rows',
+}
+
+
+def test_one_statement_trigger_per_table_and_event_with_its_transition_tables() -> None:
+    found = _TRIGGER.findall(upgrade_sql())
+    assert {(table, event) for _name, event, table, _ref, _fn in found} == TRIGGERS
+    assert len(found) == len(TRIGGERS), 'one event per trigger'
+    for name, event, table, referencing, function in found:
+        assert referencing == _REFERENCING[event], (table, event)
+        assert name == f'phone_marks_{event.lower()}'
+        assert function == f'phone_marks_{table}'
+    assert 'TRUNCATE ON' not in upgrade_sql()
+
+
+def test_each_function_writes_the_marks_as_its_definer_with_a_fixed_search_path() -> None:
+    functions = re.findall(
+        r'CREATE FUNCTION public\.(phone_marks_\w+)\(\) RETURNS trigger\s+LANGUAGE plpgsql '
+        r'SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS',
+        upgrade_sql(),
+    )
+    assert set(functions) == {f'phone_marks_{table}' for table, _ in TRIGGERS}
+    assert len(functions) == len(set(functions))
+
+
+def test_a_mark_is_upserted_to_the_writing_transaction() -> None:
+    sql = upgrade_sql()
+    upserts = re.findall(
+        r'ON CONFLICT \(project_id, kind, key1, key2\) DO UPDATE SET (sync_xid = pg_current_xact_id\(\), '
+        r'deleted = EXCLUDED\.deleted);',
+        sql,
+    )
+    assert upserts
+    assert 'ON CONFLICT (project_id, kind, key1, key2) DO NOTHING' not in sql
+
+
+def test_t1_compares_the_served_and_visibility_columns_only() -> None:
+    function = re.search(
+        r'CREATE FUNCTION public\.phone_marks_photo_state\(\).*?END \$\$', upgrade_sql(), flags=re.S
+    )
+    assert function
+    compared = re.search(r'WHERE ROW\((.*?)\) IS DISTINCT FROM ROW\((.*?)\)', function.group(0))
+    assert compared
+    assert compared.group(1).split(', ') == [
+        f'n.{c}'
+        for c in (
+            'taken_local', 'taken_utc', 'favourite', 'pick', 'hidden', 'archived', 'trashed_at',
+            'title', 'caption', 'stack_pick_group', 'lat', 'lon',
+        )
+    ]  # fmt: skip
+    assert 'updated_at' not in function.group(0)
+    assert 'revision' not in function.group(0)
+
+
+def test_the_backfill_marks_photos_albums_and_members_after_every_trigger_is_made() -> None:
+    sql = upgrade_sql()
+    last_trigger = max(m.end() for m in re.finditer(r'CREATE TRIGGER ', sql))
+    backfill = [m.start() for m in re.finditer(r'^INSERT INTO phone_sync_marks ', sql, flags=re.M)]
+    assert len(backfill) == 3
+    assert min(backfill) > last_trigger
+
+
+def test_the_downgrade_drops_every_trigger_and_function_before_the_tables() -> None:
+    sql = downgrade_sql()
+    dropped = set(re.findall(r'^DROP TRIGGER phone_marks_(\w+) ON (\w+);', sql, flags=re.M))
+    assert {(t, e.lower()) for t, e in TRIGGERS} == {(t, e) for e, t in dropped}
+    first_table = sql.index('DROP TABLE ')
+    assert sql.rindex('DROP FUNCTION public.phone_marks_') < first_table
