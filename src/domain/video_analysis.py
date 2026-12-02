@@ -7,7 +7,13 @@ value here is the one place it is written in Python.
 
 from __future__ import annotations
 
-from typing import Final
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 #: A frame is sampled every this many seconds (D3), plus the first frame after each scene change.
@@ -41,3 +47,68 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: The version of the analysis method: the analyser the ``video_analysis`` ledger rows name. The analysis lane
 #: raises it when what it writes for a video changes, and every stored video is then analysed again.
 ANALYSIS_VERSION: Final = '1'
+
+#: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
+#: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value
+#: here, and nowhere else.
+SEGMENT_COSINE_DISTANCE: Final = 0.35
+
+#: The 4K bar of the gate: video hours analysed per wall hour per card. A window of ``WINDOW_MAX_S`` media seconds
+#: must arrive within ``WINDOW_BAR_SHARE`` of that rate for each of the engine's slots sharing the card, plus
+#: ``WINDOW_WAIT_MARGIN_S`` for a slow start and the photo engine's share of the stream.
+FOUR_K_BAR_HOURS_PER_HOUR: Final = 8.0
+WINDOW_BAR_SHARE: Final = 0.5
+WINDOW_WAIT_MARGIN_S: Final = 120.0
+
+
+def window_wait_bound_s(slots_total: int) -> float:
+    """The longest the analysis job waits for the next event of a window: ``WINDOW_MAX_S x slots / (0.5 x 8) +
+    120 s``. At 16 slots a 60 s window is due within 360 s even when every slot decodes at half the bar."""
+    return WINDOW_MAX_S * max(slots_total, 1) / (WINDOW_BAR_SHARE * FOUR_K_BAR_HOURS_PER_HOUR) + (
+        WINDOW_WAIT_MARGIN_S
+    )
+
+
+def cosine_distance(a: Sequence[float], b: Sequence[float]) -> float:
+    """One minus the cosine of the angle between two vectors (0 for the same direction, up to 2); 1.0 when either
+    has no length."""
+    dot = math.sumprod(a, b)
+    norm = math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
+    return 1.0 if norm == 0.0 else 1.0 - dot / norm
+
+
+@dataclass(frozen=True)
+class StillShape:
+    """What consecutive still vectors say about one still: its scene segment and how far it moved."""
+
+    segment_no: int
+    motion: float | None
+    """Cosine distance to the previous still; ``None`` for the first still of a run with no previous one."""
+
+
+def still_shapes(
+    vectors: Sequence[Sequence[float]],
+    *,
+    first_segment: int,
+    previous: Sequence[float] | None = None,
+) -> list[StillShape]:
+    """The segment and motion of each still, in media order.
+
+    A still starts a new segment when its vector is farther than :data:`SEGMENT_COSINE_DISTANCE` from the
+    previous still's; the first still of a run takes ``first_segment`` (a resume passes the next number after the
+    stored ones, because the vector before the resume point is not at hand: a resume starts a segment) and has no
+    motion unless ``previous`` is given.
+    """
+    shapes: list[StillShape] = []
+    segment = first_segment
+    last = previous
+    for vector in vectors:
+        if last is None:
+            shapes.append(StillShape(segment, None))
+        else:
+            distance = cosine_distance(last, vector)
+            if distance > SEGMENT_COSINE_DISTANCE:
+                segment += 1
+            shapes.append(StillShape(segment, distance))
+        last = vector
+    return shapes
