@@ -48,7 +48,7 @@ interface.**
 
 **Cropwright is reachable on your LAN by default, for homelab or
 small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-installer puts a shared HTTP basic-auth login in front of Cropwright (see
+people sign in to Cropwright with their own accounts (see
 below). Pass `--local-only` to opt out and keep
 everything on 127.0.0.1.**
 
@@ -61,34 +61,21 @@ bound to `127.0.0.1` unless you pass `--bind` and confirm it. A specific
 `--bind` address (say `10.0.0.5`) also narrows Cropwright to that one
 interface; `--local-only` always keeps it on `127.0.0.1`.
 
-#### Optional basic auth in front of Cropwright
+#### Signing in to Cropwright
 
-When Cropwright is published beyond loopback, the installer enables HTTP basic
-auth on the whole Cropwright origin by default (unattended runs included): the
-app, the API proxy, the docs and the gateway sub-paths all answer 401 without
-the login. Only `/nginx-health` (a constant, used by the container healthcheck)
-is open. It is a single shared account named `cropwright`, not a user system;
-accounts, roles, tokens and OIDC are out of scope (#65).
+Cropwright and the API ask who is calling on every route except the few public ones (the probes and the
+sign-in itself): people sign in with their own accounts, and an administrator adds people and gives each a
+one-time setup link. The shared basic-auth login of earlier releases is gone:
+`OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, the
+command that set that login no longer exists and the installer no longer creates
+`secrets/cropwright/`.
 
-- The installer generates a random password into `secrets/cropwright/password`
-  (mode 600) and an apr1 hash into `secrets/cropwright/htpasswd`. The password
-  is never printed, logged, put in `.env` or baked into the image; only the
-  hash file is mounted read-only into the container. The hash file is mode 644
-  inside a 700 directory because the container user must read it.
-- Change it with `./openprocessor cropwright password` (an empty answer
-  generates one), then `./openprocessor restart cropwright`.
-- Enable or disable it with `OP_CROPWRIGHT_BASIC_AUTH=true|false` (installer
-  environment or `.env`). On a loopback bind it is off unless you set it.
-- Fail closed: with it enabled, a missing, empty or malformed htpasswd file
-  stops the container instead of serving without a login.
-- Basic auth over plain HTTP sends the password in clear text on the LAN.
-  It keeps casual and accidental access out; it is not a substitute for TLS.
-  Use a TLS-terminating reverse proxy for anything beyond a trusted network.
-- The API and the other UIs keep **no authentication of their own**; they
-  stay on loopback behind Cropwright's proxy. With `OP_CROPWRIGHT_BASIC_AUTH`
-  off, Cropwright has no login at all: use it only on a network you trust, and
-  never port-forward it to the public internet, and put a reverse proxy
-  with authentication in front for anything wider.
+- A password and a session cookie sent over plain HTTP cross the LAN in clear text. Mount
+  `fullchain.pem` and `privkey.pem` at `secrets/tls` so the Cropwright port speaks https, or put a
+  TLS-terminating reverse proxy in front, for anything beyond a trusted network.
+- The monitoring UIs keep no login of their own; they stay on loopback unless you publish them.
+  Never port-forward any OpenProcessor port to the public internet; put a reverse proxy with its own
+  authentication in front for anything wider.
 
 ### Release checksums are integrity, not authenticity
 

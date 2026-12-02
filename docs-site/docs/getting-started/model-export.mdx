@@ -106,8 +106,8 @@ make export-pe
 | `make pe-export-text-triton` | Export the text tower, build its FP16 TensorRT plan, refuse it unless it matches the FP32 graph (median cosine 0.999, p01 0.995) and install it as Triton's `pe_text_encoder` |
 
 It then restarts Triton; restart `api` afterwards. If the TensorRT
-build fails on PE's attention-pool ops, run `make pe-build-ort` to serve
-the image ONNX through Triton's ONNX Runtime backend instead.
+build fails on PE's attention-pool ops, the install stops with the build log: there is no
+ONNX Runtime fallback.
 `make pe-text-status` (`GET /health/pe_text`) shows whether Triton's shared
 GPU `pe_text_encoder` is ready. Text encoding is Triton-only; the
 `OP_PE_TEXT_*` variables are retired.

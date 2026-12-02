@@ -159,5 +159,5 @@ docker run -d --name rv5-ds --gpus device=2 -e NVIDIA_DRIVER_CAPABILITIES=comput
 bin/ds_run.sh -- 'cmake -S src -B build && make -C build'
 bin/exp.sh matrix lists/matrix.tsv 4 --still-every 2   # codec matrix, rotation, mixed sizes, refusals
 bin/exp.sh seek lists/seek.tsv 4 --still-every 5       # per-slot seek
-TRACKER=configs/tracker_nvdcf_reid.yml bin/exp.sh reid lists/reid.tsv 4 --still-every 5
+TRACKER=configs/tracker_nvdcf_reid.yml bin/exp.sh reid lists/reid.tsv 4 --still-every 5   # exp.sh reads $TRACKER
 ```

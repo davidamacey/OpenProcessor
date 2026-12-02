@@ -11,6 +11,15 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The package `src.services.projects` imports nothing.** Its eager imports pulled the project lifecycle (and so the vector role) into every importer of a leaf module such as `membership`; the modules are imported by name.
+- **The encoder switch recreates `media-analyse-worker` too**, and the video, prints and backup evaluation kits, the Apple import and the video sampling script send the person's API key; the backup command line, the offline restore and the direct gateway act as the system.
+- **The VLM endpoint policy denies the video engines, phone upload, the media-analyse and probe workers** as model endpoints.
+- **The edited-copy evaluation set maker moved out of `_eval_sets_ch9`** (the module the API and export images carry) into `_eval_sets_edited`, so the slim API image no longer ships a module that imports OpenCV; both images carry `scripts/lib/api_auth.py`.
+- **`build_pe_engine.py` takes the workspace from `trt_build_settings` when `--workspace-gb` is left out**; the bench stand-in builds no longer name a literal.
+- **The ktlint hook no longer excludes a path that does not exist**, and `locked_access.touch` is `locked_access.extend`.
+
 ### Changed
 
 - **The exclusion evaluation kit takes its identity faces from the curated references only.** `library_eval_exclusion.py --prepare` needs `--references <identity_references.json>`: each photo records its Commons `path` and the face of its identity's verified reference as `main_box` (not the face nearest the centre), and the manifest is stamped with the file's hash and the identities refused; scoring refuses an unstamped manifest and does not exclude a refused identity (`identities_refused` lists each with its reason). `exclusion_truth_sheets.py sheets` takes `--images` and `--references`, crops each `_ref.jpg` strip and `excluded_refs.jpg` tile from the verified reference box, and writes no strip or sheet for a refused identity (`refused_identities.json`).
