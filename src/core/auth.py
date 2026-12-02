@@ -31,7 +31,7 @@ from src.config.database import DatabaseConfigError
 from src.core import csrf
 from src.core.client_ip import client_address, refresh_trusted_fronts
 from src.db.session import bind_user_actor, system_actor
-from src.domain.access import ADMIN_SCOPE, PERSON_KEY_SCOPES, SESSION_COOKIE
+from src.domain.access import ADMIN_SCOPE, DATABASE_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.schemas.curation.config_common import error_body
 from src.services.accounts import (
@@ -329,6 +329,9 @@ async def authenticate(request: Request) -> AsyncIterator[None]:
     request.state.session_record = None
     await refresh_trusted_fronts()
     klass, template = request_class(request)
+    if (request.method, template) in DATABASE_FREE_ROUTES:
+        yield
+        return
     token = request.cookies.get(SESSION_COOKIE)
     authorization = request.headers.get('authorization')
     if token is not None and authorization is not None:

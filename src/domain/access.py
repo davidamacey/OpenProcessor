@@ -110,9 +110,15 @@ ADMIN_CHECK_ROUTE: Final = '/curation/auth/admin_check'
 """Class ``admin``: 204 for an admin session, else 401 or 403; the target of nginx's ``auth_request``
 for the gateway sub-paths."""
 
+MAINTENANCE_ROUTE: Final = ('GET', '/curation/maintenance')
+"""Chapter 11's maintenance state. Public, and answered with no lookup of the cookie or key a browser
+sends: while a restore swaps the database the sessions table is the one being replaced, and the screen
+that explains the wait must still load."""
+
 PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     ('GET', '/'),
     *(('GET', path) for path in PROBE_ROUTES),
+    MAINTENANCE_ROUTE,
     ('GET', '/curation/auth/status'),
     ('POST', '/curation/auth/login'),
     ('GET', '/curation/auth/setup/{token}'),
@@ -125,6 +131,9 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     ('GET', '/curation/auth/oidc/callback'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
+
+DATABASE_FREE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset({MAINTENANCE_ROUTE})
+"""Public routes that never read the database, a credential included: ``authenticate`` looks at none."""
 
 CLASS_SCOPES: Final[dict[str, tuple[str, ...]]] = {
     'public': (),

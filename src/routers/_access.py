@@ -95,6 +95,9 @@ _ADMIN = {
         '/connection_pool_info',
         ADMIN_CHECK_ROUTE,
         '/curation/admin/source_roots',
+        '/curation/backup',
+        '/curation/backup/targets/{target_id}/runs',
+        '/curation/backup/targets/{target_id}/restore_points',
         *_v1('/models/exports', '/models/export/{task_id}'),
     ),
     **_routes(
@@ -105,6 +108,11 @@ _ADMIN = {
         '/curation/vlm/endpoints/{name}/clone',
         '/curation/vlm/endpoints/{name}/probe',
         '/curation/vlm/local/select',
+        '/curation/backup/restore',
+        '/curation/backup/restore/undo',
+        '/curation/backup/restore/discard_previous',
+        '/curation/backup/targets/{target_id}/run',
+        '/curation/backup/targets/{target_id}/verify',
         *_v1(
             '/models/upload',
             '/models/{model_name}/export',
@@ -112,6 +120,7 @@ _ADMIN = {
             '/models/{model_name}/unload',
         ),
     ),
+    **_routes('admin', 'PATCH', '/curation/backup/targets/{target_id}'),
     **_routes(
         'admin',
         'PUT',
