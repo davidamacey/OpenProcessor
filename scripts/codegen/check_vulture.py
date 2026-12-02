@@ -30,6 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = REPO_ROOT / 'scripts' / 'codegen' / 'baselines' / 'vulture.txt'
 TARGETS = ('src', 'scripts', 'export', 'docker')
 MIN_CONFIDENCE = '60'
+#: Generated code (``scripts/codegen/video_engine_stubs.py``): its unused names are protoc's, not ours.
+GENERATED_PATHS = 'src/clients/_video_engine_pb'
 IGNORE_DECORATORS = (
     '@*router.*,@app.*,@application.*,@*.on_event,@field_validator,@model_validator,@validator,'
     '@computed_field,@asynccontextmanager,@pytest.fixture,@abstractmethod,@*.setter'
@@ -60,6 +62,8 @@ def findings(root: Path) -> dict[str, int]:
             *targets,
             '--min-confidence',
             MIN_CONFIDENCE,
+            '--exclude',
+            GENERATED_PATHS,
             '--ignore-decorators',
             IGNORE_DECORATORS,
         ],

@@ -269,3 +269,7 @@ _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: share of damaged frames 
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: most face crops kept per sampled frame: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: width of a face crop of a video face: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.LIBRARY_VIDEO_PREPARE  # src/config/advisory_locks.py: lock number of the prepare-ahead tick: first caller lane L-TP (chapter 14); entry removed by that lane
+_.VideoEngineSettings  # src/config/video_engine.py: the analysis job's and the dispatcher's settings: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.VideoEngineClient  # src/clients/video_engine.py: the analysis job's engine client: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.EngineApi  # src/clients/video_engine.py: the type the analysis job and the dispatcher take: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
+_.join_faces  # src/domain/video_track_join.py: joins a still's faces to the engine's tracks: first caller step 4 of lane L-VI2 (chapter 14); entry removed by that lane
