@@ -141,7 +141,7 @@ def ingest_rep(
         set_embedding_mode(client, base, getattr(args, 'embedding_mode', 'all'))
         batches = chunks(files, args.batch_size)
         before_t = triton_snapshot(client, args.triton_url)
-        before_m = scrape(client, f'{args.api_url}/metrics')
+        before_m = scrape(client, args.api_metrics_url)
         cpu0 = container_cpu_s(args.project)
         started = time.monotonic()
         with (
@@ -156,7 +156,7 @@ def ingest_rep(
         wall = time.monotonic() - started
         cpu = {c: v - cpu0[c] for c, v in container_cpu_s(args.project).items()}
         after_t = triton_snapshot(client, args.triton_url)
-        after_m = scrape(client, f'{args.api_url}/metrics')
+        after_m = scrape(client, args.api_metrics_url)
         if warmup:
             client.delete(base, params={'confirm': slug}).raise_for_status()
             return {'slug': slug}

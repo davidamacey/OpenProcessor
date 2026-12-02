@@ -83,6 +83,7 @@ METRICS_MAX_PROJECT_LABELS=50
 POLL_S="${ACC_POLL_S:-5}"
 GONE_TIMEOUT="${ACC_GONE_S:-120}"   # seconds a deleted project may keep resolving (async delete)
 FRAME_ENGINE_METRICS_URL="${OP_FRAME_ENGINE_METRICS_URL:-}"
+API_METRICS_URL="${OP_API_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
 LABEL_OPS_CROPS=10
 LOOP_BUDGET_CROPS=100
@@ -131,6 +132,9 @@ Options:
   --vlm-switch-force     add --force to vlm use
   --upgrade-version vX   enable installer_upgrade (same-version upgrade and the 0.6.0 refusal; the value
                          is ignored, any non-empty text enables the checks)
+  --api-metrics-url U    the Python app's metrics endpoint inside the stack (default $OP_API_METRICS_URL, e.g.
+                         http://api-py:4613/metrics); the metrics phase asserts 404 on the public /metrics and
+                         reads the op_* series here; without it that part is skipped
   --frame-engine-metrics-url U  frame engine metrics endpoint (default $OP_FRAME_ENGINE_METRICS_URL, e.g.
                          http://127.0.0.1:4613/metrics); enables the op_frame_engine_stage_* check when the
                          GPU decode route is active
@@ -180,6 +184,7 @@ while (($#)); do
         --vlm-switch-id) VLM_SWITCH_ID="${2:?}"; shift 2 ;;
         --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
         --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
+        --api-metrics-url) API_METRICS_URL="${2:?}"; shift 2 ;;
         --frame-engine-metrics-url) FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2 ;;
         --metrics-max-project-labels) METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2 ;;
         --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;

@@ -40,6 +40,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench.baseline_report import add_api_metrics_argument
 from scripts.bench.suite_ingest import phase_ingest
 from scripts.bench.suite_lib import SCHEMA
 from scripts.bench.suite_phases import (
@@ -68,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--project', required=True, help='compose project name (container prefix)')
     p.add_argument('--api-url', required=True)
+    add_api_metrics_argument(p)
     api_auth.add_api_key_argument(p)
     p.add_argument('--triton-url', required=True)
     p.add_argument(
