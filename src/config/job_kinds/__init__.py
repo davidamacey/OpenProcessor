@@ -41,6 +41,7 @@ from src.config.job_kinds import (
     library_video,
     library_zip,
     near_dup,
+    phone,
     promote,
     record_derived,
     region_text,
@@ -94,6 +95,7 @@ _MODULES = (
     library_health,
     library_automation,
     library_understand,
+    phone,
 )
 
 

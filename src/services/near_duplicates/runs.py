@@ -14,6 +14,7 @@ from src.db.repos import near_dup as repo
 from src.domain import near_dup as rules
 from src.services.events.publish import apublish
 from src.services.near_duplicates.holdout import absorb
+from src.services.phone.marks_job import start_stack_marks
 
 
 if TYPE_CHECKING:
@@ -106,6 +107,7 @@ async def write_and_flip(
         await repo.write_groups(session, run_id, 'leak', leak)
         run = await repo.get_run(session, run_id)
         assert run is not None  # inserted above
+        replaced = await repo.current_run(session, env.project_id, env.plan.level)
         await repo.flip_current(session, run, counters)
         await repo.prune_runs(session, env.project_id, env.plan.level, rules.KEPT_SUPERSEDED_RUNS)
         if env.plan.is_item:
@@ -121,4 +123,7 @@ async def write_and_flip(
             project=env.project_id,
             session=session,
         )
+    if not env.plan.is_item:
+        # a phone shows a library's image-level stacks; no marking trigger sees a run turn current
+        await start_stack_marks(env.project_id, run_id, None if replaced is None else replaced.id)
     return RunSummary(run_id=run_id, **counters)

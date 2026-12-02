@@ -12,22 +12,31 @@ the phone's media).
   only inside the person's view (410 ``photo_withheld`` otherwise); ``original`` and the members answer one
   ``Range`` (RFC 9110 section 14: ``206``, ``416``, ``Accept-Ranges``) so a video plays by byte ranges
 
-Chapter 16's other lanes append their routes here, each a thin adapter over one service function. The wire
+- ``POST   {L}/phone/sync/stream``, ``POST`` and ``DELETE {L}/phone/sync/ack``  the change feed (lane L-SF)
+
+Chapter 16's lanes append their routes here, each a thin adapter over one service function. The wire
 models are in ``src/schemas/curation/phone.py``. ``{L}`` is ``/library`` under the bound project.
+
+The feed's stream takes no ``DbSessionDep``. Its dependency opens the stream in one short transaction and
+refuses there (404 ``device_not_found``, 422 ``sync_type_unknown``, 503 when the pool has no connection),
+before the answer starts; the lines are then written from a generator, each page read in its own
+transaction (``src/services/phone/feed.py``). FastAPI streams a generator route as ``application/jsonl``
+(https://fastapi.tiangolo.com/tutorial/stream-json-lines/). Annotations are not postponed in this module:
+FastAPI reads the body models and the stream's item type at runtime.
 
 Assumed until chapter 13 joins this line (its ``Principal``, ``request_context`` and key service are not on
 it yet): :func:`device_caller` and :class:`AccountsCredentials` are the only two places that name them.
 At the join ``device_caller`` becomes ``PrincipalDep`` and the lazy imports become module imports.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from collections.abc import AsyncIterable
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import FileResponse
+from starlette.types import Receive, Scope, Send
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
@@ -49,21 +58,57 @@ from src.schemas.curation.phone import (
     PhoneConnect,
     PhoneDevice,
     PhoneDevices,
+    SyncAckRequest,
+    SyncLine,
+    SyncResetRequest,
+    SyncStreamRequest,
     VerifyAnswer,
     VerifyRequest,
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import backup, config as phone_config, devices, media
+from src.services.phone import acks, backup, config as phone_config, devices, feed, media
 
-
-if TYPE_CHECKING:
-    from starlette.types import Receive, Scope, Send
 
 TAG = 'Phone'
-_LIBRARY = [Depends(require_library)]
+LIBRARY = [Depends(require_library)]
 MAX_PAGE = 100
 DEFAULT_PAGE = 50
+
+
+async def _opened(body: SyncStreamRequest) -> feed.Opened:
+    return await feed.open_stream(current_project_id(), body, None)
+
+
+@router.post('/library/phone/sync/stream', tags=[TAG], dependencies=LIBRARY)
+async def phone_sync_stream(
+    opened: Annotated[feed.Opened, Depends(_opened)],
+) -> AsyncIterable[SyncLine]:
+    """What changed since the device's last ack, one `SyncLine` per line (`application/jsonl`): each
+    requested kind in the order asked, then `sync.complete.v1` whose acks move every checkpoint to the
+    horizon. A photo, album or member the phone may not see (hidden, trashed, locked, kept out by a hide
+    rule, gone) is a delete line. The only line is `sync.reset.v1` when the app asks for it or its
+    checkpoints can no longer be continued (ahead of a restored database, below the pruned floor, a kind
+    no longer served): the app clears its store and asks again. 404 `device_not_found`, 422
+    `sync_type_unknown`."""
+    async for line in feed.lines(opened):
+        yield line
+
+
+@router.post('/library/phone/sync/ack', status_code=204, tags=[TAG], dependencies=LIBRARY)
+async def phone_sync_ack(body: SyncAckRequest) -> Response:
+    """Store the last ack of each kind the app has saved. A checkpoint only moves forward: an ack sent
+    twice, or an older one, changes nothing. 404 `device_not_found`, 422 `sync_type_unknown`."""
+    await acks.post_acks(current_project_id(), body, None)
+    return Response(status_code=204)
+
+
+@router.delete('/library/phone/sync/ack', status_code=204, tags=[TAG], dependencies=LIBRARY)
+async def phone_sync_reset(body: SyncResetRequest) -> Response:
+    """Drop the device's checkpoints of these kinds (the app's own reset): its next stream of them
+    starts from the beginning. 404 `device_not_found`."""
+    await acks.drop_acks(current_project_id(), body, None)
+    return Response(status_code=204)
 
 
 def device_caller(request: Request) -> devices.DeviceCaller:
@@ -122,7 +167,7 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
-@router.get('/library/phone/config', response_model=PhoneConfig, dependencies=_LIBRARY, tags=[TAG])
+@router.get('/library/phone/config', response_model=PhoneConfig, dependencies=LIBRARY, tags=[TAG])
 async def get_phone_config() -> PhoneConfig:
     """What the app needs once it is connected: the upload address (from the server's settings, never the
     request's `Host`), the size limits, the feed kinds and page size, the default cache cap and the
@@ -130,9 +175,7 @@ async def get_phone_config() -> PhoneConfig:
     return phone_config.phone_config(PhoneSettings.from_env())
 
 
-@router.get(
-    '/library/phone/connect', response_model=PhoneConnect, dependencies=_LIBRARY, tags=[TAG]
-)
+@router.get('/library/phone/connect', response_model=PhoneConnect, dependencies=LIBRARY, tags=[TAG])
 async def get_phone_connect() -> PhoneConnect:
     """The server address and the library slug, the payload of the QR code the web page draws. It holds no
     credential: the app connects through the sign-in flow."""
@@ -142,7 +185,7 @@ async def get_phone_connect() -> PhoneConnect:
 @router.put(
     '/library/phone/devices/{device_id}',
     response_model=PhoneDevice,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
 )
 async def put_phone_device(
@@ -155,9 +198,7 @@ async def put_phone_device(
     )
 
 
-@router.get(
-    '/library/phone/devices', response_model=PhoneDevices, dependencies=_LIBRARY, tags=[TAG]
-)
+@router.get('/library/phone/devices', response_model=PhoneDevices, dependencies=LIBRARY, tags=[TAG])
 async def get_phone_devices(
     session: DbSessionDep,
     cursor: CursorQ = None,
@@ -176,7 +217,7 @@ async def get_phone_devices(
 @router.delete(
     '/library/phone/devices/{device_id}',
     response_model=PhoneDevice,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
 )
 async def delete_phone_device(
@@ -192,7 +233,7 @@ async def delete_phone_device(
 @router.post(
     '/library/phone/backup/check',
     response_model=BackupCheckAnswer,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
 )
 async def post_backup_check(
@@ -207,7 +248,7 @@ async def post_backup_check(
 @router.post(
     '/library/phone/backup/verify',
     response_model=VerifyAnswer,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
 )
 async def post_backup_verify(
@@ -259,7 +300,7 @@ _WITHHELD: dict[int | str, dict[str, Any]] = {
 @router.get(
     '/library/phone/photos/{image_id}/thumbnail',
     response_class=Response,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
     responses=_WITHHELD,
 )
@@ -279,7 +320,7 @@ async def get_phone_thumbnail(
 @router.get(
     '/library/phone/photos/{image_id}/preview',
     response_class=Response,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
     responses=_WITHHELD,
 )
@@ -292,7 +333,7 @@ async def get_phone_preview(image_id: str, session: DbSessionDep) -> Response:
 @router.get(
     '/library/phone/photos/{image_id}/original',
     response_class=Response,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
     responses=_WITHHELD,
 )
@@ -306,7 +347,7 @@ async def get_phone_original(image_id: str, session: DbSessionDep) -> Response:
 @router.get(
     '/library/phone/photos/{image_id}/members/{role}',
     response_class=Response,
-    dependencies=_LIBRARY,
+    dependencies=LIBRARY,
     tags=[TAG],
     responses=_WITHHELD,
 )
@@ -319,4 +360,4 @@ async def get_phone_member(
     return _one_range(await library_photos.get_member_file(image_id, role, 0))
 
 
-__all__ = ['TAG', 'router']
+__all__ = ['TAG', 'phone_sync_ack', 'phone_sync_reset', 'phone_sync_stream', 'router']

@@ -54,6 +54,8 @@ LIBRARY_HEALTH_MINUTE = 45
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
 exclusion check come before the memories build, which reads their results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
+PHONE_SYNC_PRUNE_INTERVAL_S = 24 * 60 * 60
+PHONE_MARKS_RECONCILE_INTERVAL_S = 24 * 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -154,6 +156,12 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
+    )
+    schedule['phone_sync_prune'] = _every(
+        'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S
+    )
+    schedule['phone_marks_reconcile'] = _every(
+        'op.periodic.phone_marks_reconcile', PHONE_MARKS_RECONCILE_INTERVAL_S
     )
     return schedule
 
