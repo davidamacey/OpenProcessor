@@ -1,0 +1,139 @@
+# The Cropwright iPhone app (chapter 16). Generate the project with `xcodegen generate` after
+# scripts/build_core.sh has made Generated/ (the Swift bindings and OPPhoneCore.xcframework).
+# XcodeGen spec: https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md
+# Settings follow the owner's other XcodeGen iPhone app (Swift 6 with complete concurrency checking,
+# approachable concurrency, user-script sandboxing, string catalogs, unit tests and UI tests in separate schemes).
+name: Cropwright
+options:
+  bundleIdPrefix: io.github.davidamacey
+  createIntermediateGroups: true
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    # The bundle id (chapter 16 section 8 question 7), one build setting every target reads.
+    CROPWRIGHT_BUNDLE_ID: io.github.davidamacey.cropwright
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    # Nonisolated async functions run on the caller's actor (SE-0461); UI types opt in to @MainActor.
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    TARGETED_DEVICE_FAMILY: "1"
+    SDKROOT: iphoneos
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    DEAD_CODE_STRIPPING: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # The core's static library has an arm64 simulator slice only (Apple silicon build host).
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    # The simulator runs the ad-hoc signed build (the keychain needs a signature); device signing is the
+    # release lane's.
+    CODE_SIGN_IDENTITY: "-"
+targets:
+  # The UniFFI-generated Swift bindings, in a module of their own: the generator's output is not yet
+  # Sendable-clean under Swift 6 (uniffi-rs issue 2448), so it stays in Swift 5 mode and the app, in
+  # Swift 6, imports it.
+  OPPhoneCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Generated/Swift
+    dependencies:
+      - framework: Generated/OPPhoneCore.xcframework
+        embed: false
+        link: false
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        SWIFT_APPROACHABLE_CONCURRENCY: NO
+        DEFINES_MODULE: YES
+        PRODUCT_MODULE_NAME: OPPhoneCore
+        SKIP_INSTALL: YES
+  Cropwright:
+    type: application
+    platform: iOS
+    sources:
+      - path: Cropwright
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID)
+        PRODUCT_NAME: Cropwright
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # The Rust core is a static library: its system dependencies link here.
+        OTHER_LDFLAGS: "$(inherited) -lc++ -lresolv"
+    dependencies:
+      - target: OPPhoneCore
+      - framework: Generated/OPPhoneCore.xcframework
+        embed: false
+        link: true
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: AVFoundation.framework
+    info:
+      path: Generated/Info/Cropwright-Info.plist
+      properties:
+        CFBundleDisplayName: Cropwright
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Cropwright finds your own server on your home network to back up your photos.
+        NSCameraUsageDescription: Cropwright reads the QR code on your server's Phones page to connect to it.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  CropwrightTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CropwrightTests
+    dependencies:
+      - target: Cropwright
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+  CropwrightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CropwrightUITests
+    dependencies:
+      - target: Cropwright
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  # The app's scheme runs the unit tests (fast); the UI tests have a scheme of their own.
+  Cropwright:
+    build:
+      targets:
+        Cropwright: all
+    test:
+      targets:
+        - CropwrightTests
+      gatherCoverageData: false
+  CropwrightUITests:
+    build:
+      targets:
+        Cropwright: all
+        CropwrightUITests: [test]
+    test:
+      targets:
+        - CropwrightUITests
+      gatherCoverageData: false

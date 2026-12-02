@@ -464,6 +464,25 @@ repos:
         stages: [commit-msg]
         args: [feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert, security]
 
+  # Swift format and lint of the iPhone app. Linux has no Swift toolchain, so these are manual here and
+  # run on the Mac build host by phone/ios/scripts/test.sh (tools/mac_build.sh).
+  - repo: local
+    hooks:
+      - id: swiftlint
+        name: swiftlint (iPhone app)
+        entry: swiftlint lint --strict --config phone/ios/.swiftlint.yml
+        language: system
+        files: ^phone/ios/.*\.swift$
+        exclude: ^phone/ios/Generated/
+        stages: [manual]
+      - id: swift-format
+        name: swift-format lint (iPhone app)
+        entry: swift-format lint --strict --configuration phone/ios/.swift-format
+        language: system
+        files: ^phone/ios/.*\.swift$
+        exclude: ^phone/ios/Generated/
+        stages: [manual]
+
 # Global configuration
 default_language_version:
   python: python3.12

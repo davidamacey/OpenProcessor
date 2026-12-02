@@ -1,0 +1,47 @@
+import XCTest
+
+/// The launch arguments of stub mode are documented in `Cropwright/Support/StubLaunch.swift`.
+@MainActor
+class CropwrightUITestCase: XCTestCase {
+  static let address = "photos.example.org"
+
+  override func setUp() async throws {
+    continueAfterFailure = false
+  }
+
+  /// Starts the app in stub mode; `reset` forgets the device, settings and address first.
+  func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = arguments + (reset ? ["-reset"] : [])
+    app.launch()
+    return app
+  }
+
+  func enterAddress(_ app: XCUIApplication, submit: Bool = false) {
+    let field = app.textFields["connect.address"]
+    XCTAssertTrue(field.waitForExistence(timeout: 15), "the address field")
+    field.tap()
+    field.typeText(Self.address + (submit ? "\n" : ""))
+  }
+
+  /// Brings a control into view in a long form.
+  func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+    XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)")
+    var swipes = 0
+    while !element.isHittable && swipes < 6 {
+      app.swipeUp()
+      swipes += 1
+    }
+  }
+
+  /// A switch is its whole row; its control is at the trailing edge.
+  func flip(_ toggle: XCUIElement) {
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+  }
+
+  func openSettings(_ app: XCUIApplication) {
+    let tab = app.tabBars.buttons["Settings"]
+    XCTAssertTrue(tab.waitForExistence(timeout: 15), "the Settings tab")
+    tab.tap()
+  }
+}

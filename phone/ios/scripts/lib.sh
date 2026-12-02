@@ -1,0 +1,102 @@
+# Shared by test.sh and screens.sh (sourced, never run): the Mac build host's environment, the core and
+# project build, and the simulators. Everything it writes goes under the folders mac_build.sh names
+# (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, TMPDIR); every simulator carries OP_SIM_PREFIX.
+# shellcheck shell=bash
+
+IOS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+OP_DERIVED_DATA=${OP_DERIVED_DATA:-$IOS_DIR/.derived}
+OP_RESULTS_DIR=${OP_RESULTS_DIR:-$IOS_DIR/.results}
+OP_SIM_PREFIX=${OP_SIM_PREFIX:-opsim-local}
+mkdir -p "$OP_DERIVED_DATA" "$OP_RESULTS_DIR"
+
+say() { echo "== $*"; }
+die() {
+  echo "error: $*" >&2
+  exit "${2:-1}"
+}
+
+require_mac() {
+  [[ $(uname -s) == Darwin ]] || die "this runs on the Mac build host: tools/mac_build.sh <lane> $0" 3
+}
+
+# Names and versions of every tool the run uses (the first thing to read when a run fails early).
+probe_tools() {
+  say "tools"
+  sw_vers 2>/dev/null || true
+  xcodebuild -version 2>&1 || true
+  local tool
+  for tool in xcodegen swiftlint cargo rustup; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      echo "$tool: $(command -v "$tool") $("$tool" --version 2>&1 | head -1)"
+    else
+      echo "$tool: MISSING"
+    fi
+  done
+  xcrun swift-format --version 2>&1 | head -1 || echo "swift-format: MISSING"
+  rustup target list --installed 2>/dev/null || true
+  xcrun simctl list runtimes available 2>&1 | head -20 || true
+  xcrun simctl list devicetypes 2>&1 | rg -n "iPhone SE \(3rd|iPhone 17" 2>/dev/null \
+    || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
+}
+
+# The phone core's xcframework and Swift bindings (phone/ios/Generated), debug profile: the tests do
+# not need the optimised library, and the build host builds it from nothing every run.
+build_core() {
+  say "core"
+  "$IOS_DIR/scripts/build_core.sh" --debug
+}
+
+generate_project() {
+  say "project"
+  command -v xcodegen >/dev/null 2>&1 || die "xcodegen is not installed for the build user" 4
+  (cd "$IOS_DIR" && xcodegen generate --spec project.yml --quiet)
+}
+
+# runtime_id: the newest available iOS simulator runtime.
+runtime_id() {
+  xcrun simctl list runtimes available | awk '/^iOS / {id=$NF} END {print id}'
+}
+
+# device_type_id <name>: e.g. "iPhone 17 Pro Max" -> com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
+device_type_id() {
+  xcrun simctl list devicetypes | grep -F "$1 (" | head -1 | sed -E 's/.*\((com\.apple[^)]*)\)$/\1/'
+}
+
+SIM_UDIDS=()
+# sim_create <tag> <device name>: a simulator named with the prefix, booted; prints its UDID.
+sim_create() {
+  local tag=$1 name=$2 type runtime udid
+  type=$(device_type_id "$name")
+  runtime=$(runtime_id)
+  [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime" 5
+  udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
+  SIM_UDIDS+=("$udid")
+  xcrun simctl boot "$udid" >/dev/null 2>&1 || true
+  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
+  echo "$udid"
+}
+
+sims_remove() {
+  local udid
+  for udid in "${SIM_UDIDS[@]:-}"; do
+    [[ -n $udid ]] || continue
+    xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+    xcrun simctl delete "$udid" >/dev/null 2>&1 || true
+  done
+  SIM_UDIDS=()
+}
+
+# summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
+# and the console; returns 1 unless something ran, nothing failed and nothing was skipped.
+summarise() {
+  local bundle=$1 label=$2 json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
+  xcrun xcresulttool get test-results summary --path "$bundle" >"$json" 2>/dev/null \
+    || die "no test summary in $bundle" 6
+  total=$(plutil -extract totalTestCount raw -o - "$json" 2>/dev/null || echo 0)
+  passed=$(plutil -extract passedTests raw -o - "$json" 2>/dev/null || echo 0)
+  failed=$(plutil -extract failedTests raw -o - "$json" 2>/dev/null || echo 0)
+  skipped=$(plutil -extract skippedTests raw -o - "$json" 2>/dev/null || echo 0)
+  echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
+  [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
+}
