@@ -1,0 +1,86 @@
+{
+  "schema": "op-video-models-1",
+  "models": [
+    {
+      "name": "yolo26_small",
+      "role": "objects",
+      "onnx": "yolo26_small/model.fp32.onnx",
+      "precision": "fp32",
+      "input": {
+        "infer-dims": [
+          3,
+          640,
+          640
+        ],
+        "model-color-format": 0,
+        "net-scale-factor": 0.00392156862745098,
+        "offsets": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "maintain-aspect-ratio": 1,
+        "symmetric-padding": 1
+      },
+      "labels": "yolo26_small/labels.txt",
+      "output": "end2end_300x6",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "licence": "fixture",
+      "source": "fixture"
+    },
+    {
+      "name": "yolo26_small",
+      "role": "objects",
+      "onnx": "yolo26_small/model.int8_qdq.onnx",
+      "precision": "int8_qdq",
+      "input": {
+        "infer-dims": [
+          3,
+          640,
+          640
+        ],
+        "model-color-format": 0,
+        "net-scale-factor": 0.00392156862745098,
+        "offsets": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "maintain-aspect-ratio": 1,
+        "symmetric-padding": 1
+      },
+      "labels": "yolo26_small/labels.txt",
+      "output": "end2end_300x6",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "licence": "fixture",
+      "source": "fixture"
+    },
+    {
+      "name": "scrfd_10g",
+      "role": "faces",
+      "onnx": "scrfd_10g/model.fp32.onnx",
+      "precision": "fp32",
+      "input": {
+        "infer-dims": [
+          3,
+          640,
+          640
+        ],
+        "model-color-format": 0,
+        "net-scale-factor": 0.0078125,
+        "offsets": [
+          127.5,
+          127.5,
+          127.5
+        ],
+        "maintain-aspect-ratio": 1,
+        "symmetric-padding": 0
+      },
+      "labels": "scrfd_10g/labels.txt",
+      "output": "end2end_300x6",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "licence": "fixture",
+      "source": "fixture"
+    }
+  ]
+}
