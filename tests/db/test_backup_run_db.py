@@ -122,7 +122,9 @@ def test_the_exported_snapshot_is_gone_once_the_transaction_ends(
     export.close()
     with psycopg.connect(pg_env.conninfo('owner')) as importer:
         importer.execute('BEGIN ISOLATION LEVEL REPEATABLE READ')
-        with pytest.raises(psycopg.errors.InvalidParameterValue):
+        # a well-formed identifier whose snapshot file is gone: SQLSTATE 42704 (undefined_object),
+        # ``snapshot "..." does not exist`` (PostgreSQL 18, SET TRANSACTION, and the errcodes appendix)
+        with pytest.raises(psycopg.errors.UndefinedObject):
             importer.execute(f"SET TRANSACTION SNAPSHOT '{snapshot_id}'")  # nosec B608
 
 
