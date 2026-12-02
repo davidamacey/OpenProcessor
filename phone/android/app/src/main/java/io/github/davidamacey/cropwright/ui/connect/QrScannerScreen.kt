@@ -98,7 +98,7 @@ fun QrScannerScreen(
     val inner = Modifier.fillMaxSize().padding(padding)
     when {
       !hasCamera -> {
-        Unavailable(R.string.scan_no_camera, R.string.scan_no_camera_help, inner)
+        ScannerUnavailable(R.string.scan_no_camera, R.string.scan_no_camera_help, inner)
       }
 
       granted -> {
@@ -106,7 +106,7 @@ fun QrScannerScreen(
       }
 
       refused -> {
-        Unavailable(R.string.scan_denied, R.string.scan_denied_help, inner) {
+        ScannerUnavailable(R.string.scan_denied, R.string.scan_denied_help, inner) {
           Button(
             onClick = { asker.launch(Manifest.permission.CAMERA) },
           ) { Text(stringResource(R.string.scan_allow)) }
@@ -117,7 +117,7 @@ fun QrScannerScreen(
 }
 
 @Composable
-private fun Unavailable(
+internal fun ScannerUnavailable(
   title: Int,
   help: Int,
   modifier: Modifier,

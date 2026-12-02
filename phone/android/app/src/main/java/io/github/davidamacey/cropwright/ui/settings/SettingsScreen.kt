@@ -247,7 +247,9 @@ private fun ChoiceRow(
   var open by remember { mutableStateOf(false) }
   Box {
     ListItem(
-      trailingContent = { Text(valueText, color = MaterialTheme.colorScheme.primary) },
+      trailingContent = {
+        Text(valueText, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
+      },
       modifier = Modifier.clickable(role = Role.DropdownList) { open = true }.testTag(tag),
     ) { Text(stringResource(title)) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -270,7 +272,6 @@ private fun FactRow(
   @StringRes title: Int,
   value: String,
 ) {
-  ListItem(
-    trailingContent = { Text(value, style = MaterialTheme.typography.bodyMedium) },
-  ) { Text(stringResource(title)) }
+  // The value sits under its name: a server address is too long to share a line at 200 percent text size.
+  ListItem(supportingContent = { Text(value) }) { Text(stringResource(title)) }
 }

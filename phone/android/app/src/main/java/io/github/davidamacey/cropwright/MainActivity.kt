@@ -14,6 +14,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.davidamacey.cropwright.support.ConnectRequest
+import io.github.davidamacey.cropwright.support.stubEnvironment
 import io.github.davidamacey.cropwright.ui.root.AppViewModel
 import io.github.davidamacey.cropwright.ui.root.RootScreen
 import io.github.davidamacey.cropwright.ui.theme.CropwrightTheme
@@ -21,7 +22,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   private val viewModel: AppViewModel by viewModels {
-    viewModelFactory { initializer { AppViewModel((application as CropwrightApp).live) } }
+    viewModelFactory {
+      initializer { AppViewModel(stubEnvironment(application, intent) ?: (application as CropwrightApp).live) }
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

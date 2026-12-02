@@ -47,6 +47,17 @@ android {
   }
 
   testOptions {
+    // The instrumented tests run on this emulator, made and removed by Gradle (scripts/test.sh --device on the Mac).
+    // https://developer.android.com/studio/test/gradle-managed-devices
+    managedDevices {
+      localDevices {
+        create("pixel6api36") {
+          device = "Pixel 6"
+          apiLevel = 36
+          systemImageSource = "google"
+        }
+      }
+    }
     // One suite for every screen state: @PreviewTest functions in src/screenshotTest render on the JVM.
     screenshotTests.create("screenshotTest") {
       engineVersion = libs.versions.screenshotEngine.get()
@@ -111,6 +122,9 @@ dependencies {
 
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
+  androidTestImplementation(libs.androidx.test.core)
+  androidTestImplementation(libs.kotlinx.coroutines.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
 }

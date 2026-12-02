@@ -14,7 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
 /** Everything the model needs from outside, so a test or stub mode swaps one part. */
-class AppEnvironment(
+data class AppEnvironment(
   val secrets: SecretStore,
   val stored: PlainStore,
   val settings: DeviceSettings,

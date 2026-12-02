@@ -47,6 +47,6 @@ summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"
 if [[ $DEVICE == 1 ]]; then
   trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
   say "instrumented tests"
-  gradle -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect :app:pixel6api36DebugAndroidTest
+  gradle :app:pixel6api36DebugAndroidTest
   summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
 fi

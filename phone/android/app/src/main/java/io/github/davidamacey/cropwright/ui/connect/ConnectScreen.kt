@@ -90,7 +90,8 @@ fun ConnectContent(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       StatusRows(connect, onCheck, onSignIn, onCancelSignIn)
-      if (connect is ConnectState.Empty || connect is ConnectState.Failed) {
+      // a failure has its own "Try again"; the check button is for the first time
+      if (connect is ConnectState.Empty) {
         Button(onClick = onCheck, modifier = Modifier.testTag("connect.check")) {
           ButtonIcon(R.drawable.ic_lan)
           Text(stringResource(R.string.connect_check))
