@@ -91,4 +91,24 @@ describe('PhotoTile of a video', () => {
       '/photos/l1/motion',
     );
   });
+
+  it('says the served time and reason of the matched moment of a search hit, and nothing otherwise', () => {
+    const hit = {
+      ...video(),
+      moment: {
+        t_s: 41,
+        time_words: '0:41',
+        start_s: 40,
+        end_s: 42,
+        why: 'picture',
+        why_words: 'What is in the picture matches.',
+      },
+    };
+    const el = mountTile(hit);
+    const band = el.querySelector('[data-testid="tile-moment"]')!;
+    expect(band.textContent).toContain('0:41');
+    expect(band.textContent).toContain('What is in the picture matches.');
+    expect(button(el).getAttribute('title')).toContain('What is in the picture matches.');
+    expect(mountTile(video()).querySelector('[data-testid="tile-moment"]')).toBeNull();
+  });
 });
