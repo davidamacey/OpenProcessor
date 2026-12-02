@@ -407,6 +407,9 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ),
     ('POST', '/near_duplicates/decisions'): _NEAR_DUP_ROWS_IN_POSTGRES,
     ('DELETE', '/near_duplicates/decisions/{decision_id}'): _NO_SUCH_ROW,
+    # chapter 9: the retry of a failed job copies its row in the PostgreSQL jobs table, and another
+    # project's job answers 404, as tests/library/test_queues.py proves
+    ('POST', '/jobs/{job_id}/retry'): _NO_SUCH_ROW,
     ('PUT', '/clusters/activation'): _NO_SUCH_ROW,
     ('POST', '/assist/loops/{loop_id}/pause'): _NO_SUCH_ROW,
     ('PATCH', '/assist/loops/{loop_id}/budget'): _NO_SUCH_ROW,
@@ -458,7 +461,11 @@ STREAMING_ROUTES: frozenset[str] = frozenset({f'{SCOPED}/events', f'{SCOPED}/pip
 
 # Routes whose ``{job_id}`` is parsed as a uuid (a job row), so the sweep's marker id would be a 400.
 UUID_JOB_ID: frozenset[tuple[str, str]] = frozenset(
-    {('POST', '/train/promote/{job_id}'), ('POST', '/train/cancel/{job_id}')}
+    {
+        ('POST', '/train/promote/{job_id}'),
+        ('POST', '/train/cancel/{job_id}'),
+        ('POST', '/jobs/{job_id}/retry'),
+    }
 )
 
 
