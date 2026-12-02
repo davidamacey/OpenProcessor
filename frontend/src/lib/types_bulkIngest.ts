@@ -166,6 +166,8 @@ export interface BulkIngestRun {
   options: BulkOptions;
   progress: BulkIngestProgress;
   stage_s?: Record<string, number>;
+  /** The stage timers could not be read, so an empty `stage_s` does not mean no time was spent. */
+  stage_s_unavailable?: boolean;
   /** Photos per decode route (`gpu`, or `cpu_<reason>` for a photo that took the CPU path). */
   decode_routes?: Record<string, number>;
   attempts?: number;

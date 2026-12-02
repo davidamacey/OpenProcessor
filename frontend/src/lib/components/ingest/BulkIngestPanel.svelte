@@ -350,6 +350,12 @@
           </Disclosure>
         {/if}
 
+        {#if run.stage_s_unavailable}
+          <p class="text-meta text-fg-3" data-testid="bulk-stages-unavailable">
+            Where the time went could not be read this time.
+          </p>
+        {/if}
+
         {#if decodeRouteRows(run).length > 0}
           <Disclosure class="text-meta text-fg-2">
             {#snippet summary()}How the photos were decoded{/snippet}
