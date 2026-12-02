@@ -157,6 +157,8 @@ _ADMIN_USERS = {
     ),
     **_routes('admin', 'PATCH', '/curation/admin/users/{user_id}'),
     **_routes('admin', 'DELETE', '/curation/admin/users/{user_id}'),
+    # chapter 15's remote-access diagnostics (lane L-EX), classed at the join of chapters 13 and 15
+    **_routes('admin', 'GET', '/curation/server/remote_access'),
 }
 
 _SESSION = {

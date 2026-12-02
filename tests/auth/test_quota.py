@@ -311,7 +311,7 @@ async def test_a_refused_batch_is_kept_nowhere_and_the_check_sees_the_whole_batc
     monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', refuse)
     monkeypatch.setattr(uploaded_ingest, 'current_project_id', lambda: MINE)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', _Client)
-    monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', lambda k: Path('/s') / k)
+    monkeypatch.setattr(uploaded_ingest.photo_path_keys, 'key_path', lambda k: Path('/s') / k)
     with pytest.raises(AccountRefusalError) as refused:
         await uploaded_ingest.ingest_uploaded(_request(10, 20, 30), registry=None)
     assert refused.value.status == 413
