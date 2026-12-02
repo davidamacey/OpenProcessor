@@ -3,6 +3,7 @@ suggestions. The fakes are in ``life_eval_fakes.py``, the fixtures in ``conftest
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +13,7 @@ import pytest
 from scripts.bench import (
     _eval_api,
     _eval_life_data as data,
+    library_eval_memories as mem,
     library_eval_memories_life as life,
     memories_placed_truth as pt,
 )
@@ -207,6 +209,93 @@ def test_a_late_photo_the_product_flags_is_not_counted_in_a_saved_memorys_new_ph
     rows = _late(fake, work)
     assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
     assert rows[life.LATE_IN_MEMORY.name]['verdict'] == 'pass'
+
+
+def _saved_series(fake: LateStack) -> int:
+    """The series of a memory the row saves (the first event memories with an eligible late photo) that keeps
+    an eligible late photo when the test relabels one of them."""
+    return next(
+        k
+        for k in sorted(fake.entries)
+        if len([p for p in fake.photos if p['series'] == k]) >= mem.EVENT_PHOTOS
+        and sum(p['series'] == k and p['group'] == 'late' and data.eligible(p) for p in fake.photos)
+        >= 2
+    )
+
+
+def _relabel(fake: LateStack, work: Path, photo: dict[str, Any], **fields: Any) -> None:
+    """Change the manifest labels of a photo for the fake stack and for the run's copy of the manifest."""
+    path = work / 'life_manifest.json'
+    stored = json.loads(path.read_text())
+    for p in (photo, *(q for q in stored['photos'] if q['file'] == photo['file'])):
+        p.update(fields)
+    path.write_text(json.dumps(stored))
+
+
+def test_a_saved_memory_is_kept_when_it_counts_the_late_photos_the_product_counts(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    """Kept 9 and Kept 5 of the gate: the manifest called a no-face photo excluded and the product kept a
+    false keep-out marked, so the manifest's count and the product's differ without the product being wrong."""
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = [
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    ]
+    counted_by_product, marked = late[0], late[1]
+    _relabel(
+        fake, work, counted_by_product, excluded=True
+    )  # the manifest keeps it out, the product counts it
+    fake.counted_extra = {fake._id(counted_by_product['file'])}
+    fake.marked = {fake._id(marked['file'])}  # the manifest keeps it, the product marks it
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    rows = by_bar(life.row_late(run))
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
+    assert (
+        pt.Suspect(fake._id(counted_by_product['file']), counted_by_product['file'], pt.EXCLUDED, 1)
+        in run.suspects
+    )
+    assert fake._id(marked['file']) not in {s.image_id for s in run.suspects}
+
+
+def test_a_saved_memory_that_counts_a_manifest_utility_photo_sends_it_to_the_judge(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = next(
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    )
+    _relabel(fake, work, late, kind='utility')
+    fake.counted_extra = {fake._id(late['file'])}
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    rows = by_bar(life.row_late(run))
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass'
+    assert pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1) in run.suspects
+
+
+def test_a_saved_memory_whose_new_count_is_not_the_products_fails_the_saved_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = next(
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    )
+    fake.marked = {
+        fake._id(late['file'])
+    }  # the candidates mark it, yet the product still counts it as new
+    original = fake._rebuild
+
+    def count_marked(mid: str) -> None:
+        original(mid)
+        if fake.memories[mid]['k'] == k and fake.memories[mid]['state'] == 'saved':
+            fake.memories[mid]['n_new'] += 1
+
+    fake._rebuild = count_marked  # type: ignore[method-assign]
+    assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
 
 
 def test_a_saved_memory_that_a_refresh_does_not_fill_fails_the_saved_row(

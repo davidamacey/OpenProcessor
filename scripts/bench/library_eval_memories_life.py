@@ -565,14 +565,46 @@ def late_reachable(api: Any, path: str, held: set[str], wanted: list[str]) -> bo
     return missing <= {c['image_id'] for c in listing(api, f'{path}/candidates')}
 
 
+def product_new(run: Run, memory_id: str, series: int) -> list[dict[str, Any]]:
+    """The late photos of a series that the product counts as new for a saved memory: its candidates of the
+    series with no served mark and no flag of an excluded person (the product's ``n_new_photos`` rule)."""
+    late = {
+        p['image_id']: p
+        for p in run.with_group('late')
+        if p['series'] == series and p.get('image_id')
+    }
+    return [
+        late[c['image_id']]
+        for c in listing(run.api, f'/library/memories/{memory_id}/candidates')
+        if c['image_id'] in late
+        and c.get('mark') is None
+        and not lm.product_flags(run.api, c['image_id'], run.persons)
+    ]
+
+
+def judge_counted(run: Run, counted: list[dict[str, Any]]) -> None:
+    """A late photo the product counts that the manifest calls ineligible goes to the judge's sheets: whether the
+    product should have kept it out is a leak question (the album and memory bars), not a lifecycle one."""
+    unlabelled = [p for p in counted if not data.eligible(p)]
+    found, _ = lm.placed_suspects(
+        run.api, unlabelled, run.persons, Counter(p['image_id'] for p in unlabelled)
+    )
+    run.suspects += found
+
+
 def saved_kept(
     run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]], wanted: list[str]
 ) -> bool:
     """A saved memory is unchanged by the build, counts the late photos the product counts, and after refresh
-    has no new photos, keeps the edits and holds or offers every late photo."""
+    has no new photos, keeps the edits and holds or offers every late photo.
+
+    ``n_new_photos`` is compared with what the product counts (``product_new``), not with the manifest's labels:
+    where the two differ the photo is a suspect for the judge (``judge_counted``), not a lifecycle failure."""
     api, path = run.api, f'/library/memories/{t["memory_id"]}'
     card = cards.get(t['memory_id'], {})
-    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != len(wanted):
+    counted = product_new(run, t['memory_id'], t['series'])
+    judge_counted(run, counted)
+    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != len(counted):
         return False
     ref = routed('POST memories/refresh', partial(api.post, f'{path}/refresh', {}))
     if wait_job(api, ref['id'], JOB_TIMEOUT) != 'completed':
