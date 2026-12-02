@@ -111,6 +111,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'people',
   },
   {
+    id: 'sharing',
+    label: 'Links and partners',
+    path: '/library/sharing',
+    icon: 'share',
+    group: 'people',
+  },
+  {
     id: 'exclusions',
     label: 'Exclusions',
     path: '/library/exclusions',
