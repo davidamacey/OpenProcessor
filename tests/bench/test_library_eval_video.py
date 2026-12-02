@@ -34,7 +34,9 @@ def test_every_bar_names_its_source_line_in_the_chapter() -> None:
     bars = _bars()
     assert len(bars) >= 30
     for bar in bars:
-        assert bar.source.startswith('chapters/14_video.md section 5'), bar.name
+        assert bar.source.startswith(
+            ('chapters/14_video.md section 5', '14_video_rescope_deepstream.md section 7.2')
+        ), bar.name
     assert len({b.name for b in bars}) == len(bars)
 
 
@@ -93,34 +95,19 @@ def test_a_rate_is_judged_on_its_point_and_reports_its_bounds() -> None:
     assert 0.0 < row['lower95'] < 0.85 < row['upper95'] <= 1.0
 
 
-def test_predicted_rate_on_worked_numbers() -> None:
-    # 30 decoded and 1 sampled per video second; decode 900 frames/s, sample 20 frames/s:
-    # 30/900 + 1/20 = 0.0833 wall seconds per video second -> 12 video seconds per wall second
-    assert ve_bars.predicted_rate(30.0, 900.0, 1.0, 20.0) == pytest.approx(12.0)
-    assert ve_bars.predicted_rate(30.0, 1800.0, 1.0, 20.0) == pytest.approx(15.0)
-
-
-def test_ratios_of_the_speed_bars() -> None:
+def test_ratio_of_the_share_bar() -> None:
     assert ve_bars.ratio(450.0, 500.0) == pytest.approx(0.9)
     assert ve_bars.ratio(1.0, 0.0) is None
-    assert ve_bars.video_minutes_per_wall_minute(600.0, 30.0) == pytest.approx(20.0)
 
 
 def test_a_timing_under_load_above_the_bar_is_void_re_run_alone() -> None:
-    ok = ve_bars.judge_threshold(ve_bars.DECODE_RATIO, 0.95)
+    ok = ve_bars.judge_threshold(ve_bars.ENGINE_SHARE_OF_NVDEC_CEILING, 0.95)
     loaded = ve_bars.void_under_load(ok, load_average=ve_bars.LOAD_AVERAGE_MAX + 0.1)
     assert loaded['verdict'] == 'void'
     assert loaded['note'] == 'void, re-run alone'
     assert ve_bars.void_under_load(ok, load_average=ve_bars.LOAD_AVERAGE_MAX)['verdict'] == 'pass'
-    bad = ve_bars.judge_threshold(ve_bars.DECODE_RATIO, 0.5)
+    bad = ve_bars.judge_threshold(ve_bars.ENGINE_SHARE_OF_NVDEC_CEILING, 0.5)
     assert ve_bars.void_under_load(bad, load_average=99.0)['verdict'] == 'void'
-
-
-def test_the_floor_is_refused_until_the_coordinator_confirms_it() -> None:
-    assert ve_bars.FLOOR_CONFIRMED_FROM_MS14 is False
-    with pytest.raises(SystemExit) as exc:
-        ve_bars.require_confirmed_floor()
-    assert exc.value.code == 8
 
 
 def test_exit_code_orders_fail_before_incomplete() -> None:
@@ -337,147 +324,6 @@ def test_poster_row_counts_an_analysed_video_with_no_poster(tmp_path: Path) -> N
     assert rows[ve_bars.POSTER_MISSING.name]['verdict'] == 'fail'
 
 
-# the decode row reads the measurements of L-VD1b and MS14
-
-
-def _decode_entry(
-    cls: str, engine: list[float], ffmpeg: list[float], load: float = 0.5
-) -> dict[str, Any]:
-    return {
-        'codec_class': cls,
-        'engine_fps': engine,
-        'ffmpeg_fps': ffmpeg,
-        'load_average': [load] * len(engine),
-    }
-
-
-def _all_classes(engine: float = 900.0) -> list[dict[str, Any]]:
-    return [_decode_entry(c, [engine] * 3, [1000.0] * 3) for c in ve_bars.DECODE_CLASSES]
-
-
-def test_decode_row_passes_at_exactly_nine_tenths_and_fails_below(tmp_path: Path) -> None:
-    ok = ve_rows_intake.row_decode(
-        fx.make_ctx(None, None, tmp_path, measurements={'decode': _all_classes(900.0)}, timing=True)
-    )
-    assert {r['verdict'] for r in ok} == {'pass'}
-    low = ve_rows_intake.row_decode(
-        fx.make_ctx(None, None, tmp_path, measurements={'decode': _all_classes(899.0)}, timing=True)
-    )
-    assert {r['verdict'] for r in low} == {'fail'}
-
-
-def test_decode_row_needs_the_av1_class_and_reports_it_missing(tmp_path: Path) -> None:
-    entries = [e for e in _all_classes() if e['codec_class'] != 'av1']
-    rows = ve_rows_intake.row_decode(
-        fx.make_ctx(None, None, tmp_path, measurements={'decode': entries}, timing=True)
-    )
-    assert [r['verdict'] for r in rows if r['codec_class'] == 'av1'] == ['not_measured']
-
-
-def test_decode_row_with_timing_needs_three_repetitions_and_a_quiet_host(tmp_path: Path) -> None:
-    short = [_decode_entry(c, [900.0], [1000.0]) for c in ve_bars.DECODE_CLASSES]
-    rows = ve_rows_intake.row_decode(
-        fx.make_ctx(None, None, tmp_path, measurements={'decode': short}, timing=True)
-    )
-    assert {r['verdict'] for r in rows} == {'too_few'}
-    busy = [_decode_entry(c, [900.0] * 3, [1000.0] * 3, load=5.0) for c in ve_bars.DECODE_CLASSES]
-    rows = ve_rows_intake.row_decode(
-        fx.make_ctx(None, None, tmp_path, measurements={'decode': busy}, timing=True)
-    )
-    assert {r['verdict'] for r in rows} == {'void'}
-
-
-# the speed row
-
-
-ENGINE = 'http://engine/metrics'
-
-
-def _metrics(
-    decoded: float,
-    sampled: float,
-    decode_s: float,
-    model_s: float,
-    host: float,
-    gpu_w: int,
-    prep_w: int,
-) -> str:
-    s = ve_names.ENGINE_SERIES
-    return (
-        f'{s["decoded"]}_total {decoded}\n{s["sampled"]}_total {sampled}\n'
-        f'{s["decode_seconds"]}_total {decode_s}\n{s["model_seconds"]}_total {model_s}\n'
-        f'{s["host_bytes"]}_total{{route="video_gpu"}} {host}\n'
-        f'{s["windows"]}_total{{route="video_gpu"}} {gpu_w}\n'
-        f'{s["windows"]}_total{{route="video_prepared"}} {prep_w}\n# EOF\n'
-    )
-
-
-def _speed_ctx(tmp_path: Path, after: str, wall_s: float = 30.0, load: float = 0.2) -> ve_ctx.Ctx:
-    set_v = vin.load_set_v(fx.manifest(tmp_path, [fx.file_entry('a', duration_s=600.0)]))
-    gets = fx.library([fx.tile('i1', duration_s=600.0)], {'i1': 'a.mp4'})
-    gets['/jobs/j1'] = {'status': 'completed'}
-    api = fx.FakeApi(gets, {'/library/videos/analyse': {'id': 'j1'}})
-    ticks = iter([0.0, wall_s] * 4)
-    fetch = fx.FakeFetch()
-    fetch.texts[ENGINE] = [_metrics(0, 0, 0, 0, 0, 0, 0), after]
-    return fx.make_ctx(
-        api, set_v, tmp_path, fetch=fetch, engine_metrics_url=ENGINE, clock=lambda: next(ticks),
-        load_average=lambda: load, measurements={'photo': {'photos_per_s': [20.0]}},
-    )  # fmt: skip
-
-
-def test_speed_row_refuses_to_score_before_the_floor_is_confirmed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ctx = _speed_ctx(tmp_path, _metrics(1, 1, 1, 1, 0, 1, 0))
-    with pytest.raises(SystemExit) as exc:
-        ve_rows_intake.row_speed(ctx)
-    assert exc.value.code == 8
-
-
-def test_speed_row_scores_the_ratios_the_floor_and_zero_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ve_bars, 'FLOOR_CONFIRMED_FROM_MS14', True)
-    # 600 s of video, 18,000 frames decoded in 20 s (900/s), 600 sampled in 30 s (20/s); photo engine 20/s;
-    # predicted 1 / (30/900 + 1/20) = 12 video s per wall s; measured 600 s in 30 s = 20 -> ratio 1.67
-    after = _metrics(18_000, 600, 20, 30, 0, 10, 2)
-    rows = {r['bar']: r for r in ve_rows_intake.row_speed(_speed_ctx(tmp_path, after))}
-    assert rows[ve_bars.SAMPLE_RATIO.name]['value'] == pytest.approx(1.0)
-    assert rows[ve_bars.END_TO_END_RATIO.name]['value'] == pytest.approx(20.0 / 12.0)
-    assert rows[ve_bars.VIDEO_MIN_PER_WALL_MIN.name]['value'] == pytest.approx(20.0)
-    assert rows[ve_bars.VIDEO_MIN_PER_WALL_MIN.name]['verdict'] == 'pass'
-    zero = rows[ve_bars.HOST_FRAME_BYTES.name]
-    assert (zero['verdict'], zero['video_gpu_windows'], zero['video_prepared_windows']) == (
-        'pass',
-        10,
-        2,
-    )
-
-
-def test_speed_row_fails_any_host_frame_byte_and_a_loaded_host_is_void(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ve_bars, 'FLOOR_CONFIRMED_FROM_MS14', True)
-    after = _metrics(18_000, 600, 20, 30, 4096, 10, 0)
-    rows = {r['bar']: r for r in ve_rows_intake.row_speed(_speed_ctx(tmp_path, after))}
-    assert rows[ve_bars.HOST_FRAME_BYTES.name]['verdict'] == 'fail'
-    loaded = {r['bar']: r for r in ve_rows_intake.row_speed(_speed_ctx(tmp_path, after, load=9.0))}
-    assert loaded[ve_bars.SAMPLE_RATIO.name]['verdict'] == 'void'
-    assert (
-        loaded[ve_bars.HOST_FRAME_BYTES.name]['verdict'] == 'fail'
-    )  # a byte count is not a timing
-
-
-def test_speed_row_no_video_gpu_window_means_zero_copy_was_not_measured(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ve_bars, 'FLOOR_CONFIRMED_FROM_MS14', True)
-    after = _metrics(18_000, 600, 20, 30, 0, 0, 3)
-    rows = {r['bar']: r for r in ve_rows_intake.row_speed(_speed_ctx(tmp_path, after))}
-    assert rows[ve_bars.HOST_FRAME_BYTES.name]['verdict'] == 'not_measured'
-
-
 # the command line
 
 
@@ -485,7 +331,7 @@ def test_help_lists_every_row_of_this_step(capsys: pytest.CaptureFixture[str]) -
     with pytest.raises(SystemExit):
         ev.main(['--help'])
     out = capsys.readouterr().out
-    for row in ('ingest', 'poster', 'decode', 'speed'):
+    for row in ('ingest', 'poster', 'engine', 'objects', 'transcript'):
         assert row in out
 
 
@@ -542,26 +388,13 @@ def test_a_moment_three_seconds_outside_its_span_fails_and_two_is_the_edge() -> 
     assert not ve_rows_search.in_span(7.9, spans, ve_rows_search.MOMENT_SLACK_S)
 
 
-def test_a_purity_of_098_fails_and_099_passes() -> None:
-    a49: list[str | None] = ['a'] * 49
-    mixed: dict[str, list[str | None]] = {'p1': [*a49, 'b']}
-    majority, labelled = ve_rows_search.purity_counts(mixed)
-    assert (majority, labelled) == (49, 50)
-    assert not ve_bars._passes('>=', majority / labelled, ve_bars.PEOPLE_PURITY.bar)
-    a99: list[str | None] = ['a'] * 99
-    groups: dict[str, list[str | None]] = {'p1': [*a99, 'b'], 'p2': [None, 'c']}
-    clean, total = ve_rows_search.purity_counts(groups)
-    assert (clean, total) == (100, 101)  # a span no judge covered is not counted
-    assert ve_bars._passes('>=', 99 / 100, ve_bars.PEOPLE_PURITY.bar)
-
-
-def test_label_of_span_takes_the_judged_person_with_most_shared_time() -> None:
-    judged = [
-        {'label': 'a', 'start_s': 0.0, 'end_s': 10.0},
-        {'label': 'b', 'start_s': 8.0, 'end_s': 30.0},
-    ]
-    assert ve_rows_search.label_of_span(5.0, 20.0, judged) == 'b'
-    assert ve_rows_search.label_of_span(40.0, 50.0, judged) is None
+def test_track_purity_is_the_share_of_judged_frames_with_the_majority_letter() -> None:
+    frames = [{'t_s': float(t), 'people': ['a'] if t < 98 else ['b']} for t in range(100)]
+    assert ve_rows_search.track_purity(0.0, 100.0, frames) == (0.98, 100)
+    assert not ve_bars._passes('>=', 0.98, ve_bars.PEOPLE_PURITY.bar)
+    assert ve_rows_search.track_purity(0.0, 98.0, frames) == (1.0, 98)
+    assert ve_bars._passes('>=', 1.0, ve_bars.PEOPLE_PURITY.bar)
+    assert ve_rows_search.track_purity(200.0, 210.0, frames) is None  # no judged frame: not counted
 
 
 def test_an_appearance_is_found_when_served_spans_cover_half_of_it() -> None:
@@ -783,10 +616,11 @@ def _span(s: float, e: float) -> dict[str, float]:
     return {'start_s': s, 'end_s': e}
 
 
-def test_people_row_fails_a_person_that_holds_two_judged_people(tmp_path: Path) -> None:
-    mixed = [{'person_id': 'p1', 'spans': [_span(0, 10), _span(20, 30)]}]
+def test_people_row_fails_a_track_that_holds_two_judged_people(tmp_path: Path) -> None:
+    mixed = [{'person_id': 'p1', 'spans': [_span(0, 30)]}]  # one track over X's and Y's frames
     rows = {r['bar']: r for r in ve_rows_search.row_people(_people_ctx(tmp_path, mixed))}
     assert rows[ve_bars.PEOPLE_PURITY.name]['verdict'] == 'fail'
+    assert rows[ve_bars.PEOPLE_PURITY.name]['min_track_purity'] == pytest.approx(0.5)
 
 
 def test_people_row_passes_clean_persons_that_join_the_stills_person(tmp_path: Path) -> None:

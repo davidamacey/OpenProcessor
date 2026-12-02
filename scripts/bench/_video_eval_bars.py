@@ -6,7 +6,7 @@ import statistics
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from scripts.bench._eval_api import EXIT_BARS_MISSED, EXIT_TOO_FEW, refuse
+from scripts.bench._eval_api import EXIT_BARS_MISSED, EXIT_TOO_FEW
 from scripts.bench._eval_stats import rate
 
 
@@ -50,22 +50,96 @@ INGEST_REFUSAL_CODE_WRONG = Threshold(
 INGEST_LIVE_PAIRS_MISSING = Threshold('live_clips_not_members', '==', 0, f'{_SRC}, row Ingest')
 
 
-# Decode and analysis speed
-DECODE_RATIO = Threshold('decode_vs_ffmpeg_nvdec', '>=', 0.9, f'{_SRC}, row Decode speed')
+# Engine speed, cards and zero copy (the video engine's rows; rescope section 7.2)
+_ENG = '14_video_rescope_deepstream.md section 7.2'
 
 
-SAMPLE_RATIO = Threshold('sampled_fps_vs_photo_engine', '>=', 0.8, f'{_SRC}, row Analysis speed')
-
-
-END_TO_END_RATIO = Threshold('end_to_end_vs_predicted', '>=', 0.8, f'{_SRC}, row Analysis speed')
-
-
-VIDEO_MIN_PER_WALL_MIN = Threshold(
-    'video_minutes_per_wall_minute', '>=', 20.0, f'{_SRC}, row Analysis speed'
+ENGINE_HOURS_PER_WALL_HOUR_1080P = Threshold(
+    'engine_video_hours_per_wall_hour_1080p',
+    '>=',
+    20.0,
+    f'{_ENG}, row Engine throughput (1080p30 phone mix)',
 )
 
 
-HOST_FRAME_BYTES = Threshold('host_frame_bytes_on_video_gpu', '==', 0, f'{_SRC}, row Zero copy')
+ENGINE_HOURS_PER_WALL_HOUR_4K = Threshold(
+    'engine_video_hours_per_wall_hour_4k',
+    '>=',
+    8.0,
+    f'{_ENG}, row Engine throughput (4K30 HEVC 10-bit)',
+)
+
+
+ENGINE_SHARE_OF_NVDEC_CEILING = Threshold(
+    'engine_share_of_nvdec_ceiling',
+    '>=',
+    0.6,
+    f'{_ENG}, row Engine throughput (MS14 ceiling per codec class)',
+)
+
+
+ENGINE_TWO_CARD_SCALING = Threshold('engine_two_card_scaling', '>=', 1.8, f'{_ENG}, row Both cards')
+
+
+ENGINE_GPU1_PROCESSES = Threshold('engine_gpu1_processes', '==', 0, f'{_ENG}, row Both cards')
+
+
+HOST_FRAME_BYTES = Threshold(
+    'host_frame_bytes_in_every_window', '==', 0, f'{_ENG}, row No host frames'
+)
+
+
+ENGINE_IMAGE_PUSHED = Threshold(
+    'engine_image_pushed_before_licence_yes', '==', 0, f'{_ENG}, row Images and licences'
+)
+
+
+ENGINE_LICENCE_FILES = Threshold(
+    'engine_licence_files_wrong_for_the_owner_decision', '==', 0, f'{_ENG}, row Images and licences'
+)
+
+
+INT8_RECALL_DROP = Threshold('int8_recall_drop', '<=', 0.01, f'{_ENG}, row FP16 vs INT8')
+
+
+INT8_STAGE_SPEEDUP = Threshold('int8_stage_speedup', '>=', 1.2, f'{_ENG}, row FP16 vs INT8')
+
+
+# Objects in video
+OBJECTS_RECALL_AT_10 = Threshold(
+    'objects_recall_at_10', '>=', 0.85, f'{_ENG}, row Objects in video', 1
+)
+
+
+OBJECTS_PRECISION_AT_10 = Threshold(
+    'objects_precision_at_10', '>=', 0.80, f'{_ENG}, row Objects in video', 1
+)
+
+
+OBJECTS_SPAN_IN_CHUNK = Threshold(
+    'object_moment_in_judged_chunk', '>=', 0.85, f'{_ENG}, row Objects in video', 1
+)
+
+
+# Transcript, from OpenTranscribe
+TRANSCRIPT_CUE_MISMATCHES = Threshold(
+    'transcript_cues_not_equal_to_opentranscribe', '==', 0, f'{_ENG}, row Transcript', 1
+)
+
+
+TRANSCRIPT_WORD_AT_MOMENT = Threshold(
+    'spoken_word_found_within_2s', '>=', 1.0, f'{_ENG}, row Transcript', 3
+)
+
+
+TRANSCRIPT_PURGE_LEFT = Threshold(
+    'opentranscribe_files_left_after_erase', '==', 0, f'{_ENG}, row Transcript', 1
+)
+
+
+TRANSCRIPT_DOWN_WORDS = Threshold(
+    'videos_not_not_connected_with_opentranscribe_stopped', '==', 0, f'{_ENG}, row Transcript', 1
+)
 
 
 # Poster and storyboard
@@ -262,11 +336,23 @@ BARS: tuple[Threshold, ...] = (
     INGEST_TOMBSTONES_REGISTERED,
     INGEST_REFUSAL_CODE_WRONG,
     INGEST_LIVE_PAIRS_MISSING,
-    DECODE_RATIO,
-    SAMPLE_RATIO,
-    END_TO_END_RATIO,
-    VIDEO_MIN_PER_WALL_MIN,
+    ENGINE_HOURS_PER_WALL_HOUR_1080P,
+    ENGINE_HOURS_PER_WALL_HOUR_4K,
+    ENGINE_SHARE_OF_NVDEC_CEILING,
+    ENGINE_TWO_CARD_SCALING,
+    ENGINE_GPU1_PROCESSES,
     HOST_FRAME_BYTES,
+    ENGINE_IMAGE_PUSHED,
+    ENGINE_LICENCE_FILES,
+    INT8_RECALL_DROP,
+    INT8_STAGE_SPEEDUP,
+    OBJECTS_RECALL_AT_10,
+    OBJECTS_PRECISION_AT_10,
+    OBJECTS_SPAN_IN_CHUNK,
+    TRANSCRIPT_CUE_MISMATCHES,
+    TRANSCRIPT_WORD_AT_MOMENT,
+    TRANSCRIPT_PURGE_LEFT,
+    TRANSCRIPT_DOWN_WORDS,
     POSTER_MISSING,
     POSTER_SSIM,
     POSTER_LUMA_MIN,
@@ -330,26 +416,26 @@ STORYBOARD_SHEET_COLUMNS = 10
 STORYBOARD_SHEET_ROWS = 10
 
 
-DECODE_CLASSES = ('h264_1080p', 'hevc_4k_10bit', 'av1')  # the codec classes of the decode row
+PHONE_CLASSES = ('h264_1080p', 'hevc_1080p')  # set V's 1080p30 phone mix
 
 
-SPEED_CLASS = 'h264_1080p'  # the floor and the end-to-end rate are measured on 1080p30 H.264
+UHD_CLASS = 'hevc_4k_10bit'
+
+
+ENGINE_CLASSES = (*PHONE_CLASSES, UHD_CLASS)  # the classes the engine row re-analyses, one run each
+
+
+FORBIDDEN_GPU = 1  # this host's RTX 3080 Ti; no video engine process may be on it
+
+
+# DeepStream's container licence forbids publishing timings: these bars' values are printed and stored as private.
+PRIVATE_BARS = frozenset({
+    ENGINE_HOURS_PER_WALL_HOUR_1080P.name, ENGINE_HOURS_PER_WALL_HOUR_4K.name,
+    ENGINE_SHARE_OF_NVDEC_CEILING.name, ENGINE_TWO_CARD_SCALING.name,
+})  # fmt: skip
 
 
 JOB_TIMEOUT_S = 7200.0
-
-
-# "to confirm from MS14": the coordinator sets this True, and the value of VIDEO_MIN_PER_WALL_MIN, by a change note.
-FLOOR_CONFIRMED_FROM_MS14 = False
-
-
-def require_confirmed_floor() -> None:
-    """Stop before any speed scoring while the floor is not confirmed from MS14 (exit 8)."""
-    if not FLOOR_CONFIRMED_FROM_MS14:
-        refuse(
-            'the video-minutes-per-wall-minute floor is not confirmed from MS14: '
-            'the coordinator writes its value by a change note before any scoring'
-        )
 
 
 def ratio(value: float, reference: float) -> float | None:
@@ -357,16 +443,8 @@ def ratio(value: float, reference: float) -> float | None:
     return value / reference if reference > 0 else None
 
 
-def predicted_rate(
-    decoded_per_video_s: float, decode_rate: float, sampled_per_video_s: float, sample_rate: float
-) -> float:
-    """Video seconds per wall second the two measured rates predict:
-    ``1 / (decoded_frames / decode_rate + sampled_frames / sample_rate)`` per video second."""
-    return 1.0 / (decoded_per_video_s / decode_rate + sampled_per_video_s / sample_rate)
-
-
-def video_minutes_per_wall_minute(video_s: float, wall_s: float) -> float:
-    """Video minutes per wall minute: the same number as video seconds per wall second."""
+def video_hours_per_wall_hour(video_s: float, wall_s: float) -> float:
+    """Video hours analysed per wall hour: the same number as video seconds per wall second."""
     return video_s / wall_s
 
 

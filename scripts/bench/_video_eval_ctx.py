@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
@@ -14,7 +15,6 @@ from scripts.bench._eval_api import API_PREFIX, Api, paged, refuse
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from scripts.bench._video_set_v_input import Cue as SrtCue, SetV
 
@@ -60,6 +60,19 @@ class HttpFetcher:
         return r.text
 
 
+class HttpOt:
+    """GET on the wave stack's own OpenTranscribe (bearer token); the status and the body, with a timeout."""
+
+    def __init__(self, base_url: str, token: str, timeout: float = 60.0) -> None:
+        self._client = httpx.Client(
+            base_url=base_url, timeout=timeout, headers={'Authorization': f'Bearer {token}'}
+        )
+
+    def get(self, path: str) -> tuple[int, str]:
+        r = self._client.get(path)
+        return r.status_code, r.text
+
+
 Cue = tuple[str, int, int, int, int]  # sheet, x, y, w, h
 
 
@@ -74,7 +87,21 @@ class Ctx:
     ffmpeg: str = 'ffmpeg'
     timing: bool = False
     measurements: dict[str, Any] = field(default_factory=dict)
-    engine_metrics_url: str | None = None
+    engine_metrics_urls: tuple[str, ...] = ()
+    gpus: tuple[int, ...] = ()
+    precision: str = 'fp16'
+    with_photo_ingest: bool = False
+    out: Path | None = None
+    one_card: dict[str, float] | None = None
+    repo_root: Path = Path(__file__).resolve().parents[2]
+    gpu_processes: Callable[[], dict[int, list[int]]] | None = None
+    engine_pids: Callable[[], set[int]] | None = None
+    compose_project: str | None = None
+    licence_yes: bool = False
+    transcribe_url: str | None = None
+    transcribe: Any = None
+    transcribe_files: dict[str, str] = field(default_factory=dict)
+    ot_stopped: bool = False
     rescan: Callable[[], None] | None = None
     clock: Callable[[], float] = time.monotonic
     load_average: Callable[[], float] = lambda: os.getloadavg()[0]

@@ -67,9 +67,17 @@ add_library(op_video_grpc STATIC ${OP_VE_GEN_GRPC})
 target_link_libraries(op_video_grpc PUBLIC op_video_proto gRPC::grpc++)
 
 # -- core (no NVIDIA or GStreamer header) ---------------------------------------------------------
-add_library(op_video_core INTERFACE)
-target_include_directories(op_video_core INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(op_video_core INTERFACE op_video_proto)
+find_package(nlohmann_json 3.11 REQUIRED)
+
+add_library(op_video_core STATIC
+  src/core/box_math.cpp
+  src/core/refusal.cpp
+  src/core/still_schedule.cpp
+  src/core/track_state.cpp
+  src/core/window_builder.cpp)
+target_include_directories(op_video_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(op_video_core PUBLIC op_video_proto PRIVATE nlohmann_json::nlohmann_json)
+op_ve_strict(op_video_core)
 
 # -- DeepStream parts -----------------------------------------------------------------------------
 if(OP_VE_PIPELINE)
@@ -83,6 +91,48 @@ if(OP_VE_PIPELINE)
   target_link_libraries(op_video_parsers PRIVATE op_video_ds_headers)
   op_ve_strict(op_video_parsers)
   install(TARGETS op_video_parsers LIBRARY DESTINATION lib)
+
+  # Start checks of the configs: GLib's GKeyFile (nvinfer's own parser) and yaml-cpp.
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-1.0)
+  find_package(yaml-cpp REQUIRED)
+  add_library(op_video_config STATIC src/pipeline/config_check.cpp)
+  target_link_libraries(op_video_config PUBLIC op_video_core
+                        PRIVATE PkgConfig::GST yaml-cpp::yaml-cpp nlohmann_json::nlohmann_json)
+  op_ve_strict(op_video_config)
+
+  # DeepStream's libraries in the image (the Service Maker samples link the same set).
+  set(OP_VE_DS_LIB "${OP_VE_DS_ROOT}/lib")
+  find_library(OP_VE_NVDS_META nvds_meta PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVDSGST_META nvdsgst_meta PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVDSGST_HELPER nvdsgst_helper PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_NVBUFSURFACE nvbufsurface PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_library(OP_VE_JPEGENC nvds_batch_jpegenc PATHS "${OP_VE_DS_LIB}" REQUIRED NO_DEFAULT_PATH)
+  find_package(nvds_service_maker REQUIRED PATHS "${OP_VE_DS_ROOT}/service-maker/cmake")
+
+  # The parts a test can load without the GPU driver (no libcuda dependency): the meta reader
+  # (libnvds_meta) and the slot bins' error sorting (GStreamer only).
+  add_library(op_video_meta STATIC src/pipeline/meta_reader.cpp)
+  target_link_libraries(op_video_meta PUBLIC op_video_core op_video_ds_headers PkgConfig::GST
+                                             ${OP_VE_NVDS_META})
+  op_ve_strict(op_video_meta)
+  add_library(op_video_slots STATIC src/pipeline/slots.cpp)
+  target_link_libraries(op_video_slots PUBLIC op_video_core PkgConfig::GST)
+  op_ve_strict(op_video_slots)
+
+  add_library(op_video_pipeline STATIC src/pipeline/pipeline.cpp src/pipeline/probes.cpp)
+  target_link_libraries(op_video_pipeline
+    PUBLIC op_video_core op_video_config op_video_meta op_video_slots op_video_ds_headers
+           PkgConfig::GST
+    PRIVATE nvds_service_maker ${OP_VE_NVDSGST_META} ${OP_VE_NVDSGST_HELPER}
+            ${OP_VE_NVBUFSURFACE} ${OP_VE_JPEGENC} CUDA::cudart)
+  op_ve_strict(op_video_pipeline)
+
+  # The batch CLI: the gate's and RV6's instrument.
+  add_executable(video_engine_batch src/cli/batch_main.cpp)
+  target_link_libraries(video_engine_batch PRIVATE op_video_pipeline nlohmann_json::nlohmann_json)
+  op_ve_strict(video_engine_batch)
+  install(TARGETS video_engine_batch RUNTIME DESTINATION bin)
   install(DIRECTORY configs/ DESTINATION configs)
 
   # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
@@ -114,13 +164,19 @@ if(OP_VE_TESTS)
   find_package(GTest REQUIRED)
   include(GoogleTest)
 
-  # Discovery runs at test time, so a build without a GPU never executes a test binary.
+  # Discovery runs at test time, so a build without a GPU never executes a test binary. Tests get
+  # -Werror but not clang-tidy: its optional-access check cannot see through ASSERT_TRUE.
   function(op_ve_test name)
     add_executable(${name} ${ARGN})
     target_link_libraries(${name} PRIVATE GTest::gtest_main)
-    op_ve_strict(${name})
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
   endfunction()
+
+  op_ve_test(op_video_core_tests tests/core_window_test.cpp tests/core_track_test.cpp)
+  target_link_libraries(op_video_core_tests PRIVATE op_video_core)
+  target_compile_definitions(op_video_core_tests PRIVATE
+                             OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 
   if(OP_VE_PIPELINE)
     # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
@@ -133,5 +189,13 @@ if(OP_VE_TESTS)
   if(OP_VE_PIPELINE)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)
     target_link_libraries(op_video_parser_tests PRIVATE op_video_parsers op_video_ds_headers)
+
+    op_ve_test(op_video_pipeline_tests tests/config_check_test.cpp tests/config_render_test.cpp
+               tests/meta_reader_test.cpp tests/slots_test.cpp)
+    target_link_libraries(op_video_pipeline_tests PRIVATE op_video_config op_video_meta
+                                                          op_video_slots)
+    target_compile_definitions(op_video_pipeline_tests PRIVATE
+                               OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+                               OP_VE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/configs")
   endif()
 endif()

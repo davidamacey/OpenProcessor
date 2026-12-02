@@ -58,6 +58,7 @@ class VideoFile:
     )
     live_clip: str | None = None  # live_still: the file name of its clip
     container: str = 'mp4'
+    derive_op: str = ''  # the derive builder of a derived file (``speech``, ``phone_h264``, ...)
     fps: float = 30.0
     caption_truth: tuple[
         tuple[str, tuple[Cue, ...]], ...
@@ -149,6 +150,7 @@ def _video_file(entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: s
         refusal_code=entry.get('expected_refusal'),
         live_clip=live_clip,
         container=Path(entry['path']).suffix.lstrip('.').lower() or 'mp4',
+        derive_op=entry.get('derive', {}).get('op', ''),
         fps=float(facts.get('fps', 30.0)),
         caption_truth=_clip_cues(entry, by_id),
     )
@@ -186,7 +188,7 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
     )
 
 
-def _read(path: Path) -> dict[str, Any]:
+def _read(path: Path) -> Any:
     if not path.is_file():
         refuse(f'{path} is missing: the judge has not written the truth yet')
     return read_json(path)
@@ -264,6 +266,37 @@ def _spans(folder: Path, set_v: SetV, key: str, field_name: str) -> list[dict[st
     ]
 
 
+@dataclass(frozen=True)
+class ObjectTruth:
+    """DV14b's object truth: the queries and each clip's judged chunks, by file name."""
+
+    queries: list[dict[str, Any]]  # {query, class_name, clips: [{video, spans}]}
+    chunks: dict[str, list[dict[str, Any]]]  # video file name to [{start_s, end_s, classes}]
+
+
+def object_truth(folder: Path | None, set_v: SetV) -> ObjectTruth:
+    """``object_queries.json`` (40 ``{query, class_name, clips: [{id, spans}]}``) and ``objects/<clip id>.json``
+    (``{schema: op-setv-objects-1, chunk_s, chunks: [{start_s, end_s, classes}]}``) of the truth folder."""
+    if folder is None:
+        refuse('the objects row needs --truth (the truth folder of video set V)')
+    name_of = {f.id: f.name for f in set_v.files}
+    queries = []
+    chunks: dict[str, list[dict[str, Any]]] = {}
+    doc = _read(folder / 'object_queries.json')
+    for q in doc['queries'] if isinstance(doc, dict) else doc:
+        clips = [
+            {'video': name_of[c['id']], 'spans': c.get('spans', [])}
+            for c in q['clips']
+            if c['id'] in name_of
+        ]
+        queries.append({'query': q['query'], 'class_name': q['class_name'], 'clips': clips})
+        for c in clips:
+            clip_id = next(i for i, n in name_of.items() if n == c['video'])
+            if c['video'] not in chunks:
+                chunks[c['video']] = _read(folder / 'objects' / f'{clip_id}.json')['chunks']
+    return ObjectTruth(queries, chunks)
+
+
 def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[str, Any]]:
     """The rows of one truth kind (``frames``, ``moments``, ``text``, ``people``) from DV14's truth folder."""
     if folder is None or set_v is None:
@@ -272,6 +305,13 @@ def truth_rows(folder: Path | None, set_v: SetV | None, name: str) -> list[dict[
         return _frames(folder, set_v)
     if name == 'moments':
         return _moments(folder, set_v)
+    if name == 'people_frames':
+        return [
+            {'video': set_v.subjects[doc['subject']], 't_s': f['t_s'], 'people': f['people']}
+            for doc in _subject_docs(folder, set_v)
+            for f in doc['frames']
+            if f['status'] != 'open'
+        ]
     if name == 'text':
         return [*_spans(folder, set_v, 'text_spans', 'string'), *set_v.planted_text]
     if name == 'people':

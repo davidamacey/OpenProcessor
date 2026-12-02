@@ -1,0 +1,10 @@
+# Defects nvinfer would refuse at start, or that would make it run without our parser.
+[property]
+infer-dims=3;640
+batch-size=16
+num-detected-classes=80
+gie-unique-id=1
+network-type=0
+cluster-mode=2
+parse-bbox-func-name=NvDsInferParseYolo
+custom-lib-path=/x/libother.so

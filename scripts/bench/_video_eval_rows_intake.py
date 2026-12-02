@@ -1,15 +1,12 @@
-"""Video kit rows: ingest, poster and storyboard, decode, speed."""
+"""Video kit rows: ingest, poster and storyboard."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from prometheus_client.openmetrics.parser import text_string_to_metric_families
-
 from scripts.bench import _video_rubrics as rub
-from scripts.bench._eval_api import post_when_free, refuse, wait_job
+from scripts.bench._eval_api import refuse
 
 
 if TYPE_CHECKING:
@@ -17,41 +14,26 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from scripts.bench._video_eval_bars import (
-    DECODE_CLASSES,
-    DECODE_RATIO,
-    END_TO_END_RATIO,
-    HOST_FRAME_BYTES,
     INGEST_FAILED_FILES,
     INGEST_INCOMPLETE_ITEMS,
     INGEST_LIVE_PAIRS_MISSING,
     INGEST_REFUSAL_CODE_WRONG,
     INGEST_RESCAN_NEW_ITEMS,
     INGEST_TOMBSTONES_REGISTERED,
-    JOB_TIMEOUT_S,
     POSTER_LUMA_MAX,
     POSTER_LUMA_MIN,
     POSTER_MISSING,
     POSTER_SSIM,
-    SAMPLE_RATIO,
-    SPEED_CLASS,
     STORYBOARD_CUES_OUTSIDE,
     STORYBOARD_EVERY_S,
     STORYBOARD_MAX_TILES,
     STORYBOARD_SHEET_COLUMNS,
     STORYBOARD_SHEET_ROWS,
     STORYBOARD_TILES_WRONG,
-    TIMING_REPETITIONS,
-    VIDEO_MIN_PER_WALL_MIN,
     judge_threshold,
-    median_of,
-    predicted_rate,
-    ratio,
-    require_confirmed_floor,
-    video_minutes_per_wall_minute,
-    void_under_load,
 )
 from scripts.bench._video_eval_ctx import Ctx, Cue, Item, library_items, library_tiles, video_count
-from scripts.bench._video_eval_names import ENGINE_SERIES, ROUTE_ANALYSE, ROUTE_STORYBOARD
+from scripts.bench._video_eval_names import ROUTE_STORYBOARD
 
 
 def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
@@ -206,151 +188,3 @@ def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
         judge_threshold(STORYBOARD_TILES_WRONG, len(wrong_tiles), n, files=wrong_tiles[:10]),
         judge_threshold(STORYBOARD_CUES_OUTSIDE, outside, n),
     ]
-
-
-def row_decode(ctx: Ctx) -> list[dict[str, Any]]:
-    """Engine decode-only frames per second against ffmpeg's NVDEC rate, per codec class, from the
-    measurements of the engine's decode test and the baseline run (``--measurements``: ``decode`` entries with ``engine_fps`` and
-    ``ffmpeg_fps`` lists, one value per repetition, and ``load_average``)."""
-    entries = {e['codec_class']: e for e in ctx.measurements.get('decode', [])}
-    rows = []
-    for cls in DECODE_CLASSES:
-        entry = entries.get(cls)
-        if entry is None:
-            rows.append(judge_threshold(DECODE_RATIO, None, codec_class=cls, note='no measurement'))
-            continue
-        engine, ffmpeg = entry['engine_fps'], entry['ffmpeg_fps']
-        value = ratio(median_of(engine), median_of(ffmpeg))
-        row = judge_threshold(
-            DECODE_RATIO, value, codec_class=cls, repetitions=min(len(engine), len(ffmpeg))
-        )
-        if ctx.timing and row['repetitions'] < TIMING_REPETITIONS:
-            row['verdict'] = 'too_few'
-        rows.append(void_under_load(row, max(entry.get('load_average', [0.0]))))
-    return rows
-
-
-@dataclass(frozen=True)
-class Counters:
-    """The engine's video counters at one moment."""
-
-    decoded: float = 0.0
-    sampled: float = 0.0
-    decode_seconds: float = 0.0
-    model_seconds: float = 0.0
-    host_bytes: float = 0.0
-    windows_gpu: float = 0.0
-    windows_prepared: float = 0.0
-
-    def minus(self, before: Counters) -> Counters:
-        return Counters(*(a - b for a, b in zip(self._values(), before._values(), strict=True)))
-
-    def _values(self) -> tuple[float, ...]:
-        return (
-            self.decoded, self.sampled, self.decode_seconds, self.model_seconds,
-            self.host_bytes, self.windows_gpu, self.windows_prepared,
-        )  # fmt: skip
-
-
-def read_counters(text: str) -> Counters:
-    """The video series of the engine's OpenMetrics text; a series never counted is 0."""
-    totals: dict[tuple[str, str], float] = {}
-    for family in text_string_to_metric_families(text):
-        for sample in family.samples:
-            key = (sample.name, sample.labels.get('route', ''))
-            totals[key] = totals.get(key, 0.0) + sample.value
-    s = ENGINE_SERIES
-
-    def get(name: str, route: str = '') -> float:
-        return totals.get((f'{name}_total', route), 0.0)
-
-    return Counters(
-        decoded=get(s['decoded']),
-        sampled=get(s['sampled']),
-        decode_seconds=get(s['decode_seconds']),
-        model_seconds=get(s['model_seconds']),
-        host_bytes=get(s['host_bytes'], 'video_gpu'),
-        windows_gpu=get(s['windows'], 'video_gpu'),
-        windows_prepared=get(s['windows'], 'video_prepared'),
-    )
-
-
-def row_speed(ctx: Ctx) -> list[dict[str, Any]]:
-    """Re-analyse the 1080p30 H.264 clips of set V (three repetitions with ``--timing``) and score the
-    sampling speed against the photo engine's, the end-to-end rate against its prediction, the floor, and
-    the zero-copy counter. The photo engine's rate comes from the same session's MS14 run (``--measurements``:
-    ``photo.photos_per_s``)."""
-    require_confirmed_floor()
-    set_v = ctx.need_set_v()
-    if ctx.engine_metrics_url is None:
-        refuse('the speed row needs --engine-metrics (the engine metrics URL)')
-    names = {f.name: f for f in set_v.of_kind('clip') if f.codec_class == SPEED_CLASS}
-    items = library_items(ctx.api, library_tiles(ctx.api))
-    ids = [items[n].image_id for n in names if n in items]
-    video_s = sum(names[n].duration_s for n in names if n in items)
-    reps = [_speed_rep(ctx, ids, video_s) for _ in range(TIMING_REPETITIONS if ctx.timing else 1)]
-    photo = ctx.measurements.get('photo', {}).get('photos_per_s')
-    photo_rate = median_of(photo) if photo else None
-    load = max(r['load'] for r in reps)
-    gpu_windows = sum(r['counters'].windows_gpu for r in reps)
-    prepared = sum(r['counters'].windows_prepared for r in reps)
-    host_bytes = sum(r['counters'].host_bytes for r in reps)
-    sample_ratios = [
-        ratio(r['sample_rate'], photo_rate) if photo_rate and r['sample_rate'] else None
-        for r in reps
-    ]
-    e2e = [ratio(r['measured'], r['predicted']) if r['predicted'] else None for r in reps]
-    timing = [
-        judge_threshold(
-            SAMPLE_RATIO, _median_or_none(sample_ratios), videos=len(ids), repetitions=len(reps)
-        ),
-        judge_threshold(
-            END_TO_END_RATIO, _median_or_none(e2e), videos=len(ids), repetitions=len(reps)
-        ),
-        judge_threshold(
-            VIDEO_MIN_PER_WALL_MIN,
-            median_of([video_minutes_per_wall_minute(video_s, r['wall']) for r in reps]),
-            repetitions=len(reps),
-        ),
-    ]
-    zero_copy = judge_threshold(
-        HOST_FRAME_BYTES,
-        host_bytes if gpu_windows else None,
-        video_gpu_windows=int(gpu_windows),
-        video_prepared_windows=int(prepared),
-    )
-    return [*(void_under_load(r, load) for r in timing), zero_copy]
-
-
-def _median_or_none(values: list[float | None]) -> float | None:
-    known = [v for v in values if v is not None]
-    return median_of(known) if known else None
-
-
-def _speed_rep(ctx: Ctx, image_ids: list[str], video_s: float) -> dict[str, Any]:
-    """One re-analysis of the speed clips: wall time, load and the engine counters it moved."""
-    assert ctx.engine_metrics_url is not None
-    load = ctx.load_average()
-    before = read_counters(ctx.fetch.get_url_text(ctx.engine_metrics_url))
-    start = ctx.clock()
-    ref = post_when_free(ctx.api, ROUTE_ANALYSE, {'image_ids': image_ids}, JOB_TIMEOUT_S)
-    status = wait_job(ctx.api, ref['id'], JOB_TIMEOUT_S)
-    wall = ctx.clock() - start
-    if status != 'completed':
-        refuse(f'the analysis job ended {status}: no speed can be scored')
-    moved = read_counters(ctx.fetch.get_url_text(ctx.engine_metrics_url)).minus(before)
-    decode_rate = moved.decoded / moved.decode_seconds if moved.decode_seconds else None
-    sample_rate = moved.sampled / moved.model_seconds if moved.model_seconds else None
-    predicted = (
-        predicted_rate(moved.decoded / video_s, decode_rate, moved.sampled / video_s, sample_rate)
-        if decode_rate and sample_rate and video_s
-        else None
-    )
-    return {
-        'load': load,
-        'wall': wall,
-        'counters': moved,
-        'sample_rate': sample_rate,
-        'predicted': predicted,
-        'measured': video_s / wall if wall else None,
-    }

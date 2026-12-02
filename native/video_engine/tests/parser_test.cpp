@@ -1,6 +1,7 @@
 // The end-to-end parser on hand-made tensors: rows, padding, classes, thresholds, shapes.
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <vector>
 
 #include "nvdsinfer_custom_impl.h"
@@ -100,7 +101,7 @@ TEST(End2EndParser, ClampsToTheNetworkInput) {
 
 TEST(End2EndParser, RefusesATensorOfAnotherShape) {
   // A raw (4 + classes) x anchors head is not an end-to-end tensor.
-  Tensor t(std::vector<float>(84 * 10, 0.5F));
+  Tensor t(std::vector<float>(std::size_t{84} * 10, 0.5F));
   t.layer.inferDims.numDims = 2;
   t.layer.inferDims.d[0] = 84;
   t.layer.inferDims.d[1] = 10;
