@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domain import storage_keys
+from src.domain.sidecar_tags import sidecar_relative
 from src.services.erasure import files, kept, runner
 
 
@@ -378,10 +379,15 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
             raise RuntimeError('worker killed')
         return await real(*args, **kwargs)
 
+    sidecar_paths: list[str] = []
+
     async def scenario() -> tuple[list[int], int, runner.ErasureResult]:
         keys = await library_photos(project, 6)
         _seed_children(pg, project, keys)
         await _trash(project, keys[:5])
+        # every erased photo sits under a source root, so each has a sidecar the front is told to forget
+        stored = _rows(pg, 'SELECT storage_key FROM photos WHERE photo_key = ANY(%s)', (keys[:5],))
+        sidecar_paths.extend(sidecar_relative(key) for (key,) in stored)
         watermark = dt.datetime.now(dt.UTC)
         subject = runner.TrashedBefore(watermark)
         monkeypatch.setattr(target, step, killed)
@@ -409,13 +415,18 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
     assert (state, photo_keys, entity_key) == ('done', None, None)
     assert (counts['photos'], counts['items'], counts['faces']) == (5, 5, 5)
     assert pending == []
-    assert (result.n_files, counts['files']) == (6, 6)  # five photos' derived files, one sidecar
+    # five photos' derived files and each one's sidecar
+    assert (result.n_files, counts['files']) == (10, 10)
     sent = [i for c in front.forget_derived.await_args_list if len(c.args) > 1 for i in c.args[1]]
     assert len(sent) == 5
     sidecars = [
-        c.kwargs['paths'] for c in front.forget_derived.await_args_list if 'paths' in c.kwargs
+        path
+        for c in front.forget_derived.await_args_list
+        if 'paths' in c.kwargs
+        for path in c.kwargs['paths']
     ]
-    assert sidecars == [['sidecars/project_state/x/uploads/a.jpg.xmp']]
+    assert sorted(set(sidecars)) == sorted(set(sidecar_paths))
+    assert 'sidecars/project_state/x/uploads/a.jpg.xmp' in sidecars
     purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
     assert len(purges) == purges_before[0][0] + 1
     assert purges[-1][0] == {
