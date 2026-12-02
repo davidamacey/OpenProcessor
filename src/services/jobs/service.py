@@ -231,8 +231,10 @@ async def start_job(
     leaves the caller's transaction usable (the insert runs in a savepoint).
     """
     if outbox is not None:
-        if project is None or not session.in_transaction():
-            raise ValueError("an outbox start needs a project and the caller's open transaction")
+        if project is None:
+            raise ValueError(
+                'an outbox start needs a project (a deployment-wide job has no outbox)'
+            )
         result = await _insert(
             session,
             kind,

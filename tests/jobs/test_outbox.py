@@ -15,24 +15,13 @@ from src.services.jobs import service
 PROJECT = uuid.uuid4()
 
 
-class _Session:
-    def __init__(self, *, in_tx: bool) -> None:
-        self._in_tx = in_tx
-
-    def in_transaction(self) -> bool:
-        return self._in_tx
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize(('project', 'in_tx'), [(None, True), (PROJECT, False)])
-async def test_an_outbox_start_needs_a_project_and_an_open_transaction(
-    project: uuid.UUID | None, in_tx: bool
-) -> None:
+async def test_an_outbox_start_needs_a_project() -> None:
     with pytest.raises(ValueError, match='outbox'):
         await service.start_job(
-            _Session(in_tx=in_tx),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
             'cluster_run',
-            project,
+            None,
             outbox=service.Outbox(),
         )
 
