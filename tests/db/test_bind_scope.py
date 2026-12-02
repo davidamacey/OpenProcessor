@@ -264,11 +264,14 @@ async def test_a_transaction_with_no_actor_is_refused_actor_not_set(
     from sqlalchemy import text
     from sqlalchemy.exc import ProgrammingError
 
+    from src.db.engine import bind_async_engine
     from src.db.session import actor_refusal, async_session_factory, project_tx
 
     async def body() -> None:
-        async with async_session_factory()() as session, project_tx(session, world['a']):
-            await session.execute(text('SELECT 1'))
+        # a fresh context carries no engine either: bind the fixture's (the API's own needs WEB_CONCURRENCY)
+        with bind_async_engine(bound_async_engine):
+            async with async_session_factory()() as session, project_tx(session, world['a']):
+                await session.execute(text('SELECT 1'))
 
     loop = asyncio.get_running_loop()
     # a task copies the context it is created in: a fresh one carries no actor
