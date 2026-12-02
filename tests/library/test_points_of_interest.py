@@ -902,8 +902,11 @@ def test_the_places_list_lists_the_landmarks_with_their_names_and_the_filter_tak
     w,
 ) -> None:
     _put_points(w, POINT_VERSION, LOUVRE, PYRAMIDE)
-    keys = [_located(w, n, 48.8610, 2.3380) for n in (1, 2, 3)]
+    # taken at the museum's own position (48.8610, 2.3380 lies 7 m from the pyramid and about 50 m from the
+    # museum, so the nearest landmark of every photo was the pyramid); the first is then moved to it
+    keys = [_located(w, n, LOUVRE[4], LOUVRE[5]) for n in (1, 2, 3)]
     _batch(w, keys, 'store', POINT_VERSION)
+    assert {_point_id(w, k) for k in keys} == {gid(7)}
     w.sql('UPDATE photo_places SET point_gers_id = %s WHERE photo_key = %s', gid(3), keys[0])
     found = w.run(lambda s: place_list.places(s, w.project, PlacesQuery(level='point')))
     assert [(p.key, p.name, p.photo_count) for p in found.places] == [

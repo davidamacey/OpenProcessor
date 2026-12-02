@@ -133,7 +133,8 @@ def _counts(w: PeopleWorld) -> ReviewCounts:
 
 def _library(w: PeopleWorld) -> tuple[int, int, int]:
     """Ada (named, 2 faces, 1 more in the review band), two unnamed people (1 and 2 faces, one of them
-    with 2 faces in the review band) and 3 faces no person holds."""
+    with 2 faces in the review band) and 3 faces with no person at all. A face in the review band is
+    a question, not a person's (``OWNING``), so 6 faces are unassigned."""
     ada, bo, cy = w.person(), w.person(), w.person()
     w.name(ada, 'Ada')
     faces = put_faces(w, [(look(i % 5), i + 1) for i in range(11)])
@@ -173,7 +174,7 @@ def test_each_count_equals_the_total_of_its_list(world: PeopleWorld) -> None:
     ]
     assert got.review_person_id == with_review[0]
     status = _call(w, lambda s: grouping.status(s, w.project))
-    assert got.unassigned_faces == status.faces_unassigned == 3
+    assert got.unassigned_faces == status.faces_unassigned == 6
     assert not got.unnamed_people_capped
     assert not got.review_faces_capped
     assert not got.unassigned_faces_capped
