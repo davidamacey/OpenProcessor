@@ -169,19 +169,25 @@ def _items(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+OTHER_DOCUMENTS = 5_000
+REVISIONS = 12
+
+
 @seeded('config_documents')
 def _rule_documents(conn: Any, project: uuid.UUID, base: int) -> None:
-    """200 rules (one in ten enabled in its current revision) beside 200 prompt packs, two revisions each."""
+    """200 rules (one in ten enabled in its current revision) among 5,000 other documents of the project (prompt
+    packs), twelve revisions each: a deployment's configuration table holds many documents of many kinds, and
+    the rules are a small part of it, so a plan that reads the table whole would show."""
     conn.execute(
         'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
-        "SELECT %(p)s, k, k || '-' || g, 2, 'test' FROM generate_series(1, 200) g, "
-        "unnest(ARRAY['library_automation', 'prompt_pack']) k",
-        {'p': project},
+        "SELECT %(p)s, k, k || '-' || g, %(revisions)s, 'test' FROM unnest(ARRAY['library_automation', "
+        "'prompt_pack'], ARRAY[200, %(others)s]) AS t(k, n), generate_series(1, t.n) g",
+        {'p': project, 'others': OTHER_DOCUMENTS, 'revisions': REVISIONS},
     )
     conn.execute(
         'INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) '
-        "SELECT d.id, r, jsonb_build_object('enabled', r = 2 AND d.name LIKE '%%0'), 'x', 'test' "
-        'FROM config_documents d, generate_series(1, 2) r WHERE d.project_id = %(p)s',
+        "SELECT d.id, r, jsonb_build_object('enabled', r = d.current_revision AND d.name LIKE '%%0'), 'x', 'test' "
+        'FROM config_documents d, generate_series(1, d.current_revision) r WHERE d.project_id = %(p)s',
         {'p': project},
     )
 
