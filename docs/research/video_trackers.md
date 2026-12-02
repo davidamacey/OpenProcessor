@@ -1,0 +1,65 @@
+# Run RV6: trackers, face path, detection interval and precision of the video engine
+
+Registered 2 December 2026 on branch `lane/c14-rv6` (base `ac852e046`), before anything was scored. Hardware: one RTX A6000
+(GPU 2 of the development host), the DeepStream 9.2 image of run RV5 (`video_engine.md`). By the DeepStream licence
+(container clause 4.g, SDK supplement 3.I) this note carries no DeepStream timing and no per-arm number: it states the
+Decision and each arm's pass or fail against the bars. Per-arm numbers stay in the private bundle (coordinator ruling,
+2 December). Public data only: video set V (`scripts/datasets/manifests/video_set_v.json`) and COCO 2017 val.
+
+Decision: pending (the run has not been scored).
+
+## Question
+
+Which tracker configuration, detection interval, face path and precision per detector should the video engine run, so
+that a face track never holds two people (purity first), appearances are found, and the detectors cost the least?
+
+## Arms
+
+| Factor | Arms |
+|---|---|
+| Tracker | NvDCF without ReID (`config_tracker_NvDCF_perf.yml`), NvDCF with ReID (`config_tracker_NvDCF_accuracy.yml` with NVIDIA's ReIdentificationNet), NvSORT (`config_tracker_NvSORT.yml`), IOU (`config_tracker_IOU.yml`); each is NVIDIA's sample file from the pinned image with `checkClassMatch: 1`; every other changed key is listed in Decision with its reason |
+| Face path | P: SCRFD 10G as a secondary detector on the object detector's `person` boxes, after the tracker (a face carries its person's track); F: SCRFD as a second primary detector on the whole frame, before the tracker (a face is tracked itself) |
+| Interval | the object and face detectors run every 1st, 2nd, 3rd and 5th frame (`interval` 0, 1, 2, 4); 30 fps clips take 1, 60 fps clips 3 for the same inference per second |
+| Precision | FP16 against INT8 per detector, from the explicitly quantised graphs of L-VM part 1 (`network-mode=0` on the Q/DQ graph) |
+
+Staging, no full factorial: A is the four trackers by the two face paths at interval 1 and FP16 (8 runs); B is the two
+best arms of A at intervals 0, 1, 2 and 4; C is INT8 against FP16 on B's best arm.
+
+## Data
+
+- Video set V, the 91 clips with judged people (`people_spans` not empty; all have a 30 fps phone H.264 derivation, two
+  also a 60 fps one), 2,598 judged frames (one every 2 s), 1,694 of them with at least one judged person letter, 511
+  judged person letters. The four film subjects (long films, truth in several chunks) are not in this run.
+- Face boxes with letters (DV14c): SCRFD faces of path F, FP16, interval 0, score at least 0.5 (the face graph applies the photo engine's face threshold itself, so no arm sees a box below it), at every judged frame of
+  those clips, each as a saved crop; two Haiku judges give each crop one of the frame's judged letters or `none`, Sonnet
+  adjudicates disagreements (the set V truth method). A judged letter with no proposed box is a miss charged to every
+  arm alike and reported as the recall floor.
+- COCO 2017 val (public, 5,000 photos, `instances_val2017.json`) for the object detector's recall, FP16 against INT8;
+  photos that the INT8 calibration used are left out.
+
+## Metric
+
+CLEAR MOT (Bernardin and Stiefelhagen 2008) and identity measures (Ristani et al. 2016) through `motmetrics` 1.4.0 on
+the judged frames: IDF1, IDP, IDR, MOTA and ID switches. Distance is 1 - IoU, NaN below IoU 0.5; `update()` runs on
+every judged frame, those without truth or hypotheses included. Face tracks: purity (the share of a track's lettered
+boxes carrying the track's majority letter, overall and the minimum over tracks), judged appearances covered (at least
+half of an appearance's judged frames have an arm box with IoU of at least 0.5), tracks per appearance. Object recall at
+IoU 0.5 and 100 detections per photo by `pycocotools` 2.0.11 at the deployed threshold. Rates carry a 95 percent Wilson
+interval; differences a paired bootstrap of 10,000 resamples, seed 14. Detector cost is a count (frames inferred per
+second of media), never a timing. Rank: purity bar, then IDR, then cost.
+
+## Bars (fixed at registration, never moved)
+
+| Bar | Value |
+|---|---|
+| Track purity | at least 0.99 |
+| Judged appearances covered | at least 0.90 |
+| Tracks per appearance | at most 2 |
+| INT8 is the default for a detector | recall drops at most 0.01 (COCO val for objects, judged face boxes for faces) and its stage is at least 1.2 times faster (a private timing row in an exclusive window) |
+| Path F replaces P | only if P misses more than 0.05 of the judged faces F finds and F keeps every bar |
+
+The join of tracks to the same actor's stills (RV3's fourth bar) needs the photo stack: it is the gate's `people` row.
+
+## Results
+
+Not yet scored.
