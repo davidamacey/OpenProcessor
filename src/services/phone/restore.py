@@ -12,8 +12,8 @@ restored library is not the one any phone acked, so every phone must clear its s
 
 The next stream of each device then answers ``sync.reset.v1`` (reason ``pruned``) and drops its
 checkpoints; the stream after that starts from the beginning, completes at a horizon above ``settled``,
-and is never a reset again. The call in ``src/services/backup/post_restore.py`` is added at the join of
-chapters 11 and 16.
+and is never a reset again. ``src/services/backup/post_restore.py`` calls it (added at the join of chapters 11
+and 16).
 """
 
 from __future__ import annotations
@@ -24,14 +24,14 @@ from src.db.repos import phone_sync
 
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 
-async def settle_phone_sync(session: AsyncSession, settled: int) -> None:
+def settle_phone_sync(session: Session, settled: str) -> None:
     """Settle the phone sync after a restore. ``session`` is inside the restore's transaction, which
     sees every library; ``settled`` is the value step 6 settles every ``xid8`` column to
-    (``pg_snapshot_xmin(pg_current_snapshot())``)."""
-    await phone_sync.settle_after_restore(session, settled)
+    (``pg_snapshot_xmin(pg_current_snapshot())``, as text)."""
+    phone_sync.settle_after_restore(session, settled)
 
 
 __all__ = ['settle_phone_sync']

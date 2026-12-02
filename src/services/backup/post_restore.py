@@ -9,6 +9,8 @@ fact 4 and section 6, "Restore" step 6):
   waiting for ids this cluster has not assigned. ``automation_cursors.after_xid`` is left alone: a cursor ahead
   of the cluster restarts from the start by chapter 9's own rule (``automation_runs.read_cursor``). ``events.xid``
   is gone with the truncate. Those are the four ``xid8`` columns of the schema.
+- The phones' sync (chapter 16, ``services/phone/restore.py``): marks, checkpoints and floors move to the same
+  horizon, so every phone resets once and syncs the restored library again.
 - Every restored ``running`` or ``cancelling`` job belongs to a worker of the other moment: its lease ends now and
   the reaper's rule a (``jobs_reaper.lose_expired``) makes it ``interrupted`` (or ``cancelled``), so a late write
   fenced by its lease changes nothing.
@@ -25,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import backup_runs as runs_repo, jobs_reaper
+from src.services.phone.restore import settle_phone_sync
 
 
 if TYPE_CHECKING:
@@ -64,6 +67,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
     settled = runs_repo.settled_xid(session)
     runs_repo.truncate_events(session)
     photos, claims = runs_repo.settle_added_xids(session, settled)
+    settle_phone_sync(session, settled)
     runs_repo.expire_live_leases(session)
     stopped = 0
     while True:

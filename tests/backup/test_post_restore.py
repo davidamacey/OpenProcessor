@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from sqlalchemy.orm import Session
 
-from src.db.repos import automation_runs, backup_runs as runs_repo, jobs_reaper
+from src.db.repos import automation_runs, backup_runs as runs_repo, jobs_reaper, phone_sync
 from src.services.backup import post_restore
 
 
@@ -114,6 +114,25 @@ def test_both_added_xid_columns_are_settled_to_the_horizon_and_the_claims_trigge
     assert session.statements[claims][1] == {'settled': '1200'}
     assert '>= CAST(:settled AS xid8)' in runs_repo.SETTLE_PHOTOS_SQL.text
     assert '>= CAST(:settled AS xid8)' in runs_repo.SETTLE_CLAIMS_SQL.text
+
+
+def test_the_phone_sync_is_settled_to_the_same_horizon_before_the_restore_row_closes() -> None:
+    """Chapter 16's part of step 6 (``services/phone/restore.py``): every mark, checkpoint and floor of
+    every library, at the horizon the ``added_xid`` columns were settled to."""
+    session = RecordingSession()
+    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    sqls = [sql for sql, _params in session.statements]
+    phone = [
+        sqls.index(sql)
+        for sql in (
+            phone_sync.SETTLE_MARKS,
+            phone_sync.SETTLE_CHECKPOINTS,
+            phone_sync.SETTLE_FLOORS,
+        )
+    ]
+    assert session.index(runs_repo.SETTLED_XID_SQL) < min(phone)
+    assert max(phone) < session.index(runs_repo.FINISH_RESTORE_SQL)
+    assert all(session.statements[i][1] == {'settled': '1200'} for i in phone)
 
 
 def test_every_restored_running_job_is_moved_by_the_reapers_rule_after_its_lease_ends() -> None:

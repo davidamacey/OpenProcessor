@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 LIBRARY: Final = 'library'
 PRUNE_BATCH: Final = 10_000
@@ -477,9 +478,10 @@ SETTLE_FLOORS: Final = (
 )
 
 
-async def settle_after_restore(session: AsyncSession, settled: int) -> None:
+def settle_after_restore(session: Session, settled: str) -> None:
+    """Synchronous: chapter 11's step 6 runs in a ``Session`` (``services/backup/post_restore.py``)."""
     for statement in (SETTLE_MARKS, SETTLE_CHECKPOINTS, SETTLE_FLOORS):
-        await session.execute(text(statement), {'settled': str(settled)})
+        session.execute(text(statement), {'settled': settled})
 
 
 __all__ = [

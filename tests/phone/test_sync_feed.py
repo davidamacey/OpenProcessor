@@ -260,23 +260,18 @@ def test_a_caught_up_device_is_not_reset_by_a_later_prune_and_a_stale_one_is(pg:
 def _settle(pg: Any) -> None:
     """Chapter 11's step 6 as far as the phones go: ``restore.settle_phone_sync`` in one transaction that
     sees every library (the restore's owner role), at ``pg_snapshot_xmin`` read in it."""
-    from sqlalchemy import text
-    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import Session
 
     from src.services.phone import restore
 
-    async def run() -> None:
-        engine = create_async_engine(pg.url('super'))
-        try:
-            async with AsyncSession(engine) as session, session.begin():
-                found = await session.execute(
-                    text('SELECT pg_snapshot_xmin(pg_current_snapshot())::text')
-                )
-                await restore.settle_phone_sync(session, int(found.scalar_one()))
-        finally:
-            await engine.dispose()
-
-    _run(run())
+    engine = create_engine(pg.url('super'))
+    try:
+        with Session(engine) as session, session.begin():
+            found = session.execute(text('SELECT pg_snapshot_xmin(pg_current_snapshot())::text'))
+            restore.settle_phone_sync(session, str(found.scalar_one()))
+    finally:
+        engine.dispose()
 
 
 def test_a_restore_resets_every_device_once_and_the_resync_is_the_view(pg: Any) -> None:
