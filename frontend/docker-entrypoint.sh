@@ -175,7 +175,7 @@ if [ "$AUTH_ON" = 1 ]; then
   printf 'auth_basic "Cropwright";\nauth_basic_user_file %s/htpasswd;\n' "$AUTH_DIR" > "$AUTH_DIR/basic-auth.conf"
 fi
 
-find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' \) \
+find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' -o -name 'robots.txt' \) \
     -exec sed -i "s|__RUNTIME__|${TARGET_URL}|g; s|__API_PREFIX__|${API_PREFIX}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" {} +
 
 # nginx's proxy `location` must track the same prefix, or the SPA asks

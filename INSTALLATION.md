@@ -293,6 +293,8 @@ The login, the bind rules, `OP_UI_BIND_ADDRESS` and `OP_GATEWAY_SUBPATHS` are in
 [Security and network exposure](docs-site/docs/deployment/security.mdx#lan-access-from-the-one-line-installer);
 the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports to the public internet; use a reverse proxy with authentication for remote access.
 
+To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
+
 ### Control-plane-only mode (removed in 0.7.0)
 
 `--control-plane-only` (and `OP_CONTROL_PLANE_ONLY`) no longer exists. Every service needs its
