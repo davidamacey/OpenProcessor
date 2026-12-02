@@ -29,6 +29,7 @@ keyset-paged and read from the index named for it with no sort step.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -96,14 +97,22 @@ def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in rows.fetchall())
 
 
-def test_a3_the_membership_of_a_project_and_a_person_reads_the_primary_key(planner) -> None:
+def test_a3_the_membership_of_a_project_and_a_person_probes_both_columns_of_an_index(
+    planner,
+) -> None:
     conn, params = planner
     found = _plan(
         conn,
         'SELECT 1 FROM project_members m WHERE m.project_id = %(p)s AND m.user_key = %(u)s',
         params,
     )
-    assert 'pk_project_members' in found, found
+    # the key is (project, person) and ``ix_project_members_user`` is (person, project): both answer a pair with
+    # one probe on both columns, and the planner takes whichever it prices lower
+    assert re.search(r'using (pk_project_members|ix_project_members_user) ', found), found
+    cond = re.search(r'Index Cond: (.*)', found)
+    assert cond, found
+    assert 'user_key = ' in cond.group(1), found
+    assert 'project_id = ' in cond.group(1), found
     assert 'Seq Scan' not in found, found
 
 
@@ -653,15 +662,16 @@ def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> No
     assert 'Seq Scan' not in found, found
 
 
-def test_the_owner_of_a_project_is_found_by_the_member_primary_key(planner) -> None:
-    """``owner_key_of`` (a global event stamped with its owner): the primary key's leading column."""
+def test_the_owner_of_a_project_is_found_by_the_one_owner_index(planner) -> None:
+    """``owner_key_of`` (a global event stamped with its owner): the partial unique index of the one owner a
+    project has (``uq_project_members_owner``), whose predicate is the statement's."""
     conn, params = planner
     found = _plan(
         conn,
         'SELECT m.user_key FROM project_members m WHERE m.project_id = %(p)s AND m.role = %(r)s',
         {**params, 'r': 'owner'},
     )
-    assert 'pk_project_members' in found, found
+    assert 'uq_project_members_owner' in found, found
     assert 'Seq Scan' not in found, found
 
 

@@ -1,0 +1,3 @@
+# lane cfix-db2: two accounts plan tests are named for the index they read
+tests/db/test_accounts_plans.py::test_a3_the_membership_of_a_project_and_a_person_reads_the_primary_key	python: tests/db/test_accounts_plans.py::test_a3_the_membership_of_a_project_and_a_person_probes_both_columns_of_an_index
+tests/db/test_accounts_plans.py::test_the_owner_of_a_project_is_found_by_the_member_primary_key	python: tests/db/test_accounts_plans.py::test_the_owner_of_a_project_is_found_by_the_one_owner_index
