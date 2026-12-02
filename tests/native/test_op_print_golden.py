@@ -3,9 +3,10 @@
 The rules are written once, in the ``_print_rules`` module of the evaluation kit under ``scripts/bench`` (pikepdf
 10.18.3's qpdf check, the dictionary reads, pypdfium2 5.15.2's text page); this file only builds documents, runs the
 program and applies them. The
-program is the one ``OP_PRINT_BIN`` names; nothing is built here. Run it on the merged tree with::
+program is the one ``OP_PRINT_BIN`` names, else the release build of the ``op_print`` crate (built here when
+``cargo`` is on the path, as the engine tests build theirs). Run it on the merged tree with::
 
-    OP_PRINT_BIN=<native target>/release/op-print .venv/bin/python -m pytest tests/native/test_op_print_golden.py -m native
+    .venv/bin/python -m pytest tests/native/test_op_print_golden.py -m native
 
 The crops are three public COCO photos cut like the engine's (baseline, 4:2:0, quality 90, no metadata);
 ``native/op_print/tests/fixtures/README.md`` gives their sources and licences.
@@ -20,7 +21,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from scripts.bench._print_rules import PDF_PLAIN, PDF_X4, ExpectedImage, check_all, page_boxes_mm
+
+from .engines import build_binary
 
 
 pytestmark = pytest.mark.native
@@ -44,7 +48,8 @@ PORTRAIT = 'crop_portrait.jpg'  # 340 x 425
 @pytest.fixture(scope='module')
 def program() -> Path:
     binary = os.environ.get('OP_PRINT_BIN')
-    assert binary, 'OP_PRINT_BIN names the built op-print binary'
+    if not binary:
+        return build_binary('op_print', 'op-print')
     path = Path(binary)
     assert path.is_file(), f'OP_PRINT_BIN {path} is not a file'
     return path

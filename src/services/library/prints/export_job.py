@@ -25,11 +25,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
-import errno
 import json
-import os
 import posixpath
-import shutil
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -39,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients import print_engine
 from src.clients.photo_path import PhotoPathUnavailableError, get_photo_path_client
 from src.clients.storage.roots import build_rooted_store
+from src.clients.storage.scratch import place_all
 from src.config.job_kinds.library_print_export import EXPORT_SOFT_LIMIT_S
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths, store_is_bucket
@@ -238,7 +236,7 @@ async def _cut(
             except STORE_ERRORS:
                 raise _failure('store_unavailable') from None
             run.new_cuts.extend(made.new)
-            await asyncio.to_thread(_place_all, made.files, [inputs / n.file for n in mine])
+            await asyncio.to_thread(place_all, made.files, [inputs / n.file for n in mine])
             await run.ctx.progress(start + len(chunk), len(order), 'cutting', force=True)
     return True
 
@@ -252,17 +250,6 @@ async def _fetching(store: RootedStore, folder: Path) -> AsyncIterator[CropFetch
     fetched = folder / 'fetched'
     await asyncio.to_thread(fetched.mkdir)
     yield CropFetch(store, fetched)
-
-
-def _place_all(sources: Sequence[Path], targets: Sequence[Path]) -> None:
-    """Give the program each crop under its slot's name: a hard link when the volumes allow, else a copy."""
-    for source, target in zip(sources, targets, strict=True):
-        try:
-            os.link(source, target)
-        except OSError as exc:
-            if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK):
-                raise
-            shutil.copyfile(source, target)
 
 
 def _engine_failure(exc: print_engine.PrintEngineError, job_id: uuid.UUID) -> JobFailedError:
