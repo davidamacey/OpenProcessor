@@ -226,3 +226,36 @@ def test_wildcard_bind_keeps_cropwright_on_every_interface(shimmed: Shimmed) -> 
     result = configure(shimmed, '--bind', '0.0.0.0', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1')
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0' in _cw_env(shimmed)
+
+
+# --- share links: the consent and the summary say who can open a link ------------------
+
+LINK_SENTENCE = (
+    'Anyone who holds a share link you make can open it from wherever this address is reachable.'
+)
+
+
+def test_the_publish_consent_says_a_link_works_for_anyone_who_holds_it(shimmed: Shimmed) -> None:
+    refused = dry(shimmed, '--bind', '0.0.0.0')
+    assert refused.returncode == 9
+    assert LINK_SENTENCE in refused.stderr
+    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1')
+    assert ok.returncode == 0, ok.stderr
+    assert LINK_SENTENCE in ok.stderr
+
+
+def test_a_loopback_install_does_not_ask_about_links(shimmed: Shimmed) -> None:
+    result = configure(shimmed, '--local-only')
+    assert result.returncode == 0, result.stderr
+    assert LINK_SENTENCE not in result.stderr + result.stdout
+
+
+def test_the_summary_names_the_public_address_links_are_built_from(shimmed: Shimmed) -> None:
+    first = configure(shimmed, '--local-only')
+    assert first.returncode == 0, first.stderr
+    assert 'Share links' not in first.stdout
+    with (shimmed.root / 'inst' / '.env').open('a') as handle:
+        handle.write('OP_PUBLIC_URL=https://photos.example.test:5184\n')
+    again = configure(shimmed, '--local-only')
+    assert again.returncode == 0, again.stderr
+    assert 'Share links https://photos.example.test:5184' in again.stdout

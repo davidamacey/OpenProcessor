@@ -53,6 +53,9 @@ print_summary() {
         echo "    Grafana     http://${h}:$(read_env_var "$ENV_FILE" GRAFANA_PORT) (default admin/admin: change it)"
     fi
     [[ -n "$OP_DOCS_URL" ]] && echo "    Docs        ${OP_DOCS_URL}"
+    local public_url
+    public_url="$(read_env_var "$ENV_FILE" OP_PUBLIC_URL || true)"
+    [[ -z "$public_url" ]] || echo "    Share links ${public_url} (share links are built from this address)"
     echo ""
     if ! is_loopback_ipv4 "$OP_BIND_ADDRESS"; then
         log_warn "SECURITY: services are published on ${OP_BIND_ADDRESS} with NO authentication. See SECURITY.md."
