@@ -18,8 +18,8 @@ use std::net::IpAddr;
 
 use http::HeaderMap;
 use http::header::{
-    CONNECTION, CONTENT_LENGTH, HOST, HeaderName, HeaderValue, PROXY_AUTHENTICATE,
-    PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
+    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, COOKIE, HOST, HeaderName, HeaderValue, ORIGIN,
+    PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE, USER_AGENT,
 };
 
 use crate::middleware::request_id::X_REQUEST_ID;
@@ -28,6 +28,20 @@ const KEEP_ALIVE: HeaderName = HeaderName::from_static("keep-alive");
 const PROXY_CONNECTION: HeaderName = HeaderName::from_static("proxy-connection");
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+/// What the front's own calls to Python carry of the request they act for: the person's
+/// credential and origin, which Python reads as the request's own (`INTERFACE.md` chapter 13,
+/// section 6, finding D11), the browser's name for the log and the id that ties the calls to one
+/// request. Nothing else of the request is sent on.
+const CALL_FIELDS: [HeaderName; 6] = [
+    COOKIE,
+    AUTHORIZATION,
+    ORIGIN,
+    SEC_FETCH_SITE,
+    USER_AGENT,
+    X_REQUEST_ID,
+];
 
 const HOP_BY_HOP: [HeaderName; 9] = [
     CONNECTION,
@@ -78,6 +92,23 @@ pub fn add_forwarded(headers: &mut HeaderMap, peer: IpAddr) {
     if !headers.contains_key(X_FORWARDED_PROTO) {
         headers.insert(X_FORWARDED_PROTO, HeaderValue::from_static("http"));
     }
+}
+
+/// The fields of `request` a call the front makes to Python for it carries (`CALL_FIELDS`), and
+/// `X-Forwarded-For` with the client's address, which Python only logs and counts (it believes it
+/// only from the front's own address and never uses it to tell who the person is).
+#[must_use]
+pub fn for_call(request: &HeaderMap, peer: IpAddr) -> HeaderMap {
+    let mut out = HeaderMap::new();
+    for name in &CALL_FIELDS {
+        for value in request.get_all(name) {
+            out.append(name.clone(), value.clone());
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&peer.to_canonical().to_string()) {
+        out.insert(X_FORWARDED_FOR, value);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -155,6 +186,40 @@ mod tests {
         let seen: Vec<_> = map.get_all("x-forwarded-for").iter().collect();
         assert_eq!(seen, ["192.0.2.7"]);
         assert_eq!(map["x-forwarded-proto"], "http");
+    }
+
+    #[test]
+    fn a_call_carries_the_credential_and_origin_fields_and_the_address_and_nothing_else() {
+        let map = headers(&[
+            ("cookie", "__Host-op_session=t"),
+            ("cookie", "other=1"),
+            ("authorization", "Bearer k"),
+            ("origin", "https://photos.example.test"),
+            ("sec-fetch-site", "same-origin"),
+            ("user-agent", "agent/1"),
+            ("x-request-id", "abc"),
+            ("x-forwarded-for", "203.0.113.9"),
+            ("content-type", "multipart/form-data"),
+            ("content-length", "99"),
+            ("host", "example.test"),
+        ]);
+        let out = for_call(&map, "192.0.2.7".parse().unwrap());
+        let mut names: Vec<&str> = out.keys().map(HeaderName::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "authorization",
+                "cookie",
+                "origin",
+                "sec-fetch-site",
+                "user-agent",
+                "x-forwarded-for",
+                "x-request-id"
+            ]
+        );
+        assert_eq!(out.get_all("cookie").iter().count(), 2);
+        assert_eq!(out["x-forwarded-for"], "192.0.2.7");
     }
 
     #[test]

@@ -11,16 +11,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path, Request, State};
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use futures_util::future::BoxFuture;
 use op_config::Env;
 use op_ingest::settings::UploadSettings;
-use op_ingest::upload::{Refusal, UploadState, core_router, router};
+use op_ingest::upload::{Refusal, UploadGrant, UploadState, core_router, router};
+use op_storage::keys::ProjectId;
 use op_storage::landing::Landing;
 use reqwest::Url;
 
+use crate::forward::headers::for_call;
 use crate::middleware::request_id;
 use crate::settings::{PY_API_URL, SettingsError, UPSTREAM_CONNECT_TIMEOUT_S, seconds};
 use crate::state::AppState;
@@ -153,29 +157,45 @@ pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
 /// Resolve the project of a core route: always the built-in library [`CORE_SLUG`].
 async fn resolve_core_project(
     State(py): State<PyCall>,
-    mut request: Request,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
     next: Next,
 ) -> Response {
-    match py.project_key(CORE_SLUG).await {
-        Ok(project) => {
-            request.extensions_mut().insert(project);
-            next.run(request).await
-        }
-        Err(lookup) => lookup_refusal(lookup, request_id::of(&request).unwrap_or("-")),
-    }
+    check_upload(&py, CORE_SLUG, peer, request, next).await
 }
 
 /// Resolve `{project}` to the project key and insert it as the extension the receiver reads. One
 /// lookup per request, no cache.
 async fn resolve_project(
     State(py): State<PyCall>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(slug): Path<String>,
+    request: Request,
+    next: Next,
+) -> Response {
+    check_upload(&py, &slug, peer, request, next).await
+}
+
+/// Ask Python, with the caller's credential and origin, whether the caller may upload to `slug`,
+/// before a byte of the body is read. Python's 401, 403, 404 or 409 is relayed as it came. On an
+/// answer the receiver gets the project and what the caller was granted ([`UploadGrant`]).
+async fn check_upload(
+    py: &PyCall,
+    slug: &str,
+    peer: SocketAddr,
     mut request: Request,
     next: Next,
 ) -> Response {
-    match py.project_key(&slug).await {
-        Ok(project) => {
-            request.extensions_mut().insert(project);
+    let forward = for_call(request.headers(), peer.ip());
+    match py.upload_check(slug, &forward).await {
+        Ok(checked) => {
+            request
+                .extensions_mut()
+                .insert(ProjectId(checked.project_key));
+            request.extensions_mut().insert(UploadGrant {
+                bytes_left: checked.bytes_left,
+                forward,
+            });
             next.run(request).await
         }
         Err(lookup) => lookup_refusal(lookup, request_id::of(&request).unwrap_or("-")),

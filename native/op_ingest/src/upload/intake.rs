@@ -28,6 +28,7 @@ use super::form::{
     default_identifier, is_accepted, is_blank, parse_image_paths, unsupported_message,
     upload_extension,
 };
+use super::grant::UploadGrant;
 use super::handoff::{self, Handoff};
 use super::refusal::{self, Refusal};
 use super::sink::{PartSink, ReceivedPart, UploadEnd};
@@ -77,6 +78,7 @@ pub(super) struct Intake<S: PartSink> {
     pub(super) project: ProjectId,
     pub(super) upload_id: Uuid,
     pub(super) dialect: Dialect,
+    grant: UploadGrant,
     core: CoreForm,
     started: Instant,
     pub(super) content_length: Option<u64>,
@@ -102,6 +104,7 @@ impl<S: PartSink> Intake<S> {
         upload_id: Uuid,
         content_length: Option<u64>,
         dialect: Dialect,
+        grant: UploadGrant,
     ) -> Self {
         let scope = Scope::new(
             state.landing.clone(),
@@ -114,6 +117,7 @@ impl<S: PartSink> Intake<S> {
             project,
             upload_id,
             dialect,
+            grant,
             core: CoreForm::default(),
             started: Instant::now(),
             content_length,
@@ -365,6 +369,7 @@ impl<S: PartSink> Intake<S> {
                 source: self.fields.source.take().unwrap_or_else(|| "upload".into()),
                 run_id: self.fields.run_id.take(),
                 options: options.clone(),
+                grant: self.grant.clone(),
             };
             Some(handoff::finish(&self.state.sink, end).await?)
         } else {

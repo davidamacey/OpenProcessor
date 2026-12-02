@@ -34,6 +34,7 @@ mod cleanup;
 mod core;
 mod errors;
 mod form;
+mod grant;
 mod handoff;
 mod intake;
 mod pace;
@@ -71,6 +72,7 @@ pub use form::{
     ERROR_KIND_EMPTY, ERROR_KIND_UNSUPPORTED_TYPE, default_identifier, is_accepted,
     parse_image_paths, path_suffix, python_repr, unsupported_message, upload_extension,
 };
+pub use grant::UploadGrant;
 pub use refusal::{RETRY_AFTER_SECONDS, Refusal};
 pub use sink::{PartSink, ReceivedPart, SinkError, UploadEnd};
 pub use wire::{
@@ -233,9 +235,14 @@ async fn upload<S: PartSink>(
 ) -> Response {
     let (parts, body) = request.into_parts();
     let headers = parts.headers.clone();
+    let grant = parts
+        .extensions
+        .get::<UploadGrant>()
+        .cloned()
+        .unwrap_or_default();
     let request = Request::from_parts(parts, OneChunkPerPoll::wrap(body));
     let multipart = Multipart::from_request(request, &()).await;
-    match receive(state, project, dialect, &headers, multipart).await {
+    match receive(state, project, dialect, grant, &headers, multipart).await {
         Ok(Answer::Curation(answer)) => Json(answer).into_response(),
         Ok(Answer::Core(answer)) => (answer.status, Json(answer.body)).into_response(),
         Err(refusal) => refusal.into_response(&request_id(&headers)),
@@ -246,6 +253,7 @@ async fn receive<S: PartSink>(
     state: Arc<UploadState<S>>,
     project: ProjectId,
     dialect: Dialect,
+    grant: UploadGrant,
     headers: &HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Answer, Refusal> {
@@ -263,6 +271,7 @@ async fn receive<S: PartSink>(
         Uuid::new_v4(),
         declared_length(headers),
         dialect,
+        grant,
     )
     .run(multipart)
     .await
