@@ -26,6 +26,7 @@ use crate::state::AppState;
 /// The routes of the internal listener. Each call adds one `.merge(...)` line here.
 pub fn router(state: &AppState) -> Router {
     Router::<AppState>::new()
+        .merge(adopt_upload::route())
         .merge(capture::routes())
         .merge(fingerprint::routes())
         .merge(forget_derived::route())
