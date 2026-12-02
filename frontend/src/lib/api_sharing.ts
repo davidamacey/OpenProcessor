@@ -64,19 +64,11 @@ import type {
 const id = encodeURIComponent;
 const GLOBAL = { global: true } as const;
 
-const json = (method: string, body?: unknown): RequestInit =>
-  body === undefined ? { method } : { method, body: JSON.stringify(body) };
-
-const owner = (): string => `${scoped()}/library`;
-const account = (): string => `${globalApi()}/account`;
-const shared = (): string => `${globalApi()}/shared`;
-const visitor = (): string => `${globalApi()}/s`;
-
 // -- the owner: {L} -----------------------------------------------------------------
 
 /** `GET {L}/shares/choices`: the roles, details, expiries and limits the dialogs offer. */
 export function getShareChoices(signal?: AbortSignal): Promise<ShareChoices> {
-  return apiFetch<ShareChoices>(`${owner()}/shares/choices`, {}, signal);
+  return apiFetch<ShareChoices>(`${scoped()}/library/shares/choices`, {}, signal);
 }
 
 /** `GET {L}/albums/{album_id}/share` */
@@ -84,7 +76,11 @@ export function getAlbumShare(
   albumId: string,
   signal?: AbortSignal,
 ): Promise<AlbumShare> {
-  return apiFetch<AlbumShare>(`${owner()}/albums/${id(albumId)}/share`, {}, signal);
+  return apiFetch<AlbumShare>(
+    `${scoped()}/library/albums/${id(albumId)}/share`,
+    {},
+    signal,
+  );
 }
 
 /** `PUT {L}/albums/{album_id}/share`: what everyone of the share may do. */
@@ -92,18 +88,18 @@ export function putAlbumShare(
   albumId: string,
   body: AlbumShareSettings,
 ): Promise<AlbumShare> {
-  return apiFetch<AlbumShare>(
-    `${owner()}/albums/${id(albumId)}/share`,
-    json('PUT', body),
-  );
+  return apiFetch<AlbumShare>(`${scoped()}/library/albums/${id(albumId)}/share`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `POST {L}/albums/{album_id}/share/grants`: 422 `share_self`, `share_unknown_user`. */
 export function addGrant(albumId: string, body: GrantCreate): Promise<AlbumShare> {
-  return apiFetch<AlbumShare>(
-    `${owner()}/albums/${id(albumId)}/share/grants`,
-    json('POST', body),
-  );
+  return apiFetch<AlbumShare>(`${scoped()}/library/albums/${id(albumId)}/share/grants`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `PATCH {L}/albums/{album_id}/share/grants/{grant_id}` */
@@ -113,28 +109,33 @@ export function editGrant(
   body: GrantEdit,
 ): Promise<AlbumShare> {
   return apiFetch<AlbumShare>(
-    `${owner()}/albums/${id(albumId)}/share/grants/${id(grantId)}`,
-    json('PATCH', body),
+    `${scoped()}/library/albums/${id(albumId)}/share/grants/${id(grantId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
   );
 }
 
 /** `DELETE {L}/albums/{album_id}/share/grants/{grant_id}` */
 export function removeGrant(albumId: string, grantId: string): Promise<AlbumShare> {
   return apiFetch<AlbumShare>(
-    `${owner()}/albums/${id(albumId)}/share/grants/${id(grantId)}`,
-    json('DELETE'),
+    `${scoped()}/library/albums/${id(albumId)}/share/grants/${id(grantId)}`,
+    { method: 'DELETE' },
   );
 }
 
 /** `DELETE {L}/albums/{album_id}/share`: the grants, links and activity go with it. */
 export function stopSharingAlbum(albumId: string): Promise<void> {
-  return apiFetch<void>(`${owner()}/albums/${id(albumId)}/share`, json('DELETE'));
+  return apiFetch<void>(`${scoped()}/library/albums/${id(albumId)}/share`, {
+    method: 'DELETE',
+  });
 }
 
 /** `POST {L}/shares/links`: 409 `share_public_url_missing`, `share_needs_https`; 422
  *  `share_slug_taken`, `share_slug_needs_password`, `share_details_refused`. */
 export function createLink(body: LinkCreate): Promise<ShareLinkCreated> {
-  return apiFetch<ShareLinkCreated>(`${owner()}/shares/links`, json('POST', body));
+  return apiFetch<ShareLinkCreated>(`${scoped()}/library/shares/links`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `GET {L}/shares/links`: a keyset page, newest first; `shareId` narrows it to one album. */
@@ -143,7 +144,7 @@ export function listLinks(
   signal?: AbortSignal,
 ): Promise<ShareLinks> {
   return apiFetch<ShareLinks>(
-    `${owner()}/shares/links${qs({
+    `${scoped()}/library/shares/links${qs({
       share_id: query.shareId,
       after: query.after,
       limit: query.limit,
@@ -154,24 +155,26 @@ export function listLinks(
 }
 
 /** `PATCH {L}/shares/links/{link_id}` */
-export function editLink(linkId: string, body: LinkEdit): Promise<ShareLink> {
-  return apiFetch<ShareLink>(
-    `${owner()}/shares/links/${id(linkId)}`,
-    json('PATCH', body),
-  );
+export function editLink(linkId: string, body: Partial<LinkEdit>): Promise<ShareLink> {
+  return apiFetch<ShareLink>(`${scoped()}/library/shares/links/${id(linkId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `POST {L}/shares/links/{link_id}/rotate`: a new address; the old one stops working. */
 export function rotateLink(linkId: string): Promise<ShareLinkCreated> {
   return apiFetch<ShareLinkCreated>(
-    `${owner()}/shares/links/${id(linkId)}/rotate`,
-    json('POST'),
+    `${scoped()}/library/shares/links/${id(linkId)}/rotate`,
+    { method: 'POST' },
   );
 }
 
 /** `DELETE {L}/shares/links/{link_id}` */
 export function revokeLink(linkId: string): Promise<void> {
-  return apiFetch<void>(`${owner()}/shares/links/${id(linkId)}`, json('DELETE'));
+  return apiFetch<void>(`${scoped()}/library/shares/links/${id(linkId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** `GET {L}/shares/links/{link_id}/uploads`: what guests added through a link. */
@@ -180,7 +183,7 @@ export function getLinkUploads(
   signal?: AbortSignal,
 ): Promise<LinkUploads> {
   return apiFetch<LinkUploads>(
-    `${owner()}/shares/links/${id(linkId)}/uploads`,
+    `${scoped()}/library/shares/links/${id(linkId)}/uploads`,
     {},
     signal,
   );
@@ -188,69 +191,83 @@ export function getLinkUploads(
 
 /** `DELETE {L}/shares/links/{link_id}/uploads`: 202, the guests' photos go to the trash. */
 export function removeLinkUploads(linkId: string): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(
-    `${owner()}/shares/links/${id(linkId)}/uploads`,
-    json('DELETE'),
-  );
+  return apiFetch<JobRefWire>(`${scoped()}/library/shares/links/${id(linkId)}/uploads`, {
+    method: 'DELETE',
+  });
 }
 
 /** `GET {L}/partners` */
 export function listPartners(signal?: AbortSignal): Promise<PartnerShares> {
-  return apiFetch<PartnerShares>(`${owner()}/partners`, {}, signal);
+  return apiFetch<PartnerShares>(`${scoped()}/library/partners`, {}, signal);
 }
 
 /** `POST {L}/partners` */
 export function addPartner(body: PartnerCreate): Promise<PartnerShare> {
-  return apiFetch<PartnerShare>(`${owner()}/partners`, json('POST', body));
+  return apiFetch<PartnerShare>(`${scoped()}/library/partners`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `PATCH {L}/partners/{partner_id}` */
-export function editPartner(partnerId: string, body: PartnerEdit): Promise<PartnerShare> {
-  return apiFetch<PartnerShare>(
-    `${owner()}/partners/${id(partnerId)}`,
-    json('PATCH', body),
-  );
+export function editPartner(
+  partnerId: string,
+  body: Partial<PartnerEdit>,
+): Promise<PartnerShare> {
+  return apiFetch<PartnerShare>(`${scoped()}/library/partners/${id(partnerId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `DELETE {L}/partners/{partner_id}` */
 export function revokePartner(partnerId: string): Promise<void> {
-  return apiFetch<void>(`${owner()}/partners/${id(partnerId)}`, json('DELETE'));
+  return apiFetch<void>(`${scoped()}/library/partners/${id(partnerId)}`, {
+    method: 'DELETE',
+  });
 }
-
-const person = (personId: string): string => `${owner()}/people/${id(personId)}`;
 
 /** `GET {L}/people/{person_id}/links`: the shared people this person may be the same as. */
 export function getPersonLinks(
   personId: string,
   signal?: AbortSignal,
 ): Promise<PersonLinks> {
-  return apiFetch<PersonLinks>(`${person(personId)}/links`, {}, signal);
+  return apiFetch<PersonLinks>(
+    `${scoped()}/library/people/${id(personId)}/links`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/people/{person_id}/links/find`: 202, looks for the same person in the shares. */
 export function findPersonLinks(personId: string): Promise<JobRefWire> {
-  return apiFetch<JobRefWire>(`${person(personId)}/links/find`, json('POST'));
+  return apiFetch<JobRefWire>(`${scoped()}/library/people/${id(personId)}/links/find`, {
+    method: 'POST',
+  });
 }
 
 /** `POST {L}/people/{person_id}/links/{link_id}/accept` */
 export function acceptPersonLink(personId: string, linkId: string): Promise<PersonLinks> {
   return apiFetch<PersonLinks>(
-    `${person(personId)}/links/${id(linkId)}/accept`,
-    json('POST'),
+    `${scoped()}/library/people/${id(personId)}/links/${id(linkId)}/accept`,
+    { method: 'POST' },
   );
 }
 
 /** `POST {L}/people/{person_id}/links/{link_id}/refuse` */
 export function refusePersonLink(personId: string, linkId: string): Promise<PersonLinks> {
   return apiFetch<PersonLinks>(
-    `${person(personId)}/links/${id(linkId)}/refuse`,
-    json('POST'),
+    `${scoped()}/library/people/${id(personId)}/links/${id(linkId)}/refuse`,
+    { method: 'POST' },
   );
 }
 
 /** `DELETE {L}/people/{person_id}/links/{link_id}`: undo an accept or a refusal. */
 export function removePersonLink(personId: string, linkId: string): Promise<PersonLinks> {
-  return apiFetch<PersonLinks>(`${person(personId)}/links/${id(linkId)}`, json('DELETE'));
+  return apiFetch<PersonLinks>(
+    `${scoped()}/library/people/${id(personId)}/links/${id(linkId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 /** `PUT {L}/people/{person_id}/share_optout`: never proposed, never named in a share. */
@@ -258,21 +275,24 @@ export function putShareOptout(
   personId: string,
   body: ShareOptout,
 ): Promise<PersonLinks> {
-  return apiFetch<PersonLinks>(`${person(personId)}/share_optout`, json('PUT', body));
+  return apiFetch<PersonLinks>(
+    `${scoped()}/library/people/${id(personId)}/share_optout`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  );
 }
 
 // -- the signed-in person's own settings: {U} -------------------------------------------
 
 /** `GET {U}/groups` */
 export function listGroups(signal?: AbortSignal): Promise<UserGroups> {
-  return apiFetch<UserGroups>(`${account()}/groups`, {}, signal, GLOBAL);
+  return apiFetch<UserGroups>(`${globalApi()}/account/groups`, {}, signal, GLOBAL);
 }
 
 /** `POST {U}/groups` */
 export function createGroup(body: GroupCreate): Promise<UserGroup> {
   return apiFetch<UserGroup>(
-    `${account()}/groups`,
-    json('POST', body),
+    `${globalApi()}/account/groups`,
+    { method: 'POST', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -281,8 +301,8 @@ export function createGroup(body: GroupCreate): Promise<UserGroup> {
 /** `PATCH {U}/groups/{group_id}` */
 export function renameGroup(groupId: string, body: GroupEdit): Promise<UserGroup> {
   return apiFetch<UserGroup>(
-    `${account()}/groups/${id(groupId)}`,
-    json('PATCH', body),
+    `${globalApi()}/account/groups/${id(groupId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -291,8 +311,8 @@ export function renameGroup(groupId: string, body: GroupEdit): Promise<UserGroup
 /** `DELETE {U}/groups/{group_id}` */
 export function deleteGroup(groupId: string): Promise<void> {
   return apiFetch<void>(
-    `${account()}/groups/${id(groupId)}`,
-    json('DELETE'),
+    `${globalApi()}/account/groups/${id(groupId)}`,
+    { method: 'DELETE' },
     undefined,
     GLOBAL,
   );
@@ -301,8 +321,8 @@ export function deleteGroup(groupId: string): Promise<void> {
 /** `PUT {U}/groups/{group_id}/members`: the whole member list. */
 export function putGroupMembers(groupId: string, body: GroupMembers): Promise<UserGroup> {
   return apiFetch<UserGroup>(
-    `${account()}/groups/${id(groupId)}/members`,
-    json('PUT', body),
+    `${globalApi()}/account/groups/${id(groupId)}/members`,
+    { method: 'PUT', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -310,19 +330,29 @@ export function putGroupMembers(groupId: string, body: GroupMembers): Promise<Us
 
 /** `GET {U}/people?q=`: active people whose name starts with the text, at most 20. */
 export function findPeople(q: string, signal?: AbortSignal): Promise<UserPicks> {
-  return apiFetch<UserPicks>(`${account()}/people${qs({ q })}`, {}, signal, GLOBAL);
+  return apiFetch<UserPicks>(
+    `${globalApi()}/account/people${qs({ q })}`,
+    {},
+    signal,
+    GLOBAL,
+  );
 }
 
 /** `GET {U}/notifications` */
 export function getNotifications(signal?: AbortSignal): Promise<NotificationPrefs> {
-  return apiFetch<NotificationPrefs>(`${account()}/notifications`, {}, signal, GLOBAL);
+  return apiFetch<NotificationPrefs>(
+    `${globalApi()}/account/notifications`,
+    {},
+    signal,
+    GLOBAL,
+  );
 }
 
 /** `PUT {U}/notifications`: only the kinds named change. */
 export function putNotifications(body: NotificationPrefsPut): Promise<NotificationPrefs> {
   return apiFetch<NotificationPrefs>(
-    `${account()}/notifications`,
-    json('PUT', body),
+    `${globalApi()}/account/notifications`,
+    { method: 'PUT', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -353,16 +383,14 @@ export function getRemoteAccess(signal?: AbortSignal): Promise<RemoteAccess> {
 
 // -- a signed-in recipient: {R} ----------------------------------------------------------
 
-const sharedAlbum = (shareId: string): string => `${shared()}/albums/${id(shareId)}`;
-
 /** `GET {R}`: the albums shared with the signed-in person. */
 export function getSharedWithMe(signal?: AbortSignal): Promise<SharedWithMe> {
-  return apiFetch<SharedWithMe>(shared(), {}, signal, GLOBAL);
+  return apiFetch<SharedWithMe>(`${globalApi()}/shared`, {}, signal, GLOBAL);
 }
 
 /** `GET {R}/partners` */
 export function getSharedPartners(signal?: AbortSignal): Promise<SharedPartners> {
-  return apiFetch<SharedPartners>(`${shared()}/partners`, {}, signal, GLOBAL);
+  return apiFetch<SharedPartners>(`${globalApi()}/shared/partners`, {}, signal, GLOBAL);
 }
 
 /** `GET {R}/albums/{share_id}` */
@@ -370,7 +398,12 @@ export function getSharedAlbum(
   shareId: string,
   signal?: AbortSignal,
 ): Promise<SharedAlbum> {
-  return apiFetch<SharedAlbum>(sharedAlbum(shareId), {}, signal, GLOBAL);
+  return apiFetch<SharedAlbum>(
+    `${globalApi()}/shared/albums/${id(shareId)}`,
+    {},
+    signal,
+    GLOBAL,
+  );
 }
 
 /** `GET {R}/albums/{share_id}/photos` */
@@ -380,7 +413,7 @@ export function getSharedPhotos(
   signal?: AbortSignal,
 ): Promise<SharedPhotos> {
   return apiFetch<SharedPhotos>(
-    `${sharedAlbum(shareId)}/photos${qs({ cursor })}`,
+    `${globalApi()}/shared/albums/${id(shareId)}/photos${qs({ cursor })}`,
     {},
     signal,
     GLOBAL,
@@ -394,7 +427,7 @@ export function getSharedPhoto(
   signal?: AbortSignal,
 ): Promise<SharedPhotoDetail> {
   return apiFetch<SharedPhotoDetail>(
-    `${sharedAlbum(shareId)}/photos/${id(imageId)}`,
+    `${globalApi()}/shared/albums/${id(shareId)}/photos/${id(imageId)}`,
     {},
     signal,
     GLOBAL,
@@ -407,8 +440,8 @@ export function editSharedAlbum(
   body: SharedAlbumEdit,
 ): Promise<SharedAlbum> {
   return apiFetch<SharedAlbum>(
-    sharedAlbum(shareId),
-    json('PATCH', body),
+    `${globalApi()}/shared/albums/${id(shareId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -420,8 +453,8 @@ export function orderSharedAlbum(
   body: SharedOrder,
 ): Promise<SharedAlbum> {
   return apiFetch<SharedAlbum>(
-    `${sharedAlbum(shareId)}/order`,
-    json('PUT', body),
+    `${globalApi()}/shared/albums/${id(shareId)}/order`,
+    { method: 'PUT', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -433,8 +466,8 @@ export function removeSharedPhotos(
   body: SharedRemove,
 ): Promise<SharedAlbum> {
   return apiFetch<SharedAlbum>(
-    `${sharedAlbum(shareId)}/photos`,
-    json('DELETE', body),
+    `${globalApi()}/shared/albums/${id(shareId)}/photos`,
+    { method: 'DELETE', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -446,8 +479,8 @@ export function copyToSharedAlbum(
   body: SharedCopy,
 ): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(
-    `${sharedAlbum(shareId)}/copy`,
-    json('POST', body),
+    `${globalApi()}/shared/albums/${id(shareId)}/copy`,
+    { method: 'POST', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -456,8 +489,8 @@ export function copyToSharedAlbum(
 /** `DELETE {R}/albums/{share_id}/membership`: leave the album. */
 export function leaveSharedAlbum(shareId: string): Promise<void> {
   return apiFetch<void>(
-    `${sharedAlbum(shareId)}/membership`,
-    json('DELETE'),
+    `${globalApi()}/shared/albums/${id(shareId)}/membership`,
+    { method: 'DELETE' },
     undefined,
     GLOBAL,
   );
@@ -470,7 +503,7 @@ export function getShareActivity(
   signal?: AbortSignal,
 ): Promise<ShareActivity> {
   return apiFetch<ShareActivity>(
-    `${sharedAlbum(shareId)}/activity${qs({ after })}`,
+    `${globalApi()}/shared/albums/${id(shareId)}/activity${qs({ after })}`,
     {},
     signal,
     GLOBAL,
@@ -483,8 +516,8 @@ export function postShareActivity(
   body: CommentCreate | LikeCreate,
 ): Promise<ShareActivityItem> {
   return apiFetch<ShareActivityItem>(
-    `${sharedAlbum(shareId)}/activity`,
-    json('POST', body),
+    `${globalApi()}/shared/albums/${id(shareId)}/activity`,
+    { method: 'POST', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -493,8 +526,8 @@ export function postShareActivity(
 /** `DELETE {R}/albums/{share_id}/activity/{activity_id}` */
 export function deleteShareActivity(shareId: string, activityId: string): Promise<void> {
   return apiFetch<void>(
-    `${sharedAlbum(shareId)}/activity/${id(activityId)}`,
-    json('DELETE'),
+    `${globalApi()}/shared/albums/${id(shareId)}/activity/${id(activityId)}`,
+    { method: 'DELETE' },
     undefined,
     GLOBAL,
   );
@@ -506,7 +539,7 @@ export function getPartnerLibrary(
   signal?: AbortSignal,
 ): Promise<PartnerLibrary> {
   return apiFetch<PartnerLibrary>(
-    `${shared()}/partners/${id(partnerId)}`,
+    `${globalApi()}/shared/partners/${id(partnerId)}`,
     {},
     signal,
     GLOBAL,
@@ -520,7 +553,7 @@ export function getPartnerPhotos(
   signal?: AbortSignal,
 ): Promise<SharedPhotos> {
   return apiFetch<SharedPhotos>(
-    `${shared()}/partners/${id(partnerId)}/photos${qs({ cursor })}`,
+    `${globalApi()}/shared/partners/${id(partnerId)}/photos${qs({ cursor })}`,
     {},
     signal,
     GLOBAL,
@@ -534,7 +567,7 @@ export function getPartnerPhoto(
   signal?: AbortSignal,
 ): Promise<SharedPhotoDetail> {
   return apiFetch<SharedPhotoDetail>(
-    `${shared()}/partners/${id(partnerId)}/photos/${id(imageId)}`,
+    `${globalApi()}/shared/partners/${id(partnerId)}/photos/${id(imageId)}`,
     {},
     signal,
     GLOBAL,
@@ -545,14 +578,19 @@ export function getPartnerPhoto(
 
 /** `POST {V}/open`: the key (from the address fragment) or the custom address, in the body. */
 export function openLink(body: LinkOpen): Promise<LinkGate> {
-  return apiFetch<LinkGate>(`${visitor()}/open`, json('POST', body), undefined, GLOBAL);
+  return apiFetch<LinkGate>(
+    `${globalApi()}/s/open`,
+    { method: 'POST', body: JSON.stringify(body) },
+    undefined,
+    GLOBAL,
+  );
 }
 
 /** `POST {V}/{link_id}/password` */
 export function sendLinkPassword(linkId: string, body: LinkPassword): Promise<LinkGate> {
   return apiFetch<LinkGate>(
-    `${visitor()}/${id(linkId)}/password`,
-    json('POST', body),
+    `${globalApi()}/s/${id(linkId)}/password`,
+    { method: 'POST', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -561,8 +599,8 @@ export function sendLinkPassword(linkId: string, body: LinkPassword): Promise<Li
 /** `PUT {V}/{link_id}/me`: the name a guest's uploads are shown under. */
 export function putGuestName(linkId: string, body: GuestName): Promise<LinkGate> {
   return apiFetch<LinkGate>(
-    `${visitor()}/${id(linkId)}/me`,
-    json('PUT', body),
+    `${globalApi()}/s/${id(linkId)}/me`,
+    { method: 'PUT', body: JSON.stringify(body) },
     undefined,
     GLOBAL,
   );
@@ -570,7 +608,7 @@ export function putGuestName(linkId: string, body: GuestName): Promise<LinkGate>
 
 /** `GET {V}/{link_id}`: 404 means the visit's cookie is gone; the page asks to open it again. */
 export function getLinkView(linkId: string, signal?: AbortSignal): Promise<LinkView> {
-  return apiFetch<LinkView>(`${visitor()}/${id(linkId)}`, {}, signal, GLOBAL);
+  return apiFetch<LinkView>(`${globalApi()}/s/${id(linkId)}`, {}, signal, GLOBAL);
 }
 
 /** `GET {V}/{link_id}/photos` */
@@ -580,7 +618,7 @@ export function getLinkPhotos(
   signal?: AbortSignal,
 ): Promise<SharedPhotos> {
   return apiFetch<SharedPhotos>(
-    `${visitor()}/${id(linkId)}/photos${qs({ cursor })}`,
+    `${globalApi()}/s/${id(linkId)}/photos${qs({ cursor })}`,
     {},
     signal,
     GLOBAL,
@@ -594,7 +632,7 @@ export function getLinkPhoto(
   signal?: AbortSignal,
 ): Promise<SharedPhotoDetail> {
   return apiFetch<SharedPhotoDetail>(
-    `${visitor()}/${id(linkId)}/photos/${id(imageId)}`,
+    `${globalApi()}/s/${id(linkId)}/photos/${id(imageId)}`,
     {},
     signal,
     GLOBAL,
@@ -604,8 +642,8 @@ export function getLinkPhoto(
 /** `POST {V}/{link_id}/zip`: 202, the zip's job. */
 export function startLinkZip(linkId: string): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(
-    `${visitor()}/${id(linkId)}/zip`,
-    json('POST'),
+    `${globalApi()}/s/${id(linkId)}/zip`,
+    { method: 'POST' },
     undefined,
     GLOBAL,
   );
@@ -618,7 +656,7 @@ export function getLinkZip(
   signal?: AbortSignal,
 ): Promise<ShareZip> {
   return apiFetch<ShareZip>(
-    `${visitor()}/${id(linkId)}/zip/${id(exportId)}`,
+    `${globalApi()}/s/${id(linkId)}/zip/${id(exportId)}`,
     {},
     signal,
     GLOBAL,
