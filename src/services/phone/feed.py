@@ -51,6 +51,7 @@ from src.schemas.curation.phone import (
     AlbumRow,
     CompleteData,
     CompleteLine,
+    Media,
     PhotoDeleteLine,
     PhotoGone,
     PhotoLine,
@@ -252,7 +253,8 @@ def _instant(moment: dt.datetime | None) -> str | None:
 
 def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
     """A ``photo.v1`` row: the tile reader's fields (one meaning on the web and on the phone) and what
-    the tile does not carry. ``duration_s`` stays null until chapter 14's videos join this line."""
+    the tile does not carry. A video's kind and length come from the tile (chapter 14); ``hdr_kind`` is
+    null, "not read yet" in chapter 17's contract, until a lane reads it from the file."""
     return PhotoRow(
         image_id=tile.image_id,
         aspect=tile.aspect,
@@ -261,8 +263,8 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         taken_utc=_instant(extra.taken_utc),
         favourite=tile.favourite,
         in_timeline='archived' not in tile.badges,
-        media='live' if 'live' in tile.badges else 'photo',
-        duration_s=None,
+        media=_media(tile),
+        duration_s=tile.duration_s,
         stack_id=None if extra.stack_id is None else to_wire(extra.stack_id),
         stack_pick=tile.pick,
         badges=tile.badges,
@@ -270,6 +272,12 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         hdr_kind=None,
         updated=_instant(extra.updated_at) or '',
     )
+
+
+def _media(tile: PhotoTile) -> Media:
+    if tile.media_kind == 'video':
+        return 'video'
+    return 'live' if 'live' in tile.badges else 'photo'
 
 
 @dataclass(frozen=True)

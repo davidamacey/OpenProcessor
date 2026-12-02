@@ -189,6 +189,17 @@ def test_a_photo_in_view_is_its_row_with_the_tile_s_fields() -> None:
     assert row.stack_id == uuid.UUID(int=0xE1).hex
 
 
+def test_a_video_in_view_is_a_video_row_with_its_length_and_no_hdr_reading_yet() -> None:
+    """Chapter 14 joined: the tile's ``media_kind`` and ``duration_s`` reach the row; ``hdr_kind``
+    (chapter 17's field) stays null until a lane reads it from the file."""
+    from src.services.phone import feed
+
+    tile = _tile(8).model_copy(update={'media_kind': 'video', 'duration_s': 12.5})
+    line = feed.decide_photo('photo.v1', _mark(1, 8), {8}, {8: tile}, {8: _extras()})
+    assert line.type == 'photo.v1'
+    assert (line.data.media, line.data.duration_s, line.data.hdr_kind) == ('video', 12.5, None)
+
+
 def test_an_archived_photo_stays_on_the_phone_out_of_the_timeline() -> None:
     from src.services.phone import feed
 
