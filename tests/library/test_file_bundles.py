@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 from _playables import video_photo
+from fixtures.job_rows import insert_row
 
 from src.db.repos.library_files import NewPhotoFile
 from src.domain.capture_metadata import CaptureMetadata
@@ -360,7 +361,8 @@ async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_ne
 
     from src.services.library.video.register import remove_registered_clips
 
-    assert await remove_registered_clips(project, adopted.registered) == 1
+    job = insert_row(pg, project, 'running', kind='library_erasure')
+    assert await remove_registered_clips(job, project, adopted.registered) == 1
     left = _rows(pg, 'SELECT path FROM library_videos WHERE project_id = %s', project)
     assert left == [(other,)], 'the clip of the Live Photo is no video of its own'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
