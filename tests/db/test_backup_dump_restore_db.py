@@ -1,5 +1,6 @@
-"""``dump_to_scratch``'s partner functions against a real server (pending the wave run: needs PostgreSQL 18 and
-the PostgreSQL 18 client tools ``pg_dump`` and ``pg_restore`` on the PATH, as the API image has them).
+"""``dump_to_scratch``'s partner functions against a real server (pending the wave run: needs PostgreSQL 18).
+The PostgreSQL 18 client tools ``pg_dump`` and ``pg_restore`` run inside the test server's container
+(``_pg_client_tools``); against a server named by ``OP_TEST_DATABASE_URL`` the tools of the PATH run instead.
 
 A dump of the migrated test database is restored into a new database of the same server; the exact counts of every
 table must be equal, the new database must keep the source's owner and collation, every object must keep its
@@ -9,11 +10,10 @@ revision this build does not know must create nothing.
 
 from __future__ import annotations
 
-import os
-import subprocess
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import _pg_client_tools as pg_client_tools
 import psycopg
 import pytest
 from _research_seed import make_project
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 PREFIX = 'op_verify_test_'
-TIMEOUT_S = 300
 
 
 def _server(pg: PgDatabase) -> Server:
@@ -39,28 +38,12 @@ def _server(pg: PgDatabase) -> Server:
 
 
 def _dump(pg: PgDatabase, target: Path) -> Path:
-    env = {**os.environ, 'PGPASSWORD': pg.server.super_password}
-    subprocess.run(  # nosec B603 B607  fixed argument list, the PostgreSQL client of the test host
-        [
-            'pg_dump',
-            '--host',
-            pg.server.host,
-            '--port',
-            str(pg.server.port),
-            '--username',
-            pg.server.super_user,
-            '--dbname',
-            pg.settings.name,
-            '--format=custom',
-            '--file',
-            str(target),
-        ],
-        env=env,
-        check=True,
-        capture_output=True,
-        timeout=TIMEOUT_S,
-    )
-    return target
+    return pg_client_tools.dump(pg.server, pg.settings.name, target)
+
+
+@pytest.fixture(autouse=True)
+def _restore_in_the_server_container(pg_own: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    pg_client_tools.use_server_tools(pg_own.server, monkeypatch)
 
 
 def _seed(conn: Any) -> None:
