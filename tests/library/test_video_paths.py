@@ -236,7 +236,10 @@ def test_the_large_video_list_and_the_statistics_read_a_videos_trash_from_its_ph
     assert 'JOIN photo_state s ON s.photo_key = v.photo_key' in cleanup
     assert 's.trashed_at IS NULL' in cleanup
     assert 'v.trashed_at' not in cleanup
-    assert 'JOIN photo_state' in str(library_statistics.VIDEOS_SQL)
+    videos = str(library_statistics.VIDEOS_SQL)
+    assert 'FROM photo_state s JOIN library_videos v ON v.photo_key = s.photo_key' in videos
+    assert 's.trashed_at IS NULL' in videos
+    assert 'v.trashed_at' not in videos
     assert "media_kind = 'photo'" in str(library_statistics.PHOTO_BYTES_SQL)
 
 
