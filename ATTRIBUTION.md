@@ -672,6 +672,29 @@ taken; non-commercial and no-derivatives files are refused by name.
 
 ---
 
+## Video engine (`native/video_engine/`, `docker/video-engine/`)
+
+The video engine is a separate program in its own container, reached over gRPC only. The image is
+built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled or pushed.
+
+- **NVIDIA DeepStream SDK and container** (base image `ghcr.io/nvidia/deepstream:9.2-triton-multiarch`,
+  pinned by digest in `docker/video-engine/Dockerfile`). Licences: the DeepStream container licence
+  and the DeepStream SDK licence supplement, inside the image. Their terms bear on this tree: no
+  benchmark or other competitive-analysis result about DeepStream is published here, and DeepStream
+  may not be made subject to an open source licence. Code adapted from NVIDIA's DeepStream samples
+  keeps NVIDIA's notice ("This software contains source code provided by NVIDIA Corporation.") or
+  the header of the Apache-2.0 GitHub sources (https://github.com/NVIDIA/DeepStream).
+- **gRPC C++ (grpc++ 1.51.1) and Protocol Buffers (3.21.12)**, from the Ubuntu 24.04 packages the base
+  image carries: Apache-2.0 and BSD-3-Clause.
+- **prometheus-cpp 1.0.2** (https://github.com/jupp0r/prometheus-cpp, MIT) and its web server
+  **CivetWeb** (https://github.com/civetweb/civetweb, MIT), from the Ubuntu 24.04 packages
+  `prometheus-cpp-dev` (build stage) and `libprometheus-cpp-core1.0` / `libprometheus-cpp-pull1.0`
+  (runtime): the engine's `/metrics` endpoint.
+- **GoogleTest 1.14.0** (https://github.com/google/googletest, BSD-3-Clause), from the Ubuntu 24.04
+  package `libgtest-dev`: the build stage only, not in the runtime image.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:
