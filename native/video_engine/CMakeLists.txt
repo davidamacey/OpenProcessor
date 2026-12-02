@@ -43,6 +43,7 @@ endfunction()
 # -- the contract --------------------------------------------------------------------------------
 find_package(Protobuf REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 set(OP_VE_PROTO "${CMAKE_CURRENT_SOURCE_DIR}/proto/video_engine_v1.proto")
 set(OP_VE_GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -83,7 +84,10 @@ if(OP_VE_PIPELINE)
   install(TARGETS op_video_parsers LIBRARY DESTINATION lib)
   install(DIRECTORY configs/ DESTINATION configs)
 
-  # -- the server and main.cpp (lane L-VE1b): its source and test lists go here ------------------
+  # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
+  add_library(op_video_server STATIC src/server/admission.cpp)
+  target_link_libraries(op_video_server PUBLIC op_video_core op_video_grpc Threads::Threads)
+  op_ve_strict(op_video_server)
 endif()
 
 # -- tests (GoogleTest from Ubuntu's libgtest-dev; build stage only) ------------------------------
@@ -99,6 +103,12 @@ if(OP_VE_TESTS)
     op_ve_strict(${name})
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
   endfunction()
+
+  if(OP_VE_PIPELINE)
+    # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
+    op_ve_test(op_video_admission_tests tests/admission_test.cpp)
+    target_link_libraries(op_video_admission_tests PRIVATE op_video_server)
+  endif()
 
   if(OP_VE_PIPELINE)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)
