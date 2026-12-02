@@ -355,8 +355,8 @@ def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
     down = _render('downgrade')
     assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
     assert re.findall(r'DROP FUNCTION (\w+)\(', down) == [
-        'op_updated_by', 'audit_events_append_only', 'op_audit_prune', 'op_audit_prune_allows',
-        'op_user_key_by_email', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
+        'op_updated_by', 'op_users_never_deleted', 'audit_events_append_only', 'op_audit_prune',
+        'op_audit_prune_allows', 'op_user_key_by_email', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
     ]  # fmt: skip
     assert down.rindex('DROP TABLE') < down.index('DROP FUNCTION op_bind_scope')
 
@@ -565,6 +565,22 @@ def test_the_downgrade_refuses_while_a_lock_exists_before_it_changes_anything() 
     assert "DELETE FROM project_data_sizes WHERE kind = 'uploaded_originals';" in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked;' in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked_at;' in down
+
+
+# --- a person is never deleted ---------------------------------------------------------------------------
+
+
+def test_the_users_trigger_refuses_every_row_delete(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION op_users_never_deleted()')
+    assert 'RAISE EXCEPTION' in body
+    assert "ERRCODE = 'restrict_violation'" in body
+    assert 'op_users_never_deleted' in body
+    assert 'SET search_path = public, pg_temp' in body
+    assert (
+        'CREATE TRIGGER users_never_deleted BEFORE DELETE ON users '
+        'FOR EACH ROW EXECUTE FUNCTION op_users_never_deleted();' in up
+    )
+    assert up.index('CREATE TABLE users') < up.index('CREATE TRIGGER users_never_deleted')
 
 
 # --- the audit log is append only -------------------------------------------------------------------

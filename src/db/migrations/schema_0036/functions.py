@@ -132,6 +132,25 @@ AUDIT_TRIGGER_SQL = (
     'FOR EACH ROW EXECUTE FUNCTION audit_events_append_only()'
 )
 
+# A person is never deleted: ``state = 'deleted'`` is a tombstone (``src/services/accounts/deletion.py``), so no
+# foreign key to ``users`` needs an index for a delete or a cascade (``tests/db/test_storage_schema_matches_plan.py``
+# relies on this). The database enforces it, not only the code (``rules/database.md``). A ``TRUNCATE`` is not a
+# row delete and does not fire this trigger; the application role has no right to it.
+USERS_NEVER_DELETED_SQL = """
+CREATE FUNCTION op_users_never_deleted() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  RAISE EXCEPTION
+    'op_users_never_deleted: a person is never deleted, the row becomes a tombstone (accounts/deletion.py)'
+    USING ERRCODE = 'restrict_violation';
+END $$
+"""
+
+USERS_TRIGGER_SQL = (
+    'CREATE TRIGGER users_never_deleted BEFORE DELETE ON users '
+    'FOR EACH ROW EXECUTE FUNCTION op_users_never_deleted()'
+)
+
 FUNCTIONS: tuple[str, ...] = (
     SCOPE_USER_SQL,
     ACTOR_IS_SYSTEM_SQL,
@@ -140,6 +159,7 @@ FUNCTIONS: tuple[str, ...] = (
     AUDIT_PRUNE_ALLOWS_SQL,
     AUDIT_PRUNE_SQL,
     AUDIT_APPEND_ONLY_SQL,
+    USERS_NEVER_DELETED_SQL,
 )
 
 DEFINER_SIGNATURES: tuple[str, ...] = (
@@ -150,6 +170,7 @@ DEFINER_SIGNATURES: tuple[str, ...] = (
 """The ``SECURITY DEFINER`` functions of this revision: each loses ``EXECUTE`` for ``PUBLIC``."""
 
 DROP_FUNCTIONS: tuple[str, ...] = (
+    'DROP FUNCTION op_users_never_deleted()',
     'DROP FUNCTION audit_events_append_only()',
     'DROP FUNCTION op_audit_prune(timestamptz)',
     'DROP FUNCTION op_audit_prune_allows()',

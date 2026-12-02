@@ -185,6 +185,16 @@ def test_the_email_lookup_answers_the_system_actor_and_no_person(
         conn.close()
 
 
+def test_a_person_row_can_never_be_deleted(super_conn) -> None:
+    """The foreign keys to ``users`` carry no index because nothing deletes a person (the schema test says so):
+    the trigger ``users_never_deleted`` refuses the delete for every role, the superuser included. Red before
+    the trigger (the row was deleted), green with it."""
+    key = person(super_conn)
+    with pytest.raises(errors.RestrictViolation, match='op_users_never_deleted'):
+        super_conn.execute('DELETE FROM users WHERE user_key = %s', (key,))
+    assert super_conn.execute('SELECT 1 FROM users WHERE user_key = %s', (key,)).fetchone() == (1,)
+
+
 def test_two_people_may_have_no_email_but_the_provider_identity_is_the_pair(super_conn) -> None:
     for _ in range(2):
         super_conn.execute("INSERT INTO users (role, state) VALUES ('user', 'pending')")

@@ -53,12 +53,13 @@ NAMED_CHECKS = {
 
 FUNCTIONS = {
     'op_scope_user', 'op_actor_is_system', 'op_bind_scope', 'op_updated_by', 'op_audit_prune',
-    'op_audit_prune_allows', 'audit_events_append_only', 'op_user_key_by_email',
+    'op_audit_prune_allows', 'audit_events_append_only', 'op_users_never_deleted', 'op_user_key_by_email',
 }  # fmt: skip
 TRIGGERS = {
     ('config_documents', 'config_documents_updated_by'),
     ('identity_text_policies', 'identity_text_policies_updated_by'),
     ('audit_events', 'audit_events_append_only'),
+    ('users', 'users_never_deleted'),
     # the kind uploaded_originals counts the stored originals among the rows of photos
     *(('photos', f'size_counter_{event}') for event in ('insert', 'update', 'delete', 'truncate')),
 }
