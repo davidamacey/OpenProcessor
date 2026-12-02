@@ -10,7 +10,7 @@ by its primary key. Each statement is a module constant so the plan test reads t
   (``ix_photo_state_videos``) and each video's facts by ``uq_library_videos_photo`` (a video is a photo, chapter 14).
 * ``SHOWN_VIDEOS_SQL``: the videos the timeline shows, over ``ix_photo_state_videos``: the part of the timeline's
   photo tally that is videos.
-* ``ADDED_DAYS_SQL``: the photos added per day of the last 365 days, over ``ix_photos_created_brin``
+* ``ADDED_DAYS_SQL``: the photos (not the videos, which ``n_videos`` counts) added per day of the last 365 days, over ``ix_photos_created_brin``
   (https://www.postgresql.org/docs/18/brin.html) or the project index, whichever the planner prices lower.
 * ``SNAPSHOT_SQL``: the row of the project, by the primary key of ``library_statistics``.
 """
@@ -64,7 +64,8 @@ SHOWN_VIDEOS_SQL = text(
 )
 ADDED_DAYS_SQL = text(
     'SELECT (created_at AT TIME ZONE :zone)::date AS day, count(*)::bigint AS photos '
-    'FROM photos WHERE project_id = :project AND created_at >= :since GROUP BY day ORDER BY day'
+    "FROM photos WHERE project_id = :project AND media_kind = 'photo' AND created_at >= :since "
+    'GROUP BY day ORDER BY day'
 )
 SNAPSHOT_SQL = text('SELECT computed_at, body FROM library_statistics WHERE project_id = :project')
 UPSERT_SQL = text(
